@@ -222,6 +222,15 @@
             return { value: slot.value, revision: slot.revision, source: slot.source || 'server' };
         }
 
+        /* Text typed while an unsettled row pins the edit revision was typed on
+         * that row's base, whose body this pane never read. Its lineage records
+         * an unknown base, so a restore always goes through review. */
+        function typedOnBase(owner) {
+            const slot = K.observed(owner);
+            if (slot && Number.isSafeInteger(slot.editRevision) && slot.editRevision !== slot.revision) return null;
+            return observedBase(owner);
+        }
+
         /* Pipeline state for the stored record: informational, never authoritative. */
         function pipeline(entry, patch) {
             const writer = entry && entry.recovery;
@@ -272,7 +281,7 @@
                 if (writer.state() === 'clean') {
                     /* A fresh lineage: typed on the base the session pinned for this
                      * text, or on the acknowledged body this pane observes now. */
-                    entry.recoveryBase = K.editBase ? K.editBase(owner, entry) : observedBase(owner);
+                    entry.recoveryBase = K.editBase ? K.editBase(owner, entry) : typedOnBase(owner);
                     entry.recoveryQueued = null;
                     entry.recoveryPipeline = null;
                     entry.recoveryPipelineStored = false;
