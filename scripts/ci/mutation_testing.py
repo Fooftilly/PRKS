@@ -572,9 +572,8 @@ def _run_defect(defect: Defect, timeout: float, cache: Path, clean: str) -> tupl
     raw = path.read_bytes()
     stat = path.stat()
     mutated, invalid = apply_defect(raw.decode("utf-8"), defect)
-    if invalid is not None:
-        return invalid, 0.0
-    assert mutated is not None
+    if invalid is not None or mutated is None:
+        return invalid or "invalid_not_applied", 0.0
     try:
         path.write_bytes(mutated.encode("utf-8"))
         outcome, seconds, _ = _run_module(defect.test, timeout, cache)

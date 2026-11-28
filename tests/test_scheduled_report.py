@@ -317,6 +317,51 @@ class MutationReportTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 report.parse_result(json.dumps({**json.loads(planted("all", [], [])), **bad}))
 
+    def test_an_incomplete_planted_run_keeps_the_baseline_and_never_notifies(self):
+        def planted(survivors: list[str], **missing: int) -> MutationResult:
+            stats = {key: 0 for key in ("killed_assertion", "killed_error", "infrastructure", "timeout",
+                                        "invalid_not_applied", "invalid_syntax", "baseline_failed")}
+            stats.update(missing, total=10, survived=len(survivors))
+            stats["killed"] = stats["killed_assertion"] = 10 - len(survivors) - sum(missing.values())
+            return report.parse_result(json.dumps({
+                "target": "pg-planted", "kind": "planted", "set": "high-risk", "seconds": 60, "stats": stats,
+                "survivors_by_function": [[n, 1] for n in survivors], "equivalent": []}))
+
+        def sticky() -> str:
+            (body,) = [b for b in gh.bodies(number) if b.startswith("<!-- mutation-report:pg-planted-")]
+            return body
+
+        gh = FakeGitHub()
+        number = report.ensure_mutation_issue(gh)
+        self.assertEqual(report.report_mutation(gh, number, planted(["auth-a"]), URL),
+                         "pg-planted-high-risk: 1 survivors")
+        for missing in ({"baseline_failed": 1}, {"infrastructure": 1}, {"timeout": 1}, {"invalid_not_applied": 1},
+                        {"invalid_syntax": 1}):
+            with self.subTest(missing=missing):
+                self.assertEqual(report.report_mutation(gh, number, planted([], **missing), URL),
+                                 "pg-planted-high-risk: incomplete, 0 survivors seen; baseline kept")
+                self.assertTrue(sticky().startswith("<!-- mutation-report:pg-planted-high-risk survived=1 -->"))
+                self.assertIn("**Incomplete run:**", sticky())
+        # The same survivor again is no increase; a later partial run with more survivors notifies nothing.
+        self.assertEqual(report.report_mutation(gh, number, planted(["auth-a"]), URL),
+                         "pg-planted-high-risk: 1 survivors")
+        report.report_mutation(gh, number, planted(["auth-a", "auth-b"], timeout=1), URL)
+        self.assertEqual(sum(b.startswith("**`pg-planted") for b in gh.bodies(number)), 0)
+        # A genuine increase after an incomplete run is still reported.
+        self.assertEqual(report.report_mutation(gh, number, planted(["auth-a", "auth-b"]), URL),
+                         "pg-planted-high-risk: survivors up 1 -> 2")
+        self.assertNotIn("**Incomplete run:**", sticky())
+
+    def test_an_incomplete_first_planted_run_sets_no_baseline(self):
+        result = report.parse_result(json.dumps({
+            "target": "pg-planted", "kind": "planted", "set": "all", "seconds": 60,
+            "stats": {"killed_assertion": 1, "killed_error": 0, "infrastructure": 1, "timeout": 0, "survived": 0,
+                      "invalid_not_applied": 0, "invalid_syntax": 0, "baseline_failed": 0, "total": 2, "killed": 1},
+            "survivors_by_function": [], "equivalent": []}))
+        body = report.mutation_comment(result, URL, None)
+        self.assertTrue(body.startswith("<!-- mutation-report:pg-planted-all incomplete -->"))
+        self.assertIsNone(report.previous_survivors(body, "pg-planted-all"))
+
     def test_previous_survivors_reads_only_that_target(self):
         body = "<!-- mutation-report:a survived=3 -->\n<!-- mutation-report:ab survived=9 -->"
         self.assertEqual(report.previous_survivors(body, "a"), 3)

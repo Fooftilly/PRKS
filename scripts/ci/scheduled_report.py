@@ -283,6 +283,7 @@ def report_failure(client: Client, workflow: str, run_id: int, run_url: str, con
 
 
 _PLANTED_SETS = ("high-risk", "all")
+_NOT_RESULTS = ("infrastructure", "timeout", "invalid_not_applied", "invalid_syntax", "baseline_failed")
 
 
 @dataclass(frozen=True)
@@ -305,6 +306,11 @@ class MutationResult:
     def open_survivors(self) -> int:
         """Survivors that still need a test: equivalent ones are explained."""
         return self.stats["survived"] - len(self.equivalent)
+
+    @property
+    def complete(self) -> bool:
+        """False for a planted run in which a defect gave no result: its counts are partial."""
+        return not any(self.stats.get(key, 0) for key in _NOT_RESULTS)
 
 
 def parse_result(text: str) -> MutationResult:
@@ -353,10 +359,20 @@ def previous_survivors(body: str, target: str) -> int | None:
 def planted_comment(result: MutationResult, run_url: str, previous: int | None) -> str:
     stats = result.stats
     change = "" if previous is None else f" (last report: {previous})"
+    # An incomplete run proves no change: the marker keeps the last complete baseline.
+    if result.complete:
+        state = f"survived={result.open_survivors}"
+    else:
+        state = "incomplete" if previous is None else f"survived={previous}"
     lines = [
-        f"<!-- mutation-report:{result.key} survived={result.open_survivors} -->",
+        f"<!-- mutation-report:{result.key} {state} -->",
         f"### `{result.target}`: planted PostgreSQL defects, `{result.selection}` set",
         "",
+    ]
+    if not result.complete:
+        lines += ["**Incomplete run:** some defects gave no result, so these counts are partial. "
+                  "The survivor baseline stays at the last complete run.", ""]
+    lines += [
         f"{stats['total']} defects in {result.seconds / 60:.1f} min: {stats['killed']} killed "
         f"({stats['killed_assertion']} by an assertion, {stats['killed_error']} by an error), "
         f"**{result.open_survivors} survived**{change}, {len(result.equivalent)} equivalent, "
@@ -436,7 +452,7 @@ def report_mutation(client: Client, number: int, result: MutationResult, run_url
     previous = previous_survivors(sticky["body"], result.key) if sticky else None
     body = mutation_comment(result, run_url, previous)
     survived = result.open_survivors
-    rose = previous is not None and survived > previous
+    rose = result.complete and previous is not None and survived > previous
     if rose:
         # Notify before the sticky comment moves the baseline: if this post
         # fails, the next run still sees the old count and notifies again.
@@ -450,6 +466,8 @@ def report_mutation(client: Client, number: int, result: MutationResult, run_url
         client.request("PATCH", f"issues/comments/{sticky['id']}", {"body": body})
     if rose:
         return f"{result.key}: survivors up {previous} -> {survived}"
+    if not result.complete:
+        return f"{result.key}: incomplete, {survived} survivors seen; baseline kept"
     return f"{result.key}: {survived} survivors"
 
 
