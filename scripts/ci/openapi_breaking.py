@@ -104,7 +104,7 @@ def fields(document: Json, schema: Any, chain_required: bool) -> dict[str, bool]
         if isinstance(node.get("items"), dict):
             walk(node["items"], f"{prefix}[].", parent_required, refs)
         if isinstance(node.get("additionalProperties"), dict):
-            walk(node["additionalProperties"], f"{prefix}*.", False, refs)
+            walk(node["additionalProperties"], f"{prefix}*.", parent_required, refs)
 
     walk(schema, "", True, ())
     return {path.replace(".[]", "[]"): required for path, required in found.items()}

@@ -181,6 +181,26 @@ class BreakingChangeTests(unittest.TestCase):
 
         self.assertEqual(_changes(edit), [])
 
+    def test_new_required_field_in_a_required_map_value(self):
+        old = _document()
+        schema = old["components"]["schemas"]["ItemCreate"]
+        schema["properties"]["labels"] = {
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "properties": {"color": {"type": "string"}, "rank": {"type": "integer"}},
+                "required": ["color"],
+            },
+        }
+        schema["required"].append("labels")
+        new = copy.deepcopy(old)
+        labels = new["components"]["schemas"]["ItemCreate"]["properties"]["labels"]
+        labels["additionalProperties"]["required"] = ["color", "rank"]
+        self.assertEqual(
+            [(c.kind, c.operation, c.detail) for c in report.breaking_changes(old, new)],
+            [("New required request field", "POST /api/items", "`labels.*.rank`")],
+        )
+
     def test_request_body_now_required(self):
         def edit(d):
             d["paths"]["/api/items/{item_id}"]["delete"]["requestBody"] = {
