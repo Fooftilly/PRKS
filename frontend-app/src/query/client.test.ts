@@ -1,4 +1,4 @@
-import { MutationObserver } from '@tanstack/query-core'
+import { MutationObserver } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError, prksApiRequest } from '../api/http'
 import { createPrksQueryClient } from './client'

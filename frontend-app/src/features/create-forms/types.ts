@@ -16,4 +16,3 @@ export const CREATE_FORM_MODAL_IDS = [
   'person-template-modal',
 ] as const
 
-export type CreateFormModalId = (typeof CREATE_FORM_MODAL_IDS)[number]

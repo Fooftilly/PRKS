@@ -26,6 +26,8 @@ on:
           - "8"
         default: "8"
 
+permissions: {}
+
 concurrency:
   # Manual comparisons must neither cancel master gates nor be cancelled by merges.
   # Dispatches share a serial group; start each sample after the prior run finishes.

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/knip@6.49.0/schema.json",
+  "entry": ["src/**/*-entry.ts", "src/**/browser-entry.ts"],
+  "project": ["src/**/*.{ts,vue}", "scripts/**/*.mjs", "*.mjs"],
+  "ignore": ["src/api/generated/**"],
+  "ignoreDependencies": ["axe-core", "@stryker-mutator/core", "@stryker-mutator/vitest-runner"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreIssues": {
+    "src/api/*.ts": ["types"],
+    "src/lifecycle/editor-recovery/schema.ts": ["duplicates"]
+  }
+}
