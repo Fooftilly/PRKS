@@ -33,7 +33,7 @@ RUN groupadd --system --gid "$PRKS_GID" prks \
     && chown -R prks:prks /data /app/data \
     && chmod -R a+rX /app
 
-COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY LICENSE THIRD_PARTY_NOTICES.md requirements-licenses.json ./
 COPY requirements.txt requirements-lock.txt ./
 # requirements-lock.txt is requirements.txt resolved with every transitive
 # package and its sha256 (scripts/lock_runtime_requirements.py; the dependency
