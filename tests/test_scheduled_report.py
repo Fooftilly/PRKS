@@ -591,6 +591,35 @@ class CIReportTests(unittest.TestCase):
         self.assertIn(f"| {len(names)} | 0 | {len(names)} | 1 |", _sticky(gh))
         self.assertIn("| resolved | knip | `exports` | `src/a.ts:export000` |", _sticky(gh))
 
+    def test_findings_that_look_alike_once_cut_or_made_safe_keep_their_own_lifecycle(self):
+        stem = "src/" + "x" * 100  # longer than the shown location
+        for first, second in (
+            (stem + "/a.ts", stem + "/b.ts"),  # alike in their first 100 characters
+            ("src/a|b.ts", "src/a`b.ts"),  # alike once made safe: both show as src/a?b.ts
+        ):
+            with self.subTest(first=first):
+                def knip(*files: str) -> str:
+                    return json.dumps({"issues": [{"file": name, "files": [{"name": "unused"}]} for name in files]})
+
+                self.assertEqual(report.display(("files", first)), report.display(("files", second)))
+                gh = FakeCI()
+                gh.publish("knip", 100, knip())
+                _ci(gh)
+                gh.publish("knip", 101, knip(first))
+                self.assertEqual(_ci(gh), "#2: 1 new")
+                gh.publish("knip", 102, knip(second))  # one resolved and one new, not one persistent
+                self.assertEqual(_ci(gh), "#2: 1 new")
+                self.assertIn("| knip | failed | [run](https://github.com/o/r/actions/runs/102) | 5 | 1 | 1 | 0 | 1 |",
+                              _sticky(gh))
+                self.assertEqual(sum(row.startswith(("| new | knip |", "| resolved | knip |"))
+                                     for row in _sticky(gh).splitlines()), 2)
+                gh.publish("knip", 103, knip(first, second))
+                self.assertEqual(_ci(gh), "#2: 1 new")
+                self.assertIn("| 5 | 2 | 1 | 1 | 0 |", _sticky(gh))
+                gh.publish("knip", 104, knip(first))
+                self.assertEqual(_ci(gh), "#2: nothing new")
+                self.assertIn("| 5 | 1 | 0 | 1 | 1 |", _sticky(gh))
+
     def test_a_full_comment_is_refused_not_cut(self):
         gh = FakeCI()
         gh.publish("knip", 100, _knip(*(f"e{i}" for i in range(5000))))
@@ -698,8 +727,11 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(body.count("-->"), 2)  # the marker and the state block only
         state = report.ci_state(body)
         assert state is not None
-        finding = ("a?b?c --? ?img src=x?@team", ".importlinter")
-        self.assertEqual(state["findings"]["import-linter"], {report.fingerprint("import-linter", finding)})
+        # The identity is the raw finding; only its displayed text is made safe.
+        raw = ("a|b`c --> <img src=x>@team", ".importlinter")
+        (key,) = state["findings"]["import-linter"]
+        self.assertEqual(key, report.fingerprint("import-linter", raw))
+        self.assertEqual(state["texts"][key], ("a?b?c --? ?img src=x?@team", ".importlinter"))
 
     def test_someone_elses_state_is_ignored_and_a_dry_run_writes_nothing(self):
         gh = FakeCI()

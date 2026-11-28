@@ -413,11 +413,18 @@ def _text(value: Any, limit: int) -> str:
 
 
 def _finding(rule: Any, location: Any) -> Finding:
-    return _text(rule, 60), _text(location, 100)
+    """A finding as the tool reports it: its identity, never cut or rewritten."""
+    return str(rule), str(location)
+
+
+def display(finding: Finding) -> Finding:
+    """The bounded, safe text of a finding, for the report only."""
+    return _text(finding[0], 60), _text(finding[1], 100)
 
 
 def fingerprint(tool: str, finding: Finding) -> str:
-    return hashlib.sha256("\0".join((tool, *finding)).encode()).hexdigest()[:12]
+    """The finding's identity, from the complete tool, rule and location."""
+    return hashlib.sha256(json.dumps([tool, *finding]).encode()).hexdigest()[:12]
 
 
 def parse_grype(raw: bytes) -> set[Finding]:
@@ -783,7 +790,7 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
             tool_rows.append(f"| {read.tool} | {read.state} ({read.note}{kept}) | {source} | {minutes} "
                              f"| - | - | - | - |")
             continue
-        current = {fingerprint(read.tool, finding): finding for finding in read.findings}
+        current = {fingerprint(read.tool, finding): display(finding) for finding in read.findings}
         new = sorted(current[h] for h in current.keys() - before)
         persistent = sorted(current[h] for h in current.keys() & before)
         resolved = sorted(old_texts.get(h, ("(not kept)", h)) for h in before - current.keys())
