@@ -146,7 +146,8 @@ function createServer() {
         if (changed) { held.value = value; held.revision += 1; }
         const out = Object.assign(body, { code: 'ACKNOWLEDGED', server_revision: held.revision, changed,
             value_omitted: true });
-        if (field === 'title' && changed) out.member_work_ids = [];
+        /* As folder_rules does: a rename names the member Works it stales. */
+        if (field === 'title' && changed) out.member_work_ids = [WORK];
         return [200, out];
     }
 
@@ -338,7 +339,8 @@ async function read(device, part) {
     };
     const field = name => server.fields.get(name);
     if (wants('detail')) {
-        await cache.putEntity('work', WORK, { id: WORK, title: 'Work', tags: linked('work').map(tagRow) });
+        await cache.putEntity('work', WORK, { id: WORK, title: 'Work', tags: linked('work').map(tagRow),
+            folder_id: FOLDER, folder_title: field('title').value });
         await cache.putEntity('folder', FOLDER, { id: FOLDER, title: field('title').value,
             description: field('description').value, parent_id: null, tags: linked('folder').map(tagRow) });
         await cache.putList('folders:index', [{ id: FOLDER, title: field('title').value,
@@ -746,6 +748,11 @@ async function checkFields(device) {
             throw new Error('cached Folder ' + name + ' revision is stale');
         }
     }
+    /* The member Work embeds the Folder title; a rename evicts it. */
+    const work = await cache.getEntity('work', WORK);
+    if (work && fresh(fieldScope('title'), 'detail') && work.value.folder_title !== server.fields.get('title').value) {
+        throw new Error('cached member Work shows a stale Folder title');
+    }
 }
 
 async function checkPlaylist(device) {
@@ -836,6 +843,10 @@ async function runSteps(steps) {
         /* A named case may pin the outcome of a step. */
         if (step.expect && outcome !== step.expect) {
             throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
+        }
+        /* A named case may pin how many rows a step leaves queued. */
+        if (step.queued !== undefined && (await device.store.listOperations()).length !== step.queued) {
+            throw new Error(step.kind + ' left ' + (await device.store.listOperations()).length + ' rows, not ' + step.queued);
         }
         if (step.kind === 'drain' && step.clean &&
             (await device.store.listOperations()).some(op => op.status === 'conflict')) {
@@ -1002,6 +1013,20 @@ const REGRESSIONS = {
         { kind: 'pl_open', tab: 'B', online: true },
         { kind: 'edit', scope: 'playlist:title', choice: 0.18192544695921242 },
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlist-state' },
+    ],
+    // #1509: only the folder-state write fails. Once a rename names its member Work, a
+    // cache_fails drain also fails that Work's deletion, which keeps the row by itself.
+    folder_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'field:title', choice: 0.3449800154194236 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'folder-state' },
+    ],
+    // #1542 review: only the member Work deletion of a Folder rename fails; the ACK MUST stay queued.
+    folder_member_work_drop_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'field:title', choice: 0 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [
