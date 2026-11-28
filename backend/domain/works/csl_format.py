@@ -24,7 +24,8 @@ Field mapping, from the record's names to CSL 1.0.2 variables:
 - ``journal`` is the ``container-title``; ``publisher``, ``location``,
   ``edition``, ``volume``, ``issue``, ``pages``, ``isbn``, ``doi``,
   ``source_url`` and ``abstract`` map one to one. ``accessed`` is the
-  ``updated_at`` date whenever there is a URL, as BibTeX's ``urldate`` is.
+  ``urldate`` (a full ``YYYY-MM-DD`` date) whenever there is a URL, as BibTeX's
+  ``urldate`` is.
 """
 
 from __future__ import annotations
@@ -194,7 +195,7 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
     ):
         if value:
             item[variable] = value
-    accessed = _date(_text(work.get("updated_at"))[:10])
+    accessed = _date(_text(work.get("urldate")))
     if "URL" in item and accessed and len(accessed["date-parts"][0]) == 3:
         item["accessed"] = accessed
     return item

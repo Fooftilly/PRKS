@@ -254,15 +254,18 @@ class AnswerTests(BibtexTestCase):
         self.assertIsInstance(entry, str)
         return entry
 
-    def edited_on(self, work: str, day: str) -> str:
-        """Set the Work's last edit to the end of ``day`` (UTC); returns ``day``.
+    def accessed_on(self, work: str, day: str) -> str:
+        """Set the access date of ``work``'s primary Manifestation to ``day``; returns ``day``.
 
-        The urldate is that day, never today's: a fixed past date catches a
-        formatter that writes the current date, and the last second of the
-        day one that converts to a local time zone.
+        The Work's last edit is moved to another day, so an entry that wrote
+        the edit date in place of the access date fails.
         """
-        self.sql("UPDATE prks.works SET updated_at = %s::timestamptz WHERE library_id = %s AND id = %s",
-                 (f"{day} 23:59:59+00", self.actor.library_id, work))
+        self.sql("UPDATE prks.manifestations m SET urldate = %s FROM prks.works w"
+                 " WHERE w.library_id = %s AND w.id = %s"
+                 " AND m.library_id = w.library_id AND m.id = w.primary_manifestation_id",
+                 (day, self.actor.library_id, work))
+        self.sql("UPDATE prks.works SET updated_at = '2030-01-01 12:00:00+00' WHERE library_id = %s AND id = %s",
+                 (self.actor.library_id, work))
         return day
 
     def export_fields(self, fields: dict[str, bool]) -> None:
@@ -321,23 +324,23 @@ class AnswerTests(BibtexTestCase):
     def test_online_and_other_entries_with_a_url_carry_the_access_date(self) -> None:
         online = self.work("Online", title="A Page", doc_type="online", year="2024",
                                 source_kind="pdf", source_url="https://example.org/a%20b?q={x}")
-        self.edited_on(online, "2001-02-03")
+        self.accessed_on(online, "2001-02-03")
         self.assertEqual(self.bibtex(online), (
             "@online{Unknown2024,\n"
             "  title = {A Page},\n"
             "  year = {2024},\n"
-            "  url = {https://example.org/a\\%20b?q=\\{x\\}},\n"
+            "  url = {https://example.org/a%20b?q=%7Bx%7D},\n"
             "  urldate = {2001-02-03},\n"
             "}"))
         bare = self.work("Bare online", doc_type="online")
-        self.edited_on(bare, "2002-03-04")
+        self.accessed_on(bare, "2002-03-04")
         self.assertEqual(self.bibtex(bare), (
             "@online{UnknownUnknownYear,\n"
             "  title = {Bare online},\n"
             "  urldate = {2002-03-04},\n"
             "}"))
         saved = self.work("Saved", doc_type="misc", source_kind="pdf", source_url="https://example.org/saved")
-        self.edited_on(saved, "2003-04-05")
+        self.accessed_on(saved, "2003-04-05")
         self.assertEqual(self.bibtex(saved), (
             "@misc{UnknownUnknownYear,\n"
             "  title = {Saved},\n"
@@ -363,14 +366,14 @@ class AnswerTests(BibtexTestCase):
                                      ("thesis", "misc"), ("", "misc")):
             with self.subTest(doc_type=doc_type):
                 work = self.work(f"Type {doc_type!r}", doc_type=doc_type, journal="J", publisher="P")
-                self.edited_on(work, "2001-02-03")
+                self.accessed_on(work, "2001-02-03")
                 urldate = (accessed,) if entry_type == "online" else ()
                 self.assertEqual(self.bibtex(work), entry(entry_type, f"Type {doc_type!r}", *fields, *urldate))
         inferred = self.work("Inferred")
         for patch, lines in (({"doc_type": "online"}, ()), ({"journal": "J"}, fields[1:]),
                              ({"publisher": "P"}, fields)):
             work_commands.update_metadata(self.db, self.ctx, inferred, patch)
-            self.edited_on(inferred, "2001-02-03")
+            self.accessed_on(inferred, "2001-02-03")
             self.assertEqual(self.bibtex(inferred), entry("online", "Inferred", *lines, accessed))
 
     def test_escaping_whitespace_and_unicode(self) -> None:
@@ -382,7 +385,7 @@ class AnswerTests(BibtexTestCase):
                     credit_name="  The {Editor} 100%  ")
         self.assertEqual(self.bibtex(work), (
             "@book{Gödel２０２０,\n"
-            "  title = {100\\% \\{sure\\} — Ünïcödé 日本 \\emph\\{x\\}},\n"
+            "  title = {100\\% \\{sure\\} — Ünïcödé 日本 \\textbackslash{}emph\\{x\\}},\n"
             "  author = {Gödel, Kurt},\n"
             "  editor = {The \\{Editor\\} 100\\%},\n"
             "  year = {２０２０},\n"
@@ -390,6 +393,47 @@ class AnswerTests(BibtexTestCase):
             "  edition = {2e édition},\n"
             "  abstract = {50\\% of \\{all\\}\ttabs\n\nand  spaces },\n"
             "}"))
+
+    def test_text_fields_are_plain_text(self) -> None:
+        work = self.work("Plain", title="R&D in C# for $5: a_b ~x^2 \\emph{y}", doc_type="book", year="2001",
+                         publisher="Smith & Sons_#1", abstract="~^\\")
+        entry = self.bibtex(work)
+        self.assertIn("  title = {R\\&D in C\\# for \\$5: a\\_b \\textasciitilde{}x\\textasciicircum{}2"
+                      " \\textbackslash{}emph\\{y\\}},\n", entry)
+        self.assertIn("  publisher = {Smith \\& Sons\\_\\#1},\n", entry)
+        self.assertIn("  abstract = {\\textasciitilde{}\\textasciicircum{}\\textbackslash{}},\n", entry)
+
+    def test_list_items_holding_and_stay_one_item(self) -> None:
+        work = self.work("Lists", year="2001", author_text="Procter and Gamble; Doe, Jane",
+                         location="Salt AND Pepper; Paris")
+        entry = self.bibtex(work)
+        self.assertIn("  author = {{Procter and Gamble} and Doe, Jane},\n", entry)
+        self.assertIn("  location = {{Salt AND Pepper} and Paris},\n", entry)
+        self.credit(work, self.person("Band", first_name="Ann", last_name="Sand"), "Editor",
+                    credit_name="Simon and Garfunkel")
+        self.assertIn("  editor = {{Simon and Garfunkel}},\n", self.bibtex(work))
+
+    def test_urls_and_dois_are_verbatim(self) -> None:
+        work = self.work("Verbatim", doc_type="online", year="2001", doi="10.1000/a_b<c>;d#e%",
+                         source_kind="pdf", source_url=" https://example.org/a_b%20c?q=1&r=#f{x}\\y ")
+        self.accessed_on(work, "2001-02-03")
+        entry = self.bibtex(work)
+        self.assertIn("  doi = {10.1000/a_b<c>;d#e%},\n", entry)
+        self.assertIn("  url = {https://example.org/a_b%20c?q=1&r=#f%7Bx%7D%5Cy},\n", entry)
+
+    def test_the_access_date_is_the_stored_one(self) -> None:
+        work = self.work("Accessed", doc_type="online", year="2001", source_kind="pdf",
+                         source_url="https://example.org/a")
+        self.assertNotIn("urldate", self.bibtex(work))
+        self.accessed_on(work, "2001-02-03")
+        work_commands.update_metadata(self.db, self.ctx, work, {"publisher": "Later"})
+        self.assertIn("  urldate = {2001-02-03},\n", self.bibtex(work))
+        cited = self.manifestation(work, url="https://example.org/b")
+        self.sql("UPDATE prks.manifestations SET urldate = '2005-06-07' WHERE id = %s", (cited,))
+        self.cite(work, cited)
+        entry = self.bibtex(work)
+        self.assertIn("  url = {https://example.org/b},\n", entry)
+        self.assertIn("  urldate = {2005-06-07},\n", entry)
 
     def test_cite_keys(self) -> None:
         cases: list[tuple[str, Optional[dict[str, str]], Optional[str], str]] = [
@@ -462,11 +506,11 @@ class AnswerTests(BibtexTestCase):
         channel = self.work("Channel", doc_type="online", year="2025",
                                  author_text="Some Channel; Inc & {Co} 100% and Friends",
                                  source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-        self.edited_on(channel, "2005-06-07")
+        self.accessed_on(channel, "2005-06-07")
         self.assertEqual(self.bibtex(channel), (
             "@online{Some2025,\n"
             "  title = {Channel},\n"
-            "  author = {{Some Channel; Inc & \\{Co\\} 100\\% and Friends}},\n"
+            "  author = {{Some Channel; Inc \\& \\{Co\\} 100\\% and Friends}},\n"
             "  year = {2025},\n"
             "  url = {https://www.youtube.com/watch?v=dQw4w9WgXcQ},\n"
             "  urldate = {2005-06-07},\n"
@@ -558,7 +602,7 @@ class AnswerTests(BibtexTestCase):
         self.assertIn("  author = {Doe, {\\textbraceleft}J and Roe, R{\\textbraceright}},\n", entry)
         self.assertIn("  editor = {Lone {\\textbraceleft}open and Lone close{\\textbraceright}},\n", entry)
         texts = self.work("Text braces", year="2001", author_text="Doe}\\,{x, Ann; } Roe {")
-        self.assertIn("  author = {Doe{\\textbraceright}\\,{\\textbraceleft}x, Ann and "
+        self.assertIn("  author = {Doe{\\textbraceright}\\textbackslash{},{\\textbraceleft}x, Ann and "
                       "{\\textbraceright} Roe {\\textbraceleft}},\n", self.bibtex(texts))
 
     def test_roles_follow_order_index_then_insertion(self) -> None:
@@ -588,7 +632,8 @@ class AnswerTests(BibtexTestCase):
         self.assertIn("  journal = {Primary Journal},\n", primary_entry)
 
         self.cite(work, cited)
-        self.edited_on(work, "2004-05-06")
+        self.accessed_on(work, "2001-01-01")  # the primary's date is not the citation's
+        self.sql("UPDATE prks.manifestations SET urldate = '2004-05-06' WHERE id = %s", (cited,))
         self.assertEqual(self.bibtex(work), (
             "@book{Lovelace2026,\n"
             "  title = {Cited Edition},\n"
@@ -612,6 +657,7 @@ class AnswerTests(BibtexTestCase):
                               doi="D", abstract="A", source_kind="pdf", source_url="https://example.org/everything")
         for role in ("Author", "Editor", "Translator", "Introduction", "Foreword", "Afterword"):
             self.credit(work, self.person(role, first_name="F", last_name=role), role)
+        self.accessed_on(work, "2001-02-03")
         full = self.bibtex(work)
         for field in PRKS_BIBTEX_EXPORT_FIELD_IDS:
             with self.subTest(field=field):
