@@ -6,10 +6,14 @@ envelope here, hashes it here, and dispatches to the family handlers in
 Domain rules (which payloads are legal, what a revision means) live in the
 per-family rule modules (``backend/domain/<area>/*_rules.py``).
 """
+from __future__ import annotations
+
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from datetime import datetime, timezone
+from typing import Any, TypeIs
 
 UUID = re.compile(r"^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 FIELDS = frozenset(("op_id", "device_id", "operation", "entity_type", "entity_id",
@@ -19,10 +23,10 @@ MAX_ID_CHARS = 200
 MAX_DEPENDENCIES = 16
 ACKNOWLEDGED = "ACKNOWLEDGED"
 
-_ENTITY_TYPES = {}
+_ENTITY_TYPES: dict[str, str] = {}
 
 
-def register(operation, *, entity_type="work"):
+def register(operation: str, *, entity_type: object = "work") -> None:
     """Accept one operation name, with the entity type its envelope must name.
 
     ``entity_type`` is registered with the operation because prefixes are not
@@ -35,11 +39,21 @@ def register(operation, *, entity_type="work"):
     _ENTITY_TYPES[operation] = entity_type
 
 
-def supported_operations():
+def supported_operations() -> frozenset[str]:
     return frozenset(_ENTITY_TYPES)
 
 
-def normalize_envelope(data):
+def is_dict(value: object) -> TypeIs[dict[object, object]]:
+    """A ``dict``, read as one whose keys and values are not yet checked."""
+    return isinstance(value, dict)
+
+
+def is_list(value: object) -> TypeIs[list[object]]:
+    """A ``list``, read as one whose items are not yet checked."""
+    return isinstance(value, list)
+
+
+def normalize_envelope(data: object) -> dict[str, Any]:
     """Validate and canonicalize the fields every operation family shares.
 
     Normalization is what the request hash is taken over, so two spellings of
@@ -47,18 +61,21 @@ def normalize_envelope(data):
     reduce to identical bytes or a retry after a lost response would read as a
     different operation and be refused as OP_ID_REUSE.
     """
-    if not isinstance(data, dict) or set(data) != FIELDS:
+    if not is_dict(data) or frozenset(data) != FIELDS:
         raise ValueError("INVALID_ENVELOPE")
-    out = dict(data)
+    # Every key is one of FIELDS, so the filter keeps them all, in order.
+    out: dict[str, Any] = {key: value for key, value in data.items() if isinstance(key, str)}
     for field in ("op_id", "device_id"):
-        if not isinstance(data[field], str) or not UUID.fullmatch(data[field]):
+        value = data[field]
+        if not isinstance(value, str) or not UUID.fullmatch(value):
             raise ValueError("INVALID_ENVELOPE")
-        out[field] = data[field].lower()
-    if not isinstance(data["operation"], str) or data["operation"] not in _ENTITY_TYPES:
+        out[field] = value.lower()
+    operation = data["operation"]
+    if not isinstance(operation, str) or operation not in _ENTITY_TYPES:
         raise ValueError("INVALID_ENVELOPE")
-    if data["entity_type"] != _ENTITY_TYPES[data["operation"]]:
+    if data["entity_type"] != _ENTITY_TYPES[operation]:
         raise ValueError("INVALID_ENVELOPE")
-    if not isinstance(data["payload"], dict):
+    if not is_dict(data["payload"]):
         raise ValueError("INVALID_ENVELOPE")
     value = data["entity_id"]
     if not isinstance(value, str) or not value.strip() or value != value.strip() or len(value) > MAX_ID_CHARS:
@@ -75,7 +92,7 @@ def normalize_envelope(data):
     return out
 
 
-def normalize_timestamp(value):
+def normalize_timestamp(value: object) -> str:
     """A bounded, timezone-aware ISO-8601 instant, canonicalized to UTC."""
     if not isinstance(value, str) or len(value) > 40:
         raise ValueError("INVALID_ENVELOPE")
@@ -88,7 +105,7 @@ def normalize_timestamp(value):
         raise ValueError("INVALID_ENVELOPE") from None
 
 
-def normalize_dependencies(value, op_id):
+def normalize_dependencies(value: object, op_id: str) -> list[str]:
     """Same-device prerequisite op ids; empty is the common case.
 
     Self-dependency, duplicates and non-UUIDs are envelope errors. Whether
@@ -96,9 +113,9 @@ def normalize_dependencies(value, op_id):
     lookup, because a retry of a well-formed dependent must not burn a new
     op_id merely because it arrived a moment too soon.
     """
-    if not isinstance(value, list) or len(value) > MAX_DEPENDENCIES:
+    if not is_list(value) or len(value) > MAX_DEPENDENCIES:
         raise ValueError("INVALID_ENVELOPE")
-    seen = []
+    seen: list[str] = []
     for item in value:
         if not isinstance(item, str) or not UUID.fullmatch(item):
             raise ValueError("INVALID_ENVELOPE")
@@ -109,14 +126,8 @@ def normalize_dependencies(value, op_id):
     return seen
 
 
-
-
-def request_hash(op):
+def request_hash(op: Mapping[str, object]) -> str:
     return hashlib.sha256(json.dumps(op, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
-
-
-
 
 
 # Registration is explicit and lives here so the set of operations PRKS
