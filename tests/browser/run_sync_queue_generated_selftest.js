@@ -597,6 +597,51 @@ async function lateAck(device, choose) {
 
 /* ---- properties ---- */
 
+const editBaseOf = async device => {
+    const held = await device.cache.getEntity('playlist-edit-base', PLAYLIST);
+    return held && held.value && held.value.fields ? held.value.fields : {};
+};
+
+/* Every pair the edit base holds is one the server held: the canonical
+ * text at that revision. An older pair is valid. A stamp MUST name the
+ * acknowledged write of this field that produced that revision. */
+async function checkPlaylistEditBase(device) {
+    const fields = await editBaseOf(device);
+    for (const name of PLAYLIST_FIELDS) {
+        const entry = fields[name];
+        if (entry == null) continue;
+        if (device.server.playlistHistory.get(name)[entry.revision] !== entry.value) {
+            throw new Error('the Playlist ' + name + ' edit base pairs ' + JSON.stringify(entry.value) +
+                ' with revision ' + entry.revision + ', which the server never held together');
+        }
+        if (entry.ackOp === undefined) continue;
+        const stamped = device.server.ledger.get(entry.ackOp);
+        if (!stamped || stamped.body.code !== 'ACKNOWLEDGED' || stamped.op.operation !== 'SET_PLAYLIST_FIELD' ||
+            stamped.op.payload.field !== name || stamped.body.server_revision !== entry.revision) {
+            throw new Error('the Playlist ' + name + ' edit base carries the stamp of a write that did not produce revision ' +
+                entry.revision);
+        }
+    }
+}
+
+/* An edit base at the base pair of a write that this drain acknowledged and
+ * retired MUST move along it: left behind, the next Edit would conflict
+ * with this device's own write. */
+async function checkEditBaseMoved(device, before, queued) {
+    const after = await editBaseOf(device);
+    const left = new Set((await device.store.listOperations()).map(op => op.op_id));
+    for (const op of queued) {
+        const entry = before[op.payload.field];
+        const answer = device.server.ledger.get(op.op_id);
+        if (left.has(op.op_id) || !answer || answer.body.code !== 'ACKNOWLEDGED' || !answer.body.changed ||
+            !entry || entry.revision !== op.base_revision) continue;
+        const now = after[op.payload.field];
+        if (!now || now.revision < answer.body.server_revision) {
+            throw new Error('the Playlist ' + op.payload.field + ' edit base stayed behind this device\'s own acknowledged write');
+        }
+    }
+}
+
 async function checkSafety(device, live) {
     const { server } = device;
     for (const id of server.received) {
@@ -623,6 +668,7 @@ async function checkSafety(device, live) {
     if (live && rows.some(op => op.status === 'syncing')) {
         throw new Error('a row stayed syncing after its owner drained');
     }
+    await checkPlaylistEditBase(device);
 }
 
 async function converge(device) {
@@ -632,7 +678,10 @@ async function converge(device) {
             await device.store.resolveConflict(op.op_id, false);
             device.owed.delete(scopeOf(op));
         }
+        const before = await editBaseOf(device);
+        const queued = (await device.store.listOperations()).filter(op => op.operation === 'SET_PLAYLIST_FIELD');
         await drain(device, 'none');
+        await checkEditBaseMoved(device, before, queued);
         await checkSafety(device, true);
         if (!(await device.store.listOperations()).length) break;
     }
@@ -748,7 +797,13 @@ async function runSteps(steps) {
         switch (step.kind) {
             case 'read': await read(device, step.part); outcome = 'read'; break;
             case 'edit': outcome = await guardedEdit(device, step.scope, choose); break;
-            case 'drain': outcome = await drain(device, step.fault); break;
+            case 'drain': {
+                const before = await editBaseOf(device);
+                const queued = (await device.store.listOperations()).filter(op => op.operation === 'SET_PLAYLIST_FIELD');
+                outcome = await drain(device, step.fault);
+                if (outcome === 'drained') await checkEditBaseMoved(device, before, queued);
+                break;
+            }
             case 'remote':
                 server.remoteEdit(step.scope, choose);
                 device.remoteTouched.add(step.scope);
@@ -908,6 +963,13 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'none' },
         { kind: 'edit', scope: 'playlist:title', choice: 0.8084880104288459 },
         { kind: 'edit', scope: 'playlist:title', choice: 0.2054593632929027 },
+    ],
+    // #1534 review: a sequence ending on the ACK of a canonicalised title MUST leave the stored pair.
+    playlist_edit_base_after_final_ack: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.375 },
+        { kind: 'drain', fault: 'none' },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [
