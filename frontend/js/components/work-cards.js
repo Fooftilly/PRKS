@@ -159,6 +159,7 @@ function prksWorkBrowseModeToggleHtml(hiddenId) {
             `<div class="work-browse-mode" data-prks-role="work-browse-mode">` +
             prksSegmentedControlHtml(id, 'Work browse layout', labels, selected, '', {
                 compact: true,
+                icons: { Cards: 'layout-grid', List: 'list' },
             }) +
             `</div>`
         );
@@ -167,7 +168,7 @@ function prksWorkBrowseModeToggleHtml(hiddenId) {
         `<div class="work-browse-mode" data-prks-role="work-browse-mode">` +
         `<div class="prks-segmented-wrap prks-segmented-wrap--compact">` +
         `<input type="hidden" id="${prksWorkCardsEscapeHtml(id)}" value="${prksWorkCardsEscapeHtml(selected)}">` +
-        `<div class="prks-segmented prks-segmented--compact" role="radiogroup" aria-label="Work browse layout">` +
+        `<div class="prks-segmented prks-segmented--normal prks-segmented--compact" role="radiogroup" aria-label="Work browse layout">` +
         labels
             .map((l) => {
                 const on = l === selected;
@@ -222,6 +223,7 @@ function prksBindWorkBrowseMode(root, options) {
         const hidden = wrap.querySelector('input[type="hidden"]');
         const seg = wrap.querySelector('.prks-segmented');
         if (!seg) return;
+        if (typeof window.prksRefreshIcons === 'function') window.prksRefreshIcons(wrap);
         if (hidden && typeof prksBindSegmentedHidden === 'function' && hidden.id) {
             prksBindSegmentedHidden(hidden.id);
         }
