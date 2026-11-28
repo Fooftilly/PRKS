@@ -10,7 +10,8 @@ syntax has a clear approved replacement/boundary.
 
 The checks live in ``scripts/invariants/`` by topic: ``boundaries`` (the
 reviewed homes of each primitive), ``provenance`` (value tracking),
-``code_rules`` (the AST rules), ``pyright_slice`` and ``schema_snapshots``.
+``code_rules`` (the AST rules), ``allowlist_entries`` (stale allowlist
+entries), ``pyright_slice`` and ``schema_snapshots``.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ _ROOT = str(Path(__file__).resolve().parents[1])
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
+from scripts.invariants.allowlist_entries import check_allowlists  # noqa: E402
 from scripts.invariants.code_rules import (  # noqa: E402
     check_repo,
     check_source,
@@ -47,6 +49,7 @@ __all__ = [
     "REPO_ROOT",
     "SCHEMA_VERSION_SNAPSHOT_ALLOWLIST",
     "Finding",
+    "check_allowlists",
     "check_pyright_configs",
     "check_repo",
     "check_source",
@@ -68,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     findings = check_repo(args.root.resolve())
+    findings.extend(check_allowlists(args.root.resolve()))
     findings.extend(check_pyright_configs(args.root.resolve()))
     findings.extend(check_test_schema_snapshots_repo(args.root.resolve()))
     if findings:

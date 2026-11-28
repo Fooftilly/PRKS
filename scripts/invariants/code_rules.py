@@ -3,23 +3,15 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from typing import Callable, Iterable, Sequence
+from typing import Iterable, Sequence
 
 from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
     BANNED_ZIPFILE_METHOD,
-    CONDITIONAL_ADOPTION_GUARDS,
-    MANAGED_PDF_ADOPTION_GUARD,
-    MANAGED_PDF_REMOVE_CAPABILITIES,
     OS_FSYNC_ALLOWLIST,
     OS_REPLACE_ALLOWLIST,
-    RAW_MANAGED_PDF_UNLINK_HELPERS,
     RAW_REMOVE_CALLS,
-    WEAK_ALIAS_AUTHORITY_SINKS,
-    WORK_FILE_PATH_CAPABILITIES,
-    WORK_FILE_PATH_SINKS,
-    _DICT_MUTATORS,
     _LOOP_PROCESS_METHODS,
     _MAX_PARTIAL_DEPTH,
     _OPEN_CALLS,
@@ -30,19 +22,14 @@ from .boundaries import (
     _PATH_UNBOUND_UNLINK,
     _PATH_WRITE_METHODS,
     _PROCESS_MODULES,
-    _SQL_EXECUTE_METHODS,
-    _SQL_TEXT_KEYWORDS,
     _TEMPFILE_DIR_ARG,
     is_http_adapter_module,
 )
 from .provenance import (
     _ARCHIVE,
-    _AdoptionGuard,
     _BOUND_PATH_RENAME,
     _Binding,
     _ClassInfo,
-    _DICT_DIRTY,
-    _FACT_TAGS,
     _FuncInfo,
     _MANAGED,
     _PATH,
@@ -50,30 +37,21 @@ from .provenance import (
     _Scope,
     _State,
     _UNSET,
-    _WEAK,
     _arguments_pairs,
     _attr_key,
     _binding_pairs,
-    _branch_values,
-    _call_argument_facts,
     _call_identities,
-    _callee_leaf_names,
-    _canonical_capability_names,
     _class_infos,
     _copy_state,
-    _dict_file_path_value,
     _enclosing_class,
     _expr_facts,
-    _facts_of,
     _function_params,
     _getattr_as_attribute,
-    _identity_passed_names,
     _is_builtin,
     _is_partial_call,
     _is_path_class_expr,
     _is_staticmethod,
     _is_super_call,
-    _is_unbound_method_call,
     _is_zip_archive_expr,
     _is_zip_class_expr,
     _iter_scope_nodes,
@@ -86,7 +64,6 @@ from .provenance import (
     _pattern_pairs,
     _positional_or_keyword,
     _process_primitives,
-    _proven_owned,
     _qualified_names,
     _resolve,
     _terminates,
@@ -110,23 +87,12 @@ class _InvariantVisitor(ast.NodeVisitor):
         self._function_registry = {} if function_registry is None else function_registry
         self.scopes: list[_Scope] = []
         self.findings: list[Finding] = []
-        # Enclosing def/class names, for function-level capability exemptions.
-        self._qualname: list[str] = []
-        # Every ``(scope, name)`` a guarded dict was marked dirty in. The tag
-        # is added outside ``_bind``, so ``summary``-based widening (loop tops,
-        # exception handlers) cannot see it; this log can.
-        self._dirty_log: list[tuple[_Scope, str]] = []
         # Inner ``partial(...)`` calls already checked as part of the outer
         # partial they were flattened into (whose keywords may override theirs).
         self._flattened_partials: set[int] = set()
         # Provenance of a partial's pre-bound arguments where it was built, so
         # a later invocation judges them as they were bound (INV-ADAPTER-001).
         self._prebound_facts: dict[int, set[_Binding]] = {}
-
-    @property
-    def _function(self) -> tuple[str, str]:
-        """``(relpath, "Class.method")`` of the def being walked."""
-        return (self.relpath, ".".join(self._qualname))
 
     def _declared_targets(self, nodes: list[ast.AST]) -> dict[str, _Scope]:
         """``global`` / ``nonlocal`` names of the innermost scope -> owning scope."""
@@ -248,27 +214,6 @@ class _InvariantVisitor(ast.NodeVisitor):
         """State at the top of a loop, including later-iteration bindings."""
         return self._with_body_bindings(self.scopes[-1].current, nodes)
 
-    def _run_loop(self, entry: _State, run: Callable[[_State], _State]) -> tuple[_State, _State]:
-        """Run a loop body from ``entry`` until no new dict is dirtied.
-
-        A guarded dict dirtied anywhere in the body (including just before a
-        ``break``/``continue``) reaches later iterations and the loop exit, so
-        the entry is widened and the body re-walked; findings from the
-        discarded walk are dropped. Only bodies that dirty a dict re-run.
-        """
-        while True:
-            findings, mark = len(self.findings), len(self._dirty_log)
-            body_end = run(entry)
-            dirtied = {
-                name
-                for name in self._dirtied_since(mark)
-                if name in entry and _DICT_DIRTY not in entry[name]
-            }
-            if not dirtied:
-                return entry, body_end
-            del self.findings[findings:]
-            entry = self._with_dirty(entry, dirtied)
-
     def _finish_loop(self, entry: _State, body_end: _State, orelse: list[ast.stmt]) -> None:
         after = _merge_states(entry, body_end)
         self.scopes[-1].current = _merge_states(after, self._run_branch(after, orelse))
@@ -299,10 +244,8 @@ class _InvariantVisitor(ast.NodeVisitor):
         self._bind_node(node)
         info = self.scopes[0].function_registry.setdefault(id(node), _FuncInfo())
         self._push(node.body, params=param_pairs, function_info=info)
-        self._qualname.append(node.name)
         for stmt in node.body:
             self.visit(stmt)
-        self._qualname.pop()
         self._pop()
 
     def _param_pairs(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> _Pairs:
@@ -326,10 +269,7 @@ class _InvariantVisitor(ast.NodeVisitor):
         for default in [*args.defaults, *(d for d in args.kw_defaults if d is not None)]:
             self.visit(default)
         self._push([], params=_arguments_pairs(args, self.scopes))
-        # Runs later, so it never inherits the enclosing capability exemption.
-        self._qualname.append("<lambda>")
         self.visit(node.body)
-        self._qualname.pop()
         self._pop()
 
     def _describe_class(self, node: ast.ClassDef) -> _ClassInfo:
@@ -362,10 +302,8 @@ class _InvariantVisitor(ast.NodeVisitor):
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 self._push(stmt.body, params=self._param_pairs(stmt))
                 self._pop()
-        self._qualname.append(node.name)
         for stmt in node.body:
             self.visit(stmt)
-        self._qualname.pop()
         self._pop()
         self._bind_node(node)
 
@@ -375,9 +313,6 @@ class _InvariantVisitor(ast.NodeVisitor):
         lazy = isinstance(node, ast.GeneratorExp)
         self._push([], is_comprehension=True)
         self.scopes[-1].is_lazy = lazy
-        if lazy:
-            # A generator body runs later: no capability exemption carries over.
-            self._qualname.append("<genexpr>")
         for generator in node.generators:
             self.visit(generator.iter)
             self._bind(_loop_target_pairs(generator.target, generator.iter, self.scopes))
@@ -388,8 +323,6 @@ class _InvariantVisitor(ast.NodeVisitor):
             self.visit(node.value)
         else:
             self.visit(node.elt)
-        if lazy:
-            self._qualname.pop()
         self._pop()
 
     visit_ListComp = _visit_comprehension
@@ -415,25 +348,18 @@ class _InvariantVisitor(ast.NodeVisitor):
         self._check_adapter_process_import(node)
         self._bind_node(node)
 
-    def visit_Assign(self, node: ast.Assign) -> None:
+    def _visit_assignment(self, node: ast.Assign | ast.AnnAssign | ast.AugAssign) -> None:
         self.generic_visit(node)
-        for target in node.targets:
-            self._check_guarded_dict_store(target, node.value)
         self._bind_node(node)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self._visit_assignment(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
-        self.generic_visit(node)
-        if node.value is not None:
-            self._check_guarded_dict_store(node.target, node.value)
-        self._bind_node(node)
+        self._visit_assignment(node)
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
-        self.generic_visit(node)
-        self._check_guarded_dict_store(node.target, None)
-        if isinstance(node.op, ast.BitOr):
-            # ``d |= {...}`` updates in place, possibly through an alias.
-            self._forget_all_guarded_dicts()
-        self._bind_node(node)
+        self._visit_assignment(node)
 
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
         self.generic_visit(node)
@@ -458,12 +384,11 @@ class _InvariantVisitor(ast.NodeVisitor):
 
         def run(entry: _State) -> _State:
             self.scopes[-1].current = _copy_state(entry)
-            self._check_guarded_dict_store(node.target, None)
             self._bind_node(node)
             return self._run_branch(self.scopes[-1].current, node.body)
 
-        entry, body_end = self._run_loop(self._loop_entry_state(node.body), run)
-        self._finish_loop(entry, body_end, node.orelse)
+        entry = self._loop_entry_state(node.body)
+        self._finish_loop(entry, run(entry), node.orelse)
 
     def visit_For(self, node: ast.For) -> None:
         self._visit_loop(node)
@@ -483,7 +408,7 @@ class _InvariantVisitor(ast.NodeVisitor):
             after_test = self.scopes[-1].current
             return self._run_branch(after_test, node.body)
 
-        _, body_end = self._run_loop(self._loop_entry_state([node.test, *node.body]), run)
+        body_end = run(self._loop_entry_state([node.test, *node.body]))
         self._finish_loop(after_test, body_end, node.orelse)
 
     def visit_If(self, node: ast.If) -> None:
@@ -504,15 +429,9 @@ class _InvariantVisitor(ast.NodeVisitor):
 
     def _visit_try_statement(self, node: ast.Try | ast.TryStar) -> None:
         before = _copy_state(self.scopes[-1].current)
-        mark = len(self._dirty_log)
         body_end = self._run_branch(before, node.body)
         # A handler can start after any statement of the body.
-        handler_start = _merge_states(
-            body_end,
-            self._with_dirty(
-                self._with_body_bindings(before, node.body), self._dirtied_since(mark)
-            ),
-        )
+        handler_start = _merge_states(body_end, self._with_body_bindings(before, node.body))
         flows = [
             (self._run_branch(handler_start, [handler]), _terminates(handler.body))
             for handler in node.handlers
@@ -547,201 +466,13 @@ class _InvariantVisitor(ast.NodeVisitor):
         self.scopes[-1].current = _join(flows)
 
     def _visit_with(self, node: ast.With | ast.AsyncWith) -> None:
-        # Items are entered left to right: a later manager's expression runs
-        # while an earlier guard is already held.
-        scope = self.scopes[-1]
-        entered: list[_AdoptionGuard] = []
+        # Items are entered left to right: a later manager's expression sees
+        # the bindings of the earlier ones.
         for item in node.items:
             self.visit(item.context_expr)
             self._bind(_with_pairs(ast.With(items=[item], body=[]), self.scopes))
-            call = self._entered_adoption_guard(item.context_expr)
-            if call is not None:
-                guard = self._enter_adoption_guard(call, item.optional_vars)
-                entered.append(guard)
-                scope.adoption_guards.append(guard)
         for stmt in node.body:
             self.visit(stmt)
-        del scope.adoption_guards[len(scope.adoption_guards) - len(entered) :]
-
-    def _is_adoption_guard_call(self, node: ast.expr) -> bool:
-        return isinstance(node, ast.Call) and MANAGED_PDF_ADOPTION_GUARD in (
-            _canonical_capability_names(node.func, self.scopes)
-        )
-
-    def _entered_adoption_guard(self, node: ast.expr) -> ast.Call | None:
-        """The guard call this context expression actually enters.
-
-        ``guard(...)`` itself. A guard merely constructed inside another
-        context manager -- ``nullcontext(guard(...))`` -- is never entered and
-        does not count.
-
-        ``guard(...) if cond else nullcontext()`` may skip the guard, and
-        which arm runs is runtime state the checker cannot relate to the
-        persisted value; it counts only at the reviewed sites in
-        ``CONDITIONAL_ADOPTION_GUARDS`` (same file, function and condition,
-        guard in the true arm). Anywhere else the body is unguarded.
-        """
-        if isinstance(node, ast.Call) and self._is_adoption_guard_call(node):
-            return node
-        if (
-            isinstance(node, ast.IfExp)
-            and isinstance(node.body, ast.Call)
-            and self._is_adoption_guard_call(node.body)
-            and self._is_nullcontext_call(node.orelse)
-            and (*self._function, ast.unparse(node.test)) in CONDITIONAL_ADOPTION_GUARDS
-        ):
-            return node.body
-        return None
-
-    def _is_nullcontext_call(self, node: ast.expr) -> bool:
-        return isinstance(node, ast.Call) and (
-            "contextlib.nullcontext" in _qualified_names(node.func, self.scopes)
-        )
-
-    def _enter_adoption_guard(self, call: ast.Call, target: ast.expr | None) -> _AdoptionGuard:
-        """Tag the guard's input and yielded name as protected by this guard."""
-        guard = _AdoptionGuard()
-        value = call.args[1] if len(call.args) > 1 else next(
-            (kw.value for kw in call.keywords if kw.arg == "file_path_value"), None
-        )
-        pairs: _Pairs = []
-        if isinstance(value, ast.Name):
-            # The exact value the guard validated and locked; any weak
-            # provenance it had is kept so INV-STORAGE-004 still sees it.
-            weak = {f for f in _expr_facts(value, self.scopes) if f == _WEAK}
-            pairs.append((value.id, {guard.tag("path")} | weak))
-        fields = self._file_path_entry_owner(value)
-        if fields is not None:
-            # Only the guarded identity (plus provenance facts): a later
-            # may-rebinding joins other bindings in, which then disqualify it.
-            facts = _facts_of(_resolve(self.scopes, fields))
-            pairs.append((fields, facts | {("guarded_dict", guard.key)}))
-        if isinstance(target, ast.Name):
-            pairs.append((target.id, {guard.tag("name")}))
-        self._bind(pairs)
-        return guard
-
-    @staticmethod
-    def _file_path_entry_owner(node: ast.expr | None) -> str | None:
-        """``body`` for ``body.get("file_path", ...)`` / ``body["file_path"]``."""
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "get"
-            and isinstance(node.func.value, ast.Name)
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and node.args[0].value == "file_path"
-        ):
-            return node.func.value.id
-        if (
-            isinstance(node, ast.Subscript)
-            and isinstance(node.value, ast.Name)
-            and isinstance(node.slice, ast.Constant)
-            and node.slice.value == "file_path"
-        ):
-            return node.value.id
-        return None
-
-    def _dirtiable_scopes(self) -> list[_Scope]:
-        """Scopes, innermost first, whose flow state a mutation here may reach.
-
-        A comprehension (or nested def/lambda) body mutating an enclosing
-        guarded dict must dirty the scope that owns the binding: the inner
-        scope's state is discarded when it is popped. Class bodies are not
-        enclosing scopes for what is nested in them."""
-        return [self.scopes[-1], *(s for s in reversed(self.scopes[:-1]) if not s.is_class)]
-
-    def _check_guarded_dict_store(self, target: ast.expr, value: ast.expr | None) -> None:
-        """``body["file_path"] = <owned>`` keeps a guarded dict protected; any
-        other write to (possibly) that entry invalidates it.
-
-        Dict identity is not tracked, so a write through *any* other
-        expression (``fields = body; fields["file_path"] = x``) may alias a
-        guarded dict and invalidates every one."""
-        if isinstance(target, ast.Starred):
-            self._check_guarded_dict_store(target.value, None)
-            return
-        if isinstance(target, (ast.Tuple, ast.List)):
-            # ``body["file_path"], x = other, 1``: pair elements when the
-            # shapes line up; otherwise each element's value is unknown.
-            values: Sequence[ast.expr | None] = [None] * len(target.elts)
-            if (
-                isinstance(value, (ast.Tuple, ast.List))
-                and len(value.elts) == len(target.elts)
-                and not any(isinstance(e, ast.Starred) for e in (*target.elts, *value.elts))
-            ):
-                values = value.elts
-            for sub_target, sub_value in zip(target.elts, values):
-                self._check_guarded_dict_store(sub_target, sub_value)
-            return
-        if not isinstance(target, ast.Subscript):
-            return
-        key = target.slice
-        if isinstance(key, ast.Constant) and key.value != "file_path":
-            return
-        if (
-            isinstance(key, ast.Constant)
-            and value is not None
-            and self._is_owned_value(value)
-        ):
-            return
-        self._forget_all_guarded_dicts()
-
-    def _check_guarded_dict_mutation(self, node: ast.Call, leaves: set[str]) -> None:
-        """``d.update(...)`` / ``setdefault`` / ``__setitem__`` on any (possibly
-        aliasing) receiver may replace a guarded dict's file_path; so may any
-        callee the dict escapes to, other than the persistence sink itself."""
-        func = node.func
-        if isinstance(func, ast.Attribute) and func.attr in _DICT_MUTATORS:
-            self._forget_all_guarded_dicts()
-            return
-        if leaves & set(WORK_FILE_PATH_SINKS):
-            return
-        for arg in [*node.args, *(kw.value for kw in node.keywords)]:
-            # ``mutate(body)``, ``mutate(*(body,))``, ``mutate([body])``, ...:
-            # the dict object itself reaches the callee. A read through it
-            # (``helper(body.get("title"))``) does not.
-            if any(
-                any(b[0] == "guarded_dict" for b in _resolve(self.scopes, name))
-                for name in _identity_passed_names(arg)
-            ):
-                # Dict identity is not tracked: ``alias = body; mutate(alias)``
-                # may rewrite ``body`` too, so every guarded alias is dirtied.
-                self._forget_all_guarded_dicts()
-                return
-
-    def _forget_all_guarded_dicts(self) -> None:
-        for scope in self._dirtiable_scopes():
-            for name, bindings in list(scope.current.items()):
-                if any(b[0] == "guarded_dict" for b in bindings):
-                    self._mark_dirty(scope, name)
-
-    def _mark_dirty(self, scope: _Scope, name: str) -> None:
-        scope.current[name] = scope.current[name] | {_DICT_DIRTY}
-        self._dirty_log.append((scope, name))
-
-    def _dirtied_since(self, mark: int) -> set[str]:
-        """Names dirtied in the current scope since ``len(self._dirty_log) == mark``."""
-        scope = self.scopes[-1]
-        return {name for s, name in self._dirty_log[mark:] if s is scope}
-
-    @staticmethod
-    def _with_dirty(state: _State, names: set[str]) -> _State:
-        state = _copy_state(state)
-        for name in names:
-            if name in state:
-                state[name].add(_DICT_DIRTY)
-        return state
-
-    def _active_adoption_guards(self) -> list[_AdoptionGuard]:
-        guards: list[_AdoptionGuard] = []
-        for scope in reversed(self.scopes):
-            guards.extend(scope.adoption_guards)
-            # A nested def/lambda/generator body runs later, outside the guard.
-            if scope.is_lazy or not scope.is_comprehension:
-                break
-        return guards
 
     def visit_With(self, node: ast.With) -> None:
         self._visit_with(node)
@@ -886,191 +617,23 @@ class _InvariantVisitor(ast.NodeVisitor):
             self._check_removal_of(node, primitive, target)
 
     def _check_removal_of(self, node: ast.AST, primitive: str, target: ast.expr | None) -> None:
-        facts = _expr_facts(target, self.scopes)
-        if _WEAK in facts:
-            self._report_weak_alias(node, f"the target of {primitive}")
-        if _MANAGED in facts and self._function not in MANAGED_PDF_REMOVE_CAPABILITIES:
+        if _MANAGED in _expr_facts(target, self.scopes):
             self._report(
                 "INV-STORAGE-002",
                 node,
                 (
-                    f"raw {primitive} of a managed-PDF path (derived from pdfs_dir / "
-                    "safe_pdf_path_under_dir) bypasses survivor-aware cleanup: another "
-                    "Work may still reference, or be adopting, those bytes. Record a "
-                    "pending_pdf_cleanup claim and remove through "
-                    "backend.work_deletion (cleanup_released_managed_pdfs / "
-                    "_remove_managed_pdf), which re-checks live references under "
-                    "managed_pdf_path_lock; roll back a just-minted upload with "
-                    "work_pdf_replace.discard_unowned_managed_pdf"
+                    f"raw {primitive} of a managed-PDF path (derived from pdfs_dir) "
+                    "bypasses the StorageBackend: another Work may still reference those "
+                    "bytes. Remove managed objects through the object lifecycle in "
+                    "backend.domain.objects, which deletes through "
+                    "backend.storage.objects.StorageBackend"
                 ),
             )
-
-    def _check_raw_unlink_helper(self, node: ast.Call, leaves: set[str]) -> None:
-        for helper in sorted(leaves & set(RAW_MANAGED_PDF_UNLINK_HELPERS)):
-            if self._function in RAW_MANAGED_PDF_UNLINK_HELPERS[helper]:
-                continue
-            self._report(
-                "INV-STORAGE-002",
-                node,
-                (
-                    f"{helper}() unlinks a managed PDF without a live-reference "
-                    "re-check and is reserved for rolling back bytes the same request "
-                    "just minted inside backend.pdf.work_pdf_replace. Use "
-                    "work_pdf_replace.discard_unowned_managed_pdf (locked, "
-                    "survivor-checked) or backend.work_deletion cleanup instead"
-                ),
-            )
-
-    def _file_path_sink_value(
-        self, node: ast.Call, leaves: set[str]
-    ) -> tuple[str, ast.expr] | None:
-        values = self._file_path_sink_values(node, leaves)
-        return values[0] if values else None
-
-    def _file_path_sink_values(
-        self, node: ast.Call, leaves: set[str]
-    ) -> list[tuple[str, ast.expr]]:
-        """``(sink, value)`` when the call may persist ``works.file_path``.
-
-        ``value`` is opaque (the ``fields`` dict, a ``**kwargs`` mapping or a
-        ``*args`` sequence) when ``file_path`` cannot be singled out. A dict
-        literal without that key and without ``**spread`` writes nothing.
-        """
-        unbound = _is_unbound_method_call(node.func, self.scopes)
-        found: list[tuple[str, ast.expr]] = []
-        for sink in sorted(leaves & set(WORK_FILE_PATH_SINKS)):
-            base, keyword, is_fields = WORK_FILE_PATH_SINKS[sink]
-            if unbound and sink != "retarget_work_managed_file_path":
-                # ``PRKSDatabase.add_work(db, ...)``: the receiver comes first.
-                base += 1
-            # ``save = partial(db.add_work, "t")``: positionals shift left; one
-            # bound at construction was checked there. A joined binding may
-            # pre-bind different counts on different paths: check each.
-            for prebound in self._partial_prebound_counts(node.func):
-                value = self._call_argument(node, base - prebound, keyword)
-                if value is None:
-                    continue
-                if is_fields and isinstance(value, ast.Dict):
-                    value = _dict_file_path_value(value)
-                    if value is None:
-                        continue
-                found.append((sink, value))
-        return found
-
-    def _partial_prebound_counts(self, func: ast.expr) -> list[int]:
-        """Positionals a ``functools.partial`` bound to ``func`` may pre-supply."""
-        # A bare name or a tracked one-level attribute (``self.save = partial(...)``).
-        counts = {b[1] for b in self._callee_bindings(func) if b[0] == "partial"}
-        return sorted(counts) if counts else [0]
 
     @staticmethod
     def _call_argument(node: ast.Call, index: int, keyword: str) -> ast.expr | None:
-        """The expression a call binds to parameter ``keyword`` (at ``index``).
-
-        A negative ``index`` means a partial already bound that position, so
-        only an explicit keyword can name it; otherwise the resolution order
-        of ``_positional_or_keyword`` applies (a dict-literal ``**`` naming the
-        parameter is as decisive as ``keyword=`` and precedes ``*args``)."""
-        if index < 0:
-            return next((kw.value for kw in node.keywords if kw.arg == keyword), None)
+        """The expression a call binds to parameter ``keyword`` (at ``index``)."""
         return _positional_or_keyword(node, index, (keyword,))
-
-    def _is_owned_value(self, value: ast.expr, *, under_guard: bool = True) -> bool:
-        """A clear / non-managed literal, minted bytes, or a value an active
-        adoption guard validated (its input, its yielded basename, or the
-        fields dict whose ``file_path`` it read). Every branch of a
-        conditional / short-circuit value must qualify on its own.
-        ``under_guard=False`` asks whether it is owned without any guard."""
-        branches = _branch_values(value)
-        if branches is not None and not isinstance(value, (ast.NamedExpr, ast.Await)):
-            return all(self._is_owned_value(branch, under_guard=under_guard) for branch in branches)
-        if isinstance(value, ast.Constant):
-            return not (
-                isinstance(value.value, str) and value.value.strip().startswith("/api/pdfs")
-            )
-        active = {g.key for g in self._active_adoption_guards()} if under_guard else set()
-        if isinstance(value, ast.Name):
-            # Every reaching binding must be this guarded dict: after
-            # ``if c: body = other`` the joined value may be ``other``.
-            identities = [b for b in _resolve(self.scopes, value.id) if b[0] not in _FACT_TAGS]
-            if identities and all(
-                b[0] == "guarded_dict" and b[1] in active for b in identities
-            ):
-                return True
-        owned = _proven_owned(value, self.scopes)
-        if owned is None:
-            return False
-        return all(tag[0] == "minted" or tag[1] in active for tag in owned)
-
-    def _check_file_path_write(self, node: ast.Call, leaves: set[str]) -> None:
-        values = self._file_path_sink_values(node, leaves)
-        weak = next((sink for sink, value in values if _WEAK in _expr_facts(value, self.scopes)), None)
-        if weak is not None:
-            self._report_weak_alias(node, f"the works.file_path written by {weak}()")
-        if self._function not in WORK_FILE_PATH_CAPABILITIES:
-            unowned = next((sink for sink, value in values if not self._is_owned_value(value)), None)
-            if unowned is not None:
-                self._report_adoption(node, f"{unowned}()")
-        if leaves & _SQL_EXECUTE_METHODS:
-            self._check_sql_write(node)
-
-    def _check_sql_write(self, node: ast.Call) -> None:
-        """Raw SQL writing works.file_path / pending_pdf_cleanup."""
-        query = self._sql_argument(node)
-        if query is not None:
-            sql = _expr_facts(query, self.scopes)
-            params = set().union(
-                *(_expr_facts(arg, self.scopes) for arg in node.args if arg is not query),
-                *(_expr_facts(kw.value, self.scopes) for kw in node.keywords if kw.value is not query),
-            )
-            targets = {f[1] for f in sql if f[0] == "sql_write"}
-            # A weak alias interpolated into the SQL text is as much an
-            # authority as one passed as a bound parameter.
-            if targets and _WEAK in (params | sql):
-                self._report_weak_alias(node, f"a SQL write to {', '.join(sorted(targets))}")
-            # Raw SQL cannot say which parameter is file_path, so it is
-            # confined to the persistence primitives even under the guard.
-            if "works.file_path" in targets and self._function not in WORK_FILE_PATH_CAPABILITIES:
-                self._report_adoption(node, "raw SQL writing works.file_path")
-
-    def _sql_argument(self, node: ast.Call) -> ast.expr | None:
-        """The SQL text: first positional (after the receiver of an unbound
-        ``Connection.execute(conn, sql)``), or ``query=`` / ``sql=``."""
-        index = 1 if _is_unbound_method_call(node.func, self.scopes) else 0
-        if len(node.args) > index:
-            return node.args[index]
-        return next((kw.value for kw in node.keywords if kw.arg in _SQL_TEXT_KEYWORDS), None)
-
-    def _report_adoption(self, node: ast.AST, what: str) -> None:
-        self._report(
-            "INV-STORAGE-003",
-            node,
-            (
-                f"{what} persists a works.file_path that is neither proven freshly "
-                "minted nor the value an entered managed_pdf_adoption_guard validated. "
-                "Claiming an EXISTING /api/pdfs/<name> must hold that guard "
-                "(backend.pdf.work_pdf_replace.managed_pdf_adoption_guard: it "
-                "takes managed_pdf_path_lock, re-checks the bytes still exist and "
-                "yields the exact ownership basename to persist), or post-delete "
-                "cleanup can unlink the bytes the new row now points at. New uploads "
-                "persist the name returned by store_new_managed_pdf_bytes/_from_path"
-            ),
-        )
-
-    def _report_weak_alias(self, node: ast.AST, authority: str) -> None:
-        self._report(
-            "INV-STORAGE-004",
-            node,
-            (
-                f"a referenced_managed_pdf_filename() result reaches {authority}. "
-                "That helper is a weak, fail-closed over-approximation (it maps "
-                "traversal, nested and %2F spellings the PDF route cannot serve) and "
-                "may only BLOCK or defer a delete / reject a path. Ownership, "
-                "adoption, cleanup claims and deletion must use the strong "
-                "identities: managed_pdf_filename / owned_managed_pdf_basename / "
-                "managed_basenames_protected_by / row_strongly_references_managed_pdf"
-            ),
-        )
 
     def _flatten_partial(
         self,
@@ -1115,17 +678,9 @@ class _InvariantVisitor(ast.NodeVisitor):
                 node.args[0], node.args[1:], list(node.keywords), node
             )
             self._check_managed_pdf_boundary(prepared)
-            self._check_partial_bound_file_path(prepared)
             return
         self._check_http_adapter_boundary(node)
-        leaves = _callee_leaf_names(node.func, self.scopes)
-        self._check_guarded_dict_mutation(node, leaves)
         self._check_managed_pdf_removal(node)
-        self._check_raw_unlink_helper(node, leaves)
-        self._check_file_path_write(node, leaves)
-        for sink in sorted(leaves & WEAK_ALIAS_AUTHORITY_SINKS):
-            if _WEAK in _call_argument_facts(node, self.scopes):
-                self._report_weak_alias(node, f"{sink}()")
 
     # --- HTTP adapter boundary (INV-ADAPTER-001/002) ------------------------
 
@@ -1313,13 +868,11 @@ class _InvariantVisitor(ast.NodeVisitor):
             "INV-ADAPTER-001",
             node,
             (
-                f"{primitive} writes into a managed-PDF path (derived from pdfs_dir / "
-                "safe_pdf_path_under_dir) from the HTTP adapter. backend/server.py must "
-                "not store managed-PDF bytes itself: that skips the exclusive name "
-                "claim, fsync-before-publish and rollback of unowned bytes. Store or "
-                "replace through backend.pdf.work_pdf_replace "
-                "(store_new_managed_pdf_bytes / store_new_managed_pdf_from_path / "
-                "replace_managed_work_pdf)"
+                f"{primitive} writes into a managed-PDF path (derived from pdfs_dir) "
+                "from the HTTP adapter. The adapter must not store managed-PDF bytes "
+                "itself: that skips the exclusive name claim and fsync-before-publish. "
+                "Store or replace through backend.storage.objects "
+                "(StorageBackend.put_new / replace)"
             ),
         )
 
@@ -1331,10 +884,9 @@ class _InvariantVisitor(ast.NodeVisitor):
                 f"{primitive} may create a file exclusively (open mode 'x', O_EXCL, "
                 "touch(exist_ok=False), or a mode/flags value that is not a literal) "
                 "in the HTTP adapter. An exclusive create claims a filename as storage "
-                "authority, which backend/server.py must not own. Managed PDFs: "
-                "backend.pdf.work_pdf_replace (store_new_managed_pdf_bytes / "
-                "store_new_managed_pdf_from_path / allocate_exclusive_managed_filename); "
-                "other storage: a focused backend module (e.g. "
+                "authority, which the HTTP adapter must not own. Managed files: "
+                "backend.storage.objects (StorageBackend.put_new); other storage: a "
+                "focused backend module (e.g. "
                 "backend.media.derived_cache_publish)"
             ),
         )
@@ -1369,22 +921,6 @@ class _InvariantVisitor(ast.NodeVisitor):
                 self._report_adapter_process(node, f"import of {module}")
                 return
 
-    def _check_partial_bound_file_path(self, prepared: ast.Call) -> None:
-        """A partial may be invoked after the guard exits, so a pre-bound
-        ``file_path`` owned only through that guard is not proven locked
-        where the row is actually written."""
-        leaves = _callee_leaf_names(prepared.func, self.scopes)
-        sink_value = self._file_path_sink_value(prepared, leaves)
-        if sink_value is None or self._function in WORK_FILE_PATH_CAPABILITIES:
-            return
-        sink, value = sink_value
-        if self._is_owned_value(value) and not self._is_owned_value(value, under_guard=False):
-            self._report_adoption(
-                prepared,
-                f"functools.partial({sink}, ...) pre-binding a guard-validated file_path "
-                "(it may run after the guard exits; call the sink inside the guard)",
-            )
-
     def visit_Call(self, node: ast.Call) -> None:
         if (
             isinstance(node.func, ast.Name)
@@ -1410,8 +946,8 @@ class _InvariantVisitor(ast.NodeVisitor):
                         node.lineno,
                         (
                             f"direct shutil.{name}() is forbidden in backend production code; "
-                            "publish managed PDFs through backend.pdf.work_pdf_replace "
-                            "(store_new_managed_pdf_bytes/store_new_managed_pdf_from_path), "
+                            "publish managed files through backend.storage.objects "
+                            "(StorageBackend.put_new / replace), "
                             "or use a domain-specific storage capability"
                         ),
                     )
