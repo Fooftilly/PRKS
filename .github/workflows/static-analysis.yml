@@ -295,6 +295,8 @@ jobs:
       contents: read
     # Advisory: not a required check until it has a track record.
     name: Knip unused code (advisory)
+    # A finding must not fail the nightly master CI conclusion.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 8
 
