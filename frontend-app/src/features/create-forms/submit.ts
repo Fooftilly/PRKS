@@ -156,7 +156,3 @@ export function clearPendingPlaylistAttachIfSame(captured: PlaylistPending | nul
   }
 }
 
-export function playlistFailureMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return 'Could not create playlist.'
-}

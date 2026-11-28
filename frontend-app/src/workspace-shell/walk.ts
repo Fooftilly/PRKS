@@ -1,4 +1,4 @@
-import type { ProjectionNode, ProjectionSplit, WorkspaceProjection } from './types'
+import type { ProjectionNode, WorkspaceProjection } from './types'
 
 export function collectLeafTabIds(node: ProjectionNode | null | undefined): string[] {
   if (!node) return []
@@ -16,8 +16,4 @@ export function visiblePaneTabIds(projection: WorkspaceProjection | null | undef
   const ids = [projection.state.mainTabId]
   if (projection.visualTiled) ids.push(...collectLeafTabIds(projection.state.secondaryTree))
   return ids
-}
-
-export function isSplit(node: ProjectionNode): node is ProjectionSplit {
-  return node.type === 'split'
 }

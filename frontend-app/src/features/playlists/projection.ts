@@ -1,4 +1,4 @@
-import { playlistItemCountLabel, playlistWorkSubtitle } from './format'
+import { playlistWorkSubtitle } from './format'
 import type {
   PlaylistDetail,
   PlaylistDetailAvailability,
@@ -120,4 +120,3 @@ export function buildPlaylistDetailProjection(input: {
   }
 }
 
-export { playlistItemCountLabel }

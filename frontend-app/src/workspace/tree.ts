@@ -5,7 +5,7 @@
  * off tab id / split id rather than object identity.
  */
 import { DEFAULT_NESTED_SPLIT_RATIO } from './constants'
-import { asSplitId, asTabId, type SplitAxis, type SplitId, type WorkspaceLeaf, type WorkspacePaneNode, type WorkspaceSplit } from './types'
+import { asSplitId, asTabId, type SplitId, type WorkspaceLeaf, type WorkspacePaneNode, type WorkspaceSplit } from './types'
 
 export type SplitIdFactory = () => SplitId
 
@@ -345,4 +345,3 @@ export function leafCount(tree: unknown): number {
   return collectLeafTabIds(tree).length
 }
 
-export type { SplitAxis }

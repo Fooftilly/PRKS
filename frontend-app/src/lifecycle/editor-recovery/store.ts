@@ -49,10 +49,6 @@ export class RecoveryStoreError extends Error {
   }
 }
 
-export function isQuotaError(error: unknown): boolean {
-  return error instanceof RecoveryStoreError && error.code === 'quota'
-}
-
 export type DurabilityMode = 'relaxed' | 'default'
 
 export interface RecoveryStoreOptions {
