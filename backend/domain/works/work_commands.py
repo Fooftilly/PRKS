@@ -359,12 +359,12 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
 def _new_asset(objects: StorageBackend, kind: Optional[str], stored_key: str, url: Optional[str],
                provider: Optional[str], provider_id: Optional[str], source_mime: str,
                thumb_url: str, thumb_page: Any, managed: Any = None) -> Any:
-    from backend.domain.works import commands
+    from backend.domain.works import commands, metadata_rules
 
     presentation: dict[str, Any] = {
         "media_type": (source_mime or "").strip() or None,
         "thumb_url": (thumb_url or "").strip() or None,
-        "thumb_page": _thumb_page(thumb_page),
+        "thumb_page": metadata_rules.thumb_page_or_none(thumb_page),
     }
     has_file = managed is not None or bool((stored_key or "").strip())
     if kind == "video":
@@ -402,17 +402,6 @@ def _managed_file(objects: StorageBackend, name: str) -> Any:
         # A key that names no regular file (a directory, a link) is no managed PDF either.
         raise ValueError("the managed PDF does not exist") from None
     return commands.ManagedFile(storage_locator=name, sha256=digest.hexdigest(), byte_size=size)
-
-
-def _thumb_page(value: Any) -> Optional[int]:
-    """SQLite's ``add_work`` rule: a positive integer, else no preferred page."""
-    if value is None or value == "":
-        return None
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number >= 1 else None
 
 
 def mark_opened(db: Database, ctx: RequestContext, work_id: str) -> bool:
