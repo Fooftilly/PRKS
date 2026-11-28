@@ -4,6 +4,8 @@
     const reconcileCore = root.prksSyncReconcile ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
+    const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
+        ? root.prksOfflineOperationOrder(op) : null;
     const unavailable = 'Tag editing not available offline for this Folder yet. Connect once and open the Tags panel to prepare it.';
     function live(ctx, state) {
         return ctx && !ctx.destroyed && ctx.generation === state.generation &&
@@ -121,7 +123,7 @@
         const plan = reconcileCore.applyOwnerAck({
             ackRevision: ack.server_revision,
             heldRevision: state.options ? root.prksFolderTagBase(state.options, ack.tag_id).revision : null,
-            operationCreatedAt: op && op.created_at,
+            operationOrder: operationOrder(op),
         }, {
             get: () => {
                 const folder = ctx.getEntity('folder');

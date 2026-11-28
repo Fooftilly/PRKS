@@ -7,6 +7,8 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+const readOrder = require('./lib/read_order.js');
+readOrder.install();
 require('../../frontend/js/work-source-state.js');
 require('../../frontend/js/sync-runtime.js');
 
@@ -384,7 +386,7 @@ async function payloadAllowance() {
  * trailing convergent block below stages SHORT→WATCH through the sync handler.
  */
 async function reconciliation() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     /* A cached video row carries the identity AND the presentation the server
      * derives from it: the thumbnail of the video it is, and the date it was
      * accessed. Both are rewritten by a source change. */
@@ -405,7 +407,7 @@ async function reconciliation() {
 
     // Operations created after every record above was cached.
     await new Promise(resolve => setTimeout(resolve, 3));
-    const sent = { created_at: new Date().toISOString() };
+    const sent = readOrder.operation();
     // Exactly the shape an acknowledgement carries.
     const ack = { work_id: 'W-1', source: { source_kind: 'video', provider: 'youtube',
         provider_id: 'BBB', source_url: WATCH('BBB'), thumb_url: null, urldate: '2026-09-13' },
@@ -470,7 +472,7 @@ async function reconciliation() {
      * sync handler (not a hand-built reconcileWorkSource call) so the ACK
      * path copies the stored WATCH spelling. Open-editor acceptAck spelling
      * remains a Chromium KEEP. */
-    const convergentCache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const convergentCache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     await convergentCache.putEntity('work', 'W-1', {
         id: 'W-1', title: 'Clip', source_kind: 'video', provider: 'youtube',
         provider_id: 'AAA', source_url: WATCH('AAA'),
@@ -484,7 +486,7 @@ async function reconciliation() {
     globalThis.prksOfflineReconcileWorkSource =
         (result, sentOp) => convergentRuntime.reconcileWorkSource(result, sentOp);
     await new Promise(resolve => setTimeout(resolve, 3));
-    const asked = Object.assign(op('W-1', SHORT('BBB')), { created_at: new Date().toISOString() });
+    const asked = Object.assign(op('W-1', SHORT('BBB')), readOrder.operation());
     const convergentAck = {
         work_id: 'W-1', code: 'ACKNOWLEDGED', changed: false, server_revision: 1,
         provider: 'youtube', provider_id: 'BBB', source_kind: 'video',
@@ -507,7 +509,7 @@ async function reconciliation() {
 
 /* ---- a GET that began before the acknowledgement must lose ---- */
 async function staleRead() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const stale = [{ id: 'W-1', provider_id: 'AAA', source_url: WATCH('AAA') }];
     await cache.putEntity('work', 'W-1', { id: 'W-1', provider_id: 'AAA' });
     await cache.putList('works-browse:index', JSON.parse(JSON.stringify(stale)), '');
@@ -525,7 +527,7 @@ async function staleRead() {
     assert.equal(await offline.reconcileWorkSource({ work_id: 'W-1', server_revision: 1,
         source: { source_kind: 'video', provider: 'youtube', provider_id: 'BBB',
             source_url: WATCH('BBB'), thumb_url: null, urldate: '2026-09-13' } },
-    { created_at: new Date().toISOString() }), true);
+    readOrder.operation()), true);
     release();
     await reading;
     await settle();
