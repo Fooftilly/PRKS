@@ -25,8 +25,10 @@ response fields that are removed or no longer required, and request fields
 or bodies that are newly required. The list is advisory before 1.0 and never
 fails the pull request. A docs-only pull request skips the report. The report
 does not cover changed types, enums, formats, parameters or other status
-codes. A `oneOf` / `anyOf` place whose alternatives it cannot match is listed
-under "The comparison is incomplete here"; review those places by hand. No
+codes. A dropped response alternative and an added request alternative are
+not reported, because neither breaks an existing client. A `oneOf` /
+`anyOf` place whose alternatives it cannot match is listed under "The
+comparison is incomplete here"; review those places by hand. No
 report, or an incomplete one, is not proof of compatibility. Locally:
 `python scripts/ci/openapi_breaking.py --base "$(git rev-parse origin/master)"`. `--base` takes a commit id only.
 
