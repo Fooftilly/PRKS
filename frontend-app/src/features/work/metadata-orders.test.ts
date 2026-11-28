@@ -269,6 +269,16 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/**
+ * An open defect's sequence. It MUST fail with exactly `failure` until the
+ * fix lands; a pass, or any other error, fails the test.
+ */
+function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
+  it(name, async () => {
+    await expect(run()).rejects.toThrow(failure)
+  })
+}
+
 describe('Work metadata tables', () => {
   it('cover every column of the issue with an event, an exit or a reason', () => {
     const columns = new Set([...Object.values(EVENTS).map((event) => event.column), ...Object.keys(NOT_IN_FAMILY)])
@@ -280,8 +290,9 @@ describe('Work metadata tables', () => {
 describe('Work metadata defect sequences', () => {
   // #590: a reload or tab close drops unsaved Edit Metadata changes without a warning.
   // Expected to fail until #590 lands.
-  it.fails('#590 guards unsaved metadata edits on reload and tab close', () =>
-    runOrder(fixed(['edit', 'edit-year']), ['#590']))
+  knownDefect('#590 guards unsaved metadata edits on reload and tab close',
+    /^edit: reload: reload or tab close warns or keeps a draft \(expected true, guards false\)/,
+    () => runOrder(fixed(['edit', 'edit-year']), ['#590']))
 })
 
 describe('Work metadata generated orders', () => {

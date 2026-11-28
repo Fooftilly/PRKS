@@ -68,7 +68,7 @@ Four Vitest files drive the real editor code through seeded, bounded event order
 
 Research Notes orders also mix delayed saves and reads, failed sends, conflicts, leave and return, a same-Work refresh, a reload and a tab close, against the real recovery runtime on the fake IndexedDB. A reload or tab close only dispatches the page's own `pagehide`, which the recovery writers listen to. In some orders the newest recovery write is still in flight then, or IndexedDB refuses it. At the end every save completes, and the server MUST hold the newest edit unless the user still has a decision to make.
 
-An open defect is a `gap` on its table row: generated orders accept what master shows, and the defect's own named sequence checks without the gap and is marked `it.fails`. When the fix lands, that sequence passes, Vitest reports it, and the `gap` and `.fails` go.
+An open defect is a `gap` on its table row: generated orders accept what master shows, and the defect's own named sequence (`knownDefect`) checks without the gap. It MUST fail with that defect's exact message, so an unrelated error still fails the test. When the fix lands, the sequence passes, the test fails, and the `gap` and `knownDefect` go.
 
 ## Research markup differential
 

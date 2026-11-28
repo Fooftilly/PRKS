@@ -263,6 +263,16 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/**
+ * An open defect's sequence. It MUST fail with exactly `failure` until the
+ * fix lands; a pass, or any other error, fails the test.
+ */
+function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
+  it(name, async () => {
+    await expect(run()).rejects.toThrow(failure)
+  })
+}
+
 describe('Person profile tables', () => {
   it('cover every column of the issue with an event or a reason', () => {
     const columns = new Set([...Object.values(EVENTS).map((event) => event.column), ...Object.keys(NOT_IN_FAMILY)])
@@ -274,8 +284,9 @@ describe('Person profile tables', () => {
 describe('Person profile defect sequences', () => {
   // #403: the panel Done discards unsaved profile edits without asking.
   // Expected to fail until #403 lands.
-  it.fails('#403 asks before the panel Done discards unsaved edits', () =>
-    runOrder(fixed(['open', 'edit', 'done']), ['#403']))
+  knownDefect('#403 asks before the panel Done discards unsaved edits',
+    /open edit done: done: panel Done asks before discarding \(expected true, guards false\)/,
+    () => runOrder(fixed(['open', 'edit', 'done']), ['#403']))
 
   it('closes a clean editor on Done without asking', async () => {
     const w = await runOrder(fixed(['open', 'edit', 'cancel', 'done']), ['#403'])

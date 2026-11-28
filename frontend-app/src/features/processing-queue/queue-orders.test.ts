@@ -364,6 +364,16 @@ function setup() {
   })
 }
 
+/**
+ * An open defect's sequence. It MUST fail with exactly `failure` until the
+ * fix lands; a pass, or any other error, fails the test.
+ */
+function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
+  it(name, async () => {
+    await expect(run()).rejects.toThrow(failure)
+  })
+}
+
 describe('Processing card tables', () => {
   it('cover every column of the issue with an event, an exit or a reason', () => {
     const columns = new Set([...Object.values(EVENTS).map((event) => event.column), ...Object.keys(NOT_IN_FAMILY)])
@@ -375,10 +385,12 @@ describe('Processing card tables', () => {
 describe('Processing card defect sequences', () => {
   // #621: a reload or tab close drops unsaved card edits without a warning.
   // Expected to fail until #621 lands.
-  it.fails('#621 guards unsaved card edits on reload and tab close', () => {
-    setup()
-    return runOrder(fixed(['edit', 'edit-year']), ['#621'])
-  })
+  knownDefect('#621 guards unsaved card edits on reload and tab close',
+    /^edit: reload: reload or tab close warns or keeps a draft \(expected true, guards false\)/,
+    () => {
+      setup()
+      return runOrder(fixed(['edit', 'edit-year']), ['#621'])
+    })
 
   it('claims no save on a pristine card or after an unsaved edit is typed back', async () => {
     setup()

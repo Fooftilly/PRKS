@@ -9,7 +9,7 @@
  * may happen and what it does to the user's intent. Every order checks both
  * after every step, and checks convergence when it ends. A claim with a `gap`
  * names an open defect: generated orders accept what master shows, and the
- * defect's own sequence, marked `it.fails`, does not.
+ * defect's own sequence, a `knownDefect`, does not and MUST fail exactly that way.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
@@ -328,8 +328,8 @@ type EventName =
 
 /**
  * Event table. `column` names the issue's column the event exercises; `when`
- * says when the event may happen; `run` drives the real editor and returns
- * the user's new intent when the event changes it.
+ * says when the event may happen; `run` drives the real editor and records
+ * any change to the user's intent in the world.
  */
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
   edit: {
@@ -586,6 +586,16 @@ afterEach(async () => {
   await settle()
 })
 
+/**
+ * An open defect's sequence. It MUST fail with exactly `failure` until the
+ * fix lands; a pass, or any other error, fails the test.
+ */
+function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
+  it(name, async () => {
+    await expect(run()).rejects.toThrow(failure)
+  })
+}
+
 describe('Research Notes tables', () => {
   it('cover every column of the issue with an event, and weigh every event', () => {
     const columns = new Set(Object.values(EVENTS).map((event) => event.column))
@@ -606,13 +616,15 @@ describe('Research Notes defect sequences', () => {
     runOrder(fixed(['rapid-edit', 'autosave', 'settle', 'navigate', 'send-fails', 'navigate', 'cancel', 'autosave', 'ack', 'settle'])))
 
   // #609: a refused save still read as queued. Expected to fail until #609 lands.
-  it.fails('#609 does not say "Waiting to sync" for a body the server refused', () =>
-    runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']), ['#609']))
+  knownDefect('#609 does not say "Waiting to sync" for a body the server refused',
+    /^edit autosave settle conflict: "Waiting to sync" claims the shown body is queued and will sync/,
+    () => runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']), ['#609']))
 
   // Not yet filed: an unsent edit undone after a same-Work refresh comes back on reload.
   // Expected to fail until that fix lands.
-  it.fails('restores the undone body, not the older one, after a refresh and a reload', () =>
-    runOrder(fixed(['edit', 'autosave', 'owner-replaced', 'cancel', 'autosave', 'reload']), [STALE_LINEAGE]))
+  knownDefect('restores the undone body, not the older one, after a refresh and a reload',
+    /^edit autosave owner-replaced cancel autosave reload: editor lost the newest edit: expected 'Saved note\. w1' to be 'Saved note\.'/,
+    () => runOrder(fixed(['edit', 'autosave', 'owner-replaced', 'cancel', 'autosave', 'reload']), [STALE_LINEAGE]))
 
   // Outside that state no stale body may come back: a refresh, a new edit and a
   // tab close whose recovery commit fails restore the new edit.
