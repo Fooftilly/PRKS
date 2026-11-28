@@ -3666,6 +3666,11 @@ class DynamicImportTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self._codes(source), [])
 
+    def test_backend_literal_with_computed_level_is_never_exempt(self):
+        source = "def f(level):\n    return __import__('backend.web', level=level)\n"
+        self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+        self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])
+
     def test_computed_dunder_import_level_needs_the_allowlist(self):
         cases = {
             "variable": "def f(n):\n    return __import__('json', level=n)\n",

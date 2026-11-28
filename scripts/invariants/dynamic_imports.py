@@ -88,19 +88,24 @@ def dynamic_import_findings(call: ast.Call, callees: set[str], relpath: str) -> 
     callee = matched[0]
     name = callee.rsplit(".", 1)[1]
     argument = _module_argument(call)
+    literal = (
+        argument.value
+        if isinstance(argument, ast.Constant) and isinstance(argument.value, str)
+        else None
+    )
     level = _import_level(call) if callee in _DUNDER_IMPORTS else 0
     if level > 0:
         message = (
             f"{name}() with level={level} is a relative backend import hidden "
             "from Import Linter; use an import statement"
         )
-    elif level == 0 and isinstance(argument, ast.Constant) and isinstance(argument.value, str):
-        if not argument.value.startswith(("backend", ".")):
-            return []
+    elif literal is not None and literal.startswith(("backend", ".")):
         message = (
-            f"{name}({argument.value!r}) hides a backend import from Import Linter; "
+            f"{name}({literal!r}) hides a backend import from Import Linter; "
             "use an import statement"
         )
+    elif level == 0 and literal is not None:
+        return []
     elif relpath in DYNAMIC_IMPORT_ALLOWLIST:
         return []
     else:
