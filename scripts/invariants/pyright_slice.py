@@ -154,6 +154,11 @@ PYRIGHT_TYPED_SLICE_STRICT = (
     "backend/api/folders.py",
     "backend/api/work_roles.py",
     "backend/api/annotations.py",
+    "backend/domain/identity/library_scope.py",
+    "backend/domain/objects/lifecycle.py",
+    "backend/domain/objects/ingest.py",
+    "backend/sync/envelope.py",
+    "backend/sync/protocol.py",
 )
 # "basic" is no longer accepted: the slice was raised to "standard" in #69
 # slice 6, and a lower mode would silently drop the checks that added.

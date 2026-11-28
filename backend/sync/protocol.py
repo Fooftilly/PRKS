@@ -206,9 +206,9 @@ def _unstorable(value: object) -> bool:
         return "\x00" in value or _SURROGATE.search(value) is not None
     if isinstance(value, float):
         return not math.isfinite(value)
-    if isinstance(value, dict):
+    if rules.is_dict(value):
         return any(_unstorable(key) or _unstorable(item) for key, item in value.items())
-    if isinstance(value, list):
+    if rules.is_list(value):
         return any(_unstorable(item) for item in value)
     return False
 

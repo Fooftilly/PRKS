@@ -131,7 +131,9 @@
     "backend/api/annotations.py",
     "backend/domain/identity/library_scope.py",
     "backend/domain/objects/lifecycle.py",
-    "backend/domain/objects/ingest.py"
+    "backend/domain/objects/ingest.py",
+    "backend/sync/envelope.py",
+    "backend/sync/protocol.py"
   ],
   "extraPaths": [
     "scripts"
