@@ -232,7 +232,7 @@ A broken contract prints the import chain. Move the code to the layer that owns 
 
 The same job runs `python scripts/ci/import_contract_fixtures.py`. It copies the tracked `backend/` tree to a temporary directory and plants imports there; the checkout does not change. For each contract, a negative fixture MUST break it and a positive fixture MUST keep it. The fixture table in the script MUST equal `.importlinter`, so a removed or weakened contract fails. Change the table together with the contract.
 
-Import Linter reads `import` statements only. The invariant check `scripts/check_invariants.py` (INV-IMPORT-001) therefore refuses `importlib.import_module`, `__import__` and `importlib.util.find_spec` in production Python when the module name is a literal that starts with `backend` or `.`, or is computed outside the reviewed allowlist in `scripts/invariants/boundaries.py`. The rule does not follow a stored function, `getattr`, `sys.modules`, `runpy` or `exec`.
+Import Linter reads `import` statements only. The invariant check `scripts/check_invariants.py` (INV-IMPORT-001) therefore refuses `importlib.import_module`, `__import__` and `importlib.util.find_spec` in production Python when the module name is a literal that starts with `backend` or `.`, when an `__import__` call has a `level` above 0, or when the name or level is computed outside the reviewed allowlist in `scripts/invariants/boundaries.py`. The rule does not follow a stored function, `getattr`, `sys.modules`, `runpy` or `exec`.
 
 ## UX tour and screenshots
 

@@ -3646,6 +3646,37 @@ class DynamicImportTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
 
+    def test_blocks_relative_dunder_import_levels(self):
+        cases = {
+            "positional": "__import__('web', globals(), None, [], 2)\n",
+            "keyword": "__import__('web', level=1)\n",
+            "builtins": "import builtins\nbuiltins.__import__('web', None, None, (), 1)\n",
+            "importlib": "import importlib\nimportlib.__import__('web', level=2)\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+                self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])
+
+    def test_dunder_import_level_zero_is_absolute(self):
+        for source in (
+            "__import__('json', level=0)\n",
+            "__import__('json', None, None, (), 0)\n",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self._codes(source), [])
+
+    def test_computed_dunder_import_level_needs_the_allowlist(self):
+        cases = {
+            "variable": "def f(n):\n    return __import__('json', level=n)\n",
+            "starred": "def f(a):\n    return __import__('json', *a)\n",
+            "kwargs": "def f(k):\n    return __import__('json', **k)\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+                self.assertEqual(self._codes(source, self._ALLOWED), [])
+
     def test_allowlist_never_exempts_a_backend_literal(self):
         source = "import importlib\nimportlib.import_module('backend.web')\n"
         self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])

@@ -6,9 +6,11 @@ contract in ``.importlinter``. This rule reports each call of
 ``importlib.import_module``, ``importlib.__import__``, ``__import__`` or
 ``importlib.util.find_spec`` in production Python whose module name is:
 
-- a string literal that starts with ``backend`` or ``.`` (inside
-  ``backend/`` a relative name is always a backend module), or
-- not a string literal, outside ``DYNAMIC_IMPORT_ALLOWLIST``.
+- a string literal that starts with ``backend`` or ``.``, or an
+  ``__import__`` call with a ``level`` above 0 (inside ``backend/`` a
+  relative name is always a backend module), or
+- not a string literal, or an ``__import__`` call whose ``level`` is not a
+  literal, outside ``DYNAMIC_IMPORT_ALLOWLIST``.
 
 Limits: the rule resolves names bound by ``import`` and ``from ... import``
 statements and the bare ``__import__`` builtin. It does not follow a function
@@ -73,6 +75,32 @@ def _module_argument(call: ast.Call) -> ast.expr | None:
     return None
 
 
+_DUNDER_IMPORTS = frozenset({"builtins.__import__", "importlib.__import__"})
+_LEVEL_POSITION = 4
+_UNKNOWN = -1
+
+
+def _import_level(call: ast.Call) -> int:
+    """The ``level`` of an ``__import__`` call; ``_UNKNOWN`` when computed."""
+    if any(keyword.arg is None for keyword in call.keywords):
+        return _UNKNOWN
+    level: ast.expr | None = next(
+        (keyword.value for keyword in call.keywords if keyword.arg == "level"), None
+    )
+    for index, arg in enumerate(call.args):
+        if isinstance(arg, ast.Starred):
+            return _UNKNOWN if level is None else _level_value(level)
+        if index == _LEVEL_POSITION:
+            level = arg
+    return 0 if level is None else _level_value(level)
+
+
+def _level_value(node: ast.expr) -> int:
+    if isinstance(node, ast.Constant) and type(node.value) is int and node.value >= 0:
+        return node.value
+    return _UNKNOWN
+
+
 def check_dynamic_imports(tree: ast.Module, relpath: str) -> list[Finding]:
     aliases = {
         name: target
@@ -88,7 +116,18 @@ def check_dynamic_imports(tree: ast.Module, relpath: str) -> list[Finding]:
             continue
         name = callee.rsplit(".", 1)[1]
         argument = _module_argument(node)
-        if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+        level = _import_level(node) if callee in _DUNDER_IMPORTS else 0
+        if level > 0:
+            findings.append(
+                Finding(
+                    CODE,
+                    relpath,
+                    node.lineno,
+                    f"{name}() with level={level} is a relative backend import hidden "
+                    "from Import Linter; use an import statement",
+                )
+            )
+        elif level == 0 and isinstance(argument, ast.Constant) and isinstance(argument.value, str):
             if argument.value.startswith(("backend", ".")):
                 findings.append(
                     Finding(
