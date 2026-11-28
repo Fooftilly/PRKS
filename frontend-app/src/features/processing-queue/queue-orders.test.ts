@@ -193,6 +193,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     when: () => saves.length > 0,
     run: (w) => {
       const save = saves.shift()!
+      expectSent(w, save)
       writes += 1
       if (save.revision !== server.revision) {
         // Saved elsewhere since this card was painted: refused with the item as it now is.
@@ -212,7 +213,9 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     column: 'acknowledged',
     when: () => saves.length > 0,
     run: (w) => {
-      saves.shift()!.reject(new Error('network'))
+      const save = saves.shift()!
+      expectSent(w, save)
+      save.reject(new Error('network'))
       writes += 1
       w.submitted = null
       w.failed = true
@@ -254,6 +257,12 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
 const NOT_IN_FAMILY: Record<string, string> = {
   autosave: 'the card saves only by Save draft',
   reload: 'covered by the reload exit',
+}
+
+/** The save the card sent carries exactly what was typed when Save was pressed. */
+function expectSent(w: World, save: HeldSave) {
+  const edit = save.edit as Partial<Draft>
+  expect({ title: edit.title, year: edit.year }, `${w.trace.join(' ')}: the save sends the submitted draft`).toEqual(w.submitted)
 }
 
 function type(w: World, field: Field, value: string) {
@@ -395,6 +404,15 @@ describe('Processing card defect sequences', () => {
   it('claims no save on a pristine card or after an unsaved edit is typed back', async () => {
     setup()
     await runOrder(fixed(['edit', 'edit-year', 'cancel', 'refresh', 'read', 'edit', 'cancel']))
+  })
+
+  it('sends the typed title, stores it on the server and keeps it shown', async () => {
+    setup()
+    const w = await runOrder(fixed(['edit', 'save', 'save-lands']))
+    expect(server.draft.title).toBe('paper w1')
+    expect(w.typed.title).toBe('paper w1')
+    expect(shown().title).toBe('paper w1')
+    expect(statusText()).toBe('Draft saved.')
   })
 
   it('keeps edits typed while a save is in flight, and a refusal says so', async () => {
