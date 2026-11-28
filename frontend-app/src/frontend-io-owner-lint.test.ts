@@ -1,0 +1,92 @@
+import { ESLint } from 'eslint'
+import { describe, expect, it } from 'vitest'
+
+// Vitest rewrites import.meta.url to /@fs/ URLs; the test process runs in frontend-app.
+const vueRoot = (globalThis as unknown as { process: { cwd(): string } }).process.cwd()
+const repoRoot = `${vueRoot}/..`
+const ruleId = 'prks-io/single-io-owner'
+
+const forbidden: [string, string][] = [
+  ["fetch('/api/works')", 'fetch'],
+  ["globalThis.fetch('/api/works')", 'fetch'],
+  ["window['fetch']('/api/works')", 'fetch'],
+  ["self.fetch('/api/works')", 'fetch'],
+  ["const g = globalThis; g.fetch('/api/works')", 'fetch'],
+  ["(function (root) { root.fetch('/api/works') })(typeof window !== 'undefined' ? window : globalThis)", 'fetch'],
+  ['const f = fetch', 'fetch'],
+  ['new XMLHttpRequest()', 'XMLHttpRequest'],
+  ['new window.XMLHttpRequest()', 'XMLHttpRequest'],
+  ["indexedDB.open('prks')", 'indexedDB'],
+  ["globalThis.indexedDB.open('prks')", 'indexedDB'],
+  ["(function (root) { root.indexedDB.open('prks') })(window)", 'indexedDB'],
+  ["navigator.locks.request('prks', () => {})", 'navigator.locks'],
+  ["window.navigator.locks.request('prks', () => {})", 'navigator.locks'],
+  ["const nav = typeof navigator !== 'undefined' ? navigator : null; nav.locks.query()", 'navigator.locks'],
+]
+
+const allowed = [
+  "const api = { fetch() {} }; api.fetch('/api/works')",
+  "function fetch(url) { return url } fetch('/api/works')",
+  "function load(fetchImpl) { return fetchImpl('/api/works') }",
+  "const options = { indexedDB: null }; options.indexedDB",
+  "const lock = { locks: [] }; lock.locks.length",
+  "(function (root) { root.fetch('/api/works') })({ fetch() {} })",
+]
+
+async function violations(eslint: ESLint, filePath: string, code: string) {
+  const [result] = await eslint.lintText(code, { filePath })
+  return result.messages.filter((message) => message.ruleId === ruleId)
+}
+
+async function expectForbidden(eslint: ESLint, filePath: string, code: string, api: string) {
+  const found = await violations(eslint, filePath, code)
+  expect(found, `${filePath}: ${code}`).toHaveLength(1)
+  expect(found[0]?.message).toContain(`${api} has one owner`)
+}
+
+async function expectAllowed(eslint: ESLint, filePath: string, code: string) {
+  expect(await violations(eslint, filePath, code), `${filePath}: ${code}`).toHaveLength(0)
+}
+
+const classic = () => new ESLint({ cwd: repoRoot, overrideConfigFile: `${repoRoot}/eslint.config.mjs` })
+const vue = () => new ESLint({ cwd: vueRoot, overrideConfigFile: `${vueRoot}/eslint.config.js` })
+
+describe('single browser I/O owner ESLint guard (#1467)', () => {
+  it('rejects network, IndexedDB and Web Locks use in a Vue feature module', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/session.ts`
+    for (const [code, api] of forbidden) await expectForbidden(eslint, file, code, api)
+    for (const code of allowed) await expectAllowed(eslint, file, code)
+  })
+
+  it('applies to Vue single-file component scripts', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
+    await expectForbidden(eslint, file, '<script setup lang="ts">\nfetch("/api/works")\n</script>', 'fetch')
+  })
+
+  it('rejects the same use in a classic JavaScript component', async () => {
+    const eslint = classic()
+    const file = `${repoRoot}/frontend/js/components/io-owner-fixture.js`
+    for (const [code, api] of forbidden) await expectForbidden(eslint, file, code, api)
+    for (const code of allowed) await expectAllowed(eslint, file, code)
+  })
+
+  it('allows an owner only the APIs it owns', async () => {
+    const eslint = vue()
+    await expectAllowed(eslint, `${vueRoot}/src/api/http.ts`, "fetch('/api/works'); new XMLHttpRequest()")
+    await expectForbidden(eslint, `${vueRoot}/src/api/http.ts`, "indexedDB.open('prks')", 'indexedDB')
+    await expectAllowed(eslint, `${vueRoot}/src/features/citations/engine.ts`, "fetch('/csl/apa.csl')")
+    await expectForbidden(eslint, `${vueRoot}/src/features/citations/engine.ts`, 'new XMLHttpRequest()', 'XMLHttpRequest')
+
+    const legacy = classic()
+    await expectAllowed(legacy, `${repoRoot}/frontend/js/api.js`, "fetch('/api/client-errors', { keepalive: true })")
+    await expectForbidden(legacy, `${repoRoot}/frontend/js/api.js`, "indexedDB.open('prks')", 'indexedDB')
+    await expectAllowed(legacy, `${repoRoot}/frontend/js/local-store.js`, "indexedDB.open('prks')")
+    await expectForbidden(legacy, `${repoRoot}/frontend/js/local-store.js`, "fetch('/api/works')", 'fetch')
+  })
+
+  it('does not apply to Vue tests', async () => {
+    await expectAllowed(vue(), `${vueRoot}/src/features/io-owner-fixture/session.test.ts`, "fetch('/api/works')")
+  })
+})

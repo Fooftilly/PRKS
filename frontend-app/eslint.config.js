@@ -1,3 +1,4 @@
+import { frontendIoOwnerConfigs } from '../scripts/ci/frontend_io_owners.mjs'
 import { noFakeWindowResizePlugin } from '../scripts/ci/no_fake_window_resize.mjs'
 import pluginVue from 'eslint-plugin-vue'
 import tseslint from 'typescript-eslint'
@@ -72,4 +73,9 @@ export default tseslint.config(
       'vue/no-v-html': 'off',
     },
   },
+  ...frontendIoOwnerConfigs({
+    root: 'frontend-app/',
+    files: ['src/**/*.{ts,vue}'],
+    ignores: ['src/**/*.test.ts', 'src/**/*.stories.ts', 'src/**/test-support/**'],
+  }),
 )

@@ -1,0 +1,163 @@
+// Shared by legacy JavaScript and Vue/TypeScript ESLint configurations (#1467).
+// Each browser network, IndexedDB and Web Locks entry point has one owner.
+// A file that is not listed here MUST reach these APIs through an owner.
+
+export const IO_APIS = ['fetch', 'XMLHttpRequest', 'indexedDB', 'navigator.locks'];
+
+/** Repository-relative owner files and the APIs each one may use directly. */
+export const IO_OWNERS = [
+  // Network owners.
+  { file: 'frontend/js/api.js', allow: ['fetch'] }, // client-error keepalive, backup streams
+  { file: 'frontend/js/request-coordinator.js', allow: ['fetch'] },
+  { file: 'frontend-app/src/api/http.ts', allow: ['fetch', 'XMLHttpRequest'] }, // XHR upload progress
+  // Service worker.
+  { file: 'frontend/sw.js', allow: ['fetch', 'indexedDB'] },
+  // IndexedDB store modules.
+  { file: 'frontend/js/local-store.js', allow: ['indexedDB'] },
+  { file: 'frontend/js/offline-store.js', allow: ['indexedDB'] },
+  { file: 'frontend/js/browser-scope.js', allow: ['indexedDB'] },
+  { file: 'frontend-app/src/lifecycle/editor-recovery/store.ts', allow: ['indexedDB'] },
+  // Approved bypasses.
+  { file: 'frontend-app/src/features/citations/engine.ts', allow: ['fetch'] }, // CSL asset load
+  { file: 'frontend-app/src/features/create-forms/new-file/NewFileSource.vue', allow: ['fetch'] }, // oEmbed
+  // Owners on master that #1467 does not list yet; an owner decision is pending.
+  { file: 'frontend-app/src/features/setup/setup-service.ts', allow: ['fetch'] }, // setup server, before the app runs
+  { file: 'frontend/js/sync-runtime.js', allow: ['navigator.locks'] }, // one sync runner per browser
+  { file: 'frontend-app/src/lifecycle/editor-recovery/identity.ts', allow: ['navigator.locks'] }, // draft owner lock
+  { file: 'frontend/js/editor-recovery.js', allow: ['indexedDB', 'navigator.locks'] }, // built from src/lifecycle/editor-recovery/
+  { file: 'frontend/js/work-lifecycle-state.js', allow: ['indexedDB'] }, // recovery database probe
+];
+
+const GLOBAL_NAMES = new Set(['window', 'globalThis', 'self']);
+const GLOBAL_KEYS = new Set(['fetch', 'XMLHttpRequest', 'indexedDB']);
+
+function memberKey(node) {
+  if (!node || node.type !== 'MemberExpression') return null;
+  if (!node.computed && node.property.type === 'Identifier') return node.property.name;
+  if (node.computed && node.property.type === 'Literal') return node.property.value;
+  return null;
+}
+
+function unwrap(node) {
+  while (node && ['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression',
+    'TSTypeAssertion', 'ChainExpression'].includes(node.type)) {
+    node = node.expression;
+  }
+  return node;
+}
+
+function findVariable(name, scope) {
+  for (let current = scope; current; current = current.upper) {
+    const variable = current.set.get(name);
+    if (variable) return variable;
+  }
+  return null;
+}
+
+// Follows the aliases the frontend uses for the global object and for
+// navigator: `const nav = navigator`, `x ? self : globalThis`, and the
+// `(function (root) { ... })(window)` module wrapper.
+function aliases(node, sourceCode, isBase, depth = 0) {
+  node = unwrap(node);
+  if (!node || depth > 6) return false;
+  const follow = (child) => aliases(child, sourceCode, isBase, depth + 1);
+  switch (node.type) {
+    case 'ConditionalExpression':
+      return follow(node.consequent) || follow(node.alternate);
+    case 'LogicalExpression':
+      return follow(node.left) || follow(node.right);
+    case 'MemberExpression':
+      return isBase(node, sourceCode);
+    case 'Identifier': {
+      const variable = findVariable(node.name, sourceCode.getScope(node));
+      if (!variable || variable.defs.length === 0) return isBase(node, sourceCode);
+      const def = variable.defs[0];
+      if (def.type === 'Variable' && def.node.init) return follow(def.node.init);
+      if (def.type === 'Parameter') {
+        const fn = def.node;
+        const call = fn.parent;
+        const index = fn.params.indexOf(def.name);
+        if (index >= 0 && call && call.type === 'CallExpression' && unwrap(call.callee) === fn) {
+          return follow(call.arguments[index]);
+        }
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+function isGlobalBase(node, sourceCode) {
+  if (node.type === 'Identifier') return GLOBAL_NAMES.has(node.name);
+  return GLOBAL_NAMES.has(memberKey(node)) && aliases(node.object, sourceCode, isGlobalBase);
+}
+
+function isNavigatorBase(node, sourceCode) {
+  if (node.type === 'Identifier') return node.name === 'navigator';
+  return memberKey(node) === 'navigator' && aliases(node.object, sourceCode, isGlobalBase);
+}
+
+export const frontendIoOwnerPlugin = {
+  rules: {
+    'single-io-owner': {
+      meta: {
+        type: 'problem',
+        schema: [{
+          type: 'object',
+          properties: { allow: { type: 'array', items: { enum: IO_APIS } } },
+          additionalProperties: false,
+        }],
+        messages: {
+          owner: '{{api}} has one owner. Call the owner module (src/api/ in Vue, prksRequest or the store ' +
+            'modules in classic JavaScript), or list an approved bypass in scripts/ci/frontend_io_owners.mjs.',
+        },
+      },
+      create(context) {
+        const allow = new Set(context.options[0]?.allow ?? []);
+        const sourceCode = context.sourceCode;
+        const report = (node, api) => {
+          if (!allow.has(api)) context.report({ node, messageId: 'owner', data: { api } });
+        };
+        return {
+          MemberExpression(node) {
+            const key = memberKey(node);
+            if (GLOBAL_KEYS.has(key) && aliases(node.object, sourceCode, isGlobalBase)) {
+              report(node, key);
+            } else if (key === 'locks' && aliases(node.object, sourceCode, isNavigatorBase)) {
+              report(node, 'navigator.locks');
+            }
+          },
+          'Program:exit'() {
+            for (const scope of sourceCode.scopeManager.scopes) {
+              for (const ref of scope.references) {
+                const name = ref.identifier.name;
+                if (!GLOBAL_KEYS.has(name) || ref.isValueReference === false) continue;
+                if (ref.resolved && ref.resolved.defs.length > 0) continue;
+                report(ref.identifier, name);
+              }
+            }
+          },
+        };
+      },
+    },
+  },
+};
+
+/**
+ * Flat-config blocks for one ESLint root. `root` is that config's directory
+ * relative to the repository ('' or 'frontend-app/').
+ */
+export function frontendIoOwnerConfigs({ root, files, ignores = [] }) {
+  const rule = 'prks-io/single-io-owner';
+  const owners = IO_OWNERS
+    .filter((owner) => owner.file.startsWith(root))
+    .map((owner) => ({
+      files: [owner.file.slice(root.length)],
+      rules: { [rule]: ['error', { allow: owner.allow }] },
+    }));
+  return [
+    { files, ignores, plugins: { 'prks-io': frontendIoOwnerPlugin }, rules: { [rule]: ['error', { allow: [] }] } },
+    ...owners,
+  ];
+}
