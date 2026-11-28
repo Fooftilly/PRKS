@@ -107,6 +107,10 @@ def _is_null(document: Json, node: Any) -> bool:
     return isinstance(node, dict) and node.get("type") == "null" and len(node) <= 2
 
 
+def _is_object(node: Json) -> bool:
+    return node.get("type") == "object" or "properties" in node or "required" in node
+
+
 def _const_names(body: Any) -> set[str]:
     properties = (body.get("properties") or {}) if isinstance(body, dict) else {}
     return {
@@ -187,23 +191,53 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
                 return
             walk(_resolve(document, node), prefix, parent_required, (*refs, ref), into)
             return
-        if node.get("properties"):
-            into.add_slot(prefix, prefix, _const_names(node))
-        for part in node.get("allOf") or ():
-            walk(part, prefix, parent_required, refs, into)
-        for key in ("anyOf", "oneOf"):
-            alternatives(node, key, prefix, parent_required, refs, into)
-        required = set(node.get("required") or ())
-        for name, child in (node.get("properties") or {}).items():
+        # allOf parts constrain one object together: a part may only add
+        # ``required`` to properties that another part declares.
+        parts = flatten(node, refs)
+        if any(_is_object(part) for part, _ in parts):
+            names: set[str] = set()
+            for part, _ in parts:
+                names |= _const_names(part)
+            for part in node.get("allOf") or ():
+                component = _component_label(part)
+                if component is not None:
+                    names.add(component)
+            into.add_slot(prefix, prefix, names)
+        required: set[str] = set()
+        properties: dict[str, list[tuple[Any, tuple[str, ...]]]] = {}
+        for part, part_refs in parts:
+            required |= set(part.get("required") or ())
+            for name, child in (part.get("properties") or {}).items():
+                properties.setdefault(name, []).append((child, part_refs))
+        for name, children in properties.items():
             own = name in required
             is_required = (parent_required and own) if chain_required else own
             path = f"{prefix}{name}"
             into.fields[path] = into.fields.get(path, False) or is_required
-            walk(child, f"{path}.", is_required, refs, into)
-        if isinstance(node.get("items"), dict):
-            walk(node["items"], f"{prefix}[].", parent_required, refs, into)
-        if isinstance(node.get("additionalProperties"), dict):
-            walk(node["additionalProperties"], f"{prefix}*.", parent_required, refs, into)
+            for child, child_refs in children:
+                walk(child, f"{path}.", is_required, child_refs, into)
+        for part, part_refs in parts:
+            for key in ("anyOf", "oneOf"):
+                alternatives(part, key, prefix, parent_required, part_refs, into)
+            if isinstance(part.get("items"), dict):
+                walk(part["items"], f"{prefix}[].", parent_required, part_refs, into)
+            if isinstance(part.get("additionalProperties"), dict):
+                walk(part["additionalProperties"], f"{prefix}*.", parent_required, part_refs, into)
+
+    def flatten(node: Json, refs: tuple[str, ...]) -> list[tuple[Json, tuple[str, ...]]]:
+        """``node`` and every ``allOf`` part under it, resolved."""
+        found = [(node, refs)]
+        for part in node.get("allOf") or ():
+            part_refs = refs
+            ref = part.get("$ref") if isinstance(part, dict) else None
+            if isinstance(ref, str):
+                if ref in refs or len(refs) >= _MAX_DEPTH:
+                    continue
+                part_refs = (*refs, ref)
+                part = _resolve(document, part)
+            if isinstance(part, dict):
+                found.extend(flatten(part, part_refs))
+        return found
 
     def alternatives(
         node: Json, key: str, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap

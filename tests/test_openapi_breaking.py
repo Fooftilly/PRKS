@@ -377,22 +377,30 @@ class AlternativeTests(unittest.TestCase):
         )
 
     def test_union_rewritten_without_any_identity_is_incomplete(self):
-        def anonymous(schemas, document):
-            self._citations_200(document)["schema"] = {
+        rewrites = {
+            "fields": {
                 "type": "object",
                 "properties": {"missing": {"type": "array"}},
                 "required": ["missing"],
-            }
+            },
+            "empty_properties": {"type": "object", "properties": {}},
+            "no_properties": {"type": "object"},
+        }
+        for label, rewrite in rewrites.items():
+            with self.subTest(case=label):
 
-        changes = _real_changes(anonymous)
-        self.assertEqual(
-            sorted({c for c in changes if c[0] == report.INCOMPLETE}),
-            [
-                (report.INCOMPLETE, "POST /api/citations", "200 `{format=bibtex}`"),
-                (report.INCOMPLETE, "POST /api/citations", "200 `{format=csl-json}`"),
-            ],
-        )
-        self.assertEqual([c for c in changes if c[0] != report.INCOMPLETE], [])
+                def anonymous(schemas, document, rewrite=rewrite):
+                    self._citations_200(document)["schema"] = copy.deepcopy(rewrite)
+
+                changes = _real_changes(anonymous)
+                self.assertEqual(
+                    sorted({c for c in changes if c[0] == report.INCOMPLETE}),
+                    [
+                        (report.INCOMPLETE, "POST /api/citations", "200 `{format=bibtex}`"),
+                        (report.INCOMPLETE, "POST /api/citations", "200 `{format=csl-json}`"),
+                    ],
+                )
+                self.assertEqual([c for c in changes if c[0] != report.INCOMPLETE], [])
 
     def test_collapsed_request_union_adds_no_required_field(self):
         def collapse(schemas, document):
@@ -441,6 +449,46 @@ class AlternativeTests(unittest.TestCase):
         text = report.summary(changes, "abc1234")
         self.assertIn("No change found", text)
         self.assertIn("The comparison is incomplete here:", text)
+
+    def test_required_only_all_of_part_makes_a_request_field_required(self):
+        def edit(d):
+            body = d["paths"]["/api/items"]["post"]["requestBody"]["content"]["application/json"]
+            body["schema"] = {
+                "allOf": [{"$ref": "#/components/schemas/ItemCreate"}, {"required": ["note"]}]
+            }
+
+        self.assertEqual(_changes(edit), [("New required request field", "POST /api/items", "`note`")])
+
+    def test_required_only_all_of_part_extends_the_required_chain(self):
+        def edit(d):
+            d["components"]["schemas"]["ItemCreate"]["properties"]["meta"]["required"] = ["source"]
+            body = d["paths"]["/api/items"]["post"]["requestBody"]["content"]["application/json"]
+            body["schema"] = {
+                "allOf": [{"$ref": "#/components/schemas/ItemCreate"}, {"required": ["meta"]}]
+            }
+
+        self.assertEqual(
+            _changes(edit),
+            [
+                ("New required request field", "POST /api/items", "`meta`"),
+                ("New required request field", "POST /api/items", "`meta.source`"),
+            ],
+        )
+
+    def test_dropped_required_only_all_of_part_relaxes_a_response_field(self):
+        old = _document()
+        created = old["components"]["responses"]["Created"]["content"]["application/json"]
+        created["schema"] = {
+            "allOf": [{"$ref": "#/components/schemas/Item"}, {"required": ["parent"]}]
+        }
+        new = copy.deepcopy(old)
+        new["components"]["responses"]["Created"]["content"]["application/json"]["schema"] = {
+            "$ref": "#/components/schemas/Item"
+        }
+        self.assertEqual(
+            [(c.kind, c.operation, c.detail) for c in report.breaking_changes(old, new)],
+            [("Response field no longer required", "POST /api/items", "201 `parent`")],
+        )
 
     def test_all_of_combines_its_parts(self):
         old = _document()
