@@ -479,8 +479,10 @@ class RequestSchemaParityTests(ProcessingHttpTestCase):
         self.assertEqual(edited["draft"]["thumb_page"], 3)
         edited = self.ok(self.parity("PATCH", path, {"revision": 6, "thumb_page": 2147483648}, valid=True))
         self.assertIsNone(edited["draft"]["thumb_page"])
+        edited = self.ok(self.parity("PATCH", path, {"revision": 7, "thumb_page": "9" * 5000}, valid=True))
+        self.assertIsNone(edited["draft"]["thumb_page"])
         # The schema leaves status_draft open; the domain refuses an unknown status.
-        self.refused(self.parity("PATCH", path, {"revision": 7, "status_draft": "Nope"}, valid=True), 400,
+        self.refused(self.parity("PATCH", path, {"revision": 8, "status_draft": "Nope"}, valid=True), 400,
                      "VALIDATION_ERROR")
         # Refused by both: no or a bad revision, roles or tags that are not arrays, a body that is not an object.
         for body in (
@@ -489,14 +491,14 @@ class RequestSchemaParityTests(ProcessingHttpTestCase):
             {"revision": "5"},
             {"revision": True},
             {"revision": 1.5},
-            {"revision": 7, "roles": "Author"},
-            {"revision": 7, "tags": {"id": tag}},
+            {"revision": 8, "roles": "Author"},
+            {"revision": 8, "tags": {"id": tag}},
         ):
             with self.subTest(body=body):
                 self.refused(self.parity("PATCH", path, body, valid=False), 400, "VALIDATION_ERROR")
         # A body that is not an object is the dispatcher's common refusal (#1424).
         self.not_an_object(self.parity("PATCH", path, ["title"], valid=False))
-        self.assertEqual(self.ok(self.get(path))["revision"], 7)
+        self.assertEqual(self.ok(self.get(path))["revision"], 8)
 
     def test_import_bodies_agree(self) -> None:
         item = self.upload()

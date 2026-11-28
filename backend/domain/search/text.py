@@ -65,9 +65,10 @@ from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, Sto
 LOGGER = logging.getLogger("prks.search.text")
 
 KIND = "text.extract"
-# Bump when the extracted text of the same bytes would change; every row of
-# an older version is then stale and re-extracted by the rebuild (§8.6).
-EXTRACTOR_VERSION = 1
+# Bump when the extracted text of the same bytes would change; a row of an
+# older version is then stale and re-extracted by the rebuild. Version 2
+# reads the same text as version 1, so most version 1 rows stay (CURRENT_ROW).
+EXTRACTOR_VERSION = 2
 MAX_CHARS = 2_000_000
 # A tsvector holds at most 1 MiB; a text whose lexemes exceed it is halved
 # at most this many times before the job gives up.
@@ -110,11 +111,13 @@ def drop_assets(scope: LibraryScope, asset_ids: list[str]) -> None:
 
 # -- the job ---------------------------------------------------------------------------
 
-# A full row marked untruncated may have lost its truncated flag (#1041).
-# Only the PDF tells, so a text rebuild reads such a row again.
+# Version 1 could drop the truncated flag of a row that filled MAX_CHARS or
+# came out empty (#1041). Only such a row is read again; its other rows stay.
 CURRENT_ROW: LiteralString = """
-t.content_sha256 = a.content_sha256 AND t.extractor_version = %(version)s
-AND NOT (t.status = 'indexed' AND NOT t.truncated AND char_length(t.text) >= %(max_chars)s)
+t.content_sha256 = a.content_sha256
+AND (t.extractor_version = %(version)s
+     OR (t.extractor_version = 1 AND (t.truncated OR t.status = 'failed'
+         OR (t.status = 'indexed' AND char_length(t.text) < %(max_chars)s))))
 """
 
 _ASSET: LiteralString = """
@@ -250,7 +253,7 @@ JOIN prks.assets a
 JOIN derived.asset_text t
   ON t.library_id = a.library_id AND t.asset_id = a.id AND t.content_sha256 = a.content_sha256
 WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND t.status = 'indexed'
-  AND t.extractor_version = %(version)s AND t.doc @@ q.query
+  AND t.extractor_version IN (1, %(version)s) AND t.doc @@ q.query
 ORDER BY w.updated_at DESC, w.id COLLATE "C"
 LIMIT %(limit)s
 """

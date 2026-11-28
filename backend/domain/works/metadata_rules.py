@@ -391,7 +391,11 @@ class _ThumbPageCodec:
         stripped = text.strip()
         if not stripped.isascii() or not stripped.isdigit():
             return None
-        page = int(stripped)
+        digits = stripped.lstrip("0") or "0"
+        # A longer string never fits, and int() refuses one past its digit limit.
+        if len(digits) > len(str(MAX_THUMB_PAGE)):
+            return None
+        page = int(digits)
         return page if _in_page_range(page) else None
 
     @classmethod

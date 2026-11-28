@@ -58,6 +58,9 @@ class _FakeDoc:
     def __exit__(self, *exc: object) -> None:
         return None
 
+    def __len__(self) -> int:
+        return len(self._pages)
+
     def __iter__(self) -> Iterator[_FakePage]:
         for page in self._pages:
             self.pages_yielded += 1
@@ -96,9 +99,8 @@ class ExtractPdfLinearBookkeepingTests(unittest.TestCase):
     def test_stops_iterating_once_limit_reached(self):
         texts = ["abc"] * 10
         result, doc, pages = _run(texts, max_chars=7)
-        # 3 + 3 = 6 < 7, 9 >= 7 → stop after the third page; the fourth is
-        # opened only to learn that pages are left, never read.
-        self.assertEqual(doc.pages_yielded, 4)
+        # 3 + 3 = 6 < 7, 9 >= 7 → stop after the third page.
+        self.assertEqual(doc.pages_yielded, 3)
         self.assertEqual([p.get_text_calls for p in pages[:3]], [["text"]] * 3)
         self.assertEqual(pages[3].get_text_calls, [])
         self.assertEqual(result, PDFTextExtraction(text="abc\nabc", empty=False, truncated=True))
@@ -170,6 +172,17 @@ class ExtractPdfErrorMappingTests(unittest.TestCase):
             with self.assertRaises(PDFTextExtractionError) as ctx:
                 extract_pdf("synthetic.pdf")
         self.assertEqual(ctx.exception.reason, safe_error_type(ValueError("x")))
+
+    def test_a_damaged_page_past_the_cap_is_never_loaded(self):
+        class DamagedTail(_FakeDoc):
+            def __iter__(self) -> Iterator[_FakePage]:
+                yield from self._pages[:2]
+                raise ValueError("damaged page")
+
+        doc = DamagedTail([_FakePage("abc"), _FakePage("def"), _FakePage("never")])
+        with patch.dict(sys.modules, {"pymupdf": _fake_pymupdf(doc)}):
+            result = extract_pdf("synthetic.pdf", max_chars=6)
+        self.assertEqual(result, PDFTextExtraction("abc\nde", False, True))
 
 
 if __name__ == "__main__":

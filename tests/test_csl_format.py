@@ -102,6 +102,7 @@ class CslFormatTests(unittest.TestCase):
         self.assertNotIn("accessed", item({"source_url": "https://e.x", "updated_at": edited}))
         self.assertNotIn("accessed", item({"urldate": "2019-05-06"}))
         self.assertNotIn("accessed", item({"source_url": "https://e.x", "urldate": "2019"}))
+        self.assertNotIn("accessed", item({"source_url": "https://e.x", "urldate": "2019-05-060"}))
 
 
 class CitationExportLimitTests(unittest.TestCase):

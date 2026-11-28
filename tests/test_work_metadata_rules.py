@@ -196,7 +196,8 @@ class CodecTests(unittest.TestCase):
             with self.subTest(wire=good):
                 self.assertTrue(codec.is_valid_wire(good))
                 self.assertEqual(codec.to_database(good), expected)
-        for bad in ("0", "-1", "1.5", "abc", "3abc", "+3", "３", "1_0", "٣", "1e3"):
+        self.assertEqual(codec.to_database("0" * 5000 + "7"), 7)
+        for bad in ("0", "-1", "1.5", "abc", "3abc", "+3", "３", "1_0", "٣", "1e3", "9" * 5000):
             with self.subTest(wire=bad):
                 self.assertFalse(codec.is_valid_wire(bad))
                 self.assertIsNone(codec.to_database(bad))
@@ -206,7 +207,7 @@ class CodecTests(unittest.TestCase):
     def test_a_create_or_draft_page_outside_the_column_is_no_page(self) -> None:
         for value, expected in ((3, 3), ("3", 3), (meta.MAX_THUMB_PAGE, meta.MAX_THUMB_PAGE),
                                 (meta.MAX_THUMB_PAGE + 1, None), (10**30, None), (True, None), (0, None),
-                                ("abc", None), (None, None), ("", None), (2.0, None)):
+                                ("abc", None), (None, None), ("", None), (2.0, None), ("9" * 5000, None)):
             with self.subTest(value=value):
                 self.assertEqual(meta.thumb_page_or_none(value), expected)
 

@@ -164,6 +164,8 @@ class ExtractionTests(TextTestCase):
         self.sql("UPDATE derived.asset_text SET extractor_version = %s",
                  (search_text.EXTRACTOR_VERSION + 1,))
         self.assertEqual(self.found("versioned"), [])
+        self.sql("UPDATE derived.asset_text SET extractor_version = 1")
+        self.assertEqual(self.found("versioned"), [work])
 
     def test_a_text_too_long_for_a_tsvector_is_cut_and_marked(self) -> None:
         work = self.pdf_work("Long", "")
@@ -180,23 +182,28 @@ class ExtractionTests(TextTestCase):
         self.run_jobs()
         self.assertEqual([(r["status"], r["truncated"]) for r in self.rows(work)], [("empty", True)])
 
-    def test_only_a_full_untruncated_row_is_read_again(self) -> None:
-        full, cut, short = (self.pdf_work(title, "", f"{title}.pdf") for title in ("Full", "Cut", "Short"))
+    def test_only_a_version_1_row_that_may_have_lost_its_flag_is_read_again(self) -> None:
+        titles = ("Full", "Empty", "Cut", "Short", "Current")
+        full, empty, cut, short, current = (self.pdf_work(t, "", f"{t}.pdf") for t in titles)
         with mock.patch.object(search_text, "MAX_CHARS", 8):
             self.fake = "abcdefgh"
             self.run_jobs()
-            self.sql("UPDATE derived.asset_text t SET truncated = true FROM prks.assets a"
-                     " WHERE a.id = t.asset_id AND a.work_id = %s", (cut,))
-            self.sql("UPDATE derived.asset_text t SET text = 'abc' FROM prks.assets a"
-                     " WHERE a.id = t.asset_id AND a.work_id = %s", (short,))
-            for work in (full, cut, short):
+            for work, change in ((empty, "status = 'empty', text = ''"), (cut, "truncated = true"),
+                                 (short, "text = 'abc'")):
+                self.sql(f"UPDATE derived.asset_text t SET {change} FROM prks.assets a"
+                         " WHERE a.id = t.asset_id AND a.work_id = %s", (work,))
+            self.sql("UPDATE derived.asset_text t SET extractor_version = 1 FROM prks.assets a"
+                     " WHERE a.id = t.asset_id AND a.work_id <> %s", (current,))
+            for work in (full, empty, cut, short, current):
                 self.command(lambda scope, work=work: search_text.queue.enqueue_library_job(
                     scope, search_text.KIND, {"asset_id": self.asset(work)["id"]}))
             self.extracted.clear()
             self.fake = ("abcdefgh", True)
             self.run_jobs()
-        self.assertEqual(len(self.extracted), 1)
+        self.assertEqual(len(self.extracted), 2)
         self.assertEqual([(r["text"], r["truncated"]) for r in self.rows(full)], [("abcdefgh", True)])
+        self.assertEqual([(r["text"], r["truncated"]) for r in self.rows(empty)], [("abcdefgh", True)])
+        self.assertEqual([r["truncated"] for r in self.rows(current)], [False])
 
     def test_another_librarys_pdf_is_never_found(self) -> None:
         mine = self.pdf_work("Mine", "shared words", "m.pdf")
