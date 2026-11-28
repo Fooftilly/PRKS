@@ -17,20 +17,23 @@ const assert = Object.assign(
 const fs = require("node:fs");
 const {createFakeIndexedDBFactory} = require("./lib/fake_indexeddb.js");
 const {createPrksLocalStore} = require("../../frontend/js/local-store.js");
+const readOrder = require("./lib/read_order.js");
 
 const entities = new Map(), lists = new Map();
 const entityKey = (kind, id) => kind + ":" + id;
 const cache = {
     isAvailable: async () => true,
     getEntity: async (kind, id) => entities.get(entityKey(kind, id)) || null,
-    putEntity: async (kind, id, value, revision) => {
-        entities.set(entityKey(kind, id), {value, cachedAt: 1, sourceRevision: revision});
+    // The read order is kept, as offline-store.js keeps it: the ACK ordering rule reads it.
+    putEntity: async (kind, id, value, revision, readOrder) => {
+        entities.set(entityKey(kind, id), {value, cachedAt: 1, sourceRevision: revision, readOrder: readOrder || null});
         return true;
     },
     updateEntity: async (kind, id, merge) => {
         const held = entities.get(entityKey(kind, id));
         const next = merge(held ? held.value : null);
-        if (next != null) entities.set(entityKey(kind, id), {value: next, cachedAt: 1, sourceRevision: ""});
+        if (next != null) entities.set(entityKey(kind, id), {value: next, cachedAt: 1, sourceRevision: "",
+            readOrder: held ? held.readOrder : null});
         return true;
     },
     deleteEntity: async (kind, id) => { entities.delete(entityKey(kind, id)); return true; },
@@ -42,8 +45,8 @@ const cache = {
         return true;
     },
     getList: async key => lists.get(key) || null,
-    putList: async (key, value, revision) => {
-        lists.set(key, {value, cachedAt: 1, sourceRevision: revision});
+    putList: async (key, value, revision, readOrder) => {
+        lists.set(key, {value, cachedAt: 1, sourceRevision: revision, readOrder: readOrder || null});
         return true;
     },
     deleteList: async key => { lists.delete(key); return true; },
@@ -88,29 +91,31 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 1));
 const item = (id, position) => ({
     id, title: id, author_text: "", published_date: "", position,
 });
-async function seed() {
+/* `order` is the queue watermark of the server read the seed stands for. */
+async function seed(order) {
     entities.clear();
     lists.clear();
+    const putEntity = (kind, id, value) => cache.putEntity(kind, id, value, "", order);
     const row = {id: ID, title: "Original title",
         description: "Old description", original_url: null, item_count: 2};
     const detail = {...row, items: [item(W1, 0), item(W2, 1)]};
     const control = {id: "PL-CONTROL", title: "Unchanged",
         description: "", original_url: null, item_count: 0};
-    await cache.putList("playlists:index", [row, control], "");
-    await cache.putEntity("playlist", ID, detail, "");
-    await cache.putEntity("playlist", control.id, {...control, items: []}, "");
-    await cache.putEntity("playlist-state", ID, globalThis.prksNewPlaylistState(ID), "");
+    await cache.putList("playlists:index", [row, control], "", order);
+    await putEntity("playlist", ID, detail);
+    await putEntity("playlist", control.id, {...control, items: []});
+    await putEntity("playlist-state", ID, globalThis.prksNewPlaylistState(ID));
     // The pair an online Edit read together, which an offline Edit pins.
-    await cache.putEntity("playlist-edit-base", ID, {playlist_id: ID, fields: {
+    await putEntity("playlist-edit-base", ID, {playlist_id: ID, fields: {
         title: {value: "Original title", revision: 0},
         description: {value: "Old description", revision: 0},
         original_url: {value: "", revision: 0},
-    }}, "");
+    }});
     for (const id of [W1, W2, OTHER]) {
-        await cache.putEntity("work", id, {id, playlist_id: id === OTHER ? null : ID}, "");
+        await putEntity("work", id, {id, playlist_id: id === OTHER ? null : ID});
     }
-    await cache.putEntity("concept", "C-1", {id: "C-1"}, "");
-    await cache.putList("concepts:index", [{id: "C-1"}], "");
+    await putEntity("concept", "C-1", {id: "C-1"});
+    await cache.putList("concepts:index", [{id: "C-1"}], "", order);
     assert(validation.prksIsPlaylistsIndexShape((await cache.getList("playlists:index")).value));
     assert(validation.prksIsPlaylistShape((await cache.getEntity("playlist", ID)).value, ID));
 }
@@ -122,8 +127,13 @@ async function waitForRetirement(store) {
     assert.fail("ACK did not retire the durable Playlist operation");
 }
 async function scenario(name, write, expectedOperations = 1) {
-    await seed();
     const local = createPrksLocalStore({dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid});
+    // The seed stands for a server read finished before the edit.
+    readOrder.useQueue(local);
+    await local.getOrCreateDeviceId();
+    const watermark = await local.readWatermark();
+    assert(watermark, "the queue fences reads");
+    await seed(watermark);
     const envelopes = [], events = [];
     let reconciled = 0;
     // Only the network READ adapter is stubbed; it returns the same validated

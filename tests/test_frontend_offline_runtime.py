@@ -370,7 +370,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         # The index this device holds is patched; the Person's own snapshot has
         # nothing left to show and is dropped.
         self.assertIn("PEOPLE_LIST_KEY", deleted)
-        self.assertIn("invalidateEntity('person', id)", deleted)
+        self.assertIn("['person', id]", deleted)
         self.assertIn("prksOfflineMarkPersonGroupsChanged()", deleted)
         # Creation is durable-first now, so it RECONCILES instead of
         # invalidating: the acknowledgement carries the created Person, and
@@ -1170,7 +1170,7 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         at = runtime.index("async function reconcileFolderField(")
         body = runtime[at : runtime.index("\n        /**", at)]
         self.assertIn("result.member_work_ids", body)
-        self.assertIn("invalidateEntity('work', members[i])", body)
+        self.assertIn("dropStaleEntities(members.map(workId => ['work', workId]))", body)
         backend = _read(os.path.join(_PROJECT_DIR, "backend", "domain", "organization", "folders.py"))
         self.assertIn('result["member_work_ids"]', backend)
 
@@ -1203,8 +1203,8 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         self.assertIn("TAGS_LIST_KEY", deleted)
         self.assertIn("result.affected_work_ids", deleted)
         self.assertIn("result.affected_folder_ids", deleted)
-        self.assertIn("invalidateEntity('work-tag-options'", deleted)
-        self.assertIn("invalidateEntity('folder-tag-options'", deleted)
+        self.assertIn("['work-tag-options', workId]", deleted)
+        self.assertIn("['folder-tag-options', folderId]", deleted)
         merge_at = runtime.index("async function reconcileMergedTag(")
         merged = runtime[merge_at : runtime.index("\n        /* ---- Person Groups", merge_at)]
         self.assertIn("result.canonical_tag_id", merged)

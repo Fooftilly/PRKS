@@ -273,10 +273,12 @@ async function failuresAndReplays() {
         const readAt = readOrder.watermark();
         await cache.putList('folders:index', [{ id: 'A', title: 'Other', parent_id: null }], '', readAt);
         await later();
+        const create = createdNow();
+        await later();
         const op = createdNow({ payload: { value: 'described' } });
         await later();
-        assert(await offline.reconcileCreatedFolder({ folder_id: 'F', changed: false,
-            folder: { id: 'F', title: 'New', description: '', parent_id: null } }));
+        assert(await offline.reconcileCreatedFolder({ folder_id: 'F', changed: true,
+            folder: { id: 'F', title: 'New', description: '', parent_id: null } }, create));
         assert.deepEqual((await cache.getList('folders:index')).readOrder, readAt,
             'a created row does not make the catalogue newer');
         assert(await offline.reconcileFolderField(folderAck(1), op));
@@ -293,7 +295,7 @@ async function failuresAndReplays() {
         const op = createdNow();
         await later();
         assert(await offline.reconcileCreatedPersonGroup({ group_id: 'N', changed: true,
-            group: { id: 'N', name: 'N', parent_id: null, member_count: 0 } }));
+            group: { id: 'N', name: 'N', parent_id: null, member_count: 0 } }, op));
         assert.deepEqual((await cache.getList('person-groups:index')).readOrder, readAt,
             'a created Group does not make the catalogue newer');
         assert(await offline.reconcilePersonGroupMember({ code: 'ACKNOWLEDGED', group_id: 'G',

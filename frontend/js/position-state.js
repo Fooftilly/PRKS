@@ -330,7 +330,7 @@
                 !!data.position && data.position.id === data.position_id;
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedPosition(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedPosition(data, op),
     };
 
     const fieldHandler = {

@@ -1,0 +1,766 @@
+'use strict';
+/* #1509: an ACK reconciler MUST return false while a required cache write
+ * fails, so sync-runtime.js keeps the durable row and a replay repeats the
+ * write. A revision projection left at the older revision would make the
+ * next edit fail with a false REVISION_CONFLICT; a value the ACK made stale
+ * and that could not be deleted would be served again after a reload.
+ *
+ * Each case fails one cache kind at a time. The reconciler MUST return
+ * false; a value it could not delete MUST NOT be served offline in this
+ * session. Once the kind heals, the same ACK MUST return true and leave the
+ * projection at the ACK. */
+const strict = require('assert/strict');
+let checks = 0;
+const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
+    { get: (_target, key) => (...args) => { checks += 1; return strict[key](...args); } });
+const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+require('../../frontend/js/folder-state.js');
+require('../../frontend/js/position-state.js');
+require('../../frontend/js/argument-state.js');
+require('../../frontend/js/concept-state.js');
+require('../../frontend/js/playlist-state.js');
+require('../../frontend/js/person-group-state.js');
+const readOrder = require('./lib/read_order.js');
+const createdNow = readOrder.operation;
+readOrder.install();
+const root = globalThis;
+
+const later = () => new Promise(resolve => setTimeout(resolve, 3));
+
+/* Writes and deletes of a kind in `fail` report failure, as an aborted
+ * IndexedDB transaction does. */
+function setup() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const fail = new Set();
+    for (const method of ['putEntity', 'updateEntity', 'deleteEntity']) {
+        const real = cache[method].bind(cache);
+        cache[method] = (kind, ...rest) => (fail.has(kind) ? Promise.resolve(false) : real(kind, ...rest));
+    }
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        setTimeout: () => 0, clearTimeout: () => {},
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    return { cache, offline, fail };
+}
+
+const value = async (cache, kind, id) => {
+    const held = await cache.getEntity(kind, id);
+    return held ? held.value : null;
+};
+const graph = (type, id) => ({ nodes: [{ id: type + ':' + id, type, record_id: id, label: 'Old' }], edges: [] });
+
+/* [kind, id, 'write' | 'drop']: the cache record the case fails. */
+const CASES = [
+    /* ---- Folders ---- */
+    {
+        name: 'reconcileCreatedFolder folder-state',
+        targets: [['folder-state', 'F', 'write']],
+        async seed(cache) {
+            await cache.putEntity('folder-state', 'F', { folder_id: 'F', fields: {} });
+        },
+        run: offline => offline.reconcileCreatedFolder({ folder_id: 'F', folder: { id: 'F', title: 'T' },
+            changed: true }),
+        async after(cache) {
+            assert.equal((await value(cache, 'folder-state', 'F')).fields.title.revision, 0);
+        },
+    },
+    {
+        name: 'reconcileFolderField parent_id detail',
+        targets: [['folder', 'F', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('folder-state', 'F', root.prksNewFolderState('F'));
+            await cache.putEntity('folder', 'F', { id: 'F', title: 'T', parent_id: null, parent: null });
+        },
+        run: (offline, op) => offline.reconcileFolderField({ folder_id: 'F', field: 'parent_id',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ payload: { value: 'P' } }),
+        async after(cache) {
+            assert.equal(await value(cache, 'folder', 'F'), null);
+            assert.equal((await value(cache, 'folder-state', 'F')).fields.parent_id.revision, 1);
+        },
+    },
+    {
+        name: 'reconcileFolderField title member Works',
+        targets: [['work', 'W', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('folder-state', 'F', root.prksNewFolderState('F'));
+            await cache.putEntity('work', 'W', { id: 'W', folder_id: 'F', folder_title: 'Old' });
+        },
+        run: (offline, op) => offline.reconcileFolderField({ folder_id: 'F', field: 'title',
+            server_revision: 1, changed: true, member_work_ids: ['W'] }, op),
+        op: () => createdNow({ payload: { value: 'New' } }),
+        async after(cache) {
+            assert.equal(await value(cache, 'work', 'W'), null);
+        },
+    },
+    {
+        name: 'reconcileWorkFolder work-folder-state',
+        targets: [['work-folder-state', 'W', 'write']],
+        async seed(cache) {
+            await cache.putEntity('work-folder-state', 'W', { work_id: 'W', folder_id: 'F0', revision: 1 });
+        },
+        run: (offline, op) => offline.reconcileWorkFolder({ work_id: 'W', folder_id: 'F', folder_title: 'T',
+            server_revision: 2, changed: false }, op),
+        op: () => createdNow(),
+        async after(cache) {
+            assert.deepEqual(await value(cache, 'work-folder-state', 'W'),
+                { work_id: 'W', folder_id: 'F', revision: 2 });
+        },
+    },
+    {
+        name: 'reconcileDeletedFolder',
+        targets: [['folder', 'F', 'drop'], ['folder-state', 'F', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('folder', 'F', { id: 'F', title: 'T' });
+            await cache.putEntity('folder-state', 'F', root.prksNewFolderState('F'));
+        },
+        run: offline => offline.reconcileDeletedFolder({ folder_id: 'F' }),
+        async after(cache) {
+            assert.equal(await value(cache, 'folder', 'F'), null);
+            assert.equal(await value(cache, 'folder-state', 'F'), null);
+        },
+    },
+    /* ---- Positions ---- */
+    {
+        name: 'reconcileCreatedPosition position-state',
+        targets: [['position-state', 'P', 'write']],
+        async seed(cache) {
+            await cache.putEntity('position-state', 'P', { position_id: 'P', fields: {} });
+        },
+        run: offline => offline.reconcileCreatedPosition({ position_id: 'P', position: { id: 'P', name: 'N' },
+            changed: true }),
+        async after(cache) {
+            assert.equal((await value(cache, 'position-state', 'P')).fields.name.revision, 0);
+        },
+    },
+    {
+        name: 'reconcilePositionField',
+        targets: [['position-state', 'P', 'write'], ['position', 'P', 'write'],
+            ['research-graph-core', 'snapshot', 'write']],
+        async seed(cache) {
+            await cache.putEntity('position-state', 'P', root.prksNewPositionState('P'));
+            await cache.putEntity('position', 'P', { id: 'P', name: 'Old' });
+            await cache.putEntity('research-graph-core', 'snapshot', graph('position', 'P'));
+        },
+        run: (offline, op) => offline.reconcilePositionField({ position_id: 'P', field: 'name',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ payload: { value: 'New' } }),
+        async after(cache) {
+            assert.equal((await value(cache, 'position-state', 'P')).fields.name.revision, 1);
+            assert.equal((await value(cache, 'position', 'P')).name, 'New');
+            assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'New');
+        },
+    },
+    {
+        name: 'reconcileDeletedPosition',
+        targets: [['position', 'P', 'drop'], ['position-state', 'P', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('position', 'P', { id: 'P', name: 'N' });
+            await cache.putEntity('position-state', 'P', root.prksNewPositionState('P'));
+        },
+        run: offline => offline.reconcileDeletedPosition({ position_id: 'P' }),
+        async after(cache) {
+            assert.equal(await value(cache, 'position', 'P'), null);
+            assert.equal(await value(cache, 'position-state', 'P'), null);
+        },
+    },
+    /* ---- Arguments ---- */
+    {
+        name: 'reconcileArgumentField',
+        targets: [['argument-state', 'A', 'write'], ['argument', 'A', 'write'],
+            ['research-graph-core', 'snapshot', 'write']],
+        async seed(cache) {
+            await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+            await cache.putEntity('argument', 'A', { id: 'A', name: 'Old' });
+            await cache.putEntity('research-graph-core', 'snapshot', graph('argument', 'A'));
+        },
+        run: (offline, op) => offline.reconcileArgumentField({ argument_id: 'A', field: 'name',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ payload: { value: 'New' } }),
+        async after(cache) {
+            assert.equal((await value(cache, 'argument-state', 'A')).fields.name.revision, 1);
+            assert.equal((await value(cache, 'argument', 'A')).name, 'New');
+            assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'New');
+        },
+    },
+    {
+        name: 'reconcileArgumentSources argument-state',
+        targets: [['argument-state', 'A', 'write']],
+        async seed(cache) {
+            await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+        },
+        run: (offline, op) => offline.reconcileArgumentSources({ argument_id: 'A', server_revision: 1,
+            changed: false }, op),
+        op: () => createdNow(),
+        async after(cache) {
+            assert.equal((await value(cache, 'argument-state', 'A')).sources.revision, 1);
+        },
+    },
+    {
+        name: 'reconcileArgumentTargets argument-state',
+        targets: [['argument-state', 'A', 'write']],
+        async seed(cache) {
+            await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+        },
+        run: (offline, op) => offline.reconcileArgumentTargets({ argument_id: 'A', server_revision: 1,
+            changed: false }, op),
+        op: () => createdNow(),
+        async after(cache) {
+            assert.equal((await value(cache, 'argument-state', 'A')).targets.revision, 1);
+        },
+    },
+    {
+        name: 'reconcileDeletedArgument',
+        targets: [['argument', 'A', 'drop'], ['argument-state', 'A', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('argument', 'A', { id: 'A', name: 'N' });
+            await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+        },
+        run: offline => offline.reconcileDeletedArgument({ argument_id: 'A' }),
+        async after(cache) {
+            assert.equal(await value(cache, 'argument', 'A'), null);
+            assert.equal(await value(cache, 'argument-state', 'A'), null);
+        },
+    },
+    /* ---- Concepts ---- */
+    {
+        name: 'reconcileCreatedConcept concept-state',
+        targets: [['concept-state', 'C', 'write']],
+        async seed(cache) {
+            await cache.putEntity('concept-state', 'C', { concept_id: 'C', fields: {} });
+        },
+        run: offline => offline.reconcileCreatedConcept({ concept_id: 'C', concept: { id: 'C', name: 'N' },
+            changed: true }),
+        async after(cache) {
+            assert.equal((await value(cache, 'concept-state', 'C')).identity_revision, 0);
+        },
+    },
+    {
+        name: 'reconcileConceptField concept-state',
+        targets: [['concept-state', 'C', 'write']],
+        async seed(cache) {
+            await cache.putEntity('concept-state', 'C', root.prksNewConceptState('C', { name: 'N' }));
+            await cache.putEntity('concept', 'C', { id: 'C', name: 'N', description: 'Old' });
+        },
+        run: (offline, op) => offline.reconcileConceptField({ concept_id: 'C', field: 'description',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ payload: { value: 'New' } }),
+        async after(cache) {
+            assert.deepEqual((await value(cache, 'concept-state', 'C')).fields.description,
+                { value: 'New', revision: 1 });
+        },
+    },
+    {
+        name: 'reconcileConceptIdentity',
+        targets: [['concept-state', 'C', 'write'], ['concept', 'C', 'write'], ['concept', 'C2', 'drop'],
+            ['research-graph-core', 'snapshot', 'write']],
+        async seed(cache, [, id]) {
+            await cache.putEntity('concept-state', 'C', root.prksNewConceptState('C', { name: 'Old' }));
+            // A failing 'concept' kind would stop at C's own detail before its neighbours.
+            if (id !== 'C2') await cache.putEntity('concept', 'C', { id: 'C', name: 'Old', aliases: [] });
+            await cache.putEntity('concept', 'C2', { id: 'C2', name: 'Other', parents: [{ id: 'C', name: 'Old' }] });
+            await cache.putList('concepts:index', [{ id: 'C', name: 'Old', aliases: [] },
+                { id: 'C2', name: 'Other', aliases: [] }], '');
+            await cache.putEntity('research-graph-core', 'snapshot', graph('concept', 'C'));
+        },
+        run: (offline, op) => offline.reconcileConceptIdentity({ concept_id: 'C', name: 'New', aliases: ['Old'],
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow(),
+        async after(cache) {
+            assert.equal((await value(cache, 'concept-state', 'C')).identity_revision, 1);
+            const own = await value(cache, 'concept', 'C');
+            assert(own === null || own.name === 'New');
+            assert.equal(await value(cache, 'concept', 'C2'), null);
+            assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'New');
+        },
+    },
+    {
+        name: 'reconcileConceptParents',
+        targets: [['concept-state', 'C', 'write'], ['concept', 'C', 'drop'], ['concept', 'PARENT', 'drop'],
+            ['concept', 'FORMER', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('concept-state', 'C', root.prksNewConceptState('C', { name: 'N' }));
+            for (const id of ['C', 'PARENT', 'FORMER']) await cache.putEntity('concept', id, { id, name: id });
+        },
+        run: (offline, op) => offline.reconcileConceptParents({ concept_id: 'C', parent_ids: ['PARENT'],
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ local_context: { previous: ['FORMER'] } }),
+        async after(cache) {
+            assert.equal((await value(cache, 'concept-state', 'C')).parents_revision, 1);
+            for (const id of ['C', 'PARENT', 'FORMER']) assert.equal(await value(cache, 'concept', id), null);
+        },
+    },
+    {
+        name: 'reconcileDeletedConcept',
+        targets: [['concept', 'C', 'drop'], ['concept-state', 'C', 'drop'], ['concept', 'C2', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('concept', 'C', { id: 'C', name: 'N' });
+            await cache.putEntity('concept-state', 'C', root.prksNewConceptState('C', { name: 'N' }));
+            // No catalogue: the neighbour is found in the cache itself.
+            await cache.putEntity('concept', 'C2', { id: 'C2', name: 'Other', parents: [{ id: 'C', name: 'N' }] });
+        },
+        run: offline => offline.reconcileDeletedConcept({ concept_id: 'C' }),
+        async after(cache) {
+            for (const [kind, id] of [['concept', 'C'], ['concept-state', 'C'], ['concept', 'C2']]) {
+                assert.equal(await value(cache, kind, id), null);
+            }
+        },
+    },
+    /* ---- Playlists ---- */
+    {
+        name: 'reconcileCreatedPlaylist playlist-state',
+        targets: [['playlist-state', 'L', 'write']],
+        async seed(cache) {
+            await cache.putEntity('playlist-state', 'L', { playlist_id: 'L', fields: {} });
+        },
+        run: offline => offline.reconcileCreatedPlaylist({ playlist_id: 'L', playlist: { id: 'L', title: 'T' },
+            changed: true }),
+        async after(cache) {
+            assert.equal((await value(cache, 'playlist-state', 'L')).order_revision, 0);
+        },
+    },
+    {
+        name: 'reconcileWorkPlaylist',
+        targets: [['work-playlist-state', 'W', 'write'], ['work', 'W', 'write']],
+        async seed(cache) {
+            await cache.putEntity('work-playlist-state', 'W', { work_id: 'W', playlist_id: 'L0', revision: 1 });
+            await cache.putEntity('work', 'W', { id: 'W', playlist_id: 'L0', playlist_title: 'Old' });
+        },
+        run: (offline, op) => offline.reconcileWorkPlaylist({ work_id: 'W', playlist_id: 'L',
+            playlist_title: 'New', server_revision: 2, changed: false }, op),
+        op: () => createdNow(),
+        async after(cache) {
+            assert.equal((await value(cache, 'work-playlist-state', 'W')).revision, 2);
+            assert.equal((await value(cache, 'work', 'W')).playlist_title, 'New');
+        },
+    },
+    {
+        name: 'reconcilePlaylistOrder with the order',
+        targets: [['playlist-state', 'L', 'write'], ['playlist', 'L', 'write']],
+        async seed(cache) {
+            await cache.putEntity('playlist-state', 'L', root.prksNewPlaylistState('L'));
+            await cache.putEntity('playlist', 'L', { id: 'L', title: 'T', items: [{ id: 'W1' }, { id: 'W2' }] });
+        },
+        run: (offline, op) => offline.reconcilePlaylistOrder({ playlist_id: 'L', work_ids: ['W2', 'W1'],
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow(),
+        async after(cache) {
+            assert.equal((await value(cache, 'playlist-state', 'L')).order_revision, 1);
+            assert.deepEqual((await value(cache, 'playlist', 'L')).items.map(item => item.id), ['W2', 'W1']);
+        },
+    },
+    {
+        name: 'reconcilePlaylistOrder without the order',
+        targets: [['playlist', 'L', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('playlist', 'L', { id: 'L', title: 'T', items: [{ id: 'W1' }] });
+        },
+        run: (offline, op) => offline.reconcilePlaylistOrder({ playlist_id: 'L', server_revision: 1,
+            changed: true }, op),
+        op: () => createdNow(),
+        async after(cache) {
+            assert.equal(await value(cache, 'playlist', 'L'), null);
+        },
+    },
+    {
+        name: 'reconcileDeletedPlaylist',
+        targets: [['work', 'W', 'write'], ['work-playlist-state', 'W', 'drop'], ['playlist', 'L', 'drop'],
+            ['playlist-state', 'L', 'drop'], ['playlist-edit-base', 'L', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('playlist', 'L', { id: 'L', title: 'T', items: [{ id: 'W' }] });
+            await cache.putEntity('playlist-state', 'L', root.prksNewPlaylistState('L'));
+            await cache.putEntity('playlist-edit-base', 'L', { playlist_id: 'L', fields: {} });
+            await cache.putEntity('work', 'W', { id: 'W', playlist_id: 'L', playlist_title: 'T' });
+            await cache.putEntity('work-playlist-state', 'W', { work_id: 'W', playlist_id: 'L', revision: 1 });
+        },
+        run: offline => offline.reconcileDeletedPlaylist({ playlist_id: 'L' }),
+        async after(cache) {
+            assert.equal((await value(cache, 'work', 'W')).playlist_id, null);
+            for (const [kind, id] of [['work-playlist-state', 'W'], ['playlist', 'L'], ['playlist-state', 'L'],
+                ['playlist-edit-base', 'L']]) assert.equal(await value(cache, kind, id), null);
+        },
+    },
+    /* ---- Tags and Works ---- */
+    ...['reconcileDeletedTag', 'reconcileMergedTag'].map(method => ({
+        name: method,
+        targets: [['work', 'W', 'drop'], ['work-tag-options', 'W', 'drop'], ['folder', 'F', 'drop'],
+            ['folder-tag-options', 'F', 'drop']],
+        async seed(cache) {
+            for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
+        },
+        run: offline => offline[method]({ tag_id: 'T', canonical_tag_id: 'T2',
+            affected_work_ids: ['W'], affected_folder_ids: ['F'] }),
+        async after(cache) {
+            for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
+        },
+    })),
+    {
+        name: 'reconcileDeletedWork',
+        targets: ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options', 'work-people-state',
+            'work-folder-state', 'work-playlist-state', 'work-notes-state'].map(kind => [kind, 'W', 'drop']),
+        async seed(cache) {
+            for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
+        },
+        run: offline => offline.reconcileDeletedWork({ work_id: 'W' }),
+        async after(cache) {
+            for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
+        },
+    },
+    /* ---- People and Person Groups ---- */
+    {
+        name: 'reconcileDeletedPerson',
+        targets: [['person', 'R', 'drop'], ['person-metadata-state', 'R', 'drop'],
+            ['person-group-memberships', 'R', 'drop']],
+        async seed(cache) {
+            for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
+        },
+        run: offline => offline.reconcileDeletedPerson({ person_id: 'R' }),
+        async after(cache) {
+            for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
+        },
+    },
+    {
+        name: 'reconcileCreatedPersonGroup person-group-state',
+        targets: [['person-group-state', 'G', 'write']],
+        async seed(cache) {
+            await cache.putEntity('person-group-state', 'G', { group_id: 'G', fields: {} });
+        },
+        run: offline => offline.reconcileCreatedPersonGroup({ group_id: 'G', group: { id: 'G', name: 'N' },
+            changed: true }),
+        async after(cache) {
+            assert.equal((await value(cache, 'person-group-state', 'G')).fields.name.revision, 0);
+        },
+    },
+    {
+        name: 'reconcilePersonGroupField',
+        targets: [['person-group-state', 'G', 'write'], ['person-group', 'G', 'drop']],
+        async seed(cache) {
+            await cache.putEntity('person-group-state', 'G', root.prksNewPersonGroupState('G'));
+            await cache.putEntity('person-group', 'G', { id: 'G', name: 'N', parent_id: null, parent: null });
+        },
+        run: (offline, op) => offline.reconcilePersonGroupField({ group_id: 'G', field: 'parent_id',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ payload: { value: 'G0' } }),
+        async after(cache) {
+            assert.equal((await value(cache, 'person-group-state', 'G')).fields.parent_id.revision, 1);
+            assert.equal(await value(cache, 'person-group', 'G'), null);
+        },
+    },
+    {
+        name: 'reconcileDeletedPersonGroup',
+        targets: [['person-group', 'G', 'drop'], ['person-group-state', 'G', 'drop'],
+            ['person-group-edit-base', 'G', 'drop']],
+        async seed(cache) {
+            for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
+        },
+        run: offline => offline.reconcileDeletedPersonGroup({ group_id: 'G' }),
+        async after(cache) {
+            for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
+        },
+    },
+];
+
+/* A replay MUST NOT repaint what a newer read put in the cache: the first
+ * reconcile fails a write, another device then changes the record, this
+ * device reads it, and the replayed ACK retires without touching it. */
+const REPLAYS = [
+    {
+        name: 'reconcilePositionField',
+        fail: 'research-graph-core',
+        async before(cache) {
+            await cache.putEntity('position-state', 'P', root.prksNewPositionState('P'));
+            await cache.putEntity('position', 'P', { id: 'P', name: 'Old' });
+            await cache.putList('positions:index', [{ id: 'P', name: 'Old' }], '');
+            await cache.putEntity('research-graph-core', 'snapshot', graph('position', 'P'));
+        },
+        async newer(cache) {
+            const state = root.prksNewPositionState('P');
+            state.fields.name.revision = 2;
+            await cache.putEntity('position-state', 'P', state);
+            await cache.putEntity('position', 'P', { id: 'P', name: 'Newer' });
+            await cache.putList('positions:index', [{ id: 'P', name: 'Newer' }], '');
+            await cache.putEntity('research-graph-core', 'snapshot', Object.assign(graph('position', 'P'),
+                { nodes: [{ id: 'position:P', type: 'position', record_id: 'P', label: 'Newer' }] }));
+        },
+        run: (offline, op) => offline.reconcilePositionField({ position_id: 'P', field: 'name',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ payload: { value: 'Mine' } }),
+        async kept(cache) {
+            assert.equal((await value(cache, 'position-state', 'P')).fields.name.revision, 2);
+            assert.equal((await value(cache, 'position', 'P')).name, 'Newer');
+            assert.equal((await cache.getList('positions:index')).value[0].name, 'Newer');
+            assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'Newer');
+        },
+    },
+    {
+        name: 'reconcileArgumentField',
+        fail: 'research-graph-core',
+        async before(cache) {
+            await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+            await cache.putEntity('argument', 'A', { id: 'A', name: 'Old' });
+            await cache.putEntity('research-graph-core', 'snapshot', graph('argument', 'A'));
+        },
+        async newer(cache) {
+            const state = root.prksNewArgumentState('A');
+            state.fields.name.revision = 2;
+            await cache.putEntity('argument-state', 'A', state);
+            await cache.putEntity('argument', 'A', { id: 'A', name: 'Newer' });
+        },
+        run: (offline, op) => offline.reconcileArgumentField({ argument_id: 'A', field: 'name',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ payload: { value: 'Mine' } }),
+        async kept(cache) {
+            assert.equal((await value(cache, 'argument-state', 'A')).fields.name.revision, 2);
+            assert.equal((await value(cache, 'argument', 'A')).name, 'Newer');
+        },
+    },
+    {
+        name: 'reconcileConceptIdentity',
+        fail: 'research-graph-core',
+        async before(cache) {
+            await cache.putEntity('concept-state', 'C', root.prksNewConceptState('C', { name: 'Old' }));
+            await cache.putEntity('concept', 'C', { id: 'C', name: 'Old', aliases: [] });
+            await cache.putList('concepts:index', [{ id: 'C', name: 'Old', aliases: [] }], '');
+            await cache.putEntity('research-graph-core', 'snapshot', graph('concept', 'C'));
+        },
+        async newer(cache) {
+            await cache.putEntity('concept-state', 'C', Object.assign(root.prksNewConceptState('C', { name: 'Newer' }),
+                { identity: { name: 'Newer', aliases: [] }, identity_revision: 2 }));
+            await cache.putEntity('concept', 'C', { id: 'C', name: 'Newer', aliases: [] });
+            await cache.putList('concepts:index', [{ id: 'C', name: 'Newer', aliases: [] }], '');
+        },
+        run: (offline, op) => offline.reconcileConceptIdentity({ concept_id: 'C', name: 'Mine', aliases: [],
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow(),
+        async kept(cache) {
+            assert.equal((await value(cache, 'concept-state', 'C')).identity_revision, 2);
+            assert.equal((await value(cache, 'concept', 'C')).name, 'Newer');
+            assert.equal((await cache.getList('concepts:index')).value[0].name, 'Newer');
+        },
+    },
+    {
+        name: 'reconcileWorkPlaylist',
+        fail: 'work',
+        async before(cache) {
+            await cache.putEntity('work-playlist-state', 'W', { work_id: 'W', playlist_id: 'L0', revision: 0 });
+            await cache.putEntity('work', 'W', { id: 'W', playlist_id: 'L0', playlist_title: 'Old' });
+        },
+        async newer(cache) {
+            await cache.putEntity('work-playlist-state', 'W', { work_id: 'W', playlist_id: 'L2', revision: 2 });
+            await cache.putEntity('work', 'W', { id: 'W', playlist_id: 'L2', playlist_title: 'Newer' });
+        },
+        run: (offline, op) => offline.reconcileWorkPlaylist({ work_id: 'W', playlist_id: 'L1',
+            playlist_title: 'Mine', server_revision: 1, changed: true }, op),
+        op: () => createdNow(),
+        async kept(cache) {
+            assert.deepEqual(await value(cache, 'work-playlist-state', 'W'),
+                { work_id: 'W', playlist_id: 'L2', revision: 2 });
+            assert.equal((await value(cache, 'work', 'W')).playlist_title, 'Newer');
+        },
+    },
+    {
+        name: 'reconcilePlaylistOrder',
+        fail: 'playlist',
+        async before(cache) {
+            await cache.putEntity('playlist-state', 'L', root.prksNewPlaylistState('L'));
+            await cache.putEntity('playlist', 'L', { id: 'L', title: 'T', items: [{ id: 'W1' }, { id: 'W2' }] });
+        },
+        async newer(cache) {
+            await cache.putEntity('playlist-state', 'L', Object.assign(root.prksNewPlaylistState('L'),
+                { order_revision: 2 }));
+            await cache.putEntity('playlist', 'L', { id: 'L', title: 'T', items: [{ id: 'W1' }, { id: 'W2' }] });
+        },
+        run: (offline, op) => offline.reconcilePlaylistOrder({ playlist_id: 'L', work_ids: ['W2', 'W1'],
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow(),
+        async kept(cache) {
+            assert.equal((await value(cache, 'playlist-state', 'L')).order_revision, 2);
+            assert.deepEqual((await value(cache, 'playlist', 'L')).items.map(item => item.id), ['W1', 'W2']);
+        },
+    },
+    /* A create replay: the first reconcile adds the row to a catalogue read
+     * before the create, and its state write fails. Another device then
+     * renames the record, or deletes it, and this device reads the newer
+     * catalogue and state. The replay keeps the row as read, in its read
+     * position, and does not give a deleted record back. */
+    ...[
+        ['reconcileCreatedFolder', 'folder-state', 'F', 'folders:index', 'title',
+            () => Object.assign(root.prksNewFolderState('F'),
+                { fields: Object.assign(root.prksNewFolderState('F').fields, { title: { revision: 2 } }) }),
+            (offline, op) => offline.reconcileCreatedFolder({ folder_id: 'F', changed: true,
+                folder: { id: 'F', title: 'Mine', description: '', parent_id: null } }, op),
+            state => state.fields.title.revision,
+            row => Object.assign({ description: '', parent_id: null }, row)],
+        ['reconcileCreatedPosition', 'position-state', 'P', 'positions:index', 'name',
+            () => Object.assign(root.prksNewPositionState('P'),
+                { fields: Object.assign(root.prksNewPositionState('P').fields, { name: { revision: 2 } }) }),
+            (offline, op) => offline.reconcileCreatedPosition({ position_id: 'P', changed: true,
+                position: { id: 'P', name: 'Mine' } }, op),
+            state => state.fields.name.revision,
+            row => row],
+        ['reconcileCreatedConcept', 'concept-state', 'C', 'concepts:index', 'name',
+            () => Object.assign(root.prksNewConceptState('C', { name: 'N' }), { identity_revision: 2 }),
+            (offline, op) => offline.reconcileCreatedConcept({ concept_id: 'C', changed: true,
+                concept: { id: 'C', name: 'Mine' } }, op),
+            state => state.identity_revision,
+            row => Object.assign({ aliases: [] }, row)],
+        ['reconcileCreatedPlaylist', 'playlist-state', 'L', 'playlists:index', 'title',
+            () => Object.assign(root.prksNewPlaylistState('L'), { order_revision: 2 }),
+            (offline, op) => offline.reconcileCreatedPlaylist({ playlist_id: 'L', changed: true,
+                playlist: { id: 'L', title: 'Mine', description: '', item_count: 0 } }, op),
+            state => state.order_revision,
+            row => Object.assign({ description: '', item_count: 0 }, row)],
+        ['reconcileCreatedPersonGroup', 'person-group-state', 'G', 'person-groups:index', 'name',
+            () => Object.assign(root.prksNewPersonGroupState('G'),
+                { fields: Object.assign(root.prksNewPersonGroupState('G').fields, { name: { revision: 2 } }) }),
+            (offline, op) => offline.reconcileCreatedPersonGroup({ group_id: 'G', changed: true,
+                group: { id: 'G', name: 'Mine', parent_id: null, member_count: 0 } }, op),
+            state => state.fields.name.revision,
+            row => Object.assign({ parent_id: null, member_count: 0 }, row)],
+    ].flatMap(([name, kind, id, listKey, label, newer, run, revision, shape]) => {
+        const other = (rowId, text) => shape({ id: rowId, [label]: text });
+        /* Newest first for Playlists, by name elsewhere: either way the
+         * renamed row sits between the others. */
+        const renamed = [other('A', 'Alpha'), other(id, 'Renamed'), other('Z', 'Zeta')];
+        const deleted = [other('A', 'Alpha'), other('Z', 'Zeta')];
+        return [['renamed', renamed], ['deleted', deleted]].map(([change, rows]) => ({
+            name: name + ' (' + change + ' elsewhere)',
+            fail: kind,
+            async before(cache) {
+                await cache.putEntity(kind, id, { [kind.replace(/-state$/, '').replace('person-group', 'group') + '_id']: id, fields: {} });
+                await cache.putList(listKey, [other('A', 'Alpha'), other('Z', 'Zeta')], '');
+            },
+            op: () => createdNow(),
+            async failed(cache) {
+                assert.deepEqual((await cache.getList(listKey)).value.map(row => row.id).sort(), ['A', id, 'Z'].sort(),
+                    this.name + ' adds the row to a catalogue read before the create');
+            },
+            async newer(cache) {
+                await cache.putEntity(kind, id, newer());
+                await cache.putList(listKey, rows.map(row => Object.assign({}, row)), '');
+            },
+            run,
+            async kept(cache) {
+                assert.equal(revision(await value(cache, kind, id)), 2, this.name + ' keeps the read revision');
+                const list = await cache.getList(listKey);
+                const held = list ? list.value : null;
+                if (change === 'renamed') {
+                    assert.deepEqual(held, rows, this.name + ' keeps the read catalogue, in its order');
+                } else {
+                    assert.ok(!held || !held.some(row => row && row.id === id),
+                        this.name + ' does not give the deleted row back');
+                }
+            },
+        }));
+    }),
+];
+
+async function runReplay(spec) {
+    const { cache, offline, fail } = setup();
+    await spec.before(cache);
+    await later();
+    const op = spec.op ? spec.op() : undefined;
+    fail.add(spec.fail);
+    assert.equal(await spec.run(offline, op), false, spec.name + ': the failed write keeps the row');
+    fail.delete(spec.fail);
+    if (spec.failed) await spec.failed(cache);
+    await later();
+    await spec.newer(cache);
+    assert.equal(await spec.run(offline, op), true, spec.name + ': the replay retires the row');
+    await spec.kept(cache);
+}
+
+/* The cache-only edit-base reader MUST NOT serve a base whose delete
+ * failed, and an authoritative merge MUST start from nothing and make the
+ * entity servable again. */
+async function editBaseFence() {
+    const cases = [
+        ['playlist-edit-base', 'L', 'playlist_id', ['title', 'description', 'original_url'],
+            offline => offline.reconcileDeletedPlaylist({ playlist_id: 'L' }),
+            () => root.prksAcknowledgedPlaylistBase('L', [])],
+        ['person-group-edit-base', 'G', 'group_id', ['name', 'description', 'parent_id'],
+            offline => offline.reconcileDeletedPersonGroup({ group_id: 'G' }),
+            () => root.prksAcknowledgedPersonGroupBase('G', [])],
+    ];
+    for (const [kind, id, key, names, run, readBase] of cases) {
+        const { cache, offline, fail } = setup();
+        const base = { [key]: id, fields: Object.fromEntries(names.map(name => [name, { value: 'Old', revision: 3 }])) };
+        await cache.putEntity(kind, id, base);
+        root.prksOfflinePeekEntity = (k, i) => offline.peekEntity(k, i);
+        root.prksOfflineMergeEntity = (k, i, merge) => offline.mergeEntity(k, i, merge);
+        root.prksOfflineReadEntity = async () => ({ value: null, source: 'cache' });
+        assert.notEqual(await readBase(), null, kind + ': the populated base is served before the delete');
+        fail.add(kind);
+        assert.equal(await run(offline), false, kind + ': the failed delete keeps the row');
+        fail.delete(kind);
+        assert.notEqual(await value(cache, kind, id), null, kind + ': the stale base is still on disk');
+        assert.equal(await offline.peekEntity(kind, id), null, kind + ': the cache-only reader does not serve it');
+        assert.equal(await readBase(), null, kind + ': the offline edit base is unknown');
+        const fresh = { [key]: id, fields: Object.fromEntries(names.map(name => [name, { value: 'New', revision: 5 }])) };
+        let seen;
+        assert.equal(await offline.mergeEntity(kind, id, held => { seen = held; return fresh; }), true);
+        assert.equal(seen, null, kind + ': the merge does not start from the stale base');
+        assert.deepEqual(await offline.peekEntity(kind, id), fresh, kind + ': the merged base is served again');
+    }
+}
+
+/* The people Graph snapshot is swept after an Argument rename, so its
+ * label is not a required write. */
+async function argumentPeopleGraphOptional() {
+    const { cache, offline, fail } = setup();
+    await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+    await cache.putEntity('research-graph-people', 'snapshot', graph('argument', 'A'));
+    await later();
+    fail.add('research-graph-people');
+    assert.equal(await offline.reconcileArgumentField({ argument_id: 'A', field: 'name', server_revision: 1,
+        changed: true }, createdNow({ payload: { value: 'New' } })), true,
+    'a failed people Graph label does not keep the row');
+}
+
+/* Can an offline read serve the cached value of kind/id? */
+async function servedOffline(offline, kind, id) {
+    offline.noteRequestFailure();
+    const read = await offline.readThroughEntity(kind, id, '/api/test/' + id,
+        { preferCacheWhenOffline: true }).catch(() => null);
+    return !!(read && read.source === 'cache');
+}
+
+async function runCase(spec, [kind, id, mode]) {
+    const label = spec.name + ' (' + mode + ' ' + kind + ' ' + id + ')';
+    const { cache, offline, fail } = setup();
+    await spec.seed.call(spec, cache, [kind, id, mode]);
+    await later();
+    const op = spec.op ? spec.op() : undefined;
+    const before = await value(cache, kind, id);
+    fail.add(kind);
+    assert.equal(await spec.run(offline, op), false, label + ': the row MUST stay queued');
+    fail.delete(kind);
+    if (mode === 'write') {
+        assert.deepEqual(await value(cache, kind, id), before, label + ': the failed write changed nothing');
+    } else {
+        assert.notEqual(await value(cache, kind, id), null, label + ': the stale value is still on disk');
+        assert.equal(await servedOffline(offline, kind, id), false, label + ': the stale value MUST NOT be served');
+    }
+    assert.equal(await spec.run(offline, op), true, label + ': the replay retires the row');
+    await spec.after.call(spec, cache);
+}
+
+async function main() {
+    let runs = 0;
+    for (const spec of CASES) {
+        for (const target of spec.targets) {
+            await runCase(spec, target);
+            runs += 1;
+        }
+    }
+    for (const spec of REPLAYS) await runReplay(spec);
+    await editBaseFence();
+    await argumentPeopleGraphOptional();
+    console.log('All ' + runs + ' ACK projection write cases and ' + REPLAYS.length +
+        ' replays passed (' + checks + ' checks)');
+}
+
+main().catch(error => { console.error(error); process.exit(1); });

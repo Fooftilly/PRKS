@@ -626,7 +626,7 @@
                 !!data.concept && data.concept.id === data.concept_id;
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedConcept(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedConcept(data, op),
     };
 
     const fieldHandler = {

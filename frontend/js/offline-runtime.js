@@ -537,9 +537,13 @@
         /** Read a disposable cached entity value with no network. Null if missing. */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
+            const key = entityKey(kind, id);
+            if (ineligibleEntities.has(key)) return null;
+            const generation = currentEntityGeneration(kind, id);
             try {
                 const snap = await store.getEntity(kind, id);
-                if (!snap) return null;
+                if (!snap || ineligibleEntities.has(key) ||
+                    currentEntityGeneration(kind, id) !== generation) return null;
                 return snap.value;
             } catch (_e) {
                 return null;
@@ -610,8 +614,18 @@
             });
         }
 
+        /* A fenced value is stale: the merge starts from nothing, and once
+         * it commits the entity is servable again. */
         function mergeEntity(kind, id, merge) {
-            return mergeEntityIfCurrent(kind, id, merge, currentEntityGeneration(kind, id));
+            const key = entityKey(kind, id);
+            if (!ineligibleEntities.has(key)) {
+                return mergeEntityIfCurrent(kind, id, merge, currentEntityGeneration(kind, id));
+            }
+            return mergeEntityIfCurrent(kind, id, function () { return merge(null); },
+                currentEntityGeneration(kind, id)).then(function (ok) {
+                if (ok) ineligibleEntities.delete(key);
+                return ok;
+            });
         }
 
         /* One acknowledged Tag link (Work or Folder), merged into the two
@@ -1671,16 +1685,15 @@
                 if (!await cacheListForDomain(PEOPLE_LIST_KEY, remaining,
                     DOMAIN_PEOPLE, token, readOrderOf(cached))) return false;
             }
-            await invalidateEntity('person', id);
-            await invalidateEntity('person-metadata-state', id);
-            await invalidateEntity('person-group-memberships', id);
+            const dropped = await dropStaleEntities([['person', id],
+                ['person-metadata-state', id], ['person-group-memberships', id]]);
             prksOfflineMarkPersonGroupsChanged();
             /* The name is gone from every read model that merely displayed it.
              * Those rows are keyed by Work, so there is no precise patch -- and
              * a deletable Person is credited on nothing, so in practice this
              * only stales the Graph's people layer. */
             prksOfflineMarkResearchGraphPeopleChanged();
-            return true;
+            return dropped;
         }
 
         /* ---- Folders ------------------------------------------------------ */
@@ -1709,18 +1722,17 @@
          * route, and discarding it would land an offline launch on an empty
          * library.
          */
-        async function reconcileCreatedFolder(result) {
+        async function reconcileCreatedFolder(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const folder = result && result.folder;
             if (!folder || folder.id !== result.folder_id) return false;
             const rows = await cachedFolderRows();
-            if (rows) {
-                const merged = rows.filter(row => row && row.id !== folder.id).concat([folder]);
-                if (!await writeFolderRows(merged, rows)) return false;
-            }
+            if (!await placeCreatedRow(rows, folder, result, op, FOLDERS_LIST_KEY, DOMAIN_FOLDERS,
+                () => writeFolderRows(rows.concat([folder]), rows))) return false;
             if (result.changed && typeof root.prksNewFolderState === 'function') {
-                await patchEntity('folder-state', folder.id,
-                    () => root.prksNewFolderState(folder.id));
+                if (!await patchEntity('folder-state', folder.id,
+                    held => (seededState(held, folder.id, 'prksIsFolderStateShape')
+                        ? null : root.prksNewFolderState(folder.id)))) return false;
             }
             return true;
         }
@@ -1775,7 +1787,7 @@
             if (field === 'parent_id') {
                 /* The cached detail carries a `parent` OBJECT this
                  * acknowledgement does not name. */
-                await invalidateEntity('folder', id);
+                if (!await dropStaleEntity('folder', id)) return false;
             } else {
                 if (!await patchProvenEntity('folder', id, ackRevision, op,
                     folder => folder.id === id && sameValue(folder),
@@ -1793,14 +1805,13 @@
                  * are staled and the rest of the cache is untouched. */
                 const members = Array.isArray(result.member_work_ids)
                     ? result.member_work_ids : [];
-                for (let i = 0; i < members.length; i += 1) {
-                    await invalidateEntity('work', members[i]);
-                }
+                const dropped = await dropStaleEntities(members.map(workId => ['work', workId]));
                 if (members.length) {
                     prksOfflineMarkWorksBrowseChanged();
                     prksOfflineMarkRecentChanged();
                     prksOfflineMarkRecentlyAddedChanged();
                 }
+                return dropped;
             }
             return true;
         }
@@ -1816,13 +1827,13 @@
             const stateEnvelope = await store.getEntity('work-folder-state', workId).catch(function () { return null; });
             if (stateEnvelope && stateEnvelope.value &&
                 superseded(result.server_revision, stateEnvelope.value.revision)) return true;
-            await patchEntity('work-folder-state', workId, function (state) {
+            if (!await patchEntity('work-folder-state', workId, function (state) {
                 if (typeof root.prksIsWorkFolderStateShape === 'function' &&
                     !root.prksIsWorkFolderStateShape(state, workId)) return null;
                 if (state.revision > result.server_revision) return null;
                 return Object.assign({}, state, { folder_id: result.folder_id,
                     revision: result.server_revision });
-            });
+            })) return false;
             /* The Work's own snapshot and its cards carry the folder's TITLE,
              * and the acknowledgement states it exactly -- so they are patched
              * rather than dropped, when the snapshot provably predates it. */
@@ -1861,9 +1872,7 @@
                     return false;
                 }
             }
-            await invalidateEntity('folder', id);
-            await invalidateEntity('folder-state', id);
-            return true;
+            return dropStaleEntities([['folder', id], ['folder-state', id]]);
         }
 
         /* ---- Positions ---------------------------------------------------- */
@@ -1871,55 +1880,65 @@
         async function cachedPositionRows() {
             const cached = await store.getList(POSITIONS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value) ? cached.value : null;
+            return cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        async function writePositionRows(rows) {
+        /* `from` as for writeFolderRows. */
+        async function writePositionRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_POSITIONS);
-            return cacheListForDomain(POSITIONS_LIST_KEY, rows, DOMAIN_POSITIONS, token);
+            return cacheListForDomain(POSITIONS_LIST_KEY, rows, DOMAIN_POSITIONS, token,
+                reconcileCore.observedOrder(from));
         }
 
-        /* A Position node already IN the cached Graph snapshot, patched in
-         * place. `record_id` is the Position's own id -- a node's `id` is the
-         * namespaced `position:<id>`, because the projection holds several
-         * record types in one list. Nothing is ever synthesized: a Position the
-         * snapshot does not contain is one the server did not put there. */
-        async function patchGraphPositionLabel(positionId, name) {
-            const kinds = ['research-graph-core', 'research-graph-people'];
+        function byName(a, b) {
+            return String(a.name || '').localeCompare(String(b.name || ''),
+                undefined, { sensitivity: 'base' });
+        }
+
+        /* A node already IN a cached Graph snapshot, relabelled in place
+         * under the shared ordering rule. `record_id` is the record's own id
+         * (a node's `id` is namespaced, as `position:<id>`). Nothing is ever
+         * synthesized: a record the snapshot does not contain is one the
+         * server did not put there. */
+        async function patchGraphLabel(type, recordId, name, ackRevision, op, kinds) {
+            const ours = node => node && node.type === type && node.record_id === recordId;
+            let patched = true;
             for (let i = 0; i < kinds.length; i += 1) {
-                await patchEntity(kinds[i], 'snapshot', function (snapshot) {
-                    if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
-                    let changed = false;
-                    const nodes = snapshot.nodes.map(function (node) {
-                        if (!node || node.type !== 'position') return node;
-                        if (node.record_id !== positionId) return node;
-                        if (node.label === name) return node;
-                        changed = true;
-                        return Object.assign({}, node, { label: name });
-                    });
-                    return changed ? Object.assign({}, snapshot, { nodes: nodes }) : null;
-                });
+                if (!await patchProvenEntity(kinds[i], 'snapshot', ackRevision, op,
+                    snapshot => !Array.isArray(snapshot.nodes) ||
+                        snapshot.nodes.every(node => !ours(node) || node.label === name),
+                    function (snapshot) {
+                        if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
+                        if (!snapshot.nodes.some(node => ours(node) && node.label !== name)) return null;
+                        return Object.assign({}, snapshot, { nodes: snapshot.nodes.map(node =>
+                            (ours(node) ? Object.assign({}, node, { label: name }) : node)) });
+                    })) patched = false;
             }
+            return patched;
+        }
+        const GRAPH_KINDS = ['research-graph-core', 'research-graph-people'];
+
+        /* A valid state already cached was read from the server after the
+         * creation, so it is at least as new as the seed and is kept: a replay
+         * after a newer read MUST NOT reset its revisions. */
+        function seededState(held, id, shape) {
+            return typeof root[shape] === 'function' && root[shape](held, id);
         }
 
         /** A Position the server has accepted. */
-        async function reconcileCreatedPosition(result) {
+        async function reconcileCreatedPosition(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const position = result && result.position;
             if (!position || position.id !== result.position_id) return false;
             const rows = await cachedPositionRows();
-            if (rows) {
-                const merged = rows.filter(row => row && row.id !== position.id)
-                    .concat([position]);
-                merged.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writePositionRows(merged)) return false;
-            }
+            if (!await placeCreatedRow(rows, position, result, op, POSITIONS_LIST_KEY,
+                DOMAIN_POSITIONS, () => writePositionRows(
+                    rows.concat([position]).sort(byName), rows))) return false;
             if (result.changed && typeof root.prksNewPositionState === 'function') {
-                await patchEntity('position-state', position.id,
-                    () => root.prksNewPositionState(position.id));
+                if (!await patchEntity('position-state', position.id,
+                    held => (seededState(held, position.id, 'prksIsPositionStateShape')
+                        ? null : root.prksNewPositionState(position.id)))) return false;
             }
             /* A brand-new Position is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented into
@@ -1936,36 +1955,42 @@
             if (!root.prksIsSupportedPositionField ||
                 !root.prksIsSupportedPositionField(field)) return false;
             const value = String((op && op.payload && op.payload.value) || '');
-            await patchEntity('position-state', id, function (state) {
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): the field's revision in
+             * position-state decides first, and an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('position-state', id,
+                state => state.fields && state.fields[field]))) return true;
+            if (!await patchEntity('position-state', id, function (state) {
                 if (typeof root.prksIsPositionStateShape === 'function' &&
                     !root.prksIsPositionStateShape(state, id)) return null;
                 const entry = state.fields[field];
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (!entry || superseded(ackRevision, entry.revision)) return null;
                 const next = Object.assign({}, state,
                     { fields: Object.assign({}, state.fields) });
-                next.fields[field] = { revision: result.server_revision };
+                next.fields[field] = { revision: ackRevision };
                 return next;
-            });
-            const rows = await cachedPositionRows();
-            if (rows && rows.some(row => row && row.id === id)) {
-                const patched = rows.map(function (row) {
-                    if (!row || row.id !== id) return row;
-                    const next = Object.assign({}, row);
+            })) return false;
+            const holds = row => row[field] === value;
+            if (!await patchProvenList(POSITIONS_LIST_KEY, DOMAIN_POSITIONS, ackRevision, op,
+                rows => rows.every(row => !row || row.id !== id || holds(row)),
+                function (rows) {
+                    if (!rows.some(row => row && row.id === id)) return null;
+                    return reconcileCore.observe(rows.map(function (row) {
+                        if (!row || row.id !== id) return row;
+                        const next = Object.assign({}, row);
+                        next[field] = value;
+                        return next;
+                    }).sort(byName), reconcileCore.observedOrder(rows));
+                })) return false;
+            if (!await patchProvenEntity('position', id, ackRevision, op,
+                position => position.id === id && holds(position),
+                function (position) {
+                    if (!position || position.id !== id) return null;
+                    const next = Object.assign({}, position);
                     next[field] = value;
                     return next;
-                });
-                patched.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writePositionRows(patched)) return false;
-            }
-            await patchEntity('position', id, function (position) {
-                if (!position || position.id !== id) return null;
-                const next = Object.assign({}, position);
-                next[field] = value;
-                return next;
-            });
+                })) return false;
             if (field !== 'name' || !result.changed) return true;
             /* A cached ARGUMENT embeds the name of every Position it targets,
              * and this device cannot patch those without knowing which
@@ -1975,8 +2000,7 @@
             prksOfflineMarkArgumentsChanged();
             /* The Graph node carries the LABEL, which the acknowledgement's own
              * operation states exactly, so it is corrected in place. */
-            await patchGraphPositionLabel(id, value);
-            return true;
+            return patchGraphLabel('position', id, value, ackRevision, op, GRAPH_KINDS);
         }
 
         /** A Position the server has removed. */
@@ -1985,46 +2009,23 @@
             const id = result.position_id;
             const rows = await cachedPositionRows();
             if (rows) {
-                if (!await writePositionRows(rows.filter(row => row && row.id !== id))) {
+                if (!await writePositionRows(rows.filter(row => row && row.id !== id), rows)) {
                     return false;
                 }
             }
-            await invalidateEntity('position', id);
-            await invalidateEntity('position-state', id);
+            const dropped = await dropStaleEntities([['position', id], ['position-state', id]]);
             /* The server refuses a Position an Argument targets, so a deletion
              * that got this far was targeted by none -- but a cached Argument
              * list may still have been built when it existed. */
             prksOfflineMarkArgumentsChanged();
             prksOfflineMarkResearchGraphCoreChanged();
-            return true;
+            return dropped;
         }
 
         /* ---- Arguments and Stances ---------------------------------------- */
 
-        /* An Argument node already IN the cached Graph snapshot, patched in
-         * place. `record_id` is the Argument's own id -- a node's `id` is the
-         * namespaced `argument:<id>`. Stances are `argument` nodes too, so a
-         * kind change moves nothing here. Nothing is ever synthesized. */
-        async function patchGraphArgumentLabel(argumentId, name) {
-            const kinds = ['research-graph-core', 'research-graph-people'];
-            for (let i = 0; i < kinds.length; i += 1) {
-                await patchEntity(kinds[i], 'snapshot', function (snapshot) {
-                    if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
-                    let changed = false;
-                    const nodes = snapshot.nodes.map(function (node) {
-                        if (!node || node.type !== 'argument') return node;
-                        if (node.record_id !== argumentId) return node;
-                        if (node.label === name) return node;
-                        changed = true;
-                        return Object.assign({}, node, { label: name });
-                    });
-                    return changed ? Object.assign({}, snapshot, { nodes: nodes }) : null;
-                });
-            }
-        }
-
-        async function patchArgumentStateRevision(argumentId, mutate) {
-            await patchEntity('argument-state', argumentId, function (state) {
+        function patchArgumentStateRevision(argumentId, mutate) {
+            return patchEntity('argument-state', argumentId, function (state) {
                 if (typeof root.prksIsArgumentStateShape === 'function' &&
                     !root.prksIsArgumentStateShape(state, argumentId)) return null;
                 return mutate(state);
@@ -2062,20 +2063,27 @@
             if (!root.prksIsSupportedArgumentField ||
                 !root.prksIsSupportedArgumentField(field)) return false;
             const value = String((op && op.payload && op.payload.value) || '');
-            await patchArgumentStateRevision(id, function (state) {
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('argument-state', id,
+                state => state.fields && state.fields[field]))) return true;
+            if (!await patchArgumentStateRevision(id, function (state) {
                 const entry = state.fields[field];
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (!entry || superseded(ackRevision, entry.revision)) return null;
                 const next = Object.assign({}, state,
                     { fields: Object.assign({}, state.fields) });
-                next.fields[field] = { revision: result.server_revision };
+                next.fields[field] = { revision: ackRevision };
                 return next;
-            });
-            await patchEntity('argument', id, function (argument) {
-                if (!argument || argument.id !== id) return null;
-                const next = Object.assign({}, argument);
-                next[field] = value;
-                return next;
-            });
+            })) return false;
+            if (!await patchProvenEntity('argument', id, ackRevision, op,
+                argument => argument.id === id && argument[field] === value,
+                function (argument) {
+                    if (!argument || argument.id !== id) return null;
+                    const next = Object.assign({}, argument);
+                    next[field] = value;
+                    return next;
+                })) return false;
             if (!result.changed) return true;
             if (field === 'main_text') {
                 /* The body is shown on the Argument's own page and nowhere
@@ -2095,11 +2103,14 @@
             if (field === 'name') {
                 /* The Graph node carries the LABEL, which the acknowledgement's
                  * own operation states exactly, so it is corrected in place. */
-                await patchGraphArgumentLabel(id, value);
+                /* The people snapshot is swept right after, so only the core
+                 * label is a required write. */
+                const labelled = await patchGraphLabel('argument', id, value, ackRevision, op,
+                    ['research-graph-core']);
                 prksOfflineMarkResearchGraphPeopleChanged();
-            } else {
-                prksOfflineMarkResearchGraphCoreChanged();
+                return labelled;
             }
+            prksOfflineMarkResearchGraphCoreChanged();
             return true;
         }
 
@@ -2107,12 +2118,12 @@
         async function reconcileArgumentSources(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.argument_id;
-            await patchArgumentStateRevision(id, function (state) {
+            if (!await patchArgumentStateRevision(id, function (state) {
                 const entry = state.sources;
                 if (!entry || entry.revision > result.server_revision) return null;
                 return Object.assign({}, state,
                     { sources: { revision: result.server_revision } });
-            });
+            })) return false;
             if (!result.changed) return true;
             /* A cached source row carries the Work's title and its authors,
              * which this operation names by id alone -- so the rows cannot be
@@ -2128,12 +2139,12 @@
         async function reconcileArgumentTargets(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.argument_id;
-            await patchArgumentStateRevision(id, function (state) {
+            if (!await patchArgumentStateRevision(id, function (state) {
                 const entry = state.targets;
                 if (!entry || entry.revision > result.server_revision) return null;
                 return Object.assign({}, state,
                     { targets: { revision: result.server_revision } });
-            });
+            })) return false;
             if (!result.changed) return true;
             /* Targets are the one thing that changes what a POSITION shows --
              * its list of answering Arguments is this relationship read from
@@ -2148,12 +2159,11 @@
         async function reconcileDeletedArgument(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.argument_id;
-            await invalidateEntity('argument', id);
-            await invalidateEntity('argument-state', id);
+            const dropped = await dropStaleEntities([['argument', id], ['argument-state', id]]);
             prksOfflineMarkArgumentsChanged();
             prksOfflineMarkPositionsChanged();
             prksOfflineMarkResearchGraphCoreChanged();
-            return true;
+            return dropped;
         }
 
         /* ---- Concepts ----------------------------------------------------- */
@@ -2161,58 +2171,30 @@
         async function cachedConceptRows() {
             const cached = await store.getList(CONCEPTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value) ? cached.value : null;
+            return cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        async function writeConceptRows(rows) {
+        /* `from` as for writeFolderRows. */
+        async function writeConceptRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_CONCEPTS);
-            return cacheListForDomain(CONCEPTS_LIST_KEY, rows, DOMAIN_CONCEPTS, token);
-        }
-
-        /* A Concept node already IN the cached Graph snapshot, patched in
-         * place. Nothing is ever synthesized: a Concept the snapshot does not
-         * contain is a Concept the server did not put there, and inventing a
-         * node from a domain cache would show a graph nobody computed. */
-        async function patchGraphConceptLabel(conceptId, name) {
-            const kinds = ['research-graph-core', 'research-graph-people'];
-            for (let i = 0; i < kinds.length; i += 1) {
-                await patchEntity(kinds[i], 'snapshot', function (snapshot) {
-                    if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
-                    let changed = false;
-                    const nodes = snapshot.nodes.map(function (node) {
-                        /* `record_id` is the Concept's own id. A node's `id` is
-                         * the NAMESPACED `concept:<id>`, because the projection
-                         * holds several record types in one list -- matching on
-                         * it would silently patch nothing. */
-                        if (!node || node.type !== 'concept') return node;
-                        if (node.record_id !== conceptId) return node;
-                        if (node.label === name) return node;
-                        changed = true;
-                        return Object.assign({}, node, { label: name });
-                    });
-                    return changed ? Object.assign({}, snapshot, { nodes: nodes }) : null;
-                });
-            }
+            return cacheListForDomain(CONCEPTS_LIST_KEY, rows, DOMAIN_CONCEPTS, token,
+                reconcileCore.observedOrder(from));
         }
 
         /** A Concept the server has accepted. */
-        async function reconcileCreatedConcept(result) {
+        async function reconcileCreatedConcept(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const concept = result && result.concept;
             if (!concept || concept.id !== result.concept_id) return false;
             const rows = await cachedConceptRows();
-            if (rows) {
-                const merged = rows.filter(row => row && row.id !== concept.id)
-                    .concat([Object.assign({ aliases: [] }, concept)]);
-                merged.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writeConceptRows(merged)) return false;
-            }
+            if (!await placeCreatedRow(rows, concept, result, op, CONCEPTS_LIST_KEY,
+                DOMAIN_CONCEPTS, () => writeConceptRows(rows.concat(
+                    [Object.assign({ aliases: [] }, concept)]).sort(byName), rows))) return false;
             if (result.changed && typeof root.prksNewConceptState === 'function') {
-                await patchEntity('concept-state', concept.id,
-                    () => root.prksNewConceptState(concept.id, concept));
+                if (!await patchEntity('concept-state', concept.id,
+                    held => (seededState(held, concept.id, 'prksIsConceptStateShape')
+                        ? null : root.prksNewConceptState(concept.id, concept)))) return false;
             }
             /* A brand-new Concept is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented
@@ -2248,7 +2230,7 @@
                     next[field] = value;
                     return next;
                 });
-                if (!await writeConceptRows(patched)) return false;
+                if (!await writeConceptRows(patched, rows)) return false;
             }
             /* The base moves only once the shown text has: a failed text
              * write leaves the acknowledgement unreconciled, to be retried. */
@@ -2259,7 +2241,9 @@
                 return next;
             });
             if (!textCached) return false;
-            await patchEntity('concept-state', id, function (state) {
+            /* A definition is not a Graph label and not a note reference, so no
+             * projection outside the Concept domain shows it. */
+            return patchEntity('concept-state', id, function (state) {
                 if (typeof root.prksIsConceptStateShape === 'function' &&
                     !root.prksIsConceptStateShape(state, id)) return null;
                 const entry = state.fields[field];
@@ -2269,9 +2253,6 @@
                 next.fields[field] = { value: value, revision: result.server_revision };
                 return next;
             });
-            /* A definition is not a Graph label and not a note reference, so no
-             * projection outside the Concept domain shows it. */
-            return true;
         }
 
         /** A Concept's name and alias set, as the server now has them. */
@@ -2280,54 +2261,61 @@
             const id = result.concept_id;
             const name = result.name;
             const aliases = Array.isArray(result.aliases) ? result.aliases.slice() : [];
-            await patchEntity('concept-state', id, function (state) {
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('concept-state', id,
+                state => state.identity_revision))) return true;
+            if (!await patchEntity('concept-state', id, function (state) {
                 if (typeof root.prksIsConceptStateShape === 'function' &&
                     !root.prksIsConceptStateShape(state, id)) return null;
-                if (state.identity_revision > result.server_revision) return null;
+                if (superseded(ackRevision, state.identity_revision)) return null;
                 return Object.assign({}, state, {
                     identity: { name: name, aliases: aliases },
-                    identity_revision: result.server_revision,
+                    identity_revision: ackRevision,
                 });
-            });
+            })) return false;
             /* The answer states the stored name and the stored alias set
-             * exactly, so both the catalogue and the detail are PATCHED. */
-            const rows = await cachedConceptRows();
-            if (rows && rows.some(row => row && row.id === id)) {
-                const patched = rows.map(function (row) {
-                    if (!row || row.id !== id) return row;
-                    return Object.assign({}, row, { name: name, aliases: aliases.slice() });
-                });
-                patched.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writeConceptRows(patched)) return false;
-            }
-            await patchEntity('concept', id, function (concept) {
-                if (!concept || concept.id !== id) return null;
-                return Object.assign({}, concept, { name: name, aliases: aliases.slice() });
-            });
+             * exactly, so both the catalogue and the detail are PATCHED when
+             * their read predates the operation. */
+            const holds = row => row.name === name &&
+                JSON.stringify(Array.isArray(row.aliases) ? row.aliases : []) === JSON.stringify(aliases);
+            if (!await patchProvenList(CONCEPTS_LIST_KEY, DOMAIN_CONCEPTS, ackRevision, op,
+                rows => rows.every(row => !row || row.id !== id || holds(row)),
+                function (rows) {
+                    if (!rows.some(row => row && row.id === id)) return null;
+                    return reconcileCore.observe(rows.map(row => (row && row.id === id
+                        ? Object.assign({}, row, { name: name, aliases: aliases.slice() }) : row))
+                        .sort(byName), reconcileCore.observedOrder(rows));
+                })) return false;
+            if (!await patchProvenEntity('concept', id, ackRevision, op,
+                concept => concept.id === id && holds(concept),
+                function (concept) {
+                    if (!concept || concept.id !== id) return null;
+                    return Object.assign({}, concept, { name: name, aliases: aliases.slice() });
+                })) return false;
             if (!result.changed) return true;
             /* Every OTHER Concept's cached detail may name this one as a parent
              * or a child, and this device cannot know which without reading
              * them all -- so the domain's entities go stale while the
              * catalogue, whose exact new row is known, is kept. */
-            await invalidateConceptNeighbours(id);
+            const dropped = await invalidateConceptNeighbours(id);
             /* A Graph node carries the LABEL, which the answer states, so the
              * node is corrected in place rather than the snapshot dropped. An
              * alias is not a Graph label and moves nothing there. */
-            await patchGraphConceptLabel(id, name);
-            return true;
+            return await patchGraphLabel('concept', id, name, ackRevision, op, GRAPH_KINDS) && dropped;
         }
 
-        /** Cached Concept details other than `id` that may embed its name. */
+        /* Cached Concept details other than `id`, any of which may embed its
+         * name. They are listed from the cache itself, not the catalogue: a
+         * detail can be cached while the catalogue is not. */
         async function invalidateConceptNeighbours(conceptId) {
-            const rows = await cachedConceptRows();
-            if (!rows) return;
-            for (let i = 0; i < rows.length; i += 1) {
-                const other = rows[i] && rows[i].id;
-                if (other && other !== conceptId) await invalidateEntity('concept', other);
-            }
+            const held = typeof store.getEntitiesByKind === 'function'
+                ? await store.getEntitiesByKind('concept').catch(function () { return null; }) : null;
+            if (!Array.isArray(held)) return false;
+            const others = held.map(envelope => envelope && envelope.id)
+                .filter(other => other && other !== conceptId);
+            return dropStaleEntities(others.map(other => ['concept', other]));
         }
 
         /** A Concept's parent set, as the server now has it. */
@@ -2335,35 +2323,28 @@
             if (!store || !await store.isAvailable()) return false;
             const id = result.concept_id;
             const parentIds = Array.isArray(result.parent_ids) ? result.parent_ids.slice() : [];
-            await patchEntity('concept-state', id, function (state) {
+            if (!await patchEntity('concept-state', id, function (state) {
                 if (typeof root.prksIsConceptStateShape === 'function' &&
                     !root.prksIsConceptStateShape(state, id)) return null;
                 if (state.parents_revision > result.server_revision) return null;
                 return Object.assign({}, state, {
                     parent_ids: parentIds, parents_revision: result.server_revision,
                 });
-            });
+            })) return false;
             if (!result.changed) return true;
             /* An edge moves BOTH ends and the answer names only the ids, not
              * the names a rendered hierarchy needs -- so the Concept details
              * are dropped rather than half-patched. The catalogue carries no
              * hierarchy and is deliberately kept: an offline device must not
              * lose its Concept list to a reparent. */
-            await invalidateEntity('concept', id);
-            for (let i = 0; i < parentIds.length; i += 1) {
-                await invalidateEntity('concept', parentIds[i]);
-            }
             const previous = Array.isArray(op && op.local_context && op.local_context.previous)
                 ? op.local_context.previous : [];
-            for (let i = 0; i < previous.length; i += 1) {
-                if (parentIds.indexOf(previous[i]) === -1) {
-                    await invalidateEntity('concept', previous[i]);
-                }
-            }
+            const ends = [id].concat(parentIds, previous.filter(other => parentIds.indexOf(other) === -1));
+            const dropped = await dropStaleEntities(ends.map(other => ['concept', other]));
             /* The hierarchy IS Graph structure, and edges are not something a
              * client may compute -- the projection has its own rules. */
             prksOfflineMarkResearchGraphCoreChanged();
-            return true;
+            return dropped;
         }
 
         /** A Concept the server has removed. */
@@ -2372,17 +2353,16 @@
             const id = result.concept_id;
             const rows = await cachedConceptRows();
             if (rows) {
-                if (!await writeConceptRows(rows.filter(row => row && row.id !== id))) {
+                if (!await writeConceptRows(rows.filter(row => row && row.id !== id), rows)) {
                     return false;
                 }
             }
-            await invalidateEntity('concept', id);
-            await invalidateEntity('concept-state', id);
+            const dropped = await dropStaleEntities([['concept', id], ['concept-state', id]]);
             /* Its edges went with it, and every other cached Concept detail may
              * have named it. */
-            await invalidateConceptNeighbours(id);
+            const neighboursDropped = await invalidateConceptNeighbours(id);
             prksOfflineMarkResearchGraphCoreChanged();
-            return true;
+            return dropped && neighboursDropped;
         }
 
         /* ---- Playlists --------------------------------------------------- */
@@ -2390,12 +2370,15 @@
         async function cachedPlaylistRows() {
             const cached = await store.getList(PLAYLISTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value) ? cached.value : null;
+            return cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        async function writePlaylistRows(rows) {
+        /* `from` as for writeFolderRows. */
+        async function writePlaylistRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_PLAYLISTS);
-            return cacheListForDomain(PLAYLISTS_LIST_KEY, rows, DOMAIN_PLAYLISTS, token);
+            return cacheListForDomain(PLAYLISTS_LIST_KEY, rows, DOMAIN_PLAYLISTS, token,
+                reconcileCore.observedOrder(from));
         }
 
         /**
@@ -2405,20 +2388,18 @@
          * PATCHED rather than dropped -- discarding it would leave an offline
          * device with no playlist index at all.
          */
-        async function reconcileCreatedPlaylist(result) {
+        async function reconcileCreatedPlaylist(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const playlist = result && result.playlist;
             if (!playlist || playlist.id !== result.playlist_id) return false;
             const rows = await cachedPlaylistRows();
-            if (rows) {
-                /* Newest first, as `get_all_playlists` orders by updated_at. */
-                const merged = [playlist].concat(
-                    rows.filter(row => row && row.id !== playlist.id));
-                if (!await writePlaylistRows(merged)) return false;
-            }
+            /* Newest first, as `get_all_playlists` orders by updated_at. */
+            if (!await placeCreatedRow(rows, playlist, result, op, PLAYLISTS_LIST_KEY,
+                DOMAIN_PLAYLISTS, () => writePlaylistRows([playlist].concat(rows), rows))) return false;
             if (result.changed && typeof root.prksNewPlaylistState === 'function') {
-                await patchEntity('playlist-state', playlist.id,
-                    () => root.prksNewPlaylistState(playlist.id));
+                if (!await patchEntity('playlist-state', playlist.id,
+                    held => (seededState(held, playlist.id, 'prksIsPlaylistStateShape')
+                        ? null : root.prksNewPlaylistState(playlist.id)))) return false;
             }
             if (result.changed && !await seedEditBase('playlist-edit-base', 'playlist_id', playlist,
                 root.PRKS_PLAYLIST_FIELDS)) return false;
@@ -2496,7 +2477,7 @@
                     next[field] = value;
                     return next;
                 });
-                if (!await writePlaylistRows(patched)) return false;
+                if (!await writePlaylistRows(patched, rows)) return false;
             }
             const bodyWritten = !stateNewer && await patchEntity('playlist', id, function (playlist) {
                 if (!playlist || playlist.id !== id) return null;
@@ -2539,23 +2520,30 @@
         async function reconcileWorkPlaylist(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const workId = result.work_id;
-            await patchEntity('work-playlist-state', workId, function (state) {
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('work-playlist-state', workId,
+                state => state.revision))) return true;
+            if (!await patchEntity('work-playlist-state', workId, function (state) {
                 if (typeof root.prksIsWorkPlaylistStateShape === 'function' &&
                     !root.prksIsWorkPlaylistStateShape(state, workId)) return null;
-                if (state.revision > result.server_revision) return null;
+                if (superseded(ackRevision, state.revision)) return null;
                 return Object.assign({}, state, { playlist_id: result.playlist_id,
-                    revision: result.server_revision });
-            });
+                    revision: ackRevision });
+            })) return false;
             /* The Work's own snapshot carries the playlist's TITLE, and the
              * acknowledgement states it exactly -- so it is patched rather than
-             * dropped. */
-            await patchEntity('work', workId, function (work) {
-                if (!work || work.id !== workId) return null;
-                return Object.assign({}, work, {
-                    playlist_id: result.playlist_id || null,
-                    playlist_title: result.playlist_title || null,
-                });
-            });
+             * dropped, when the snapshot provably predates it. */
+            const playlistId = result.playlist_id || null;
+            const playlistTitle = result.playlist_title || null;
+            if (!await patchProvenEntity('work', workId, ackRevision, op,
+                work => (work.playlist_id || null) === playlistId &&
+                    (work.playlist_title || null) === playlistTitle,
+                function (work) {
+                    if (!work || work.id !== workId) return null;
+                    return Object.assign({}, work, { playlist_id: playlistId, playlist_title: playlistTitle });
+                })) return false;
             if (!result.changed) return true;
             /* Both playlists' contents and order changed, and this device does
              * not know which playlist the video left -- the answer names only
@@ -2569,26 +2557,33 @@
         async function reconcilePlaylistOrder(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
-            await patchEntity('playlist-state', id, function (state) {
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('playlist-state', id,
+                state => state.order_revision))) return true;
+            if (!await patchEntity('playlist-state', id, function (state) {
                 if (typeof root.prksIsPlaylistStateShape === 'function' &&
                     !root.prksIsPlaylistStateShape(state, id)) return null;
-                if (state.order_revision > result.server_revision) return null;
-                return Object.assign({}, state, { order_revision: result.server_revision });
-            });
+                if (superseded(ackRevision, state.order_revision)) return null;
+                return Object.assign({}, state, { order_revision: ackRevision });
+            })) return false;
             /* The answer names the order the server ENDED with, resolved
              * against what it actually holds -- so the cached detail is patched
              * into that order rather than dropped, and an offline device keeps
              * its playlist page. */
             const order = Array.isArray(result.work_ids) ? result.work_ids : null;
             if (order && typeof root.prksApplyPlaylistOrder === 'function') {
-                await patchEntity('playlist', id, function (playlist) {
-                    if (!playlist || playlist.id !== id ||
-                        !Array.isArray(playlist.items)) return null;
-                    return Object.assign({}, playlist,
-                        { items: root.prksApplyPlaylistOrder(playlist.items, order) });
-                });
+                const ordered = playlist => root.prksApplyPlaylistOrder(playlist.items, order);
+                const ids = items => JSON.stringify(items.map(item => item && item.id));
+                if (!await patchProvenEntity('playlist', id, ackRevision, op,
+                    playlist => !Array.isArray(playlist.items) || ids(playlist.items) === ids(ordered(playlist)),
+                    function (playlist) {
+                        if (!playlist || playlist.id !== id || !Array.isArray(playlist.items)) return null;
+                        return Object.assign({}, playlist, { items: ordered(playlist) });
+                    })) return false;
             } else if (result.changed) {
-                await invalidateEntity('playlist', id);
+                if (!await dropStaleEntity('playlist', id)) return false;
             }
             /* Reordering bumps `updated_at`, which reorders the index -- and no
              * Work snapshot carries a position, so nothing else is stale. The
@@ -2619,23 +2614,21 @@
             for (let i = 0; i < items.length; i += 1) {
                 const workId = items[i] && items[i].id;
                 if (!workId) continue;
-                await patchEntity('work', workId, function (work) {
+                /* The detail is the only list of members, so it stays for the retry. */
+                if (!await patchEntity('work', workId, function (work) {
                     if (!work || work.id !== workId || work.playlist_id !== id) return null;
                     return Object.assign({}, work,
                         { playlist_id: null, playlist_title: null });
-                });
-                await invalidateEntity('work-playlist-state', workId);
+                })) return false;
+                if (!await dropStaleEntity('work-playlist-state', workId)) return false;
             }
             const rows = await cachedPlaylistRows();
             if (rows) {
-                if (!await writePlaylistRows(rows.filter(row => row && row.id !== id))) {
+                if (!await writePlaylistRows(rows.filter(row => row && row.id !== id), rows)) {
                     return false;
                 }
             }
-            await invalidateEntity('playlist', id);
-            await invalidateEntity('playlist-state', id);
-            if (!await invalidateEntity('playlist-edit-base', id)) return false;
-            return true;
+            return dropStaleEntities([['playlist', id], ['playlist-state', id], ['playlist-edit-base', id]]);
         }
 
         /* ---- the Tag vocabulary ------------------------------------------ */
@@ -2690,21 +2683,14 @@
                 ? result.affected_tag_options_work_ids : works;
             const optionFolders = Array.isArray(result.affected_tag_options_folder_ids)
                 ? result.affected_tag_options_folder_ids : folders;
-            for (let i = 0; i < works.length; i += 1) {
-                await invalidateEntity('work', works[i]);
-            }
-            for (let i = 0; i < optionWorks.length; i += 1) {
-                await invalidateEntity('work-tag-options', optionWorks[i]);
-            }
-            for (let i = 0; i < folders.length; i += 1) {
-                await invalidateEntity('folder', folders[i]);
-            }
-            for (let i = 0; i < optionFolders.length; i += 1) {
-                await invalidateEntity('folder-tag-options', optionFolders[i]);
-            }
+            const dropped = await dropStaleEntities([].concat(
+                works.map(workId => ['work', workId]),
+                optionWorks.map(workId => ['work-tag-options', workId]),
+                folders.map(folderId => ['folder', folderId]),
+                optionFolders.map(folderId => ['folder-tag-options', folderId])));
             if (works.length) prksOfflineMarkWorksBrowseChanged();
             if (folders.length) prksOfflineMarkFoldersChanged();
-            return true;
+            return dropped;
         }
 
         /**
@@ -2756,21 +2742,14 @@
                 ? result.affected_tag_options_work_ids : works;
             const optionFolders = Array.isArray(result.affected_tag_options_folder_ids)
                 ? result.affected_tag_options_folder_ids : folders;
-            for (let i = 0; i < works.length; i += 1) {
-                await invalidateEntity('work', works[i]);
-            }
-            for (let i = 0; i < optionWorks.length; i += 1) {
-                await invalidateEntity('work-tag-options', optionWorks[i]);
-            }
-            for (let i = 0; i < folders.length; i += 1) {
-                await invalidateEntity('folder', folders[i]);
-            }
-            for (let i = 0; i < optionFolders.length; i += 1) {
-                await invalidateEntity('folder-tag-options', optionFolders[i]);
-            }
+            const dropped = await dropStaleEntities([].concat(
+                works.map(workId => ['work', workId]),
+                optionWorks.map(workId => ['work-tag-options', workId]),
+                folders.map(folderId => ['folder', folderId]),
+                optionFolders.map(folderId => ['folder-tag-options', folderId])));
             if (works.length) prksOfflineMarkWorksBrowseChanged();
             if (folders.length) prksOfflineMarkFoldersChanged();
-            return true;
+            return dropped;
         }
 
         /**
@@ -2785,14 +2764,9 @@
             if (!store || !await store.isAvailable()) return false;
             const id = result && result.work_id;
             if (!id) return false;
-            await invalidateEntity('work', id);
-            await invalidateEntity('work-metadata-state', id);
-            await invalidateEntity('work-source-state', id);
-            await invalidateEntity('work-tag-options', id);
-            await invalidateEntity('work-people-state', id);
-            await invalidateEntity('work-folder-state', id);
-            await invalidateEntity('work-playlist-state', id);
-            await invalidateEntity('work-notes-state', id);
+            const dropped = await dropStaleEntities(['work', 'work-metadata-state', 'work-source-state',
+                'work-tag-options', 'work-people-state', 'work-folder-state', 'work-playlist-state',
+                'work-notes-state'].map(kind => [kind, id]));
             if (typeof prksMarkResearchGraphCoreChanged === 'function') {
                 prksMarkResearchGraphCoreChanged();
             }
@@ -2817,7 +2791,7 @@
             if (typeof prksOfflineMarkPlaylistsChanged === 'function') {
                 prksOfflineMarkPlaylistsChanged();
             }
-            return true;
+            return dropped;
         }
 
         /**
@@ -2876,6 +2850,20 @@
             const token = advanceDomainGeneration(DOMAIN_PERSON_GROUPS);
             return cacheListForDomain(PERSON_GROUPS_LIST_KEY, rows,
                 DOMAIN_PERSON_GROUPS, token, reconcileCore.observedOrder(from));
+        }
+
+        /* A created record's catalogue row. A row the catalogue holds was
+         * read from the server and is kept as read: a ledger replay answers
+         * with the row as it was at creation. A missing row is added only for
+         * a create that made it, into a catalogue read before the create was
+         * queued. A later read that lacks the row may have seen it deleted,
+         * so that catalogue is dropped rather than given the row back. */
+        async function placeCreatedRow(rows, record, result, op, listKey, domain, add) {
+            if (!rows || rows.some(row => row && row.id === record.id)) return true;
+            if (result.changed && reconcileCore.readBefore(
+                reconcileCore.observedOrder(rows), operationOrderOf(op))) return add();
+            advanceDomainGeneration(domain);
+            return dropUnprovenList(listKey);
         }
 
         async function patchEntity(kind, id, mutate) {
@@ -2948,6 +2936,14 @@
          * unproven one is, rather than written with a guess. */
         const UNSTATED_PATCH = Object.freeze({});
 
+        /* The revision `pick` finds in a cached revision projection, or null. */
+        async function heldRevision(kind, id, pick) {
+            const held = await store.getEntity(kind, id).catch(function () { return null; });
+            const entry = held && held.value ? pick(held.value) : null;
+            if (entry && typeof entry === 'object') return entry.revision;
+            return entry;
+        }
+
         /* True when a revision projection proves the ACK older than it holds. */
         function superseded(ackRevision, heldRevision) {
             return reconcileCore.isRevision(heldRevision) && reconcileCore.decideAck({
@@ -2966,29 +2962,21 @@
          * is KNOWN rather than assumed, and is what lets the next edit be made
          * before anything else is read.
          */
-        async function reconcileCreatedPersonGroup(result) {
+        async function reconcileCreatedPersonGroup(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const group = result && result.group;
             if (!group || group.id !== result.group_id) return false;
             const rows = await cachedGroupRows();
-            const cachedRow = rows ? rows.some(row => row && row.id === group.id) : false;
-            /* A row this catalogue already holds was read from the server,
-             * so it is kept as read: a ledger replay answers with the row as
-             * it was at creation, and a create of an existing Group with the
-             * row as it is now, whose member count may already include
-             * memberships committed after this catalogue was read (which a
-             * later membership ACK would then count again). A new row is
-             * added only for a create that made it; otherwise the catalogue
-             * is dropped rather than stamped with the older read order. */
-            if (rows && !cachedRow && result.changed) {
-                if (!await writeGroupRows(rows.concat([group]), rows)) return false;
-            } else if (rows && !cachedRow) {
-                advanceDomainGeneration(DOMAIN_PERSON_GROUPS);
-                if (!await dropUnprovenList(PERSON_GROUPS_LIST_KEY)) return false;
-            }
+            /* A create of an existing Group answers with the row as it is
+             * now, whose member count may already include memberships
+             * committed after this catalogue was read (which a later
+             * membership ACK would then count again). */
+            if (!await placeCreatedRow(rows, group, result, op, PERSON_GROUPS_LIST_KEY,
+                DOMAIN_PERSON_GROUPS, () => writeGroupRows(rows.concat([group]), rows))) return false;
             if (result.changed && typeof root.prksNewPersonGroupState === 'function') {
-                await patchEntity('person-group-state', group.id,
-                    () => root.prksNewPersonGroupState(group.id));
+                if (!await patchEntity('person-group-state', group.id,
+                    held => (seededState(held, group.id, 'prksIsPersonGroupStateShape')
+                        ? null : root.prksNewPersonGroupState(group.id)))) return false;
             }
             if (result.changed && !await seedEditBase('person-group-edit-base', 'group_id', group,
                 root.PRKS_PERSON_GROUP_FIELDS)) return false;
@@ -3020,7 +3008,7 @@
             const held = stateEnvelope && stateEnvelope.value && stateEnvelope.value.fields &&
                 stateEnvelope.value.fields[field];
             if (held && superseded(ackRevision, held.revision)) return true;
-            await patchEntity('person-group-state', id, function (state) {
+            if (!await patchEntity('person-group-state', id, function (state) {
                 if (typeof root.prksIsPersonGroupStateShape === 'function' &&
                     !root.prksIsPersonGroupStateShape(state, id)) return null;
                 const entry = state.fields[field];
@@ -3029,7 +3017,7 @@
                     { fields: Object.assign({}, state.fields) });
                 next.fields[field] = { revision: ackRevision };
                 return next;
-            });
+            })) return false;
             if (!await patchEditBase('person-group-edit-base', id, field, raw, op, ackRevision)) return false;
             const sameValue = row => (field === 'parent_id' ? (row[field] || null) : row[field]) === value;
             if (!await patchProvenList(PERSON_GROUPS_LIST_KEY, DOMAIN_PERSON_GROUPS, ackRevision, op,
@@ -3048,7 +3036,7 @@
                  * acknowledgement does not name -- there is no precise patch to
                  * make, and reconciliation only runs while connected, which is
                  * exactly when a refetch is affordable. */
-                await invalidateEntity('person-group', id);
+                if (!await dropStaleEntity('person-group', id)) return false;
             } else {
                 if (!await patchProvenEntity('person-group', id, ackRevision, op,
                     group => group.id === id && sameValue(group),
@@ -3273,9 +3261,8 @@
                         ? Object.assign({}, row, { parent_id: inherited }) : row));
                 if (!await writeGroupRows(remaining, rows)) return false;
             }
-            await invalidateEntity('person-group', id);
-            await invalidateEntity('person-group-state', id);
-            if (!await invalidateEntity('person-group-edit-base', id)) return false;
+            if (!await dropStaleEntities([['person-group', id], ['person-group-state', id],
+                ['person-group-edit-base', id]])) return false;
             const people = await store.getList(PEOPLE_LIST_KEY)
                 .catch(function () { return null; });
             const peopleRows = people && Array.isArray(people.value) ? people.value : null;
@@ -3317,6 +3304,27 @@
                 if (ok === true) refillDroppedWork(kind, id);
                 return ok === true;
             });
+        }
+
+        /* A value the ACK made stale MUST be gone before the operation
+         * retires (#1509). One that could not be deleted stays unservable
+         * until a read replaces it, and the operation stays queued for a
+         * replay to delete it. */
+        function dropStaleEntity(kind, id) {
+            return invalidateEntity(kind, id).then(function (ok) {
+                if (ok === true) return true;
+                fenceEntity(kind, id);
+                return false;
+            });
+        }
+
+        /* dropStaleEntity for every pair; true only when all of them went. */
+        async function dropStaleEntities(pairs) {
+            let dropped = true;
+            for (let i = 0; i < pairs.length; i += 1) {
+                if (!await dropStaleEntity(pairs[i][0], pairs[i][1])) dropped = false;
+            }
+            return dropped;
         }
 
         /* A dropped Work is re-read at once while the server is reachable,
@@ -3977,14 +3985,14 @@
         prksOfflineReconcileWorkRole: result => production.reconcileWorkRole(result),
         prksOfflineReconcilePdfAnnotation: (result, op) => production.reconcilePdfAnnotation(result, op),
         prksOfflineReconcileRecentOpen: result => production.reconcileRecentOpen(result),
-        prksOfflineReconcileCreatedFolder: result => production.reconcileCreatedFolder(result),
+        prksOfflineReconcileCreatedFolder: (result, op) => production.reconcileCreatedFolder(result, op),
         prksOfflineReconcileFolderField: (result, op) =>
             production.reconcileFolderField(result, op),
         prksOfflineReconcileWorkFolder: (result, op) =>
             production.reconcileWorkFolder(result, op),
         prksOfflineReconcileDeletedFolder: result => production.reconcileDeletedFolder(result),
-        prksOfflineReconcileCreatedPlaylist: result =>
-            production.reconcileCreatedPlaylist(result),
+        prksOfflineReconcileCreatedPlaylist: (result, op) =>
+            production.reconcileCreatedPlaylist(result, op),
         prksOfflineReconcilePlaylistField: (result, op) =>
             production.reconcilePlaylistField(result, op),
         prksOfflineReconcileWorkPlaylist: (result, op) =>
@@ -3993,8 +4001,8 @@
             production.reconcilePlaylistOrder(result, op),
         prksOfflineReconcileDeletedPlaylist: result =>
             production.reconcileDeletedPlaylist(result),
-        prksOfflineReconcileCreatedConcept: result =>
-            production.reconcileCreatedConcept(result),
+        prksOfflineReconcileCreatedConcept: (result, op) =>
+            production.reconcileCreatedConcept(result, op),
         prksOfflineReconcileConceptField: (result, op) =>
             production.reconcileConceptField(result, op),
         prksOfflineReconcileConceptIdentity: (result, op) =>
@@ -4003,8 +4011,8 @@
             production.reconcileConceptParents(result, op),
         prksOfflineReconcileDeletedConcept: result =>
             production.reconcileDeletedConcept(result),
-        prksOfflineReconcileCreatedPosition: result =>
-            production.reconcileCreatedPosition(result),
+        prksOfflineReconcileCreatedPosition: (result, op) =>
+            production.reconcileCreatedPosition(result, op),
         prksOfflineReconcilePositionField: (result, op) =>
             production.reconcilePositionField(result, op),
         prksOfflineReconcileDeletedPosition: result =>
@@ -4027,8 +4035,8 @@
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),
-        prksOfflineReconcileCreatedPersonGroup: result =>
-            production.reconcileCreatedPersonGroup(result),
+        prksOfflineReconcileCreatedPersonGroup: (result, op) =>
+            production.reconcileCreatedPersonGroup(result, op),
         prksOfflineReconcilePersonGroupField: (result, op) =>
             production.reconcilePersonGroupField(result, op),
         prksOfflineReconcilePersonGroupMember: (result, op) =>
