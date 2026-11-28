@@ -38,7 +38,7 @@ import os
 import re
 import shutil
 import signal
-import subprocess  # nosec B404 - fixed git and mutmut argv only
+import subprocess  # nosec B404 - fixed git, mutmut and Stryker argv only
 import sys
 import tempfile
 from collections import Counter
@@ -199,7 +199,9 @@ def vitest_mutation_config(target: Target) -> str:
     tests = ", ".join(json.dumps(path.removeprefix(_APP)) for path in target.tests)
     return (
         "import base from './vite.config'\n\n"
-        f"export default {{ ...base, test: {{ ...base.test, include: [{tests}] }} }}\n"
+        # node_modules is a symlink to the checkout's; keep the cache in the workspace.
+        "export default { ...base, cacheDir: '.vite-mutation', "
+        f"test: {{ ...base.test, fsModuleCachePath: '.vite-mutation/modules', include: [{tests}] }} }}\n"
     )
 
 
@@ -343,12 +345,12 @@ def summary(name: str, target: Target, stats: dict[str, int], names: list[str]) 
     return "\n".join(lines) + "\n"
 
 
-def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
-    """Run mutmut in its own process group, so a timeout also stops its forked workers."""
-    env = {**os.environ, "PRKS_HYPOTHESIS_PROFILE": "mutation"}
-    argv = [sys.executable, "-m", "mutmut", *args]
-    with subprocess.Popen(  # nosec B603 - fixed interpreter and mutmut argv
-        argv, cwd=workspace, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+def _in_own_group(
+    argv: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
+) -> subprocess.CompletedProcess[str]:
+    """Run ``argv`` in its own process group, so a timeout also stops its forked workers."""
+    with subprocess.Popen(  # nosec B603 - fixed mutmut and Stryker argv only
+        argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True,
     ) as process:
         try:
@@ -361,15 +363,18 @@ def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subpro
     return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
 
+def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PRKS_HYPOTHESIS_PROFILE": "mutation"}
+    return _in_own_group([sys.executable, "-m", "mutmut", *args], workspace, env, timeout)
+
+
 def _stryker(workspace: Path, max_children: int) -> tuple[dict[str, int], list[str]] | None:
     app = workspace / _APP
     env = {**os.environ, "PRKS_STRYKER": "1"}
     # --no: never download Stryker; use the frontend-app install.
     argv = ["npx", "--no", "stryker", "run", "--concurrency", str(max_children)]
     try:
-        ran = subprocess.run(  # nosec B603,B607 - fixed Stryker argv
-            argv, cwd=app, env=env, capture_output=True, text=True, timeout=RUN_TIMEOUT_S, check=False,
-        )
+        ran = _in_own_group(argv, app, env, RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         print(f"Mutation run incomplete: Stryker exceeded {RUN_TIMEOUT_S} s", file=sys.stderr)
         return None

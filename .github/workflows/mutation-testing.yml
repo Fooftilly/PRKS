@@ -25,6 +25,10 @@ on:
       - "requirements.txt"
       # The mutmut and pytest pins: a bump must prove the runner still works.
       - "requirements-dev.txt"
+      # The Stryker pins and the Vite config its Vitest run extends.
+      - "frontend-app/package.json"
+      - "frontend-app/package-lock.json"
+      - "frontend-app/vite.config.ts"
 
 permissions:
   contents: read
