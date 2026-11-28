@@ -341,14 +341,15 @@ UNMATCHED = "unmatched"
 AMBIGUOUS = "\0ambiguous"
 
 
-def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, str]:
+def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, str, str]:
     """Where ``path`` of ``source`` lies in ``target``.
 
     An alternative is matched by any name that identifies it, also when one
     side is a union and the other a plain schema. Without a match the result
     is ``(None, DROPPED)`` when ``target`` has other alternatives, nothing,
     or a plain schema that matches another alternative at that place, else
-    ``(None, UNMATCHED)``.
+    ``(None, UNMATCHED)``. The third item is the ``source`` place where the
+    match failed.
     """
     parts = path.split(".")
     here, there = "", ""
@@ -357,18 +358,18 @@ def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, s
             mine = f"{here}{part}."
             found, why = _enter_alternative(source, target, here, there, mine)
             if found is None:
-                return None, why
+                return None, why, mine
             here, there = mine, found
             continue
         if _has_alternatives(target, there) and not _has_alternatives(source, here):
             found = _match(target, there, source.slots.get(here, {}).get(here, set()))
             if found is None or found == AMBIGUOUS:
-                return None, UNMATCHED
+                return None, UNMATCHED, here
             there = found
         if index == len(parts) - 1:
-            return f"{there}{part}", "ok"
+            return f"{there}{part}", "ok", ""
         here, there = f"{here}{part}.", f"{there}{part}."
-    return None, DROPPED
+    return None, DROPPED, here
 
 
 def _enter_alternative(
@@ -426,9 +427,10 @@ def _response_changes(old: Json, new: Json, label: str, before: Json, after: Jso
             continue
         old_media = _media_schemas(old, old_responses[status])
         new_media = _media_schemas(new, new_responses[status])
-        for media in sorted(old_media.keys() & new_media.keys()):
+        for media in sorted(old_media):
+            # A media type the response no longer has takes its fields away.
             was = fields(old, old_media[media], chain_required=False)
-            now = fields(new, new_media[media], chain_required=False)
+            now = fields(new, new_media.get(media, {}), chain_required=False)
             changes.extend(_compare_response(label, status, was, now))
     return changes
 
@@ -437,11 +439,11 @@ def _compare_response(label: str, status: str, was: FieldMap, now: FieldMap) -> 
     changes: list[Change] = []
     places = set(was.incomplete | now.incomplete)
     for path in sorted(was.fields):
-        where, why = locate(path, was, now)
+        where, why, place = locate(path, was, now)
         if where is None:
             # A dropped alternative is never sent again; no client breaks.
             if why == UNMATCHED:
-                places.add(path.rsplit("}.", 1)[0] + "}")
+                places.add(place)
             continue
         shown = f"{status} `{render_path(path)}`"
         if where not in now.fields:
@@ -461,18 +463,20 @@ def _request_changes(old: Json, new: Json, label: str, before: Json, after: Json
         changes.append(Change("Request body now required", label))
     old_media = _media_schemas(old, old_body)
     new_media = _media_schemas(new, new_body)
-    for media in sorted(new_media):
-        was = fields(old, old_media.get(media, {}), chain_required=True)
+    # A new media type, or a body where there was none, is one more thing a
+    # client may send; "Request body now required" covers a required one.
+    for media in sorted(old_media.keys() & new_media.keys()):
+        was = fields(old, old_media[media], chain_required=True)
         now = fields(new, new_media[media], chain_required=True)
         places = set(was.incomplete | now.incomplete)
         for path in sorted(now.fields):
             if not now.fields[path]:
                 continue
-            where, why = locate(path, now, was)
+            where, why, place = locate(path, now, was)
             if where is None:
                 # A new alternative is one more thing a client may send.
                 if why == UNMATCHED:
-                    places.add(path.rsplit("}.", 1)[0] + "}")
+                    places.add(place)
                 continue
             if not was.fields.get(where, False):
                 changes.append(Change("New required request field", label, f"`{render_path(path)}`"))

@@ -212,6 +212,56 @@ class BreakingChangeTests(unittest.TestCase):
             _changes(edit), [("Request body now required", "DELETE /api/items/{item_id}", "")]
         )
 
+    def test_response_media_type_removed_takes_its_fields_away(self):
+        def edit(d):
+            d["paths"]["/api/items"]["get"]["responses"]["200"] = {"description": "ok"}
+
+        changes = _changes(edit)
+        self.assertIn(("Removed response field", "GET /api/items", "200 `total`"), changes)
+        self.assertIn(("Removed response field", "GET /api/items", "200 `items[].id`"), changes)
+
+    def test_new_request_media_type_or_optional_body_adds_no_required_field(self):
+        def edit(d):
+            d["paths"]["/api/items"]["post"]["requestBody"]["content"]["multipart/form-data"] = {
+                "schema": {
+                    "type": "object",
+                    "properties": {"file": {"type": "string"}},
+                    "required": ["file"],
+                }
+            }
+            d["paths"]["/api/items/{item_id}"]["delete"]["requestBody"] = {
+                "required": False,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"reason": {"type": "string"}},
+                            "required": ["reason"],
+                        }
+                    }
+                },
+            }
+
+        self.assertEqual(_changes(edit), [])
+
+    def test_unmatched_union_is_named_by_its_own_place(self):
+        old = _document()
+        old["components"]["schemas"]["ItemList"]["properties"]["data"] = {
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "other": {"type": "string"}},
+        }
+        new = copy.deepcopy(old)
+        new["components"]["schemas"]["ItemList"]["properties"]["data"] = {
+            "oneOf": [
+                {"type": "object", "properties": {"kind": {"const": "a"}, "x": {"type": "string"}}},
+                {"type": "object", "properties": {"kind": {"const": "b"}, "y": {"type": "string"}}},
+            ]
+        }
+        self.assertEqual(
+            [(c.kind, c.operation, c.detail) for c in report.breaking_changes(old, new)],
+            [(report.INCOMPLETE, "GET /api/items", "200 `data`")],
+        )
+
     def test_compatible_changes_are_not_reported(self):
         def edit(d):
             schemas = d["components"]["schemas"]
