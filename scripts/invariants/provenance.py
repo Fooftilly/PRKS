@@ -1,24 +1,18 @@
 """Lexical bindings and value provenance for the code-invariant rules.
 
 Resolves import aliases, partials and attribute bindings, and tracks which
-values are zipfile archives, pathlib Paths, managed-PDF paths, minted or
-guarded basenames, and SQL text writing ``works.file_path``.
+values are zipfile archives, pathlib Paths and managed-PDF paths.
 """
 from __future__ import annotations
 
 import ast
-import re
 from typing import Any, Iterable, Sequence, TypeGuard
 
 from .boundaries import (
     MANAGED_PDF_DIR_NAMES,
-    MANAGED_PDF_MINTING_HELPERS,
-    MANAGED_PDF_PATH_HELPERS,
     PATHLIB_PATH_CLASSES,
-    WEAK_MANAGED_PDF_ALIAS_HELPERS,
     ZIPFILE_ARCHIVE_CLASSES,
     _ALIASED_BUILTINS,
-    _CAPABILITY_HELPER_HOMES,
     _DIR_ENTRY_ATTRS,
     _DIR_ITERATOR_FUNCS,
     _MAPPING_LOOKUP_METHODS,
@@ -34,23 +28,7 @@ from .boundaries import (
     _PROCESS_CALLS,
     _PROCESS_CALL_PREFIXES,
     _PURE_PATH_CLASSES,
-    _SQL_CLEARING_VALUES,
-    _SQL_COMMENT_RE,
-    _SQL_DOUBLE_QUOTED_RE,
-    _SQL_FILE_PATH_ASSIGN_RE,
-    _SQL_IDENTIFIER_QUOTES_RE,
-    _SQL_KEYWORDS,
-    _SQL_PENDING_CLEANUP_WRITE_RE,
-    _SQL_ROW_VALUE_SET_RE,
-    _SQL_SCHEMA_PREFIX_RE,
-    _SQL_SET_END_RE,
-    _SQL_STRING_LITERAL_RE,
-    _SQL_UPSERT_SET_RE,
-    _SQL_WORKS_COLUMNLESS_INSERT_RE,
-    _SQL_WORKS_INSERT_RE,
-    _SQL_WORKS_UPDATE_RE,
     _STR_TRANSFORM_METHODS,
-    _TRACKED_HELPER_NAMES,
 )
 
 
@@ -62,12 +40,6 @@ from .boundaries import (
 #   ("other",)                        any other local binding (shadows imports)
 #   ("path",)                         a value known to be a pathlib Path
 #   ("managed_pdf",)                  may be a managed-PDF filesystem path
-#   ("weak_alias",)                   may derive from referenced_managed_pdf_filename
-#   ("minted", kind)                  a managed basename this request minted, or
-#                                     its exact ``/api/pdfs/<name>`` path
-#   ("guarded", id, kind)             an entered adoption guard's exact input path
-#                                     or yielded basename (kind "path" / "name")
-#   ("sql_write", target)             SQL text writing works.file_path / pending_pdf_cleanup
 # ``obj.attr`` targets are bound under the dotted key ``"obj.attr"``. Every
 # absolute import is recorded (``("module", ...)`` / ``("name", ...)``) so
 # helper and stdlib identities resolve through ``import m as a`` /
@@ -77,16 +49,9 @@ _ARCHIVE: _Binding = ("archive",)
 _OTHER: _Binding = ("other",)
 _PATH: _Binding = ("path",)
 _MANAGED: _Binding = ("managed_pdf",)
-_WEAK: _Binding = ("weak_alias",)
-_MINTED: _Binding = ("minted", "name")
-# A guarded fields dict mutated (possibly) on this control-flow path.
-_DICT_DIRTY: _Binding = ("dict_dirty",)
 # A saved bound ``Path.rename`` method (``move = p.rename``).
 _BOUND_PATH_RENAME: _Binding = ("bound_path_rename",)
-_FACT_TAGS = frozenset({"path", "managed_pdf", "weak_alias", "minted", "sql_write"})
-# Tags a works.file_path value may be built from without claiming existing bytes.
-_OWNED_TAGS = frozenset({"minted", "guarded"})
-_MANAGED_ROUTE_PREFIX = "/api/pdfs/"
+_FACT_TAGS = frozenset({"path", "managed_pdf"})
 # An ``obj.attr`` key that some joined path never bound locally: the class-level
 # archive-attribute record still applies on that path.
 _UNSET: _Binding = ("unset",)
@@ -139,25 +104,6 @@ class _ClassInfo:
         return any(info.zip_base for info in self._lineage())
 
 
-class _AdoptionGuard:
-    """One entered ``managed_pdf_adoption_guard``: what it locked and re-checked.
-
-    Only values derived from the guard's own input (the path it validated) or
-    its yielded basename are protected by it. A fields dict whose
-    ``file_path`` entry was that input (``body.get("file_path")``) carries a
-    ``("guarded_dict", key)`` tag in the flow state, so invalidating it is
-    path-local: a mutation on a branch that returns does not reach the join.
-    """
-
-    __slots__ = ("key",)
-
-    def __init__(self) -> None:
-        self.key = id(self)
-
-    def tag(self, kind: str) -> _Binding:
-        """``kind`` is ``"path"`` (the exact input) or ``"name"`` (the yield)."""
-        return ("guarded", self.key, kind)
-
 
 class _Scope:
     """One lexical scope (module, class body, function, lambda, comprehension).
@@ -184,7 +130,6 @@ class _Scope:
         "class_registry",
         "function_registry",
         "function_info",
-        "adoption_guards",
         "is_lazy",
         "relpath",
     )
@@ -208,8 +153,6 @@ class _Scope:
         self.function_registry: dict[int, _FuncInfo] = {}
         # Set for function bodies: the function whose ``return``s are seen.
         self.function_info: _FuncInfo | None = None
-        # Enclosing ``with managed_pdf_adoption_guard(...)`` blocks.
-        self.adoption_guards: list[_AdoptionGuard] = []
         # A generator expression body runs lazily, after its creator returns.
         self.is_lazy = False
         # Only set on the module scope: the repo-relative path being checked.
@@ -444,26 +387,17 @@ def _value_bindings(value: ast.expr, scopes: list[_Scope]) -> set[_Binding]:
         aliased = _attribute_alias_bindings(value, scopes)
         if aliased is not None:
             return aliased
-    owned = _proven_owned(value, scopes)
-    if owned is not None:
-        return owned
     return {_OTHER} | _expr_facts(value, scopes)
 
 
 def _partial_bindings(value: ast.Call, scopes: list[_Scope]) -> set[_Binding]:
-    """``save = partial(db.add_work, *bound)`` keeps the wrapped helper
-    identity and how many positionals it pre-binds; nested partials
-    (``partial(partial(f, a), b)``) accumulate their offsets."""
+    """``save = partial(helper, *bound)`` keeps the wrapped helper identity.
+
+    ``("partial_of", call)`` lets a later invocation be checked as the
+    combined ``helper(*bound, *args)`` call; an inner stored partial is
+    reached again through this call's own wrapped callable."""
     inner = _value_bindings(value.args[0], scopes)
-    # A branch-joined inner partial may pre-bind any of several counts;
-    # each one shifts by this layer's positionals.
-    prior = {b[1] for b in inner if b[0] == "partial"} or {0}
-    added = len(value.args) - 1
-    # ``("partial_of", call)`` lets a later invocation be checked as the
-    # combined ``helper(*bound, *args)`` call; an inner stored partial is
-    # reached again through this call's own wrapped callable.
-    kept = {b for b in inner if b[0] not in {"partial", "partial_of"}}
-    return kept | {("partial", n + added) for n in prior} | {("partial_of", value)}
+    return {b for b in inner if b[0] != "partial_of"} | {("partial_of", value)}
 
 
 def _attribute_alias_bindings(
@@ -495,16 +429,13 @@ def _attribute_alias_bindings(
             ("name", *name.rsplit(".", 1)) if "." in name else ("module", name)
             for name in qualified
         } | _expr_facts(value, scopes)
-    if value.attr in _TRACKED_HELPER_NAMES:
-        owner = "<unbound>" if _is_class_receiver(value.value, scopes) else "<bound>"
-        return {("name", owner, value.attr)} | _expr_facts(value, scopes)
     return None
 
 
-# --- qualified names and value provenance (Path / managed PDF / weak alias) ---
+# --- qualified names and value provenance (Path / managed PDF) ---
 
 
-def _dict_file_path_value(node: ast.Dict, key: str = "file_path") -> ast.expr | None:
+def _dict_literal_value(node: ast.Dict, key: str) -> ast.expr | None:
     """The value a dict literal gives ``key``; the dict itself when a
     ``**spread`` may supply or override it; ``None`` when it cannot."""
     if None in node.keys:
@@ -521,7 +452,7 @@ def _dict_file_path_value(node: ast.Dict, key: str = "file_path") -> ast.expr | 
 
 def _qualified_names(node: ast.expr, scopes: list[_Scope]) -> set[str]:
     """Import-resolved dotted names ``node`` may denote (``os.path.join``,
-    ``pathlib.Path``, ``backend.db_manager.helper``); same-module defs resolve
+    ``pathlib.Path``, ``backend.storage.objects.mint_name``); same-module defs resolve
     to their bare name. Empty for locals, parameters and unknown names."""
     if isinstance(node, ast.Name):
         return _names_of_bindings(_resolve(scopes, node.id))
@@ -594,99 +525,8 @@ def _is_class_receiver(node: ast.expr, scopes: list[_Scope]) -> bool:
     return any(name.rsplit(".", 1)[-1][:1].isupper() for name in _qualified_names(node, scopes))
 
 
-def _is_unbound_method_call(func: ast.expr, scopes: list[_Scope]) -> bool:
-    """``Cls.method(receiver, ...)`` or an alias of such an unbound method,
-    including a walrus callee and one saved on a tracked one-level attribute
-    (``self.save = partial(DB.add_work, db)``)."""
-    func = _unwrap_walrus(func)
-    if isinstance(func, ast.Call) and _is_partial_call(func, scopes) and func.args:
-        return _is_unbound_method_call(func.args[0], scopes)
-    if isinstance(func, ast.Attribute):
-        if _is_class_receiver(func.value, scopes):
-            return True
-        key = _attr_key(func)
-        bindings = _resolve(scopes, key) if key is not None else set()
-    elif isinstance(func, ast.Name):
-        bindings = _resolve(scopes, func.id)
-    else:
-        return False
-    for binding in bindings:
-        if binding[0] != "name":
-            continue
-        owner = str(binding[1])
-        if owner == "<unbound>" or owner.rsplit(".", 1)[-1][:1].isupper():
-            return True
-    return False
 
 
-def _callee_leaf_names(func: ast.expr, scopes: list[_Scope]) -> set[str]:
-    """The name(s) a PRKS helper was defined/imported as.
-
-    ``obj.helper`` -> ``helper``. A bare name resolves through its imports and
-    aliases; a name bound only to a parameter/local matches nothing, and an
-    unbound (global from elsewhere) name matches its own spelling.
-    """
-    if isinstance(func, ast.NamedExpr):
-        # ``(sink := db.add_work)(...)`` calls the assigned value.
-        return _callee_leaf_names(func.value, scopes)
-    if isinstance(func, ast.Call) and _is_partial_call(func, scopes) and func.args:
-        # ``partial(db.add_work, "t")(...)`` calls the wrapped helper.
-        return _callee_leaf_names(func.args[0], scopes)
-    constant = _constant_getattr(func, scopes)
-    if constant is not None:
-        # ``getattr(db, "add_work")(...)`` -> ``add_work``.
-        return {constant[1]} | {name.rsplit(".", 1)[-1] for name in _qualified_names(func, scopes)}
-    if isinstance(func, ast.Attribute):
-        # ``self.save = db.add_work; self.save(...)`` -> ``add_work`` too.
-        return {func.attr} | {
-            name.rsplit(".", 1)[-1] for name in _qualified_names(func, scopes)
-        }
-    if isinstance(func, ast.Name):
-        bindings = _resolve(scopes, func.id)
-        if not bindings:
-            return {func.id}
-        return {name.rsplit(".", 1)[-1] for name in _qualified_names(func, scopes)}
-    return set()
-
-
-def _absolute_module(module: str, relpath: str) -> str:
-    """``..pdf.work_pdf_replace`` from ``backend/x/y.py`` ->
-    ``backend.pdf.work_pdf_replace``; absolute names are unchanged."""
-    level = len(module) - len(module.lstrip("."))
-    if not level:
-        return module
-    package = relpath.split("/")[:-1]
-    if level - 1 > len(package):
-        return module
-    base = package[: len(package) - (level - 1)]
-    rest = module[level:]
-    return ".".join([*base, rest] if rest else base)
-
-
-def _canonical_capability_names(func: ast.expr, scopes: list[_Scope]) -> set[str]:
-    """Ownership-granting helpers ``func`` is *canonically* bound to.
-
-    Unlike ``_callee_leaf_names`` (fine for sinks, which over-report), an
-    attribute on an unknown receiver (``fake.managed_pdf_adoption_guard``) or
-    a same-named function defined in another module grants nothing.
-    """
-    found: set[str] = set()
-    for qualified in _qualified_names(func, scopes):
-        module, _, leaf = qualified.rpartition(".")
-        home = _CAPABILITY_HELPER_HOMES.get(leaf)
-        if home is None:
-            continue
-        if module:
-            # The full module: ``backend.pdf.work_pdf_replace``, or a
-            # relative import resolved against this file's package.
-            if _absolute_module(module, scopes[0].relpath) == home.removesuffix(".py").replace(
-                "/", "."
-            ):
-                found.add(leaf)
-        elif scopes[0].relpath == home:
-            # Defined (or used unqualified) in its own home module.
-            found.add(leaf)
-    return found
 
 
 def _is_builtin(func: ast.expr, scopes: list[_Scope], name: str) -> bool:
@@ -753,92 +593,10 @@ def _annotation_mentions_path(node: ast.expr | None, scopes: list[_Scope]) -> bo
     )
 
 
-def _sql_write_targets(text: str) -> set[str]:
-    """Which ownership tables a SQL literal writes: ``works.file_path`` (to a
-    bound value -- ``NULL``/``''`` clears are not adoption) and
-    ``pending_pdf_cleanup``."""
-    # SQLite identifier quoting ("x", `x`, [x]) and a schema prefix name the
-    # same table/column; '' stays (it is a string literal, not an identifier).
-    text = _SQL_COMMENT_RE.sub(lambda m: m.group(1) or " ", text)
-    # Mask literal contents so keywords inside strings (``'WHERE'``) cannot
-    # end a clause early; an empty literal stays ``''`` (a clearing value).
-    text = _SQL_STRING_LITERAL_RE.sub(lambda m: "''" if m.group(0) == "''" else "'s'", text)
-    # A double-quoted plain name is an identifier; anything else (including a
-    # quoted keyword such as "WHERE") may be SQLite's legacy string literal.
-    text = _SQL_DOUBLE_QUOTED_RE.sub(_double_quoted_token, text)
-    text = _SQL_SCHEMA_PREFIX_RE.sub("", _SQL_IDENTIFIER_QUOTES_RE.sub("", text))
-    targets: set[str] = set()
-    if _SQL_PENDING_CLEANUP_WRITE_RE.search(text):
-        targets.add("pending_pdf_cleanup")
-    for match in _SQL_WORKS_INSERT_RE.finditer(text):
-        if _insert_writes_file_path(match) or _upsert_writes_file_path(text[match.end() :]):
-            targets.add("works.file_path")
-    if _SQL_WORKS_COLUMNLESS_INSERT_RE.search(text):
-        # ``INSERT INTO works VALUES (...)`` / ``SELECT``: every column, in
-        # schema order, including file_path.
-        targets.add("works.file_path")
-    for match in _SQL_WORKS_UPDATE_RE.finditer(text):
-        if _set_clause_writes_file_path(match.group(1)):
-            targets.add("works.file_path")
-    return targets
 
 
-def _double_quoted_token(match: re.Match[str]) -> str:
-    content = match.group(1)
-    if re.fullmatch(r"\w+", content) and content.upper() not in _SQL_KEYWORDS:
-        return content
-    return "'s'"
 
 
-def _insert_writes_file_path(match: re.Match[str]) -> bool:
-    columns = [c.strip().lower() for c in match.group(1).split(",")]
-    if "file_path" not in columns:
-        return False
-    values = [v.strip() for v in (match.group(2) or "").split(",")]
-    return not (
-        len(values) == len(columns)
-        and values[columns.index("file_path")].upper() in _SQL_CLEARING_VALUES
-    )
-
-
-def _upsert_writes_file_path(tail: str) -> bool:
-    """``ON CONFLICT ... DO UPDATE SET file_path = ...`` after an insert."""
-    upsert = _SQL_UPSERT_SET_RE.search(tail.split(";", 1)[0])
-    return upsert is not None and _set_clause_writes_file_path(upsert.group(1))
-
-
-def _top_level_set_list(tail: str) -> str:
-    """The SET assignments: ``tail`` up to the first clause keyword at depth 0."""
-    depth = 0
-    for token in _SQL_SET_END_RE.finditer(tail):
-        text = token.group(0)
-        if text == "(":
-            depth += 1
-        elif text == ")":
-            depth = max(depth - 1, 0)
-        elif depth == 0:
-            return tail[: token.start()]
-    return tail
-
-
-def _set_clause_writes_file_path(tail: str) -> bool:
-    clause = _top_level_set_list(tail)
-    if any(
-        assigned.group(1).upper() not in _SQL_CLEARING_VALUES
-        for assigned in _SQL_FILE_PATH_ASSIGN_RE.finditer(clause)
-    ):
-        return True
-    # Row-value form: ``SET (file_path, status) = (?, ?)`` or ``= (SELECT ...)``.
-    for match in _SQL_ROW_VALUE_SET_RE.finditer(clause):
-        columns = [c.strip().lower() for c in match.group(1).split(",")]
-        if "file_path" not in columns:
-            continue
-        values = [v.strip() for v in match.group(2).split(",")]
-        if len(values) != len(columns) or (
-            values[columns.index("file_path")].upper() not in _SQL_CLEARING_VALUES
-        ):
-            return True
-    return False
 
 
 def _facts_of(bindings: Iterable[_Binding]) -> set[_Binding]:
@@ -850,51 +608,12 @@ def _without_path(facts: set[_Binding]) -> set[_Binding]:
     return {f for f in facts if f != _PATH}
 
 
-def _iteration_facts(facts: set[_Binding]) -> set[_Binding]:
-    """What iterating a collection / Path iterator yields: all but SQL text."""
-    return {f for f in facts if f[0] != "sql_write"}
 
 
-def _element_facts(facts: set[_Binding]) -> set[_Binding]:
-    """What an element / entry of a container carries: managed / weak provenance."""
-    return {f for f in facts if f != _PATH and f[0] != "sql_write"}
-
-
-def _static_sql_text(node: ast.expr) -> str | None:
-    """Literal text of a SQL string built from constants, f-strings, ``+`` and
-    ``%``; each dynamic part becomes ``?``. ``None`` when nothing is literal.
-
-    A dynamic *column name* (``SET %s = ?``) is deliberately not treated as a
-    ``file_path`` write: those builders are persistence primitives
-    (``update_work_metadata``, the per-field sync writer) whose callers are
-    what INV-STORAGE-003 checks.
-    """
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.JoinedStr):
-        return "".join(
-            part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else "?"
-            for part in node.values
-        )
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left, right = _static_sql_text(node.left), _static_sql_text(node.right)
-        if left is None and right is None:
-            return None
-        return (left if left is not None else "?") + (right if right is not None else "?")
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
-        return _static_sql_text(node.left)
-    return None
-
-
-def _sql_facts(node: ast.expr) -> set[_Binding]:
-    text = _static_sql_text(node)
-    if text is None:
-        return set()
-    return {("sql_write", target) for target in _sql_write_targets(text)}
 
 
 def _expr_facts(node: ast.expr | None, scopes: list[_Scope]) -> set[_Binding]:
-    """May-provenance of ``node``: Path value, managed-PDF path, weak alias, SQL write."""
+    """May-provenance of ``node``: Path value or managed-PDF path."""
     if node is None:
         return set()
     branches = _branch_values(node)
@@ -917,9 +636,9 @@ def _expr_facts(node: ast.expr | None, scopes: list[_Scope]) -> set[_Binding]:
 def _string_facts(
     node: ast.Constant | ast.JoinedStr | ast.BinOp, scopes: list[_Scope]
 ) -> set[_Binding]:
-    """Literal SQL text, f-strings, and ``+`` / ``%`` / Path ``/`` joins."""
+    """f-strings, and ``+`` / ``%`` / Path ``/`` joins."""
     if isinstance(node, ast.JoinedStr):
-        return _sql_facts(node) | set().union(
+        return set().union(
             *(
                 _without_path(_expr_facts(part.value, scopes))
                 for part in node.values
@@ -930,9 +649,9 @@ def _string_facts(
         left = _expr_facts(node.left, scopes)
         right = _expr_facts(node.right, scopes)
         if isinstance(node.op, ast.Div) and (_PATH in left or _PATH in right):
-            return {_PATH} | _element_facts(left) | _element_facts(right)
-        return _sql_facts(node) | _without_path(left) | _without_path(right)
-    return _sql_facts(node)
+            return {_PATH} | _without_path(left) | _without_path(right)
+        return _without_path(left) | _without_path(right)
+    return set()
 
 
 def _comprehension_facts(
@@ -945,7 +664,7 @@ def _comprehension_facts(
     for generator in node.generators:
         if used & set(_stored_names(generator.target)):
             facts |= _expr_facts(generator.iter, scopes)
-    return _iteration_facts(facts)
+    return facts
 
 
 def _container_facts(node: ast.expr, scopes: list[_Scope]) -> set[_Binding]:
@@ -962,7 +681,7 @@ def _container_facts(node: ast.expr, scopes: list[_Scope]) -> set[_Binding]:
         return _expr_facts(node.value, scopes)
     else:
         return set()
-    return set().union(*(_element_facts(_expr_facts(part, scopes)) for part in parts))
+    return set().union(*(_without_path(_expr_facts(part, scopes)) for part in parts))
 
 
 def _attribute_facts(node: ast.Attribute, scopes: list[_Scope]) -> set[_Binding]:
@@ -976,12 +695,12 @@ def _attribute_facts(node: ast.Attribute, scopes: list[_Scope]) -> set[_Binding]
         # ``entry.path`` of an ``os.scandir`` entry under a managed directory.
         receiver = _expr_facts(node.value, scopes)
         if _MANAGED in receiver and _PATH not in receiver:
-            facts |= _element_facts(receiver)
+            facts |= _without_path(receiver)
     if node.attr in _PATH_RETURNING_ATTRS or node.attr in _PATH_STRING_ATTRS:
         receiver = _expr_facts(node.value, scopes)
         if _PATH in receiver:
             # ``p.parent`` is a Path; ``p.name`` is a string naming the same
-            # file, so it keeps the managed / weak provenance.
+            # file, so it keeps the managed provenance.
             facts |= receiver if node.attr in _PATH_RETURNING_ATTRS else _without_path(receiver)
     return facts
 
@@ -994,24 +713,19 @@ def _call_argument_facts(node: ast.Call, scopes: list[_Scope]) -> set[_Binding]:
 def _call_facts(node: ast.Call, scopes: list[_Scope]) -> set[_Binding]:
     func = node.func
     if _is_path_class_expr(func, scopes):
-        return {_PATH} | _element_facts(_call_argument_facts(node, scopes))
+        return {_PATH} | _without_path(_call_argument_facts(node, scopes))
     if isinstance(func, ast.Attribute):
         facts = _method_call_facts(node, func, scopes)
         if facts is not None:
             return facts
     if _qualified_names(func, scopes) & _DIR_ITERATOR_FUNCS:
         # Entries under the directory argument carry its provenance.
-        return _element_facts(_call_argument_facts(node, scopes))
+        return _without_path(_call_argument_facts(node, scopes))
     if (
         _qualified_names(func, scopes) & (_PATH_STRING_FUNCS | _PURE_PATH_CLASSES)
         or _is_builtin(func, scopes, "str")
     ):
-        return _element_facts(_call_argument_facts(node, scopes))
-    leaves = _callee_leaf_names(func, scopes)
-    if leaves & MANAGED_PDF_PATH_HELPERS:
-        return {_MANAGED} | _element_facts(_call_argument_facts(node, scopes))
-    if leaves & WEAK_MANAGED_PDF_ALIAS_HELPERS:
-        return {_WEAK}
+        return _without_path(_call_argument_facts(node, scopes))
     return set()
 
 
@@ -1029,23 +743,23 @@ def _method_call_facts(
     elif receiver and func.attr in _PATH_RETURNING_METHODS:
         # A pure path (``PurePath(d).joinpath(n)``) derives another pure path
         # naming a file under the same provenance, still without ``path``.
-        return receiver | _element_facts(_call_argument_facts(node, scopes))
+        return receiver | _without_path(_call_argument_facts(node, scopes))
     if func.attr in _MAPPING_LOOKUP_METHODS and _PATH not in receiver:
         # ``names.get("pdf")``: an element of the mapping, or the default.
         defaults = set().union(*(_expr_facts(arg, scopes) for arg in node.args[1:]))
-        return _element_facts(receiver) | _element_facts(defaults)
+        return _without_path(receiver) | _without_path(defaults)
     if func.attr not in _STR_TRANSFORM_METHODS or (func.attr == "replace" and _PATH in receiver):
         # ``Path.replace(target)`` renames; it is not a string transform.
         return None
-    # SQL text and managed / weak provenance survive ``.strip()`` /
+    # Managed provenance survives ``.strip()`` /
     # ``.replace()`` / ``.format()`` and the like; ``.format()`` and
     # ``.replace()`` also build their result from their arguments.
     facts = _without_path(receiver)
     if func.attr == "join":
         # ``sep.join(parts)``: built from the iterable's elements.
-        facts |= _element_facts(_call_argument_facts(node, scopes))
+        facts |= _without_path(_call_argument_facts(node, scopes))
     if func.attr in ("format", "replace"):
-        facts |= _element_facts(_call_argument_facts(node, scopes))
+        facts |= _without_path(_call_argument_facts(node, scopes))
     return facts
 
 
@@ -1064,7 +778,7 @@ def _positional_or_keyword(
     for kw in node.keywords:
         if kw.arg is None and isinstance(kw.value, ast.Dict):
             for keyword in keywords:
-                found = _dict_file_path_value(kw.value, key=keyword)
+                found = _dict_literal_value(kw.value, keyword)
                 if found is not None:
                     return found
     for position, arg in enumerate(node.args):
@@ -1079,34 +793,6 @@ def _positional_or_keyword(
     )
 
 
-def _identity_passed_names(node: ast.expr) -> list[str]:
-    """Names whose *object* an argument expression passes on: the name itself,
-    unpacked / collected into a display, or chosen by a conditional, walrus
-    or ``and``/``or``. Attribute, call and subscript interiors only read."""
-    if isinstance(node, ast.Name):
-        return [node.id]
-    if isinstance(node, ast.Attribute):
-        # A tracked one-level alias (``self.fields = body``) is the object.
-        key = _attr_key(node)
-        return [key] if key is not None else []
-    if isinstance(node, (ast.Starred, ast.NamedExpr)):
-        return _identity_passed_names(node.value)
-    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
-        return [name for elt in node.elts for name in _identity_passed_names(elt)]
-    if isinstance(node, ast.Dict):
-        return [name for value in node.values for name in _identity_passed_names(value)]
-    if isinstance(node, ast.IfExp):
-        return [*_identity_passed_names(node.body), *_identity_passed_names(node.orelse)]
-    if isinstance(node, ast.BoolOp):
-        return [name for value in node.values for name in _identity_passed_names(value)]
-    if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
-        # ``[body for _ in items]`` passes ``body`` itself; a name the
-        # comprehension binds (``[body for body in rows]``) is its own local.
-        element = node.value if isinstance(node, ast.DictComp) else node.elt
-        local = {name for gen in node.generators for name in _stored_names(gen.target)}
-        return [name for name in _identity_passed_names(element) if name not in local]
-    return []
-
 
 def _path_method_facts(
     node: ast.Call, method: str, receiver: set[_Binding], scopes: list[_Scope]
@@ -1118,73 +804,11 @@ def _path_method_facts(
     if method in _PATH_ITERATOR_METHODS:
         return receiver
     if method in _PATH_RETURNING_METHODS:
-        return receiver | _element_facts(_call_argument_facts(node, scopes))
+        return receiver | _without_path(_call_argument_facts(node, scopes))
     return None
 
 
-def _proven_owned(node: ast.expr, scopes: list[_Scope]) -> set[_Binding] | None:
-    """The owned tags (``minted`` / ``guarded``) ``node`` is built from, when every
-    value it may hold is exactly an owned value; otherwise ``None``.
 
-    Ownership survives only identity-preserving shapes: the minting helpers'
-    results, an entered guard's exact input path and yielded basename, names
-    bound only to those, ``str()``, and the canonical ``/api/pdfs/{name}``
-    wrapper around an owned *basename*. Any other prefix or suffix names
-    different bytes than the ones minted or locked, so ownership is dropped.
-    """
-    branches = _branch_values(node)
-    if branches is not None:
-        return _all_owned(branches, scopes)
-    if isinstance(node, ast.Name):
-        bindings = _resolve(scopes, node.id)
-        if bindings and all(b[0] in _OWNED_TAGS for b in bindings):
-            return set(bindings)
-        return None
-    if isinstance(node, ast.Call):
-        if _canonical_capability_names(node.func, scopes) & MANAGED_PDF_MINTING_HELPERS:
-            return {_MINTED}
-        if _is_builtin(node.func, scopes, "str") and len(node.args) == 1:
-            return _proven_owned(node.args[0], scopes)
-        return None
-    name = _managed_route_basename_expr(node)
-    if name is None:
-        return None
-    owned = _proven_owned(name, scopes)
-    if owned is None or any(tag[-1] != "name" for tag in owned):
-        return None
-    return {(*tag[:-1], "path") for tag in owned}
-
-
-def _managed_route_basename_expr(node: ast.expr) -> ast.expr | None:
-    """``x`` for exactly ``f"/api/pdfs/{x}"`` or ``"/api/pdfs/" + x``."""
-    if isinstance(node, ast.JoinedStr) and len(node.values) == 2:
-        prefix, value = node.values
-        if (
-            isinstance(prefix, ast.Constant)
-            and prefix.value == _MANAGED_ROUTE_PREFIX
-            and isinstance(value, ast.FormattedValue)
-            and value.conversion == -1
-            and value.format_spec is None
-        ):
-            return value.value
-    if (
-        isinstance(node, ast.BinOp)
-        and isinstance(node.op, ast.Add)
-        and isinstance(node.left, ast.Constant)
-        and node.left.value == _MANAGED_ROUTE_PREFIX
-    ):
-        return node.right
-    return None
-
-
-def _all_owned(nodes: Sequence[ast.expr], scopes: list[_Scope]) -> set[_Binding] | None:
-    tags: set[_Binding] = set()
-    for node in nodes:
-        owned = _proven_owned(node, scopes)
-        if owned is None:
-            return None
-        tags |= owned
-    return tags or None
 
 
 def _iterable_yields_archive(iterable: ast.expr, scopes: list[_Scope]) -> bool:
@@ -1227,7 +851,7 @@ def _loop_target_pairs(
     if key is not None and _iterable_yields_archive(iterable, scopes):
         return [(key, {_ARCHIVE})]
     # Elements of a collection (or a Path iterator) carry its provenance.
-    carried = {_OTHER} | _iteration_facts(_expr_facts(iterable, scopes))
+    carried = {_OTHER} | _expr_facts(iterable, scopes)
     if key is not None:
         return [(key, carried)]
     pairs = [(name, {_OTHER}) for name in _stored_names(target)]

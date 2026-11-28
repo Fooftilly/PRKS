@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from scripts import check_invariants as checker
-from scripts.invariants import pyright_slice
+from scripts.invariants import allowlist_entries, pyright_slice
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -230,11 +230,11 @@ class EngineeringInvariantTests(unittest.TestCase):
             "from os import fsync as sync\nsync(1)\n",
             "backend/new_feature.py",
         )
-        # Managed-PDF replace must not be an fsync island — bare os.fsync there
+        # The StorageBackend must not be an fsync island: bare os.fsync there
         # is still INV-DURABILITY-002 (use fsync_open_file / fsync_directory).
         blocked_pdf = checker.check_source(
             "from os import fsync\nfsync(1)\n",
-            "backend/pdf/work_pdf_replace.py",
+            "backend/storage/objects.py",
         )
         self.assertEqual(allowed, [])
         self.assertEqual([f.code for f in blocked_feature], ["INV-DURABILITY-002"])
@@ -1972,7 +1972,7 @@ class PathReplaceDurabilityTests(unittest.TestCase):
 
 
 class ManagedPdfRemovalTests(unittest.TestCase):
-    """INV-STORAGE-002: raw managed-PDF deletes bypass survivor-aware cleanup."""
+    """INV-STORAGE-002: raw managed-PDF deletes bypass the StorageBackend."""
 
     def test_blocks_raw_managed_pdf_removals(self):
         cases = {
@@ -2232,14 +2232,6 @@ class ManagedPdfRemovalTests(unittest.TestCase):
                 "def drop(pdfs_dir, name):\n"
                 "    os.remove(os.fsencode(os.path.join(pdfs_dir, name)))\n"
             ),
-            "os_unlink_contained_helper": (
-                "import os\n"
-                "from backend.db_manager import safe_pdf_path_under_dir\n"
-                "def drop(db, name):\n"
-                "    path = safe_pdf_path_under_dir(db.storage.pdfs_dir, name)\n"
-                "    if path:\n"
-                "        os.unlink(path)\n"
-            ),
             "os_module_alias": (
                 "import os as operating_system\n"
                 "def drop(self, name):\n"
@@ -2257,18 +2249,6 @@ class ManagedPdfRemovalTests(unittest.TestCase):
                 "def drop(pdfs_dir, name):\n"
                 "    delete = os.unlink\n"
                 "    delete(f'{pdfs_dir}/{name}')\n"
-            ),
-            "helper_module_alias": (
-                "import os\n"
-                "import backend.db_manager as dbm\n"
-                "def drop(storage, name):\n"
-                "    os.remove(dbm.safe_pdf_path_under_dir(storage.pdfs_dir, name))\n"
-            ),
-            "helper_import_alias": (
-                "import os\n"
-                "from backend.db_manager import safe_pdf_path_under_dir as contain\n"
-                "def drop(root, name):\n"
-                "    os.remove(contain(root, name))\n"
             ),
             "path_unlink_constructor": (
                 "from pathlib import Path\n"
@@ -2331,12 +2311,6 @@ class ManagedPdfRemovalTests(unittest.TestCase):
                 "    for root, _, files in os.walk(pdfs_dir):\n"
                 "        os.remove(os.path.join(root, files[0]))\n"
             ),
-            "relative_import_helper": (
-                "import os\n"
-                "from .db_manager import safe_pdf_path_under_dir as contain\n"
-                "def drop(root, name):\n"
-                "    os.remove(contain(root, name))\n"
-            ),
             "os_fwalk_root": (
                 "import os\n"
                 "def purge(pdfs_dir):\n"
@@ -2347,12 +2321,6 @@ class ManagedPdfRemovalTests(unittest.TestCase):
                 "from pathlib import Path\n"
                 "def drop(pdfs_dir, name):\n"
                 "    Path.unlink(Path(pdfs_dir) / name)\n"
-            ),
-            "http_route_helper": (
-                "import os\n"
-                "def drop(path):\n"
-                "    pdf_path = _safe_pdf_path_for_route(path)\n"
-                "    os.remove(pdf_path)\n"
             ),
             "str_format_join": (
                 "import os\n"
@@ -2377,9 +2345,7 @@ class ManagedPdfRemovalTests(unittest.TestCase):
             "backend/new_feature.py",
         )
         self.assertIn("os.remove()", finding.message)
-        self.assertIn("survivor-aware", finding.message)
-        self.assertIn("_remove_managed_pdf", finding.message)
-        self.assertIn("discard_unowned_managed_pdf", finding.message)
+        self.assertIn("StorageBackend", finding.message)
 
     def test_os_replace_of_managed_source_is_a_removal(self):
         """Replacing *from* a managed name drops it like os.rename, even in a
@@ -2393,7 +2359,7 @@ class ManagedPdfRemovalTests(unittest.TestCase):
             sorted(_codes(source)), ["INV-DURABILITY-001", "INV-STORAGE-002"]
         )
         self.assertEqual(
-            _codes(source, "backend/pdf/work_pdf_replace.py"), ["INV-STORAGE-002"]
+            _codes(source, "backend/storage/objects.py"), ["INV-STORAGE-002"]
         )
 
     def test_unrelated_file_cleanup_passes(self):
@@ -2465,11 +2431,6 @@ class ManagedPdfRemovalTests(unittest.TestCase):
                 "def f(os, pdfs_dir, n):\n"
                 "    os.remove(pdfs_dir + n)\n"
             ),
-            "shadowed_helper": (
-                "import os\n"
-                "def f(safe_pdf_path_under_dir, cache, n):\n"
-                "    os.remove(safe_pdf_path_under_dir(cache, n))\n"
-            ),
             "cache_dir_glob": (
                 "from pathlib import Path\n"
                 "def purge(thumbs_dir):\n"
@@ -2496,1354 +2457,6 @@ class ManagedPdfRemovalTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertEqual(_codes(source), [])
 
-    def _real(self, relpath: str) -> str:
-        return (_ROOT / relpath).read_text(encoding="utf-8")
-
-    def test_raw_unlink_helper_is_reserved_for_minted_rollback(self):
-        call_sites = {
-            "server_attribute": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def handler(pdfs_dir, name):\n"
-                "    work_pdf_replace.unlink_managed_pdf_best_effort(pdfs_dir, name)\n"
-            ),
-            "import_alias": (
-                "from backend.pdf.work_pdf_replace import (\n"
-                "    unlink_managed_pdf_best_effort as unlink,\n"
-                ")\n"
-                "def handler(pdfs_dir, name):\n"
-                "    unlink(pdfs_dir, name)\n"
-            ),
-        }
-        for label, source in call_sites.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(source, "backend/server.py"), ["INV-STORAGE-002"])
-        rogue = (
-            "\n\ndef _drop_shared(pdfs_dir, name):\n"
-            "    unlink_managed_pdf_best_effort(pdfs_dir, name)\n"
-        )
-        replace = "backend/pdf/work_pdf_replace.py"
-        self.assertEqual(_codes(self._real(replace) + rogue, replace), ["INV-STORAGE-002"])
-
-    def test_survivor_aware_entry_points_are_callable_anywhere(self):
-        source = (
-            "from backend.work_deletion import cleanup_released_managed_pdfs, _remove_managed_pdf\n"
-            "from backend.pdf import work_pdf_replace\n"
-            "def f(db, pdfs_dir, names, stored):\n"
-            "    cleanup_released_managed_pdfs(db, names)\n"
-            "    _remove_managed_pdf(db, stored, pdfs_dir)\n"
-            "    work_pdf_replace.discard_unowned_managed_pdf(pdfs_dir, stored, db=db)\n"
-        )
-        self.assertEqual(_codes(source, "backend/server.py"), [])
-
-
-class ManagedPdfAdoptionTests(unittest.TestCase):
-    """INV-STORAGE-003: claiming existing managed bytes needs the adoption guard."""
-
-    def test_blocks_unguarded_adoption(self):
-        cases = {
-            "request_file_path_create": (
-                "def create(db, data):\n"
-                "    db.add_work(title='t', file_path=data.get('file_path'))\n"
-            ),
-            "request_basename_fstring": (
-                "def create(db, data):\n"
-                "    name = data['name']\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{name}')\n"
-            ),
-            "positional_file_path": (
-                "def create(db, fp):\n"
-                "    db.add_work('t', 'Not Started', '', '', '', fp)\n"
-            ),
-            "literal_managed_path": (
-                "def create(db):\n"
-                "    db.add_work(title='t', file_path='/api/pdfs/shared.pdf')\n"
-            ),
-            "patch_fields_dict": (
-                "def patch(db, w_id, fp):\n"
-                "    db.update_work_metadata(w_id, {'file_path': fp, 'title': 'x'})\n"
-            ),
-            "patch_opaque_body": (
-                "def patch(db, w_id, body):\n"
-                "    db.update_work_metadata(w_id, body)\n"
-            ),
-            "patch_spread_body": (
-                "def patch(db, w_id, body):\n"
-                "    db.update_work_metadata(w_id, {'title': 'x', **body})\n"
-            ),
-            "retarget_helper_alias": (
-                "from backend.pdf.work_pdf_replace import (\n"
-                "    retarget_work_managed_file_path as retarget,\n"
-                ")\n"
-                "def adopt(db, w_id, name):\n"
-                "    retarget(db, w_id, '/api/pdfs/' + name)\n"
-            ),
-            "raw_sql_update": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works SET file_path = ? WHERE id = ?', (fp, w_id))\n"
-            ),
-            "raw_sql_through_variable": (
-                "def adopt(db, w_id, fp):\n"
-                "    query = '''\n"
-                "        UPDATE works\n"
-                "        SET title = ?, file_path = ?, updated_at = CURRENT_TIMESTAMP\n"
-                "        WHERE id = ?\n"
-                "    '''\n"
-                "    db.execute_query(query, ('t', fp, w_id))\n"
-            ),
-            "raw_sql_insert": (
-                "def create(conn, w_id, fp):\n"
-                "    conn.execute(\n"
-                "        'INSERT INTO works (id, title, file_path) VALUES (?, ?, ?)',\n"
-                "        (w_id, 't', fp),\n"
-                "    )\n"
-            ),
-            "minted_only_on_one_path": (
-                "from backend.pdf.work_pdf_replace import store_new_managed_pdf_bytes\n"
-                "def create(db, data, pdfs_dir):\n"
-                "    fp = data.get('file_path')\n"
-                "    if data.get('file_b64'):\n"
-                "        stored = store_new_managed_pdf_bytes(pdfs_dir, 'a.pdf', b'')\n"
-                "        fp = f'/api/pdfs/{stored}'\n"
-                "    db.add_work(title='t', file_path=fp)\n"
-            ),
-            "wrong_context_manager": (
-                "import contextlib\n"
-                "def create(db, fp, lock):\n"
-                "    with lock, contextlib.nullcontext():\n"
-                "        db.add_work(title='t', file_path=fp)\n"
-            ),
-            "guard_does_not_cover_deferred_def": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        def later():\n"
-                "            db.add_work(title='t', file_path=fp)\n"
-                "    return later\n"
-            ),
-            "guard_ends_with_block": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) as name:\n"
-                "        pass\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{name}')\n"
-            ),
-            "guard_for_other_path": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp, other_fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) as name:\n"
-                "        db.add_work(title='t', file_path=other_fp)\n"
-            ),
-            "guard_constructed_not_entered": (
-                "from contextlib import nullcontext\n"
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with nullcontext(work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp)):\n"
-                "        db.add_work(title='t', file_path=fp)\n"
-            ),
-            "conditional_with_non_noop_arm": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp, lock, flag):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) if flag else lock:\n"
-                "        db.add_work(title='t', file_path=fp)\n"
-            ),
-            "generator_escapes_guard": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        return (db.add_work(title=i, file_path=fp) for i in items)\n"
-            ),
-            "kwargs_body": (
-                "def create(db, body):\n"
-                "    db.add_work(**body)\n"
-            ),
-            "kwargs_after_title": (
-                "def create(db, extra):\n"
-                "    db.add_work('t', **extra)\n"
-            ),
-            "kwargs_literal": (
-                "def create(db, fp):\n"
-                "    db.add_work(title='t', **{'file_path': fp})\n"
-            ),
-            "star_args": (
-                "def create(db, args):\n"
-                "    db.add_work(*args)\n"
-            ),
-            "spread_overrides_cleared_path": (
-                "def patch(db, w_id, body):\n"
-                "    db.update_work_metadata(w_id, {'file_path': '', **body})\n"
-            ),
-            "raw_sql_fstring": (
-                "def adopt(conn, w_id, fp, col):\n"
-                "    conn.execute(f'UPDATE works SET file_path = ? WHERE {col} = ?', (fp, w_id))\n"
-            ),
-            "raw_sql_concatenated": (
-                "def adopt(conn, w_id, fp, where_sql):\n"
-                "    conn.execute('UPDATE works SET file_path = ? ' + where_sql, (fp, w_id))\n"
-            ),
-            "raw_sql_percent_and_strip": (
-                "def adopt(conn, w_id, fp, key):\n"
-                "    query = ('UPDATE works SET file_path = ? WHERE %s = ?' % key).strip()\n"
-                "    conn.execute(query, (fp, w_id))\n"
-            ),
-            "raw_sql_quoted_identifiers": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE \"works\" SET \"file_path\" = ? WHERE id = ?', (fp, w_id))\n"
-            ),
-            "raw_sql_bracket_and_schema": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('INSERT INTO main.[works] ([id], `file_path`) VALUES (?, ?)', (w_id, fp))\n"
-            ),
-            "guarded_input_with_suffix": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        db.add_work(title='t', file_path=fp + '.other')\n"
-            ),
-            "guarded_input_fstring_suffix": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        db.add_work(title='t', file_path=f'{fp}.other')\n"
-            ),
-            "guarded_name_with_suffix": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) as n:\n"
-                "        db.add_work(title='t', file_path=f'/api/pdfs/{n}.bak')\n"
-            ),
-            "minted_name_with_prefix": (
-                "from backend.pdf.work_pdf_replace import store_new_managed_pdf_bytes\n"
-                "def create(db, pdfs_dir, body):\n"
-                "    stored = store_new_managed_pdf_bytes(pdfs_dir, 'a.pdf', body)\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/old_{stored}')\n"
-            ),
-            "guarded_path_rewrapped": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        db.add_work(title='t', file_path=f'/api/pdfs/{fp}')\n"
-            ),
-            "raw_sql_keyword_query": (
-                "def adopt(db, w_id, fp):\n"
-                "    db.execute_query(query='UPDATE works SET file_path = ? WHERE id = ?', params=(fp, w_id))\n"
-            ),
-            "raw_sql_replace_into": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('REPLACE INTO works (id, file_path) VALUES (?, ?)', (w_id, fp))\n"
-            ),
-            "bound_method_alias": (
-                "def create(db, fp):\n"
-                "    save = db.add_work\n"
-                "    save(title='t', file_path=fp)\n"
-            ),
-            "bound_sql_alias": (
-                "def adopt(conn, w_id, fp):\n"
-                "    run = conn.execute\n"
-                "    run('UPDATE works SET file_path = ? WHERE id = ?', (fp, w_id))\n"
-            ),
-            "raw_sql_upsert_do_update": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute(\n"
-                "        'INSERT INTO works (id) VALUES (?) '\n"
-                "        'ON CONFLICT(id) DO UPDATE SET file_path = ?', (w_id, fp))\n"
-            ),
-            "guarded_dict_mutated_via_alias": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other, pdfs_dir):\n"
-                "    fields = body\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        fields['file_path'] = other\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_updated_via_alias": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, extra, pdfs_dir):\n"
-                "    fields = body\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        fields.update(extra)\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "raw_sql_update_or_replace": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE OR REPLACE works SET file_path = ? WHERE id = ?', (fp, w_id))\n"
-            ),
-            "guarded_dict_union_via_alias": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other, pdfs_dir):\n"
-                "    fields = body\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        fields |= {'file_path': other}\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "raw_sql_update_table_alias": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works AS w SET file_path = ? WHERE w.id = ?', (fp, w_id))\n"
-            ),
-            "guarded_dict_annotated_store": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body['file_path']: str = other\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "raw_sql_update_indexed_by": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works INDEXED BY idx SET file_path = ? WHERE id = ?', (fp, w_id))\n"
-            ),
-            "raw_sql_update_not_indexed": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works NOT INDEXED SET file_path = ? WHERE id = ?', (fp, w_id))\n"
-            ),
-            "unbound_update_metadata": (
-                "from backend.db_manager import PRKSDatabase\n"
-                "def patch(db, body):\n"
-                "    PRKSDatabase.update_work_metadata(db, 'id', body)\n"
-            ),
-            "unbound_update_metadata_alias": (
-                "from backend.db_manager import PRKSDatabase\n"
-                "def patch(db, body):\n"
-                "    upd = PRKSDatabase.update_work_metadata\n"
-                "    upd(db, 'id', body)\n"
-            ),
-            "unbound_add_work_positional": (
-                "from backend.db_manager import PRKSDatabase\n"
-                "def create(db, fp):\n"
-                "    PRKSDatabase.add_work(db, 't', 'Not Started', '', '', '', fp)\n"
-            ),
-            "guarded_dict_passed_to_helper": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        apply_defaults(body)\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_updated_in_comprehension": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        _ = [body.update(x) for x in items]\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_escapes_in_comprehension": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        _ = {apply_defaults(body) for _ in items}\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_updated_in_consumed_generator": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        list(body.update(x) for x in items)\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_dirtied_before_break": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        for x in items:\n"
-                "            if x:\n"
-                "                body.update(x)\n"
-                "                break\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_dirtied_before_continue": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        for x in items:\n"
-                "            db.update_work_metadata(w_id, body)\n"
-                "            if x:\n"
-                "                body.update(x)\n"
-                "                continue\n"
-            ),
-            "guarded_dict_dirtied_for_next_iteration": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        for x in items:\n"
-                "            db.update_work_metadata(w_id, body)\n"
-                "            body.update(x)\n"
-            ),
-            "guarded_dict_dirtied_before_while_break": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        while items:\n"
-                "            if items.pop():\n"
-                "                apply_defaults(body)\n"
-                "                break\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_dirtied_before_raise": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        try:\n"
-                "            body.update(other)\n"
-                "            validate(other)\n"
-                "            body['file_path'] = body.get('file_path')\n"
-                "        except ValueError:\n"
-                "            db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_tuple_unpack_store": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body['file_path'], _ = other, 1\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_starred_unpack_store": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body['file_path'], *_ = other\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_loop_target_store": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items, other):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        for body['file_path'] in items:\n"
-                "            pass\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "partial_bound_under_guard_invoked_after": (
-                "import functools\n"
-                "from backend.pdf import work_pdf_replace\n"
-                "def adopt(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) as name:\n"
-                "        save = functools.partial(db.add_work, file_path=fp)\n"
-                "    save(title='t')\n"
-            ),
-            "partial_bound_guarded_basename_positional": (
-                "import functools\n"
-                "from backend.pdf import work_pdf_replace\n"
-                "def adopt(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) as name:\n"
-                "        save = functools.partial(db.add_work, 't', 's', '', '', '', f'/api/pdfs/{name}')\n"
-                "    save()\n"
-            ),
-            "inline_nested_partial_bound_under_guard": (
-                "import functools\n"
-                "from backend.pdf import work_pdf_replace\n"
-                "def adopt(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) as name:\n"
-                "        save = functools.partial(functools.partial(db.add_work, 't'), file_path=fp)\n"
-                "    save()\n"
-            ),
-            "inline_nested_partial_unguarded": (
-                "import functools\n"
-                "def adopt(db, fp):\n"
-                "    functools.partial(functools.partial(db.add_work, 't'), file_path=fp)()\n"
-            ),
-            "inline_nested_partial_outer_keyword_wins": (
-                "import functools\n"
-                "def adopt(db, fp):\n"
-                "    functools.partial(\n"
-                "        functools.partial(db.add_work, 't', file_path=''), file_path=fp)()\n"
-            ),
-            "raw_sql_subquery_where_before_file_path": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works SET title = (SELECT title FROM works WHERE id = ?), '\n"
-                "                 'file_path = ? WHERE id = ?', (w_id, fp, w_id))\n"
-            ),
-            "raw_sql_upsert_subquery_where": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('INSERT INTO works (id) VALUES (?) ON CONFLICT(id) DO UPDATE SET '\n"
-                "                 'title = (SELECT t FROM x WHERE y), file_path = excluded.file_path', (w_id,))\n"
-            ),
-            "guarded_dict_alias_escapes_to_helper": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        alias = body\n"
-                "        mutate(alias)\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guard_method_on_unrelated_object": (
-                "def adopt(db, pdfs_dir, fp, fake):\n"
-                "    with fake.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        db.add_work(title='t', file_path=fp)\n"
-            ),
-            "minting_method_on_unrelated_object": (
-                "def create(db, fake, data):\n"
-                "    name = fake.store_new_managed_pdf_bytes(data)\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{name}')\n"
-            ),
-            "lookalike_minting_helper_defined_elsewhere": (
-                "def store_new_managed_pdf_bytes(pdfs_dir, name, data):\n"
-                "    return name\n"
-                "def create(db, pdfs_dir, name):\n"
-                "    stored = store_new_managed_pdf_bytes(pdfs_dir, name, b'')\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{stored}')\n"
-            ),
-            "minting_helper_from_lookalike_module": (
-                "from fake.work_pdf_replace import store_new_managed_pdf_bytes\n"
-                "def create(db, pdfs_dir, name):\n"
-                "    stored = store_new_managed_pdf_bytes(pdfs_dir, name, b'')\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{stored}')\n"
-            ),
-            "guard_from_lookalike_module": (
-                "import fake.work_pdf_replace\n"
-                "def adopt(db, pdfs_dir, fp):\n"
-                "    with fake.work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        db.add_work(title='t', file_path=fp)\n"
-            ),
-            "relative_import_resolving_elsewhere": (
-                "from .work_pdf_replace import store_new_managed_pdf_bytes\n"
-                "def create(db, pdfs_dir, name):\n"
-                "    stored = store_new_managed_pdf_bytes(pdfs_dir, name, b'')\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{stored}')\n"
-            ),
-            "guarded_dict_may_be_rebound": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other, pdfs_dir, cond):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        if cond:\n"
-                "            body = other\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_escapes_via_conditional_or_dict": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, other, c):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        mutate({'fields': body if c else other})\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_escapes_in_list_comprehension_element": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        mutate([body for _ in items])\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_escapes_in_starred_generator": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        mutate(*(body for _ in [1]))\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_escapes_in_dict_comprehension_value": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        mutate({k: body for k in items})\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "constant_getattr_sink": (
-                "def create(db, fp):\n"
-                "    getattr(db, 'add_work')(title='t', file_path=fp)\n"
-            ),
-            "partial_stored_on_attribute": (
-                "import functools\n"
-                "class H:\n"
-                "    def create(self, db, fp):\n"
-                "        self.save = functools.partial(db.add_work, 't')\n"
-                "        self.save('Not Started', '', '', '', fp)\n"
-            ),
-            "walrus_unbound_add_work": (
-                "from backend.db_manager import PRKSDatabase\n"
-                "def create(db, fp):\n"
-                "    (save := PRKSDatabase.add_work)(db, 't', '', '', '', '', fp)\n"
-            ),
-            "attribute_stored_unbound_partial": (
-                "import functools\n"
-                "from backend.db_manager import PRKSDatabase\n"
-                "class H:\n"
-                "    def create(self, db, fp):\n"
-                "        self.save = functools.partial(PRKSDatabase.add_work, db)\n"
-                "        self.save('t', '', '', '', '', fp)\n"
-            ),
-            "walrus_inline_partial": (
-                "import functools\n"
-                "def create(db, fp):\n"
-                "    (save := functools.partial(db.add_work, 't'))('Not Started', '', '', '', fp)\n"
-            ),
-            "immediately_called_partial": (
-                "import functools\n"
-                "def create(db, fp):\n"
-                "    functools.partial(db.add_work, 't')('Not Started', '', '', '', fp)\n"
-            ),
-            "walrus_partial_offset": (
-                "import functools\n"
-                "def create(db, fp):\n"
-                "    save = functools.partial(db.add_work, 't')\n"
-                "    (s := save)('Not Started', '', '', '', fp)\n"
-            ),
-            "saved_constant_getattr_sink": (
-                "def create(db, fp):\n"
-                "    save = getattr(db, 'add_work')\n"
-                "    save(title='t', file_path=fp)\n"
-            ),
-            "walrus_constant_getattr_sink": (
-                "def create(db, fp):\n"
-                "    (sink := getattr(db, 'add_work'))(title='t', file_path=fp)\n"
-            ),
-            "sink_stored_on_attribute": (
-                "class Creator:\n"
-                "    def create(self, db, fp):\n"
-                "        self.save = db.add_work\n"
-                "        self.save(title='t', file_path=fp)\n"
-            ),
-            "raw_sql_double_quoted_returning_literal": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works SET title=\"RETURNING\", file_path=? WHERE id=?', (fp, w_id))\n"
-            ),
-            "raw_sql_double_quoted_order_literal": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works SET title=\"ORDER\", file_path=? WHERE id=?', (fp, w_id))\n"
-            ),
-            "raw_sql_double_quoted_limit_literal": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works SET title=\"LIMIT\", file_path=? WHERE id=?', (fp, w_id))\n"
-            ),
-            "guarded_dict_attribute_alias_escapes": (
-                "from backend.pdf import work_pdf_replace\n"
-                "class Patcher:\n"
-                "    def patch(self, db, w_id, body, pdfs_dir):\n"
-                "        with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "            self.fields = body\n"
-                "            mutate(self.fields)\n"
-                "            db.update_work_metadata(w_id, body)\n"
-            ),
-            "wrapped_joined_partial_offsets": (
-                "import functools\n"
-                "def create(db, fp, cond, text):\n"
-                "    if cond:\n"
-                "        p = functools.partial(db.add_work, 't')\n"
-                "    else:\n"
-                "        p = functools.partial(db.add_work, 't', 's', 'a')\n"
-                "    q = functools.partial(p, text)\n"
-                "    q('date', fp)\n"
-            ),
-            "guarded_dict_escapes_inside_starred_tuple": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        mutate(*(body,))\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "partial_offsets_joined_across_branches": (
-                "import functools\n"
-                "def create(db, fp, cond):\n"
-                "    if cond:\n"
-                "        save = functools.partial(db.add_work, 't')\n"
-                "    else:\n"
-                "        save = functools.partial(db.add_work, 't', 's', 'a')\n"
-                "    save('text', 'date', fp)\n"
-            ),
-            "add_work_args_spread_then_dict_file_path": (
-                "def create(db, fp, rest):\n"
-                "    db.add_work(*rest, **{'file_path': fp})\n"
-            ),
-            "raw_sql_row_value_set": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works SET (file_path, status) = (?, ?) WHERE id = ?', (fp, 's', w_id))\n"
-            ),
-            "raw_sql_upsert_row_value": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('INSERT INTO works (id) VALUES (?) ON CONFLICT(id) '\n"
-                "                 'DO UPDATE SET (file_path, title) = (?, ?)', (w_id, fp, 't'))\n"
-            ),
-            "functools_partial_sink": (
-                "import functools\n"
-                "def create(db, fp):\n"
-                "    save = functools.partial(db.add_work, title='t', file_path=fp)\n"
-                "    save()\n"
-            ),
-            "partial_alias_invoked_with_file_path": (
-                "from functools import partial\n"
-                "def create(db, fp):\n"
-                "    save = partial(db.add_work, title='t')\n"
-                "    save(file_path=fp)\n"
-            ),
-            "guarded_dict_explicit_ior": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body.__ior__({'file_path': other})\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "raw_sql_block_comment": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE /* reason */ works SET file_path=? WHERE id=?', (fp, w_id))\n"
-            ),
-            "raw_sql_line_comment": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works -- note\\n SET file_path=? WHERE id=?', (fp, w_id))\n"
-            ),
-            "unbound_connection_execute": (
-                "import sqlite3\n"
-                "def adopt(conn, w_id, fp):\n"
-                "    sqlite3.Connection.execute(conn, 'UPDATE works SET file_path=? WHERE id=?', (fp, w_id))\n"
-            ),
-            "later_manager_mutates_guarded_dict": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')), mutate(body):\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "raw_sql_where_inside_literal": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute(\"UPDATE works SET title='WHERE', file_path=? WHERE id=?\", (fp, w_id))\n"
-            ),
-            "raw_sql_executescript": (
-                "def adopt(conn):\n"
-                "    conn.executescript(\"UPDATE works SET file_path='/api/pdfs/shared.pdf' WHERE id='1'\")\n"
-            ),
-            "raw_sql_columnless_insert": (
-                "def create(conn, w_id, fp):\n"
-                "    conn.execute('INSERT INTO works VALUES (?, ?, ?)', (w_id, 't', fp))\n"
-            ),
-            "raw_sql_insert_select": (
-                "def copy(conn):\n"
-                "    conn.execute('INSERT INTO works SELECT * FROM staged_works')\n"
-            ),
-            "partial_prebound_positional": (
-                "from functools import partial\n"
-                "def create(db, fp):\n"
-                "    save = partial(db.add_work, 't')\n"
-                "    save('Not Started', '', '', '', fp)\n"
-            ),
-            "raw_sql_double_quoted_literal": (
-                "def adopt(conn, w_id, fp):\n"
-                "    conn.execute('UPDATE works SET title=\"WHERE\", file_path=? WHERE id=?', (fp, w_id))\n"
-            ),
-            "nested_partial_offsets": (
-                "from functools import partial\n"
-                "def create(db, fp, status, abstract):\n"
-                "    p = partial(db.add_work, 't')\n"
-                "    q = partial(p, status, abstract)\n"
-                "    q('text', 'date', fp)\n"
-            ),
-            "raw_sql_under_guard": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def adopt(conn, pdfs_dir, w_id, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        conn.execute('UPDATE works SET file_path = ? WHERE id = ?', (fp, w_id))\n"
-            ),
-            "guarded_dict_rebound": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body = other\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_entry_replaced": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other_fp, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body['file_path'] = other_fp\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_updated": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, extra, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body.update(extra)\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_dynamic_key": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, key, val, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        body[key] = val\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "shadowed_guard_name": (
-                "def create(db, pdfs_dir, fp, managed_pdf_adoption_guard):\n"
-                "    with managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        db.add_work(title='t', file_path=fp)\n"
-            ),
-        }
-        for label, source in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(source, "backend/server.py"), ["INV-STORAGE-003"])
-
-    def test_adoption_message_names_guard(self):
-        [finding] = checker.check_source(
-            "def f(db, fp):\n    db.add_work(title='t', file_path=fp)\n", "backend/server.py"
-        )
-        self.assertIn("managed_pdf_adoption_guard", finding.message)
-        self.assertIn("store_new_managed_pdf_bytes", finding.message)
-
-    _CREATE_SITE = (
-        "from contextlib import nullcontext\n"
-        "from backend.pdf import work_pdf_replace\n"
-        "class PRKSHandler:\n"
-        "    def handle_api_post(self, db, data, pdfs_dir):\n"
-        "        stored_name = None\n"
-        "        file_path = data.get('file_path', '')\n"
-        "        if data.get('file_b64'):\n"
-        "            stored_name = work_pdf_replace.store_new_managed_pdf_bytes(\n"
-        "                pdfs_dir, data['file_name'], b'')\n"
-        "            file_path = f'/api/pdfs/{stored_name}'\n"
-        "        with (\n"
-        "            work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, file_path)\n"
-        "            if {cond}\n"
-        "            else nullcontext()\n"
-        "        ) as adopted_name:\n"
-        "            if adopted_name:\n"
-        "                file_path = f'/api/pdfs/{adopted_name}'\n"
-        "            return db.add_work(title='t', file_path=file_path)\n"
-    )
-    _PATCH_SITE = (
-        "from contextlib import nullcontext\n"
-        "from backend.pdf import work_pdf_replace\n"
-        "class PRKSHandler:\n"
-        "    def handle_api_patch(self, db, w_id, body, pdfs_dir, file_path_changing, other):\n"
-        "        with (\n"
-        "            work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path'))\n"
-        "            if {cond}\n"
-        "            else nullcontext()\n"
-        "        ) as adopted_name:\n"
-        "            if adopted_name:\n"
-        "                body['file_path'] = f'/api/pdfs/{adopted_name}'\n"
-        "            return db.update_work_metadata(w_id, body)\n"
-    )
-
-    def test_reviewed_conditional_guard_sites_pass(self):
-        for label, template, cond in (
-            ("create", self._CREATE_SITE, "not stored_name"),
-            ("patch", self._PATCH_SITE, "file_path_changing"),
-        ):
-            with self.subTest(site=label):
-                source = template.replace("{cond}", cond)
-                self.assertEqual(_codes(source, "backend/server.py"), [])
-
-    def test_unreviewed_conditional_guard_is_not_protective(self):
-        """``guard(...) if c else nullcontext()`` may skip the guard, so it only
-        protects the reviewed (file, function, condition) sites."""
-        cases = {
-            "independent_condition": (
-                "from contextlib import nullcontext\n"
-                "from backend.pdf.work_pdf_replace import managed_pdf_adoption_guard\n"
-                "def create(db, pdfs_dir, fp, unrelated_condition):\n"
-                "    with (\n"
-                "        managed_pdf_adoption_guard(pdfs_dir, fp)\n"
-                "        if unrelated_condition\n"
-                "        else nullcontext()\n"
-                "    ):\n"
-                "        db.add_work(title='t', file_path=fp)\n",
-                "backend/new_feature.py",
-            ),
-            "reviewed_create_with_other_condition": (
-                self._CREATE_SITE.replace("{cond}", "data.get('adopt')"),
-                "backend/server.py",
-            ),
-            "reviewed_patch_with_other_condition": (
-                self._PATCH_SITE.replace("{cond}", "other"),
-                "backend/server.py",
-            ),
-            "reviewed_condition_in_other_file": (
-                self._PATCH_SITE.replace("{cond}", "file_path_changing"),
-                "backend/new_feature.py",
-            ),
-            "reviewed_condition_in_other_function": (
-                self._PATCH_SITE.replace("{cond}", "file_path_changing").replace(
-                    "handle_api_patch", "handle_api_put"
-                ),
-                "backend/server.py",
-            ),
-            "reversed_arms": (
-                self._PATCH_SITE.replace("{cond}", "file_path_changing").replace(
-                    "work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path'))\n"
-                    "            if file_path_changing\n"
-                    "            else nullcontext()",
-                    "nullcontext()\n"
-                    "            if not file_path_changing\n"
-                    "            else work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path'))",
-                ),
-                "backend/server.py",
-            ),
-        }
-        for label, (source, relpath) in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(source, relpath), ["INV-STORAGE-003"])
-
-    def test_current_guarded_adoption_shapes_pass(self):
-        cases = {
-            "guarded_dict_other_key_written": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')) as n:\n"
-                "        body['title'] = 'x'\n"
-                "        body['file_path'] = f'/api/pdfs/{n}'\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "comprehension_shadows_guarded_dict": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, rows):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        _ = [apply_defaults(body) for body in rows]\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_tuple_unpack_owned": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')) as n:\n"
-                "        body['file_path'], body['title'] = f'/api/pdfs/{n}', 't'\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_loop_without_mutation": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        for x in items:\n"
-                "            if not x:\n"
-                "                break\n"
-                "            db.update_work_metadata(w_id, body)\n"
-            ),
-            "guarded_dict_read_passed_to_helper": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        helper(body.get('title'))\n"
-                "        helper(body['title'], body.keys())\n"
-                "        helper([x for body in items])\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "dict_mutated_only_on_returning_branch": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, other, pdfs_dir, fail):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body.get('file_path')):\n"
-                "        if fail:\n"
-                "            body['file_path'] = other\n"
-                "            return None\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "guard_input_subscript_dict": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def patch(db, w_id, body, pdfs_dir):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, body['file_path']):\n"
-                "        db.update_work_metadata(w_id, body)\n"
-            ),
-            "list_comprehension_runs_under_guard": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp, items):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-                "        return [db.add_work(title=i, file_path=fp) for i in items]\n"
-            ),
-            "guarded_name_or_none": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp) as name:\n"
-                "        db.add_work(title='t', file_path=f'/api/pdfs/{name}' if name else None)\n"
-                "        db.add_work(title='t', file_path=name and f'/api/pdfs/{name}')\n"
-            ),
-            "guard_import_alias": (
-                "from backend.pdf.work_pdf_replace import managed_pdf_adoption_guard as adopt\n"
-                "def create(db, pdfs_dir, fp):\n"
-                "    with adopt(pdfs_dir, fp) as name:\n"
-                "        db.add_work(title='t', file_path=f'/api/pdfs/{name}' if name else fp)\n"
-            ),
-        }
-        for label, source in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(source, "backend/server.py"), [])
-
-    def test_package_relative_import_is_canonical(self):
-        """``from . import work_pdf_replace`` inside ``backend/pdf`` is the
-        canonical module, not ``backend.work_pdf_replace``."""
-        source = (
-            "from . import work_pdf_replace\n"
-            "def create(db, pdfs_dir, body, fp):\n"
-            "    stored = work_pdf_replace.store_new_managed_pdf_bytes(pdfs_dir, 'a.pdf', body)\n"
-            "    db.add_work(title='t', file_path=f'/api/pdfs/{stored}')\n"
-            "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-            "        db.add_work(title='t', file_path=fp)\n"
-        )
-        self.assertEqual(_codes(source, "backend/pdf/new_feature.py"), [])
-        self.assertEqual(
-            _codes(source, "backend/new_feature.py"), ["INV-STORAGE-003", "INV-STORAGE-003"]
-        )
-
-    def test_newly_minted_exclusive_pdf_passes(self):
-        cases = {
-            "relative_import_minting": (
-                "from .pdf.work_pdf_replace import store_new_managed_pdf_bytes\n"
-                "def create(db, pdfs_dir, body):\n"
-                "    stored = store_new_managed_pdf_bytes(pdfs_dir, 'a.pdf', body)\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{stored}')\n"
-            ),
-            "module_alias_minting": (
-                "import backend.pdf.work_pdf_replace as wpr\n"
-                "def create(db, pdfs_dir, body):\n"
-                "    stored = wpr.store_new_managed_pdf_bytes(pdfs_dir, 'a.pdf', body)\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{stored}')\n"
-            ),
-            "partial_bound_minted_name": (
-                "import functools\n"
-                "from backend.pdf import work_pdf_replace as wpr\n"
-                "def create(db, pdfs_dir, body):\n"
-                "    stored = wpr.store_new_managed_pdf_bytes(pdfs_dir, 'a.pdf', body)\n"
-                "    save = functools.partial(db.add_work, file_path=f'/api/pdfs/{stored}')\n"
-                "    save(title='t')\n"
-            ),
-            "upload_bytes": (
-                "from backend.pdf import work_pdf_replace as wpr\n"
-                "def create(db, pdfs_dir, body):\n"
-                "    stored = wpr.store_new_managed_pdf_bytes(pdfs_dir, 'a.pdf', body)\n"
-                "    db.add_work(title='t', file_path=f'/api/pdfs/{stored}')\n"
-            ),
-            "processing_import_try": (
-                "def import_file(self, pdfs_dir, src):\n"
-                "    from backend.pdf.work_pdf_replace import (\n"
-                "        ManagedPdfStoreError, store_new_managed_pdf_from_path)\n"
-                "    try:\n"
-                "        local_filename = store_new_managed_pdf_from_path(pdfs_dir, 'a', src)\n"
-                "    except ManagedPdfStoreError:\n"
-                "        raise ValueError('no')\n"
-                "    try:\n"
-                "        self.add_work(title='t', file_path=f'/api/pdfs/{local_filename}')\n"
-                "    except Exception:\n"
-                "        raise\n"
-            ),
-            "exclusive_retarget": (
-                "from backend.pdf.work_pdf_replace import (\n"
-                "    allocate_exclusive_managed_filename, retarget_work_managed_file_path)\n"
-                "def cow(db, w_id, shared):\n"
-                "    exclusive = allocate_exclusive_managed_filename(w_id, shared)\n"
-                "    target_fp = '/api/pdfs/' + exclusive\n"
-                "    retarget_work_managed_file_path(db, w_id, target_fp)\n"
-            ),
-        }
-        for label, source in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(source, "backend/server.py"), [])
-
-    def test_clearing_and_non_managed_values_pass(self):
-        cases = {
-            "immediately_called_partial_without_file_path": (
-                "import functools\n"
-                "def f(db):\n"
-                "    functools.partial(db.add_work, 't')('Not Started', '', '', '', '')\n"
-            ),
-            "inline_nested_partial_outer_clear_wins": (
-                "import functools\n"
-                "def f(db, fp):\n"
-                "    functools.partial(\n"
-                "        functools.partial(db.add_work, 't', file_path=fp), file_path='')()\n"
-            ),
-            "no_file_path": "def f(db):\n    db.add_work(title='t')\n",
-            "empty_file_path": "def f(db):\n    db.add_work(title='t', file_path='')\n",
-            "none_file_path": "def f(db):\n    db.add_work(title='t', file_path=None)\n",
-            "video": (
-                "def f(db, url):\n"
-                "    db.add_work(title='t', file_path='', source_url=url, source_kind='video')\n"
-            ),
-            "clear_on_patch": "def f(db, w):\n    db.update_work_metadata(w, {'file_path': ''})\n",
-            "metadata_only_patch": "def f(db, w, t):\n    db.update_work_metadata(w, {'title': t})\n",
-            "kwargs_literal_without_file_path": (
-                "def f(db, t):\n    db.add_work(title='t', **{'status': t})\n"
-            ),
-            "dynamic_column_primitive": (
-                "def set_field(conn, field, value, w):\n"
-                "    conn.execute('UPDATE works SET %s = ? WHERE id = ?' % field, (value, w))\n"
-            ),
-            "sql_clear": (
-                "def f(conn, w):\n"
-                "    conn.execute('UPDATE works SET file_path = NULL WHERE id = ?', (w,))\n"
-            ),
-            "sql_file_path_only_in_where": (
-                "def f(conn, t, fp):\n"
-                "    conn.execute('UPDATE works SET title = (SELECT ?) WHERE file_path = ?', (t, fp))\n"
-            ),
-            "sql_file_path_only_in_update_from": (
-                "def f(conn):\n"
-                "    conn.execute('UPDATE works SET title = s.title FROM src AS s WHERE s.file_path = works.file_path')\n"
-            ),
-            "sql_insert_null_file_path": (
-                "def f(conn, w, t):\n"
-                "    conn.execute(\n"
-                "        'INSERT INTO works (id, title, file_path) VALUES (?, ?, NULL)', (w, t))\n"
-            ),
-            "sql_other_columns": (
-                "def f(conn, w, t):\n"
-                "    conn.execute('UPDATE works SET title = ? WHERE id = ?', (t, w))\n"
-            ),
-            "sql_upsert_other_columns": (
-                "def f(conn, w, t):\n"
-                "    conn.execute(\n"
-                "        'INSERT INTO works (id, title) VALUES (?, ?) '\n"
-                "        'ON CONFLICT(id) DO UPDATE SET title = excluded.title', (w, t))\n"
-            ),
-            "sql_row_value_clear": (
-                "def f(conn, w):\n"
-                "    conn.execute('UPDATE works SET (file_path, status) = (NULL, ?) WHERE id = ?', ('s', w))\n"
-            ),
-            "sql_comment_mentions_file_path": (
-                "def f(conn, w, t):\n"
-                "    conn.execute('UPDATE works SET title = ? /* not file_path = ? */ WHERE id = ?', (t, w))\n"
-            ),
-            "sql_literal_clear": (
-                "def f(conn):\n"
-                "    conn.executescript(\"UPDATE works SET file_path='' WHERE id='1'\")\n"
-            ),
-            "sql_read": (
-                "def f(conn, w):\n"
-                "    conn.execute('SELECT file_path FROM works WHERE id = ?', (w,))\n"
-            ),
-        }
-        for label, source in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(source, "backend/server.py"), [])
-
-    def test_persistence_primitives_are_function_level_exemptions(self):
-        primitive = (
-            "class PRKSDatabase:\n"
-            "    def add_work(self, file_path):\n"
-            "        self.execute_query(\n"
-            "            'INSERT INTO works (id, file_path) VALUES (?, ?)', ('w', file_path))\n"
-        )
-        self.assertEqual(_codes(primitive, "backend/db_manager.py"), [])
-        renamed = primitive.replace("def add_work", "def add_work_fast")
-        self.assertEqual(_codes(renamed, "backend/db_manager.py"), ["INV-STORAGE-003"])
-
-
-class WeakManagedPdfAliasTests(unittest.TestCase):
-    """INV-STORAGE-004: referenced_managed_pdf_filename may only block."""
-
-    _IMPORT = "from backend.db_manager import referenced_managed_pdf_filename\n"
-
-    def test_blocks_weak_alias_authority(self):
-        cases = {
-            "mint_cleanup_claim": (
-                "def f(conn, fp):\n"
-                "    name = referenced_managed_pdf_filename(fp)\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, name)\n"
-            ),
-            "settle_claim": (
-                "def f(db, fp):\n"
-                "    forget_pending_pdf_cleanup(db, referenced_managed_pdf_filename(fp))\n"
-            ),
-            "delete_authority": (
-                "def f(db, fp, pdfs_dir):\n"
-                "    name = referenced_managed_pdf_filename(fp)\n"
-                "    _remove_managed_pdf(db, name, pdfs_dir)\n"
-            ),
-            "delete_batch": (
-                "def f(db, fp):\n"
-                "    name = referenced_managed_pdf_filename(fp)\n"
-                "    cleanup_released_managed_pdfs(db, [name])\n"
-            ),
-            "raw_claim_sql": (
-                "def f(conn, fp):\n"
-                "    name = referenced_managed_pdf_filename(fp)\n"
-                "    conn.execute(\n"
-                "        'INSERT INTO pending_pdf_cleanup (filename) VALUES (?) '\n"
-                "        'ON CONFLICT(filename) DO NOTHING', (name,))\n"
-            ),
-            "loop_over_weak_names": (
-                "def f(conn, fps):\n"
-                "    for name in [referenced_managed_pdf_filename(fps[0])]:\n"
-                "        record_pending_pdf_cleanup_on_conn(conn, name)\n"
-            ),
-            "set_comprehension_batch": (
-                "def f(db, rows):\n"
-                "    names = {referenced_managed_pdf_filename(r['file_path']) for r in rows}\n"
-                "    cleanup_released_managed_pdfs(db, names)\n"
-            ),
-            "weak_upper": (
-                "def f(db, fp):\n"
-                "    forget_pending_pdf_cleanup(db, referenced_managed_pdf_filename(fp).upper())\n"
-            ),
-            "path_name_of_weak": (
-                "from pathlib import Path\n"
-                "def f(db, fp):\n"
-                "    forget_pending_pdf_cleanup(db, Path(referenced_managed_pdf_filename(fp)).name)\n"
-            ),
-            "relative_import_weak": (
-                "from ..db_manager import referenced_managed_pdf_filename as loose\n"
-                "def f(db, fp):\n"
-                "    forget_pending_pdf_cleanup(db, loose(fp))\n"
-            ),
-            "loop_over_named_list": (
-                "def f(conn, fp):\n"
-                "    weak = [referenced_managed_pdf_filename(fp)]\n"
-                "    for name in weak:\n"
-                "        record_pending_pdf_cleanup_on_conn(conn, name)\n"
-            ),
-            "claim_sql_replace_into_keyword": (
-                "def f(db, fp):\n"
-                "    db.execute_query(sql='REPLACE INTO pending_pdf_cleanup (filename) VALUES (?)',\n"
-                "                     params=(referenced_managed_pdf_filename(fp),))\n"
-            ),
-            "bound_claim_helper": (
-                "from backend import work_deletion\n"
-                "def f(conn, fp):\n"
-                "    claim = work_deletion.record_pending_pdf_cleanup_on_conn\n"
-                "    claim(conn, referenced_managed_pdf_filename(fp))\n"
-            ),
-            "claim_sql_concatenated": (
-                "def f(conn, fp, suffix):\n"
-                "    name = referenced_managed_pdf_filename(fp)\n"
-                "    conn.execute('INSERT INTO pending_pdf_cleanup (filename) VALUES (?) ' + suffix, (name,))\n"
-            ),
-            "weak_str_replace": (
-                "def f(db, fp):\n"
-                "    forget_pending_pdf_cleanup(db, referenced_managed_pdf_filename(fp).replace('x', 'x'))\n"
-            ),
-            "weak_encode_fsdecode": (
-                "import os\n"
-                "def f(db, fp):\n"
-                "    forget_pending_pdf_cleanup(db, os.fsdecode(referenced_managed_pdf_filename(fp).encode()))\n"
-            ),
-            "weak_encode_decode": (
-                "def f(db, fp):\n"
-                "    forget_pending_pdf_cleanup(db, referenced_managed_pdf_filename(fp).encode().decode())\n"
-            ),
-            "weak_str_join": (
-                "def f(db, fp):\n"
-                "    name = ''.join([referenced_managed_pdf_filename(fp)])\n"
-                "    forget_pending_pdf_cleanup(db, name)\n"
-            ),
-            "weak_through_mapping_get": (
-                "def f(db, fp):\n"
-                "    names = {'pdf': referenced_managed_pdf_filename(fp)}\n"
-                "    forget_pending_pdf_cleanup(db, names.get('pdf'))\n"
-            ),
-            "claim_sql_interpolated_weak": (
-                "def f(conn, fp):\n"
-                "    weak = referenced_managed_pdf_filename(fp)\n"
-                "    conn.execute(f\"INSERT INTO pending_pdf_cleanup (filename) VALUES ('{weak}')\")\n"
-            ),
-            "adoption_guard_input": (
-                "from backend.pdf import work_pdf_replace\n"
-                "def f(pdfs_dir, fp):\n"
-                "    name = referenced_managed_pdf_filename(fp)\n"
-                "    with work_pdf_replace.managed_pdf_adoption_guard(pdfs_dir, f'/api/pdfs/{name}'):\n"
-                "        pass\n"
-            ),
-        }
-        for label, source in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(self._IMPORT + source), ["INV-STORAGE-004"])
-
-    def test_weak_alias_as_ownership_fails_even_under_guard(self):
-        source = self._IMPORT + (
-            "from backend.pdf.work_pdf_replace import managed_pdf_adoption_guard\n"
-            "def f(db, pdfs_dir, fp):\n"
-            "    with managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-            "        name = referenced_managed_pdf_filename(fp)\n"
-            "        db.add_work(title='t', file_path=f'/api/pdfs/{name}')\n"
-        )
-        # The weak name is not what the guard validated, so it is not owned
-        # either: both the weak-authority and the adoption rule fire.
-        self.assertEqual(sorted(_codes(source)), ["INV-STORAGE-003", "INV-STORAGE-004"])
-        weak_dict = self._IMPORT + (
-            "from backend.pdf.work_pdf_replace import managed_pdf_adoption_guard\n"
-            "def f(db, w, pdfs_dir, fp):\n"
-            "    fields = {'file_path': f'/api/pdfs/{referenced_managed_pdf_filename(fp)}'}\n"
-            "    with managed_pdf_adoption_guard(pdfs_dir, fp):\n"
-            "        db.update_work_metadata(w, fields)\n"
-        )
-        self.assertEqual(sorted(_codes(weak_dict)), ["INV-STORAGE-003", "INV-STORAGE-004"])
-        unguarded = self._IMPORT + (
-            "def f(db, w, fp):\n"
-            "    name = referenced_managed_pdf_filename(fp).strip()\n"
-            "    db.update_work_metadata(w, {'file_path': '/api/pdfs/' + name})\n"
-        )
-        self.assertEqual(sorted(_codes(unguarded)), ["INV-STORAGE-003", "INV-STORAGE-004"])
-
-    def test_weak_alias_cannot_authorize_unlink_inside_capability(self):
-        source = (
-            "import os\n"
-            + self._IMPORT
-            + "def _remove_managed_pdf(db, fp, pdfs_dir):\n"
-            "    name = referenced_managed_pdf_filename(fp)\n"
-            "    os.remove(safe_pdf_path_under_dir(pdfs_dir, name))\n"
-        )
-        self.assertEqual(_codes(source, "backend/work_deletion.py"), ["INV-STORAGE-004"])
-
-    def test_weak_alias_import_forms(self):
-        cases = {
-            "import_alias": (
-                "from backend.db_manager import referenced_managed_pdf_filename as loose\n"
-                "def f(conn, fp):\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, loose(fp))\n"
-            ),
-            "module_alias": (
-                "import backend.db_manager as dbm\n"
-                "def f(conn, fp):\n"
-                "    name = dbm.referenced_managed_pdf_filename(fp)\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, name)\n"
-            ),
-            "local_callable_alias": (
-                "from backend import db_manager\n"
-                "def f(conn, fp):\n"
-                "    weak = db_manager.referenced_managed_pdf_filename\n"
-                "    alias = weak(fp)\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, alias)\n"
-            ),
-        }
-        for label, source in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(source), ["INV-STORAGE-004"])
-
-    def test_weak_alias_message_explains_contract(self):
-        [finding] = checker.check_source(
-            self._IMPORT
-            + "def f(conn, fp):\n"
-            "    record_pending_pdf_cleanup_on_conn(conn, referenced_managed_pdf_filename(fp))\n",
-            "backend/new_feature.py",
-        )
-        self.assertIn("fail-closed", finding.message)
-        self.assertIn("record_pending_pdf_cleanup_on_conn()", finding.message)
-        self.assertIn("managed_basenames_protected_by", finding.message)
-
-    def test_fail_closed_blocking_uses_pass(self):
-        cases = {
-            "row_references_blocker": (
-                "def row_references_managed_pdf(file_path, filename):\n"
-                "    if referenced_managed_pdf_filename(file_path) == filename:\n"
-                "        return True\n"
-                "    return owned_managed_pdf_basename(file_path) == filename\n"
-            ),
-            "adoption_rejection": (
-                "def _adoption_managed_basename(value):\n"
-                "    trimmed = str(value or '').strip()\n"
-                "    if trimmed.startswith('/api/pdfs/') or referenced_managed_pdf_filename(trimmed):\n"
-                "        raise ManagedPdfStoreError('invalid_file_name', 'bad')\n"
-                "    return None\n"
-            ),
-            "defer_strong_claim": (
-                "def f(db, conn, fp, name):\n"
-                "    if referenced_managed_pdf_filename(fp) == name:\n"
-                "        _note_attempt(db, name)\n"
-                "        return False\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, name)\n"
-                "    _remove_managed_pdf(db, name, db.storage.pdfs_dir)\n"
-            ),
-            "blocked_flag": (
-                "def f(conn, fp, name):\n"
-                "    blocked = referenced_managed_pdf_filename(fp) is not None\n"
-                "    if blocked:\n"
-                "        return\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, name)\n"
-            ),
-            "rebound_to_strong_identity": (
-                "def f(conn, fp):\n"
-                "    name = referenced_managed_pdf_filename(fp)\n"
-                "    name = owned_managed_pdf_basename(fp)\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, name)\n"
-            ),
-            "shadowed_helper": (
-                "def f(conn, fp, referenced_managed_pdf_filename):\n"
-                "    record_pending_pdf_cleanup_on_conn(conn, referenced_managed_pdf_filename(fp))\n"
-            ),
-            "lock_only": (
-                "def f(pdfs_dir, fp):\n"
-                "    with managed_pdf_path_lock(pdfs_dir, referenced_managed_pdf_filename(fp)):\n"
-                "        pass\n"
-            ),
-        }
-        for label, source in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(_codes(self._IMPORT + source), [])
 
 class HttpAdapterBoundaryTests(unittest.TestCase):
     """INV-ADAPTER-001/002: backend/server.py stays a thin HTTP adapter."""
@@ -3877,7 +2490,7 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
                 "INV-STORAGE-002",
             ),
             "managed_shutil_move": (
-                "import shutil\ndef f(n, d):\n    shutil.move(_safe_pdf_path_in_pdfs_dir(n), d)\n",
+                "import shutil\ndef f(n, d):\n    shutil.move(os.path.join(pdfs_dir, n), d)\n",
                 "INV-STORAGE-002",
             ),
         }
@@ -3935,7 +2548,7 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
         """Non-exclusive writes are adapter-legal except into a managed-PDF path."""
         cases = {
             "open_wb": "import os\ndef f(n, d):\n    open(os.path.join(pdfs_dir, n), 'wb').write(d)\n",
-            "open_append": "def f(n):\n    open(_safe_pdf_path_in_pdfs_dir(n), 'ab')\n",
+            "open_append": "def f(n):\n    open(os.path.join(pdfs_dir, n), 'ab')\n",
             "path_open_update": (
                 "from pathlib import Path\ndef f(n):\n    (Path(pdfs_dir) / n).open('r+b')\n"
             ),
@@ -3944,7 +2557,7 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
             ),
             "saved_write_bytes": (
                 "from pathlib import Path\ndef f(n, d):\n"
-                "    w = Path(safe_pdf_path_under_dir(pdfs_dir, n)).write_bytes\n    w(d)\n"
+                "    w = Path(os.path.join(pdfs_dir, n)).write_bytes\n    w(d)\n"
             ),
             "unbound_write_text": (
                 "from pathlib import Path\ndef f(n):\n    Path.write_text(Path(pdfs_dir, n), 'x')\n"
@@ -3952,7 +2565,7 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
             "touch": "from pathlib import Path\ndef f(n):\n    (Path(pdfs_dir) / n).touch()\n",
             "os_open_trunc": (
                 "import os\ndef f(n):\n"
-                "    os.open(safe_pdf_path_under_dir(pdfs_dir, n), os.O_WRONLY | os.O_TRUNC)\n"
+                "    os.open(os.path.join(pdfs_dir, n), os.O_WRONLY | os.O_TRUNC)\n"
             ),
             "mkstemp_in_managed_dir": "import tempfile\ndef f():\n    tempfile.mkstemp(dir=pdfs_dir)\n",
             "named_temp_in_managed_dir": (
@@ -4160,7 +2773,7 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
             ),
             "os_open_target_bound_flags_at_call": (
                 "import functools, os\ndef f(n):\n"
-                "    o = functools.partial(os.open, safe_pdf_path_under_dir(pdfs_dir, n))\n"
+                "    o = functools.partial(os.open, os.path.join(pdfs_dir, n))\n"
                 "    o(os.O_WRONLY | os.O_TRUNC)\n"
             ),
             "unbound_path_open_receiver_bound": (
@@ -4169,7 +2782,7 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
             ),
             "attribute_stored_partial": (
                 "from functools import partial\nclass H:\n    def f(self, n):\n"
-                "        self.w = partial(open, _safe_pdf_path_in_pdfs_dir(n))\n        self.w('ab')\n"
+                "        self.w = partial(open, os.path.join(pdfs_dir, n))\n        self.w('ab')\n"
             ),
             "nested_stored_partials": (
                 "import functools, os\ndef f(n):\n"
@@ -4298,14 +2911,14 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
     def test_messages_point_to_approved_helpers(self):
         exclusive = checker.check_source("def f(p):\n    open(p, 'xb')\n", self._SERVER)
         store = checker.check_source(
-            "def f(n):\n    open(_safe_pdf_path_in_pdfs_dir(n), 'wb')\n", self._SERVER
+            "def f(n):\n    open(os.path.join(pdfs_dir, n), 'wb')\n", self._SERVER
         )
         process = checker.check_source("import os\ndef f(a):\n    os.system(a)\n", self._SERVER)
         self.assertEqual(len(exclusive), 1)
         self.assertEqual(len(store), 1)
         for finding in [*exclusive, *store]:
-            self.assertIn("backend.pdf.work_pdf_replace", finding.message)
-            self.assertIn("store_new_managed_pdf_bytes", finding.message)
+            self.assertIn("backend.storage.objects", finding.message)
+            self.assertIn("StorageBackend.put_new", finding.message)
         self.assertEqual(len(process), 1)
         self.assertIn("backend.pdf.pdf_linearize", process[0].message)
         self.assertIn("linearize_pdf_to", process[0].message)
@@ -4314,7 +2927,7 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
         """The rules are scoped to the adapter: the focused modules that own
         these primitives keep using them."""
         cases = {
-            "backend/pdf/work_pdf_replace.py": (
+            "backend/storage/objects.py": (
                 "import os\ndef _create(pdfs_dir, name, data):\n"
                 "    with open(os.path.join(pdfs_dir, name), 'xb') as fp:\n"
                 "        fp.write(data)\n"
@@ -4343,17 +2956,16 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
     def test_ordinary_adapter_code_passes(self):
         cases = {
             "approved_storage_and_linearize_helpers": (
-                "from backend.pdf import work_pdf_replace\n"
                 "from backend.pdf.pdf_linearize import linearize_pdf_to, is_pdf_linearized\n"
-                "def post(name, data):\n"
-                "    stored = work_pdf_replace.store_new_managed_pdf_bytes(pdfs_dir, name, data)\n"
-                "    abs_path = _safe_pdf_path_in_pdfs_dir(stored)\n"
+                "def post(storage, key, write):\n"
+                "    storage.put_new(key, write)\n"
+                "    abs_path = os.path.join(pdfs_dir, key.name)\n"
                 "    if abs_path and not is_pdf_linearized(abs_path):\n"
                 "        linearize_pdf_to(abs_path, abs_path + '.linearized', context='upload')\n"
             ),
             "serve_managed_pdf": (
                 "import os\ndef get(path):\n"
-                "    pdf_path = _safe_pdf_path_for_route(path)\n"
+                "    pdf_path = os.path.join(pdfs_dir, path)\n"
                 "    size = os.path.getsize(pdf_path)\n"
                 "    with open(pdf_path, 'rb') as f:\n"
                 "        return size, f.read()\n"
@@ -4411,6 +3023,68 @@ def _schema_codes(source: str, relpath: str = "tests/test_new_feature.py") -> li
 _SOURCE_TEXT_SNAPSHOT = (
     'self.assertIn("LATEST_SCHEMA_VERSION = ' + '17", _read(_SCHEMA))\n'
 )
+
+
+class AllowlistEntryTests(unittest.TestCase):
+    """INV-ALLOWLIST-001: an allowlist entry names live code."""
+
+    def _check(self, files: dict[str, str], entries: list[allowlist_entries.Entry]):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relpath, source in files.items():
+                path = root / relpath
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding="utf-8")
+            return allowlist_entries.check_allowlist_entries(root, entries)
+
+    def test_current_allowlists_name_live_code(self):
+        findings = checker.check_allowlists(_ROOT)
+        self.assertEqual(findings, [], "\n".join(f.render() for f in findings))
+
+    def test_renamed_allowlisted_function_fails(self):
+        entry = allowlist_entries.Entry(
+            "FIXTURE", "backend/owner.py", 7, qualname="Owner.publish"
+        )
+        live = "class Owner:\n    def publish(self):\n        pass\n"
+        renamed = live.replace("publish", "publish_now")
+        self.assertEqual(self._check({"backend/owner.py": live}, [entry]), [])
+        [finding] = self._check({"backend/owner.py": renamed}, [entry])
+        self.assertEqual(
+            (finding.code, finding.path, finding.line),
+            ("INV-ALLOWLIST-001", allowlist_entries.BOUNDARIES_RELPATH, 7),
+        )
+        self.assertIn("Owner.publish is not defined in backend/owner.py", finding.message)
+
+    def test_removing_code_with_its_entry_passes(self):
+        self.assertEqual(self._check({"backend/other.py": "x = 1\n"}, []), [])
+
+    def test_missing_file_fails(self):
+        entry = allowlist_entries.Entry("FIXTURE", "backend/gone.py", 3)
+        [finding] = self._check({"backend/other.py": "x = 1\n"}, [entry])
+        self.assertIn("backend/gone.py does not exist", finding.message)
+
+    def test_empty_package_entry_fails(self):
+        entry = allowlist_entries.Entry("FIXTURE", "backend/api/", 4)
+        self.assertEqual(self._check({"backend/api/routes.py": "x = 1\n"}, [entry]), [])
+        [finding] = self._check({"backend/other.py": "x = 1\n"}, [entry])
+        self.assertIn("backend/api/ has no production Python", finding.message)
+
+    def test_unused_durability_exemption_fails(self):
+        entry = allowlist_entries.Entry(
+            "OS_REPLACE_ALLOWLIST", "backend/publish.py", 5, exempts="INV-DURABILITY-001"
+        )
+        used = "import os\ndef f(a, b):\n    os.replace(a, b)\n"
+        self.assertEqual(self._check({"backend/publish.py": used}, [entry]), [])
+        [finding] = self._check({"backend/publish.py": "def f():\n    pass\n"}, [entry])
+        self.assertIn("no longer needs the INV-DURABILITY-001 exemption", finding.message)
+
+    def test_entries_point_at_their_boundaries_line(self):
+        lines = (_ROOT / allowlist_entries.BOUNDARIES_RELPATH).read_text(encoding="utf-8").splitlines()
+        entries = allowlist_entries.boundary_entries()
+        self.assertTrue(entries)
+        for entry in entries:
+            with self.subTest(entry=entry):
+                self.assertIn(entry.path, lines[entry.line - 1])
 
 
 class SchemaVersionSnapshotTests(unittest.TestCase):

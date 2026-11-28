@@ -2,11 +2,10 @@
 
 INV-DURABILITY-*, INV-BACKUP-001, INV-STORAGE-* and INV-ADAPTER-* name
 the reviewed homes of each low-level primitive here; ``code_rules`` reports
-any use outside them.
+any use outside them. INV-ALLOWLIST-001 reports an entry that names no live
+code.
 """
 from __future__ import annotations
-
-import re
 
 
 # Calls that must not appear anywhere under backend/. New managed-file copies
@@ -23,24 +22,19 @@ BANNED_SHUTIL_COPY_CALLS = {"copy", "copy2", "copyfile"}
 # to one, or a parameter / variable annotated as one). ``str.replace`` and
 # every other unrelated ``.replace`` method are never matched.
 OS_REPLACE_ALLOWLIST = {
-    "backend/backup_restore.py",
     # Disposable thumb / Person-image cache publication only — not canonical
     # library state. Keep ``backend/server.py`` non-exempt so new raw replaces
     # in the HTTP adapter fail INV-DURABILITY-001 by default.
     "backend/media/derived_cache_publish.py",
     "backend/storage/fs_durability.py",
-    "backend/pdf/pdf_linearize.py",
-    "backend/pdf/work_pdf_replace.py",
-    # The StorageBackend's local publication boundary (storage-architecture
-    # §10.3): put_new/replace are fs_durability's fsync-before/sync-after
-    # contract, the same one work_pdf_replace implements today.
+    # put_new/replace follow fs_durability's fsync-before/sync-after contract.
     "backend/storage/objects.py",
     # The V6 capability probe must exercise os.replace itself; it renames only
     # its own probe files inside .prks-maintenance/preflight/.
     "backend/storage/preflight.py",
 }
-# Bare os.fsync belongs only in fs_durability. Managed-PDF code must use
-# fsync_open_file / fsync_directory — work_pdf_replace is not an fsync island.
+# Bare os.fsync belongs only in fs_durability. Managed-file code must use
+# fsync_open_file / fsync_directory.
 OS_FSYNC_ALLOWLIST = {
     "backend/storage/fs_durability.py",
 }
@@ -90,8 +84,8 @@ _PATH_UNBOUND_UNLINK = frozenset(
 _PATH_STRING_METHODS = frozenset({"__fspath__", "__str__", "as_posix", "as_uri"})
 # Path methods yielding Paths under the receiver (``for p in d.glob("*")``).
 _PATH_ITERATOR_METHODS = frozenset({"glob", "iterdir", "rglob", "walk"})
-# Stdlib calls whose string result is built from their arguments; a managed
-# PDF / weak-alias provenance survives them (a Path value does not).
+# Stdlib calls whose string result is built from their arguments; managed-PDF
+# provenance survives them (a Path value does not).
 _PATH_STRING_FUNCS = frozenset(
     {
         "os.fsdecode",
@@ -133,54 +127,22 @@ _STR_TRANSFORM_METHODS = frozenset(
     }
 )
 
-# --- Managed-PDF ownership boundary (INV-STORAGE-002/003/004) --------------
+# --- Managed-PDF removal boundary (INV-STORAGE-002) -------------------------
 #
 # Provenance is tracked per lexical binding with the same flow-sensitive,
-# alias-aware machinery as INV-BACKUP-001. Helper names are matched on the
-# name they were *imported/defined* as, so ``from m import helper as h`` and
-# ``mod.helper`` both resolve; a parameter or local that shadows the name does
-# not. Everything is intraprocedural: values returned from arbitrary helpers
-# and container contents (other than literal lists/tuples/sets) are not
-# tracked, and neither are paths passed across function boundaries.
+# alias-aware machinery as INV-BACKUP-001. Everything is intraprocedural:
+# values returned from arbitrary helpers and container contents (other than
+# literal lists/tuples/sets) are not tracked, and neither are paths passed
+# across function boundaries.
 #
-# A value is a *managed-PDF filesystem path* when it is built from the managed
-# PDF directory (a name or attribute spelled ``pdfs_dir`` -- the StorageConfig
-# field every PRKS call site uses) or from the canonical containment helpers.
+# A value is a *managed-PDF filesystem path* when it is built from a name or
+# attribute spelled ``pdfs_dir`` (the StorageConfig field).
 MANAGED_PDF_DIR_NAMES = frozenset({"pdfs_dir"})
-MANAGED_PDF_PATH_HELPERS = frozenset(
-    {"safe_pdf_path_under_dir", "_safe_pdf_path_in_pdfs_dir", "_safe_pdf_path_for_route"}
-)
-# Helpers that return a managed basename this request minted exclusively.
-MANAGED_PDF_MINTING_HELPERS = frozenset(
-    {
-        "allocate_exclusive_managed_filename",
-        "mint_managed_pdf_filename",
-        "store_new_managed_pdf_bytes",
-        "store_new_managed_pdf_from_path",
-    }
-)
-# Fail-closed over-approximation; may only ever *block* a delete.
-WEAK_MANAGED_PDF_ALIAS_HELPERS = frozenset({"referenced_managed_pdf_filename"})
-MANAGED_PDF_ADOPTION_GUARD = "managed_pdf_adoption_guard"
-# Where each ownership-granting helper is defined. Granting (guard entry,
-# minted provenance) requires that canonical identity -- an import from that
-# module, a module alias's attribute, or the definition itself -- never just a
-# same-named method on an arbitrary object.
-_CAPABILITY_HELPER_HOMES = {
-    MANAGED_PDF_ADOPTION_GUARD: "backend/pdf/work_pdf_replace.py",
-    "allocate_exclusive_managed_filename": "backend/pdf/work_pdf_replace.py",
-    "store_new_managed_pdf_bytes": "backend/pdf/work_pdf_replace.py",
-    "store_new_managed_pdf_from_path": "backend/pdf/work_pdf_replace.py",
-    "mint_managed_pdf_filename": "backend/pdf/managed_pdf_names.py",
-}
 
-# INV-STORAGE-002: a raw removal of a managed-PDF path is survivor-aware
-# cleanup authority. Only these (file, function) capabilities hold it; every
-# other function -- including new functions in these same files -- fails.
-# ``shutil.rmtree`` of the managed directory drops every PDF at once, live
-# references included.
-# ``os.rename`` / ``shutil.move`` of a managed source takes its bytes away
-# from every live Work just as an unlink does.
+# A raw removal of a managed-PDF path takes bytes away from every Work that
+# references them. ``shutil.rmtree`` of the managed directory drops every
+# PDF at once. ``os.rename`` / ``shutil.move`` of a managed source takes its
+# bytes away just as an unlink does.
 # Primitives that also overwrite their destination (POSIX rename semantics).
 # ``os.replace`` is excluded: replacing onto a canonical name is the reviewed
 # durable publish, governed by INV-DURABILITY-001's allowlist.
@@ -195,155 +157,6 @@ RAW_REMOVE_CALLS = frozenset(
         "shutil.move",
         "shutil.rmtree",
     }
-)
-MANAGED_PDF_REMOVE_CAPABILITIES: dict[tuple[str, str], str] = {
-    # The canonical survivor-aware cleanup: under managed_pdf_path_lock it
-    # settles the claim iff a live Work strongly references the name, keeps
-    # a weak-alias-blocked claim pending, contains the path through
-    # safe_pdf_path_under_dir, unlinks, then settles the claim.
-    ("backend/work_deletion.py", "_remove_managed_pdf"): "survivor-aware cleanup",
-    # The bounded retry pass performs the same locked sequence per claim.
-    ("backend/work_deletion.py", "retry_pending_pdf_cleanup"): "survivor-aware retry",
-    # Rollback of exclusive bytes the current request just minted (callers
-    # restricted by RAW_MANAGED_PDF_UNLINK_HELPERS below).
-    ("backend/pdf/work_pdf_replace.py", "unlink_managed_pdf_best_effort"): (
-        "self-minted rollback"
-    ),
-}
-# Raw managed-PDF unlink helpers without a survivor re-check: callable only
-# where the name is bytes this request minted and nothing else can reference.
-RAW_MANAGED_PDF_UNLINK_HELPERS: dict[str, frozenset[tuple[str, str]]] = {
-    "unlink_managed_pdf_best_effort": frozenset(
-        {
-            # Partial exclusive create that never reported its name.
-            ("backend/pdf/work_pdf_replace.py", "_exclusive_create_write_and_fsync"),
-            # Holds managed_pdf_path_lock and re-checks live references first.
-            ("backend/pdf/work_pdf_replace.py", "discard_unowned_managed_pdf"),
-            # COW exclusive bytes whose retarget never committed.
-            ("backend/pdf/work_pdf_replace.py", "replace_managed_work_pdf"),
-        }
-    ),
-}
-
-# INV-STORAGE-003: persisting ``works.file_path``. Sink -> (positional index
-# after the receiver, keyword name, the value is a fields dict).
-WORK_FILE_PATH_SINKS: dict[str, tuple[int, str, bool]] = {
-    "add_work": (5, "file_path", False),
-    "update_work_metadata": (1, "fields", True),
-    "retarget_work_managed_file_path": (2, "file_path", False),
-}
-# ``guard(...) if <cond> else nullcontext()`` enters the guard only when
-# ``<cond>`` holds, and the checker cannot relate ``<cond>`` to the value the
-# body persists. So the conditional form protects nothing, except for these
-# reviewed (file, function, exact condition) sites, where the no-op arm is
-# taken only when nothing existing is adopted:
-CONDITIONAL_ADOPTION_GUARDS: dict[tuple[str, str, str], str] = {
-    # Create: ``stored_name`` is truthy only after this request minted it via
-    # store_new_managed_pdf_bytes and set ``file_path = /api/pdfs/<stored_name>``;
-    # a caller-supplied file_path leaves it None and takes the guard.
-    ("backend/server.py", "PRKSHandler.handle_api_post", "not stored_name"): (
-        "create: no-op arm only for a just-minted upload"
-    ),
-    # PATCH: ``file_path_changing`` is False only when the body has no
-    # file_path or its unchanged echo was popped from the body.
-    ("backend/server.py", "PRKSHandler.handle_api_patch", "file_path_changing"): (
-        "PATCH: no-op arm only when file_path is absent or popped"
-    ),
-}
-# Functions that own a file_path persistence primitive (raw SQL) or a
-# documented non-adoption write. Their callers are what the rule checks.
-WORK_FILE_PATH_CAPABILITIES: dict[tuple[str, str], str] = {
-    # The persistence primitive behind every create; callers are checked.
-    ("backend/db_manager.py", "PRKSDatabase.add_work"): "create primitive",
-    # The COW retarget primitive; its one caller is the exemption below.
-    ("backend/pdf/work_pdf_replace.py", "retarget_work_managed_file_path"): (
-        "retarget primitive"
-    ),
-    # Copy-on-write retargets the Work to an exclusive name it just minted
-    # (allocate_exclusive_managed_filename) while holding that name's lock.
-    # The retarget runs behind a ``cow_retarget`` flag the flow analysis
-    # cannot correlate with the minting branch, hence the function exemption.
-    ("backend/pdf/work_pdf_replace.py", "replace_managed_work_pdf"): "COW retarget",
-    # The PostgreSQL Library adopts an existing file inside the create's own
-    # transaction (PostgresLibrary.add_work); its cleanup settle re-checks
-    # every Asset under the per-object lock (§7.4, §11.2), so the SQLite
-    # basename lock has nothing to protect there.
-    ("backend/server.py", "_create_postgres_work"): "PostgreSQL create",
-    # The PostgreSQL Work PATCH drops file_path before the write, and the
-    # Library refuses one (NotPortedError): nothing existing is adopted.
-    ("backend/server.py", "_update_postgres_work_metadata"): "PostgreSQL PATCH, no file_path",
-}
-# Dict methods that may (re)write a guarded fields dict's file_path entry.
-_DICT_MUTATORS = frozenset({"__ior__", "__setitem__", "setdefault", "update"})
-_SQL_EXECUTE_METHODS = frozenset({"execute", "execute_query", "executemany", "executescript"})
-_SQL_TEXT_KEYWORDS = frozenset({"query", "sql"})
-_SQL_WORKS_INSERT_RE = re.compile(
-    r"\b(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO\s+works\s*\(([^)]*)\)"
-    r"\s*(?:VALUES\s*\(([^)]*)\))?",
-    re.IGNORECASE,
-)
-_SQL_WORKS_COLUMNLESS_INSERT_RE = re.compile(
-    r"\b(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO\s+works(?:\s+(?:AS\s+)?\w+)?"
-    r"\s+(?:VALUES|SELECT|WITH)\b",
-    re.IGNORECASE,
-)
-_SQL_WORKS_UPDATE_RE = re.compile(
-    r"\bUPDATE\s+(?:OR\s+\w+\s+)?works(?:\s+(?:AS\s+)?\w+)?"
-    r"(?:\s+(?:INDEXED\s+BY\s+\w+|NOT\s+INDEXED))?\s+SET\b([^;]*)",
-    re.IGNORECASE,
-)
-_SQL_UPSERT_SET_RE = re.compile(r"\bDO\s+UPDATE\s+SET\b([^;]*)", re.IGNORECASE)
-# Clauses that end a SET list -- only outside parentheses, so a scalar
-# subquery's own ``WHERE`` (``SET t = (SELECT ... WHERE ...), file_path = ?``)
-# does not truncate it.
-_SQL_SET_END_RE = re.compile(r"[()]|\b(?:WHERE|FROM|RETURNING|ORDER|LIMIT)\b", re.IGNORECASE)
-_SQL_ROW_VALUE_SET_RE = re.compile(r"\(([^()]*)\)\s*=\s*\(([^()]*)")
-_SQL_FILE_PATH_ASSIGN_RE = re.compile(r"\bfile_path\s*=\s*([^,\s]+)", re.IGNORECASE)
-_SQL_PENDING_CLEANUP_WRITE_RE = re.compile(
-    r"\b(?:(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)"
-    r"\s+pending_pdf_cleanup\b",
-    re.IGNORECASE,
-)
-_SQL_CLEARING_VALUES = frozenset({"NULL", "''"})
-# A string literal (kept) or a /* block */ / -- line comment (dropped).
-_SQL_COMMENT_RE = re.compile(r"('(?:[^']|'')*')|/\*.*?\*/|--[^\n]*", re.DOTALL)
-_SQL_STRING_LITERAL_RE = re.compile(r"'(?:[^']|'')*'")
-_SQL_DOUBLE_QUOTED_RE = re.compile(r'"((?:[^"]|"")*)"')
-_SQL_KEYWORDS = frozenset(
-    {
-        # Every keyword a clause regex anchors on, including all SET-list
-        # terminators, so a double-quoted spelling of one is masked.
-        "AND", "AS", "DO", "FROM", "INDEXED", "INSERT", "INTO", "LIMIT", "NOT",
-        "ON", "OR", "ORDER", "REPLACE", "RETURNING", "SELECT", "SET", "UPDATE",
-        "VALUES", "WHERE", "WITH",
-    }
-)
-_SQL_IDENTIFIER_QUOTES_RE = re.compile(r'["`\[\]]')
-_SQL_SCHEMA_PREFIX_RE = re.compile(r"\b(?:main|temp)\.(?=\w)", re.IGNORECASE)
-
-# INV-STORAGE-004: operations that treat a basename as ownership, cleanup
-# claim, or deletion authority. A weak-alias value must never reach them.
-WEAK_ALIAS_AUTHORITY_SINKS = frozenset(
-    {
-        "cleanup_released_managed_pdfs",
-        "discard_unowned_managed_pdf",
-        "forget_pending_pdf_cleanup",
-        "managed_pdf_adoption_guard",
-        "record_pending_pdf_cleanup_on_conn",
-        "settle_claim_if_referenced",
-        "unlink_managed_pdf_best_effort",
-        "_remove_managed_pdf",
-    }
-)
-# Helper names whose identity survives ``alias = obj.helper`` bound methods.
-_TRACKED_HELPER_NAMES = (
-    frozenset(WORK_FILE_PATH_SINKS)
-    | frozenset(RAW_MANAGED_PDF_UNLINK_HELPERS)
-    | WEAK_ALIAS_AUTHORITY_SINKS
-    | MANAGED_PDF_PATH_HELPERS
-    | MANAGED_PDF_MINTING_HELPERS
-    | WEAK_MANAGED_PDF_ALIAS_HELPERS
-    | _SQL_EXECUTE_METHODS
 )
 
 # --- HTTP adapter boundary (INV-ADAPTER-001/002) ---------------------------
