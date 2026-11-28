@@ -1750,7 +1750,7 @@
             const held = stateEnvelope && stateEnvelope.value && stateEnvelope.value.fields &&
                 stateEnvelope.value.fields[field];
             if (held && superseded(ackRevision, held.revision)) return true;
-            await patchEntity('folder-state', id, function (state) {
+            if (!await patchEntity('folder-state', id, function (state) {
                 if (typeof root.prksIsFolderStateShape === 'function' &&
                     !root.prksIsFolderStateShape(state, id)) return null;
                 const entry = state.fields[field];
@@ -1759,7 +1759,7 @@
                     { fields: Object.assign({}, state.fields) });
                 next.fields[field] = { revision: ackRevision };
                 return next;
-            });
+            })) return false;
             const sameValue = row => (field === 'parent_id' ? (row[field] || null) : row[field]) === value;
             if (!await patchProvenList(FOLDERS_LIST_KEY, DOMAIN_FOLDERS, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || sameValue(row)),
