@@ -548,8 +548,8 @@
             if (!own || !entry || own.value === entry.value ||
                 canonicalFieldValue(field, own.value) !== entry.value) return;
             owned[field] = Object.assign({}, own, { value: entry.value });
-            if (field in compared && String(compared[field] == null ? '' : compared[field]).trim() ===
-                canonicalFieldValue(field, own.value).trim()) compared[field] = entry.value;
+            if (field in compared && canonicalFieldValue(field, compared[field]) ===
+                entry.value) compared[field] = entry.value;
         });
         ['title', 'original_url'].forEach(function (field) {
             if (!(field in shown)) return;

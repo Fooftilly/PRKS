@@ -50,12 +50,19 @@ const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'una
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
 const PLAYLIST = 'PL-1';
 const PLAYLIST_FIELDS = ['title', 'description'];
-/* What an editor may type: the server stores the trimmed text, and an empty
- * title as the default name (playlist_rules.canonical_wire). */
-const PLAYLIST_VALUES = { title: ['Alpha', 'Beta', ' Beta ', ''], description: ['', 'One', ' One'] };
+/* What an editor may type: the server stores the text stripped as Python's
+ * `str.strip()` strips it, and an empty title as the default name
+ * (playlist_rules.canonical_wire). U+0085 is Python whitespace and U+FEFF is
+ * not; JavaScript's `trim()` has it the other way round. */
+const PLAYLIST_VALUES = { title: ['Alpha', 'Beta', ' Beta ', '', '\u0085Beta'],
+    description: ['', 'One', ' One', '\ufeffOne'] };
 const TABS = ['A', 'B'];
+/* Every character `str.isspace()` accepts, written out here so the double
+ * does not share the client's table. */
+const PY_WHITESPACE = '[\t\n\u000b\u000c\r\u001c-\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]';
+const PY_STRIP = new RegExp('^' + PY_WHITESPACE + '+|' + PY_WHITESPACE + '+$', 'g');
 const canonicalPlaylistValue = (field, value) => {
-    const text = String(value == null ? '' : value).trim();
+    const text = String(value == null ? '' : value).replace(PY_STRIP, '');
     return field === 'title' ? (text || 'Untitled playlist') : text;
 };
 
@@ -431,6 +438,33 @@ async function trackOwed(device, scope) {
     return own ? 'queued' : 'withdrawn';
 }
 
+/* The form never showed an unsent edit queued after it opened, unless
+ * that edit has the text and base it shows: replacing one would drop it. */
+function assertNoUnseenEditReplaced(session, name, shownValue, rows, after) {
+    for (const op of rows) {
+        if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id)) continue;
+        const pinned = session.pin[name];
+        if (canonicalPlaylistValue(name, op.payload.value) !== shownValue || !pinned || op.base_revision !== pinned.revision) {
+            throw new Error('a Playlist save replaced an unsent edit its form never showed');
+        }
+    }
+}
+
+/* A write is measured from a revision whose value the form showed or
+ * pinned: any other base would overwrite a change nobody here saw. */
+function assertSavedFromShownBase(device, session, name, shownValue, rows, after) {
+    for (const op of after) {
+        if (rows.some(row => row.op_id === op.op_id) || op.operation !== 'SET_PLAYLIST_FIELD') continue;
+        const atBase = device.server.playlistHistory.get(name)[op.base_revision];
+        const pinned = session.pin[name];
+        const known = [shownValue, pinned && canonicalPlaylistValue(name, pinned.value)];
+        if (!known.includes(atBase)) {
+            throw new Error('a Playlist save was measured from revision ' + op.base_revision +
+                ', whose value its form never showed');
+        }
+    }
+}
+
 /** Save one field from the session in `tab`, as the Playlist editor does. */
 async function savePlaylist(device, tab, name, choose) {
     const session = device.tabs[tab];
@@ -455,27 +489,8 @@ async function savePlaylist(device, tab, name, choose) {
     device.tabs[tab] = null;
     const after = await device.store.listOperations();
     const shownValue = canonicalPlaylistValue(name, session.shown[name]);
-    /* The form never showed an unsent edit queued after it opened, unless
-     * that edit has the text and base it shows: replacing one would drop it. */
-    for (const op of rows) {
-        if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id)) continue;
-        const pinned = session.pin[name];
-        if (canonicalPlaylistValue(name, op.payload.value) !== shownValue || !pinned || op.base_revision !== pinned.revision) {
-            throw new Error('a Playlist save replaced an unsent edit its form never showed');
-        }
-    }
-    /* A write is measured from a revision whose value the form showed or
-     * pinned: any other base would overwrite a change nobody here saw. */
-    for (const op of after) {
-        if (rows.some(row => row.op_id === op.op_id) || op.operation !== 'SET_PLAYLIST_FIELD') continue;
-        const atBase = device.server.playlistHistory.get(name)[op.base_revision];
-        const pinned = session.pin[name];
-        const known = [shownValue, pinned && canonicalPlaylistValue(name, pinned.value)];
-        if (!known.includes(atBase)) {
-            throw new Error('a Playlist save was measured from revision ' + op.base_revision +
-                ', whose value its form never showed');
-        }
-    }
+    assertNoUnseenEditReplaced(session, name, shownValue, rows, after);
+    assertSavedFromShownBase(device, session, name, shownValue, rows, after);
     return trackOwed(device, playlistScope(name));
 }
 
@@ -806,23 +821,23 @@ const REGRESSIONS = {
     playlist_canonical_body: [
         { kind: 'read' },
         { kind: 'pl_open', tab: 'B', online: true },
-        { kind: 'edit', scope: 'playlist:title', choice: 0.5136924593243748 },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.375 },
     ],
     // The ACK stamped the payload into the edit base, so an offline Edit after a
     // detail read saw ' One' against 'One' and refused as changed elsewhere (#1472).
     playlist_canonical_edit_base: [
         { kind: 'read' },
         { kind: 'pl_open', tab: 'B', online: true },
-        { kind: 'edit', scope: 'playlist:description', choice: 0.7306752724107355 },
+        { kind: 'edit', scope: 'playlist:description', choice: 0.5 },
         { kind: 'drain', fault: 'none' },
         { kind: 'read', part: 'detail' },
-        { kind: 'edit', scope: 'playlist:description', choice: 0.40115351090207696, expect: 'queued' },
+        { kind: 'edit', scope: 'playlist:description', choice: 1 / 6, expect: 'queued' },
     ],
     // After a lost answer, a read holding the unsent '' as the default title pinned no base (#1472).
     playlist_canonical_pending_pin: [
         { kind: 'read' },
         { kind: 'pl_open', tab: 'B', online: true },
-        { kind: 'edit', scope: 'playlist:title', choice: 0.8286872629541904 },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.625 },
         { kind: 'drain', fault: 'lost' },
         { kind: 'pl_open', tab: 'A', online: true, expect: 'pinned' },
     ],
@@ -832,7 +847,7 @@ const REGRESSIONS = {
         { kind: 'pl_open', tab: 'B', online: true },
         { kind: 'edit', scope: 'playlist:description', choice: 0.20033798716031015 },
         { kind: 'drain', fault: 'none' },
-        { kind: 'remote', scope: 'playlist:description', choice: 0.6368454105686396 },
+        { kind: 'remote', scope: 'playlist:description', choice: 0.25 },
         { kind: 'read', part: 'detail' },
         { kind: 'late_ack', choice: 0.7610253039747477 },
     ],
@@ -850,13 +865,13 @@ const REGRESSIONS = {
         { kind: 'read' },
         { kind: 'pl_open', tab: 'A', online: true },
         { kind: 'edit', scope: 'playlist:title', choice: 0 },
-        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.5, expect: 'pending elsewhere' },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.375, expect: 'pending elsewhere' },
     ],
     // #1472: a read already holding the unsent edit pins the newer revision (the max case).
     max_case_pin: [
         { kind: 'read' },
         { kind: 'pl_open', tab: 'B', online: true },
-        { kind: 'edit', scope: 'playlist:description', choice: 0.4 },
+        { kind: 'edit', scope: 'playlist:description', choice: 1 / 6 },
         { kind: 'drain', fault: 'lost' },
         { kind: 'pl_open', tab: 'A', online: true, expect: 'pinned' },
         { kind: 'drain', fault: 'none' },
@@ -872,7 +887,7 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'none' },
         { kind: 'remote', scope: 'playlist:title', choice: 0.9 },
         { kind: 'pl_open', tab: 'B', online: true },
-        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.9, expect: 'queued' },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.625, expect: 'queued' },
     ],
     // #1472: another edit replaces the pinned unsent edit and its ACK stamps the base:
     // that stamp MUST NOT settle the pin, whose form never showed its text.
@@ -881,9 +896,18 @@ const REGRESSIONS = {
         { kind: 'pl_open', tab: 'B', online: true },
         { kind: 'edit', scope: 'playlist:title', choice: 0 },
         { kind: 'pl_open', tab: 'A', online: false, expect: 'pinned' },
-        { kind: 'edit', scope: 'playlist:title', choice: 0.9 },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.625 },
         { kind: 'drain', fault: 'none' },
-        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.6, expect: 'queued' },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.375, expect: 'queued' },
+    ],
+    // A pin compared the form's U+0085 title with the stored, Python-stripped text by JavaScript trim() (#1472).
+    pin_python_whitespace: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.47068973910063505 },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.8084880104288459 },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.2054593632929027 },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [
