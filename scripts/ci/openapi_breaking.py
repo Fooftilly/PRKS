@@ -209,8 +209,10 @@ def summary(changes: list[Change], base: str) -> str:
 
 
 def _document_at(root: Path, revision: str) -> Json | None:
+    if not revision or revision.startswith("-"):
+        raise ValueError(f"refused revision {revision!r}: it MUST name a commit, not an option")
     shown = subprocess.run(  # nosec B603,B607 - fixed git argv
-        ["git", "show", f"{revision}:{DOCUMENT}"],
+        ["git", "show", "--end-of-options", f"{revision}:{DOCUMENT}"],
         cwd=root,
         capture_output=True,
         check=False,
@@ -234,15 +236,16 @@ def run(argv: list[str] | None = None) -> str:
     parser.add_argument("--new", type=Path, help="the new document (default: build it)")
     args = parser.parse_args(argv)
     if args.old is not None:
-        old: Json | None = json.loads(args.old.read_text(encoding="utf-8"))
+        old: Json = json.loads(args.old.read_text(encoding="utf-8"))
         base = str(args.old)
     else:
         from scripts.ci.docs_only import effective_base
 
         base = effective_base(ROOT, args.base)
-        old = _document_at(ROOT, base)
-        if old is None:
+        found = _document_at(ROOT, base)
+        if found is None:
             return f"### OpenAPI breaking changes (advisory)\n\nNo `{DOCUMENT}` at `{base}`.\n"
+        old = found
     new = json.loads(args.new.read_text(encoding="utf-8")) if args.new else _current_document()
     shown = base[:12] if re.fullmatch(r"[0-9a-fA-F]{40}", base) else base
     return summary(breaking_changes(old, new), shown)

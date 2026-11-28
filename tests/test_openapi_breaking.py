@@ -233,6 +233,20 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("**Removed path** `/api/items/{item_id}`", summary.read_text(encoding="utf-8"))
 
+    def test_option_like_revision_is_refused(self):
+        for revision in ("--output=/tmp/x", "-p", ""):
+            with self.subTest(revision=revision):
+                with self.assertRaisesRegex(ValueError, "MUST name a commit"):
+                    report._document_at(ROOT, revision)
+
+    def test_option_like_base_reports_and_exits_zero(self):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": "", "GITHUB_EVENT_PATH": ""}):
+            with redirect_stdout(out):
+                code = report.main(["--base=--output=/tmp/x"])
+        self.assertEqual(code, 0)
+        self.assertIn("refused revision", out.getvalue())
+
     def test_main_never_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             broken = Path(tmp) / "broken.json"
@@ -252,7 +266,8 @@ class WorkflowStepTests(unittest.TestCase):
             r"- name: Report OpenAPI breaking changes \(advisory\)\n(?P<body>(?: {8}.*\n|\n)+)",
             workflow,
         )
-        self.assertIsNotNone(match)
+        if match is None:
+            self.fail("test-gate.yml has no OpenAPI breaking-change step")
         body = match.group("body")
         self.assertIn("continue-on-error: true", body)
         self.assertIn('python scripts/ci/openapi_breaking.py --base "$PRKS_PR_BASE_SHA"', body)
