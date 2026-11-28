@@ -620,6 +620,64 @@ class CIReportTests(unittest.TestCase):
                 self.assertEqual(_ci(gh), "#2: nothing new")
                 self.assertIn("| 5 | 1 | 0 | 1 | 1 |", _sticky(gh))
 
+    def _everything(self, gh: FakeCI) -> str:
+        return "\n".join(body for issue in gh.issues.values() for body in gh.bodies(issue["number"]))
+
+    def test_vulnerability_and_request_details_never_reach_the_public_issue(self):
+        key = b"test-key"
+        grype = json.dumps({"matches": [{"vulnerability": {"id": "CVE-2026-31337", "severity": "Critical"},
+                                         "artifact": {"name": "planted-libfoo"}}]})
+        schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "findings": [
+            {"rule": "unexpected_status", "location": "GET /api/publishers/{publisher_id}?name=planted-payload"}]})
+        clean_grype = json.dumps({"matches": []})
+        clean_schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "findings": []})
+        gh = FakeCI()
+        for run, planted in ((100, False), (101, True), (102, True)):
+            outcome = "failure" if planted else "success"
+            gh.publish("grype", run, grype if planted else clean_grype, job_conclusion=outcome)
+            gh.runs["schemathesis-readonly-pilot.yml"] = [_run(run + 10, outcome, branch="master")]
+            gh.run_jobs[run + 10] = [_job(1, outcome, name="scan")]
+            gh.artifacts[run + 10] = [{"id": run + 10, "name": "schemathesis-readonly-summary", "size_in_bytes": 1,
+                                       "expired": False}]
+            gh.blobs[run + 10] = _zip("prks-schemathesis-summary.json",
+                                      schemathesis if planted else clean_schemathesis)
+            result = report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, key=key)
+            self.assertEqual(result, "#2: 2 new" if run == 101 else "#2: nothing new")
+            self.assertEqual(sum(body.startswith("**CI report:") for body in gh.bodies(2)), 1 if planted else 0)
+        everything = self._everything(gh)
+        for secret in ("CVE-2026-31337", "planted-libfoo", "planted-payload", "publisher_id", "/api/publishers"):
+            self.assertNotIn(secret, everything)
+        body = _sticky(gh)
+        self.assertIn("| grype | failed | [run](https://github.com/o/r/actions/runs/102) | 5 | 1 Critical/High | "
+                      "0 | 1 | 0 |", body)
+        self.assertIn("| schemathesis | failed | [run](https://github.com/o/r/actions/runs/112) | 1 | "
+                      "1: `unexpected_status` 1 | 0 | 1 | 0 |", body)
+        self.assertIn("| new findings | grype | 1 new | - |", everything)
+        # The state holds keyed hashes only: no text, and not the unkeyed hash anyone could recompute.
+        state = report.ci_state(body)
+        assert state is not None
+        finding = ("CVE-2026-31337", "planted-libfoo")
+        self.assertEqual(state["findings"]["grype"], {report.fingerprint("grype", finding, key)})
+        self.assertNotIn(report.fingerprint("grype", finding), body)
+        self.assertNotIn(report.fingerprint("grype", finding, key), state["texts"])
+
+        gh.publish("grype", 103, json.dumps({"matches": []}))
+        report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, key=key)
+        self.assertIn("| grype | clean | [run](https://github.com/o/r/actions/runs/103) | 5 | 0 | 0 | 0 | 1 |",
+                      _sticky(gh))
+
+    def test_without_a_fingerprint_key_private_scans_show_counts_and_keep_their_state(self):
+        gh = FakeCI()
+        _ci(gh)
+        gh.publish("grype", 101, json.dumps({"matches": [{"vulnerability": {"id": "CVE-2026-31337", "severity": "High"},
+                                                          "artifact": {"name": "planted-libfoo"}}]}))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn("| grype | failed (no fingerprint key) | [run](https://github.com/o/r/actions/runs/101) | 5 | "
+                      "1 Critical/High | - | - | - |", _sticky(gh))
+        self.assertNotIn("CVE-2026-31337", self._everything(gh))
+        self.assertNotIn("planted-libfoo", self._everything(gh))
+        self.assertNotIn("grype", report.ci_state(_sticky(gh))["findings"])  # type: ignore[index]
+
     def test_a_full_comment_is_refused_not_cut(self):
         gh = FakeCI()
         gh.publish("knip", 100, _knip(*(f"e{i}" for i in range(5000))))
@@ -851,6 +909,8 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("issues: write", ci)
         self.assertIn("actions: read", ci)
         self.assertIn('python3 scripts/ci/scheduled_report.py ci --run-id "$RUN_ID"', ci)
+        self.assertIn("CI_REPORT_KEY: ${{ secrets.CI_REPORT_KEY }}", ci)
+        self.assertNotIn("secrets.", jobs["report"])
         self.assertNotIn("pull_request", text)
 
     def test_every_advisory_job_uploads_the_summary_the_report_reads(self):

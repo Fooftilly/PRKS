@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import http.client
 import io
 import json
@@ -422,9 +423,15 @@ def display(finding: Finding) -> Finding:
     return _text(finding[0], 60), _text(finding[1], 100)
 
 
-def fingerprint(tool: str, finding: Finding) -> str:
-    """The finding's identity, from the complete tool, rule and location."""
-    return hashlib.sha256(json.dumps([tool, *finding]).encode()).hexdigest()[:12]
+def fingerprint(tool: str, finding: Finding, key: bytes | None = None) -> str:
+    """The finding's identity, from the complete tool, rule and location.
+
+    With ``key`` it is an HMAC: the state block is public, and an unkeyed hash
+    of a CVE id and a package name can be found again by trying them all.
+    """
+    payload = json.dumps([tool, *finding]).encode()
+    digest = hmac.new(key, payload, hashlib.sha256) if key else hashlib.sha256(payload)
+    return digest.hexdigest()[:12]
 
 
 def parse_grype(raw: bytes) -> set[Finding]:
@@ -484,15 +491,18 @@ class Advisory:
     parse: Callable[[bytes], set[Finding]]
     # The scan's job, when its workflow runs other jobs too.
     job: str | None = None
+    # Vulnerability and request details never go in a public issue (AGENTS.md,
+    # SECURITY.md): the comment shows counts only, and the state keyed hashes.
+    private: bool = False
 
 
 ADVISORIES = (
     Advisory("grype", "runtime-sbom-pilot.yml", "prks-runtime-grype-advisory",
-             "prks-runtime.grype.json", parse_grype),
+             "prks-runtime.grype.json", parse_grype, private=True),
     Advisory("schemathesis", "schemathesis-readonly-pilot.yml", "schemathesis-readonly-summary",
-             "prks-schemathesis-summary.json", parse_schemathesis),
+             "prks-schemathesis-summary.json", parse_schemathesis, private=True),
     Advisory("schemathesis-mutations", "schemathesis-mutations.yml", "schemathesis-mutations-summary",
-             "prks-schemathesis-summary.json", parse_schemathesis),
+             "prks-schemathesis-summary.json", parse_schemathesis, private=True),
     Advisory("axe", "axe-playwright-advisory.yml", "synthetic-axe-advisory", "prks-axe-advisory.json", parse_axe),
     Advisory("visual", "visual-regression-pilot.yml", "synthetic-local-visual",
              "prks-visual-results.json", parse_visual),
@@ -770,9 +780,20 @@ def _share(part: float, total: float) -> str:
     return f"{part / total:.0%}" if total else "-"
 
 
+def _private_summary(tool: str, findings: frozenset[Finding]) -> str:
+    """Counts only: Grype above its severity floor, Schemathesis by failure category."""
+    if tool == "grype":
+        return f"{len(findings)} Critical/High"
+    counts: dict[str, int] = {}
+    for rule, _ in findings:
+        counts[_text(rule, 60)] = counts.get(_text(rule, 60), 0) + 1
+    return f"{len(findings)}: " + ", ".join(f"`{rule}` {count}" for rule, count in sorted(counts.items()))
+
+
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
-               run_url: str, since: datetime) -> tuple[str, list[str]]:
+               run_url: str, since: datetime, key: bytes | None = None) -> tuple[str, list[str]]:
     """The standing comment, and the lines of the notifying comment (empty: no notice)."""
+    private = {advisory.tool for advisory in ADVISORIES if advisory.private}
     old: dict[str, set[str]] = previous["findings"] if previous else {}
     old_texts: dict[str, Finding] = previous["texts"] if previous else {}
     state: dict[str, dict[str, Any]] = {}
@@ -789,6 +810,21 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
             kept = f"; {len(before)} kept from the last report" if before else ""
             tool_rows.append(f"| {read.tool} | {read.state} ({read.note}{kept}) | {source} | {minutes} "
                              f"| - | - | - | - |")
+            continue
+        if read.tool in private:
+            summary = _private_summary(read.tool, read.findings) if read.findings else "0"
+            if key is None:
+                kept = f"; {len(before)} kept from the last report" if before else ""
+                tool_rows.append(f"| {read.tool} | {read.state} (no fingerprint key{kept}) | {source} | {minutes} | "
+                                 f"{summary} | - | - | - |")
+                continue
+            keys = {fingerprint(read.tool, finding, key) for finding in read.findings}
+            new_count = len(keys - before)
+            state[read.tool] = {"h": sorted(keys), "t": {}}
+            tool_rows.append(f"| {read.tool} | {read.state} | {source} | {minutes} | {summary} | {new_count} | "
+                             f"{len(keys & before)} | {len(before - keys)} |")
+            if previous is not None and read.tool in old and new_count:
+                notices.append(f"| new findings | {read.tool} | {new_count} new | - |")
             continue
         current = {fingerprint(read.tool, finding): display(finding) for finding in read.findings}
         new = sorted(current[h] for h in current.keys() - before)
@@ -863,7 +899,7 @@ CI_BODY = (
 
 
 def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
-              now: datetime | None = None) -> str:
+              now: datetime | None = None, key: bytes | None = None) -> str:
     """Build the week's report; edit the standing comment, and notify for what is new."""
     since = (now or datetime.now(UTC)) - timedelta(days=CI_DAYS)
     costs = [workflow_cost(client, workflow, repo, since) for workflow in CI_WORKFLOWS]
@@ -875,7 +911,7 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
                        if str(c.get("body", "")).startswith(_CI_MARKER)
                        and (c.get("user") or {}).get("login") == REPORTER_LOGIN), None)
     previous = ci_state(sticky["body"]) if sticky else None
-    body, notices = ci_comment(costs, reads, previous, run_url, since)
+    body, notices = ci_comment(costs, reads, previous, run_url, since, key)
     notice = ""
     if notices:
         notice = "\n".join([f"**CI report: {len(notices)} new.** Run: {run_url}", "",
@@ -936,7 +972,8 @@ def main(argv: list[str] | None = None) -> int:
         print(report_failure(client, args.workflow, args.run_id, run_url, args.conclusion))
         return 0
     if args.command == "ci":
-        print(report_ci(client, run_url, server, repo, dry_run=args.dry_run))
+        key = os.environ.get("CI_REPORT_KEY", "").encode() or None
+        print(report_ci(client, run_url, server, repo, dry_run=args.dry_run, key=key))
         return 0
     number = ensure_mutation_issue(client)
     for result in results:
