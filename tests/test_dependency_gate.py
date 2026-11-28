@@ -121,6 +121,10 @@ _TEST_GATE_QPDF_BODY = (
     "sudo apt-get update\n"
     "sudo apt-get install --yes --no-install-recommends qpdf"
 )
+# The advisory OpenAPI breaking-change report (#1519): stdlib only, exact
+# body, so the step cannot install anything.
+_TEST_GATE_OPENAPI_STEP = "Report OpenAPI breaking changes (advisory)"
+_TEST_GATE_OPENAPI_BODY = 'python scripts/ci/openapi_breaking.py --base "$PRKS_PR_BASE_SHA"'
 _TEST_GATE_PG_SCOPE_PLAN_STEP = "Classify docs-only scope for PostgreSQL jobs (fail closed)"
 # Same fail-closed classifier as the unit job, but the wider Markdown-only
 # scope: the PostgreSQL suites read no repository Markdown.
@@ -138,6 +142,7 @@ _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(
         _TEST_GATE_PG_AGG_STEP,
         _TEST_GATE_PG_SCOPE_PLAN_STEP,
         _TEST_GATE_QPDF_STEP,
+        _TEST_GATE_OPENAPI_STEP,
         *_TEST_GATE_DOCS_RUNS,
         *(name for pair in _TEST_GATE_PG_PAIRS for name in pair[:2]),
     }
@@ -509,6 +514,8 @@ def assert_test_gate_single_run_step_allowed(
         style != "|" or _test_gate_run_body_without_shell_comments(body) != _TEST_GATE_QPDF_BODY
     ):
         raise ValueError("unreviewed qpdf install command")
+    if name == _TEST_GATE_OPENAPI_STEP and (style, body.strip()) != ("", _TEST_GATE_OPENAPI_BODY):
+        raise ValueError("unreviewed OpenAPI breaking-change command")
     if name in _TEST_GATE_DOCS_RUNS:
         expected_style, expected_body = _TEST_GATE_DOCS_RUNS[name]
         normalized = (
@@ -545,6 +552,9 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
     qpdf_present = count_test_gate_steps_named(workflow, _TEST_GATE_QPDF_STEP)
     if qpdf_present > 1 or (qpdf_present and not sharded):
         raise ValueError("qpdf install belongs once in the sharded PostgreSQL helper job")
+    openapi_present = count_test_gate_steps_named(workflow, _TEST_GATE_OPENAPI_STEP)
+    if openapi_present > 1:
+        raise ValueError("the OpenAPI breaking-change report belongs once in the unit job")
     # Initial fixtures predate the docs-only pilot. For production workflows,
     # require all three guarded docs commands or none; partial setup fails.
     if docs_present and docs_present != set(_TEST_GATE_DOCS_RUNS):
@@ -557,6 +567,7 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
     expected = (
         2 + 2 * sum(pair is not None for pair in pairs)
         + len(docs_present) + int(sharded) + pg_plan_present + qpdf_present
+        + openapi_present
     )
     if len(run_steps) != expected:
         raise ValueError(
@@ -1834,6 +1845,22 @@ class RepoGateLiveTests(unittest.TestCase):
                     'if [[ "$SHARD_RESULT" == "success" ]]; then',
                 )
             )
+
+    def test_live_openapi_report_step_runs_exactly_the_report(self):
+        """The advisory OpenAPI report step (#1519) runs one stdlib script, nothing else."""
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        self.assertEqual(count_test_gate_steps_named(workflow, _TEST_GATE_OPENAPI_STEP), 1)
+        for altered in (
+            _TEST_GATE_OPENAPI_BODY + " && pip install oasdiff",
+            "pip install oasdiff",
+        ):
+            with self.subTest(altered=altered):
+                with self.assertRaisesRegex(ValueError, "unreviewed OpenAPI breaking-change"):
+                    assert_test_gate_run_steps_allowlisted(
+                        workflow.replace(_TEST_GATE_OPENAPI_BODY, altered)
+                    )
 
     def test_live_postgres_helper_shards_install_exactly_qpdf(self):
         """The PG helper shards install the qpdf production ships, and only that."""

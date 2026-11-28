@@ -169,6 +169,18 @@ jobs:
           PRKS_UNIT_REPETITIONS: ${{ github.event_name == 'schedule' && '3' || '1' }}
         run: python run_tests.py
 
+      # Advisory before 1.0 (#1519): lists the changes to the published API
+      # that may break a client in the job summary, and never fails the PR.
+      - name: Report OpenAPI breaking changes (advisory)
+        if: >-
+          !cancelled() &&
+          github.event_name == 'pull_request' &&
+          steps.docs-scope.outputs.docs_only != 'true'
+        continue-on-error: true
+        env:
+          PRKS_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python scripts/ci/openapi_breaking.py --base "$PRKS_PR_BASE_SHA"
+
       # Upload test-level outcomes only. The reporter excludes traces and output.
       # Non-blocking: third-party outages must not change the required Test Gate.
       - name: Report unit test results to Mergify
