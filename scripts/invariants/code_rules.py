@@ -1,10 +1,11 @@
-"""AST rules over production Python (INV-DURABILITY/BACKUP/STORAGE/ADAPTER)."""
+"""AST rules over production Python (INV-DURABILITY/BACKUP/STORAGE/ADAPTER/IMPORT)."""
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from .dynamic_imports import check_dynamic_imports
 from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
@@ -1085,7 +1086,7 @@ def check_source(source: str, relpath: str) -> list[Finding]:
         if snapshot == previous:
             break
         previous = snapshot
-    return findings
+    return findings + check_dynamic_imports(tree, relpath)
 
 
 _MAX_ANALYSIS_PASSES = 10

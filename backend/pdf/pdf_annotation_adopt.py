@@ -15,6 +15,7 @@ legacy numeric type ``1`` and flattened type ``2`` without URI).
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Callable, Iterable, Optional
 
@@ -458,7 +459,7 @@ def adopt_byte_only_user_markup_on_conn(
                 409,
             )
         normalized = normalize_annotation(raw)
-        geom = __import__("json").dumps(normalized["geometry"], allow_nan=False)
+        geom = json.dumps(normalized["geometry"], allow_nan=False)
         conn.execute(
             """
             INSERT INTO annotations

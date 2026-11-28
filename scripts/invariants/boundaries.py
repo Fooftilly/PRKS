@@ -1,9 +1,9 @@
 """Capability boundaries and allowlists the code-invariant rules enforce.
 
-INV-DURABILITY-*, INV-BACKUP-001, INV-STORAGE-* and INV-ADAPTER-* name
-the reviewed homes of each low-level primitive here; ``code_rules`` reports
-any use outside them. INV-ALLOWLIST-001 reports an entry that names no live
-code.
+INV-DURABILITY-*, INV-BACKUP-001, INV-STORAGE-*, INV-ADAPTER-* and
+INV-IMPORT-001 name the reviewed homes of each low-level primitive here;
+``code_rules`` reports any use outside them. INV-ALLOWLIST-001 reports an
+entry that names no live code.
 """
 from __future__ import annotations
 
@@ -335,6 +335,17 @@ HTTP_ADAPTER_PACKAGES = ("backend/web/", "backend/api/")
 def is_http_adapter_module(relpath: str) -> bool:
     """Whether ``relpath`` is part of the HTTP adapter (INV-ADAPTER-001/002)."""
     return relpath == HTTP_ADAPTER_MODULE or relpath.startswith(HTTP_ADAPTER_PACKAGES)
+
+
+# --- Dynamic imports (INV-IMPORT-001) ---------------------------------------
+#
+# Files that MAY pass a computed module name to a dynamic import. A literal
+# that names a backend module stays forbidden here too.
+DYNAMIC_IMPORT_ALLOWLIST = {
+    # ``module_available`` probes whether the installers (pip, ensurepip)
+    # exist; it never names a backend module.
+    "backend/runtime/dependency_check.py",
+}
 # Builtins whose identity survives a local alias (``o = open``).
 _ALIASED_BUILTINS = frozenset({"open"})
 _OPEN_CALLS = frozenset({"builtins.open", "io.open"})
