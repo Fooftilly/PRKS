@@ -18,19 +18,26 @@ The job then waits for that run and fails when it fails, so the scheduled
 (or updates, or closes) the issue "Scheduled check failing: Master CI after
 merges", naming the failed job, which names the workflow.
 
+On Monday night one more job starts each advisory scan in ``WEEKLY`` on
+master, without waiting for it, for the weekly CI report.
+
 Usage::
 
     python scripts/ci/master_ci.py --workflow e2e-gate.yml [--dry-run]
+    python scripts/ci/master_ci.py --weekly [--any-day] [--dry-run]
 """
 from __future__ import annotations
 
 import argparse
+import calendar
 import os
 import re
 import sys
 import time
 from urllib.parse import quote
 from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +61,25 @@ WORKFLOWS = (
     "sonarcloud.yml",
     # Most pull requests run only the packaged smoke; master runs every test there.
     "e2e-classic-distribution-gate.yml",
+)
+# Advisory scans that pull requests run only when their paths change. On the
+# Monday night run master-ci.yml starts each on master, whatever merged, so
+# the Monday CI report (scheduled_report.py ci, 06:41) reads fresh findings
+# before their 7-day artifacts expire. A finding is advisory: the job starts
+# the scan and does not wait for it or fail on it.
+WEEKLY_DAY = calendar.MONDAY
+# Knip and Import Linter run inside static analysis, whose artifacts expire
+# after 7 days: a quiet master still gets a run this often, so the weekly CI
+# report never reads a run older than its window.
+REFRESH_DAYS = {"static-analysis.yml": 5}
+# master-ci.yml's schedule is in this zone, so its Monday is this zone's.
+WEEKLY_ZONE = "Europe/Podgorica"
+WEEKLY = (
+    "runtime-sbom-pilot.yml",
+    "schemathesis-readonly-pilot.yml",
+    "schemathesis-mutations.yml",
+    "axe-playwright-advisory.yml",
+    "visual-regression-pilot.yml",
 )
 POLL_SECONDS = 60
 # How long a dispatched run may take to appear in the run list.
@@ -169,8 +195,15 @@ def wait(client: Client, run: dict[str, Any], *,
     return run
 
 
+def _time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
 def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
-                 sleep: Callable[[float], None] = time.sleep) -> tuple[bool, str]:
+                 sleep: Callable[[float], None] = time.sleep, now: datetime | None = None) -> tuple[bool, str]:
     """Bring ``workflow`` up to date with master's head. Returns (passed, message).
 
     The head is read live, not from the scheduled run's own commit, because
@@ -181,6 +214,10 @@ def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
     runs = dispatched_runs(client, workflow)
     previous = runs[0] if runs else None
     action, reason = decide(previous, head)
+    if action == "done" and previous and workflow in REFRESH_DAYS:
+        started = _time(previous.get("created_at"))
+        if started and (now or datetime.now(UTC)) - started > timedelta(days=REFRESH_DAYS[workflow]):
+            action, reason = "start", f"refreshing a pass older than {REFRESH_DAYS[workflow]} days"
     if dry_run or action == "done":
         return True, f"{workflow}: {'would ' + action if dry_run else 'skipped'} ({reason})"
     run = previous if action == "wait" and previous else start(
@@ -194,21 +231,50 @@ def run_workflow(client: Client, workflow: str, *, dry_run: bool = False,
     return conclusion == "success", f"{workflow}: {conclusion} at {tested[:8]} {run.get('html_url')}{note}"
 
 
+def start_weekly(client: Client, workflow: str, *, dry_run: bool = False,
+                 sleep: Callable[[float], None] = time.sleep) -> str:
+    """Start the weekly master run of an advisory scan, unless one is in progress."""
+    runs = dispatched_runs(client, workflow)
+    if runs and runs[0].get("status") != "completed":
+        return f"{workflow}: skipped (a run is in progress: {runs[0].get('html_url')})"
+    if dry_run:
+        return f"{workflow}: would start (weekly advisory scan)"
+    run = start(client, workflow, {r["id"] for r in runs}, {"ref": BRANCH}, sleep=sleep)
+    return f"{workflow}: started {run.get('html_url')} (weekly advisory scan)"
+
+
+def weekly_scans(client: Client, today: date, *, any_day: bool = False, dry_run: bool = False,
+                 sleep: Callable[[float], None] = time.sleep) -> list[str]:
+    """On ``WEEKLY_DAY``, or on any day when ``any_day``, start every scan in ``WEEKLY``."""
+    if not any_day and today.weekday() != WEEKLY_DAY:
+        return [f"weekly advisory scans: skipped (they start on {calendar.day_name[WEEKLY_DAY]})"]
+    return [start_weekly(client, workflow, dry_run=dry_run, sleep=sleep) for workflow in WEEKLY]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--workflow", required=True, choices=WORKFLOWS)
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--workflow", choices=WORKFLOWS)
+    which.add_argument("--weekly", action="store_true", help="start the advisory scans on master on Monday")
+    parser.add_argument("--any-day", action="store_true", help="with --weekly: start them whatever the day")
     parser.add_argument("--dry-run", action="store_true", help="print the decision, start nothing")
     args = parser.parse_args(argv)
     client = GitHubClient(
         os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
         os.environ.get("GITHUB_API_URL", "https://api.github.com"),
     )
-    passed, message = run_workflow(client, args.workflow, dry_run=args.dry_run)
-    print(message)
+    if args.weekly:
+        today = datetime.now(ZoneInfo(WEEKLY_ZONE)).date()
+        passed, messages = True, weekly_scans(client, today, any_day=args.any_day, dry_run=args.dry_run)
+    else:
+        passed, message = run_workflow(client, args.workflow, dry_run=args.dry_run)
+        messages = [message]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as fh:
-            fh.write(f"- {message}\n")
+    for message in messages:
+        print(message)
+        if summary:
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(f"- {message}\n")
     return 0 if passed else 1
 
 

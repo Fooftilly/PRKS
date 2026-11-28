@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -293,7 +294,9 @@ class MutationReportTests(unittest.TestCase):
 
 
 NOW = datetime(2026, 11, 30, 6, 0, tzinfo=UTC)
+SINCE = NOW - timedelta(days=7)
 SHA = "a" * 40
+REPO = "o/r"
 
 
 def _at(hours: float, base: datetime = NOW) -> str:
@@ -301,16 +304,22 @@ def _at(hours: float, base: datetime = NOW) -> str:
 
 
 def _run(run_id: int, conclusion: str | None, *, branch: str = "feature", sha: str = SHA, hours: float = 10,
-         attempt: int = 1) -> dict[str, Any]:
+         attempt: int = 1, event: str | None = None, pr: int | None = None, head: str = REPO) -> dict[str, Any]:
+    """A run; on master a dispatch, elsewhere a pull request numbered after its branch."""
+    event = event or ("workflow_dispatch" if branch == "master" else "pull_request")
+    numbers = [] if event != "pull_request" or head != REPO else [pr or sum(map(ord, branch))]
     return {"id": run_id, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion,
-            "head_branch": branch, "head_sha": sha, "created_at": _at(hours), "run_attempt": attempt}
+            "head_branch": branch, "head_sha": sha, "created_at": _at(hours), "run_attempt": attempt,
+            "event": event, "head_repository": {"full_name": head},
+            "pull_requests": [{"number": number} for number in numbers]}
 
 
-def _job(minutes: float, conclusion: str = "success", *, step: str | None = None, attempt: int = 1) -> dict[str, Any]:
+def _job(minutes: float, conclusion: str = "success", *, step: str | None = None, attempt: int = 1,
+         name: str = "job") -> dict[str, Any]:
     steps = [{"number": 1, "name": "Set up job", "conclusion": "success"}]
     if step:
         steps.append({"number": 2, "name": step, "conclusion": "failure"})
-    return {"started_at": _at(10), "completed_at": _at(10 - minutes / 60), "conclusion": conclusion,
+    return {"name": name, "started_at": _at(10), "completed_at": _at(10 - minutes / 60), "conclusion": conclusion,
             "run_attempt": attempt, "steps": steps}
 
 
@@ -319,6 +328,10 @@ def _zip(name: str, content: str) -> bytes:
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(name, content)
     return buffer.getvalue()
+
+
+def _tool(name: str) -> report.Advisory:
+    return next(item for item in report.ADVISORIES if item.tool == name)
 
 
 class FakeCI(FakeGitHub):
@@ -339,7 +352,9 @@ class FakeCI(FakeGitHub):
             self.calls.append((method, route))
             runs = self.runs.get(match.group(1), [])
             if "branch=master" in path:
-                runs = [run for run in runs if run["head_branch"] == "master" and run["status"] == "completed"]
+                # GitHub filters by head branch name only, whoever's branch it is.
+                runs = [run for run in runs if run["head_branch"] == "master"
+                        and ("event=workflow_dispatch" not in path or run["event"] == "workflow_dispatch")]
             return {"workflow_runs": runs[(page - 1) * 100:page * 100]}
         if match := re.fullmatch(r"actions/runs/(\d+)/jobs", route):
             self.calls.append((method, route))
@@ -356,10 +371,14 @@ class FakeCI(FakeGitHub):
         self.calls.append(("DOWNLOAD", path))
         return self.blobs[int(re.fullmatch(r"actions/artifacts/(\d+)/zip", path).group(1))]  # type: ignore[union-attr]
 
-    def publish(self, advisory: str, run_id: int, content: str) -> None:
+    def publish(self, advisory: str, run_id: int, content: str, *, conclusion: str = "success",
+                job_conclusion: str = "success", hours: float = 10) -> None:
         """A master run of the advisory's workflow whose artifact holds ``content``."""
-        tool = next(item for item in report.ADVISORIES if item.tool == advisory)
-        self.runs[tool.workflow] = [_run(run_id, "success", branch="master")]
+        tool = _tool(advisory)
+        self.runs[tool.workflow] = [_run(run_id, conclusion, branch="master", hours=hours)]
+        self.run_jobs[run_id] = [_job(5, job_conclusion, name=tool.job or "scan"), _job(2, name="other job")]
+        if tool.job is None:
+            self.run_jobs[run_id].pop()
         self.artifacts[run_id] = [{"id": run_id, "name": tool.artifact, "size_in_bytes": 100, "expired": False}]
         self.blobs[run_id] = _zip(tool.member, content)
 
@@ -373,7 +392,7 @@ def _knip(*names: str) -> str:
 
 
 def _ci(gh: FakeCI) -> str:
-    return report.report_ci(gh, URL, "https://github.com", "o/r", now=NOW)
+    return report.report_ci(gh, URL, "https://github.com", REPO, now=NOW)
 
 
 def _sticky(gh: FakeCI) -> str:
@@ -381,13 +400,20 @@ def _sticky(gh: FakeCI) -> str:
     return next(body for body in gh.bodies(issue["number"]) if body.startswith("<!-- ci-report -->"))
 
 
+def _read(gh: FakeCI, tool: str) -> report.AdvisoryRead:
+    return report.read_advisory(gh, _tool(tool), "https://github.com", REPO, SINCE)
+
+
 class CIReportTests(unittest.TestCase):
     def _cost(self, gh: FakeCI, workflow: str = "test-gate.yml") -> report.WorkflowCost:
-        return report.workflow_cost(gh, workflow, NOW - timedelta(days=7))
+        return report.workflow_cost(gh, workflow, REPO, SINCE)
+
+    def _counts(self, **counts: int) -> dict[str, int]:
+        return {name: counts.get(name, 0) for name in report.CI_CLASSES}
 
     def test_a_superseded_run_is_never_counted_as_a_failure(self):
         gh = FakeCI()
-        gh.runs["test-gate.yml"] = [
+        gh.runs["static-analysis.yml"] = [
             _run(9, None, branch="pr", hours=1),  # a newer run still in progress
             _run(8, "cancelled", branch="pr", hours=2),
             _run(7, "cancelled", branch="pr", hours=3),
@@ -396,15 +422,58 @@ class CIReportTests(unittest.TestCase):
             _run(4, "cancelled", branch="lonely", hours=6),
         ]
         gh.run_jobs = {8: [_job(10, "cancelled")], 7: [_job(5, "cancelled")], 5: [_job(20, "cancelled")]}
-        cost = self._cost(gh)
-        self.assertEqual(cost.counts, {"passed": 1, "superseded": 3, "cancelled": 1, "infrastructure": 0,
-                                       "flaky": 0, "regression": 0, "failed": 0})
+        cost = self._cost(gh, "static-analysis.yml")
+        self.assertEqual(cost.counts, self._counts(passed=1, superseded=3, cancelled=1))
         self.assertFalse(cost.regressing)
         self.assertEqual(round(cost.measured_minutes["superseded"]), 35)
-        gh.runs = {name: list(gh.runs["test-gate.yml"]) for name in report.CI_WORKFLOWS}
+        gh.runs = {name: list(gh.runs["static-analysis.yml"]) for name in report.CI_WORKFLOWS}
         _ci(gh)
-        self.assertIn("| test-gate.yml | 5 | 1 | 3 | 1 | 0 | 0 | 0 | 0 |", _sticky(gh))
+        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
         self.assertIn('"regressions":[]', _sticky(gh))
+
+    def test_supersession_follows_each_workflows_concurrency_group(self):
+        runs = [
+            _run(10, "success", branch="shared", pr=2, hours=1),
+            _run(9, "cancelled", branch="shared", pr=1, hours=2),  # another PR with the same branch name
+            _run(8, "success", branch="shared", head="fork/r", hours=3),
+            _run(7, "cancelled", branch="shared", head="other/r", hours=4),  # another fork's PR
+            _run(6, "success", branch="master", event="schedule", hours=5),
+            _run(5, "cancelled", branch="master", hours=6),  # a dispatch is not in the nightly lane
+            _run(4, "success", branch="pr", hours=7, attempt=1),
+            _run(3, "cancelled", branch="pr", hours=8, attempt=2),  # a rerun has its own group
+        ]
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = runs
+        self.assertEqual(self._cost(gh).counts, self._counts(passed=4, cancelled=4))
+        # The E2E gate never cancels a dispatch; the classic gate cancels only pull requests.
+        dispatch = [_run(2, "success", branch="master", hours=1), _run(1, "cancelled", branch="master", hours=2)]
+        for workflow in ("e2e-gate.yml", "e2e-classic-distribution-gate.yml"):
+            with self.subTest(workflow=workflow):
+                gh.runs[workflow] = dispatch
+                self.assertEqual(self._cost(gh, workflow).counts, self._counts(passed=1, cancelled=1))
+        gh.runs["static-analysis.yml"] = dispatch
+        self.assertEqual(self._cost(gh, "static-analysis.yml").counts, self._counts(passed=1, superseded=1))
+
+    def test_a_pull_request_from_a_forks_master_is_not_master(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [
+            _run(3, "failure", branch="master", event="pull_request", head="fork/r", sha="f" * 40, hours=1),
+            _run(2, "success", branch="master", hours=2),
+            _run(1, "failure", branch="master", sha="b" * 40, hours=3),
+        ]
+        cost = self._cost(gh)
+        # The fork's failure is a pull request failure and stays in the week's totals.
+        self.assertEqual(cost.counts, self._counts(passed=1, failed=1, regression=1))
+        self.assertFalse(cost.regressing)
+        gh.runs["test-gate.yml"] = [
+            _run(3, "success", branch="master", event="pull_request", head="fork/r", sha="f" * 40, hours=1),
+            _run(2, "failure", branch="master", sha="b" * 40, hours=2),
+        ]
+        self.assertTrue(self._cost(gh).regressing)
+        # Nor is a fork's run read as an advisory baseline.
+        gh.runs["runtime-sbom-pilot.yml"] = [_run(5, "success", branch="master", event="workflow_dispatch",
+                                                  head="fork/r")]
+        self.assertEqual(_read(gh, "grype").state, "missing")
 
     def test_failures_are_classed_by_cause(self):
         gh = FakeCI()
@@ -417,6 +486,8 @@ class CIReportTests(unittest.TestCase):
             _run(15, "startup_failure", branch="pr-f", hours=6),
             _run(14, "failure", branch="pr-g", sha="d" * 40, hours=7),  # a test failed
             _run(13, "failure", branch="master", sha="c" * 40, hours=8),
+            _run(12, "skipped", branch="pr-h", hours=9),
+            _run(11, "action_required", branch="pr-i", hours=9),
         ]
         gh.attempts[(18, 1)] = {"conclusion": "failure"}
         gh.run_jobs = {
@@ -424,17 +495,34 @@ class CIReportTests(unittest.TestCase):
             16: [_job(30, "timed_out")],
             14: [_job(9, "failure", step="Unit tests"), _job(2, "failure", step="Checkout PRKS")],
             13: [_job(9, "failure", step="Unit tests")],
-            # A rerun's earlier attempt failed in a test step; only the last attempt classes the run.
             19: [_job(9, "failure", step="Unit tests")],
         }
         cost = self._cost(gh)
-        self.assertEqual(cost.counts, {"passed": 1, "superseded": 0, "cancelled": 0, "infrastructure": 3,
-                                       "flaky": 2, "regression": 1, "failed": 1})
+        self.assertEqual(cost.counts, self._counts(passed=1, infrastructure=3, flaky=2, regression=1, failed=1,
+                                                   other=2))
         self.assertTrue(cost.regressing)
         self.assertFalse(report.infrastructure_failure([_job(1, "failure", step="Set up job", attempt=1),
                                                          _job(1, "failure", step="Unit tests", attempt=2)], 2))
         self.assertTrue(report.infrastructure_failure([_job(1, "failure", step="Unit tests", attempt=1),
                                                         _job(1, "failure", attempt=2)], 2))
+
+    def test_an_aggregator_failure_follows_the_failure_it_aggregates(self):
+        for workflow, aggregator, shard in (("e2e-gate.yml", "Full E2E gate", "E2E (2/4)"),
+                                            ("test-gate.yml", "PostgreSQL helper tests", "PostgreSQL helpers (1/4)")):
+            with self.subTest(workflow=workflow):
+                gh = FakeCI()
+                gh.runs[workflow] = [_run(3, "failure", branch="a", sha="1" * 40, hours=1),
+                                     _run(2, "failure", branch="b", sha="2" * 40, hours=2),
+                                     _run(1, "failure", branch="c", sha="3" * 40, hours=3)]
+                gate = _job(1, "failure", step="Aggregate shard outcomes", name=aggregator)
+                gh.run_jobs = {
+                    3: [_job(9, "failure", step="Set up job", name=shard), gate],  # setup failure, propagated
+                    2: [_job(20, "timed_out", name=shard), gate],  # runner timeout, propagated
+                    1: [_job(9, "failure", step="Run shard", name=shard), gate],  # a real test failure
+                }
+                self.assertEqual(self._cost(gh, workflow).counts, self._counts(infrastructure=2, failed=1))
+                # An aggregator that failed on its own is no infrastructure failure.
+                self.assertFalse(report.infrastructure_failure([gate], 1, report.AGGREGATORS[workflow]))
 
     def test_job_minutes_come_from_job_start_and_end_times_of_a_spread_sample(self):
         gh = FakeCI()
@@ -457,30 +545,57 @@ class CIReportTests(unittest.TestCase):
         gh = FakeCI()
         gh.publish("knip", 100, _knip())
         self.assertEqual(_ci(gh), "#2: nothing new")  # the first report sets the baseline
-        self.assertIn("| knip | [run](https://github.com/o/r/actions/runs/100) | 0 | 0 | 0 | 0 |", _sticky(gh))
+        self.assertIn("| knip | clean | [run](https://github.com/o/r/actions/runs/100) | 5 | 0 | 0 | 0 | 0 |",
+                      _sticky(gh))
 
-        gh.publish("knip", 101, _knip("plantedExport"))
+        gh.publish("knip", 101, _knip("plantedExport"), job_conclusion="failure")
         self.assertEqual(_ci(gh), "#2: 1 new")
         self.assertIn("| new | knip | `exports` | `src/a.ts:plantedExport` |", _sticky(gh))
         notice = gh.bodies(2)[-1]
         self.assertTrue(notice.startswith("**CI report: 1 new.**"))
         self.assertIn("| new finding | knip | `exports` | `src/a.ts:plantedExport` |", notice)
 
-        gh.publish("knip", 102, _knip("plantedExport"))
+        gh.publish("knip", 102, _knip("plantedExport"), job_conclusion="failure")
         self.assertEqual(_ci(gh), "#2: nothing new")
-        self.assertIn("| persistent | knip | `exports` | `src/a.ts:plantedExport` |", _sticky(gh))
+        self.assertIn("| knip | failed | [run](https://github.com/o/r/actions/runs/102) | 5 | 1 | 0 | 1 | 0 |",
+                      _sticky(gh))
+        self.assertEqual(_sticky(gh).count("`src/a.ts:plantedExport` |"), 1)  # a persistent finding is listed once
 
         # A run whose summary cannot be read resolves nothing.
         gh.publish("knip", 103, "{")
         _ci(gh)
-        self.assertIn("| knip | not read: unreadable summary (1 kept from the last report) |", _sticky(gh))
+        self.assertIn("| knip | incomplete (partial or unreadable summary; 1 kept from the last report) |",
+                      _sticky(gh))
 
         gh.publish("knip", 104, _knip())
         self.assertEqual(_ci(gh), "#2: nothing new")
         self.assertIn("| resolved | knip | `exports` | `src/a.ts:plantedExport` |", _sticky(gh))
-        self.assertIn("| knip | [run](https://github.com/o/r/actions/runs/104) | 0 | 0 | 0 | 1 |", _sticky(gh))
+        self.assertIn("| knip | clean | [run](https://github.com/o/r/actions/runs/104) | 5 | 0 | 0 | 0 | 1 |",
+                      _sticky(gh))
         # One standing comment, edited in place, and one notice.
         self.assertEqual(len(gh.bodies(2)), 2)
+
+    def test_more_findings_than_the_text_cap_keep_their_lifecycle(self):
+        gh = FakeCI()
+        names = [f"export{i:03}" for i in range(report.MAX_TEXT + 25)]
+        gh.publish("knip", 100, _knip(*names))
+        _ci(gh)
+        self.assertIn(f"| knip | failed | [run](https://github.com/o/r/actions/runs/100) | 5 | {len(names)} | "
+                      f"{len(names)} | 0 | 0 |", _sticky(gh))
+        gh.publish("knip", 101, _knip(*names, "zzLast"))
+        self.assertEqual(_ci(gh), "#2: 1 new")  # only the one new finding, though it sorts past the cap
+        self.assertIn(f"| {len(names) + 1} | 1 | {len(names)} | 0 |", _sticky(gh))
+        self.assertIn("| new finding | knip | `exports` | `src/a.ts:zzLast` |", gh.bodies(2)[-1])
+        gh.publish("knip", 102, _knip(*names[1:], "zzLast"))
+        _ci(gh)
+        self.assertIn(f"| {len(names)} | 0 | {len(names)} | 1 |", _sticky(gh))
+        self.assertIn("| resolved | knip | `exports` | `src/a.ts:export000` |", _sticky(gh))
+
+    def test_a_full_comment_is_refused_not_cut(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip(*(f"e{i}" for i in range(5000))))
+        with self.assertRaisesRegex(ValueError, "a comment holds"):
+            _ci(gh)
 
     def test_a_tool_read_for_the_first_time_sets_its_baseline_without_notice(self):
         gh = FakeCI()
@@ -500,6 +615,46 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(_ci(gh), "#2: nothing new")
         self.assertIn('"regressions":[]', _sticky(gh))
         self.assertEqual(len(gh.bodies(2)), 2)
+
+    def test_each_scan_state_is_told_apart(self):
+        clean, found = _knip(), _knip("x")
+        cases = (
+            ("clean", "", lambda gh: gh.publish("knip", 1, clean)),
+            ("failed", "", lambda gh: gh.publish("knip", 1, found, job_conclusion="failure")),
+            ("missing", "no master run", lambda gh: None),
+            ("stale", "newest master run is older than the report window",
+             lambda gh: gh.publish("knip", 1, clean, hours=24 * 8)),
+            ("stale", "artifact expired", lambda gh: (gh.publish("knip", 1, clean),
+                                                       gh.artifacts[1][0].update(expired=True))),
+            ("incomplete", "run in progress", lambda gh: gh.publish("knip", 1, clean, conclusion=None)),
+            ("incomplete", "run cancelled", lambda gh: gh.publish("knip", 1, clean, conclusion="cancelled")),
+            ("incomplete", "no `knip-advisory` artifact", lambda gh: (gh.publish("knip", 1, clean),
+                                                                       gh.artifacts.clear())),
+            ("incomplete", "artifact too large", lambda gh: (gh.publish("knip", 1, clean),
+                                                             gh.artifacts[1][0].update(size_in_bytes=10 ** 9))),
+            ("incomplete", "no `prks-knip.json` in the artifact",
+             lambda gh: (gh.publish("knip", 1, clean), gh.blobs.update({1: _zip("other.json", "{}")}))),
+            ("incomplete", "partial or unreadable summary", lambda gh: gh.publish("knip", 1, clean[:-3])),
+            ("incomplete", "the scan failed without a finding",
+             lambda gh: gh.publish("knip", 1, clean, job_conclusion="failure")),
+            ("incomplete", "no scan job in the run", lambda gh: (gh.publish("knip", 1, clean),
+                                                                  gh.run_jobs[1].pop(0))),
+        )
+        for state, note, arrange in cases:
+            with self.subTest(state=state, note=note):
+                gh = FakeCI()
+                arrange(gh)
+                read = _read(gh, "knip")
+                self.assertEqual((read.state, read.note), (state, note))
+                self.assertEqual(read.findings is None, state not in ("clean", "failed"))
+        self.assertEqual(set(report.SCAN_STATES), {case[0] for case in cases})
+
+    def test_the_scan_job_minutes_are_its_own(self):
+        gh = FakeCI()
+        gh.publish("knip", 1, _knip())
+        self.assertEqual(round(_read(gh, "knip").minutes or 0), 5)  # not the other static-analysis jobs
+        gh.publish("grype", 2, json.dumps({"matches": []}))
+        self.assertEqual(round(_read(gh, "grype").minutes or 0), 5)
 
     def test_each_advisory_summary_is_parsed(self):
         cases = {
@@ -533,28 +688,6 @@ class CIReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             report.parse_schemathesis(b'{"format": "other", "findings": []}')
 
-    def test_a_missing_or_unusable_artifact_is_reported_not_resolved(self):
-        gh = FakeCI()
-        knip = next(item for item in report.ADVISORIES if item.tool == "knip")
-        cases = (
-            ([], "no `knip-advisory` artifact"),
-            ([{"id": 1, "name": "knip-advisory", "size_in_bytes": 1, "expired": True}], "artifact expired"),
-            ([{"id": 1, "name": "knip-advisory", "size_in_bytes": 10 ** 9, "expired": False}], "artifact too large"),
-        )
-        gh.runs["static-analysis.yml"] = [_run(1, "cancelled", branch="master", hours=1),
-                                          _run(2, "success", branch="master", hours=2)]
-        for artifacts, note in cases:
-            with self.subTest(note=note):
-                gh.artifacts[2] = artifacts
-                read = report.read_advisory(gh, knip, "https://github.com", "o/r")
-                self.assertEqual((read.findings, read.note, read.run_url),
-                                 (None, note, "https://github.com/o/r/actions/runs/2"))
-        gh.artifacts[2] = [{"id": 2, "name": "knip-advisory", "size_in_bytes": 1, "expired": False}]
-        gh.blobs[2] = _zip("other.json", "{}")
-        self.assertEqual(report.read_advisory(gh, knip, "https://github.com", "o/r").note,
-                         "no `prks-knip.json` in the artifact")
-        self.assertEqual(report.read_advisory(FakeCI(), knip, "https://github.com", "o/r").note, "no master run")
-
     def test_untrusted_text_cannot_break_the_table_or_the_state(self):
         gh = FakeCI()
         _ci(gh)
@@ -565,7 +698,8 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(body.count("-->"), 2)  # the marker and the state block only
         state = report.ci_state(body)
         assert state is not None
-        self.assertEqual(state["findings"]["import-linter"], {("a?b?c --? ?img src=x?@team", ".importlinter")})
+        finding = ("a?b?c --? ?img src=x?@team", ".importlinter")
+        self.assertEqual(state["findings"]["import-linter"], {report.fingerprint("import-linter", finding)})
 
     def test_someone_elses_state_is_ignored_and_a_dry_run_writes_nothing(self):
         gh = FakeCI()
@@ -573,17 +707,18 @@ class CIReportTests(unittest.TestCase):
         gh.request("POST", f"issues/{issue['number']}/comments", {"body": "x"})
         forged = gh.issues[issue["number"]]["comments"][0]
         gh.comments[forged] = {"id": forged, "user": {"login": "someone"}, "body":
-                               '<!-- ci-report -->\n<!-- ci-report-state {"findings":{"knip":[]},"regressions":[]} -->'}
+                               '<!-- ci-report -->\n<!-- ci-report-state {"findings":{"knip":{"h":[],"t":{}}},'
+                               '"regressions":[]} -->'}
         gh.publish("knip", 100, _knip("x"))
         gh.calls.clear()
-        text = report.report_ci(gh, URL, "https://github.com", "o/r", dry_run=True, now=NOW)
+        text = report.report_ci(gh, URL, "https://github.com", REPO, dry_run=True, now=NOW)
         self.assertEqual(gh.writes(), [])
         self.assertIn("| new | knip | `exports` | `src/a.ts:x` |", text)
         self.assertNotIn("CI report: 1 new", text)  # no trusted baseline, so nothing to notify
 
     def test_main_runs_the_ci_report(self):
         gh = FakeCI()
-        env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t"}
+        env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t"}
         with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a: gh), \
                 redirect_stdout(io.StringIO()) as out:
             self.assertEqual(report.main(["ci", "--run-id", "3", "--dry-run"]), 0)
@@ -603,7 +738,7 @@ class CIReportTests(unittest.TestCase):
             sent.append(request)
             return io.BytesIO(b"PK" * 10)
 
-        client = report.GitHubClient("secret", "o/r")
+        client = report.GitHubClient("secret", REPO)
         with mock.patch.object(urllib.request, "build_opener", lambda *a: Opener()), \
                 mock.patch.object(urllib.request, "urlopen", storage):
             self.assertEqual(client.download("actions/artifacts/1/zip", 100), b"PK" * 10)
@@ -696,6 +831,83 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertIn("/" + advisory.member, upload.group(1))
         for workflow in report.CI_WORKFLOWS:
             self.assertTrue((ROOT / ".github" / "workflows" / workflow).is_file(), workflow)
+
+    def test_the_report_mirrors_each_gates_concurrency_group(self):
+        # concurrency_group() and AGGREGATORS copy these: change them together.
+        groups = {
+            "test-gate.yml": "test-gate-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || "
+                             "github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && "
+                             "github.run_id || 'first' }}",
+            "e2e-gate.yml": "e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && "
+                            "'dispatch-' || '' }}${{ github.event_name != 'workflow_dispatch' && "
+                            "github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha "
+                            "|| github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}",
+            "static-analysis.yml": "static-analysis-${{ github.workflow }}-${{ github.event.pull_request.number "
+                                   "|| github.ref }}",
+            "sonarcloud.yml": "sonarcloud-${{ github.event.pull_request.number || github.ref }}",
+            "e2e-classic-distribution-gate.yml": "e2e-classic-distribution-${{ github.event.pull_request.number || "
+                                                 "format('{0}-{1}', github.ref, inputs.packaged_mode) }}",
+        }
+        cancels = {
+            "test-gate.yml": "true", "e2e-gate.yml": "${{ github.event_name != 'workflow_dispatch' }}",
+            "static-analysis.yml": "true", "sonarcloud.yml": "true",
+            "e2e-classic-distribution-gate.yml": "${{ github.event_name == 'pull_request' }}",
+        }
+        self.assertEqual(sorted(groups), sorted(report.CI_WORKFLOWS))
+        for workflow in report.CI_WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                block = re.search(r"\nconcurrency:\n(.*?)\n(?=[a-z])", self._text(workflow), re.DOTALL)
+                assert block is not None
+                self.assertIn(f"  group: {groups[workflow]}\n", block.group(1) + "\n")
+                self.assertIn(f"  cancel-in-progress: {cancels[workflow]}", block.group(1))
+        for workflow, names in report.AGGREGATORS.items():
+            for name in names:
+                with self.subTest(aggregator=name):
+                    job = re.search(rf"^    name: {re.escape(name)}\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)",
+                                    self._text(workflow), re.MULTILINE | re.DOTALL)
+                    head = re.search(rf"((?:^    .*\n)*?)^    name: {re.escape(name)}\n", self._text(workflow),
+                                     re.MULTILINE)
+                    assert job is not None and head is not None
+                    text = head.group(1) + job.group(1)
+                    self.assertIn("    needs:", text)
+                    self.assertIn("always()", text)
+
+    def test_the_advisory_scans_keep_their_triggers_concurrency_and_job_names(self):
+        """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
+        frozen = {
+            "runtime-sbom-pilot.yml": "899853ddbf7c23e2",
+            "schemathesis-readonly-pilot.yml": "a9af023c9777bcf0",
+            "schemathesis-mutations.yml": "722db4e53e31de4c",
+            "axe-playwright-advisory.yml": "405cf3778af0d39c",
+            "visual-regression-pilot.yml": "26efd8c1e6d25e1b",
+            "static-analysis.yml": "adb2a74a12191981",
+        }
+        self.assertEqual(sorted(frozen), sorted({advisory.workflow for advisory in report.ADVISORIES}))
+        for workflow, expected in frozen.items():
+            with self.subTest(workflow=workflow):
+                text = self._text(workflow)
+                on = re.search(r"\non:\n(.*?)\n(?=[a-z])", text, re.DOTALL)
+                concurrency = re.search(r"\nconcurrency:\n(.*?)\n(?=[a-z])", text, re.DOTALL)
+                assert on is not None and concurrency is not None
+                self.assertIn("  pull_request:\n", on.group(1))
+                self.assertIn("  workflow_dispatch:", on.group(1))
+                self.assertNotIn("  schedule:", on.group(1))
+                names = "\n".join(re.findall(r"^(?:  [a-z0-9-]+:|    name: .+)$", text.split("\njobs:\n", 1)[1],
+                                             re.MULTILINE))
+                digest = hashlib.sha256(f"{on.group(1)}\n--\n{concurrency.group(1)}\n--\n{names}".encode())
+                self.assertEqual(digest.hexdigest()[:16], expected)
+
+    def test_a_dispatched_schemathesis_scan_runs_on_a_disposable_test_instance(self):
+        for workflow in ("schemathesis-readonly-pilot.yml", "schemathesis-mutations.yml"):
+            with self.subTest(workflow=workflow):
+                text = self._text(workflow)
+                job = text.split("\njobs:\n", 1)[1]
+                # The same job serves every trigger: nothing differs for a dispatch.
+                self.assertNotIn("github.event_name", job)
+                self.assertIn("    services:\n      postgres:\n", job)
+                self.assertIn("PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres", job)
+                self.assertRegex(job, r"env:\n          PRKS_TESTING: \"1\"\n(?:.*\n)?        run: python "
+                                      r"scripts/ci/schemathesis_(pilot|mutations)\.py\n")
 
     def test_the_workflow_token_is_the_only_trusted_commenter(self):
         self.assertEqual(report.REPORTER_LOGIN, "github-actions[bot]")

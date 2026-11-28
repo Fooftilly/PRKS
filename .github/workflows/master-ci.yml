@@ -5,7 +5,8 @@ name: Master CI after merges
 # master's head when something merged since its last such run (or that run
 # failed), waits for it and fails when it fails (scripts/ci/master_ci.py).
 # scheduled-report.yml turns a failed night into the issue
-# "Scheduled check failing: Master CI after merges".
+# "Scheduled check failing: Master CI after merges". On Monday night the
+# weekly job also starts the advisory scans on master for the CI report.
 on:
   schedule:
     # 01:23 local time keeps clear of the other night jobs and the DST hour.
@@ -53,3 +54,27 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ matrix.workflow }}
         run: python3 scripts/ci/master_ci.py --workflow "$WORKFLOW"
+
+  weekly:
+    # On Monday night, start the advisory scans that pull requests run only on
+    # path changes, for the Monday CI report. It neither waits nor fails on a
+    # finding. A manual dispatch starts them on any day.
+    name: Weekly advisory scans
+    if: ${{ github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # list runs and dispatch the advisory scans
+    steps:
+      - name: Checkout PRKS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the advisory scans on Monday
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ANY_DAY: ${{ github.event_name == 'workflow_dispatch' && '--any-day' || '' }}
+        # ANY_DAY is empty or one flag, so it is left unquoted.
+        run: python3 scripts/ci/master_ci.py --weekly $ANY_DAY

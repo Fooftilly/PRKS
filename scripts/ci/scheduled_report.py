@@ -26,8 +26,9 @@ Two reports, both stdlib-only and driven by the workflow's ``GITHUB_TOKEN``:
     and failure report" (label ``ci-report``): the last seven days of runs of
     each gate workflow in ``CI_WORKFLOWS``, by class, with job-minutes, and the
     findings of each advisory job in ``ADVISORIES``, read from the summary
-    artifact of its newest master run. A cancelled run with a newer run on its
-    branch is superseded: the expected cost of fast feedback, never a failure.
+    artifact of its newest master run, as clean, failed, missing, stale or
+    incomplete. A cancelled run with a newer run in its concurrency group is
+    superseded: the expected cost of fast feedback, never a failure.
     A finding is (tool, rule, location); the comment keeps the last findings in
     a hidden state block, so each one is new, persistent or resolved. A new
     comment, which notifies, is posted only for a new finding or a workflow
@@ -42,6 +43,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import io
 import json
@@ -367,6 +369,12 @@ CI_WORKFLOWS = (
     "sonarcloud.yml",
     "e2e-classic-distribution-gate.yml",
 )
+# Jobs that only check their dependencies' results (``needs`` with
+# ``always()``): their failure follows the failure of a dependency.
+AGGREGATORS = {
+    "e2e-gate.yml": frozenset({"Full E2E gate"}),
+    "test-gate.yml": frozenset({"PostgreSQL helper tests"}),
+}
 CI_DAYS = 7
 # A gate runs several hundred times a week: job-minutes come from this many
 # runs per workflow, spread evenly over the week, to stay inside the token's
@@ -375,18 +383,26 @@ CI_SAMPLE = 60
 # Failed runs per workflow whose jobs are read to find infrastructure failures.
 CI_FAILED_READ = 60
 BRANCH = "master"
-CI_CLASSES = ("passed", "superseded", "cancelled", "infrastructure", "flaky", "regression", "failed")
+# Runs of master itself. A pull request (a fork's ``master`` branch included)
+# is never one.
+MASTER_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
+CI_CLASSES = ("passed", "superseded", "cancelled", "infrastructure", "flaky", "regression", "failed", "other")
 _FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 _SETUP_STEP = re.compile(r"(Set up job|Initialize containers|Set ?up\b|Checkout\b|Install\b)", re.IGNORECASE)
 _CI_MARKER = "<!-- ci-report -->"
 _CI_STATE = re.compile(r"<!-- ci-report-state (\{.*?\}) -->", re.DOTALL)
 _UNSAFE = re.compile(r"[^A-Za-z0-9 _.,:;/@#+=()\[\]{}*~'!?$%&^-]")
-# A comment holds at most 65536 characters, the hidden state included.
-MAX_TRACKED = 40
+_HASH = re.compile(r"[0-9a-f]{12}\Z")
+# The state keeps every finding as a short hash, and the text of only this
+# many per tool: a comment holds at most 65536 characters.
+MAX_TEXT = 40
 MAX_ROWS = 40
+MAX_COMMENT = 65_000
 MAX_ARTIFACT_BYTES = 40 * 1024 * 1024
 MAX_SUMMARY_BYTES = 24 * 1024 * 1024
 _GRYPE_SEVERITIES = frozenset({"Critical", "High"})
+# A scan's state in the report. Only clean and failed are read results.
+SCAN_STATES = ("clean", "failed", "missing", "stale", "incomplete")
 
 Finding = tuple[str, str]
 
@@ -398,6 +414,10 @@ def _text(value: Any, limit: int) -> str:
 
 def _finding(rule: Any, location: Any) -> Finding:
     return _text(rule, 60), _text(location, 100)
+
+
+def fingerprint(tool: str, finding: Finding) -> str:
+    return hashlib.sha256("\0".join((tool, *finding)).encode()).hexdigest()[:12]
 
 
 def parse_grype(raw: bytes) -> set[Finding]:
@@ -455,6 +475,8 @@ class Advisory:
     artifact: str
     member: str
     parse: Callable[[bytes], set[Finding]]
+    # The scan's job, when its workflow runs other jobs too.
+    job: str | None = None
 
 
 ADVISORIES = (
@@ -467,18 +489,21 @@ ADVISORIES = (
     Advisory("axe", "axe-playwright-advisory.yml", "synthetic-axe-advisory", "prks-axe-advisory.json", parse_axe),
     Advisory("visual", "visual-regression-pilot.yml", "synthetic-local-visual",
              "prks-visual-results.json", parse_visual),
-    Advisory("knip", "static-analysis.yml", "knip-advisory", "prks-knip.json", parse_knip),
+    Advisory("knip", "static-analysis.yml", "knip-advisory", "prks-knip.json", parse_knip,
+             job="Knip unused code (advisory)"),
     Advisory("import-linter", "static-analysis.yml", "import-linter-advisory",
-             "prks-import-linter.txt", parse_import_linter),
+             "prks-import-linter.txt", parse_import_linter, job="Import Linter layer contracts (advisory)"),
 )
 
 
 @dataclass(frozen=True)
 class AdvisoryRead:
     tool: str
-    run_url: str | None
-    findings: frozenset[Finding] | None
+    state: str
+    run_url: str | None = None
+    findings: frozenset[Finding] | None = None
     note: str = ""
+    minutes: float | None = None
 
 
 def _time(value: Any) -> datetime | None:
@@ -498,6 +523,35 @@ def _paged(client: Client, path: str, key: str, pages: int = 20) -> list[dict[st
     return found
 
 
+def on_master(run: dict[str, Any], repo: str) -> bool:
+    """A run of this repository's master itself, not a pull request from a branch named master."""
+    return (run.get("head_branch") == BRANCH and run.get("event") in MASTER_EVENTS
+            and (run.get("head_repository") or {}).get("full_name") == repo)
+
+
+def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
+    """The run's concurrency group as its workflow names it, or None when no newer run cancels it."""
+    event = run.get("event")
+    attempt = int(run.get("run_attempt") or 1)
+    if event == "pull_request":
+        numbers = [pr.get("number") for pr in run.get("pull_requests") or []]
+        # A fork's pull request lists no number: its repository and branch name it.
+        key = f"pr-{numbers[0]}" if numbers else \
+            f"pr-{(run.get('head_repository') or {}).get('full_name')}:{run.get('head_branch')}"
+    else:
+        key = f"ref-{run.get('head_branch')}"
+    if workflow == "test-gate.yml":
+        lane = "nightly" if event == "schedule" else key
+        return f"{lane}-{run.get('id') if attempt > 1 else 'first'}"
+    if workflow == "e2e-gate.yml":
+        if event == "workflow_dispatch":
+            return None
+        return (f"rerun-{run.get('head_sha')}-" if attempt > 1 else "") + key
+    if workflow == "e2e-classic-distribution-gate.yml":
+        return key if event == "pull_request" else None
+    return key
+
+
 def job_minutes(jobs: list[dict[str, Any]]) -> float:
     total = 0.0
     for job in jobs:
@@ -507,13 +561,21 @@ def job_minutes(jobs: list[dict[str, Any]]) -> float:
     return total
 
 
-def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int) -> bool:
-    """Every failed job of the attempt timed out, lost its runner or failed in a setup step."""
+def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int, aggregators: frozenset[str] = frozenset()) -> bool:
+    """Every failed job of the attempt timed out, lost its runner or failed in a setup step.
+
+    An aggregator fails because a dependency failed, so it follows that
+    dependency; an aggregator that failed alone failed on its own.
+    """
     failed = [job for job in jobs if job.get("run_attempt", attempt) == attempt
               and job.get("conclusion") in ("failure", "timed_out")]
+    if any(job.get("name") not in aggregators for job in failed):
+        failed = [job for job in failed if job.get("name") not in aggregators]
     for job in failed:
         if job.get("conclusion") == "timed_out":
             continue
+        if job.get("name") in aggregators:
+            return False
         steps = [step for step in job.get("steps") or [] if step.get("conclusion") in ("failure", "timed_out")]
         if steps and not _SETUP_STEP.match(str(steps[0].get("name", ""))):
             return False
@@ -534,12 +596,14 @@ class _Jobs:
         return self._cache[run_id]
 
 
-def classify_run(client: Client, run: dict[str, Any], runs: list[dict[str, Any]],
+def _started(run: dict[str, Any]) -> str:
+    return str(run.get("run_started_at") or run.get("created_at") or "")
+
+
+def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], runs: list[dict[str, Any]],
                  jobs: Callable[[dict[str, Any]], list[dict[str, Any]]] | None) -> str:
     """One completed run's class. ``jobs`` is None when the failed-run read budget is spent."""
     conclusion = run.get("conclusion")
-    created = str(run.get("created_at", ""))
-    later = [other for other in runs if other["id"] != run["id"] and str(other.get("created_at", "")) > created]
     attempt = int(run.get("run_attempt") or 1)
     if conclusion == "success":
         for previous in range(attempt - 1, 0, -1):
@@ -548,17 +612,23 @@ def classify_run(client: Client, run: dict[str, Any], runs: list[dict[str, Any]]
                 return "flaky"
         return "passed"
     if conclusion == "cancelled":
-        if any(other.get("head_branch") == run.get("head_branch") for other in later):
+        group = concurrency_group(workflow, run)
+        if group is not None and any(other["id"] != run["id"] and _started(other) > _started(run)
+                                     and concurrency_group(workflow, other) == group for other in runs):
             return "superseded"
         return "cancelled"
     if conclusion not in _FAILED:
-        return "cancelled"
-    if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt)):
+        # skipped, neutral, stale, action_required: neither a pass nor a failure.
+        return "other"
+    aggregators = AGGREGATORS.get(workflow, frozenset())
+    if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
         return "infrastructure"
-    if any(other.get("head_sha") == run.get("head_sha") and other.get("conclusion") == "success"
-           for other in later):
+    created = str(run.get("created_at", ""))
+    if any(other["id"] != run["id"] and str(other.get("created_at", "")) > created
+           and other.get("head_sha") == run.get("head_sha") and other.get("conclusion") == "success"
+           for other in runs):
         return "flaky"
-    if run.get("head_branch") == BRANCH:
+    if on_master(run, repo):
         return "regression"
     return "failed"
 
@@ -573,7 +643,8 @@ class WorkflowCost:
     regressing: bool
 
 
-def workflow_cost(client: Client, workflow: str, since: datetime) -> WorkflowCost:
+def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> WorkflowCost:
+    """Every run of the week, pull requests included, by class; job-minutes from a spread sample."""
     stamp = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
     runs = _paged(client, f"actions/workflows/{workflow}/runs?created={stamp}", "workflow_runs")
     runs = [run for run in runs if (_time(run.get("created_at")) or since) >= since]
@@ -586,7 +657,7 @@ def workflow_cost(client: Client, workflow: str, since: datetime) -> WorkflowCos
         budget = jobs if failed_read < CI_FAILED_READ else None
         if run.get("conclusion") in _FAILED:
             failed_read += 1
-        classes[int(run["id"])] = classify_run(client, run, runs, budget)
+        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget)
     counts = {name: 0 for name in CI_CLASSES}
     for name in classes.values():
         counts[name] += 1
@@ -597,45 +668,69 @@ def workflow_cost(client: Client, workflow: str, since: datetime) -> WorkflowCos
         minutes[classes[int(run["id"])]] += job_minutes(jobs(run))
     measured = sum(minutes.values())
     weekly = measured * len(completed) / len(sample) if sample else 0.0
-    on_master = [run for run in completed if run.get("head_branch") == BRANCH
-                 and classes[int(run["id"])] not in ("superseded", "cancelled")]
-    regressing = bool(on_master) and classes[int(on_master[0]["id"])] == "regression"
+    ours = [run for run in completed if on_master(run, repo)
+            and classes[int(run["id"])] not in ("superseded", "cancelled", "other")]
+    regressing = bool(ours) and classes[int(ours[0]["id"])] == "regression"
     return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing)
 
 
-def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo: str) -> AdvisoryRead:
-    """The findings in the summary artifact of the advisory workflow's newest master run."""
-    listed = client.request(
-        "GET", f"actions/workflows/{advisory.workflow}/runs?branch={BRANCH}&status=completed&per_page=20") or {}
-    run = next((run for run in listed.get("workflow_runs") or []
-                if run.get("conclusion") in ("success", "failure", "timed_out")), None)
+def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo: str,
+                  since: datetime) -> AdvisoryRead:
+    """The scan's state and findings, from the summary artifact of its newest master run."""
+    listed = client.request("GET", f"actions/workflows/{advisory.workflow}/runs?branch={BRANCH}"
+                                   "&event=workflow_dispatch&per_page=20") or {}
+    run = next((run for run in listed.get("workflow_runs") or [] if on_master(run, repo)), None)
     if run is None:
-        return AdvisoryRead(advisory.tool, None, None, "no master run")
+        return AdvisoryRead(advisory.tool, "missing", note="no master run")
     run_url = f"{server}/{repo}/actions/runs/{int(run['id'])}"
+
+    def result(state: str, note: str = "", findings: frozenset[Finding] | None = None,
+               minutes: float | None = None) -> AdvisoryRead:
+        return AdvisoryRead(advisory.tool, state, run_url, findings, note, minutes)
+
+    if run.get("status") != "completed":
+        return result("incomplete", "run in progress")
+    if run.get("conclusion") not in ("success", "failure", "timed_out"):
+        return result("incomplete", f"run {_text(run.get('conclusion'), 20)}")
+    if (_time(run.get("created_at")) or since) < since:
+        return result("stale", "newest master run is older than the report window")
+    jobs = _paged(client, f"actions/runs/{int(run['id'])}/jobs?filter=all", "jobs")
+    if advisory.job is not None:
+        jobs = [job for job in jobs if job.get("name") == advisory.job]
+        if not jobs:
+            return result("incomplete", "no scan job in the run")
+    minutes = job_minutes(jobs)
+    latest = max((int(job.get("run_attempt") or 1) for job in jobs), default=1)
+    job_failed = any(job.get("conclusion") in ("failure", "timed_out") for job in jobs
+                     if int(job.get("run_attempt") or 1) == latest)
     artifacts = (client.request("GET", f"actions/runs/{int(run['id'])}/artifacts?name={advisory.artifact}")
                  or {}).get("artifacts") or []
     artifact = next((item for item in artifacts if item.get("name") == advisory.artifact), None)
     if artifact is None:
-        return AdvisoryRead(advisory.tool, run_url, None, f"no `{advisory.artifact}` artifact")
+        return result("incomplete", f"no `{advisory.artifact}` artifact", minutes=minutes)
     if artifact.get("expired"):
-        return AdvisoryRead(advisory.tool, run_url, None, "artifact expired")
+        return result("stale", "artifact expired", minutes=minutes)
     if int(artifact.get("size_in_bytes") or 0) > MAX_ARTIFACT_BYTES:
-        return AdvisoryRead(advisory.tool, run_url, None, "artifact too large")
+        return result("incomplete", "artifact too large", minutes=minutes)
     try:
         archive = zipfile.ZipFile(io.BytesIO(client.download(f"actions/artifacts/{int(artifact['id'])}/zip",
                                                              MAX_ARTIFACT_BYTES)))
         member = next((info for info in archive.infolist()
                        if info.filename.rsplit("/", 1)[-1] == advisory.member), None)
         if member is None:
-            return AdvisoryRead(advisory.tool, run_url, None, f"no `{advisory.member}` in the artifact")
+            return result("incomplete", f"no `{advisory.member}` in the artifact", minutes=minutes)
         if member.file_size > MAX_SUMMARY_BYTES:
-            return AdvisoryRead(advisory.tool, run_url, None, "summary too large")
-        findings = advisory.parse(archive.read(member))
+            return result("incomplete", "summary too large", minutes=minutes)
+        findings = frozenset(advisory.parse(archive.read(member)))
     except ApiError as error:
-        return AdvisoryRead(advisory.tool, run_url, None, f"download failed (HTTP {error.status})")
+        return result("incomplete", f"download failed (HTTP {error.status})", minutes=minutes)
     except (zipfile.BadZipFile, ValueError, KeyError, TypeError, AttributeError):
-        return AdvisoryRead(advisory.tool, run_url, None, "unreadable summary")
-    return AdvisoryRead(advisory.tool, run_url, frozenset(findings))
+        return result("incomplete", "partial or unreadable summary", minutes=minutes)
+    if findings:
+        return result("failed", findings=findings, minutes=minutes)
+    if job_failed:
+        return result("incomplete", "the scan failed without a finding", minutes=minutes)
+    return result("clean", findings=findings, minutes=minutes)
 
 
 def ci_state(body: str) -> dict[str, Any] | None:
@@ -645,12 +740,19 @@ def ci_state(body: str) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(match.group(1))
-        findings = {str(tool): {(str(rule), str(location)) for rule, location in items}
-                    for tool, items in data["findings"].items()}
+        findings: dict[str, set[str]] = {}
+        texts: dict[str, Finding] = {}
+        for tool, entry in data["findings"].items():
+            hashes = {str(value) for value in entry["h"]}
+            if not all(_HASH.fullmatch(value) for value in hashes):
+                return None
+            findings[str(tool)] = hashes
+            for value, (rule, location) in entry["t"].items():
+                texts[str(value)] = (str(rule), str(location))
         regressions = {str(name) for name in data["regressions"]}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
-    return {"findings": findings, "regressions": regressions}
+    return {"findings": findings, "texts": texts, "regressions": regressions}
 
 
 def _minutes(value: float) -> str:
@@ -664,43 +766,50 @@ def _share(part: float, total: float) -> str:
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                run_url: str, since: datetime) -> tuple[str, list[str]]:
     """The standing comment, and the lines of the notifying comment (empty: no notice)."""
-    old: dict[str, set[Finding]] = previous["findings"] if previous else {}
-    state_findings: dict[str, list[list[str]]] = {tool: sorted([list(f) for f in items])
-                                                  for tool, items in old.items()}
+    old: dict[str, set[str]] = previous["findings"] if previous else {}
+    old_texts: dict[str, Finding] = previous["texts"] if previous else {}
+    state: dict[str, dict[str, Any]] = {}
+    for tool, hashes in old.items():
+        state[tool] = {"h": sorted(hashes), "t": {h: list(old_texts[h]) for h in sorted(hashes) if h in old_texts}}
     tool_rows: list[str] = []
     finding_rows: list[tuple[int, str]] = []
     notices: list[str] = []
     for read in reads:
         before = old.get(read.tool, set())
+        source = f"[run]({read.run_url})" if read.run_url else "-"
+        minutes = _minutes(read.minutes) if read.minutes is not None else "-"
         if read.findings is None:
-            kept = f" ({len(before)} kept from the last report)" if before else ""
-            tool_rows.append(f"| {read.tool} | not read: {read.note}{kept} | - | - | - | - |")
+            kept = f"; {len(before)} kept from the last report" if before else ""
+            tool_rows.append(f"| {read.tool} | {read.state} ({read.note}{kept}) | {source} | {minutes} "
+                             f"| - | - | - | - |")
             continue
-        tracked = set(sorted(read.findings)[:MAX_TRACKED])
-        untracked = len(read.findings) - len(tracked)
-        new, persistent, resolved = tracked - before, tracked & before, before - tracked
-        state_findings[read.tool] = sorted([list(f) for f in tracked])
-        extra = f" (+{untracked} not tracked)" if untracked else ""
-        tool_rows.append(f"| {read.tool} | [run]({read.run_url}) | {len(tracked)}{extra} | {len(new)} | "
+        current = {fingerprint(read.tool, finding): finding for finding in read.findings}
+        new = sorted(current[h] for h in current.keys() - before)
+        persistent = sorted(current[h] for h in current.keys() & before)
+        resolved = sorted(old_texts.get(h, ("(not kept)", h)) for h in before - current.keys())
+        shown = sorted(current, key=lambda h: (h in before, current[h]))[:MAX_TEXT]
+        state[read.tool] = {"h": sorted(current), "t": {h: list(current[h]) for h in sorted(shown)}}
+        tool_rows.append(f"| {read.tool} | {read.state} | {source} | {minutes} | {len(current)} | {len(new)} | "
                          f"{len(persistent)} | {len(resolved)} |")
         for rank, status, items in ((0, "new", new), (1, "resolved", resolved), (2, "persistent", persistent)):
             finding_rows += [(rank, f"| {status} | {read.tool} | `{rule}` | `{location}` |")
-                             for rule, location in sorted(items)]
+                             for rule, location in items]
         if previous is not None and read.tool in old:
-            notices += [f"| new finding | {read.tool} | `{rule}` | `{location}` |" for rule, location in sorted(new)]
+            notices += [f"| new finding | {read.tool} | `{rule}` | `{location}` |" for rule, location in new]
     regressing = sorted(cost.workflow for cost in costs if cost.regressing)
     if previous is not None:
         notices = [f"| fails on {BRANCH} | {name} | - | - |" for name in regressing
                    if name not in previous["regressions"]] + notices
 
+    header = " | ".join(name.capitalize() for name in CI_CLASSES)
     lines = [
         _CI_MARKER,
         f"### CI report: runs since {since:%Y-%m-%d %H:%M} UTC",
         "",
         f"Run: {run_url}",
         "",
-        "| Workflow | Runs | Passed | Superseded | Cancelled | Infrastructure | Flaky | Regression | Failed |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        f"| Workflow | Runs | {header} |",
+        "| --- | ---: |" + " ---: |" * len(CI_CLASSES),
     ]
     for cost in costs:
         cells = " | ".join(str(cost.counts[name]) for name in CI_CLASSES)
@@ -718,8 +827,8 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
                      f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
     lines += [
         "",
-        "| Advisory tool | Newest master run | Findings | New | Persistent | Resolved |",
-        "| --- | --- | ---: | ---: | ---: | ---: |",
+        "| Advisory scan | State | Newest master run | Job-min | Findings | New | Persistent | Resolved |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
         *tool_rows,
     ]
     finding_rows.sort(key=lambda row: row[0])
@@ -728,17 +837,19 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
         lines += [row for _, row in finding_rows[:MAX_ROWS]]
         if len(finding_rows) > MAX_ROWS:
             lines.append(f"| … {len(finding_rows) - MAX_ROWS} more | | | |")
-    state = json.dumps({"findings": state_findings, "regressions": regressing}, sort_keys=True,
-                       separators=(",", ":"))
-    lines += ["", f"<!-- ci-report-state {state} -->"]
-    return "\n".join(lines) + _FOOTER, notices
+    encoded = json.dumps({"findings": state, "regressions": regressing}, sort_keys=True, separators=(",", ":"))
+    lines += ["", f"<!-- ci-report-state {encoded} -->"]
+    body = "\n".join(lines) + _FOOTER
+    if len(body) > MAX_COMMENT:
+        raise ValueError(f"the CI report has {len(body)} characters; a comment holds {MAX_COMMENT}")
+    return body, notices
 
 
 CI_BODY = (
     "The weekly **CI report** keeps one comment below, edited in place each week (an edit sends "
     "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
     "the advisory jobs on master.\n\n"
-    "A superseded run (cancelled because a newer run started on its branch) is the expected cost "
+    "A superseded run (cancelled because a newer run started in its concurrency group) is the expected cost "
     "of fast feedback, not a failure. A new comment, which does notify, appears only for a new "
     "advisory finding or a workflow that newly fails on master." + _FOOTER
 )
@@ -748,8 +859,8 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
               now: datetime | None = None) -> str:
     """Build the week's report; edit the standing comment, and notify for what is new."""
     since = (now or datetime.now(UTC)) - timedelta(days=CI_DAYS)
-    costs = [workflow_cost(client, workflow, since) for workflow in CI_WORKFLOWS]
-    reads = [read_advisory(client, advisory, server, repo) for advisory in ADVISORIES]
+    costs = [workflow_cost(client, workflow, repo, since) for workflow in CI_WORKFLOWS]
+    reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
     issue = _open_issue(client, CI_LABEL, CI_TITLE)
     sticky = None
     if issue is not None:

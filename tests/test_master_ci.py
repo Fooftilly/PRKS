@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unittest
+from datetime import UTC, date, datetime
 from unittest import mock
 from urllib.parse import unquote
 from pathlib import Path
@@ -192,6 +193,73 @@ class RunWorkflowTests(unittest.TestCase):
             master_ci.run_workflow(FakeActions([], head="--x"), "e2e-gate.yml", sleep=_no_sleep)
 
 
+MONDAY = date(2026, 11, 30)
+
+
+class PerWorkflow(FakeActions):
+    """Each workflow keeps its own runs; a dispatch adds a queued run to that workflow only."""
+
+    def __init__(self, seed: list[dict[str, Any]] | None = None) -> None:
+        super().__init__([])
+        self.seed = seed or []
+        self.by_workflow: dict[str, list[dict[str, Any]]] = {}
+
+    def request(self, method, path, body=None):
+        if path.startswith("actions/workflows/"):
+            self.runs = self.by_workflow.setdefault(path.split("/")[2], [dict(run) for run in self.seed])
+        return super().request(method, path, body)
+
+
+class WeeklyScanTests(unittest.TestCase):
+    def test_on_monday_every_advisory_scan_starts_on_master_without_waiting(self):
+        gh = PerWorkflow([_run(1, OLD)])
+        messages = master_ci.weekly_scans(gh, MONDAY, sleep=_no_sleep)
+        self.assertEqual(gh.dispatched, [(f"actions/workflows/{name}/dispatches", {"ref": "master"})
+                                         for name in master_ci.WEEKLY])
+        self.assertEqual(gh.polls, 0)  # it never waits for a scan to finish
+        self.assertTrue(all("started" in message for message in messages), messages)
+
+    def test_on_other_days_nothing_starts_unless_asked(self):
+        for day in range(1, 7):
+            with self.subTest(day=day):
+                gh = PerWorkflow()
+                today = date(2026, 12, day)
+                self.assertNotEqual(today.weekday(), 0)
+                self.assertIn("skipped", master_ci.weekly_scans(gh, today, sleep=_no_sleep)[0])
+                self.assertEqual(gh.dispatched, [])
+        gh = PerWorkflow()
+        master_ci.weekly_scans(gh, date(2026, 12, 2), any_day=True, sleep=_no_sleep)
+        self.assertEqual(len(gh.dispatched), len(master_ci.WEEKLY))
+
+    def test_a_scan_in_progress_is_not_started_again_and_a_dry_run_starts_nothing(self):
+        gh = FakeActions([_run(1, HEAD, status="in_progress", conclusion=None)])
+        messages = master_ci.weekly_scans(gh, MONDAY, sleep=_no_sleep)
+        self.assertEqual(gh.dispatched, [])
+        self.assertTrue(all("in progress" in message for message in messages))
+        gh = FakeActions([])
+        self.assertIn("would start", master_ci.weekly_scans(gh, MONDAY, dry_run=True)[0])
+        self.assertEqual(gh.dispatched, [])
+
+    def test_the_weekly_scans_are_the_advisory_scans_the_ci_report_reads(self):
+        from scripts.ci import scheduled_report
+
+        read = {advisory.workflow for advisory in scheduled_report.ADVISORIES}
+        self.assertEqual(set(master_ci.WEEKLY) | set(master_ci.REFRESH_DAYS), read)
+        self.assertFalse(set(master_ci.WEEKLY) & set(master_ci.WORKFLOWS))
+        self.assertLess(max(master_ci.REFRESH_DAYS.values()) + 1, scheduled_report.CI_DAYS)
+
+    def test_a_quiet_master_still_refreshes_static_analysis_for_the_report(self):
+        now = datetime(2026, 11, 30, 1, 0, tzinfo=UTC)
+        for age, starts in (("2026-11-26T01:00:00Z", False), ("2026-11-24T23:00:00Z", True)):
+            with self.subTest(age=age):
+                gh = FakeActions([dict(_run(1, HEAD), created_at=age)])
+                master_ci.run_workflow(gh, "static-analysis.yml", sleep=_no_sleep, now=now)
+                self.assertEqual(bool(gh.dispatched), starts)
+        gh = FakeActions([dict(_run(1, HEAD), created_at="2026-11-01T00:00:00Z")])
+        master_ci.run_workflow(gh, "e2e-gate.yml", sleep=_no_sleep, now=now)
+        self.assertEqual(gh.dispatched, [])
+
+
 class WiringTests(unittest.TestCase):
     def _text(self, name):
         return (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
@@ -207,6 +275,22 @@ class WiringTests(unittest.TestCase):
                 triggers = re.search(r"\non:\n(.*?)\n(?=[a-z])", self._text(name), re.DOTALL).group(1)  # type: ignore[union-attr]
                 self.assertIn("workflow_dispatch:", triggers)
                 self.assertNotIn("push:", triggers)
+
+    def test_the_weekly_job_dispatches_the_advisory_scans_with_the_least_permissions(self):
+        text = self._text("master-ci.yml")
+        job = text.split("\n  weekly:\n", 1)[1]
+        self.assertIn("    if: ${{ github.ref == 'refs/heads/master' }}", job)
+        self.assertIn("permissions:\n      contents: read\n      actions: write", job)
+        self.assertNotIn("issues:", job)
+        self.assertIn("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", job)
+        self.assertIn("python3 scripts/ci/master_ci.py --weekly $ANY_DAY", job)
+        self.assertIn("ANY_DAY: ${{ github.event_name == 'workflow_dispatch' && '--any-day' || '' }}", job)
+        for name in master_ci.WEEKLY:
+            with self.subTest(workflow=name):
+                triggers = re.search(r"\non:\n(.*?)\n(?=[a-z])", self._text(name), re.DOTALL).group(1)  # type: ignore[union-attr]
+                self.assertIn("workflow_dispatch:", triggers)
+                self.assertNotIn("push:", triggers)
+                self.assertNotIn("schedule:", triggers)
 
     def test_a_failed_night_is_reported(self):
         self.assertIn("      - Master CI after merges\n", self._text("scheduled-report.yml"))
