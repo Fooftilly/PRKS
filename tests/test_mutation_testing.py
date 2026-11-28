@@ -240,8 +240,9 @@ _SOURCE = "def f(ok):\n    if ok:\n        return 1\n    return 0\n"
 
 class PlantedDefectTests(unittest.TestCase):
     def test_every_defect_applies_once_compiles_and_names_a_test_module(self):
-        tracked = set(subprocess.run(["git", "ls-files"], cwd=ROOT,  # nosec B603,B607 - fixed git capture_output=True, text=True,
-                                     check=True).stdout.split())
+        tracked = set(subprocess.run(  # nosec B603,B607 - fixed git argv
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True,
+        ).stdout.split())
         self.assertEqual(len({d.name for d in DEFECTS}), len(DEFECTS))
         for defect in DEFECTS:
             with self.subTest(defect=defect.name):
