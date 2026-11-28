@@ -101,7 +101,7 @@ python scripts/ci/mutation_testing.py show docs-only-ci scripts.ci.wiki_links.x_
 
 ### Planted PostgreSQL defects (#1512)
 
-mutmut and Stryker run without a database, so authorization, the Library scope, Library isolation, the Asset lifecycle and backup get no mutation signal from them. The third runner, `pg-planted`, applies the hand-written defects in `scripts/ci/planted_defects.py`. Each defect names one file, the exact text it replaces, the replacement and one test module. The runner changes the checkout in place, one defect at a time:
+mutmut and Stryker run without a database, so authorization, the Library scope, Library isolation, the Asset lifecycle and backup get no mutation signal from them. The third runner, `pg-planted`, applies the hand-written defects in `scripts/ci/planted_defects.py`. Each defect names one file, the exact text it replaces, the replacement and one test module. The runner copies the checkout's files into a temporary directory and commits them there as a git repository. It changes only that copy, one defect at a time:
 
 1. It checks that each defect's text occurs exactly once and that the changed file compiles.
 2. It runs each test module once unmutated (the baseline).
@@ -116,7 +116,7 @@ PRKS_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres \
   python scripts/ci/mutation_testing.py run pg-planted --set all
 ```
 
-Use a disposable server only, and do not edit the checkout while the run is going: it changes files in place.
+Use a disposable server only. The real checkout never holds a defect. SIGTERM (a job timeout or a cancellation) stops the test process group and removes the copy. SIGKILL cannot be caught, so it can leave the test processes and the temporary copy behind, but never a defect in the checkout.
 
 For each survivor, read the diff first. If it can change behaviour, add an assertion that fails on it. Some survivors are equivalent (they cannot change behaviour, such as `fence = None` for `fence = ""` in a truthiness test): leave those, or delete the redundant code that made them possible. `no_tests` mutants are in functions the selected tests never call, such as the ledger code in `backend/sync/protocol.py`, which needs PostgreSQL. A test that runs a module as a subprocess cannot judge a mutant, because mutmut's switch between mutants only works in-process; a target lists such tests under `deselect`.
 

@@ -25,8 +25,9 @@ some are equivalent mutants. The run fails only when it is incomplete (a
 failing clean test run, a crash, or stats that do not add up).
 
 The third runner, ``pg-planted``, applies the hand-written defects of
-``scripts/ci/planted_defects.py`` to the checkout itself, one at a time, and
-runs each defect's ``tests/pg`` module with fail-fast against the server in
+``scripts/ci/planted_defects.py`` one at a time to a temporary copy of the
+checkout (committed in its own git repository), never to the checkout itself,
+and runs each defect's ``tests/pg`` module with fail-fast against the server in
 ``PRKS_TEST_DATABASE_URL`` (each run migrates its own template database).
 It first runs each module once unmutated. Before a run it checks that the
 text occurs once and that the changed file still compiles; after the run it
@@ -383,7 +384,8 @@ def _in_own_group(
         try:
             stdout, stderr = process.communicate(timeout=timeout)
         except BaseException:
-            # Its own session also keeps it from Ctrl+C and SIGTERM, so stop the group here.
+            # Its own session keeps the group from the terminal's Ctrl+C, so stop it on any
+            # exception here; run_planted turns SIGTERM into one. SIGKILL cannot be caught.
             os.killpg(process.pid, signal.SIGKILL)
             process.communicate()
             raise
@@ -547,14 +549,37 @@ def _git_status(root: Path) -> str:
     ).stdout
 
 
-def _run_module(module: str, timeout: float, cache: Path) -> tuple[str, float, str]:
-    """Run one test module with fail-fast: ``(outcome, seconds, output)``."""
+def prepare_planted_workspace(root: Path, workspace: Path) -> None:
+    """Copy the checkout's tracked and untracked (not ignored) files into ``workspace``, as one commit.
+
+    Defects are planted only in this copy, so a killed run never leaves one
+    in the real source; the commit gives the copy its own ``git status``.
+    """
+    listed = subprocess.run(  # nosec B603,B607 - fixed git argv
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root, capture_output=True, check=True,
+    ).stdout
+    for name in sorted({os.fsdecode(entry) for entry in listed.split(b"\0") if entry}):
+        source = root / name
+        if source.is_file() and not source.is_symlink():
+            dest = workspace / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, dest)
+    git = ["git", "-c", "user.name=pg-planted", "-c", "user.email=pg-planted@localhost",
+           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "pg-planted"]):
+        subprocess.run([*git, *args], cwd=workspace, check=True, capture_output=True)  # nosec B603 - fixed git argv
+
+
+def _run_module(module: str, timeout: float, cache: Path, root: Path) -> tuple[str, float, str]:
+    """Run one test module of the tree at ``root`` with fail-fast: ``(outcome, seconds, output)``."""
     # A fresh, never-written bytecode cache: a mutant with the source's size and
     # mtime second must never run from the unmutated file's cached bytecode.
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(cache)}
+    env.pop("PYTHONPATH", None)  # import the workspace copy only
     started = time.monotonic()
     try:
-        ran = _in_own_group([sys.executable, "-m", "unittest", "-f", module], ROOT, env, timeout)
+        ran = _in_own_group([sys.executable, "-m", "unittest", "-f", module], root, env, timeout)
     except subprocess.TimeoutExpired:
         return "timeout", time.monotonic() - started, ""
     output = ran.stdout + ran.stderr
@@ -567,8 +592,8 @@ def _run_module(module: str, timeout: float, cache: Path) -> tuple[str, float, s
 _KILLS = {"passed": "survived", "failure": "killed_assertion", "error": "killed_error"}
 
 
-def _run_defect(defect: Defect, timeout: float, cache: Path, clean: str) -> tuple[str, float]:
-    path = ROOT / defect.path
+def _run_defect(defect: Defect, timeout: float, cache: Path, clean: str, root: Path) -> tuple[str, float]:
+    path = root / defect.path
     raw = path.read_bytes()
     stat = path.stat()
     mutated, invalid = apply_defect(raw.decode("utf-8"), defect)
@@ -576,11 +601,11 @@ def _run_defect(defect: Defect, timeout: float, cache: Path, clean: str) -> tupl
         return invalid or "invalid_not_applied", 0.0
     try:
         path.write_bytes(mutated.encode("utf-8"))
-        outcome, seconds, _ = _run_module(defect.test, timeout, cache)
+        outcome, seconds, _ = _run_module(defect.test, timeout, cache, root)
     finally:
         path.write_bytes(raw)
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-    if _git_status(ROOT) != clean:
+    if _git_status(root) != clean:
         raise RuntimeError(f"the checkout changed while {defect.name} ran")
     return _KILLS.get(outcome, outcome), seconds
 
@@ -631,39 +656,55 @@ def planted_summary(selection: str, outcomes: dict[str, str], seconds: dict[str,
     return "\n".join(lines) + "\n"
 
 
+def _stop_on_sigterm(signum: int, frame: object) -> None:
+    raise SystemExit(128 + signum)
+
+
 def run_planted(selection: str, write_json: bool = False) -> int:
     if not os.environ.get("PRKS_TEST_DATABASE_URL"):
         print("pg-planted needs PRKS_TEST_DATABASE_URL (a disposable PostgreSQL 18 server)", file=sys.stderr)
         return 1
+    # SIGTERM (a job timeout or cancellation) unwinds: the test group is
+    # killed and the workspace removed. The real checkout is never changed.
+    previous = signal.signal(signal.SIGTERM, _stop_on_sigterm)
+    try:
+        with tempfile.TemporaryDirectory(prefix="prks-planted-") as folder:
+            workspace = Path(folder) / "tree"
+            prepare_planted_workspace(ROOT, workspace)
+            return _run_planted(selection, write_json, workspace, Path(folder) / "pycache")
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _run_planted(selection: str, write_json: bool, work: Path, cache: Path) -> int:
     defects = planted_defects(selection)
     started = time.monotonic()
-    clean = _git_status(ROOT)
+    clean = _git_status(work)
     outcomes: dict[str, str] = {}
     seconds: dict[str, float] = {}
     for defect in defects:
-        _, invalid = apply_defect((ROOT / defect.path).read_text(encoding="utf-8"), defect)
+        _, invalid = apply_defect((work / defect.path).read_text(encoding="utf-8"), defect)
         if invalid is not None:
             outcomes[defect.name] = invalid
-    with tempfile.TemporaryDirectory(prefix="prks-planted-") as cache:
-        baselines: dict[str, tuple[str, float]] = {}
-        for module in sorted({d.test for d in defects if d.name not in outcomes}):
-            outcome, elapsed, output = _run_module(module, BASELINE_TIMEOUT_S, Path(cache))
-            baselines[module] = (outcome, elapsed)
-            if outcome != "passed":
-                print(f"Baseline {module}: {outcome}", file=sys.stderr)
-                print("\n".join(output.splitlines()[-40:]), file=sys.stderr)
-        if _git_status(ROOT) != clean:
-            raise RuntimeError("the checkout changed while the baselines ran")
-        for defect in defects:
-            if defect.name in outcomes:
-                continue
-            base, elapsed = baselines[defect.test]
-            if base != "passed":
-                outcomes[defect.name] = "infrastructure" if base == "infrastructure" else "baseline_failed"
-                continue
-            timeout = max(_PLANTED_MIN_TIMEOUT_S, 3 * elapsed + 60)
-            outcomes[defect.name], seconds[defect.name] = _run_defect(defect, timeout, Path(cache), clean)
-            print(f"{defect.name}: {outcomes[defect.name]} ({seconds[defect.name]:.1f} s)", flush=True)
+    baselines: dict[str, tuple[str, float]] = {}
+    for module in sorted({d.test for d in defects if d.name not in outcomes}):
+        outcome, elapsed, output = _run_module(module, BASELINE_TIMEOUT_S, cache, work)
+        baselines[module] = (outcome, elapsed)
+        if outcome != "passed":
+            print(f"Baseline {module}: {outcome}", file=sys.stderr)
+            print("\n".join(output.splitlines()[-40:]), file=sys.stderr)
+    if _git_status(work) != clean:
+        raise RuntimeError("the checkout changed while the baselines ran")
+    for defect in defects:
+        if defect.name in outcomes:
+            continue
+        base, elapsed = baselines[defect.test]
+        if base != "passed":
+            outcomes[defect.name] = "infrastructure" if base == "infrastructure" else "baseline_failed"
+            continue
+        timeout = max(_PLANTED_MIN_TIMEOUT_S, 3 * elapsed + 60)
+        outcomes[defect.name], seconds[defect.name] = _run_defect(defect, timeout, cache, clean, work)
+        print(f"{defect.name}: {outcomes[defect.name]} ({seconds[defect.name]:.1f} s)", flush=True)
     outcomes = {d.name: outcomes[d.name] for d in defects}
     total = time.monotonic() - started
     if write_json:
@@ -714,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
         return shown.returncode
     if args.target == PLANTED:
         if args.keep is not None:
-            print("pg-planted changes the checkout in place and has no workspace to keep", file=sys.stderr)
+            print("pg-planted runs in a temporary copy and has no workspace to keep", file=sys.stderr)
             return 1
         return run_planted(args.selection or "high-risk", args.json)
     if args.selection is not None:

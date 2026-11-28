@@ -7,8 +7,11 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess  # nosec B404 - fixed git fixture commands, shell=False
+import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -298,8 +301,8 @@ class PlantedDefectTests(unittest.TestCase):
     def test_a_defect_runs_mutated_and_the_file_is_restored(self):
         seen: list[str] = []
 
-        def module(name, timeout, cache):
-            seen.append((root / "m.py").read_text(encoding="utf-8"))
+        def module(name, timeout, cache, tree):
+            seen.append((tree / "m.py").read_text(encoding="utf-8"))
             return "failure", 1.0, ""
 
         with tempfile.TemporaryDirectory() as folder:
@@ -307,33 +310,33 @@ class PlantedDefectTests(unittest.TestCase):
             path = _git_repo(root, _SOURCE)
             mtime = path.stat().st_mtime_ns
             clean = mutation_testing._git_status(root)
-            with mock.patch.object(mutation_testing, "ROOT", root), \
-                    mock.patch.object(mutation_testing, "_run_module", module):
-                self.assertEqual(mutation_testing._run_defect(_DEFECT, 60, root, clean), ("killed_assertion", 1.0))
+            with mock.patch.object(mutation_testing, "_run_module", module):
+                self.assertEqual(mutation_testing._run_defect(_DEFECT, 60, root, clean, root),
+                                 ("killed_assertion", 1.0))
             self.assertEqual(seen, [_SOURCE.replace("if ok:", "if False:")])
             self.assertEqual(path.read_text(encoding="utf-8"), _SOURCE)
             self.assertEqual(path.stat().st_mtime_ns, mtime)
             self.assertEqual(mutation_testing._git_status(root), "")
 
     def test_a_run_that_changes_the_checkout_stops_after_restoring_the_file(self):
-        def module(name, timeout, cache):
-            (root / "stray.txt").write_text("x", encoding="utf-8")
-            raise_after = "passed"
-            return raise_after, 1.0, ""
+        def module(name, timeout, cache, tree):
+            (tree / "stray.txt").write_text("x", encoding="utf-8")
+            return "passed", 1.0, ""
 
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             path = _git_repo(root, _SOURCE)
-            with mock.patch.object(mutation_testing, "ROOT", root), \
-                    mock.patch.object(mutation_testing, "_run_module", module), \
+            with mock.patch.object(mutation_testing, "_run_module", module), \
                     self.assertRaisesRegex(RuntimeError, "checkout changed"):
-                mutation_testing._run_defect(_DEFECT, 60, root, "")
+                mutation_testing._run_defect(_DEFECT, 60, root, "", root)
             self.assertEqual(path.read_text(encoding="utf-8"), _SOURCE)
 
     def _run_planted(self, defects, modules):
         """run_planted over ``defects`` in a scratch repo; ``modules`` maps (module, mutated) to an outcome."""
-        def module(name, timeout, cache):
-            mutated = (root / "m.py").read_text(encoding="utf-8") != _SOURCE
+        def module(name, timeout, cache, tree):
+            self.assertNotEqual(tree, root)
+            self.assertEqual((root / "m.py").read_text(encoding="utf-8"), _SOURCE, "the checkout is never mutated")
+            mutated = (tree / "m.py").read_text(encoding="utf-8") != _SOURCE
             return modules[(name, mutated)], 2.0, ""
 
         with tempfile.TemporaryDirectory() as folder:
@@ -382,6 +385,51 @@ class PlantedDefectTests(unittest.TestCase):
         })
         self.assertEqual(code, 1)
         self.assertEqual(result["stats"]["infrastructure"], 2)
+
+    def test_sigterm_stops_the_test_group_and_never_leaves_a_defect_in_the_checkout(self):
+        # A real runner process on a scratch repository; its one test module sleeps once mutated.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "repo"
+            root.mkdir()
+            path = _git_repo(root, _SOURCE)
+            marker = Path(folder) / "child.pid"
+            (root / "test_slow.py").write_text(
+                "import os, pathlib, time, unittest\n\n\n"
+                "class Slow(unittest.TestCase):\n"
+                "    def test_slow(self):\n"
+                "        if 'if False:' in pathlib.Path('m.py').read_text():\n"
+                f"            pathlib.Path({str(marker)!r}).write_text(str(os.getpid()))\n"
+                "            time.sleep(120)\n", encoding="utf-8")
+            driver = (
+                "import sys\n"
+                f"sys.path.insert(0, {str(ROOT)!r})\n"
+                "from pathlib import Path\n"
+                "from scripts.ci import mutation_testing as m\n"
+                "from scripts.ci.planted_defects import Defect\n"
+                f"m.ROOT = Path({str(root)!r})\n"
+                "m.DEFECTS = (Defect('x-slow', 'm.py', 'if ok:\\n', 'if False:\\n', 'test_slow'),)\n"
+                "sys.exit(m.run_planted('all'))\n"
+            )
+            env = {**os.environ, "PRKS_TEST_DATABASE_URL": "postgresql://unused", "TMPDIR": folder}
+            env.pop("GITHUB_OUTPUT", None)
+            env.pop("GITHUB_STEP_SUMMARY", None)
+            with subprocess.Popen([sys.executable, "-c", driver], env=env, cwd=folder,  # nosec B603
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as runner:
+                deadline = time.monotonic() + 60
+                while not marker.exists():
+                    self.assertIsNone(runner.poll(), "the runner ended before the defect ran")
+                    self.assertLess(time.monotonic(), deadline, "the mutated test never started")
+                    time.sleep(0.05)
+                time.sleep(0.2)
+                child = int(marker.read_text(encoding="utf-8"))
+                self.assertEqual(path.read_text(encoding="utf-8"), _SOURCE, "the checkout is never mutated")
+                runner.send_signal(signal.SIGTERM)
+                self.assertEqual(runner.wait(timeout=30), 128 + signal.SIGTERM)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(child, 0)
+            self.assertEqual(path.read_text(encoding="utf-8"), _SOURCE)
+            self.assertEqual(mutation_testing._git_status(root), "?? test_slow.py\n")
+            self.assertEqual([p.name for p in Path(folder).iterdir() if p.name.startswith("prks-planted-")], [])
 
     def test_a_run_without_a_database_server_is_refused(self):
         with mock.patch.dict(os.environ, {"PRKS_TEST_DATABASE_URL": ""}), redirect_stderr(io.StringIO()) as err:
