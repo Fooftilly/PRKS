@@ -1,0 +1,561 @@
+/**
+ * Generated event orders for the Research Notes editor (#1517). The real
+ * `works.js` editor session, `work-notes-state.js` and the editor-recovery
+ * runtime run against the Work note queue double, a fake IndexedDB, and an
+ * EasyMDE stand-in that keeps the real change handler and ACK subscriber.
+ *
+ * Two tables below are the contract: STATUS_CLAIMS says what each status text
+ * claims and the evidence that claim needs, and EVENTS says when each event
+ * may happen and what it does to the user's intent. Every generated order
+ * checks both after every step, and checks convergence when it ends.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
+import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
+import worksSource from '../../../../frontend/js/components/works.js?raw'
+import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
+import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
+import workNoteRecoverySource from '../../../../frontend/js/work-note-recovery.js?raw'
+import { TEST_NAMES, createFakeBrowser } from '../../lifecycle/editor-recovery/test-support/fake-env'
+import { createFakeIdb, settle } from '../../lifecycle/editor-recovery/test-support/fake-idb'
+import { createNoteQueue, memoryStorage, startRecoveryPage, type NoteRow, type RecoveryPage } from './test-support/work-note-harness'
+
+const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
+
+type Ctx = {
+  tabId: string
+  generation: number
+  destroyed: boolean
+  ui: { workResearchNoteSession: { state: string } | null; researchNotesRecovery?: { candidates?: unknown[] } | null }
+  root: HTMLElement
+  timers: Map<string, unknown>
+  setTimer: (name: string, tid: unknown) => void
+  clearTimer: (name: string) => void
+  setEntity: (type: string, value: unknown) => void
+  getEntity: (type: string) => { id: string; text_content?: string } | null
+  getResource: (name: string) => unknown
+  resourceTicket: () => unknown
+  beginRoute: (route: { name: string; params: { workId: string } }) => number
+}
+
+type W = Record<string, unknown> & {
+  eval: (code: string) => void
+  prksMountTabContext: (tabId: string, host: HTMLElement) => void
+  prksGetTabContext: (tabId: string) => Ctx
+  prksDestroyAllTabContexts: () => void
+  prksResetResearchDraftsForTest: () => void
+  prksEnqueueWorkResearchNotesSave: (ctx: Ctx, workId: string) => Promise<unknown>
+  prksFlushPendingWorkResearchNotes: (ctx: Ctx) => void
+  prksResearchNotesTextForWork: (workId: string, serverText: string, ctx: Ctx) => string
+  prksEnsureWorkNotesBase: (ctx: Ctx, work: object) => Promise<unknown>
+  prksRememberWorkNotesCanonical: (ctx: Ctx, work: object, source?: string) => unknown
+  prksBindWorkNotesSync: (ctx: Ctx) => void
+  prksRefreshPendingWorkNotes: () => Promise<unknown>
+  prksRestoreResearchNotesRecovery: (ctx: Ctx, work: object) => Promise<unknown>
+  initEasyMDE: (ctx: Ctx, work: { id: string }, ticket: unknown) => void
+}
+const win = window as unknown as W
+
+const WORK = 'w1'
+const OTHER_WORK = 'w2'
+const SAVED = 'Saved note.'
+const DEBOUNCE = 'saveNotesTimeout'
+const BUSY_RETRY = 'researchNotesBusyRetry'
+
+/* ---- the world: server, queue, reads, page and editor ---- */
+
+const server = { text: SAVED, revision: 5 }
+const sync = createNoteQueue(server)
+const browser = createFakeBrowser()
+let idb = createFakeIdb()
+let session = browser.sessionStorageWith({ [TEST_NAMES.runtimeSessionKey]: 'r-' + 'a'.repeat(32) })
+let local = memoryStorage()
+let page: RecoveryPage | null = null
+let pageSeq = 0
+let revision = 5
+
+/* An editor read answers when a `read` event lets it, with what the server
+ * held when the read started. Reads while a Work opens answer at once. */
+type HeldRead = { answer: unknown; resolve: (value: unknown) => void; page: number }
+let heldReads: HeldRead[] = []
+let opening = false
+
+function readAnswer(type: string, workId: string) {
+  return {
+    value: type === 'work'
+      ? { id: workId, text_content: workId === WORK ? server.text : '', private_notes: '' }
+      : { work_id: workId, research_note_revision: workId === WORK ? server.revision : 0, private_note_revision: 0 },
+    source: 'server',
+    cachedAt: null,
+  }
+}
+
+/* The EasyMDE surface works.js uses. The change handler is the real one. */
+type Mde = { text: string; handlers: Map<string, () => void> }
+let editors: Mde[] = []
+class FakeEasyMDE {
+  record: Mde
+  codemirror: { getInputField: () => HTMLElement; on: (e: string, h: () => void) => void; off: (e: string, h: () => void) => void }
+  constructor(options: { element: HTMLTextAreaElement }) {
+    const record: Mde = { text: options.element.value, handlers: new Map() }
+    this.record = record
+    editors.push(record)
+    const input = document.createElement('textarea')
+    this.codemirror = {
+      getInputField: () => input,
+      on: (event, handler) => { record.handlers.set(event, handler) },
+      off: (event, handler) => { if (record.handlers.get(event) === handler) record.handlers.delete(event) },
+    }
+  }
+  value(next?: string) {
+    if (next === undefined) return this.record.text
+    this.record.text = next
+    return undefined
+  }
+  toTextArea() {}
+  cleanup() {}
+  markdown(text: string) { return text }
+}
+
+function startPage() {
+  page = startRecoveryPage({ browser, name: 'page-' + ++pageSeq, idb, session, local, withoutLocks: false })
+}
+
+let ctx: Ctx | null = null
+
+/* The editor's own debounce and busy-retry timers fire only through the
+ * `autosave` and `retry` events, so a generated order is replayable. */
+function holdEditorTimers(owner: Ctx) {
+  const setTimer = owner.setTimer.bind(owner)
+  owner.setTimer = (name, tid) => {
+    setTimer(name, tid)
+    if (name === DEBOUNCE || name === BUSY_RETRY) clearTimeout(tid as ReturnType<typeof setTimeout>)
+  }
+}
+
+/** The Work route's mount order: notes state, restore, then the editor. */
+async function openWork(tabId = 'tab-1'): Promise<Ctx> {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  win.prksMountTabContext(tabId, host)
+  const owner = win.prksGetTabContext(tabId)
+  holdEditorTimers(owner)
+  await routeTo(owner, WORK)
+  return owner
+}
+
+async function routeTo(owner: Ctx, workId: string) {
+  opening = true
+  try {
+    owner.beginRoute({ name: 'work', params: { workId } })
+    owner.root.innerHTML = '<div data-prks-role="editor-status"></div><textarea data-prks-role="research-notes-editor"></textarea>'
+    const work = { id: workId, text_content: workId === WORK ? server.text : '', private_notes: '' }
+    owner.setEntity('work', work)
+    win.prksBindWorkNotesSync(owner)
+    await page!.rt.start()
+    await win.prksRefreshPendingWorkNotes()
+    win.prksRememberWorkNotesCanonical(owner, { ...work }, 'server')
+    await win.prksEnsureWorkNotesBase(owner, { ...work })
+    if (workId === WORK) await win.prksRestoreResearchNotesRecovery(owner, { id: workId })
+    const field = owner.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
+    field.value = win.prksResearchNotesTextForWork(workId, work.text_content, owner)
+    win.initEasyMDE(owner, { id: workId }, owner.resourceTicket())
+  } finally {
+    opening = false
+  }
+}
+
+function liveEditor(): Mde | null {
+  if (!ctx || ctx.destroyed) return null
+  const notes = ctx.getResource('workNotes') as { workId: string; editor: { record: Mde } } | null
+  return notes && notes.workId === WORK ? notes.editor.record : null
+}
+
+function statusText(): string {
+  const el = ctx?.root.querySelector('[data-prks-role="editor-status"]') as HTMLElement | null
+  return el ? (el.innerText ?? el.textContent ?? '') : ''
+}
+
+/** The page goes away: what it committed or held in localStorage stays. */
+async function unload(w: World, newTab: boolean) {
+  await settle()
+  page!.rt.writers.writeEmergencyNow()
+  page!.window.dispatchEvent(new Event('pagehide'))
+  page!.rt.dispose()
+  page!.locks.releaseAll()
+  win.prksResetResearchDraftsForTest()
+  win.prksDestroyAllTabContexts()
+  document.body.innerHTML = ''
+  heldReads = heldReads.filter((read) => read.page !== pageSeq)
+  await settle()
+  if (newTab) session = browser.sessionStorageWith()
+  startPage()
+  ctx = await openWork()
+  /* Restore is automatic only when it cannot overwrite anything. Otherwise
+   * the newest edit waits in Review, and the editor shows the queued body. */
+  const shown = liveEditor()?.text
+  if (shown !== undefined && shown !== w.typed && (await reviewBodies()).includes(w.typed)) {
+    w.review.push(w.typed)
+    w.typed = shown
+  }
+}
+
+async function reviewBodies(): Promise<string[]> {
+  const candidates = (ctx?.ui.researchNotesRecovery?.candidates ?? []) as Array<{ draftId: string }>
+  const bodies = await Promise.all(candidates.map((c) => page!.rt.store.getBody(c.draftId)))
+  return bodies.map((row) => (row ? row.body : null)).filter((body): body is string => body !== null)
+}
+
+async function recoveryBodies(): Promise<string[]> {
+  const records = (await page!.rt.store.listAll()).filter((r) => r.status !== 'discarded')
+  const bodies = await Promise.all(records.map((r) => page!.rt.store.getBody(r.draftId)))
+  return bodies.map((row) => (row ? row.body : null)).filter((body): body is string => body !== null)
+}
+
+/* ---- the model: what the user typed, and what may be claimed ---- */
+
+type World = {
+  /** The newest body the user typed: the intent no step may lose. */
+  typed: string
+  /** A row reached `conflict`: convergence then needs the user. */
+  conflicted: boolean
+  /** Edits a reload left in Review: kept for the user, never dropped. */
+  review: string[]
+  trace: EventName[]
+  /** Open defects this order checks without their gap allowance. */
+  strict: Set<string>
+  words: number
+}
+
+type Observed = { editor: string | null; server: string; rows: NoteRow[]; status: string }
+
+const NOT_SAVED = 'Not saved: this note changed elsewhere. Edit to save it again.'
+
+type Claim = {
+  claim: string
+  holds: (o: Observed) => boolean
+  /** An open defect: what master shows instead. Generated orders accept it; its own sequence does not. */
+  gap?: { issue: string; shows: (o: Observed) => boolean }
+}
+
+/**
+ * Status table. Each status the editor may show, the claim it makes, and
+ * the evidence the claim needs. A status not in this table fails the order.
+ */
+const STATUS_CLAIMS: Record<string, Claim> = {
+  '': { claim: 'nothing', holds: () => true },
+  'Drafting...': { claim: 'an edit is not saved yet', holds: () => true },
+  'Saving...': { claim: 'a save has started', holds: () => true },
+  'Restored unsaved changes': { claim: 'recovered text is shown, not saved', holds: (o) => o.editor !== null },
+  'Waiting to sync': {
+    claim: 'the shown body is queued and will sync',
+    holds: (o) => o.server === o.editor || o.rows.some((r) => r.status === 'pending' && r.payload.text === o.editor),
+    // The sync runtime emits no Research Notes event when a row conflicts.
+    gap: { issue: '#609', shows: (o) => o.rows.some((r) => r.status === 'conflict' && r.payload.text === o.editor) },
+  },
+  'All changes saved': {
+    claim: 'the server holds the shown body and nothing queued will change it',
+    holds: (o) => o.editor === o.server && o.rows.every((r) => r.status === 'conflict' || r.payload.text === o.editor),
+  },
+  'Still syncing — wait or resolve the conflict in Diagnostics': { claim: 'the shown body waits behind an earlier save', holds: () => true },
+  'This note needs a decision in Diagnostics': { claim: 'a save conflicts', holds: (o) => o.rows.some((r) => r.status === 'conflict') },
+  [NOT_SAVED]: { claim: 'the shown body is not saved and waits for an edit', holds: (o) => o.editor !== o.server },
+}
+
+function liveRows(): NoteRow[] {
+  return sync.rows().filter((r) => r.entity_id === WORK && r.operation === 'SET_WORK_RESEARCH_NOTE')
+}
+
+function oldestRow(match: (r: NoteRow) => boolean): NoteRow | undefined {
+  return liveRows().find(match)
+}
+
+type EventName =
+  | 'edit' | 'rapid-edit' | 'cancel' | 'autosave' | 'settle' | 'send-fails' | 'ack'
+  | 'conflict' | 'retry' | 'read' | 'navigate' | 'owner-replaced' | 'reload' | 'close-tab'
+
+/**
+ * Event table. `group` names the issue's column the event exercises; `when`
+ * says when the event may happen; `run` drives the real editor and returns
+ * the user's new intent when the event changes it.
+ */
+const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
+  edit: {
+    group: 'dirty',
+    when: () => liveEditor() !== null,
+    run: (w) => type(w, w.typed + ' w' + ++w.words),
+  },
+  'rapid-edit': {
+    group: 'dirty',
+    when: () => liveEditor() !== null,
+    run: (w) => {
+      type(w, w.typed + ' r' + ++w.words)
+      type(w, w.typed + ' r' + ++w.words)
+    },
+  },
+  cancel: {
+    group: 'cancel',
+    // The user types the acknowledged body back: A -> B -> A.
+    when: (w) => liveEditor() !== null && w.typed !== server.text,
+    run: (w) => type(w, server.text),
+  },
+  autosave: {
+    group: 'autosave',
+    when: () => !!ctx && ctx.timers.has(DEBOUNCE),
+    // What the debounce callback does when it fires.
+    run: () => {
+      ctx!.clearTimer(DEBOUNCE)
+      void win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+    },
+  },
+  settle: { group: 'autosave', when: () => true, run: () => settle() },
+  'send-fails': {
+    group: 'autosave',
+    // The sync runtime sent the row and the request failed: attempted, so immutable.
+    when: () => !!oldestRow((r) => r.status === 'pending' && r.attempt_count === 0),
+    run: () => {
+      sync.attempt(oldestRow((r) => r.status === 'pending' && r.attempt_count === 0)!.op_id)
+      sync.changed()
+    },
+  },
+  ack: {
+    group: 'acknowledged',
+    when: () => !!oldestRow((r) => r.status === 'pending'),
+    run: () => sync.ack(oldestRow((r) => r.status === 'pending')!.op_id, ++revision),
+  },
+  conflict: {
+    group: 'conflict',
+    when: () => !!oldestRow((r) => r.status === 'pending'),
+    run: (w) => {
+      w.conflicted = true
+      sync.conflict(oldestRow((r) => r.status === 'pending')!.op_id)
+    },
+  },
+  retry: {
+    group: 'autosave',
+    // A sync wake: the busy retry checks again, as its fallback timer would.
+    when: () => true,
+    run: () => sync.changed(),
+  },
+  read: {
+    group: 'acknowledged',
+    when: () => heldReads.length > 0,
+    run: async () => {
+      const read = heldReads.shift()!
+      read.resolve(read.answer)
+      await settle()
+    },
+  },
+  navigate: {
+    group: 'owner replacement',
+    when: () => !!ctx,
+    // Leave to another Work through the leave flush, then come back.
+    run: async () => {
+      win.prksFlushPendingWorkResearchNotes(ctx!)
+      await routeTo(ctx!, OTHER_WORK)
+      await routeTo(ctx!, WORK)
+    },
+  },
+  'owner-replaced': {
+    group: 'owner replacement',
+    when: () => !!ctx,
+    // A same-Work refresh: a new route generation and editor, no leave flush.
+    run: () => routeTo(ctx!, WORK),
+  },
+  reload: { group: 'reload', when: () => !!ctx, run: (w) => unload(w, false) },
+  'close-tab': { group: 'reload', when: () => !!ctx, run: (w) => unload(w, true) },
+}
+
+function type(w: World, text: string) {
+  const editor = liveEditor()!
+  editor.text = text
+  editor.handlers.get('change')!()
+  w.typed = text
+}
+
+function observe(): Observed {
+  const editor = liveEditor()
+  return { editor: editor ? editor.text : null, server: server.text, rows: liveRows(), status: statusText() }
+}
+
+/** The claims, checked after every step. */
+function checkClaims(w: World, after: string) {
+  const o = observe()
+  const row = STATUS_CLAIMS[o.status]
+  expect(row, `${after}: status "${o.status}" is not in the status table`).toBeDefined()
+  const known = !!row!.gap && !w.strict.has(row!.gap.issue) && row!.gap.shows(o)
+  expect(row!.holds(o) || known, `${after}: "${o.status}" claims ${row!.claim}; ${JSON.stringify(o)}`).toBe(true)
+  // The editor never drops or replaces what the user typed.
+  if (o.editor !== null) expect(o.editor, `${after}: editor lost the newest edit`).toBe(w.typed)
+}
+
+/** Every remaining save completes, then the server holds the newest edit. */
+async function drain(w: World) {
+  for (let round = 0; round < 40; round++) {
+    await settle()
+    if (ctx!.timers.has(DEBOUNCE)) await EVENTS.autosave.run(w)
+    while (heldReads.length) await EVENTS.read.run(w)
+    const pending = oldestRow((r) => r.status === 'pending')
+    if (pending) sync.ack(pending.op_id, ++revision)
+    else sync.changed()
+    await settle()
+    const idle = !pending && !ctx!.timers.has(DEBOUNCE) && heldReads.length === 0
+    if (idle && (server.text === w.typed || (w.conflicted && round > 2))) break
+  }
+}
+
+/**
+ * Runs one order. `next` names each event in turn; a fixed order requires
+ * every event to be possible, a generated one picks only possible events.
+ */
+async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
+  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict) }
+  ctx = await openWork()
+  checkClaims(w, 'open')
+  for (let step = 1; ; step++) {
+    const name = next(w, step)
+    if (!name) break
+    w.trace.push(name)
+    const event = EVENTS[name]
+    expect(event.when(w), `${w.trace.join(' ')}: ${name} is not possible here`).toBe(true)
+    await event.run(w)
+    checkClaims(w, w.trace.join(' '))
+  }
+  await drain(w)
+  checkClaims(w, `${w.trace.join(' ')} (drained)`)
+  const kept = await recoveryBodies()
+  for (const body of w.review) expect(kept, 'a body in Review stays until the user decides').toContain(body)
+  if (w.conflicted || observe().status === NOT_SAVED) {
+    // The user resolves a conflict, or edits again after "Not saved"; until
+    // then the newest edit is still held.
+    expect([observe().editor, server.text, ...liveRows().map((r) => r.payload.text)]).toContain(w.typed)
+    return w
+  }
+  expect(server.text, `${w.trace.join(' ')}: the server holds the newest edit`).toBe(w.typed)
+  expect(liveRows(), 'nothing stays queued').toEqual([])
+  expect(liveEditor()!.text).toBe(w.typed)
+  return w
+}
+
+function fixed(order: readonly EventName[]) {
+  return (_w: World, step: number) => order[step - 1] ?? null
+}
+
+/* ---- generation: seeded, bounded ---- */
+
+function rng(seed: number) {
+  let a = seed >>> 0
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const WEIGHTS: Array<[EventName, number]> = [
+  ['edit', 5], ['rapid-edit', 2], ['cancel', 1], ['autosave', 5], ['settle', 4],
+  ['send-fails', 3], ['ack', 5], ['conflict', 1], ['retry', 3], ['read', 4],
+  ['navigate', 1], ['owner-replaced', 1], ['reload', 1], ['close-tab', 1],
+]
+
+/** Picks a possible event by weight from the seeded stream, for `length` steps. */
+function generated(seed: number, length: number) {
+  const random = rng(seed)
+  return (w: World, step: number): EventName | null => {
+    if (step > length) return null
+    const possible = WEIGHTS.filter(([name]) => EVENTS[name].when(w))
+    let roll = random() * possible.reduce((sum, [, weight]) => sum + weight, 0)
+    return possible.find(([, weight]) => (roll -= weight) < 0)![0]
+  }
+}
+
+const SEED = 1517
+const ORDERS = 32
+const LENGTH = 14
+
+/* ---- lifecycle ---- */
+
+beforeAll(() => {
+  win.prksSync = sync
+  win.EasyMDE = FakeEasyMDE
+  win.prksOfflineReadEntity = (type: string, workId: string) => {
+    const answer = readAnswer(type, workId)
+    if (opening) return Promise.resolve(answer)
+    return new Promise((resolve) => { heldReads.push({ answer, resolve, page: pageSeq }) })
+  }
+  win.prksOfflineInvalidateEntity = async () => undefined
+  win.eval(ownerResourceSource)
+  win.eval(tabContextSource)
+  win.eval(workNotesStateSource)
+  win.eval(workNoteRecoverySource)
+  win.eval(worksSource)
+})
+
+beforeEach(() => {
+  idb = createFakeIdb()
+  session = browser.sessionStorageWith({ [TEST_NAMES.runtimeSessionKey]: 'r-' + 'a'.repeat(32) })
+  local = memoryStorage()
+  sync.reset()
+  server.text = SAVED
+  server.revision = 5
+  revision = 5
+  heldReads = []
+  editors = []
+  ctx = null
+  startPage()
+})
+
+afterEach(async () => {
+  page!.rt.dispose()
+  page!.locks.releaseAll()
+  win.prksResetResearchDraftsForTest()
+  win.prksDestroyAllTabContexts()
+  document.body.innerHTML = ''
+  heldReads = []
+  await settle()
+})
+
+describe('Research Notes tables', () => {
+  it('give every event a group from the issue and a weight', () => {
+    const groups = new Set(Object.values(EVENTS).map((event) => event.group))
+    expect([...groups].sort()).toEqual(['acknowledged', 'autosave', 'cancel', 'conflict', 'dirty', 'owner replacement', 'reload'])
+    expect(new Set(WEIGHTS.map(([name]) => name))).toEqual(new Set(Object.keys(EVENTS)))
+  })
+})
+
+describe('Research Notes defect sequences', () => {
+  // #465: text typed after a failed send was never saved, yet read as saved.
+  it('#465 keeps a body typed behind a failed send and saves it', async () => {
+    const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'send-fails', 'edit', 'autosave', 'settle', 'ack', 'retry', 'settle', 'ack', 'settle']))
+    expect(w.words).toBe(2)
+  })
+
+  // #465, second half: an older body's acknowledgement read as saving the shown body.
+  it('#465 does not read as saved when an older body is acknowledged after leave, return and A -> B -> A', () =>
+    runOrder(fixed(['rapid-edit', 'autosave', 'settle', 'navigate', 'send-fails', 'navigate', 'cancel', 'autosave', 'ack', 'settle'])))
+
+  // #609: a refused save still read as queued. Expected to fail until #609 lands.
+  it.fails('#609 does not say "Waiting to sync" for a body the server refused', () =>
+    runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']), ['#609']))
+
+  // #466: text typed in the last seconds before a reload or tab close was lost.
+  // The saved note did not change, so the text comes back in the same pane without Review.
+  for (const leave of ['reload', 'close-tab'] as const) {
+    it(`#466 restores text typed just before a ${leave}`, async () => {
+      expect((await runOrder(fixed(['edit', leave]))).review).toEqual([])
+    })
+    it(`#466 restores text typed behind a failed send before a ${leave}`, async () => {
+      expect((await runOrder(fixed(['edit', 'autosave', 'settle', 'send-fails', 'edit', leave]))).review).toEqual([])
+    })
+  }
+})
+
+describe('Research Notes generated orders', () => {
+  for (let i = 0; i < ORDERS; i++) {
+    it(`seed ${SEED + i}`, async () => {
+      await runOrder(generated(SEED + i, LENGTH))
+    })
+  }
+})
