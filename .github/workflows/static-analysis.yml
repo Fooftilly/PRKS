@@ -11,6 +11,8 @@ on:
         type: string
         default: ""
 
+permissions: {}
+
 concurrency:
   group: static-analysis-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -136,6 +138,70 @@ jobs:
         env:
           PRKS_DIFF_BASE: ${{ steps.diff-base.outputs.base }}
         run: python scripts/check_correlated_catalog_counts.py --base "$PRKS_DIFF_BASE"
+
+  import-linter:
+    permissions:
+      contents: read
+    # Advisory: not a required check until its contracts have a track record.
+    name: Import Linter layer contracts (advisory)
+    # A finding must not fail the nightly master CI conclusion.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Classify documentation-only PR (fail closed)
+        id: docs-scope
+        shell: bash
+        env:
+          PRKS_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PRKS_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          docs_only=false
+          if [[ "$PRKS_EVENT_NAME" == "pull_request" && "$PRKS_PR_BASE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            if git fetch --no-tags --depth=1 origin "$PRKS_PR_BASE_SHA"; then
+              # The PR checkout is untrusted: use the reviewed classifier from
+              # the immutable base, not the PR's possibly modified selector.
+              if base_classifier="$(mktemp)"; then
+                if git show "$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py" > "$base_classifier"; then
+                  decision="$(python "$base_classifier" --base "$PRKS_PR_BASE_SHA")" || decision=false
+                  if [[ "$decision" == "true" ]]; then
+                    docs_only=true
+                  fi
+                else
+                  echo "::warning::Docs classifier absent from base; running full tests."
+                fi
+                rm -f "$base_classifier"
+              else
+                echo "::warning::Failed to allocate classifier file; running full tests."
+              fi
+            else
+              echo "::warning::Could not fetch immutable PR base; running full tests."
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        if: steps.docs-scope.outputs.docs_only != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install pinned Import Linter
+        if: steps.docs-scope.outputs.docs_only != 'true'
+        run: python scripts/ci/install_pinned_python.py imports
+
+      - name: Check the import-layer contracts in .importlinter
+        if: steps.docs-scope.outputs.docs_only != 'true'
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: lint-imports --no-cache
 
   pyright:
     permissions:

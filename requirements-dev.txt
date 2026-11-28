@@ -29,3 +29,6 @@ pytest==9.2.0
 # Installed only by the dedicated Schemathesis workflow.
 schemathesis==4.33.4
 
+# Python import-layer contracts in .importlinter (#651). Installed only by the
+# advisory Import Linter job in Fast Static Analysis.
+import-linter==2.17
