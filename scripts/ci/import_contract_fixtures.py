@@ -222,7 +222,7 @@ def positive_fixture(tree: Path, contract: Contract) -> None:
 
 
 def copy_backend(root: Path, dest: Path) -> None:
-    listed = subprocess.run(
+    listed = subprocess.run(  # nosec B603,B607 - fixed git argv
         ["git", "-C", str(root), "ls-files", "-z", "--", "backend"],
         check=True,
         capture_output=True,
@@ -236,7 +236,7 @@ def copy_backend(root: Path, dest: Path) -> None:
 
 def lint(tree: Path, contract_id: str) -> tuple[int, str]:
     env = {**os.environ, "PYTHONPATH": str(tree)}
-    done = subprocess.run(
+    done = subprocess.run(  # nosec B603,B607 - fixed argv; the contract id comes from CONTRACTS
         ["lint-imports", "--no-cache", "--no-logo", "--contract", contract_id],
         cwd=tree,
         env=env,
