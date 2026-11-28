@@ -87,6 +87,34 @@ class CslFormatTests(unittest.TestCase):
                 self.assertEqual(item({"year": unparsed}).get("issued"), None)
         self.assertEqual(item({"published_date": "950-01-01"}).get("issued"), None)
 
+    def test_month_and_day_boundaries_in_issued_and_accessed(self):
+        url = "https://e.x"
+        for text, parts in (
+            ("2020", [2020]),
+            ("2020-00", [2020]),
+            ("2020-01", [2020, 1]),
+            ("2020-12", [2020, 12]),
+            ("2020-13", [2020]),
+            ("2020-00-15", [2020]),
+            ("2020-01-15", [2020, 1, 15]),
+            ("2020-12-15", [2020, 12, 15]),
+            ("2020-13-15", [2020]),
+            ("2020-01-01", [2020, 1, 1]),
+            ("2020-01-31", [2020, 1, 31]),
+            ("2020-01-32", [2020, 1]),
+            ("2020-04-30", [2020, 4, 30]),
+            ("2020-04-31", [2020, 4]),
+            ("2020-12-31", [2020, 12, 31]),
+            ("2020-01-00", [2020, 1]),
+            ("2024-02-29", [2024, 2, 29]),
+            ("2023-02-28", [2023, 2, 28]),
+            ("2023-02-29", [2023, 2]),
+        ):
+            with self.subTest(date=text):
+                self.assertEqual(item({"published_date": text})["issued"], {"date-parts": [parts]})
+                accessed = item({"source_url": url, "urldate": text}).get("accessed")
+                self.assertEqual(accessed, {"date-parts": [parts]} if len(parts) == 3 else None)
+
     def test_fields_map_and_empty_ones_are_left_out(self):
         cited = item({"journal": " J ", "publisher": "", "location": "Paris;  ;New   York", "pages": "3--4",
                       "isbn": "1", "doi": "10.1/x", "abstract": "A", "edition": "2", "volume": "", "issue": "7"})

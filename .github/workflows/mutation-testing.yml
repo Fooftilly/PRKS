@@ -47,8 +47,10 @@ jobs:
     # Each leg sets only its own output, so the merged outputs hold every target.
     outputs:
       result-byte-range: ${{ steps.run.outputs.result-byte-range }}
+      result-csl-format: ${{ steps.run.outputs.result-csl-format }}
       result-docs-only-ci: ${{ steps.run.outputs.result-docs-only-ci }}
       result-entity-ids: ${{ steps.run.outputs.result-entity-ids }}
+      result-metadata-rules: ${{ steps.run.outputs.result-metadata-rules }}
       result-pdf-byte-mentions: ${{ steps.run.outputs.result-pdf-byte-mentions }}
       result-research-markup: ${{ steps.run.outputs.result-research-markup }}
       result-sync-envelope: ${{ steps.run.outputs.result-sync-envelope }}
@@ -61,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [byte-range, docs-only-ci, entity-ids, pdf-byte-mentions, research-markup, sync-envelope, tag-color, text-identity, ts-search-codec, ts-sync-reconcile, ts-workspace]
+        target: [byte-range, csl-format, docs-only-ci, entity-ids, metadata-rules, pdf-byte-mentions, research-markup, sync-envelope, tag-color, text-identity, ts-search-codec, ts-sync-reconcile, ts-workspace]
     steps:
       - name: Checkout PRKS
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

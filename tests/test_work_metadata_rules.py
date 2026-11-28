@@ -248,6 +248,62 @@ class ResultBoundTests(unittest.TestCase):
         self.assertEqual(preview, "\U0001f9ea" * len(preview))
         self.assertLessEqual(meta.serialized_result_bytes(result), meta.MAX_DURABLE_RESULT_BYTES)
 
+    def assert_longest_fitting_preview(self, result: dict, current: str) -> None:
+        preview = result["current_preview"]
+        self.assertTrue(current.startswith(preview))
+        self.assertLessEqual(meta.serialized_result_bytes(result), meta.MAX_DURABLE_RESULT_BYTES)
+        longer = {**result, "current_preview": current[:len(preview) + 1]}
+        self.assertGreater(meta.serialized_result_bytes(longer), meta.MAX_DURABLE_RESULT_BYTES)
+
+    def test_a_result_that_fits_is_unchanged(self) -> None:
+        result = {"code": "REVISION_CONFLICT", "current_revision": 1, **meta.disagreement("journal", "A", "B")}
+        expected = dict(result)
+        self.assertIs(meta.fit_terminal_result(result, "A", "B"), result)
+        self.assertEqual(result, expected)
+
+    def test_a_control_character_preview_is_the_longest_prefix_that_fits(self) -> None:
+        current = "\x01" * 400
+        result = meta.fit_terminal_result({"code": "REVISION_CONFLICT", "current_revision": 1,
+                                           **meta.bounded_disagreement(current, "D")}, current, "D")
+        self.assertEqual(set(result), {"code", "current_revision", "current_preview", "current_bytes",
+                                       "requested_bytes"})
+        self.assertEqual((result["current_bytes"], result["requested_bytes"]), (400, 1))
+        self.assertLess(len(result["current_preview"]), 400)
+        self.assert_longest_fitting_preview(result, current)
+
+    def test_full_values_that_do_not_fit_become_a_preview_then_shorten(self) -> None:
+        current, desired = "\x01" * 500, "\x02" * 500
+        result = meta.fit_terminal_result({"code": "REVISION_CONFLICT", "current_revision": 1,
+                                           **meta.disagreement("journal", current, desired)}, current, desired)
+        self.assertNotIn("current_value", result)
+        self.assertNotIn("requested_value", result)
+        self.assertEqual((result["current_bytes"], result["requested_bytes"]), (500, 500))
+        self.assert_longest_fitting_preview(result, current)
+
+    def test_full_values_that_fit_as_a_preview_keep_the_whole_preview(self) -> None:
+        current, desired = "\x01" * 300, "x" * 300
+        result = meta.fit_terminal_result({"code": "REVISION_CONFLICT", "current_revision": 1,
+                                           **meta.disagreement("journal", current, desired)}, current, desired)
+        self.assertEqual(result, {"code": "REVISION_CONFLICT", "current_revision": 1, "current_preview": current,
+                                  "current_bytes": 300, "requested_bytes": 300})
+
+    def test_a_current_value_alone_also_degrades(self) -> None:
+        current = "\x01" * 400
+        result = meta.fit_terminal_result({"code": "REVISION_CONFLICT", "current_value": current}, current, "D")
+        self.assertNotIn("current_value", result)
+        self.assert_longest_fitting_preview(result, current)
+
+    def test_a_preview_is_empty_when_nothing_else_leaves_room(self) -> None:
+        current = "\x01" * 400
+        result = {"code": "", **meta.bounded_disagreement(current, "D")}
+        result["code"] = "X" * (meta.MAX_DURABLE_RESULT_BYTES
+                                - meta.serialized_result_bytes({**result, "current_preview": ""}))
+        self.assertEqual(meta.fit_terminal_result(result, current, "D")["current_preview"], "")
+
+    def test_a_result_with_no_value_or_preview_is_returned_as_it_is(self) -> None:
+        result = {"code": "X" * 3000}
+        self.assertEqual(meta.fit_terminal_result(result, "", ""), {"code": "X" * 3000})
+
 
 _PSYCOPG_SQL = {"SQL", "Identifier", "Literal", "Placeholder", "Composed"}
 

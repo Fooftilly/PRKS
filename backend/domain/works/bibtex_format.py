@@ -6,7 +6,8 @@ inputs). It reads no store, so equal inputs give byte-identical text.
 
 Metadata is plain text. Each field kind has its own writer: text and list
 items (names, places) show every TeX-special character as a symbol, URLs and
-DOIs stay verbatim, and cite keys keep only safe characters.
+valid DOIs stay verbatim, a DOI that ``doi`` cannot hold goes to ``note`` as
+text, and cite keys keep only safe characters.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import datetime
 import re
 import unicodedata
+import urllib.parse
 from typing import Any, Dict, List, Optional
 
 from backend.domain.works.rules import normalize_doc_type
@@ -118,8 +120,17 @@ _TEXT_REPLACEMENTS = {
 }
 _NAME_AND_RE = re.compile(r"(?:^|\s)and(?:\s|$)", re.IGNORECASE)
 # Characters a verbatim field cannot hold as they are: a brace would end the
-# field, and whitespace or a backslash is no part of a URL or DOI.
+# field, and whitespace or a backslash is no part of a URL.
 _VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\s]")
+# "10." registrant "/" suffix with no whitespace or control character.
+_DOI_RE = re.compile(r"10\.[0-9]+(?:\.[0-9]+)*/[^\s\x00-\x1f\x7f-\x9f]+")
+# A valid DOI that ``doi`` cannot hold: a verbatim field has no escape for
+# these, and a percent-encoded DOI is another DOI.
+_DOI_UNREPRESENTABLE_RE = re.compile(r"[{}\\]")
+_DOI_LABEL_RE = re.compile(r"doi:\s*", re.IGNORECASE)
+_DOI_RESOLVER_RE = re.compile(r"https?://(?:dx\.)?doi\.org/", re.IGNORECASE)
+_PERCENT_ESCAPE_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+_NOTE_SPACE_RE = re.compile(r"[^\S\x00-\x08\x0e-\x1f\x7f-\x9f]+")
 
 
 def _bibtex_text(value: Any) -> str:
@@ -199,9 +210,58 @@ def _bibtex_access_date(value: Any) -> str:
 
 
 def _bibtex_verbatim(value: Any) -> str:
-    """A URL or DOI for a verbatim field: kept as typed, unsafe characters percent-encoded."""
+    """A URL for a verbatim field: kept as typed, unsafe characters percent-encoded."""
     return _VERBATIM_UNSAFE_RE.sub(lambda m: "".join(f"%{b:02X}" for b in m.group().encode("utf-8")),
                                    str(value or "").strip())
+
+
+def _doi_name(text: str) -> Optional[str]:
+    """The DOI that stored ``text`` names, or None when it names none.
+
+    A bare or ``doi:`` DOI is kept as typed, ``%`` included. A resolver URL
+    path is percent-decoded once; a query, a fragment or a malformed escape
+    makes the URL name no DOI.
+    """
+    label = _DOI_LABEL_RE.match(text)
+    if label:
+        return text[label.end():]
+    resolver = _DOI_RESOLVER_RE.match(text)
+    if not resolver:
+        return text
+    path = text[resolver.end():]
+    if "?" in path or "#" in path or _PERCENT_ESCAPE_RE.search(path):
+        return None
+    try:
+        return urllib.parse.unquote(path, errors="strict")
+    except UnicodeDecodeError:
+        return None
+
+
+def _bibtex_doi(value: Any) -> tuple[str, str]:
+    """``(doi, note)`` for a stored DOI: a valid DOI ``doi`` can hold, else a note."""
+    text = str(value or "").strip()
+    if not text:
+        return "", ""
+    doi = _doi_name(text)
+    if doi is None or not _DOI_RE.fullmatch(doi):
+        return "", "Invalid DOI: " + text
+    if _DOI_UNREPRESENTABLE_RE.search(doi):
+        return "", "DOI not representable in BibTeX: " + doi
+    return doi, ""
+
+
+def _ascii_note_part(part: str) -> str:
+    """``part`` with whitespace runs as one space and every other character outside printable ASCII as ``[U+XXXX]``."""
+    # pdfLaTeX without extra setup stops on a character it has no glyph for. "[" is
+    # marked too, so every "[U+" in the note is a marker.
+    text = _NOTE_SPACE_RE.sub(" ", part).strip()
+    return "".join(c if " " <= c <= "~" and c != "[" else f"[U+{ord(c):04X}]" for c in text)
+
+
+def _bibtex_note(parts: List[str]) -> str:
+    """Note parts as one ASCII text field, joined with ``; ``."""
+    joined = "; ".join(_ascii_note_part(part) for part in parts)
+    return _bibtex_text(joined)
 
 
 def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
@@ -318,8 +378,13 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  pages = {{{esc(work['pages'])}}},\n"
     if work.get('isbn') and _export("isbn"):
         bibtex += f"  isbn = {{{esc(work['isbn'])}}},\n"
-    if work.get('doi') and _export("doi"):
-        bibtex += f"  doi = {{{_bibtex_verbatim(work['doi'])}}},\n"
+    notes: List[str] = []
+    if _export("doi"):
+        doi, invalid_doi = _bibtex_doi(work.get("doi"))
+        if doi:
+            bibtex += f"  doi = {{{doi}}},\n"
+        if invalid_doi:
+            notes.append(invalid_doi)
     # BibLaTeX: url + urldate for @online; optional url for other types (e.g. PDF saved from web).
     url = _bibtex_verbatim(work.get("source_url"))
     urldate = _bibtex_access_date(work.get("urldate"))
@@ -328,6 +393,8 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
             bibtex += f"  url = {{{url}}},\n"
         if urldate and (url or entry_type == "online"):
             bibtex += f"  urldate = {{{urldate}}},\n"
+    if notes:
+        bibtex += f"  note = {{{_bibtex_note(notes)}}},\n"
     if work.get('abstract') and _export("abstract"):
         bibtex += f"  abstract = {{{esc(work['abstract'])}}},\n"
     bibtex += "}"

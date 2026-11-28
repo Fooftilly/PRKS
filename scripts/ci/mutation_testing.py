@@ -121,6 +121,14 @@ TARGETS: dict[str, Target] = {
         mutate=("backend/domain/research/research_markup.py",),
         tests=("tests/test_research_markup.py", "tests/test_research_markup_differential.py"),
     ),
+    "csl-format": Target(
+        mutate=("backend/domain/works/csl_format.py",),
+        tests=("tests/test_csl_format.py",),
+    ),
+    "metadata-rules": Target(
+        mutate=("backend/domain/works/metadata_rules.py",),
+        tests=("tests/test_work_metadata_rules.py",),
+    ),
     "ts-sync-reconcile": Target(
         mutate=("frontend-app/src/sync/reconcile.ts",),
         tests=(
