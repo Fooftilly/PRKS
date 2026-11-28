@@ -204,15 +204,14 @@ class LibraryScope:
         if not self._updates_library and _may_change_library_row(query):
             raise ValueError("a command that changes prks.libraries must pass updates_library=True")
 
-    def _close(self) -> None:
-        self._lifetime.open = False
 
-
-def _within(scope: LibraryScope, fn: Callable[[LibraryScope], T]) -> T:
+def _within(tx: Transaction, library_id: str, epoch: int, updates_library: bool,
+            fn: Callable[[LibraryScope], T]) -> T:
+    lifetime = _Lifetime()
     try:
-        return fn(scope)
+        return fn(LibraryScope(tx, library_id, epoch, updates_library, lifetime))
     finally:
-        scope._close()
+        lifetime.open = False
 
 
 def _enter_library(tx: Transaction, library_id: str) -> None:
@@ -274,7 +273,7 @@ def library_command(
             raise AccessRefused(Refusal.MAINTENANCE)
         if epoch != acted_on:
             raise AccessRefused(Refusal.LIBRARY_EPOCH_CHANGED)
-        return _within(LibraryScope(tx, library_id, epoch, updates_library), fn)
+        return _within(tx, library_id, epoch, updates_library, fn)
 
     return db.command(run, isolation=isolation)
 
@@ -299,7 +298,7 @@ def library_query(
         current = _current_epoch(tx, library_id, lock=_EPOCH_SQL)
         if current is None:  # authorize() found the membership; only a trusted context gets here
             raise AccessRefused(Refusal.FORBIDDEN)
-        return _within(LibraryScope(tx, library_id, current[0]), fn)
+        return _within(tx, library_id, current[0], False, fn)
 
     return db.query(run)
 

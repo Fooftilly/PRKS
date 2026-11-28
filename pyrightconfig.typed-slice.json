@@ -128,7 +128,10 @@
     "backend/api/concepts.py",
     "backend/api/folders.py",
     "backend/api/work_roles.py",
-    "backend/api/annotations.py"
+    "backend/api/annotations.py",
+    "backend/domain/identity/library_scope.py",
+    "backend/domain/objects/lifecycle.py",
+    "backend/domain/objects/ingest.py"
   ],
   "extraPaths": [
     "scripts"

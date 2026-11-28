@@ -199,7 +199,7 @@ def safe_log_id(value) -> str:
     return text
 
 
-def safe_log_label(value, *, fallback: str = "unknown") -> str:
+def safe_log_label(value: object, *, fallback: str = "unknown") -> str:
     if value is None:
         return fallback
     text = str(value).strip()
@@ -210,7 +210,7 @@ def safe_log_label(value, *, fallback: str = "unknown") -> str:
     return text
 
 
-def safe_error_type(exc) -> str:
+def safe_error_type(exc: object) -> str:
     if exc is None:
         return "unknown"
     if isinstance(exc, type):
