@@ -2444,6 +2444,42 @@ class ManagedPdfRemovalTests(unittest.TestCase):
         )
         self.assertEqual(_codes(unmanaged, "backend/media/derived_cache_publish.py"), [])
 
+    def test_path_move_of_managed_source_or_destination_is_reported(self):
+        """Python 3.14 ``Path.move`` / ``move_into`` take the source away and
+        may overwrite the destination, like ``rename``, in every module."""
+        lp = "from pathlib import Path\ndef f(storage, key, scratch):\n    with storage.local_path(key) as p:\n"
+        cases = {
+            "bound_move_source": lp + "        Path(p).move(scratch)\n",
+            "bound_move_destination": lp + "        Path(scratch).move(target=p)\n",
+            "bound_move_into_source": lp + "        Path(p).move_into(scratch)\n",
+            "bound_move_into_destination": lp + "        Path(scratch).move_into(target_dir=p)\n",
+            "unbound_move_source": lp + "        Path.move(Path(p), scratch)\n",
+            "unbound_move_destination": lp + "        Path.move(Path(scratch), p)\n",
+            "unbound_move_into_destination": (
+                lp + "        Path.move_into(Path(scratch), target_dir=p)\n"
+            ),
+            "saved_move_source": lp + "        move = Path(p).move\n",
+            "saved_move_destination": (
+                "from pathlib import Path\n"
+                "def f(storage, key, scratch):\n"
+                "    move = Path(scratch).move_into\n"
+                "    with storage.local_path(key) as p:\n"
+                "        move(p)\n"
+            ),
+        }
+        for label, source in cases.items():
+            for relpath in ("backend/new_feature.py", "backend/storage/objects.py"):
+                with self.subTest(case=label, relpath=relpath):
+                    self.assertEqual(_codes(source, relpath), ["INV-STORAGE-002"])
+        unmanaged = (
+            "from pathlib import Path\n"
+            "def f(scratch, other):\n"
+            "    Path(scratch).move(other)\n"
+            "    Path(scratch).move_into(target_dir=other)\n"
+            "    Path.move(Path(scratch), other)\n"
+        )
+        self.assertEqual(_codes(unmanaged), [])
+
     def test_unrelated_file_cleanup_passes(self):
         cases = {
             "pure_path_other_dir": (
@@ -2684,6 +2720,47 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
             "    with storage.local_path(key) as path:\n"
             "        getattr(Path(scratch), 'symlink_to')(path)\n"
         ),
+        "bound_copy_managed_source": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(path).copy(scratch)\n"
+        ),
+        "bound_copy_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(scratch).copy(target=path)\n"
+        ),
+        "bound_copy_into_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(people_dir, scratch):\n"
+            "    Path(scratch).copy_into(target_dir=people_dir)\n"
+        ),
+        "unbound_copy_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path.copy(Path(scratch), path)\n"
+        ),
+        "unbound_copy_into_managed_source": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n, scratch):\n"
+            "    Path.copy_into(Path(pdfs_dir) / n, scratch)\n"
+        ),
+        "saved_copy_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    copy = Path(scratch).copy\n"
+            "    with storage.local_path(key) as path:\n"
+            "        copy(path)\n"
+        ),
+        "saved_copy_into_managed_source": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n, scratch):\n"
+            "    copy = (Path(pdfs_dir) / n).copy_into\n"
+            "    copy(scratch)\n"
+        ),
         "make_archive_root_dir": (
             "import shutil\n"
             "def snapshot(people_dir, dest):\n"
@@ -2817,6 +2894,12 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
                 "        return os.listdir(scratch)\n"
             ),
             "shadowed_os": "def f(os, pdfs_dir):\n    return os.stat(pdfs_dir)\n",
+            "bound_copy_unmanaged": (
+                "from pathlib import Path\n"
+                "def f(scratch, other):\n"
+                "    Path(scratch).copy(other)\n"
+                "    Path.copy_into(Path(scratch), target_dir=other)\n"
+            ),
             "bound_hardlink_to_unmanaged": (
                 "from pathlib import Path\n"
                 "def f(scratch, other):\n"

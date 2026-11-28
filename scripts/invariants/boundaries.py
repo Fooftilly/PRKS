@@ -76,9 +76,16 @@ _PATH_RETURNING_ATTRS = frozenset({"parent"})
 # Path attributes naming (part of) the same file as a string.
 _PATH_STRING_ATTRS = frozenset({"name", "stem"})
 # Path methods that take the file away from its managed name.
-_PATH_REMOVAL_METHODS = ("rename", "replace", "unlink")
-# Path methods that also overwrite their destination argument.
-_PATH_MOVE_METHODS = frozenset({"rename", "replace"})
+_PATH_REMOVAL_METHODS = ("move", "move_into", "rename", "replace", "unlink")
+# Path methods that may also overwrite their destination, by the keyword that
+# names it. ``move_into`` writes ``target_dir / name``.
+_PATH_MOVE_TARGETS = {
+    "move": "target",
+    "move_into": "target_dir",
+    "rename": "target",
+    "replace": "target",
+}
+_PATH_MOVE_METHODS = frozenset(_PATH_MOVE_TARGETS)
 _PATH_UNBOUND_UNLINK = frozenset(
     f"{cls}.{method}" for cls in PATHLIB_PATH_CLASSES for method in _PATH_REMOVAL_METHODS
 )
@@ -246,11 +253,13 @@ MANAGED_PATH_FS_CALLS = frozenset(
         "zipfile.is_zipfile",
     }
 )
-# pathlib Path methods that touch the filesystem. ``rename`` / ``replace`` /
-# ``unlink`` are removals (INV-STORAGE-002).
+# pathlib Path methods that touch the filesystem. ``move`` / ``move_into`` /
+# ``rename`` / ``replace`` / ``unlink`` are removals (INV-STORAGE-002).
 MANAGED_PATH_FS_METHODS = frozenset(
     {
         "chmod",
+        "copy",
+        "copy_into",
         "exists",
         "glob",
         "group",

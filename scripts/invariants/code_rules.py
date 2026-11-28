@@ -20,6 +20,7 @@ from .boundaries import (
     _OPEN_CALLS,
     _OVERWRITING_MOVE_CALLS,
     _PATH_MOVE_METHODS,
+    _PATH_MOVE_TARGETS,
     _PATH_OPEN_METHODS,
     _PATH_REMOVAL_METHODS,
     _PATH_UNBOUND_CREATE,
@@ -595,7 +596,8 @@ class _InvariantVisitor(ast.NodeVisitor):
             method = sorted(unbound)[0].rsplit(".", 1)[1]
             targets = [(f"pathlib.Path.{method}()", node.args[0] if node.args else None)]
             if method in _PATH_MOVE_METHODS:
-                targets.append((f"pathlib.Path.{method}()", self._call_argument(node, 1, "target")))
+                target = self._call_argument(node, 1, _PATH_MOVE_TARGETS[method])
+                targets.append((f"pathlib.Path.{method}()", target))
             return targets
         moves = {b[1] for b in self._callee_bindings(func) if b[0] == _BOUND_PATH_MOVE}
         if (
@@ -607,7 +609,7 @@ class _InvariantVisitor(ast.NodeVisitor):
         # ``p.rename(dst)``: the source is checked at the attribute
         # (visit_Attribute); the overwritten destination is checked here.
         return [
-            (f"pathlib.Path.{method}()", self._call_argument(node, 0, "target"))
+            (f"pathlib.Path.{method}()", self._call_argument(node, 0, _PATH_MOVE_TARGETS[method]))
             for method in sorted(moves)
         ]
 
