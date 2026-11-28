@@ -111,6 +111,18 @@ def _is_object(node: Json) -> bool:
     return node.get("type") == "object" or "properties" in node or "required" in node
 
 
+def _object_names(node: Json, parts: list[tuple[Json, tuple[str, ...]]]) -> set[str]:
+    """The ``const`` properties and ``allOf`` components that identify an object."""
+    names: set[str] = set()
+    for part, _ in parts:
+        names |= _const_names(part)
+    for part in node.get("allOf") or ():
+        component = _component_label(part)
+        if component is not None:
+            names.add(component)
+    return names
+
+
 def _const_names(body: Any) -> set[str]:
     properties = (body.get("properties") or {}) if isinstance(body, dict) else {}
     return {
@@ -195,26 +207,8 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
         # ``required`` to properties that another part declares.
         parts = flatten(node, refs)
         if any(_is_object(part) for part, _ in parts):
-            names: set[str] = set()
-            for part, _ in parts:
-                names |= _const_names(part)
-            for part in node.get("allOf") or ():
-                component = _component_label(part)
-                if component is not None:
-                    names.add(component)
-            into.add_slot(prefix, prefix, names)
-        required: set[str] = set()
-        properties: dict[str, list[tuple[Any, tuple[str, ...]]]] = {}
-        for part, part_refs in parts:
-            required |= set(part.get("required") or ())
-            for name, child in (part.get("properties") or {}).items():
-                properties.setdefault(name, []).append((child, part_refs))
-        for name, children in properties.items():
-            own = name in required
-            is_required = (parent_required and own) if chain_required else own
-            path = f"{prefix}{name}"
-            into.fields[path] = into.fields.get(path, False) or is_required
-            walk_together(children, f"{path}.", is_required, into)
+            into.add_slot(prefix, prefix, _object_names(node, parts))
+        properties(parts, prefix, parent_required, into)
         items: list[tuple[Any, tuple[str, ...]]] = []
         values: list[tuple[Any, tuple[str, ...]]] = []
         for part, part_refs in parts:
@@ -226,6 +220,22 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
                 values.append((part["additionalProperties"], part_refs))
         walk_together(items, f"{prefix}[].", parent_required, into)
         walk_together(values, f"{prefix}*.", parent_required, into)
+
+    def properties(
+        parts: list[tuple[Json, tuple[str, ...]]], prefix: str, parent_required: bool, into: FieldMap
+    ) -> None:
+        required: set[str] = set()
+        children: dict[str, list[tuple[Any, tuple[str, ...]]]] = {}
+        for part, part_refs in parts:
+            required |= set(part.get("required") or ())
+            for name, child in (part.get("properties") or {}).items():
+                children.setdefault(name, []).append((child, part_refs))
+        for name, schemas in children.items():
+            own = name in required
+            is_required = (parent_required and own) if chain_required else own
+            path = f"{prefix}{name}"
+            into.fields[path] = into.fields.get(path, False) or is_required
+            walk_together(schemas, f"{path}.", is_required, into)
 
     def walk_together(
         schemas: list[tuple[Any, tuple[str, ...]]], prefix: str, parent_required: bool, into: FieldMap
@@ -313,20 +323,13 @@ def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, s
     for index, part in enumerate(parts):
         if part.startswith("{") and part.endswith("}"):
             mine = f"{here}{part}."
-            names = source.slots.get(here, {}).get(mine, {part[1:-1]})
-            found = _match(target, there, names)
+            found, why = _enter_alternative(source, target, here, there, mine)
             if found is None:
-                plain = target.slots.get(there, {}).get(there)
-                if plain is None or _has_alternatives(target, there):
-                    return None, DROPPED
-                # The plain schema is another alternative of ``source``.
-                others = _match(source, here, plain)
-                return None, DROPPED if others not in (None, here) else UNMATCHED
+                return None, why
             here, there = mine, found
             continue
         if _has_alternatives(target, there) and not _has_alternatives(source, here):
-            names = source.slots.get(here, {}).get(here, set())
-            found = _match(target, there, names)
+            found = _match(target, there, source.slots.get(here, {}).get(here, set()))
             if found is None:
                 return None, UNMATCHED
             there = found
@@ -334,6 +337,22 @@ def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, s
             return f"{there}{part}", "ok"
         here, there = f"{here}{part}.", f"{there}{part}."
     return None, DROPPED
+
+
+def _enter_alternative(
+    source: FieldMap, target: FieldMap, here: str, there: str, mine: str
+) -> tuple[str | None, str]:
+    """The ``target`` prefix of the ``source`` alternative ``mine``."""
+    names = source.slots.get(here, {}).get(mine, {mine[len(here) + 1 : -2]})
+    found = _match(target, there, names)
+    if found is not None:
+        return found, "ok"
+    plain = target.slots.get(there, {}).get(there)
+    if plain is None or _has_alternatives(target, there):
+        return None, DROPPED
+    # The plain schema is another alternative of ``source``.
+    others = _match(source, here, plain)
+    return None, DROPPED if others not in (None, here) else UNMATCHED
 
 
 def _operations(document: Json) -> dict[tuple[str, str], Json]:
