@@ -825,6 +825,43 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(_ci(gh), "#2: 1 new")
         self.assertEqual(len(notices()), 2)
 
+    def test_a_finding_or_regression_that_comes_back_notifies_again(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip())
+        _ci(gh)
+        for run, content, expected in ((101, _knip("x"), "#2: 1 new"), (102, _knip(), "#2: nothing new"),
+                                       (103, _knip("x"), "#2: 1 new")):
+            gh.publish("knip", run, content)
+            self.assertEqual(_ci(gh), expected)
+        gh.runs["e2e-gate.yml"] = [_run(5, "failure", branch="master", hours=3)]
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        gh.runs["e2e-gate.yml"].insert(0, _run(6, "success", branch="master", hours=2))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        gh.runs["e2e-gate.yml"].insert(0, _run(7, "failure", branch="master", hours=1, sha="f" * 40))
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        notices = [body for body in gh.bodies(2) if body.startswith("**CI report:")]
+        self.assertEqual(len(notices), 4)
+        self.assertEqual(sum("| new finding | knip |" in body for body in notices), 2)
+        self.assertEqual(sum("| fails on master | e2e-gate.yml |" in body for body in notices), 2)
+
+    def test_a_missing_scans_kept_state_dropped_for_size_says_so(self):
+        gh = FakeCI()
+        gh.publish("knip", 200, _knip(*(f"k{i}" for i in range(3000))))
+        gh.publish("axe", 300, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        _ci(gh)
+        self.assertIn("knip", report.ci_state(_sticky(gh))["findings"])  # type: ignore[index]
+        gh.runs.pop("static-analysis.yml")  # Knip now has no master run: its state is only kept
+        gh.publish("axe", 301, json.dumps({"surfaces": [{"surface": f"s{i}", "violations": [{"rule": "region"}]}
+                                                        for i in range(2500)]}))
+        self.assertEqual(_ci(gh), "#2: 2500 new")
+        body = _sticky(gh)
+        self.assertIn("| knip | missing (no master run; lifecycle unavailable: state too large) | - | - |", body)
+        self.assertNotIn("kept from the last report", body)
+        state = report.ci_state(body)
+        assert state is not None
+        self.assertNotIn("knip", state["findings"])
+        self.assertEqual(len(state["findings"]["axe"]), 2500)
+
     def test_a_notice_marker_in_someone_elses_comment_does_not_stop_the_notice(self):
         gh = FakeCI()
         gh.publish("knip", 100, _knip())

@@ -720,7 +720,7 @@ class WorkflowCost:
     measured_minutes: dict[str, float]
     weekly_minutes: float
     regressing: bool
-    # The run search hit GitHub's result cap: the week's totals are a floor.
+    # The run search hit GitHub's result cap: the week's totals are incomplete.
     capped: bool = False
 
 
@@ -843,10 +843,13 @@ def ci_state(body: str) -> dict[str, Any] | None:
         version = data.get("kv")
         if version is not None and not re.fullmatch(r"[0-9a-f]{8}", str(version)):
             return None
+        generation = data.get("gen", 0)
+        if type(generation) is not int or generation < 0:
+            return None
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
     return {"findings": findings, "texts": texts, "regressions": regressions, "kv": version,
-            "raw": match.group(1)}
+            "gen": generation}
 
 
 def _minutes(value: float) -> str:
@@ -908,8 +911,10 @@ def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
 
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
-               run_url: str, since: datetime, key: bytes | None = None) -> tuple[str, list[str]]:
-    """The standing comment, and the lines of the notifying comment (empty: no notice).
+               run_url: str, since: datetime, key: bytes | None = None) -> tuple[str, list[tuple[str, str]]]:
+    """The standing comment, and the notifying comment's rows as (change, row) (empty: no notice).
+
+    A change names what is new: a scan's fingerprints, or a gate that newly fails.
 
     The hidden state shares the comment's size limit. A scan whose state does
     not fit loses its lifecycle for this report, largest first: its row stays,
@@ -928,7 +933,7 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
 
 def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                 run_url: str, since: datetime, key: bytes | None,
-                unavailable: frozenset[str]) -> tuple[str, list[str], dict[str, int]]:
+                unavailable: frozenset[str]) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
     private = {advisory.tool for advisory in ADVISORIES if advisory.private}
     old: dict[str, set[str]] = dict(previous["findings"]) if previous else {}
     old_texts: dict[str, Finding] = previous["texts"] if previous else {}
@@ -943,13 +948,15 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
         state[tool] = {"h": sorted(hashes), "t": {h: list(old_texts[h]) for h in sorted(hashes) if h in old_texts}}
     tool_rows: list[str] = []
     finding_rows: list[tuple[int, str]] = []
-    notices: list[str] = []
+    notices: list[tuple[str, str]] = []
     for read in reads:
         before = old.get(read.tool, set())
         source = f"[run]({read.run_url})" if read.run_url else "-"
         minutes = _minutes(read.minutes) if read.minutes is not None else "-"
         if read.findings is None:
             kept = f"; {len(before)} kept from the last report" if before else ""
+            if read.tool in unavailable:
+                kept = "; lifecycle unavailable: state too large"
             tool_rows.append(f"| {read.tool} | {read.state} ({read.note}{kept}) | {source} | {minutes} "
                              f"| - | - | - | - |")
             continue
@@ -962,11 +969,13 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
             tool_rows.append(row)
             if keys is not None:
                 state[read.tool] = {"h": sorted(keys), "t": {}}
-            if previous is not None and read.tool in old and new_count:
-                notices.append(f"| new findings | {read.tool} | {new_count} new | - |")
+            if previous is not None and read.tool in old and keys and new_count:
+                notices.append((f"{read.tool}:{','.join(sorted(keys - before))}",
+                                f"| new findings | {read.tool} | {new_count} new | - |"))
             continue
         current = {fingerprint(read.tool, finding): display(finding) for finding in read.findings}
-        new = sorted(current[h] for h in current.keys() - before)
+        fresh = sorted(current.keys() - before, key=lambda h: current[h])
+        new = [current[h] for h in fresh]
         persistent = sorted(current[h] for h in current.keys() & before)
         resolved = sorted(old_texts.get(h, ("(not kept)", h)) for h in before - current.keys())
         shown = sorted(current, key=lambda h: (h in before, current[h]))[:MAX_TEXT]
@@ -977,10 +986,11 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
             finding_rows += [(rank, f"| {status} | {read.tool} | `{rule}` | `{location}` |")
                              for rule, location in items]
         if previous is not None and read.tool in old:
-            notices += [f"| new finding | {read.tool} | `{rule}` | `{location}` |" for rule, location in new]
+            notices += [(f"{read.tool}:{h}", f"| new finding | {read.tool} | `{current[h][0]}` | `{current[h][1]}` |")
+                        for h in fresh]
     regressing = sorted(cost.workflow for cost in costs if cost.regressing)
     if previous is not None:
-        notices = [f"| fails on {BRANCH} | {name} | - | - |" for name in regressing
+        notices = [(f"regression:{name}", f"| fails on {BRANCH} | {name} | - | - |") for name in regressing
                    if name not in previous["regressions"]] + notices
 
     lines = [
@@ -1002,8 +1012,10 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
         if len(finding_rows) > MAX_ROWS:
             lines.append(f"| … {len(finding_rows) - MAX_ROWS} more | | | |")
     kept_version = version if version is not None else (previous or {}).get("kv")
-    encoded = json.dumps({"findings": state, "regressions": regressing, "kv": kept_version}, sort_keys=True,
-                         separators=(",", ":"))
+    # One more on each report that lands: a notice is the same notice only against the same baseline.
+    generation = (previous or {}).get("gen", 0) + 1
+    encoded = json.dumps({"findings": state, "regressions": regressing, "kv": kept_version, "gen": generation},
+                         sort_keys=True, separators=(",", ":"))
     lines += ["", f"<!-- ci-report-state {encoded} -->"]
     sizes = {tool: len(json.dumps(entry, separators=(",", ":"))) for tool, entry in state.items()
              if tool not in unavailable}
@@ -1039,12 +1051,14 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     if notices:
         # The same change against the same baseline is the same notice: if the
         # standing comment failed to move after it was posted, it is not posted again.
-        change = hashlib.sha256(json.dumps([(previous or {}).get("raw", ""), notices]).encode()).hexdigest()[:16]
+        # A finding that comes back after a report that landed is a new notice.
+        changes = sorted(change for change, _ in notices)
+        change = hashlib.sha256(json.dumps([(previous or {}).get("gen", 0), changes]).encode()).hexdigest()[:16]
         marker = f"<!-- ci-report-notice {change} -->"
         posted = any(marker in str(c.get("body", "")) for c in ours)
         notice = "\n".join([f"**CI report: {len(notices)} new.** Run: {run_url}", "",
                             "| What | Where | Rule | Location |", "| --- | --- | --- | --- |",
-                            *notices[:MAX_ROWS], "", marker]) + _FOOTER
+                            *[row for _, row in notices[:MAX_ROWS]], "", marker]) + _FOOTER
     if dry_run:
         return body + ("\n\n" + notice if notice else "")
     if issue is None:
