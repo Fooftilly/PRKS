@@ -130,6 +130,11 @@ def answer(res: Response) -> tuple[int, Optional[str]]:
     return res.status, said(res)
 
 
+def whole(res: Response) -> tuple[int, str]:
+    """The status and the whole body, ids masked."""
+    return res.status, _TOKEN.sub("<id>", res.raw.decode(errors="replace"))
+
+
 def unknown(value: Any) -> Any:
     """``value`` with each run of hex digits replaced: an id, name or token no Library holds."""
     if isinstance(value, list):
@@ -280,6 +285,14 @@ def _link(method: str, path: str, body: Any = None) -> Setup:
     return run
 
 
+def _steps(*setups: Setup) -> Setup:
+    def run(test: CrossLibraryRouteTests, side: str, built: Built) -> None:
+        for one in setups:
+            one(test, side, built)
+
+    return run
+
+
 def _alias(kind: str, collection: str) -> Setup:
     def run(test: CrossLibraryRouteTests, side: str, built: Built) -> None:
         entity = built.entity(kind)
@@ -310,8 +323,12 @@ def _state(collection: str, param: str, kind: str, *suffixes: str) -> dict[str, 
 # with the other Library's entity in turn; everything else stays the caller's.
 CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_work_routes("", "/metadata-state", "/source-state", "/notes-state", "/people-state", "/folder-state",
-                   "/playlist-state", "/related_folders", "/annotations", "/annotations-state",
-                   "/annotations-snapshot", "/pdf-materialization"),
+                   "/playlist-state", "/annotations-state", "/annotations-snapshot", "/pdf-materialization"),
+    "GET /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
+    # A Folder holding another Work credited to the same Person.
+    "GET /api/works/{work_id}/related_folders": Case(path={"work_id": "@work"}, shows="@folder", setup=_steps(
+        _LINK_ROLE, _link("POST", "/api/roles", {**_ROLE, "work_id": "@work2"}),
+        _link("PATCH", "/api/works/@work2", {"folder_id": "@folder"}))),
     **_work_routes("/thumbnail", ref="@pdfwork"),
     "GET /api/bibtex/{work_id}": Case(path={"work_id": "@work"}),
     "DELETE /api/works/{work_id}": Case(path={"work_id": "@work"}),
@@ -822,7 +839,8 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         detail = self.ok(side, "GET", f"/api/works/{made['id']}")
         made["asset"], made["version"] = detail.get("primary_asset_id"), detail["primary_manifestation_id"]
         if kind == "pdfwork":
-            annotation = {**_HIGHLIGHT, "id": f"ann-{uuid.uuid4().hex[:8]}", "contents": f"{name} comment",
+            made["annotation"] = f"ann-{uuid.uuid4().hex[:8]}"
+            annotation = {**_HIGHLIGHT, "id": made["annotation"], "contents": f"{name} comment",
                           "custom": {"prksComment": f"{name} comment"}}
             self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
                 "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
@@ -954,7 +972,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                             self.assertNotIn(str(theirs.value(case.shows)), res.text)
                         # The same answer as for an id no Library holds.
                         nowhere = self.request(found, case, mine, _Unknown(theirs), tuple(wheres))
-                        self.assertEqual(answer(self.send(A, found.method, *nowhere)), got)
+                        self.assertEqual(whole(self.send(A, found.method, *nowhere)), whole(res))
                         self.assert_control(self.send(A, found.method, *control), case, mine)
 
     def test_lists_omit_the_other_librarys_rows(self) -> None:

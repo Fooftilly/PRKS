@@ -4,7 +4,8 @@ Two Libraries hold the same entity kinds, built by the same builders. For
 each registered operation and each identifier input of its envelope, the
 sweep sends Library A's envelope with that one input set to Library B's id,
 as A's owner, and checks the answer the operation defines for an id it
-cannot see (:data:`EXPECTED`). The whole database is the same afterwards,
+cannot see (:data:`EXPECTED`). The answer MUST name nothing else of B, and
+MUST equal the answer for an id that no Library holds. The whole database is the same afterwards,
 except a ledger row of A when the operation ledgers its answer. Then A's
 envelope, unchanged, applies: the inputs are real, and the refusal came from
 the Library boundary.
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import json
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -127,6 +129,32 @@ def _set(data: Any, path: Path, value: Any) -> None:
     for part in path[:-1]:
         data = data[part]
     data[path[-1]] = value
+
+
+def _missing(value: Any) -> Any:
+    """``value`` with each id's random tail replaced: an id that no Library holds."""
+    if isinstance(value, list):
+        return [_missing(item) for item in value]
+    head, _, tail = value.rpartition("-")
+    fresh = uuid.uuid4().hex * 2
+    fresh = fresh.upper() if tail.isupper() else fresh
+    return f"{head}-{fresh[:len(tail)]}"
+
+
+def _strings(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        return set().union(*map(_strings, value.values())) if value else set()
+    if isinstance(value, list):
+        return set().union(*map(_strings, value)) if value else set()
+    return {value} if isinstance(value, str) else set()
+
+
+def _masked(result: Any, echoes: set[str], op_id: str) -> Any:
+    """``result`` with the request's echoed ids and its op_id as placeholders."""
+    text = json.dumps(result, sort_keys=True).replace(op_id, "<op>")
+    for echo in sorted(echoes, key=len, reverse=True):
+        text = text.replace(echo, "<crossed>")
+    return json.loads(text)
 
 
 # -- envelopes that name every relationship ------------------------------------------
@@ -298,7 +326,18 @@ class CrossLibrarySyncTests(LedgerTestCase):
                 _set(data, path, copy.deepcopy(_get(theirs, path)))
         return data
 
-    def assert_outcome(self, expected: Outcome, data: Envelope) -> None:
+    def nowhere(self, theirs: Envelope, name: str, found: dict[str, Path]) -> Envelope:
+        """``theirs`` with the ``name`` input (and what follows it) set to ids that no Library holds."""
+        data = copy.deepcopy(theirs)
+        value = _missing(_get(theirs, found[name]))
+        for each, path in found.items():
+            if each == name or _FOLLOWS.get(each) == name:
+                _set(data, path, copy.deepcopy(value))
+        return data
+
+    def assert_outcome(self, expected: Outcome, mine: Envelope, theirs: Envelope, name: str,
+                       found: dict[str, Path]) -> None:
+        data = self.crossed(mine, theirs, name, found)
         answer, effect = self.observe(self.send, data)
         self.assertEqual((effect.tables, effect.moved, effect.devices, effect.changed_ledger),
                          (frozenset(), {}, frozenset(), frozenset()), "the call changed a Library")
@@ -312,6 +351,19 @@ class CrossLibrarySyncTests(LedgerTestCase):
         if expected == _UNCHANGED:
             self.assertIs(answer[1].get("changed"), False, answer)
         self.assert_one_ledger_row(data, answer, effect)
+        # The request MAY echo the crossed id. Nothing else of B may come back:
+        # the answer MUST equal the answer for an id that no Library holds.
+        echoed = _strings(_get(theirs, found[name]))
+        foreign = _strings(theirs) - _strings(mine) - echoed
+        self.assertEqual({each for each in foreign if each in json.dumps(answer[1])}, set(),
+                         "the answer names another Library's data")
+        missing = self.nowhere(theirs, name, found)
+        unknown = self.crossed(mine, missing, name, found)
+        status, result = self.send(unknown)
+        self.assertEqual(
+            (answer[0], _masked(answer[1], echoed, data["op_id"])),
+            (status, _masked(result, _strings(_get(missing, found[name])), unknown["op_id"])),
+            "the answer differs from the answer for an id that no Library holds")
 
     def test_another_librarys_id_gets_the_operations_answer_and_changes_nothing_else(self) -> None:
         for operation in sorted(protocol.supported_operations()):
@@ -323,7 +375,7 @@ class CrossLibrarySyncTests(LedgerTestCase):
                         continue
                     with self.subTest(operation=operation, input=name):
                         self.assertNotEqual(_get(theirs, path), _get(mine, path))
-                        self.assert_outcome(EXPECTED[operation][name], self.crossed(mine, theirs, name, found))
+                        self.assert_outcome(EXPECTED[operation][name], mine, theirs, name, found)
                 with self.subTest(operation=operation, control=build.__name__):
                     status, result = self.send(mine)
                     self.assertEqual((status, result["code"]), (200, "ACKNOWLEDGED"), result)
