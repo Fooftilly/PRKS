@@ -65,7 +65,7 @@ def schema_tables() -> frozenset[str]:
     """Every table of the schema: ``prks`` ones by bare name, others qualified."""
     text = "".join(path.read_text(encoding="utf-8") for path in sorted(_SCHEMA.glob("*.sql")))
     return frozenset(name if schema == "prks" else f"{schema}.{name}"
-                     for schema, name in re.findall(r"CREATE TABLE ([a-z_]+)\.([a-z_]+)", text))
+                     for schema, name in re.findall(r"CREATE (?:UNLOGGED )?TABLE (?:IF NOT EXISTS )?([a-z_]+)\.([a-z_]+)", text))
 
 
 @dataclass(frozen=True)
@@ -93,12 +93,19 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
     def setUp(self) -> None:
         super().setUp()
         self.env = Environment()
-        names = sorted(schema_tables() - _APART)
+        names = sorted(self.catalog_tables() - _APART)
         self._rows_sql = " UNION ALL ".join(
             f"SELECT '{name}' AS t, md5(x::text) AS h FROM {name if '.' in name else 'prks.' + name} x"
             for name in names)
 
     # -- observation -------------------------------------------------------------
+
+    def catalog_tables(self) -> frozenset[str]:
+        """Every table of the migrated database, named as :func:`schema_tables` names them."""
+        rows = self.sql("SELECT table_schema, table_name FROM information_schema.tables"
+                        " WHERE table_schema IN ('prks', 'derived') AND table_type = 'BASE TABLE'")
+        return frozenset(row["table_name"] if row["table_schema"] == "prks"
+                         else f"{row['table_schema']}.{row['table_name']}" for row in rows)
 
     def library_state(self) -> State:
         rows: Rows = {}
@@ -385,7 +392,7 @@ class PrecedenceTests(LedgerTestCase):
         self.refused_as(lambda: self.send(data, self.job()), Refusal.FORBIDDEN)
 
     def test_the_ledger_lookup_is_read_authorized(self) -> None:
-        data = self.title()
+        data, fresh = self.title(), self.title()
         stored = self.send(data)
         self.refused_as(lambda: self.send(data, self.signed_out()), Refusal.NOT_AUTHENTICATED)
         # A member who lost edit rights, maintenance and a restore all replay.
@@ -395,7 +402,7 @@ class PrecedenceTests(LedgerTestCase):
             answer, effect = self.observe(replay)
             self.assertEqual(answer, stored)
             self.assert_untouched(effect)
-        self.refused_as(lambda: self.send(self.title()), Refusal.FORBIDDEN)
+        self.refused_as(lambda: self.send(fresh), Refusal.FORBIDDEN)
 
     def test_authorization_then_maintenance_then_epoch_then_device(self) -> None:
         reader, stranger = self.member("reader"), str(provision_actor(self.db, name="Stranger").device_id)
@@ -423,6 +430,13 @@ class PrecedenceTests(LedgerTestCase):
         answer, effect = self.observe(self.send, waiting)
         self.assertEqual(answer, (400, {"code": "UNSATISFIED_DEPENDENCY"}))
         self.assert_untouched(effect)
+
+
+class CatalogTests(LedgerTestCase):
+    def test_the_snapshot_covers_every_table_of_the_migrated_database(self) -> None:
+        # The migration runner creates its own table outside backend/db/schema.
+        self.assertEqual(self.catalog_tables() - schema_tables(), {"schema_migrations"})
+        self.assertLessEqual(schema_tables(), self.catalog_tables())
 
 
 class PermittedWriteTests(LedgerTestCase):
