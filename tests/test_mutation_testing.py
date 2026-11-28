@@ -7,7 +7,7 @@ import io
 import json
 import os
 import re
-import subprocess
+import subprocess  # nosec B404 - fixed git fixture commands, shell=False
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -227,10 +227,10 @@ class StrykerTargetTests(unittest.TestCase):
 def _git_repo(folder: Path, text: str) -> Path:
     for argv in (["git", "init", "-q"], ["git", "config", "user.email", "t@example.invalid"],
                  ["git", "config", "user.name", "t"]):
-        subprocess.run(argv, cwd=folder, check=True)
+        subprocess.run(argv, cwd=folder, check=True)  # nosec B603 - fixture git, shell=False
     (folder / "m.py").write_text(text, encoding="utf-8")
-    subprocess.run(["git", "add", "m.py"], cwd=folder, check=True)
-    subprocess.run(["git", "commit", "-qm", "m"], cwd=folder, check=True)
+    subprocess.run(["git", "add", "m.py"], cwd=folder, check=True)  # nosec B603,B607 - fixture git
+    subprocess.run(["git", "commit", "-qm", "m"], cwd=folder, check=True)  # nosec B603,B607 - fixture git
     return folder / "m.py"
 
 
@@ -240,7 +240,7 @@ _SOURCE = "def f(ok):\n    if ok:\n        return 1\n    return 0\n"
 
 class PlantedDefectTests(unittest.TestCase):
     def test_every_defect_applies_once_compiles_and_names_a_test_module(self):
-        tracked = set(subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
+        tracked = set(subprocess.run(["git", "ls-files"], cwd=ROOT,  # nosec B603,B607 - fixed git capture_output=True, text=True,
                                      check=True).stdout.split())
         self.assertEqual(len({d.name for d in DEFECTS}), len(DEFECTS))
         for defect in DEFECTS:
