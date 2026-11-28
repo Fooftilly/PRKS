@@ -34,6 +34,19 @@ const forbidden: [string, string][] = [
   ["const { window: { navigator: nav = null } } = globalThis; nav.locks.query()", 'navigator.locks'],
   ["let nav = {}; nav = navigator; nav.locks.query()", 'navigator.locks'],
   ["let g = null; g = globalThis; g.fetch('/api/works')", 'fetch'],
+  ["let nav; ({ navigator: nav } = window); nav.locks.query()", 'navigator.locks'],
+  ["let g; ({ window: g } = globalThis); g.fetch('/api/works')", 'fetch'],
+  ["const { nav = navigator } = {}; nav.locks.query()", 'navigator.locks'],
+  ["const { g: { h } = { h: 1 }, w = window } = {}; w.fetch('/api/works')", 'fetch'],
+  ["const { fetch: f } = {}, { fetch: g = null } = globalThis", 'fetch'],
+  ["nav.locks.query(); var nav = navigator", 'navigator.locks'],
+  ["var nav = {}; var nav = navigator; nav.locks.query()", 'navigator.locks'],
+  ["let nav = null; nav ||= navigator; nav.locks.query()", 'navigator.locks'],
+  ["let nav = null; nav ??= navigator; nav.locks.query()", 'navigator.locks'],
+  ["function lock(nav = navigator) { return nav.locks.query() }", 'navigator.locks'],
+  ["function load({ fetch: f } = globalThis) { return f }", 'fetch'],
+  ["(function ({ navigator: nav }) { nav.locks.query() })(window)", 'navigator.locks'],
+  ["(function (nav = null) { nav.locks.query() })(navigator)", 'navigator.locks'],
 ]
 
 const allowed = [
@@ -51,6 +64,12 @@ const allowed = [
   "const { window: g } = { window: { fetch() {} } }; g.fetch('/api/works')",
   "const { document: d } = window; d.fetch",
   "let nav = {}; nav = { locks: [] }; nav.locks.length",
+  "let nav; ({ navigator: nav } = { navigator: { locks: [] } }); nav.locks.length",
+  "let g; ({ window: g } = { window: { fetch() {} } }); g.fetch('/api/works')",
+  "const { nav = { locks: [] } } = {}; nav.locks.length",
+  "function lock(nav = { locks: [] }) { return nav.locks.length }",
+  "let nav = null; nav ||= { locks: [] }; nav.locks.length",
+  "(function ({ navigator: nav }) { nav.locks.length })({ navigator: { locks: [] } })",
 ]
 
 async function violations(eslint: ESLint, filePath: string, code: string) {

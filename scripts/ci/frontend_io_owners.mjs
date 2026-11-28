@@ -57,8 +57,8 @@ function findVariable(name, scope) {
 }
 
 // Follows the aliases the frontend uses for the global object and for
-// navigator: `const nav = navigator`, `x ? self : globalThis`, and the
-// `(function (root) { ... })(window)` module wrapper.
+// navigator: `const nav = navigator`, `x ? self : globalThis`, destructuring,
+// defaults, later assignments and the `(function (root) { ... })(window)` wrapper.
 function aliases(node, sourceCode, isBase, depth = 0) {
   node = unwrap(node);
   if (!node || depth > 6) return false;
@@ -73,27 +73,12 @@ function aliases(node, sourceCode, isBase, depth = 0) {
     case 'Identifier': {
       const variable = findVariable(node.name, sourceCode.getScope(node));
       if (!variable || variable.defs.length === 0) return isBase(node, sourceCode, depth);
-      // Any later `x = base` makes `x` an alias: over-reporting is safe, a bypass is not.
-      const assigned = variable.references.some((ref) => {
-        const parent = ref.identifier.parent;
-        return ref.isWrite() && parent.type === 'AssignmentExpression' && parent.left === ref.identifier &&
-          follow(parent.right);
-      });
-      if (assigned) return true;
-      const def = variable.defs[0];
-      if (def.type === 'Variable' && def.node.id === def.name && def.node.init) return follow(def.node.init);
-      if (def.type === 'Variable' && def.node.init) {
-        return destructuredBase(def.node.id, def.name, def.node.init, sourceCode, depth + 1) === baseKind(isBase);
-      }
-      if (def.type === 'Parameter') {
-        const fn = def.node;
-        const call = fn.parent;
-        const index = fn.params.indexOf(def.name);
-        if (index >= 0 && call && call.type === 'CallExpression' && unwrap(call.callee) === fn) {
-          return follow(call.arguments[index]);
-        }
-      }
-      return false;
+      // Every binding and write counts: over-reporting is safe, a bypass is not.
+      const targets = [...variable.defs.map((def) => def.name),
+        ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
+      const kind = baseKind(isBase);
+      return targets.some((target) => bindingSources(target).some(([pattern, value]) =>
+        destructuredBase(pattern, target, value, sourceCode, depth + 1) === kind));
     }
     default:
       return false;
@@ -149,6 +134,42 @@ function destructuredBase(pattern, target, init, sourceCode, depth) {
   return kind;
 }
 
+function isFunction(node) {
+  return ['FunctionExpression', 'ArrowFunctionExpression', 'FunctionDeclaration'].includes(node.type);
+}
+
+/** The argument an immediately called function receives for `param`. */
+function iifeArgument(fn, param) {
+  const call = fn.parent;
+  if (!call || call.type !== 'CallExpression' || unwrap(call.callee) !== fn) return null;
+  return call.arguments[fn.params.indexOf(param)] ?? null;
+}
+
+/**
+ * Each [pattern, value] pair that can bind `id`: a declaration, a plain,
+ * logical or destructuring assignment, a default value, or an IIFE argument.
+ * Array patterns are not followed.
+ */
+function bindingSources(id) {
+  const sources = [];
+  let child = id;
+  for (let node = id.parent; node; child = node, node = node.parent) {
+    if (node.type === 'AssignmentPattern' && node.left === child) {
+      sources.push([child, node.right]);
+    } else if (node.type === 'AssignmentExpression' && node.left === child) {
+      return [...sources, [child, node.right]];
+    } else if (node.type === 'VariableDeclarator' && node.id === child) {
+      return node.init ? [...sources, [child, node.init]] : sources;
+    } else if (isFunction(node) && node.params.includes(child)) {
+      const argument = iifeArgument(node, child);
+      return argument ? [...sources, [child, argument]] : sources;
+    } else if (!(node.type === 'Property' && node.value === child) && node.type !== 'ObjectPattern') {
+      return sources;
+    }
+  }
+  return sources;
+}
+
 function patternKey(property) {
   if (property.type !== 'Property') return null;
   if (!property.computed && property.key.type === 'Identifier') return property.key.name;
@@ -191,6 +212,11 @@ export const frontendIoOwnerPlugin = {
         const report = (node, api) => {
           if (!allow.has(api)) context.report({ node, messageId: 'owner', data: { api } });
         };
+        const checkSource = (pattern, value) => {
+          if (!value || pattern.type !== 'ObjectPattern') return;
+          if (aliases(value, sourceCode, isGlobalBase)) checkPattern(pattern, 'global', report);
+          else if (aliases(value, sourceCode, isNavigatorBase)) checkPattern(pattern, 'navigator', report);
+        };
         return {
           MemberExpression(node) {
             const key = memberKey(node);
@@ -200,12 +226,13 @@ export const frontendIoOwnerPlugin = {
               report(node, 'navigator.locks');
             }
           },
-          'VariableDeclarator, AssignmentExpression'(node) {
+          'VariableDeclarator, AssignmentExpression, AssignmentPattern'(node) {
             const pattern = node.type === 'VariableDeclarator' ? node.id : node.left;
             const value = node.type === 'VariableDeclarator' ? node.init : node.right;
-            if (!value || pattern.type !== 'ObjectPattern') return;
-            if (aliases(value, sourceCode, isGlobalBase)) checkPattern(pattern, 'global', report);
-            else if (aliases(value, sourceCode, isNavigatorBase)) checkPattern(pattern, 'navigator', report);
+            checkSource(pattern, value);
+          },
+          'FunctionExpression, ArrowFunctionExpression'(fn) {
+            for (const param of fn.params) checkSource(param, iifeArgument(fn, param));
           },
           'Program:exit'() {
             for (const scope of sourceCode.scopeManager.scopes) {
