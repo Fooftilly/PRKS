@@ -371,10 +371,13 @@ def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subpro
 def _stryker(workspace: Path, max_children: int) -> tuple[dict[str, int], list[str]] | None:
     app = workspace / _APP
     env = {**os.environ, "PRKS_STRYKER": "1"}
-    # --no: never download Stryker; use the frontend-app install.
-    argv = ["npx", "--no", "stryker", "run", "--concurrency", str(max_children)]
+    config_file = app / "stryker.config.json"
+    config = json.loads(config_file.read_text(encoding="utf-8"))
+    config["concurrency"] = int(max_children)
+    config_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
     try:
-        ran = _in_own_group(argv, app, env, RUN_TIMEOUT_S)
+        # --no: never download Stryker; use the frontend-app install.
+        ran = _in_own_group(["npx", "--no", "stryker", "run"], app, env, RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         print(f"Mutation run incomplete: Stryker exceeded {RUN_TIMEOUT_S} s", file=sys.stderr)
         return None
