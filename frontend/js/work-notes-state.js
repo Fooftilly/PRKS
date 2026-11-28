@@ -12,6 +12,8 @@
     const reconcileCore = root.prksSyncReconcile ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
+    const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
+        ? root.prksOfflineOperationOrder(op) : null;
 
     const RESEARCH_KIND = 'work-research-note';
     const PRIVATE_KIND = 'work-private-note';
@@ -276,8 +278,8 @@
             ackRevision: rev,
             heldRevision: held && reconcileCore.isRevision(held.revision) ? held.revision : null,
             agrees: (work[field] == null ? '' : String(work[field])) === text,
-            observedAt: reconcileCore.observedAt(work),
-            operationCreatedAt: op.created_at,
+            observedOrder: reconcileCore.observedOrder(work),
+            operationOrder: operationOrder(op),
         });
         if (plan === 'superseded') return;
         const fence = advanceNoteFence(ctx, work.id, field);

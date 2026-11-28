@@ -69,6 +69,9 @@ function makeFakeTimers() {
     };
 }
 
+const readOrder = require('./lib/read_order.js');
+readOrder.install();
+
 function makeFakeStore(overrides) {
     const entities = new Map();
     const lists = new Map();
@@ -76,8 +79,9 @@ function makeFakeStore(overrides) {
         getEntity: async function (kind, id) {
             return entities.get(kind + ':' + id) || null;
         },
-        putEntity: async function (kind, id, value, rev) {
-            entities.set(kind + ':' + id, { value: value, cachedAt: 9999, sourceRevision: rev });
+        putEntity: async function (kind, id, value, rev, order) {
+            entities.set(kind + ':' + id, { value: value, cachedAt: 9999, sourceRevision: rev,
+                readOrder: order === undefined ? readOrder.watermark() : order });
             return true;
         },
         deleteEntity: async function (kind, id) {
@@ -97,8 +101,9 @@ function makeFakeStore(overrides) {
         getList: async function (key) {
             return lists.get(key) || null;
         },
-        putList: async function (key, value, rev) {
-            lists.set(key, { value: value, cachedAt: 9999, sourceRevision: rev });
+        putList: async function (key, value, rev, order) {
+            lists.set(key, { value: value, cachedAt: 9999, sourceRevision: rev,
+                readOrder: order === undefined ? readOrder.watermark() : order });
             return true;
         },
         stats: async function () {
@@ -139,9 +144,9 @@ function domainErrorResponse(status) {
     return { ok: false, status: status };
 }
 
-/* The fake store stamps every snapshot cachedAt 9999 (1970): an operation
- * created now provably follows each read, so the reconcile core applies it. */
-const SENT_AFTER_READS = '2026-01-01T00:00:00.000Z';
+/* A snapshot seeded before the call is a read before this operation, so the
+ * reconcile core applies it. */
+const sentAfterReads = extra => readOrder.operation(extra);
 
 async function verifyCanonicalFolderFieldAcknowledgements() {
     // These are cache ACK paths, not pending drafts: server canonical_wire
@@ -171,7 +176,7 @@ async function verifyCanonicalFolderFieldAcknowledgements() {
         const reconciled = await runtime.reconcileFolderField({
             code: 'ACKNOWLEDGED', folder_id: id, field,
             server_revision: 7, member_work_ids: [],
-        }, { payload: { value: raw }, created_at: SENT_AFTER_READS });
+        }, sentAfterReads({ payload: { value: raw } }));
         assertEq(field + ' canonical ACK applied', reconciled, true);
         const list = (await store.getList('folders:index')).value;
         assertEq(field + ' canonical Folder list row', list[0][field], expected);
@@ -186,7 +191,7 @@ async function verifyCanonicalFolderFieldAcknowledgements() {
     const moved = await runtime.reconcileFolderField({
         code: 'ACKNOWLEDGED', folder_id: id,
         field: 'parent_id', server_revision: 8,
-    }, { payload: { value: 'F-PARENT' }, created_at: SENT_AFTER_READS });
+    }, sentAfterReads({ payload: { value: 'F-PARENT' } }));
     assertEq('parent-id ACK applied', moved, true);
     assertEq('parent-id list row retains the pointer',
         (await store.getList('folders:index')).value[0].parent_id, 'F-PARENT');
@@ -315,7 +320,7 @@ async function verifyFolderAckCacheFootprint() {
     assertEq('description ACK applied', await runtime.reconcileFolderField({
         changed: true, folder_id: parent.id, field: 'description',
         server_revision: 2, member_work_ids: [memberWork.id],
-    }, {created_at: SENT_AFTER_READS, payload: {value: 'Edited.'}}), true);
+    }, sentAfterReads({payload: {value: 'Edited.'}})), true);
     assertEq('description ACK increments only Folder generation',
         runtime.currentDomainGeneration('folders'), ++foldersGeneration);
     assertEq('description ACK patches index', (await row(parent.id)).description, 'Edited.');
@@ -331,7 +336,7 @@ async function verifyFolderAckCacheFootprint() {
     assertEq('reparent ACK applied', await runtime.reconcileFolderField({
         changed: true, folder_id: child.id, field: 'parent_id',
         server_revision: 3, member_work_ids: [],
-    }, {created_at: SENT_AFTER_READS, payload: {value: ''}}), true);
+    }, sentAfterReads({payload: {value: ''}})), true);
     assertEq('reparent ACK increments only Folder generation',
         runtime.currentDomainGeneration('folders'), ++foldersGeneration);
     assertEq('reparent ACK updates index pointer', (await row(child.id)).parent_id, null);
@@ -349,7 +354,7 @@ async function verifyFolderAckCacheFootprint() {
     assertEq('rename ACK applied', await runtime.reconcileFolderField({
         changed: true, folder_id: parent.id, field: 'title',
         server_revision: 4, member_work_ids: [memberWork.id],
-    }, {created_at: SENT_AFTER_READS, payload: {value: 'Renamed Parent'}}), true);
+    }, sentAfterReads({payload: {value: 'Renamed Parent'}})), true);
     assertEq('rename ACK increments only Folder generation',
         runtime.currentDomainGeneration('folders'), ++foldersGeneration);
     assertEq('rename ACK patches list', (await row(parent.id)).title, 'Renamed Parent');
@@ -417,19 +422,24 @@ async function verifyFolderFieldAckDispatch() {
                 children: [], works: [], tags: []};
             const unrelatedWork = {id: 'W-UNCHANGED', folder_id: folderId,
                 folder_title: folderRow.title};
+            // The real durable queue orders the seeded reads before the save.
+            const local = createPrksLocalStore({
+                dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid,
+            });
+            await local.getOrCreateDeviceId();
+            const read = await local.readWatermark();
+            assertEq(spec.field + ' the queue gives a read watermark', read && read.sequence, 0);
             const cache = makeFakeStore({isAvailable: async () => true});
-            await cache.putList('folders:index', [{...folderRow}], '');
-            await cache.putEntity('folder', folderId, {...oldDetail}, '');
+            await cache.putList('folders:index', [{...folderRow}], '', read);
+            await cache.putEntity('folder', folderId, {...oldDetail}, '', read);
             await cache.putEntity('folder-state', folderId,
-                globalThis.prksNewFolderState(folderId), '');
-            await cache.putEntity('work', unrelatedWork.id, {...unrelatedWork}, '');
+                globalThis.prksNewFolderState(folderId), '', read);
+            await cache.putEntity('work', unrelatedWork.id, {...unrelatedWork}, '', read);
             const offline = mod.createPrksOfflineRuntime({
                 store: cache, prksRequest: () => Promise.reject(Error('unexpected request')),
                 setTimeout: noopSetTimeout, clearTimeout: noopClearTimeout,
                 window: null, caches: null, navigator: null,
-            });
-            const local = createPrksLocalStore({
-                dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid,
+                syncOrder: {readWatermark: local.readWatermark, operationOrder: local.operationOrder},
             });
             const envelope = [];
             let dispatched = 0;

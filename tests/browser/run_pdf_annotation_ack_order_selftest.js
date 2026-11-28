@@ -11,12 +11,14 @@ const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
-const createdNow = () => ({ created_at: new Date().toISOString() });
+const readOrder = require('./lib/read_order.js');
+const createdNow = readOrder.operation;
+readOrder.install();
 const KIND = 'work-annotations-snapshot';
 const body = (id, text) => ({ id, comment: text });
 
 function setup() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     return { cache, offline };
@@ -133,6 +135,26 @@ async function main() {
         cache.deleteEntity = async () => { throw new Error('quota'); };
         assert.equal(await offline.reconcilePdfAnnotation(ack('N', 1, 'new'), op), false,
             'a snapshot that could not be dropped keeps the operation queued');
+    }
+    /* A snapshot publish waits for its watermark while an ACK patches the
+     * cached snapshot: the older snapshot must not overwrite the patch. */
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+            indexedDB: createFakeIndexedDBFactory() }));
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            prksRequest: async () => { throw new Error('no reads in this scenario'); },
+            syncOrder: { readWatermark: () => pending, operationOrder: readOrder.syncOrder.operationOrder } });
+        await cache.putEntity(KIND, 'W', snapshot([['A', 1, 'old']], {}, 1));
+        const accepted = snapshot([['A', 1, 'old']], {}, 1);
+        const publishing = offline.cacheServerEntity(KIND, 'W', accepted);
+        const op = createdNow();
+        assert(await offline.reconcilePdfAnnotation(ack('A', 2, 'newer'), op));
+        release(readOrder.watermark());
+        assert.equal(await publishing, false, 'the held publish is refused');
+        assert.deepEqual(await held(cache, 'A'), { revision: 2, text: 'newer', absent: null },
+            'the ACK-patched snapshot survives the older publish');
     }
     console.log('All ' + checks + ' PDF annotation ACK ordering checks passed');
 }

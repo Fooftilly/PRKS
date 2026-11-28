@@ -1234,11 +1234,19 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   such as `work-tag-options`) is compared by revision. An older ACK is
   superseded and nothing is written; an equal or newer one applies.
 - A held value without that revision (a Work or Folder detail, a browse row)
-  is proven by **when it was read**. A read that finished before the operation
-  was created cannot contain any later commit, and every revision that could
-  supersede the ACK was committed after it. Cache envelopes record the read as
-  `observedAt` (kept when an ACK patches the value); live owners' values are
-  stamped by the offline read path and carry the stamp through patches.
+  is proven by **its place in the durable queue**. After a server response is
+  validated, the offline read path takes a read-only watermark: the queue's
+  last operation sequence, fenced by the queue database, the Library epoch and
+  the device id (`readWatermark` in `local-store.js`). IndexedDB runs a
+  read-only and a read-write transaction over the same store in creation
+  order, so an operation with a higher sequence was created after the
+  response and every revision that could supersede its ACK was committed
+  later. Coalescing keeps a row and its sequence, or replaces it with a later
+  one; retries keep it. A reset creates a new device id and a restore moves
+  the epoch, so sequences from before either are never compared. No clock is
+  compared. Cache envelopes record the watermark as `readOrder` (kept when an
+  ACK patches the value); a value cached without one proves nothing. Live
+  owners' values carry it in memory through patches.
 - A value that already shows the ACK needs no proof.
 - Anything else is **unproven**: the disposable cache drops the value so the
   next read refetches it, and a live owner applies the ACK (the user's own

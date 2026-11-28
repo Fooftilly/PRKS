@@ -17,14 +17,16 @@ require('../../frontend/js/work-notes-state.js');
 const core = globalThis.prksSyncReconcile;
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-const createdNow = () => ({ created_at: new Date().toISOString() });
+const readOrder = require('./lib/read_order.js');
+const createdNow = readOrder.operation;
+readOrder.install();
 const WATCH = id => 'https://www.youtube.com/watch?v=' + id;
 const video = id => ({ source_kind: 'video', provider: 'youtube', provider_id: id, source_url: WATCH(id),
     thumb_url: 'https://img/' + id + '.jpg', urldate: '2026-01-0' + (id === 'BBB' ? 2 : 1) });
 const sourceAck = (revision, id) => ({ work_id: 'W', server_revision: revision, source: video(id) });
 
 function setup() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     return { cache, offline };
@@ -150,21 +152,21 @@ async function parkedSourceOwner() {
     globalThis.prksOfflineReadEntity = async (_kind, _id, _path, options) => {
         reads += 1;
         policies.push(options && options.requestPolicy && options.requestPolicy.dedupe);
-        return { value: core.observe({ ...fresh }, Date.now()), source: 'server', cachedAt: Date.now() };
+        return { value: core.observe({ ...fresh }, readOrder.watermark()), source: 'server', cachedAt: Date.now() };
     };
     require('../../frontend/js/work-source-editor.js');
     const apply = globalThis.prksApplyWorkSourceEntityAck;
     const ack = { work_id: 'W', server_revision: 1, ...video('AAA') };
     const op = createdNow();
     await later();
-    const newer = ownerCtx(core.observe({ id: 'W', title: 'Clip', ...video('BBB') }, Date.now()));
+    const newer = ownerCtx(core.observe({ id: 'W', title: 'Clip', ...video('BBB') }, readOrder.watermark()));
     apply(newer, ack, op);
     await flush();
     assert.equal(reads, 1, 'an unproven parked source ACK re-reads the Work');
     assert.deepEqual(policies, [false], 'without joining an older GET');
     assert.equal(newer.entity.provider_id, 'BBB', 'the parked owner ends on the newer video');
 
-    const older = ownerCtx(core.observe({ id: 'W', title: 'Clip', ...video('ZZZ') }, Date.now()));
+    const older = ownerCtx(core.observe({ id: 'W', title: 'Clip', ...video('ZZZ') }, readOrder.watermark()));
     await later();
     apply(older, ack, createdNow());
     await flush();
@@ -190,7 +192,7 @@ async function notesOwner() {
     await later();
 
     /* The observed base already holds revision 2: the older ACK changes nothing. */
-    const work = core.observe({ id: 'W', text_content: 'B', private_notes: null }, Date.now());
+    const work = core.observe({ id: 'W', text_content: 'B', private_notes: null }, readOrder.watermark());
     const observed = { research: { value: 'B', revision: 2, source: 'server' },
         private: { value: '', revision: 0, source: 'server' } };
     const canonical = { id: 'W', text_content: 'B', private_notes: '', sources: { research: 'server' } };
@@ -206,7 +208,7 @@ async function notesOwner() {
 
     /* No base, Work read after the operation: patched, then re-read. */
     listeners.length = 0;
-    const bare = ownerCtx(core.observe({ id: 'W', text_content: 'B', private_notes: null }, Date.now()),
+    const bare = ownerCtx(core.observe({ id: 'W', text_content: 'B', private_notes: null }, readOrder.watermark()),
         { workNotesCanonical: { id: 'W', text_content: 'B', private_notes: '', sources: {} } });
     globalThis.prksBindWorkNotesSync(bare);
     emit({ acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W', server_revision: 1 }, op });
@@ -231,7 +233,7 @@ async function notesOwnerCorrectiveRead() {
         const observed = { research: { value: body, revision: 0, source: 'server' },
             private: { value: '', revision: 0, source: 'server' } };
         const canonical = { id: 'W', text_content: body, private_notes: '', sources: { research: 'server' } };
-        return ownerCtx(core.observe({ id: 'W', text_content: body, private_notes: null }, Date.now()),
+        return ownerCtx(core.observe({ id: 'W', text_content: body, private_notes: null }, readOrder.watermark()),
             { workNotesObserved: observed, workNotesCanonical: canonical });
     };
 
@@ -343,13 +345,13 @@ async function sourceRereadKeepsOtherFamilies() {
     globalThis.prksOfflineReadEntity = async () => {
         await gate;
         return { value: core.observe({ id: 'W', title: 'Clip', text_content: 'note A', folders: [],
-            ...video('BBB') }, Date.now()), source: 'server' };
+            ...video('BBB') }, readOrder.watermark()), source: 'server' };
     };
     const ack = { work_id: 'W', server_revision: 1, ...video('AAA') };
     const op = createdNow();
     await later();
     const ctx = ownerCtx(core.observe({ id: 'W', title: 'Clip', text_content: 'note A',
-        folders: [{ id: 'F-pending' }], ...video('ZZZ') }, Date.now()));
+        folders: [{ id: 'F-pending' }], ...video('ZZZ') }, readOrder.watermark()));
     globalThis.prksApplyWorkSourceEntityAck(ctx, ack, op);
     ctx.entity.text_content = 'note B';
     release();
@@ -375,14 +377,16 @@ async function cacheEdges() {
     }
     {
         const { cache, offline } = setup();
-        const readAt = Date.now() - 60000;
+        const readAt = readOrder.watermark();
         globalThis.prksIsRecentIndexShape = Array.isArray;
         globalThis.prksMergeRecentOpen = (rows, result) => [{ id: result.work_id }, ...rows];
         await cache.putList('recent:index', [{ id: 'OLD' }], '', readAt);
+        const open = createdNow();
         assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
         const after = await cache.getList('recent:index');
         assert.deepEqual(after.value.map(row => row.id), ['W', 'OLD'], 'Recent is patched');
-        assert(after.observedAt > readAt, 'Recent takes the time of the row the open upserted');
+        assert.equal(after.readOrder.sequence, open.sequence,
+            'Recent takes a watermark from after the open its row came from');
         /* A delayed source ACK for that fresh row cannot prove itself. */
         globalThis.prksMergeRecentOpen = (rows, result) => [{ id: result.work_id, ...video('BBB') }, ...rows];
         const op = createdNow();
@@ -393,16 +397,16 @@ async function cacheEdges() {
     }
     {
         const { cache, offline } = setup();
-        const readAt = Date.now() - 60000;
+        const readAt = readOrder.watermark();
         globalThis.prksMergeRecentOpen = rows => rows.slice();
         await cache.putList('recent:index', [{ id: 'OLD' }], '', readAt);
         assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
-        assert.equal((await cache.getList('recent:index')).observedAt, readAt,
-            'a merge that trimmed the opened row keeps the time of the read');
+        assert.deepEqual((await cache.getList('recent:index')).readOrder, readAt,
+            'a merge that trimmed the opened row keeps the order of the read');
     }
     {
         const { cache, offline } = setup();
-        const readAt = Date.now() - 60000;
+        const readAt = readOrder.watermark();
         globalThis.PRKS_SYNCED_WORK_FIELD_PROJECTIONS = { title: ['works-browse'] };
         globalThis.prksProjectionFieldPatch = (_domain, field, value) => ({ [field]: value });
         globalThis.prksWorkFieldToEntity = (_field, value) => value;
@@ -410,7 +414,7 @@ async function cacheEdges() {
         assert(await offline.reconcileWorkField({ work_id: 'W', field: 'title', value: 'New', server_revision: 1 }));
         const after = await cache.getList('works-browse:index');
         assert.equal(after.value[0].title, 'New', 'the browse row is patched');
-        assert.equal(after.observedAt, readAt, 'a patched browse list keeps the time of its read');
+        assert.deepEqual(after.readOrder, readAt, 'a patched browse list keeps the order of its read');
     }
     {
         const { cache, offline } = setup();
@@ -453,7 +457,7 @@ async function mountedSourceCorrectiveRead() {
     const mounted = async id => {
         globalThis.prksOfflineReadEntity = answer(serverState(0, id));
         const ctx = mountedOwner(core.observe({ id: 'W', title: 'Clip', text_content: 'note', ...video(id) },
-            Date.now()));
+            readOrder.watermark()));
         globalThis.prksMountWorkSourceEditor(ctx, 'W', { editing: true });
         const state = ctx.resources.workSourceEditor;
         await state.preparing;
@@ -468,7 +472,7 @@ async function mountedSourceCorrectiveRead() {
         globalThis.prksOfflineReadEntity = answer(serverState(2, 'CCC'));
         const op = createdNow();
         await later();
-        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, Date.now());
+        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, readOrder.watermark());
         listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op }));
         await flush(); await flush(); await flush();
         assert.deepEqual(reads, [['work-source-state', false], ['work', false]],
@@ -485,8 +489,8 @@ async function mountedSourceCorrectiveRead() {
      * (the tab keeps its own copy). */
     {
         const { ctx, state } = await mounted('ZZZ');
-        const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
-            indexedDB: createFakeIndexedDBFactory() });
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+            indexedDB: createFakeIndexedDBFactory() }));
         const served = { '/api/works/W/source-state': stateOf(2, 'CCC'),
             '/api/works/W': { id: 'W', title: 'Server title', ...video('CCC') } };
         const paths = [];
@@ -498,7 +502,7 @@ async function mountedSourceCorrectiveRead() {
         globalThis.prksOfflineReadEntity = runtime.readThroughEntity;
         const op = createdNow();
         await later();
-        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, Date.now());
+        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, readOrder.watermark());
         listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op }));
         for (let i = 0; i < 20 && paths.length < 2; i += 1) await flush();
         await flush(); await flush();
@@ -520,7 +524,7 @@ async function mountedSourceCorrectiveRead() {
         globalThis.prksOfflineReadEntity = answer(async () => { await gate; return serverState(2, 'CCC'); });
         const op = createdNow();
         await later();
-        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, Date.now());
+        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, readOrder.watermark());
         listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op }));
         await flush();
         delete ctx.resources.workSourceEditor;   // cold park disposes the editor
@@ -542,7 +546,7 @@ async function mountedSourceCorrectiveRead() {
             getElementById: () => null };
         const op = createdNow();
         await later();
-        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, Date.now());
+        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, readOrder.watermark());
         listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op }));
         await flush(); await flush(); await flush();
         delete globalThis.document;
@@ -572,7 +576,7 @@ async function mountedSourceCorrectiveRead() {
             workMetaBaseline: { source_url: WATCH('ZZZ') } };
         const op = createdNow();
         await later();
-        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, Date.now());
+        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, readOrder.watermark());
         listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op }));
         await flush(); await flush(); await flush();
         delete globalThis.document;
@@ -685,18 +689,18 @@ async function mountedSourceCorrectiveRead() {
     {
         for (const [heldId, stateId] of [['AAA', 'BBB'], ['CCC', 'BBB'], ['BBB', 'BBB']]) {
             globalThis.prksOfflineReadEntity = answer({ value: stateOf(2, stateId), source: 'cache' });
-            const ctx = mountedOwner(core.observe({ id: 'W', title: 'Clip', ...video(heldId) }, Date.now() + 1000));
+            const ctx = mountedOwner(core.observe({ id: 'W', title: 'Clip', ...video(heldId) }, readOrder.watermark()));
             globalThis.prksMountWorkSourceEditor(ctx, 'W', { editing: true });
             const state = ctx.resources.workSourceEditor;
             await state.preparing;
             assert.deepEqual(state.observed, { revision: 2, identity: identity(stateId) },
-                'the base is the cached pair, whatever the Work read time says');
+                'the base is the cached pair, whatever the Work read order says');
             assert.equal(ctx.entity.provider_id, stateId, 'the tab shows the source its base belongs to');
         }
         /* A cached revision with no source is no base. The cache answer
          * comes back unvalidated, as readThroughEntity returns it offline. */
         globalThis.prksOfflineReadEntity = async () => ({ value: { work_id: 'W', revision: 2 }, source: 'cache' });
-        const ctx = mountedOwner(core.observe({ id: 'W', title: 'Clip', ...video('ZZZ') }, Date.now()));
+        const ctx = mountedOwner(core.observe({ id: 'W', title: 'Clip', ...video('ZZZ') }, readOrder.watermark()));
         globalThis.prksMountWorkSourceEditor(ctx, 'W', { editing: true });
         await ctx.resources.workSourceEditor.preparing;
         assert.equal(ctx.resources.workSourceEditor.observed, null, 'a bare revision never becomes a base');
@@ -714,7 +718,7 @@ async function mountedSourceCorrectiveRead() {
             globalThis.prksOfflineReadEntity = answer({ value: stateOf(1, 'AAA'), source: 'cache' });
             const shown = globalThis.prksEffectiveWorkSource({ id: 'W', title: 'Clip', ...video('AAA') });
             assert.equal(shown.provider_id, BBB, 'the route publishes the queued video');
-            const ctx = mountedOwner(core.observe(shown, Date.now()));
+            const ctx = mountedOwner(core.observe(shown, readOrder.watermark()));
             globalThis.prksMountWorkSourceEditor(ctx, 'W', { editing: true });
             const state = ctx.resources.workSourceEditor;
             await state.preparing;
@@ -772,13 +776,13 @@ async function mountedSourceCorrectiveRead() {
             [{ work_id: 'W', revision: 2 }, null],
             [stateOf(2, 'BBB'), { revision: 2, identity: identity('BBB') }],
         ]) {
-            const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
-                indexedDB: createFakeIndexedDBFactory() });
+            const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+                indexedDB: createFakeIndexedDBFactory() }));
             const runtime = createPrksOfflineRuntime({ store: cache, window: null,
                 prksRequest: async () => { throw new TypeError('Failed to fetch'); } });
             await cache.putEntity('work-source-state', 'W', cachedState);
             globalThis.prksOfflineReadEntity = runtime.readThroughEntity;
-            const ctx = mountedOwner(core.observe({ id: 'W', title: 'Clip', ...video('BBB') }, Date.now()));
+            const ctx = mountedOwner(core.observe({ id: 'W', title: 'Clip', ...video('BBB') }, readOrder.watermark()));
             globalThis.prksMountWorkSourceEditor(ctx, 'W', { editing: true });
             const state = ctx.resources.workSourceEditor;
             await state.preparing;
@@ -795,7 +799,7 @@ async function mountedSourceCorrectiveRead() {
         globalThis.prksOfflineReadEntity = answer({ value: stateOf(2, 'CCC'), source: 'cache' });
         const op = createdNow();
         await later();
-        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, Date.now());
+        ctx.entity = core.observe({ ...ctx.entity, ...video('BBB') }, readOrder.watermark());
         listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op }));
         await flush(); await flush(); await flush();
         assert.deepEqual(reads.map(r => r[0]), ['work-source-state'], 'no Work is read');
@@ -818,7 +822,7 @@ async function notesEditorAndSourceReplacement() {
         const observed = { research: { value: body, revision: 0, source: 'server' },
             private: { value: '', revision: 0, source: 'server' } };
         const canonical = { id: 'W', text_content: body, private_notes: '', sources: { research: 'server' } };
-        return ownerCtx(core.observe({ id: 'W', text_content: body, private_notes: null }, Date.now()),
+        return ownerCtx(core.observe({ id: 'W', text_content: body, private_notes: null }, readOrder.watermark()),
             Object.assign({ workNotesObserved: observed, workNotesCanonical: canonical }, extra || {}));
     };
     const gated = () => {
@@ -938,7 +942,7 @@ async function notesEditorAndSourceReplacement() {
         emit({ acknowledged: ackOf(1), op });
         await flush();
         ctx.generation = 2;
-        ctx.entity = core.observe({ id: 'W', text_content: 'reloaded', private_notes: null }, Date.now());
+        ctx.entity = core.observe({ id: 'W', text_content: 'reloaded', private_notes: null }, readOrder.watermark());
         ctx.resources.workNotesObserved = { research: { value: 'reloaded', revision: 3, source: 'server' },
             private: { value: '', revision: 0, source: 'server' } };
         release();

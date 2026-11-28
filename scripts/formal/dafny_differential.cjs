@@ -28,14 +28,20 @@ const isRev = v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 const opt = v => (typeof v === 'string' ? D.Option.create_Some(str(v)) : D.Option.create_None());
 const rev = v => (isRev(v) ? D.Rev.create_Valid(nat(v)) : D.Rev.create_Invalid());
 const held = v => (v === undefined || v === null ? D.Held.create_Absent() : D.Held.create_Present(rev(v)));
-function instant(v) {
-    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-    if (typeof v === 'string' && v !== '') { const p = Date.parse(v); return Number.isFinite(p) ? p : null; }
-    return null;
+/* The model orders by a natural number. A read and an operation compare
+ * only inside one fence (queue database, Library epoch, device), so an
+ * operation outside the read's fence maps to NoTime. */
+function order(v) {
+    if (!v || typeof v !== 'object') return null;
+    const text = x => typeof x === 'string' && x !== '';
+    return text(v.scope) && text(v.epoch) && text(v.device) && isRev(v.sequence) ? v : null;
 }
-function time(v) {
-    const t = instant(v);
-    return t === null ? D.Time.create_NoTime() : D.Time.create_At(nat(t));
+const fenced = (r, o) => r.scope === o.scope && r.epoch === o.epoch && r.device === o.device;
+function times(e) {
+    const r = order(e.observedOrder);
+    const o = order(e.operationOrder);
+    const at = x => (x === null ? D.Time.create_NoTime() : D.Time.create_At(nat(x.sequence)));
+    return [at(r), at(o !== null && (r === null || fenced(r, o)) ? o : null)];
 }
 const isBase = v => !!v && typeof v === 'object' && typeof v.value === 'string' && isRev(v.revision);
 const entry = v => (isBase(v)
@@ -47,7 +53,7 @@ function own(v) {
     return D.Own.create_Own(str(v.value), nat(v.revision), opt(v.pendingOp));
 }
 const evidence = e => D.Evidence.create_Evidence(rev(e.ackRevision), held(e.heldRevision),
-    time(e.observedAt), time(e.operationCreatedAt), e.agrees === true);
+    ...times(e), e.agrees === true);
 
 /* ---- production output -> model output ---- */
 const PLANS = { superseded: 'create_Superseded', unchanged: 'create_Unchanged', apply: 'create_Apply', unproven: 'create_Unproven' };
@@ -83,12 +89,16 @@ const MAX = Number.MAX_SAFE_INTEGER;
 const validRevision = fc.oneof(fc.nat({ max: 6 }), fc.constantFrom(MAX - 1, MAX));
 const invalidRevision = fc.constantFrom(-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, MAX + 1, '3', null, undefined, {});
 const anyRevision = fc.oneof({ weight: 4, arbitrary: validRevision }, { weight: 1, arbitrary: invalidRevision });
-const moment = fc.integer({ min: 0, max: 4 }).map(n => Date.UTC(2026, 10, 27, 12, 0, n));
-const anyTime = fc.oneof({ weight: 3, arbitrary: moment },
-    { weight: 2, arbitrary: moment.map(t => new Date(t).toISOString()) },
-    { weight: 1, arbitrary: fc.constantFrom(undefined, null, '', 'later', Number.NaN, Number.POSITIVE_INFINITY, {}) });
-const ackWith = ackRevision => fc.record({ ackRevision, heldRevision: anyRevision, observedAt: anyTime,
-    operationCreatedAt: anyTime, agrees: fc.constantFrom(true, false, undefined) }, { requiredKeys: ['ackRevision'] });
+const fence = values => fc.oneof({ weight: 6, arbitrary: fc.constant(values[0]) },
+    { weight: 1, arbitrary: fc.constantFrom(...values.slice(1)) });
+const validOrder = fc.record({ scope: fence(['prks-local-v2:a', 'prks-local-v2:b']), epoch: fence(['1', '2']),
+    device: fence(['D', 'E']), sequence: fc.oneof(fc.nat({ max: 4 }), fc.constantFrom(MAX - 1, MAX)) });
+const anyOrder = fc.oneof({ weight: 5, arbitrary: validOrder },
+    { weight: 1, arbitrary: fc.constantFrom(undefined, null, '', 3, {}, Date.UTC(2026, 10, 27),
+        { scope: 'prks-local-v2:a', epoch: '1', device: 'D', sequence: -1 },
+        { scope: 'prks-local-v2:a', epoch: '1', device: '', sequence: 1 }) });
+const ackWith = ackRevision => fc.record({ ackRevision, heldRevision: anyRevision, observedOrder: anyOrder,
+    operationOrder: anyOrder, agrees: fc.constantFrom(true, false, undefined) }, { requiredKeys: ['ackRevision'] });
 const ack = ackWith(anyRevision);
 const text = fc.constantFrom('', 'A', 'B', ' A ');
 const opId = fc.constantFrom('op-1', 'op-2');
@@ -109,12 +119,13 @@ const write = fc.record({ value: text, baseRevision: anyRevision, ackRevision: f
 /* ---- branch labels: the model's case split, from the model's inputs ---- */
 const FLOOR = 20;
 const MIN_RUNS = 5000;
-const ACK_TIME = ['time:before', 'time:equal', 'time:after', 'time:missing'];
+const ACK_TIME = ['order:before', 'order:equal', 'order:after', 'order:unfenced', 'order:missing'];
 function timing(e) {
-    const o = instant(e.observedAt);
-    const c = instant(e.operationCreatedAt);
-    if (o === null || c === null) return 'time:missing';
-    return o < c ? 'time:before' : o === c ? 'time:equal' : 'time:after';
+    const r = order(e.observedOrder);
+    const o = order(e.operationOrder);
+    if (r === null || o === null) return 'order:missing';
+    if (!fenced(r, o)) return 'order:unfenced';
+    return r.sequence < o.sequence ? 'order:before' : r.sequence === o.sequence ? 'order:equal' : 'order:after';
 }
 const heldOf = e => (e.heldRevision === undefined || e.heldRevision === null ? 'absent'
     : isRev(e.heldRevision) ? 'valid' : 'invalid');
@@ -203,9 +214,9 @@ if (RUNS < MIN_RUNS) {
 
 /* Controls: a known-wrong build MUST fail, and a generator without invalid
  * ACK revisions MUST miss the branch floor. */
-const strictTime = 'read !== null && created !== null && read < created';
-if (classicSource.split(strictTime).length !== 2) throw new Error('control mutation does not match exactly once');
-classic = load('mutant.cjs', classicSource.replace(strictTime, 'read !== null && created !== null && read <= created'));
+const strictOrder = 'read.sequence < op.sequence';
+if (classicSource.split(strictOrder).length !== 2) throw new Error('control mutation does not match exactly once');
+classic = load('mutant.cjs', classicSource.replace(strictOrder, 'read.sequence <= op.sequence'));
 if (!fc.check(counted(checks[0], new Map()), PARAMS).failed) {
     console.log('FAIL control: a <= mutant of sync-reconcile.js passed the planAck check');
     process.exit(1);

@@ -12,11 +12,13 @@
  *   revision projection such as `work-tag-options`) is proven by comparing
  *   revisions: an older ACK is `superseded`; an equal or newer one applies.
  * - A value without a revision (a Work or Folder detail, a list row) is proven
- *   by WHEN it was read. A value whose server read finished before the
- *   operation was created cannot hold any state committed after that
- *   operation, and every revision that could supersede the ACK was committed
- *   after it. Otherwise the ACK is `unproven` for that value: the caller drops
- *   or re-reads it instead of writing the ACK over what may be newer data.
+ *   by WHEN it was read, in the order of the durable operation queue (never
+ *   a clock, which can step back: #1473). A value whose server read finished
+ *   before the operation was created cannot hold any state committed after
+ *   that operation, and every revision that could supersede the ACK was
+ *   committed after it. Otherwise the ACK is `unproven` for that value: the
+ *   caller drops or re-reads it instead of writing the ACK over what may be
+ *   newer data.
  * - A value that already shows what the ACK says needs no proof.
  *
  * Pending operations never enter the disposable cache. The acknowledged value
@@ -38,10 +40,10 @@ export interface AckEvidence {
   ackRevision: unknown
   /** The revision this value is known to hold for the acknowledged target, if it carries one. */
   heldRevision?: unknown
-  /** When this value's server read finished (epoch ms), if known. */
-  observedAt?: unknown
-  /** When the acknowledged operation was created (epoch ms or ISO string), if known. */
-  operationCreatedAt?: unknown
+  /** Where this value's server read sits in the operation order, if known. */
+  observedOrder?: unknown
+  /** Where the acknowledged operation sits in the operation order, if known. */
+  operationOrder?: unknown
   /** True when the value already shows what the ACK says. */
   agrees?: boolean
 }
@@ -69,19 +71,36 @@ export function entityKey(kind: string, id: string): string {
   return String(kind) + '\u0000' + String(id)
 }
 
-/** Epoch ms from a number or an ISO timestamp; null when it is neither. */
-export function timeOf(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value !== 'string' || value === '') return null
-  const parsed = Date.parse(value)
-  return Number.isFinite(parsed) ? parsed : null
+/**
+ * A position in one durable operation queue (`local-store.js`
+ * `readWatermark`, `operationOrder`). For a read, `sequence` is the queue's
+ * highest sequence when the validated response arrived; for an operation,
+ * its own. The other fields fence the comparison: the queue's database
+ * (browser scope), the Library epoch, and the device id, which a reset of
+ * durable state replaces, so a sequence is never compared across a reset.
+ */
+export interface ReadOrder {
+  scope: string
+  epoch: string
+  device: string
+  sequence: number
 }
 
-/** True when a value read at `observedAt` provably predates an operation created at `createdAt`. */
-export function readBefore(observedAt: unknown, createdAt: unknown): boolean {
-  const read = timeOf(observedAt)
-  const created = timeOf(createdAt)
-  return read !== null && created !== null && read < created
+/** `value` as a ReadOrder, or null when any part is missing or malformed. */
+export function orderOf(value: unknown): ReadOrder | null {
+  if (value === null || typeof value !== 'object') return null
+  const { scope, epoch, device, sequence } = value as Record<string, unknown>
+  const text = (v: unknown): v is string => typeof v === 'string' && v !== ''
+  if (!text(scope) || !text(epoch) || !text(device) || !isRevision(sequence)) return null
+  return { scope, epoch, device, sequence }
+}
+
+/** True when a read at `observed` provably predates the operation at `operation`. */
+export function readBefore(observed: unknown, operation: unknown): boolean {
+  const read = orderOf(observed)
+  const op = orderOf(operation)
+  return read !== null && op !== null && read.scope === op.scope && read.epoch === op.epoch &&
+    read.device === op.device && read.sequence < op.sequence
 }
 
 export function decideAck(evidence: AckEvidence): AckDecision {
@@ -91,7 +110,7 @@ export function decideAck(evidence: AckEvidence): AckDecision {
     return compareRevisions(evidence.ackRevision, evidence.heldRevision) < 0 ? 'superseded' : 'apply'
   }
   if (evidence.agrees === true) return 'apply'
-  return readBefore(evidence.observedAt, evidence.operationCreatedAt) ? 'apply' : 'unproven'
+  return readBefore(evidence.observedOrder, evidence.operationOrder) ? 'apply' : 'unproven'
 }
 
 /**
@@ -118,8 +137,8 @@ export function planAck(evidence: AckEvidence): AckPlan {
   if (evidence.agrees === true) return 'unchanged'
   return decideAck({
     ackRevision: evidence.ackRevision,
-    observedAt: evidence.observedAt,
-    operationCreatedAt: evidence.operationCreatedAt,
+    observedOrder: evidence.observedOrder,
+    operationOrder: evidence.operationOrder,
   })
 }
 
@@ -191,30 +210,30 @@ export function overlay<T, Op extends QueuedOperation>(
   return pendingFor(operations, match).reduce((value, op) => apply(value, op), base)
 }
 
-/* When each in-memory value was read. Keyed by object identity, so a value
+/* Where each in-memory value was read. Keyed by object identity, so a value
  * that is copied or replaced loses its proof unless the copier carries it. */
-const observations = new WeakMap<object, number>()
+const observations = new WeakMap<object, ReadOrder>()
 
-/** Record that `value` came from a read that finished no later than `at`. */
-export function observe<T>(value: T, at: unknown): T {
-  const time = timeOf(at)
-  if (value !== null && typeof value === 'object' && time !== null) observations.set(value, time)
+/** Record that `value` came from a read at `order` (a ReadOrder). */
+export function observe<T>(value: T, order: unknown): T {
+  const read = orderOf(order)
+  if (value !== null && typeof value === 'object' && read !== null) observations.set(value, read)
   return value
 }
 
-/** When `value` was read, or null when this page cannot prove it. */
-export function observedAt(value: unknown): number | null {
+/** Where `value` was read, or null when this page cannot prove it. */
+export function observedOrder(value: unknown): ReadOrder | null {
   if (value === null || typeof value !== 'object') return null
   return observations.get(value) ?? null
 }
 
 /**
- * Keep the read time of `from` on `to`. Use it when `to` is `from` with an
+ * Keep the read order of `from` on `to`. Use it when `to` is `from` with an
  * ACK or local edit applied: the rest of `to` is still only as new as `from`.
  */
 export function carryObservation<T>(from: unknown, to: T): T {
-  const time = observedAt(from)
-  if (time !== null && to !== null && typeof to === 'object') observations.set(to, time)
+  const read = observedOrder(from)
+  if (read !== null && to !== null && typeof to === 'object') observations.set(to, read)
   return to
 }
 
@@ -241,12 +260,12 @@ export interface OwnerValue<T extends object> {
 
 /**
  * Merge one ACK into a live owner's value under the shared rule. The value's
- * read time comes from `observe` (stamped by the offline read path) and is
+ * read order comes from `observe` (stamped by the offline read path) and is
  * carried onto the patched copy. `evidence.heldRevision` is an optional
  * sibling revision (an editor's Tag-options base). Returns the plan used.
  */
 export function applyOwnerAck<T extends object>(
-  evidence: Pick<AckEvidence, 'ackRevision' | 'heldRevision' | 'operationCreatedAt'>,
+  evidence: Pick<AckEvidence, 'ackRevision' | 'heldRevision' | 'operationOrder'>,
   owner: OwnerValue<T>,
 ): AckPlan {
   const value = owner.get()
@@ -254,16 +273,16 @@ export function applyOwnerAck<T extends object>(
   const plan = planAck({
     ackRevision: evidence.ackRevision,
     heldRevision: evidence.heldRevision,
-    operationCreatedAt: evidence.operationCreatedAt,
+    operationOrder: evidence.operationOrder,
     agrees: owner.agrees(value),
-    observedAt: observedAt(value),
+    observedOrder: observedOrder(value),
   })
   if (plan !== 'apply' && plan !== 'unproven') return plan
   const next = carryObservation(value, owner.patch(value))
   owner.set(next)
   if (plan === 'unproven') {
     adoptFresh(owner.read, owner.get, next, (fresh) => {
-      // A merged value is stamped with the re-read's time: part of it is
+      // A merged value is stamped with the re-read's order: part of it is
       // that new, so a later ACK must not prove itself against an older one.
       const value = owner.merge ? carryObservation(fresh, owner.merge(next, fresh)) : fresh
       owner.set(value)
