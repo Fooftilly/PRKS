@@ -108,6 +108,16 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
     expect(config?.rules?.[ruleId]).toBeUndefined()
   })
 
+  it('ignores type-only names and ends cyclic aliases', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/session.ts`
+    await expectAllowed(eslint, file, 'type Fetch = typeof fetch; export const none: Fetch | null = null')
+    await expectAllowed(eslint, file, 'type Xhr = typeof window.XMLHttpRequest; export const none: Xhr | null = null')
+    await expectForbidden(eslint, file, "var a = a?.window || window; a.fetch('/api/works')", 'fetch')
+    await expectForbidden(classic(), `${repoRoot}/frontend/js/components/io-owner-fixture.js`,
+      "var a = a && a.window || window; a.fetch('/api/works')", 'fetch')
+  })
+
   it('does not apply to Vue tests', async () => {
     await expectAllowed(vue(), `${vueRoot}/src/features/io-owner-fixture/session.test.ts`, "fetch('/api/works')")
   })

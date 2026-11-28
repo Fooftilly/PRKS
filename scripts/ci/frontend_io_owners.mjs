@@ -69,10 +69,10 @@ function aliases(node, sourceCode, isBase, depth = 0) {
     case 'LogicalExpression':
       return follow(node.left) || follow(node.right);
     case 'MemberExpression':
-      return isBase(node, sourceCode);
+      return isBase(node, sourceCode, depth);
     case 'Identifier': {
       const variable = findVariable(node.name, sourceCode.getScope(node));
-      if (!variable || variable.defs.length === 0) return isBase(node, sourceCode);
+      if (!variable || variable.defs.length === 0) return isBase(node, sourceCode, depth);
       const def = variable.defs[0];
       if (def.type === 'Variable' && def.node.id === def.name && def.node.init) return follow(def.node.init);
       if (def.type === 'Variable' && def.node.init) {
@@ -93,14 +93,21 @@ function aliases(node, sourceCode, isBase, depth = 0) {
   }
 }
 
-function isGlobalBase(node, sourceCode) {
+function isGlobalBase(node, sourceCode, depth = 0) {
   if (node.type === 'Identifier') return GLOBAL_NAMES.has(node.name);
-  return GLOBAL_NAMES.has(memberKey(node)) && aliases(node.object, sourceCode, isGlobalBase);
+  return GLOBAL_NAMES.has(memberKey(node)) && aliases(node.object, sourceCode, isGlobalBase, depth + 1);
 }
 
-function isNavigatorBase(node, sourceCode) {
+function isNavigatorBase(node, sourceCode, depth = 0) {
   if (node.type === 'Identifier') return node.name === 'navigator';
-  return memberKey(node) === 'navigator' && aliases(node.object, sourceCode, isGlobalBase);
+  return memberKey(node) === 'navigator' && aliases(node.object, sourceCode, isGlobalBase, depth + 1);
+}
+
+// `typeof fetch` in a TypeScript type names the type only; it reads nothing at run time.
+function inTypeQuery(node) {
+  let current = node.parent;
+  while (current && current.type === 'TSQualifiedName') current = current.parent;
+  return Boolean(current && current.type === 'TSTypeQuery');
 }
 
 function baseKind(isBase) {
@@ -197,7 +204,7 @@ export const frontendIoOwnerPlugin = {
             for (const scope of sourceCode.scopeManager.scopes) {
               for (const ref of scope.references) {
                 const name = ref.identifier.name;
-                if (!GLOBAL_KEYS.has(name) || ref.isValueReference === false) continue;
+                if (!GLOBAL_KEYS.has(name) || ref.isValueReference === false || inTypeQuery(ref.identifier)) continue;
                 if (ref.resolved && ref.resolved.defs.length > 0) continue;
                 report(ref.identifier, name);
               }
