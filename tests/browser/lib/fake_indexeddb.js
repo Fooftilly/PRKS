@@ -26,6 +26,13 @@ function keyOf(keyPath, value) {
     return value[keyPath];
 }
 
+/* IndexedDB stores and returns structured clones. Without them a caller that
+ * mutates a value it read would change the stored record with no write, and
+ * a write that fails would look as if it had committed. */
+function copyOf(value) {
+    return value === undefined ? undefined : structuredClone(value);
+}
+
 function keyEquals(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -322,11 +329,12 @@ function makeStoreHandle(store, tx) {
     handle.keyPath = store.keyPath;
     handle.get = function (key) {
         return op(function () {
-            return store.rows.find((r) => keyEquals(keyOf(store.keyPath, r), key));
+            return copyOf(store.rows.find((r) => keyEquals(keyOf(store.keyPath, r), key)));
         });
     };
-    handle.put = function (value) {
+    handle.put = function (stored) {
         return op(function () {
+            const value = copyOf(stored);
             const key = keyOf(store.keyPath, value);
             const idx = store.rows.findIndex((r) => keyEquals(keyOf(store.keyPath, r), key));
             if (idx >= 0) store.rows[idx] = value;
@@ -368,7 +376,7 @@ function makeStoreHandle(store, tx) {
             // A test can act at the exact point a transaction has read the
             // store, before the code that read it continues.
             if (typeof store.afterGetAll === 'function') store.afterGetAll();
-            return typeof count === 'number' ? rows.slice(0, count) : rows;
+            return (typeof count === 'number' ? rows.slice(0, count) : rows).map(copyOf);
         });
     };
     handle.openCursor = function (range) {
@@ -411,7 +419,7 @@ function makeStoreHandle(store, tx) {
                 const key = keys[idx];
                 const cursor = Object.create(FakeIDBCursor.prototype);
                 cursor.key = key;
-                cursor.value = rowFor(key);
+                cursor.value = copyOf(rowFor(key));
                 cursor.request = req;
                 cursor.delete = function () {
                     return op(function () {
