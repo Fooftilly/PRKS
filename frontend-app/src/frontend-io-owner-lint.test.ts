@@ -49,6 +49,8 @@ const forbidden: [string, string][] = [
   ["(function (nav = null) { nav.locks.query() })(navigator)", 'navigator.locks'],
   ["const host = typeof navigator === 'undefined' ? globalThis : navigator; host.locks?.query()", 'navigator.locks'],
   ["const { locks } = typeof navigator === 'undefined' ? globalThis : navigator", 'navigator.locks'],
+  ["(function ({ fetch: request } = {}) { request('/api/works') })(window)", 'fetch'],
+  ["(({ navigator: { locks } } = {}) => locks.query())(globalThis)", 'navigator.locks'],
 ]
 
 const allowed = [
@@ -72,6 +74,7 @@ const allowed = [
   "function lock(nav = { locks: [] }) { return nav.locks.length }",
   "let nav = null; nav ||= { locks: [] }; nav.locks.length",
   "(function ({ navigator: nav }) { nav.locks.length })({ navigator: { locks: [] } })",
+  "(function ({ fetch: request } = {}) { request('/api/works') })({ fetch() {} })",
 ]
 
 async function violations(eslint: ESLint, filePath: string, code: string) {

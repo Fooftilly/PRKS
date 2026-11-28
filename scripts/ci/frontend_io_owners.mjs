@@ -220,7 +220,9 @@ export const frontendIoOwnerPlugin = {
         const report = (node, api) => {
           if (!allow.has(api)) context.report({ node, messageId: 'owner', data: { api } });
         };
+        // The AssignmentPattern visitor checks a default value on its own.
         const checkSource = (pattern, value) => {
+          if (pattern.type === 'AssignmentPattern') pattern = pattern.left;
           if (!value || pattern.type !== 'ObjectPattern') return;
           for (const kind of baseKinds(value, sourceCode, 0)) checkPattern(pattern, kind, report);
         };
