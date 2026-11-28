@@ -24,6 +24,7 @@ cd frontend-app
 npm ci --ignore-scripts
 npm run typecheck   # vue-tsc, strict
 npm test            # Vitest
+npm run knip        # unused files, exports and dependencies
 npm run build       # Vite production bundle + dependency manifest + service-worker revision
 npm run build-storybook   # catalog only; gitignored storybook-static/
 ```
@@ -99,6 +100,10 @@ Storybook 10.6 has no lightweight story or accessibility command that avoids a b
 ### Vue/TypeScript ESLint
 
 `npm run lint` in `frontend-app` runs ESLint 10 with `eslint-plugin-vue` essential rules and `typescript-eslint` recommended, including the `eslintRecommended` core slice (`prefer-const`, `no-var`, and the rest), on both `.ts` and Vue `<script lang="ts">`. `vue-eslint-parser` is used for `.vue` only; plain `.ts` stays on the TypeScript parser. It is correctness-oriented, not a formatter. CI’s Vue job runs it. The repository-root `eslint.config.mjs` remains the legacy `frontend/**/*.js` bug-rule set. Generated OpenAPI types are ignored. `vue/no-v-html` is off because Lucide icon HTML and sanitizer-backed research markdown still use `v-html`. Narrow file comments document other exceptions.
+
+### Knip
+
+`npm run knip` reports unused files, exports, exported types and dependencies across the module graph, which ESLint and `vue-tsc` do not see. `knip.json` names the classic-script build entries (`*-entry.ts`, `browser-entry.ts`) and ignores the generated OpenAPI types. Two narrow exceptions apply. `axe-core` and the Stryker packages are used by Python scripts (`tests/e2e/axe_advisory.py`, `scripts/ci/mutation_testing.py`), not by this package's code. `src/api/*.ts` re-export DTO types from `generated/openapi` as each module's typed contract, so unused type re-exports there are allowed. When Knip names an export, drop the `export`, or delete the code if nothing uses it. Fast Static Analysis runs it in the advisory job "Knip unused code (advisory)".
 
 Storybook is a maintainer catalog. It does not ship in `frontend/vue/`, does not change the production mount, and does not require Node to run PRKS.
 

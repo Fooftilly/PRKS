@@ -90,5 +90,3 @@ export function useInlineCombobox(
     close,
   }
 }
-
-export type InlineCombobox = ReturnType<typeof useInlineCombobox>

@@ -19,8 +19,11 @@ from scripts.ci.mutation_testing import (
     main,
     mutmut_config,
     prepare_workspace,
+    stryker_config,
+    stryker_stats,
     survivors,
     validate_stats,
+    vitest_mutation_config,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,6 +153,61 @@ class MutationStatsTests(unittest.TestCase):
             ("scripts.ci.docs_only.x__git", 2),
             ("scripts.ci.wiki_links.x_map_prose", 1),
         ])
+
+
+def _mutant(status: str, line: int) -> dict[str, object]:
+    return {"status": status, "location": {"start": {"line": line, "column": 1}}}
+
+
+class StrykerTargetTests(unittest.TestCase):
+    def test_ts_targets_run_stryker_and_python_targets_run_mutmut(self):
+        for name, target in TARGETS.items():
+            with self.subTest(target=name):
+                self.assertEqual(target.stryker, name.startswith("ts-"))
+                if target.stryker:
+                    for path in target.mutate + target.tests:
+                        self.assertTrue(path.startswith("frontend-app/src/"), path)
+
+    def test_the_config_mutates_only_the_target_in_place(self):
+        target = TARGETS["ts-sync-reconcile"]
+        config = stryker_config(target)
+        self.assertEqual(config["mutate"], ["src/sync/reconcile.ts"])
+        self.assertIs(config["inPlace"], True)
+        self.assertEqual(config["vitest"], {"configFile": "vitest.mutation.config.ts", "related": False})
+        self.assertIsNone(config["thresholds"]["break"])  # type: ignore[index]
+        vitest = vitest_mutation_config(target)
+        self.assertIn("import base from './vite.config'", vitest)
+        self.assertIn('include: ["src/sync/reconcile.test.ts", "src/sync/reconcile.order.test.ts", '
+                      '"src/sync/reconcile.property.test.ts"]', vitest)
+
+    def test_report_statuses_fold_into_the_mutmut_counts(self):
+        report = {"files": {
+            "src/a.ts": {"mutants": [
+                _mutant("Killed", 1), _mutant("Killed", 2), _mutant("Survived", 10),
+                _mutant("Survived", 9), _mutant("NoCoverage", 3), _mutant("Timeout", 4),
+                _mutant("CompileError", 5), _mutant("RuntimeError", 6), _mutant("Ignored", 7),
+            ]},
+        }}
+        stats, names = stryker_stats(report)
+        self.assertEqual(stats, _stats(total=9, killed=2, survived=2, timeout=1, no_tests=1, skipped=3))
+        self.assertEqual(names, ["frontend-app/src/a.ts:9", "frontend-app/src/a.ts:10"])
+        self.assertEqual(by_function(names + ["frontend-app/src/a.ts:9"]), [
+            ("frontend-app/src/a.ts:9", 2), ("frontend-app/src/a.ts:10", 1),
+        ])
+
+    def test_an_unknown_status_or_schema_or_no_kill_is_incomplete(self):
+        for label, report in (
+            ("schema", {"mutants": []}),
+            ("status", {"files": {"a.ts": {"mutants": [_mutant("Killed", 1), _mutant("Pending", 2)]}}}),
+            ("no kill", {"files": {"a.ts": {"mutants": [_mutant("Survived", 1)]}}}),
+        ):
+            with self.subTest(label), self.assertRaises(ValueError):
+                stryker_stats(report)
+
+    def test_show_refuses_a_stryker_target(self):
+        with redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["show", "ts-workspace", "x", "--workspace", "/nonexistent"]), 1)
+        self.assertIn("no show", err.getvalue())
 
 
 if __name__ == "__main__":

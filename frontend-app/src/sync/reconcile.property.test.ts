@@ -404,7 +404,9 @@ describe('reconcile properties (#1472)', () => {
     })
   }
 
-  it('the transpiled source agrees with the module, so mutants start from production', () => {
+  // Stryker instruments reconcile.ts, so its ?raw text is not production source.
+  const underStryker = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.PRKS_STRYKER === '1'
+  it.skipIf(underStryker)('the transpiled source agrees with the module, so mutants start from production', () => {
     for (const p of PROPERTIES) expect(() => fc.assert(p.build(mutate([])), MUTANT_PARAMS)).not.toThrow()
   })
 
@@ -427,7 +429,7 @@ describe('reconcile properties (#1472)', () => {
     expect(low, 'branches below ' + BRANCH_FLOOR + ' hits').toEqual([])
   })
 
-  describe('mutants', () => {
+  describe.skipIf(underStryker)('mutants', () => {
     for (const mutant of MUTANTS) {
       it(mutant.name + ' fails a property', () => {
         const core = mutate(mutant.edits)

@@ -1,0 +1,72 @@
+[importlinter]
+root_package = backend
+exclude_type_checking_imports = True
+
+[importlinter:contract:http-on-top]
+name = Only the HTTP layer imports the HTTP layer
+type = forbidden
+source_modules =
+    backend.domain
+    backend.db
+    backend.storage
+    backend.pdf
+    backend.media
+    backend.jobs
+    backend.sync
+    backend.library
+forbidden_modules =
+    backend.api
+    backend.api_contract
+    backend.web
+    backend.server
+
+[importlinter:contract:sync-above-domain]
+name = Sync handlers call the domain, never the reverse
+type = forbidden
+source_modules =
+    backend.domain
+    backend.db
+    backend.storage
+    backend.pdf
+    backend.media
+    backend.jobs
+forbidden_modules =
+    backend.sync
+
+[importlinter:contract:db-below-domain]
+name = The database layer imports no domain code
+type = forbidden
+source_modules =
+    backend.db
+forbidden_modules =
+    backend.domain
+    backend.sync
+    backend.jobs
+    backend.pdf
+    backend.media
+    backend.library
+
+[importlinter:contract:controllers-run-no-sql]
+name = HTTP controllers reach the database only through domain commands
+type = forbidden
+source_modules =
+    backend.api
+    backend.web
+forbidden_modules =
+    backend.db.database
+    backend.db.migrate
+    backend.db.schema_snapshot
+allow_indirect_imports = True
+
+[importlinter:contract:controllers-skip-db-package]
+name = HTTP controllers never import the backend.db package re-exports
+type = forbidden
+source_modules =
+    backend.api
+    backend.api.**
+    backend.web
+    backend.web.**
+forbidden_modules =
+    backend.db
+allow_indirect_imports = True
+as_packages = False

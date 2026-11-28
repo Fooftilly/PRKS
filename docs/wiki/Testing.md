@@ -48,6 +48,18 @@ The property tests are `tests/pg/test_tags_properties.py` and `tests/pg/test_wor
 
 `tests/test_sync_envelope_properties.py` fuzzes everything `POST /api/sync/operations` decides before it touches the ledger (`backend.sync.protocol.validate_operation`), with no database. It feeds arbitrary JSON, a deterministic sweep of awkward JSON shapes into every value of every seed, and Hypothesis mutations of real envelopes. The seeds in `tests/fixtures/sync_envelope_seeds.json` were recorded from the `tests/pg` sync suites, one per operation and payload shape; a test fails if any seed stops validating or an operation has none. For every input the answer must be a 400 with a known code (`INVALID_ENVELOPE`, `INVALID_BASE_REVISION`) or an operation PostgreSQL can store (no NUL, lone surrogate, NaN or infinity), and normalizing must be idempotent.
 
+## Sync ledger outcomes
+
+`tests/pg/test_sync_ledger.py` checks the ledger rules for every registered sync operation on PostgreSQL. `tests/pg/sync_ledger_cases.py` holds one case per operation. Each case MUST build an envelope that applies a change. It also builds one that applies no change and one that the family refuses, where the family has them: `MERGE_TAG` has no no-change answer, and `CREATE_PLAYLIST`, `DELETE_PLAYLIST`, `CREATE_PERSON`, `DELETE_PERSON_GROUP` and `CREATE_POSITION` have no refusal. A case declares the tables a change MAY write and the revision scope types the change advances. `REFUSALS` holds the status and code of each refusal. A new operation without a case fails the registry test. The outcome, precedence, device and claim tests snapshot the database around the sends they check and compare the row contents of every `prks` and `derived` table, revision values (a revision-0 row equals no row), ledger rows, and device rows by id and user. Malformed input, access refusals and unsatisfied dependencies change none of these. A refusal or a no-change answer adds one ledger row and changes nothing else. A change alters rows only in declared tables, advances each declared scope type by 1 and adds one ledger row. A replay answers the stored result at any epoch. A reused `op_id` answers `OP_ID_REUSE` for another request, another user or another Library. The test module docstring states the precedence `process_operation` keeps when two checks fail. Each `retry_constraints` race is replayed once, and the loser MUST run exactly twice.
+
+## Generated browser sync queue sequences (#1465)
+
+`tests/browser/run_sync_queue_generated_selftest.js` generates operation sequences through the real browser queue (`local-store.js`), drain (`sync-runtime.js`) and ACK reconciliation (`offline-runtime.js`). The server is a test double that answers as `tests/pg/test_sync_ledger.py` pins the ledger. It covers Work and Folder Tag links and Folder fields. Each new family MUST come in its own PR. A sequence mixes edits, drains, separate detail and projection reads, edits by another device, late ACK redelivery and edits whose local commit fails. A drain injects one fault: lost answer, duplicate delivery, 503, unsatisfied dependency, 403, offline, reload during the request, owner gone, or failed cache writes.
+
+After every step, each op_id the server receives MUST have been queued and not cancelled, every send of it after one that may have executed MUST carry the same envelope (so the ledger replays it and it takes effect at most once; only a 403 admission refusal or an unsatisfied dependency proves a send never ran), and the newest intent of every scope MUST stay queued until its own op_id is ledgered. No row stays `syncing` after a live owner drains. At the end the test heals faults, discards conflicts and drains. The queue MUST be empty, and every cached record read after the last remote change of its scope MUST equal the double or be gone.
+
+`PRKS_QUEUE_SEED` and `PRKS_QUEUE_RUNS` (default 300) choose the sequences. A failure prints the shrunk sequence. Add it to `REGRESSIONS` with a link to its finding. `tests/test_frontend_sync_queue_generated.py` runs it in the unit gate.
+
 ## Research markup differential
 
 `tests/test_research_markup_differential.py` fuzzes the two research-markup parsers against each other: `backend/domain/research/research_markup.py` (the research index and graph) and `frontend/js/research-links.js` (the preview), run in one Node process through `tests/browser/research_markup_oracle.js`. Notes drawn from markers, code fences, escapes, percent-encodings and both languages' whitespace must give the same references at the same code-point offsets, with the same names and labels, and the preview's Concept key must group names exactly as `normalize_concept_key` (`prks.identity_key`) does, checked on every assigned code point.
@@ -74,6 +86,8 @@ When the nightly run fails, it prints the shrunk input and a `@reproduce_failure
 ## Mutation testing (#651 B2)
 
 `scripts/ci/mutation_testing.py` runs [mutmut](https://github.com/boxed/mutmut) on a few pure modules. mutmut changes one small piece of a module at a time (a comparison, a constant, a boolean operator) and reruns that module's unit tests. A mutant the tests still pass on has **survived**: a behaviour change no test notices. Each target in `TARGETS` names the modules to mutate and the database-free tests that cover them: `text-identity`, `sync-envelope` (`backend/sync/envelope.py`), `research-markup`, `byte-range` (the PDF `Range` header parser, `backend/web/byte_range.py`), `pdf-byte-mentions` (the `[[label]]` scan over stored PDF bytes), `entity-ids` (the id generator and parser), `tag-color` (the Tag color grammar) and `docs-only-ci` (the docs-only classifier, Markdown validator and wiki link rules).
+
+[StrykerJS](https://stryker-mutator.io/) does the same for TypeScript in `frontend-app`, through the Vitest runner. Its targets start with `ts-`: `ts-sync-reconcile` (`src/sync/reconcile.ts`, the ACK and edit-base rules), `ts-search-codec` (the Search / Saved View query codec) and `ts-workspace` (the workspace tree and transitions). Stryker mutates the workspace copy in place, because the tests read `frontend/` files its own sandbox would not copy. Run `npm ci --prefix frontend-app` first: the workspace links the checkout's `node_modules`. Survivors are named by `file:line`, and each mutant's diff is in `frontend-app/reports/mutation/mutation.json` of a `--keep` workspace. `PRKS_STRYKER=1` skips the two `reconcile.property.test.ts` checks that read `reconcile.ts` as text, because Stryker's instrumented copy is not production source.
 
 The [advisory workflow](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/mutation-testing.yml) runs every target weekly, on manual dispatch, and on pull requests that change the mutation setup. The job summary gives counts and the functions with survivors. Survivors never fail the job; only an incomplete run does. The run copies the tracked files into a temporary workspace and writes mutmut's `[mutmut]` section there, so the checkout is never changed.
 
@@ -202,6 +216,15 @@ See [docs/e2e-performance.md](https://github.com/Fooftilly/PRKS/blob/master/docs
 Repository workflows include CodeQL and static-analysis checks. Local tooling also covers Python lint/type checks and frontend/static contracts through the project runners/configuration.
 
 The dependency gate verifies dependency declarations/vendor state as part of repository hygiene.
+
+[Import Linter](https://import-linter.readthedocs.io/) checks the backend import layers in [`.importlinter`](https://github.com/Fooftilly/PRKS/blob/master/.importlinter). Domain, database, storage, PDF, media, job and sync code never import the HTTP layer (`backend.api`, `backend.api_contract`, `backend.web`, `backend.server`). Domain, database, storage, PDF, media and job code never import `backend.sync`. `backend.db` imports no domain code. Controllers in `backend.api` and `backend.web` call domain commands. They never import `backend.db.database` or the `backend.db` package re-exports; `backend.db.errors` is allowed. Imports under `TYPE_CHECKING` do not count. The Fast Static Analysis job "Import Linter layer contracts (advisory)" runs it on every pull request. Locally:
+
+```bash
+python scripts/ci/install_pinned_python.py imports
+PYTHONPATH=. lint-imports --no-cache
+```
+
+A broken contract prints the import chain. Move the code to the layer that owns it. Do not add an `ignore_imports` entry to make a new import pass.
 
 ## UX tour and screenshots
 
