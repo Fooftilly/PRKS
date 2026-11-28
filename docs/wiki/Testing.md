@@ -230,6 +230,10 @@ PYTHONPATH=. lint-imports --no-cache
 
 A broken contract prints the import chain. Move the code to the layer that owns it. Do not add an `ignore_imports` entry to make a new import pass.
 
+The same job runs `python scripts/ci/import_contract_fixtures.py`. It copies the tracked `backend/` tree to a temporary directory and plants imports there; the checkout does not change. For each contract, a negative fixture MUST break it and a positive fixture MUST keep it. The fixture table in the script MUST equal `.importlinter`, so a removed or weakened contract fails. Change the table together with the contract.
+
+Import Linter reads `import` statements only. The invariant check `scripts/check_invariants.py` (INV-IMPORT-001) therefore refuses `importlib.import_module`, `__import__` and `importlib.util.find_spec` in production Python when the module name is a literal that starts with `backend` or `.`, when an `__import__` call has a `level` above 0, or when the name or level is computed outside the reviewed allowlist in `scripts/invariants/boundaries.py`. It resolves each call in its lexical scope, so a shadowed name is not a dynamic import. It does not see a function returned by a helper or kept in a container, `sys.modules`, `runpy` or `exec`.
+
 ## UX tour and screenshots
 
 The UX interaction tour is separate from the normal E2E gate because it produces artifacts and has different goals.

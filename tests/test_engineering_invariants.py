@@ -3618,6 +3618,210 @@ _SOURCE_TEXT_SNAPSHOT = (
 )
 
 
+class DynamicImportTests(unittest.TestCase):
+    """INV-IMPORT-001 (#1513): no dynamic import hides a layer crossing."""
+
+    _DOMAIN = "backend/domain/works/example.py"
+    _ALLOWED = "backend/runtime/dependency_check.py"
+
+    def _codes(self, source: str, relpath: str = _DOMAIN) -> list[str]:
+        return [f.code for f in checker.check_source(source, relpath)]
+
+    def test_blocks_backend_literals(self):
+        cases = {
+            "import_module": "import importlib\nimportlib.import_module('backend.web')\n",
+            "alias": "from importlib import import_module as load\nload('backend.web')\n",
+            "module_alias": "import importlib as il\nil.import_module('backend.api')\n",
+            "keyword": "import importlib\nimportlib.import_module(name='backend.web')\n",
+            "relative": "import importlib\nimportlib.import_module('.web', 'backend')\n",
+            "dunder": "__import__('backend.db')\n",
+            "importlib_dunder": "import importlib\nimportlib.__import__('backend.sync')\n",
+            "builtins_dunder": "import builtins\nbuiltins.__import__('backend.web')\n",
+            "find_spec": "import importlib.util\nimportlib.util.find_spec('backend.sync')\n",
+            "util_alias": "from importlib import util\nutil.find_spec('backend.web')\n",
+            "find_spec_alias": "from importlib.util import find_spec as fs\nfs('backend.web')\n",
+            "nested": "def f():\n    import importlib\n    return importlib.import_module('backend.web')\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+
+    def test_blocks_relative_dunder_import_levels(self):
+        cases = {
+            "positional": "__import__('web', globals(), None, [], 2)\n",
+            "keyword": "__import__('web', level=1)\n",
+            "builtins": "import builtins\nbuiltins.__import__('web', None, None, (), 1)\n",
+            "importlib": "import importlib\nimportlib.__import__('web', level=2)\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+                self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])
+
+    def test_dunder_import_level_zero_is_absolute(self):
+        for source in (
+            "__import__('json', level=0)\n",
+            "__import__('json', None, None, (), 0)\n",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self._codes(source), [])
+
+    def test_backend_literal_with_computed_level_is_never_exempt(self):
+        source = "def f(level):\n    return __import__('backend.web', level=level)\n"
+        self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+        self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])
+
+    def test_computed_dunder_import_level_needs_the_allowlist(self):
+        cases = {
+            "variable": "def f(n):\n    return __import__('json', level=n)\n",
+            "starred": "def f(a):\n    return __import__('json', *a)\n",
+            "kwargs": "def f(k):\n    return __import__('json', **k)\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+                self.assertEqual(self._codes(source, self._ALLOWED), [])
+
+    def test_aliases_resolve_in_their_own_scope(self):
+        """One name bound to different modules in two functions (review of #1527)."""
+        load = "def load():\n    import importlib as lib\n    return lib.import_module('backend.web')\n"
+        encode = "def encode():\n    import json as lib\n    return lib.dumps({})\n"
+        safe_load = "def load():\n    import importlib as lib\n    return lib.import_module('json')\n"
+        other = "def other(lib):\n    return lib.import_module('backend.web')\n"
+        cases = {
+            "importlib_first": (load + encode, ["INV-IMPORT-001"]),
+            "json_first": (encode + load, ["INV-IMPORT-001"]),
+            "unrelated_receiver_after": (safe_load + other, []),
+            "unrelated_receiver_before": (other + safe_load, []),
+        }
+        for label, (source, codes) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), codes)
+
+    def test_shadowed_receivers_are_not_dynamic_imports(self):
+        cases = {
+            "parameter": "import importlib\ndef f(importlib):\n    return importlib.import_module('backend.web')\n",
+            "dunder_parameter": "def f(__import__):\n    return __import__('backend.web')\n",
+            "dunder_rebound": "__import__ = print\n__import__('backend.web')\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), [])
+
+    def test_follows_stored_and_prepared_callees(self):
+        cases = {
+            "stored": "import importlib\nload = importlib.import_module\nload('backend.web')\n",
+            "getattr": "import importlib\ngetattr(importlib, 'import_module')('backend.web')\n",
+            "partial": (
+                "import importlib\nfrom functools import partial\n"
+                "partial(importlib.import_module, 'backend.web')()\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+
+    def test_stored_builtin_dunder_import_keeps_its_identity(self):
+        stored = "load = __import__\nload('backend.web')\n"
+        self.assertEqual(self._codes(stored), ["INV-IMPORT-001"])
+        self.assertEqual(self._codes(stored, self._ALLOWED), ["INV-IMPORT-001"])
+        shadowed = "def f(__import__):\n    load = __import__\n    return load('backend.web')\n"
+        self.assertEqual(self._codes(shadowed), [])
+
+    def test_saved_partials_are_judged_with_their_bound_arguments(self):
+        head = "import importlib\nfrom functools import partial\n"
+        cases = {
+            "bound_stdlib": ("load = partial(importlib.import_module, 'json')\nload()\n", [], []),
+            "bound_backend": (
+                "load = partial(importlib.import_module, 'backend.web')\nload()\n",
+                ["INV-IMPORT-001"],
+                ["INV-IMPORT-001"],
+            ),
+            "name_at_call": (
+                "load = partial(importlib.import_module)\nload('backend.web')\n",
+                ["INV-IMPORT-001"],
+                ["INV-IMPORT-001"],
+            ),
+            "computed_at_call": (
+                "load = partial(importlib.import_module)\ndef f(n):\n    return load(n)\n",
+                ["INV-IMPORT-001"],
+                [],
+            ),
+            "nested": (
+                "a = partial(importlib.import_module)\nb = partial(a, 'backend.web')\nb()\n",
+                ["INV-IMPORT-001"],
+                ["INV-IMPORT-001"],
+            ),
+        }
+        for label, (body, codes, allowed_codes) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(head + body), codes)
+                self.assertEqual(self._codes(head + body, self._ALLOWED), allowed_codes)
+
+    def test_allowlist_never_exempts_a_backend_literal(self):
+        source = "import importlib\nimportlib.import_module('backend.web')\n"
+        self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])
+
+    def test_blocks_computed_names_outside_the_allowlist(self):
+        cases = {
+            "variable": "import importlib\ndef f(name):\n    return importlib.import_module(name)\n",
+            "fstring": "import importlib\ndef f(n):\n    return importlib.import_module(f'backend.{n}')\n",
+            "starred": "import importlib\ndef f(args):\n    return importlib.import_module(*args)\n",
+            "find_spec": "import importlib.util\ndef f(n):\n    return importlib.util.find_spec(n)\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+                self.assertEqual(self._codes(source, self._ALLOWED), [])
+
+    def test_allows_third_party_literals_and_unrelated_methods(self):
+        cases = {
+            "stdlib": "import importlib\nimportlib.import_module('json')\n",
+            "find_spec": "import importlib.util\nimportlib.util.find_spec('pip')\n",
+            "dunder": "__import__('json')\n",
+            "other_receiver": "def f(loader):\n    return loader.import_module('backend.web')\n",
+            "statement": "import backend.web\nfrom backend.db import errors\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), [])
+
+    def test_repo_scan_reports_planted_import_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "backend" / "domain").mkdir(parents=True)
+            (root / "backend" / "domain" / "planted.py").write_text(
+                "import importlib\nWEB = importlib.import_module('backend.web')\n",
+                encoding="utf-8",
+            )
+            [finding] = checker.check_repo(root)
+            self.assertEqual(
+                (finding.code, finding.path, finding.line),
+                ("INV-IMPORT-001", "backend/domain/planted.py", 2),
+            )
+
+    def test_allowlist_entry_is_stale_without_a_computed_name(self):
+        [entry] = [
+            e for e in allowlist_entries.boundary_entries() if e.source == "DYNAMIC_IMPORT_ALLOWLIST"
+        ]
+        self.assertEqual((entry.path, entry.exempts), (self._ALLOWED, "INV-IMPORT-001"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / self._ALLOWED
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                "import importlib.util\ndef f(n):\n    return importlib.util.find_spec(n)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(allowlist_entries.check_allowlist_entries(root, [entry]), [])
+            target.write_text(
+                "import importlib.util\ndef f():\n    return importlib.util.find_spec('pip')\n",
+                encoding="utf-8",
+            )
+            [finding] = allowlist_entries.check_allowlist_entries(root, [entry])
+            self.assertIn("no longer needs the INV-IMPORT-001 exemption", finding.message)
+
+
 class AllowlistEntryTests(unittest.TestCase):
     """INV-ALLOWLIST-001: an allowlist entry names live code."""
 

@@ -1,10 +1,11 @@
-"""AST rules over production Python (INV-DURABILITY/BACKUP/STORAGE/ADAPTER)."""
+"""AST rules over production Python (INV-DURABILITY/BACKUP/STORAGE/ADAPTER/IMPORT)."""
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from .dynamic_imports import dynamic_import_findings
 from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
@@ -1053,8 +1054,30 @@ class _InvariantVisitor(ast.NodeVisitor):
                         ),
                     )
                 )
+        self._check_dynamic_import(effective)
         self._check_managed_pdf_boundary(effective)
         self.generic_visit(node)
+
+    def _check_dynamic_import(self, node: ast.Call) -> None:
+        self.findings.extend(sorted(set(self._dynamic_import_findings(node)), key=lambda f: f.message))
+
+    def _dynamic_import_findings(self, call: ast.Call, depth: int = 0) -> list[Finding]:
+        """INV-IMPORT-001 for ``call``; a stored partial is judged as the
+        combined call it makes, with its pre-bound arguments."""
+        partials = self._stored_partials(call.func) if depth <= _MAX_PARTIAL_DEPTH else []
+        if partials:
+            return [
+                finding
+                for p in partials
+                for finding in self._dynamic_import_findings(
+                    self._merged_partial_call(p, call), depth + 1
+                )
+            ]
+        func = _unwrap_walrus(call.func)
+        callees = _qualified_names(func, self.scopes)
+        if _is_builtin(func, self.scopes, "__import__"):
+            callees.add("builtins.__import__")
+        return dynamic_import_findings(call, callees, self.relpath)
 
 
 def check_source(source: str, relpath: str) -> list[Finding]:

@@ -71,6 +71,7 @@ def boundary_entries(boundaries_source: str | None = None) -> list[Entry]:
     return [
         *files("OS_REPLACE_ALLOWLIST", boundaries.OS_REPLACE_ALLOWLIST, "INV-DURABILITY-001"),
         *files("OS_FSYNC_ALLOWLIST", boundaries.OS_FSYNC_ALLOWLIST, "INV-DURABILITY-002"),
+        *files("DYNAMIC_IMPORT_ALLOWLIST", boundaries.DYNAMIC_IMPORT_ALLOWLIST, "INV-IMPORT-001"),
         *files("HTTP_ADAPTER_MODULE", [boundaries.HTTP_ADAPTER_MODULE], None),
         *files("HTTP_ADAPTER_PACKAGES", boundaries.HTTP_ADAPTER_PACKAGES, None),
     ]
