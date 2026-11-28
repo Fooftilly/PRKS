@@ -790,6 +790,21 @@ def _private_summary(tool: str, findings: frozenset[Finding]) -> str:
     return f"{len(findings)}: " + ", ".join(f"`{rule}` {count}" for rule, count in sorted(counts.items()))
 
 
+def _private_scan(read: AdvisoryRead, before: set[str], key: bytes | None, source: str,
+                  minutes: str) -> tuple[str, set[str] | None, int]:
+    """A private scan's row, its keyed fingerprints (None without a key) and its count of new findings."""
+    findings = read.findings or frozenset()
+    summary = _private_summary(read.tool, findings) if findings else "0"
+    if key is None:
+        kept = f"; {len(before)} kept from the last report" if before else ""
+        return (f"| {read.tool} | {read.state} (no fingerprint key{kept}) | {source} | {minutes} | "
+                f"{summary} | - | - | - |"), None, 0
+    keys = {fingerprint(read.tool, finding, key) for finding in findings}
+    new_count = len(keys - before)
+    return (f"| {read.tool} | {read.state} | {source} | {minutes} | {summary} | {new_count} | "
+            f"{len(keys & before)} | {len(before - keys)} |"), keys, new_count
+
+
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                run_url: str, since: datetime, key: bytes | None = None) -> tuple[str, list[str]]:
     """The standing comment, and the lines of the notifying comment (empty: no notice)."""
@@ -812,17 +827,10 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
                              f"| - | - | - | - |")
             continue
         if read.tool in private:
-            summary = _private_summary(read.tool, read.findings) if read.findings else "0"
-            if key is None:
-                kept = f"; {len(before)} kept from the last report" if before else ""
-                tool_rows.append(f"| {read.tool} | {read.state} (no fingerprint key{kept}) | {source} | {minutes} | "
-                                 f"{summary} | - | - | - |")
-                continue
-            keys = {fingerprint(read.tool, finding, key) for finding in read.findings}
-            new_count = len(keys - before)
-            state[read.tool] = {"h": sorted(keys), "t": {}}
-            tool_rows.append(f"| {read.tool} | {read.state} | {source} | {minutes} | {summary} | {new_count} | "
-                             f"{len(keys & before)} | {len(before - keys)} |")
+            row, keys, new_count = _private_scan(read, before, key, source, minutes)
+            tool_rows.append(row)
+            if keys is not None:
+                state[read.tool] = {"h": sorted(keys), "t": {}}
             if previous is not None and read.tool in old and new_count:
                 notices.append(f"| new findings | {read.tool} | {new_count} new | - |")
             continue
