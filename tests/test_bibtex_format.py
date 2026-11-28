@@ -52,6 +52,10 @@ class DoiTests(EntryTestCase):
             ("10.1000/a\x0b\x0cb", "Invalid DOI: 10.1000/a b"),
             ("10.1000/a\x01b", "Invalid DOI: 10.1000/a[U+0001]b"),
             ("10.1000/a\x7f\x9fb", "Invalid DOI: 10.1000/a[U+007F][U+009F]b"),
+            ("10.1000/a \u6f22", "Invalid DOI: 10.1000/a [U+6F22]"),
+            ("10.1000/a \U0001f9ea", "Invalid DOI: 10.1000/a [U+1F9EA]"),
+            ("10.1000/a\u00a0\u2028b", "Invalid DOI: 10.1000/a b"),
+            ("10.1000/[U+0041] b", "Invalid DOI: 10.1000/[U+005B]U+0041] b"),
             ("https://doi.org/10.1000/a%20b", "Invalid DOI: https://doi.org/10.1000/a\\%20b"),
             ("https://doi.org/10.1000/a%2", "Invalid DOI: https://doi.org/10.1000/a\\%2"),
             ("https://doi.org/10.1000/a%zzb", "Invalid DOI: https://doi.org/10.1000/a\\%zzb"),
@@ -80,6 +84,7 @@ class DoiTests(EntryTestCase):
             ("10.1000/a}b", "DOI not representable in BibTeX: 10.1000/a{\\textbraceright}b"),
             ("10.1000/a\\b", "DOI not representable in BibTeX: 10.1000/a\\textbackslash{}b"),
             ("https://doi.org/10.1000/%7Bx%7D", "DOI not representable in BibTeX: 10.1000/\\{x\\}"),
+            ("10.1000/\u6f22{x}", "DOI not representable in BibTeX: 10.1000/[U+6F22]\\{x\\}"),
         ):
             with self.subTest(stored=stored):
                 text = self.entry({"doi": stored})
@@ -122,8 +127,9 @@ class NoteTests(unittest.TestCase):
     def test_each_part_is_plain_text(self) -> None:
         self.assertEqual(bibtex_format._bibtex_note(["a{b}", "50%\n\x02"]), "a\\{b\\}; 50\\% [U+0002]")
 
-    def test_control_characters_become_printable_ascii(self) -> None:
-        note = bibtex_format._bibtex_note(["".join(map(chr, [*range(0x20), *range(0x7f, 0xa0)]))])
+    def test_every_character_becomes_printable_ascii(self) -> None:
+        characters = [*range(0x20), *range(0x7f, 0x800), 0x2028, 0x6F22, 0xFFFD, 0x1F9EA, 0x10FFFF]
+        note = bibtex_format._bibtex_note(["".join(map(chr, characters))])
         self.assertTrue(note.isascii() and note.isprintable(), note)
 
 

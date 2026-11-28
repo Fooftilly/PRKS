@@ -130,7 +130,7 @@ _DOI_UNREPRESENTABLE_RE = re.compile(r"[{}\\]")
 _DOI_LABEL_RE = re.compile(r"doi:\s*", re.IGNORECASE)
 _DOI_RESOLVER_RE = re.compile(r"https?://(?:dx\.)?doi\.org/", re.IGNORECASE)
 _PERCENT_ESCAPE_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+_NOTE_SPACE_RE = re.compile(r"[^\S\x00-\x08\x0e-\x1f\x7f-\x9f]+")
 
 
 def _bibtex_text(value: Any) -> str:
@@ -250,13 +250,17 @@ def _bibtex_doi(value: Any) -> tuple[str, str]:
     return doi, ""
 
 
+def _ascii_note_part(part: str) -> str:
+    """``part`` with whitespace runs as one space and every other character outside printable ASCII as ``[U+XXXX]``."""
+    # pdfLaTeX without extra setup stops on a character it has no glyph for. "[" is
+    # marked too, so every "[U+" in the note is a marker.
+    text = _NOTE_SPACE_RE.sub(" ", part).strip()
+    return "".join(c if " " <= c <= "~" and c != "[" else f"[U+{ord(c):04X}]" for c in text)
+
+
 def _bibtex_note(parts: List[str]) -> str:
-    """Note parts as one text field; whitespace runs are one space and a control character ``[U+XXXX]``."""
-    # ASCII, because pdfLaTeX without extra setup stops on U+FFFD.
-    joined = "; ".join(
-        re.sub(r"\s+", " ", _CONTROL_RE.sub(lambda match: f"[U+{ord(match.group()):04X}]", part)).strip()
-        for part in parts
-    )
+    """Note parts as one ASCII text field, joined with ``; ``."""
+    joined = "; ".join(_ascii_note_part(part) for part in parts)
     return _bibtex_text(joined)
 
 
