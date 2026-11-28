@@ -4623,8 +4623,8 @@ export interface components {
         /**
          * @description PATCH /api/processing-items/{id}. ``revision`` is required; omit a field to leave it unchanged.
          *
-         *     Draft values are stringified and trimmed. ``thumb_page`` keeps a whole
-         *     page number of at least 1 and clears anything else. An empty
+         *     Draft values are stringified and trimmed. ``thumb_page`` keeps a page
+         *     number from 1 to 2147483647 and clears anything else. An empty
          *     ``target_folder_id`` clears it. ``roles`` and ``tags`` replace the
          *     drafted list; ``null`` leaves it unchanged.
          */

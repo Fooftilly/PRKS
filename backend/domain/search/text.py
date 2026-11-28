@@ -65,9 +65,11 @@ from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, Sto
 LOGGER = logging.getLogger("prks.search.text")
 
 KIND = "text.extract"
-# Bump when the extracted text of the same bytes would change; every row of
-# an older version is then stale and re-extracted by the rebuild (§8.6).
-EXTRACTOR_VERSION = 1
+# Bump when the extracted text of the same bytes would change; a row of an
+# older version is then stale and re-extracted by the rebuild. Version 2
+# reads the same text as version 1, so while this is 2 most version 1 rows
+# stay current (CURRENT_ROW).
+EXTRACTOR_VERSION = 2
 MAX_CHARS = 2_000_000
 # A tsvector holds at most 1 MiB; a text whose lexemes exceed it is halved
 # at most this many times before the job gives up.
@@ -110,12 +112,21 @@ def drop_assets(scope: LibraryScope, asset_ids: list[str]) -> None:
 
 # -- the job ---------------------------------------------------------------------------
 
+# Version 1 could drop the truncated flag of a row that filled MAX_CHARS or
+# came out empty (#1041). Only such a row is read again; its other rows stay
+# until the version moves past 2.
+CURRENT_ROW: LiteralString = """
+t.content_sha256 = a.content_sha256
+AND (t.extractor_version = %(version)s
+     OR (t.extractor_version = 1 AND %(version)s = 2 AND (t.truncated OR t.status = 'failed'
+         OR (t.status = 'indexed' AND char_length(t.text) < %(max_chars)s))))
+"""
+
 _ASSET: LiteralString = """
 SELECT a.storage_locator, a.content_sha256,
        EXISTS (SELECT 1 FROM derived.asset_text t
                WHERE t.library_id = %(library_id)s AND t.asset_id = a.id
-                 AND t.content_sha256 = a.content_sha256
-                 AND t.extractor_version = %(version)s) AS done
+                 AND """ + CURRENT_ROW + """) AS done
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
 """
@@ -177,7 +188,8 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
         LOGGER.info("text_extract_failed reason=%s", exc.reason)
         text, truncated, status = "", False, "failed"
     if status != "indexed":
-        text, truncated = "", False
+        # An empty prefix of a longer document keeps its truncated flag.
+        text, truncated = "", truncated and status == "empty"
     for _ in range(MAX_HALVINGS + 1):
         run.check()
         try:
@@ -195,7 +207,8 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
 
 
 def _read_asset(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:
-    row = scope.execute(_ASSET, {"asset_id": asset_id, "version": EXTRACTOR_VERSION}).fetchone()
+    row = scope.execute(_ASSET, {"asset_id": asset_id, "version": EXTRACTOR_VERSION,
+                                 "max_chars": MAX_CHARS}).fetchone()
     return None if row is None else dict(row)
 
 
@@ -242,7 +255,8 @@ JOIN prks.assets a
 JOIN derived.asset_text t
   ON t.library_id = a.library_id AND t.asset_id = a.id AND t.content_sha256 = a.content_sha256
 WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND t.status = 'indexed'
-  AND t.extractor_version = %(version)s AND t.doc @@ q.query
+  AND (t.extractor_version = %(version)s OR (t.extractor_version = 1 AND %(version)s = 2))
+  AND t.doc @@ q.query
 ORDER BY w.updated_at DESC, w.id COLLATE "C"
 LIMIT %(limit)s
 """

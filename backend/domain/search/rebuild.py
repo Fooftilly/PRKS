@@ -138,8 +138,7 @@ _ASSETS_AFTER: LiteralString = """
 SELECT a.id,
        NOT EXISTS (SELECT 1 FROM derived.asset_text t
                    WHERE t.library_id = a.library_id AND t.asset_id = a.id
-                     AND t.content_sha256 = a.content_sha256
-                     AND t.extractor_version = %(version)s) AS extract
+                     AND """ + search_text.CURRENT_ROW + """) AS extract
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.kind = 'managed_file'
   AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
@@ -261,7 +260,7 @@ class Rebuild:
             def batch(scope: LibraryScope) -> list[dict[str, Any]]:
                 rows = [dict(row) for row in scope.execute(_ASSETS_AFTER, {
                     "after": progress.cursor, "batch": BATCH,
-                    "version": search_text.EXTRACTOR_VERSION}).fetchall()]
+                    "version": search_text.EXTRACTOR_VERSION, "max_chars": search_text.MAX_CHARS}).fetchall()]
                 if rows:
                     scope.execute(_REFOLD, {"asset_ids": [str(row["id"]) for row in rows]})
                 return rows

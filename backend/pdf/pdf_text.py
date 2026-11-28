@@ -68,10 +68,12 @@ def extract_pdf(
         raise PDFTextExtractorUnavailable() from None
     parts: List[str] = []
     total_chars = 0
+    unread_pages = False
     try:
         with fitz.open(pdf_path) as doc:
-            for page in doc:
-                raw = page.get_text("text") or ""
+            page_count = len(doc)
+            for index in range(page_count):
+                raw = doc.load_page(index).get_text("text") or ""
                 # PyMuPDF types every get_text() mode together; "text" is a str.
                 page_text = raw if isinstance(raw, str) else ""
                 parts.append(page_text)
@@ -79,17 +81,18 @@ def extract_pdf(
                 # by the join below are deliberately not counted here.
                 total_chars += len(page_text)
                 if total_chars >= max_chars:
+                    # The count, not the next page: a damaged page past the cap must not fail the read.
+                    unread_pages = index + 1 < page_count
                     break
     except PDFTextExtractorUnavailable:
         raise
     except Exception as exc:
         raise PDFTextExtractionError(safe_error_type(exc)) from None
     txt = "\n".join(parts)
-    truncated = len(txt) > max_chars
-    if truncated:
-        txt = txt[:max_chars]
+    truncated = unread_pages or bool(txt[max_chars:].strip())
+    txt = txt[:max_chars]
     if not txt.strip():
-        return PDFTextExtraction(text="", empty=True, truncated=False)
+        return PDFTextExtraction(text="", empty=True, truncated=truncated)
     return PDFTextExtraction(text=txt, empty=False, truncated=truncated)
 
 
