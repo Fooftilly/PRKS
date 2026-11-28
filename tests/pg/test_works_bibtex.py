@@ -436,6 +436,8 @@ class AnswerTests(BibtexTestCase):
     def test_an_invalid_doi_goes_to_note_in_single_and_batch_exports(self) -> None:
         cases = (
             ("10.1000/xyz", "  doi = {10.1000/xyz},\n", None),
+            ("https://doi.org/10.1000/a%23b", "  doi = {10.1000/a#b},\n", None),
+            ("10.1000/{x}", None, "  note = {DOI not representable in BibTeX: 10.1000/\\{x\\}},\n"),
             ("10.1000/a b{c}", None, "  note = {Invalid DOI: 10.1000/a b\\{c\\}},\n"),
             ("10.1000/a\nb", None, "  note = {Invalid DOI: 10.1000/a b},\n"),
             ("   ", None, None),

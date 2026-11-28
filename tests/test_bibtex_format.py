@@ -33,6 +33,11 @@ class DoiTests(EntryTestCase):
             ("http://dx.doi.org/10.1000/xyz", "10.1000/xyz"),
             ("doi: 10.1000/xyz", "10.1000/xyz"),
             ("DOI:10.1000/xyz", "10.1000/xyz"),
+            ("HTTPS://DOI.ORG/10.1000/xyz", "10.1000/xyz"),
+            ("https://doi.org/10.1000/a%23b", "10.1000/a#b"),
+            ("https://doi.org/10.1000/a%2523b", "10.1000/a%23b"),
+            ("https://doi.org/10.1000/%C3%A9", "10.1000/\u00e9"),
+            ("doi:10.1000/a%23b", "10.1000/a%23b"),
         ):
             with self.subTest(stored=stored):
                 text = self.entry({"doi": stored})
@@ -44,10 +49,17 @@ class DoiTests(EntryTestCase):
             ("10.1000/a b", "Invalid DOI: 10.1000/a b"),
             ("10.1000/a\tb", "Invalid DOI: 10.1000/a b"),
             ("10.1000/a\nb", "Invalid DOI: 10.1000/a b"),
+            ("10.1000/a\x0b\x0cb", "Invalid DOI: 10.1000/a b"),
             ("10.1000/a\x01b", "Invalid DOI: 10.1000/a[U+0001]b"),
             ("10.1000/a\x7f\x9fb", "Invalid DOI: 10.1000/a[U+007F][U+009F]b"),
-            ("10.1000/{x}", "Invalid DOI: 10.1000/\\{x\\}"),
-            ("10.1000/a\\b", "Invalid DOI: 10.1000/a\\textbackslash{}b"),
+            ("https://doi.org/10.1000/a%20b", "Invalid DOI: https://doi.org/10.1000/a\\%20b"),
+            ("https://doi.org/10.1000/a%2", "Invalid DOI: https://doi.org/10.1000/a\\%2"),
+            ("https://doi.org/10.1000/a%zzb", "Invalid DOI: https://doi.org/10.1000/a\\%zzb"),
+            ("https://doi.org/10.1000/a%FFb", "Invalid DOI: https://doi.org/10.1000/a\\%FFb"),
+            ("https://doi.org/10.1000/x?ref=y", "Invalid DOI: https://doi.org/10.1000/x?ref=y"),
+            ("https://doi.org/10.1000/x#top", "Invalid DOI: https://doi.org/10.1000/x\\#top"),
+            ("https://doi.org/", "Invalid DOI: https://doi.org/"),
+            ("https://doi.org:8443/10.1000/x", "Invalid DOI: https://doi.org:8443/10.1000/x"),
             ("10.1000/50% & #1_$", "Invalid DOI: 10.1000/50\\% \\& \\#1\\_\\$"),
             ("10.1000/", "Invalid DOI: 10.1000/"),
             ("10./x", "Invalid DOI: 10./x"),
@@ -59,7 +71,20 @@ class DoiTests(EntryTestCase):
                 text = self.entry({"doi": stored})
                 self.assertEqual(field_lines(text, "doi"), [])
                 self.assertEqual(field_lines(text, "note"), [f"  note = {{{note}}},"])
-                self.assertNotIn("%20", text)
+                if "%" not in stored:
+                    self.assertNotIn("%", text)
+
+    def test_a_valid_doi_doi_cannot_hold_is_kept_in_note(self) -> None:
+        for stored, note in (
+            ("10.1000/{x}", "DOI not representable in BibTeX: 10.1000/\\{x\\}"),
+            ("10.1000/a}b", "DOI not representable in BibTeX: 10.1000/a{\\textbraceright}b"),
+            ("10.1000/a\\b", "DOI not representable in BibTeX: 10.1000/a\\textbackslash{}b"),
+            ("https://doi.org/10.1000/%7Bx%7D", "DOI not representable in BibTeX: 10.1000/\\{x\\}"),
+        ):
+            with self.subTest(stored=stored):
+                text = self.entry({"doi": stored})
+                self.assertEqual(field_lines(text, "doi"), [])
+                self.assertEqual(field_lines(text, "note"), [f"  note = {{{note}}},"])
 
     def test_an_empty_or_blank_doi_writes_nothing(self) -> None:
         for stored in (None, "", " ", "\t\n "):
