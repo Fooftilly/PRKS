@@ -209,6 +209,44 @@ describe('app chrome presentation', () => {
     expect(document.getElementById('prks-create-menu')?.hidden).toBe(true)
   })
 
+  it('leaves keys outside the create menu alone and closes when focus leaves it', async () => {
+    const modals: string[] = []
+    window.openModal = (id) => {
+      modals.push(id)
+    }
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    await click('#prks-ribbon-new-more')
+    await nextTick()
+    const menu = document.getElementById('prks-create-menu')
+    expect(menu?.hidden).toBe(false)
+
+    field.focus()
+    await nextTick()
+    expect(menu?.hidden).toBe(true)
+    for (const key of ['ArrowDown', 'Enter']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      field.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(modals).toEqual([])
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('aligns the create menu with the left edge of the New File group', async () => {
+    const group = document.getElementById('prks-ribbon-create') as HTMLElement
+    const chevron = document.getElementById('prks-ribbon-new-more') as HTMLElement
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
+    group.getBoundingClientRect = () => rect(300, 10, 140, 32)
+    chevron.getBoundingClientRect = () => rect(410, 10, 30, 32)
+    await click('#prks-ribbon-new-more')
+    await nextTick()
+    const menu = document.getElementById('prks-create-menu') as HTMLElement
+    expect(menu.style.left).toBe('300px')
+    expect(menu.style.top).toBe('42px')
+  })
+
   it('drops create-menu key listeners when the shell unmounts', async () => {
     const modals: string[] = []
     window.openModal = (id) => {
