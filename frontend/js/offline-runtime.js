@@ -524,9 +524,14 @@
                 reconcileCore.observedOrder(value));
         }
 
-        /** Gives `value`, just read from the server and validated, the order of that read. */
-        async function observeServerRead(value) {
-            return reconcileCore.observe(value, await readWatermark());
+        /** Caches `value`, just read from the server and validated, with the order of that read. */
+        async function cacheServerEntity(kind, id, value) {
+            /* An ACK reconciled while the watermark is pending must not be
+             * overwritten. */
+            const token = currentEntityGeneration(kind, id);
+            const order = await readWatermark();
+            reconcileCore.observe(value, order);
+            return cacheEntityIfCurrent(kind, id, value, token, order);
         }
 
         /** Read a disposable cached entity value with no network. Null if missing. */
@@ -3737,7 +3742,7 @@
             reconcilePersonGroupMember,
             reconcileDeletedPersonGroup,
             cacheEntity: cacheEntity,
-            observeServerRead: observeServerRead,
+            cacheServerEntity: cacheServerEntity,
             operationOrder: operationOrderOf,
             cacheEntityIfCurrent: cacheEntityIfCurrent,
             mergeEntity: mergeEntity,
@@ -3799,8 +3804,8 @@
     function prksOfflineCacheEntity(kind, id, value) {
         return production.cacheEntity(kind, id, value);
     }
-    function prksOfflineObserveServerRead(value) {
-        return production.observeServerRead(value);
+    function prksOfflineCacheServerEntity(kind, id, value) {
+        return production.cacheServerEntity(kind, id, value);
     }
     function prksOfflineMergeEntity(kind, id, merge) {
         return production.mergeEntity(kind, id, merge);
@@ -3958,7 +3963,7 @@
         prksOfflineReadEntity: prksOfflineReadEntity,
         prksOfflineReadList: prksOfflineReadList,
         prksOfflineCacheEntity: prksOfflineCacheEntity,
-        prksOfflineObserveServerRead: prksOfflineObserveServerRead,
+        prksOfflineCacheServerEntity: prksOfflineCacheServerEntity,
         prksOfflineOperationOrder: op => production.operationOrder(op),
         prksOfflineMergeEntity: prksOfflineMergeEntity,
         prksOfflinePeekEntity: prksOfflinePeekEntity,
