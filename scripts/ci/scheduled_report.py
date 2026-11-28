@@ -383,6 +383,8 @@ CI_DAYS = 7
 CI_SAMPLE = 60
 # Failed runs per workflow whose jobs are read to find infrastructure failures.
 CI_FAILED_READ = 60
+# GitHub returns at most this many runs for one filtered run search.
+RUN_CAP = 1000
 BRANCH = "master"
 # Runs of master itself. A pull request (a fork's ``master`` branch included)
 # is never one.
@@ -434,6 +436,11 @@ def fingerprint(tool: str, finding: Finding, key: bytes | None = None) -> str:
     return digest.hexdigest()[:12]
 
 
+def key_version(key: bytes | None) -> str | None:
+    """A non-secret name of the key: a new key takes a fresh baseline, not a flood of notices."""
+    return hmac.new(key, b"prks-ci-report-key-version", hashlib.sha256).hexdigest()[:8] if key else None
+
+
 def parse_grype(raw: bytes) -> set[Finding]:
     matches = json.loads(raw)["matches"]
     return {
@@ -443,10 +450,16 @@ def parse_grype(raw: bytes) -> set[Finding]:
     }
 
 
+class ScanDidNotRun(ValueError):
+    """The summary says the scan stopped before it tested anything."""
+
+
 def parse_schemathesis(raw: bytes) -> set[Finding]:
     data = json.loads(raw)
     if data.get("format") != "prks-schemathesis-summary-v1":
         raise ValueError("unknown Schemathesis summary format")
+    if data.get("complete") is not True:
+        raise ScanDidNotRun("the scan did not run")
     return {_finding(item["rule"], item["location"]) for item in data["findings"]}
 
 
@@ -707,12 +720,15 @@ class WorkflowCost:
     measured_minutes: dict[str, float]
     weekly_minutes: float
     regressing: bool
+    # The run search hit GitHub's result cap: the week's totals are a floor.
+    capped: bool = False
 
 
 def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> WorkflowCost:
     """Every run of the week, pull requests included, by class; job-minutes from a spread sample."""
     stamp = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
     runs = _paged(client, f"actions/workflows/{workflow}/runs?created={stamp}", "workflow_runs")
+    capped = len(runs) >= RUN_CAP
     runs = [run for run in runs if (_time(run.get("created_at")) or since) >= since]
     completed = sorted((run for run in runs if run.get("status") == "completed"),
                        key=lambda run: str(run.get("created_at", "")), reverse=True)
@@ -743,7 +759,7 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
             if scope != "unknown":
                 newest.setdefault(scope, classes[int(run["id"])])
     regressing = "regression" in newest.values()
-    return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing)
+    return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing, capped)
 
 
 def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo: str,
@@ -796,6 +812,8 @@ def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo:
         findings = frozenset(advisory.parse(archive.read(member)))
     except ApiError as error:
         return result("incomplete", f"download failed (HTTP {error.status})", minutes=minutes)
+    except ScanDidNotRun:
+        return result("incomplete", "the scan did not run", minutes=minutes)
     except (zipfile.BadZipFile, ValueError, KeyError, TypeError, AttributeError):
         return result("incomplete", "partial or unreadable summary", minutes=minutes)
     if findings:
@@ -822,9 +840,13 @@ def ci_state(body: str) -> dict[str, Any] | None:
             for value, (rule, location) in entry["t"].items():
                 texts[str(value)] = (str(rule), str(location))
         regressions = {str(name) for name in data["regressions"]}
+        version = data.get("kv")
+        if version is not None and not re.fullmatch(r"[0-9a-f]{8}", str(version)):
+            return None
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
-    return {"findings": findings, "texts": texts, "regressions": regressions}
+    return {"findings": findings, "texts": texts, "regressions": regressions, "kv": version,
+            "raw": match.group(1)}
 
 
 def _minutes(value: float) -> str:
@@ -860,13 +882,17 @@ def _private_scan(read: AdvisoryRead, before: set[str], key: bytes | None, sourc
             f"{len(keys & before)} | {len(before - keys)} |"), keys, new_count
 
 
+def _workflow_cell(cost: WorkflowCost) -> str:
+    return f"{cost.workflow} (incomplete: {RUN_CAP:,}-run cap)" if cost.capped else cost.workflow
+
+
 def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
     """The runs-by-class table and the job-minutes table."""
     header = " | ".join(name.capitalize() for name in CI_CLASSES)
     lines = [f"| Workflow | Runs | {header} |", "| --- | ---: |" + " ---: |" * len(CI_CLASSES)]
     for cost in costs:
         cells = " | ".join(str(cost.counts[name]) for name in CI_CLASSES)
-        lines.append(f"| {cost.workflow} | {sum(cost.counts.values())} | {cells} |")
+        lines.append(f"| {_workflow_cell(cost)} | {sum(cost.counts.values())} | {cells} |")
     lines += [
         "",
         "| Workflow | Runs measured | Job-min measured | Job-min per week (est.) | Superseded | Not passed |",
@@ -876,17 +902,42 @@ def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
         total = sum(cost.measured_minutes.values())
         superseded = cost.measured_minutes["superseded"]
         not_passed = sum(cost.measured_minutes[name] for name in ("infrastructure", "flaky", "regression", "failed"))
-        lines.append(f"| {cost.workflow} | {cost.measured_runs} | {_minutes(total)} | "
+        lines.append(f"| {_workflow_cell(cost)} | {cost.measured_runs} | {_minutes(total)} | "
                      f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
     return lines
 
 
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                run_url: str, since: datetime, key: bytes | None = None) -> tuple[str, list[str]]:
-    """The standing comment, and the lines of the notifying comment (empty: no notice)."""
+    """The standing comment, and the lines of the notifying comment (empty: no notice).
+
+    The hidden state shares the comment's size limit. A scan whose state does
+    not fit loses its lifecycle for this report, largest first: its row stays,
+    it sends no notice, and its next report takes a fresh baseline, so nothing
+    it dropped counts as resolved.
+    """
+    unavailable: set[str] = set()
+    while True:
+        body, notices, sizes = _ci_comment(costs, reads, previous, run_url, since, key, frozenset(unavailable))
+        if len(body) <= MAX_COMMENT:
+            return body, notices
+        if not sizes:
+            raise ValueError(f"the CI report has {len(body)} characters; a comment holds {MAX_COMMENT}")
+        unavailable.add(max(sizes, key=lambda tool: (sizes[tool], tool)))
+
+
+def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
+                run_url: str, since: datetime, key: bytes | None,
+                unavailable: frozenset[str]) -> tuple[str, list[str], dict[str, int]]:
     private = {advisory.tool for advisory in ADVISORIES if advisory.private}
-    old: dict[str, set[str]] = previous["findings"] if previous else {}
+    old: dict[str, set[str]] = dict(previous["findings"]) if previous else {}
     old_texts: dict[str, Finding] = previous["texts"] if previous else {}
+    version = key_version(key)
+    if previous is not None and version is not None and previous.get("kv") != version:
+        for tool in private:
+            old.pop(tool, None)
+    for tool in unavailable:
+        old.pop(tool, None)
     state: dict[str, dict[str, Any]] = {}
     for tool, hashes in old.items():
         state[tool] = {"h": sorted(hashes), "t": {h: list(old_texts[h]) for h in sorted(hashes) if h in old_texts}}
@@ -901,6 +952,10 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
             kept = f"; {len(before)} kept from the last report" if before else ""
             tool_rows.append(f"| {read.tool} | {read.state} ({read.note}{kept}) | {source} | {minutes} "
                              f"| - | - | - | - |")
+            continue
+        if read.tool in unavailable:
+            tool_rows.append(f"| {read.tool} | {read.state} (lifecycle unavailable: state too large) | {source} | "
+                             f"{minutes} | {len(read.findings)} | - | - | - |")
             continue
         if read.tool in private:
             row, keys, new_count = _private_scan(read, before, key, source, minutes)
@@ -946,12 +1001,13 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
         lines += [row for _, row in finding_rows[:MAX_ROWS]]
         if len(finding_rows) > MAX_ROWS:
             lines.append(f"| … {len(finding_rows) - MAX_ROWS} more | | | |")
-    encoded = json.dumps({"findings": state, "regressions": regressing}, sort_keys=True, separators=(",", ":"))
+    kept_version = version if version is not None else (previous or {}).get("kv")
+    encoded = json.dumps({"findings": state, "regressions": regressing, "kv": kept_version}, sort_keys=True,
+                         separators=(",", ":"))
     lines += ["", f"<!-- ci-report-state {encoded} -->"]
-    body = "\n".join(lines) + _FOOTER
-    if len(body) > MAX_COMMENT:
-        raise ValueError(f"the CI report has {len(body)} characters; a comment holds {MAX_COMMENT}")
-    return body, notices
+    sizes = {tool: len(json.dumps(entry, separators=(",", ":"))) for tool, entry in state.items()
+             if tool not in unavailable}
+    return "\n".join(lines) + _FOOTER, notices, sizes
 
 
 CI_BODY = (
@@ -971,24 +1027,30 @@ def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, d
     costs = [workflow_cost(client, workflow, repo, since) for workflow in CI_WORKFLOWS]
     reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
     issue = _open_issue(client, CI_LABEL, CI_TITLE)
-    sticky = None
+    ours: list[dict[str, Any]] = []
     if issue is not None:
-        sticky = next((c for c in _comments(client, int(issue["number"]))
-                       if str(c.get("body", "")).startswith(_CI_MARKER)
-                       and (c.get("user") or {}).get("login") == REPORTER_LOGIN), None)
+        ours = [c for c in _comments(client, int(issue["number"]))
+                if (c.get("user") or {}).get("login") == REPORTER_LOGIN]
+    sticky = next((c for c in ours if str(c.get("body", "")).startswith(_CI_MARKER)), None)
     previous = ci_state(sticky["body"]) if sticky else None
     body, notices = ci_comment(costs, reads, previous, run_url, since, key)
     notice = ""
+    posted = False
     if notices:
+        # The same change against the same baseline is the same notice: if the
+        # standing comment failed to move after it was posted, it is not posted again.
+        change = hashlib.sha256(json.dumps([(previous or {}).get("raw", ""), notices]).encode()).hexdigest()[:16]
+        marker = f"<!-- ci-report-notice {change} -->"
+        posted = any(marker in str(c.get("body", "")) for c in ours)
         notice = "\n".join([f"**CI report: {len(notices)} new.** Run: {run_url}", "",
                             "| What | Where | Rule | Location |", "| --- | --- | --- | --- |",
-                            *notices[:MAX_ROWS]]) + _FOOTER
+                            *notices[:MAX_ROWS], "", marker]) + _FOOTER
     if dry_run:
         return body + ("\n\n" + notice if notice else "")
     if issue is None:
         issue = _create_issue(client, CI_LABEL, CI_TITLE, CI_BODY)
     number = int(issue["number"])
-    if notice:
+    if notice and not posted:
         # Notify before the standing comment moves the baseline: if this post
         # fails, the next run still sees the old state and notifies again.
         client.request("POST", f"issues/{number}/comments", {"body": notice})

@@ -136,14 +136,31 @@ def run_schemathesis(server: AppServer, scoped: dict, binary: str):
         )
 
 
-def write_summary(findings: list[tuple[str, str]]) -> None:
-    """The weekly CI report reads this artifact (scripts/ci/scheduled_report.py ``ci``)."""
+# Categories that mean the API answered wrongly. The others (CLI, schema
+# loading, network) mean the scan did not test the API at all.
+FINDING_CATEGORIES = frozenset({
+    "unexpected_method_server_error", "response_schema", "unexpected_status", "test_failure",
+})
+
+
+def write_summary(findings: list[tuple[str, str]], *, complete: bool = True) -> None:
+    """The weekly CI report reads this artifact (scripts/ci/scheduled_report.py ``ci``).
+
+    An incomplete scan is no clean scan and no finding: the report shows it as incomplete.
+    """
     path = os.environ.get("PRKS_SCHEMATHESIS_SUMMARY")
     if path:
         Path(path).write_text(json.dumps({
             "format": "prks-schemathesis-summary-v1",
+            "complete": complete,
             "findings": [{"rule": rule, "location": location} for rule, location in sorted(set(findings))],
         }) + "\n", encoding="utf-8")
+
+
+def findings_of(labels: list[str], location: str) -> list[tuple[str, str]] | None:
+    """The API findings of a failed scan, or None when it failed without testing the API."""
+    found = [(label, location) for label in labels if label in FINDING_CATEGORIES]
+    return found or None
 
 
 def print_failure_diagnostics(result, server: AppServer) -> list[str]:
@@ -212,8 +229,8 @@ def scan(*, debug_local: bool = False) -> int:
             f"elapsed={time.monotonic() - started:.2f}s exit={result.returncode}"
         )
         if result.returncode:
-            labels = print_failure_diagnostics(result, server)
-            write_summary([(label, f"{METHOD} {ROUTE}") for label in labels or ["unclassified"]])
+            found = findings_of(print_failure_diagnostics(result, server), f"{METHOD} {ROUTE}")
+            write_summary(found or [], complete=found is not None)
             if debug_local:
                 # Explicit private-local diagnostic mode: never on GitHub
                 # Actions, even if a repository contributor sets the option.

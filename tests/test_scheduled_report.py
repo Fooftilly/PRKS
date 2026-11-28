@@ -691,10 +691,10 @@ class CIReportTests(unittest.TestCase):
         key = b"test-key"
         grype = json.dumps({"matches": [{"vulnerability": {"id": "CVE-2026-31337", "severity": "Critical"},
                                          "artifact": {"name": "planted-libfoo"}}]})
-        schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "findings": [
+        schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "complete": True, "findings": [
             {"rule": "unexpected_status", "location": "GET /api/publishers/{publisher_id}?name=planted-payload"}]})
         clean_grype = json.dumps({"matches": []})
-        clean_schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "findings": []})
+        clean_schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "complete": True, "findings": []})
         gh = FakeCI()
         for run, planted in ((100, False), (101, True), (102, True)):
             outcome = "failure" if planted else "success"
@@ -744,9 +744,118 @@ class CIReportTests(unittest.TestCase):
 
     def test_a_full_comment_is_refused_not_cut(self):
         gh = FakeCI()
-        gh.publish("knip", 100, _knip(*(f"e{i}" for i in range(5000))))
-        with self.assertRaisesRegex(ValueError, "a comment holds"):
+        gh.publish("knip", 100, _knip("x"))
+        with mock.patch.object(report, "MAX_COMMENT", 500), self.assertRaisesRegex(ValueError, "a comment holds"):
+            _ci(gh)  # too long even with every scan's state left out
+
+    def test_a_state_too_large_drops_that_scans_lifecycle_and_keeps_the_rest(self):
+        gh = FakeCI()
+        gh.publish("axe", 300, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        gh.publish("knip", 200, _knip("a"))
+        _ci(gh)
+        gh.publish("knip", 201, _knip(*(f"e{i}" for i in range(5000))))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        body = _sticky(gh)
+        self.assertLessEqual(len(body), report.MAX_COMMENT)
+        self.assertIn("| knip | failed (lifecycle unavailable: state too large) | "
+                      "[run](https://github.com/o/r/actions/runs/201) | 5 | 5000 | - | - | - |", body)
+        self.assertIn("| persistent | axe | `region` | `shell` |", body)
+        state = report.ci_state(body)
+        assert state is not None
+        self.assertNotIn("knip", state["findings"])
+        self.assertIn("axe", state["findings"])
+        # The next report takes a fresh baseline: what was left out never counts as resolved.
+        gh.publish("knip", 202, _knip("a", "b"))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn("| knip | failed | [run](https://github.com/o/r/actions/runs/202) | 5 | 2 | 2 | 0 | 0 |",
+                      _sticky(gh))
+        gh.publish("knip", 203, _knip("a", "b", "c"))
+        self.assertEqual(_ci(gh), "#2: 1 new")
+
+    def test_a_new_fingerprint_key_takes_a_fresh_baseline_without_notice(self):
+        def grype(*ids: str) -> str:
+            return json.dumps({"matches": [{"vulnerability": {"id": i, "severity": "High"},
+                                            "artifact": {"name": "libfoo"}} for i in ids]})
+
+        gh = FakeCI()
+        for run, key, ids, expected, counts in (
+            (100, b"old-key", ("CVE-1",), "#2: nothing new", "1 | 0 | 0"),
+            (101, b"old-key", ("CVE-1",), "#2: nothing new", "0 | 1 | 0"),
+            (102, b"new-key", ("CVE-1",), "#2: nothing new", "1 | 0 | 0"),  # a fresh baseline
+            (103, b"new-key", ("CVE-1",), "#2: nothing new", "0 | 1 | 0"),
+            (104, b"new-key", ("CVE-1", "CVE-2"), "#2: 1 new", "1 | 1 | 0"),
+        ):
+            with self.subTest(run=run):
+                gh.publish("grype", run, grype(*ids), job_conclusion="failure")
+                self.assertEqual(report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, key=key), expected)
+                body = _sticky(gh)
+                self.assertIn(f"| {len(ids)} Critical/High | {counts} |", body)
+                self.assertEqual(report.ci_state(body)["kv"], report.key_version(key))  # type: ignore[index]
+        self.assertNotIn("old-key", self._everything(gh))
+        self.assertNotIn("new-key", self._everything(gh))
+        # Without a key the version is kept, so the same key back later is no new key.
+        report.report_ci(gh, URL, "https://github.com", REPO, now=NOW)
+        self.assertEqual(report.ci_state(_sticky(gh))["kv"], report.key_version(b"new-key"))  # type: ignore[index]
+        body = _sticky(gh).replace(f'"kv":"{report.key_version(b"new-key")}"', '"kv":"not-hex"')
+        self.assertIsNone(report.ci_state(body))
+
+    def test_a_notice_posted_before_a_failed_edit_is_not_posted_again(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip())
+        _ci(gh)
+        gh.publish("knip", 101, _knip("x"))
+        request = gh.request
+
+        def failing_edit(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            if method == "PATCH":
+                raise ApiError(502, method, path)
+            return request(method, path, body)
+
+        with mock.patch.object(gh, "request", failing_edit), self.assertRaises(ApiError):
             _ci(gh)
+
+        def notices() -> list[str]:
+            return [body for body in gh.bodies(2) if body.startswith("**CI report:")]
+
+        self.assertEqual(len(notices()), 1)
+        self.assertEqual(_ci(gh), "#2: 1 new")  # the same change: the edit lands, the notice is not posted again
+        self.assertEqual(len(notices()), 1)
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        gh.publish("knip", 102, _knip("x", "y"))
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        self.assertEqual(len(notices()), 2)
+
+    def test_a_notice_marker_in_someone_elses_comment_does_not_stop_the_notice(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip())
+        _ci(gh)
+        gh.publish("knip", 101, _knip("x"))
+        notice = report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, dry_run=True).split("\n\n**CI", 1)[1]
+        self.assertIn("<!-- ci-report-notice ", notice)
+        gh.request("POST", "issues/2/comments", {"body": "**CI" + notice})
+        gh.comments[max(gh.comments)]["user"] = {"login": "someone"}
+        _ci(gh)
+        self.assertEqual(sum(body.startswith("**CI report:") for body in gh.bodies(2)), 2)
+
+    def test_totals_at_the_run_search_cap_are_marked_incomplete(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [_run(i, "success", branch="master", hours=i) for i in range(1, 4)]
+        with mock.patch.object(report, "RUN_CAP", 4):
+            self.assertFalse(self._cost(gh).capped)
+        with mock.patch.object(report, "RUN_CAP", 3):
+            cost = self._cost(gh)
+            self.assertTrue(cost.capped)
+            body, _ = report.ci_comment([cost], [], None, URL, SINCE)
+        self.assertIn("| test-gate.yml (incomplete: 3-run cap) | 3 |", body)
+
+    def test_a_schemathesis_scan_that_did_not_run_is_incomplete_not_clean(self):
+        for summary in ({"format": "prks-schemathesis-summary-v1", "complete": False, "findings": []},
+                        {"format": "prks-schemathesis-summary-v1", "findings": []}):
+            with self.subTest(summary=summary):
+                gh = FakeCI()
+                gh.publish("schemathesis", 1, json.dumps(summary), job_conclusion="failure")
+                read = _read(gh, "schemathesis")
+                self.assertEqual((read.state, read.note, read.findings), ("incomplete", "the scan did not run", None))
 
     def test_a_tool_read_for_the_first_time_sets_its_baseline_without_notice(self):
         gh = FakeCI()
@@ -813,7 +922,7 @@ class CIReportTests(unittest.TestCase):
                 {"vulnerability": {"id": "CVE-2026-0001", "severity": "High"}, "artifact": {"name": "openssl"}},
                 {"vulnerability": {"id": "CVE-2026-0002", "severity": "Low"}, "artifact": {"name": "zlib"}},
             ]}), {("CVE-2026-0001", "openssl")}),
-            "schemathesis": (json.dumps({"format": "prks-schemathesis-summary-v1", "findings": [
+            "schemathesis": (json.dumps({"format": "prks-schemathesis-summary-v1", "complete": True, "findings": [
                 {"rule": "unexpected_status", "location": "GET /api/publishers"}]}),
                 {("unexpected_status", "GET /api/publishers")}),
             "axe": (json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]},
