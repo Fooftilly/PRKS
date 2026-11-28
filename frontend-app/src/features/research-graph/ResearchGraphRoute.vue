@@ -51,6 +51,9 @@ onBeforeUnmount(() => {
         autocomplete="off"
         placeholder="Find node…"
         data-prks-role="graph-find"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded="false"
         :aria-controls="chrome?.resultsId || undefined"
       >
       <PrksButton data-prks-role="graph-fit">Fit</PrksButton>
