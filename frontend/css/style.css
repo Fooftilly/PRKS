@@ -10676,8 +10676,9 @@ button.tag-add-shell__icon:focus-visible {
     overflow-wrap: anywhere;
 }
 
-/* List routes: hide tab strip — single contextual pane */
-#right-panel.right-panel--single-pane .tabs {
+/* No tab strip on a single contextual pane or with one tab left */
+#right-panel.right-panel--single-pane .tabs,
+#right-panel .tabs[hidden] {
     display: none;
 }
 

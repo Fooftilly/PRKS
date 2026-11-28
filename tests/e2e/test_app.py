@@ -1199,6 +1199,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         page.locator("#panel-content .card-title", has_text=WORK_A_TITLE).wait_for()
+        self.assertFalse(page.locator("#right-panel .tabs").is_visible())
         self.assertEqual(page.locator(".right-panel-work-actions").count(), 0)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Status").count(), 1)
         self.assertGreaterEqual(page.locator("#panel-content", has_text="Document type").count(), 1)
