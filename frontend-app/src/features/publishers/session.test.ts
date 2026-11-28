@@ -376,6 +376,41 @@ describe('Publishers route surface', () => {
     expect(alert).not.toHaveBeenCalled()
   })
 
+  it('adds a publisher and an alias with Enter, and shows a refused Enter in place', async () => {
+    const server = fakeServer([OUP, CUP])
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    const enter = (selector: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init })
+      el.querySelector(selector)?.dispatchEvent(event)
+      return event
+    }
+
+    typeInto(el, '#publishers-page-new-name', 'New Press')
+    expect(enter('#publishers-page-new-name', { isComposing: true }).defaultPrevented).toBe(false)
+    expect(enter('#publishers-page-new-name').defaultPrevented).toBe(true)
+    await flush()
+    expect(aliasIds(el)).toEqual(['p1', 'p2', 'new-1'])
+
+    server.refuse('POST /api/publishers', { status: 400, body: { error: 'publisher name is empty' } })
+    typeInto(el, '#publishers-page-new-name', 'Other Press')
+    enter('#publishers-page-new-name')
+    await flush()
+    expect(el.querySelector('[data-publishers-create-error]')?.textContent).toContain('publisher name is empty')
+
+    await openAliasDialog(el, 'p1')
+    typeInto(el, '#publishers-page-alias-input', 'Oxford UP')
+    enter('#publishers-page-alias-input')
+    await flush()
+    expect(el.querySelector('[data-publisher-alias-remove="Oxford UP"]')).not.toBeNull()
+    expect(server.requests.filter((request) => request.startsWith('POST'))).toEqual([
+      'POST /api/publishers',
+      'POST /api/publishers',
+      'POST /api/publishers/p1/aliases',
+    ])
+  })
+
   it('marks create, alias, and delete busy while the write is in flight', async () => {
     const server = fakeServer([OUP, CUP])
     window.prksConfirmDestructive = async () => true

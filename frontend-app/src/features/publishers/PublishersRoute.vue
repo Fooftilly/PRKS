@@ -95,6 +95,13 @@ function clearAliasActionErrors(): void {
   aliasDeleteError.value = ''
 }
 
+/** Enter is equivalent to the field's Add button, except during IME composition. */
+function onAddEnter(event: KeyboardEvent, action: 'create' | 'alias-add', run: () => void): void {
+  if (event.isComposing) return
+  event.preventDefault()
+  if (!actionBlocked(action)) run()
+}
+
 function createPublisher(): void {
   const name = draftName.value
   void withBusy('create', async () => {
@@ -205,6 +212,7 @@ onUnmounted(() => {
                 aria-label="New canonical publisher name"
                 :aria-invalid="createError ? 'true' : undefined"
                 :aria-describedby="createError ? 'publishers-page-create-error' : undefined"
+                @keydown.enter="onAddEnter($event, 'create', createPublisher)"
               >
             </div>
           </div>
@@ -354,6 +362,7 @@ onUnmounted(() => {
               aria-label="New alias"
               :aria-invalid="aliasAddError ? 'true' : undefined"
               :aria-describedby="aliasAddError ? 'publishers-page-alias-add-error' : undefined"
+              @keydown.enter="onAddEnter($event, 'alias-add', addAlias)"
             >
             <PrksButton
               id="publishers-page-alias-add-btn"
