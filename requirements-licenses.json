@@ -22,8 +22,8 @@
     "pydantic": {"version": "2.14.4", "license": "MIT", "evidence": "pydantic-2.14.4.dist-info/licenses/LICENSE"},
     "pydantic-core": {"version": "2.50.5", "license": "MIT", "evidence": "pydantic_core-2.50.5.dist-info/licenses/LICENSE"},
     "pymupdf": {"version": "2.1", "license": "AGPL-3.0-only", "evidence": "pymupdf-2.1.dist-info/COPYING", "note": "Artifex offers AGPL or a commercial license. The wheel also holds the pymupdf4llm code (AGPL-3.0-or-later headers, e.g. pymupdf4llm/helpers/pymupdf_rag.py) and ONNX models; see 'pending'."},
-    "pymupdf-layout": {"version": "2.1", "license": "AGPL-3.0-only", "evidence": "https://github.com/ArtifexSoftware/pymupdf_layout/blob/master/LICENSE", "note": "The wheel holds only dist-info metadata and no license field."},
-    "pymupdf4llm": {"version": "2.1", "license": "AGPL-3.0-only", "evidence": "https://github.com/pymupdf/pymupdf4llm/blob/main/LICENSE", "note": "The wheel holds only dist-info metadata and no license field; the code ships in the pymupdf wheel."},
+    "pymupdf-layout": {"version": "2.1", "license": "AGPL-3.0-only", "evidence": "https://github.com/ArtifexSoftware/pymupdf_layout/blob/6f009fbf65901119893c25c45632d067d0eb9a89/LICENSE", "note": "The wheel holds only dist-info metadata and no license field."},
+    "pymupdf4llm": {"version": "2.1", "license": "AGPL-3.0-only", "evidence": "https://github.com/pymupdf/pymupdf4llm/blob/6e2675f33aab3ba18c3ed594d1a23cc2c38ab1bd/LICENSE", "note": "The wheel holds only dist-info metadata and no license field; the code ships in the pymupdf wheel."},
     "pyyaml": {"version": "6.0.4", "license": "MIT", "evidence": "pyyaml-6.0.4.dist-info/licenses/LICENSE"},
     "tabulate": {"version": "0.10.0", "license": "MIT", "evidence": "tabulate-0.10.0.dist-info/licenses/LICENSE"},
     "typing-extensions": {"version": "4.16.0", "license": "PSF-2.0", "evidence": "typing_extensions-4.16.0.dist-info/licenses/LICENSE"},
@@ -36,10 +36,13 @@
       "package": "pymupdf",
       "version": "2.1",
       "files": "pymupdf/layout/resources/onnx/*.onnx (16 models) and pymupdf4llm/ocr/ocr_decision_model.onnx",
-      "reason": "No statement names a license for these models: not COPYING, the PyMuPDF and Artifex license pages, the pymupdf_layout LICENSE, nor the model files. pymupdf-layout 1.28.0 shipped 14 of the 16 layout models byte-identical under 'Polyform Noncommercial or Artifex Commercial License'; 1.28.2 shipped all 16 under 'GNU AFFERO GPL 3.0 or Artifex Commercial License'.",
+      "reason": "Each model is byte-identical (git blob hash) to a file committed in an Artifex repository whose only license is AGPL-3.0, with no file-level exception. pymupdf-layout 1.28.2 metadata and the Artifex announcement declare the layout stack AGPL v3 or commercial. pymupdf-layout 1.28.0 shipped 14 of the 16 layout models byte-identical under Polyform Noncommercial. No upstream statement names a license for the model weights.",
       "evidence": [
+        "https://github.com/ArtifexSoftware/pymupdf_layout/tree/6f009fbf65901119893c25c45632d067d0eb9a89/source/layout/resources/onnx",
+        "https://github.com/pymupdf/pymupdf4llm/blob/6e2675f33aab3ba18c3ed594d1a23cc2c38ab1bd/src/ocr/ocr_decision_model.onnx",
         "https://pypi.org/pypi/pymupdf-layout/1.28.0/json",
         "https://pypi.org/pypi/pymupdf-layout/1.28.2/json",
+        "https://artifex.com/blog/open-source-all-the-way-down",
         "https://pymupdf.readthedocs.io/en/latest/about.html"
       ],
       "resolve_before": "1.0"
