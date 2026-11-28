@@ -737,6 +737,7 @@
         let findQuery = '';
         let findHits = [];
         let findIndex = -1;
+        let findOpen = false;
         let statusMessage = '';
         let pendingFocus = '';
         let boundKeyHandler = null;
@@ -1134,12 +1135,16 @@
             if (!liveDom) return;
             const box = queryRole('graph-find-results');
             if (!box) return;
+            const shown = findOpen && !!findQuery;
+            const input = queryRole('graph-find');
+            if (input && typeof input.setAttribute === 'function') {
+                input.setAttribute('aria-expanded', shown ? 'true' : 'false');
+            }
+            box.hidden = !shown;
             if (!findQuery || !findHits.length) {
                 box.innerHTML = findQuery ? '<p class="meta-row">No matching nodes.</p>' : '';
-                box.hidden = !findQuery;
                 return;
             }
-            box.hidden = false;
             box.innerHTML = findHits
                 .map(function (n, i) {
                     return (
@@ -1163,6 +1168,7 @@
             findQuery = String(query || '');
             findHits = findNodesByLabel(snapshot, findQuery);
             findIndex = findHits.length ? 0 : -1;
+            findOpen = true;
             renderFindResults();
             return findHits;
         }
@@ -1179,6 +1185,8 @@
             }
             statusMessage = '';
             renderStatusMessage();
+            findOpen = false;
+            renderFindResults();
             selectNode(id);
         }
 
@@ -1299,7 +1307,8 @@
                     if (ev.key === 'ArrowDown') {
                         ev.preventDefault();
                         if (findHits.length) {
-                            findIndex = Math.min(findHits.length - 1, findIndex + 1);
+                            findIndex = findOpen ? Math.min(findHits.length - 1, findIndex + 1) : findIndex;
+                            findOpen = true;
                             renderFindResults();
                         }
                     } else if (ev.key === 'ArrowUp') {
@@ -1571,6 +1580,7 @@
             findQuery = '';
             findHits = [];
             findIndex = -1;
+            findOpen = false;
             graphRouteSignal = options.signal || graphRouteSignal;
             if (!container || !usesAdoptedShell(container)) {
                 destroy();

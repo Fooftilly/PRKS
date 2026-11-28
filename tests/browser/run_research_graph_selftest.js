@@ -519,7 +519,11 @@ assertEq(rows, 'destroy is idempotent', sandbox.__prksResearchGraphLiveCount || 
 function makeGraphHost() {
     let bound = 0;
     function track(el) {
-        el.addEventListener = function () { bound += 1; };
+        el._on = {};
+        el.addEventListener = function (type, fn) {
+            bound += 1;
+            el._on[type] = fn;
+        };
         el.removeEventListener = function () { bound = Math.max(0, bound - 1); };
     }
     const peopleBox = {
@@ -532,6 +536,7 @@ function makeGraphHost() {
     const inspector = { innerHTML: '' };
     const status = { textContent: '', hidden: true };
     const canvas = { id: 'prks-graph-canvas' };
+    const findResults = { innerHTML: '', hidden: true };
     const graphRoot = {
         querySelector: function (sel) {
             if (sel === '#prks-graph-find' || sel === '[data-prks-role="graph-find"]') {
@@ -542,7 +547,7 @@ function makeGraphHost() {
                 return graphRoot._find;
             }
             if (sel === '#prks-graph-find-results' || sel === '[data-prks-role="graph-find-results"]') {
-                return { innerHTML: '', hidden: true };
+                return findResults;
             }
             if (sel === '#prks-graph-inspector') return inspector;
             if (sel === '[data-prks-role="graph-status"]') return status;
@@ -576,6 +581,8 @@ function makeGraphHost() {
         _peopleBox: peopleBox,
         _inspector: inspector,
         _status: status,
+        _findResults: findResults,
+        _find: function () { return graphRoot.querySelector('[data-prks-role="graph-find"]'); },
         _bound: function () { return bound; },
     };
     graphRoot.parentNode = host;
@@ -636,6 +643,24 @@ function makeCtx(tabId) {
         g.prksResearchGraphHasInspectorSelection(),
         false
     );
+
+    const findHost = makeGraphHost();
+    await g.renderResearchGraph(findHost, {});
+    const find = findHost._find();
+    find.attrs = {};
+    find.setAttribute = function (name, value) { find.attrs[name] = value; };
+    find.value = 'culture';
+    find._on.input();
+    assertEq(rows, 'find lists hits while typing', findHost._findResults.hidden, false);
+    assertEq(rows, 'find reports the open list', find.attrs['aria-expanded'], 'true');
+    find._on.keydown({ key: 'Enter', preventDefault: function () {} });
+    assertEq(rows, 'find selects the hit on Enter', g.getSelectedGraphNodeId(), 'concept:C-1');
+    assertEq(rows, 'find hides the list after a pick', findHost._findResults.hidden, true);
+    assertEq(rows, 'find reports the closed list', find.attrs['aria-expanded'], 'false');
+    find._on.keydown({ key: 'ArrowDown', preventDefault: function () {} });
+    assertEq(rows, 'ArrowDown reopens the list', findHost._findResults.hidden, false);
+    find._on.input();
+    assertEq(rows, 'typing reopens the list', findHost._findResults.hidden, false);
 
     fetchCalls.length = 0;
     const conceptHost = makeGraphHost();
