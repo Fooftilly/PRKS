@@ -257,32 +257,39 @@ const intentOf = op => op.operation === 'SET_FOLDER_FIELD' ? op.payload.value : 
 
 /* ---- steps ---- */
 
+/** Queue one Folder field edit; null when no base is cached. */
+async function editField(device, name, queued, choose) {
+    const folder = await device.cache.getEntity('folder', FOLDER);
+    const state = await device.cache.getEntity('folder-state', FOLDER);
+    if (!folder || !state) return null;
+    const base = globalThis.prksObservedFolderFields(folder.value, state.value)[name];
+    const seen = queued ? queued.payload.value : base.value;
+    const choices = VALUES[name].filter(v => v !== seen);
+    const desired = choices[Math.floor(choose() * choices.length)];
+    const out = await device.store.saveFolderFields(FOLDER, { [name]: desired }, { [name]: base });
+    return { desired, written: out.length ? out[0] : null };
+}
+
+/** Toggle one Tag link as the user sees it; null when no base is cached. */
+async function editLink(device, owner, tag, queued) {
+    const cached = await device.cache.getEntity(owner + '-tag-options', owner === 'work' ? WORK : FOLDER);
+    if (!cached) return null;
+    const base = (owner === 'work' ? globalThis.prksWorkTagBase : globalThis.prksFolderTagBase)(cached.value, tag);
+    const desired = !(queued ? intentOf(queued) : base.present);
+    const written = await (owner === 'work'
+        ? device.store.coalesceWorkTag(WORK, tag, desired, base.present, base.revision, tagRow(tag))
+        : device.store.coalesceFolderTag(FOLDER, tag, desired, base.present, base.revision, tagRow(tag)));
+    return { desired, written };
+}
+
 async function edit(device, scope, choose) {
     const rows = await device.store.listOperations();
     const queued = rows.find(op => unsettled(op) && scopeOf(op) === scope);
-    let written;
-    let desired;
-    if (scope.startsWith('field:')) {
-        const name = scope.slice(6);
-        const folder = await device.cache.getEntity('folder', FOLDER);
-        const state = await device.cache.getEntity('folder-state', FOLDER);
-        if (!folder || !state) return 'no base';
-        const base = globalThis.prksObservedFolderFields(folder.value, state.value)[name];
-        const seen = queued ? queued.payload.value : base.value;
-        const choices = VALUES[name].filter(v => v !== seen);
-        desired = choices[Math.floor(choose() * choices.length)];
-        const out = await device.store.saveFolderFields(FOLDER, { [name]: desired }, { [name]: base });
-        written = out.length ? out[0] : null;
-    } else {
-        const [owner, tag] = scope.split(':');
-        const cached = await device.cache.getEntity(owner + '-tag-options', owner === 'work' ? WORK : FOLDER);
-        if (!cached) return 'no base';
-        const base = (owner === 'work' ? globalThis.prksWorkTagBase : globalThis.prksFolderTagBase)(cached.value, tag);
-        desired = !(queued ? intentOf(queued) : base.present);
-        written = await (owner === 'work'
-            ? device.store.coalesceWorkTag(WORK, tag, desired, base.present, base.revision, tagRow(tag))
-            : device.store.coalesceFolderTag(FOLDER, tag, desired, base.present, base.revision, tagRow(tag)));
-    }
+    const outcome = scope.startsWith('field:')
+        ? await editField(device, scope.slice(6), queued, choose)
+        : await editLink(device, ...scope.split(':'), queued);
+    if (!outcome) return 'no base';
+    const { desired, written } = outcome;
     const previous = device.owed.get(scope);
     if (previous && (!written || written.op_id !== previous.opId)) device.cancelled.add(previous.opId);
     if (written) {
@@ -409,42 +416,55 @@ async function converge(device) {
     await checkCache(device);
 }
 
-async function checkCache(device) {
+const freshFor = device => (scope, part) => !device.remoteSinceRead.has(scope + '|' + part);
+
+async function checkLinks(device, owner) {
     const { server, cache } = device;
-    const fresh = (scope, part) => !device.remoteSinceRead.has(scope + '|' + part);
-    for (const owner of ['work', 'folder']) {
-        const id = owner === 'work' ? WORK : FOLDER;
-        const detail = await cache.getEntity(owner, id);
-        const options = await cache.getEntity(owner + '-tag-options', id);
-        for (const tag of TAGS) {
-            const scope = linkScope(owner, tag);
-            const link = server.links.get(scope);
-            if (detail && fresh(scope, 'detail') && detail.value.tags.some(t => t.id === tag) !== link.present) {
-                throw new Error('cached ' + owner + ' shows ' + tag + ' wrongly');
-            }
-            if (options && fresh(scope, 'projection')) {
-                const assigned = options.value.assigned.find(t => t.tag_id === tag);
-                const revision = assigned ? assigned.relation_revision : (options.value.known_absent[tag] || 0);
-                if (!!assigned !== link.present || revision !== link.revision) {
-                    throw new Error('cached ' + owner + ' options disagree on ' + tag);
-                }
-            }
+    const fresh = freshFor(device);
+    const id = owner === 'work' ? WORK : FOLDER;
+    const detail = await cache.getEntity(owner, id);
+    const options = await cache.getEntity(owner + '-tag-options', id);
+    for (const tag of TAGS) {
+        const scope = linkScope(owner, tag);
+        const link = server.links.get(scope);
+        if (detail && fresh(scope, 'detail') && detail.value.tags.some(t => t.id === tag) !== link.present) {
+            throw new Error('cached ' + owner + ' shows ' + tag + ' wrongly');
+        }
+        if (!options || !fresh(scope, 'projection')) continue;
+        const assigned = options.value.assigned.find(t => t.tag_id === tag);
+        const revision = assigned ? assigned.relation_revision : (options.value.known_absent[tag] || 0);
+        if (!!assigned !== link.present || revision !== link.revision) {
+            throw new Error('cached ' + owner + ' options disagree on ' + tag);
         }
     }
+}
+
+async function checkFields(device) {
+    const { server, cache } = device;
+    const fresh = freshFor(device);
     const folder = await cache.getEntity('folder', FOLDER);
     const state = await cache.getEntity('folder-state', FOLDER);
     const list = await cache.getList('folders:index');
     for (const name of TEXT_FIELDS) {
         const scope = fieldScope(name);
         const held = server.fields.get(name);
-        if (folder && fresh(scope, 'detail') && folder.value[name] !== held.value) {
+        const detailFresh = fresh(scope, 'detail');
+        if (detailFresh && folder && folder.value[name] !== held.value) {
             throw new Error('cached Folder ' + name + ' is stale');
+        }
+        if (detailFresh && list && list.value[0][name] !== held.value) {
+            throw new Error('cached Folder list ' + name + ' is stale');
         }
         if (state && fresh(scope, 'projection') && state.value.fields[name].revision !== held.revision) {
             throw new Error('cached Folder ' + name + ' revision is stale');
         }
-        if (list && fresh(scope, 'detail') && list.value[0][name] !== held.value) throw new Error('cached Folder list ' + name + ' is stale');
     }
+}
+
+async function checkCache(device) {
+    await checkLinks(device, 'work');
+    await checkLinks(device, 'folder');
+    await checkFields(device);
 }
 
 /* ---- sequences ---- */
