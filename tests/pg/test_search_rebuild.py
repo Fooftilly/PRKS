@@ -154,6 +154,29 @@ class RebuildTests(RebuildTestCase):
         self.assertEqual(statuses, {good: ["indexed"], broken: ["failed"], later: ["indexed"]})
         self.assertEqual(set(self.found("readable")), {good, later})
 
+    def test_text_reads_a_version_1_row_that_may_have_lost_its_flag(self) -> None:
+        full = self.pdf_work("Full", "", "f.pdf")
+        empty = self.pdf_work("Empty", "", "e.pdf")
+        short = self.pdf_work("Short", "", "s.pdf")
+        with mock.patch.object(search_text, "MAX_CHARS", 8):
+            self.fake = "abcdefgh"
+            self.run_jobs()
+            self.sql("UPDATE derived.asset_text t SET text = 'abc' FROM prks.assets a"
+                     " WHERE a.id = t.asset_id AND a.work_id = %s", (short,))
+            self.sql("UPDATE derived.asset_text t SET status = 'empty', text = '' FROM prks.assets a"
+                     " WHERE a.id = t.asset_id AND a.work_id = %s", (empty,))
+            self.sql("UPDATE derived.asset_text SET extractor_version = 1")
+            self.extracted.clear()
+            self.fake = ("", True)
+            self.assertEqual(self.rebuild("text"), [Outcome.SUCCEEDED])
+            self.assertEqual(len(self.extracted), 2)
+            self.extracted.clear()
+            self.assertEqual(self.rebuild("text"), [Outcome.SUCCEEDED])
+            self.assertEqual(self.extracted, [])
+        self.assertEqual([(r["status"], r["truncated"]) for r in self.rows(empty)], [("empty", True)])
+        self.assertEqual([(r["status"], r["truncated"]) for r in self.rows(full)], [("empty", True)])
+        self.assertEqual([r["truncated"] for r in self.rows(short)], [False])
+
     def test_a_missing_extractor_fails_the_run_which_resumes_from_its_cursor(self) -> None:
         works = [self.pdf_work(f"Paper {i}", f"word{i} text", f"{i}.pdf") for i in range(3)]
         self.sql("DELETE FROM prks.jobs")

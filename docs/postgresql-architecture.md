@@ -1124,8 +1124,9 @@ write:
   `UPDATE` per batch whose new value is computed from the same row's
   stored `text`, so a concurrent `text.extract` that rewrites the row is
   re-read before the update applies. It extracts again only where a row is
-  missing or its `content_sha256` or `extractor_version` no longer
-  matches, and does so itself through the `text.extract` write path of
+  missing or not current (`CURRENT_ROW` in `backend/domain/search/text.py`:
+  another `content_sha256`, or an older `extractor_version` that can hold a
+  wrong truncated flag), and does so itself through the `text.extract` write path of
   §8.3 (the Asset `FOR SHARE`, nothing written when the Asset is gone or
   its hash changed), storing its last `asset_id` in the job's payload; it
   completes only after those extractions finish. A PDF that cannot be

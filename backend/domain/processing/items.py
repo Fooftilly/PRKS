@@ -20,6 +20,7 @@ from typing import Any, LiteralString, Optional
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.organization import folders
+from backend.domain.works import metadata_rules
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 READY = "ready"
@@ -316,18 +317,8 @@ class Update:
     tags: Optional[list[Any]]
 
 
-def _thumb_page(raw: Any) -> Optional[int]:
-    if raw is None or str(raw).strip() == "":
-        return None
-    try:
-        parsed = int(raw)
-    except (TypeError, ValueError):
-        return None
-    return parsed if parsed >= 1 else None
-
-
 def parse_update(fields: Any) -> Update:
-    """The SQLite inbox's draft rules (``update_processing_file``): allow-list, ``status`` alias, normalization.
+    """A draft edit: allow-list, ``status`` alias, normalization.
 
     Unknown keys are ignored. Raises ``ValueError`` for an invalid status or
     a NUL in a value (PostgreSQL text cannot hold it).
@@ -350,7 +341,7 @@ def parse_update(fields: Any) -> Update:
             raise ValueError("Invalid status_draft value.")
         updates["status_draft"] = status
     if "thumb_page" in updates:
-        updates["thumb_page"] = _thumb_page(updates.get("thumb_page"))
+        updates["thumb_page"] = metadata_rules.thumb_page_or_none(updates.get("thumb_page"))
     if "target_folder_id" in updates:
         raw = updates.get("target_folder_id")
         updates["target_folder_id"] = None if raw is None or str(raw).strip() == "" else str(raw).strip()

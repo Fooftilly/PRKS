@@ -326,7 +326,7 @@ class CreateTests(WorksFacadeTestCase):
             assert work is not None
             return work["thumb_page"]
 
-        for page in ("x", "0", "-3", 0, "1.5", ""):
+        for page in ("x", "0", "-3", 0, "1.5", "", True, 2147483648, "99999999999"):
             with self.subTest(page=page):
                 self.assertIsNone(create(page))
         self.assertEqual(create("4"), 4)
