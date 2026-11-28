@@ -915,7 +915,7 @@
         // The runtime uses the same policy when recovering after a restart.
         failDependentsOnConflict: true,
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedFolder(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedFolder(data, op),
     };
 
     const fieldHandler = {

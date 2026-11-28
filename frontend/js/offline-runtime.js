@@ -1722,15 +1722,13 @@
          * route, and discarding it would land an offline launch on an empty
          * library.
          */
-        async function reconcileCreatedFolder(result) {
+        async function reconcileCreatedFolder(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const folder = result && result.folder;
             if (!folder || folder.id !== result.folder_id) return false;
             const rows = await cachedFolderRows();
-            if (rows) {
-                const merged = rows.filter(row => row && row.id !== folder.id).concat([folder]);
-                if (!await writeFolderRows(merged, rows)) return false;
-            }
+            if (!await placeCreatedRow(rows, folder, result, op, FOLDERS_LIST_KEY, DOMAIN_FOLDERS,
+                () => writeFolderRows(rows.concat([folder]), rows))) return false;
             if (result.changed && typeof root.prksNewFolderState === 'function') {
                 if (!await patchEntity('folder-state', folder.id,
                     held => (seededState(held, folder.id, 'prksIsFolderStateShape')
@@ -1929,20 +1927,14 @@
         }
 
         /** A Position the server has accepted. */
-        async function reconcileCreatedPosition(result) {
+        async function reconcileCreatedPosition(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const position = result && result.position;
             if (!position || position.id !== result.position_id) return false;
             const rows = await cachedPositionRows();
-            if (rows) {
-                const merged = rows.filter(row => row && row.id !== position.id)
-                    .concat([position]);
-                merged.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writePositionRows(merged, rows)) return false;
-            }
+            if (!await placeCreatedRow(rows, position, result, op, POSITIONS_LIST_KEY,
+                DOMAIN_POSITIONS, () => writePositionRows(
+                    rows.concat([position]).sort(byName), rows))) return false;
             if (result.changed && typeof root.prksNewPositionState === 'function') {
                 if (!await patchEntity('position-state', position.id,
                     held => (seededState(held, position.id, 'prksIsPositionStateShape')
@@ -2191,20 +2183,14 @@
         }
 
         /** A Concept the server has accepted. */
-        async function reconcileCreatedConcept(result) {
+        async function reconcileCreatedConcept(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const concept = result && result.concept;
             if (!concept || concept.id !== result.concept_id) return false;
             const rows = await cachedConceptRows();
-            if (rows) {
-                const merged = rows.filter(row => row && row.id !== concept.id)
-                    .concat([Object.assign({ aliases: [] }, concept)]);
-                merged.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writeConceptRows(merged, rows)) return false;
-            }
+            if (!await placeCreatedRow(rows, concept, result, op, CONCEPTS_LIST_KEY,
+                DOMAIN_CONCEPTS, () => writeConceptRows(rows.concat(
+                    [Object.assign({ aliases: [] }, concept)]).sort(byName), rows))) return false;
             if (result.changed && typeof root.prksNewConceptState === 'function') {
                 if (!await patchEntity('concept-state', concept.id,
                     held => (seededState(held, concept.id, 'prksIsConceptStateShape')
@@ -2384,12 +2370,15 @@
         async function cachedPlaylistRows() {
             const cached = await store.getList(PLAYLISTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value) ? cached.value : null;
+            return cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        async function writePlaylistRows(rows) {
+        /* `from` as for writeFolderRows. */
+        async function writePlaylistRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_PLAYLISTS);
-            return cacheListForDomain(PLAYLISTS_LIST_KEY, rows, DOMAIN_PLAYLISTS, token);
+            return cacheListForDomain(PLAYLISTS_LIST_KEY, rows, DOMAIN_PLAYLISTS, token,
+                reconcileCore.observedOrder(from));
         }
 
         /**
@@ -2399,17 +2388,14 @@
          * PATCHED rather than dropped -- discarding it would leave an offline
          * device with no playlist index at all.
          */
-        async function reconcileCreatedPlaylist(result) {
+        async function reconcileCreatedPlaylist(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const playlist = result && result.playlist;
             if (!playlist || playlist.id !== result.playlist_id) return false;
             const rows = await cachedPlaylistRows();
-            if (rows) {
-                /* Newest first, as `get_all_playlists` orders by updated_at. */
-                const merged = [playlist].concat(
-                    rows.filter(row => row && row.id !== playlist.id));
-                if (!await writePlaylistRows(merged)) return false;
-            }
+            /* Newest first, as `get_all_playlists` orders by updated_at. */
+            if (!await placeCreatedRow(rows, playlist, result, op, PLAYLISTS_LIST_KEY,
+                DOMAIN_PLAYLISTS, () => writePlaylistRows([playlist].concat(rows), rows))) return false;
             if (result.changed && typeof root.prksNewPlaylistState === 'function') {
                 if (!await patchEntity('playlist-state', playlist.id,
                     held => (seededState(held, playlist.id, 'prksIsPlaylistStateShape')
@@ -2491,7 +2477,7 @@
                     next[field] = value;
                     return next;
                 });
-                if (!await writePlaylistRows(patched)) return false;
+                if (!await writePlaylistRows(patched, rows)) return false;
             }
             const bodyWritten = !stateNewer && await patchEntity('playlist', id, function (playlist) {
                 if (!playlist || playlist.id !== id) return null;
@@ -2638,7 +2624,7 @@
             }
             const rows = await cachedPlaylistRows();
             if (rows) {
-                if (!await writePlaylistRows(rows.filter(row => row && row.id !== id))) {
+                if (!await writePlaylistRows(rows.filter(row => row && row.id !== id), rows)) {
                     return false;
                 }
             }
@@ -2866,6 +2852,20 @@
                 DOMAIN_PERSON_GROUPS, token, reconcileCore.observedOrder(from));
         }
 
+        /* A created record's catalogue row. A row the catalogue holds was
+         * read from the server and is kept as read: a ledger replay answers
+         * with the row as it was at creation. A missing row is added only for
+         * a create that made it, into a catalogue read before the create was
+         * queued. A later read that lacks the row may have seen it deleted,
+         * so that catalogue is dropped rather than given the row back. */
+        async function placeCreatedRow(rows, record, result, op, listKey, domain, add) {
+            if (!rows || rows.some(row => row && row.id === record.id)) return true;
+            if (result.changed && reconcileCore.readBefore(
+                reconcileCore.observedOrder(rows), operationOrderOf(op))) return add();
+            advanceDomainGeneration(domain);
+            return dropUnprovenList(listKey);
+        }
+
         async function patchEntity(kind, id, mutate) {
             const token = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(entityKey(kind, id), token);
@@ -2962,26 +2962,17 @@
          * is KNOWN rather than assumed, and is what lets the next edit be made
          * before anything else is read.
          */
-        async function reconcileCreatedPersonGroup(result) {
+        async function reconcileCreatedPersonGroup(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const group = result && result.group;
             if (!group || group.id !== result.group_id) return false;
             const rows = await cachedGroupRows();
-            const cachedRow = rows ? rows.some(row => row && row.id === group.id) : false;
-            /* A row this catalogue already holds was read from the server,
-             * so it is kept as read: a ledger replay answers with the row as
-             * it was at creation, and a create of an existing Group with the
-             * row as it is now, whose member count may already include
-             * memberships committed after this catalogue was read (which a
-             * later membership ACK would then count again). A new row is
-             * added only for a create that made it; otherwise the catalogue
-             * is dropped rather than stamped with the older read order. */
-            if (rows && !cachedRow && result.changed) {
-                if (!await writeGroupRows(rows.concat([group]), rows)) return false;
-            } else if (rows && !cachedRow) {
-                advanceDomainGeneration(DOMAIN_PERSON_GROUPS);
-                if (!await dropUnprovenList(PERSON_GROUPS_LIST_KEY)) return false;
-            }
+            /* A create of an existing Group answers with the row as it is
+             * now, whose member count may already include memberships
+             * committed after this catalogue was read (which a later
+             * membership ACK would then count again). */
+            if (!await placeCreatedRow(rows, group, result, op, PERSON_GROUPS_LIST_KEY,
+                DOMAIN_PERSON_GROUPS, () => writeGroupRows(rows.concat([group]), rows))) return false;
             if (result.changed && typeof root.prksNewPersonGroupState === 'function') {
                 if (!await patchEntity('person-group-state', group.id,
                     held => (seededState(held, group.id, 'prksIsPersonGroupStateShape')
@@ -3994,14 +3985,14 @@
         prksOfflineReconcileWorkRole: result => production.reconcileWorkRole(result),
         prksOfflineReconcilePdfAnnotation: (result, op) => production.reconcilePdfAnnotation(result, op),
         prksOfflineReconcileRecentOpen: result => production.reconcileRecentOpen(result),
-        prksOfflineReconcileCreatedFolder: result => production.reconcileCreatedFolder(result),
+        prksOfflineReconcileCreatedFolder: (result, op) => production.reconcileCreatedFolder(result, op),
         prksOfflineReconcileFolderField: (result, op) =>
             production.reconcileFolderField(result, op),
         prksOfflineReconcileWorkFolder: (result, op) =>
             production.reconcileWorkFolder(result, op),
         prksOfflineReconcileDeletedFolder: result => production.reconcileDeletedFolder(result),
-        prksOfflineReconcileCreatedPlaylist: result =>
-            production.reconcileCreatedPlaylist(result),
+        prksOfflineReconcileCreatedPlaylist: (result, op) =>
+            production.reconcileCreatedPlaylist(result, op),
         prksOfflineReconcilePlaylistField: (result, op) =>
             production.reconcilePlaylistField(result, op),
         prksOfflineReconcileWorkPlaylist: (result, op) =>
@@ -4010,8 +4001,8 @@
             production.reconcilePlaylistOrder(result, op),
         prksOfflineReconcileDeletedPlaylist: result =>
             production.reconcileDeletedPlaylist(result),
-        prksOfflineReconcileCreatedConcept: result =>
-            production.reconcileCreatedConcept(result),
+        prksOfflineReconcileCreatedConcept: (result, op) =>
+            production.reconcileCreatedConcept(result, op),
         prksOfflineReconcileConceptField: (result, op) =>
             production.reconcileConceptField(result, op),
         prksOfflineReconcileConceptIdentity: (result, op) =>
@@ -4020,8 +4011,8 @@
             production.reconcileConceptParents(result, op),
         prksOfflineReconcileDeletedConcept: result =>
             production.reconcileDeletedConcept(result),
-        prksOfflineReconcileCreatedPosition: result =>
-            production.reconcileCreatedPosition(result),
+        prksOfflineReconcileCreatedPosition: (result, op) =>
+            production.reconcileCreatedPosition(result, op),
         prksOfflineReconcilePositionField: (result, op) =>
             production.reconcilePositionField(result, op),
         prksOfflineReconcileDeletedPosition: result =>
@@ -4044,8 +4035,8 @@
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),
-        prksOfflineReconcileCreatedPersonGroup: result =>
-            production.reconcileCreatedPersonGroup(result),
+        prksOfflineReconcileCreatedPersonGroup: (result, op) =>
+            production.reconcileCreatedPersonGroup(result, op),
         prksOfflineReconcilePersonGroupField: (result, op) =>
             production.reconcilePersonGroupField(result, op),
         prksOfflineReconcilePersonGroupMember: (result, op) =>

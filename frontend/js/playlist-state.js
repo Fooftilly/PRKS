@@ -667,7 +667,7 @@
                 !!data.playlist && data.playlist.id === data.playlist_id;
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedPlaylist(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedPlaylist(data, op),
     };
 
     const fieldHandler = {

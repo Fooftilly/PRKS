@@ -151,7 +151,10 @@ sweep keeps its domain blocked instead, so a snapshot the reconciler sweeps
 needs no patch. A replay MUST obey the ordering rule (#1425): a held revision
 newer than the ACK stops it before any write, a record without a revision
 takes the ACK only through `patchProvenEntity` / `patchProvenList`, and a
-creation seed keeps a valid state a read already cached.
+creation seed keeps a valid state a read already cached. A creation ACK MUST
+keep a catalogue row a read already cached, and MUST add a missing row only
+to a catalogue read before the create was queued; any other catalogue that
+lacks the row is dropped, since its read may have seen the record deleted.
 `tests/browser/run_ack_projection_write_selftest.js` fails each such write of
 every reconciler in `offline-runtime.js` once, and replays the ACK after a
 newer read.

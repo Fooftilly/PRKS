@@ -306,7 +306,7 @@ async function verifyFolderAckCacheFootprint() {
         parent_id: null, work_count: 0, child_count: 0};
     assertEq('create ACK applied', await runtime.reconcileCreatedFolder({
         changed: true, folder_id: added.id, folder: added,
-    }), true);
+    }, sentAfterReads()), true);
     assertEq('create ACK changes Folder generation exactly once',
         runtime.currentDomainGeneration('folders'), ++foldersGeneration);
     assertEq('create ACK patches new row into hierarchy', await row(added.id), added);

@@ -717,7 +717,7 @@
          * validates -- a free-text server message could not be stored, and
          * Diagnostics names each code in the user's words anyway. */
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedPersonGroup(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedPersonGroup(data, op),
     };
 
     const fieldHandler = {

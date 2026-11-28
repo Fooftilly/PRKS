@@ -581,35 +581,81 @@ const REPLAYS = [
             assert.deepEqual((await value(cache, 'playlist', 'L')).items.map(item => item.id), ['W1', 'W2']);
         },
     },
+    /* A create replay: the first reconcile adds the row to a catalogue read
+     * before the create, and its state write fails. Another device then
+     * renames the record, or deletes it, and this device reads the newer
+     * catalogue and state. The replay keeps the row as read, in its read
+     * position, and does not give a deleted record back. */
     ...[
-        ['reconcileCreatedFolder', 'folder-state', 'F', () => Object.assign(root.prksNewFolderState('F'),
-            { fields: Object.assign(root.prksNewFolderState('F').fields, { title: { revision: 2 } }) }),
-        offline => offline.reconcileCreatedFolder({ folder_id: 'F', folder: { id: 'F', title: 'T' }, changed: true }),
-        state => state.fields.title.revision],
-        ['reconcileCreatedPosition', 'position-state', 'P', () => Object.assign(root.prksNewPositionState('P'),
-            { fields: Object.assign(root.prksNewPositionState('P').fields, { name: { revision: 2 } }) }),
-        offline => offline.reconcileCreatedPosition({ position_id: 'P', position: { id: 'P', name: 'N' }, changed: true }),
-        state => state.fields.name.revision],
-        ['reconcileCreatedConcept', 'concept-state', 'C', () => Object.assign(root.prksNewConceptState('C', { name: 'N' }),
-            { identity_revision: 2 }),
-        offline => offline.reconcileCreatedConcept({ concept_id: 'C', concept: { id: 'C', name: 'N' }, changed: true }),
-        state => state.identity_revision],
-        ['reconcileCreatedPlaylist', 'playlist-state', 'L', () => Object.assign(root.prksNewPlaylistState('L'),
-            { order_revision: 2 }),
-        offline => offline.reconcileCreatedPlaylist({ playlist_id: 'L', playlist: { id: 'L', title: 'T' }, changed: true }),
-        state => state.order_revision],
-        ['reconcileCreatedPersonGroup', 'person-group-state', 'G', () => Object.assign(root.prksNewPersonGroupState('G'),
-            { fields: Object.assign(root.prksNewPersonGroupState('G').fields, { name: { revision: 2 } }) }),
-        offline => offline.reconcileCreatedPersonGroup({ group_id: 'G', group: { id: 'G', name: 'N' }, changed: true }),
-        state => state.fields.name.revision],
-    ].map(([name, kind, id, newer, run, revision]) => ({
-        name,
-        fail: kind,
-        async before(cache) { await cache.putEntity(kind, id, { [kind.replace(/-state$/, '').replace('person-group', 'group') + '_id']: id, fields: {} }); },
-        async newer(cache) { await cache.putEntity(kind, id, newer()); },
-        run,
-        async kept(cache) { assert.equal(revision(await value(cache, kind, id)), 2, name + ' keeps the read revision'); },
-    })),
+        ['reconcileCreatedFolder', 'folder-state', 'F', 'folders:index', 'title',
+            () => Object.assign(root.prksNewFolderState('F'),
+                { fields: Object.assign(root.prksNewFolderState('F').fields, { title: { revision: 2 } }) }),
+            (offline, op) => offline.reconcileCreatedFolder({ folder_id: 'F', changed: true,
+                folder: { id: 'F', title: 'Mine', description: '', parent_id: null } }, op),
+            state => state.fields.title.revision,
+            row => Object.assign({ description: '', parent_id: null }, row)],
+        ['reconcileCreatedPosition', 'position-state', 'P', 'positions:index', 'name',
+            () => Object.assign(root.prksNewPositionState('P'),
+                { fields: Object.assign(root.prksNewPositionState('P').fields, { name: { revision: 2 } }) }),
+            (offline, op) => offline.reconcileCreatedPosition({ position_id: 'P', changed: true,
+                position: { id: 'P', name: 'Mine' } }, op),
+            state => state.fields.name.revision,
+            row => row],
+        ['reconcileCreatedConcept', 'concept-state', 'C', 'concepts:index', 'name',
+            () => Object.assign(root.prksNewConceptState('C', { name: 'N' }), { identity_revision: 2 }),
+            (offline, op) => offline.reconcileCreatedConcept({ concept_id: 'C', changed: true,
+                concept: { id: 'C', name: 'Mine' } }, op),
+            state => state.identity_revision,
+            row => Object.assign({ aliases: [] }, row)],
+        ['reconcileCreatedPlaylist', 'playlist-state', 'L', 'playlists:index', 'title',
+            () => Object.assign(root.prksNewPlaylistState('L'), { order_revision: 2 }),
+            (offline, op) => offline.reconcileCreatedPlaylist({ playlist_id: 'L', changed: true,
+                playlist: { id: 'L', title: 'Mine', description: '', item_count: 0 } }, op),
+            state => state.order_revision,
+            row => Object.assign({ description: '', item_count: 0 }, row)],
+        ['reconcileCreatedPersonGroup', 'person-group-state', 'G', 'person-groups:index', 'name',
+            () => Object.assign(root.prksNewPersonGroupState('G'),
+                { fields: Object.assign(root.prksNewPersonGroupState('G').fields, { name: { revision: 2 } }) }),
+            (offline, op) => offline.reconcileCreatedPersonGroup({ group_id: 'G', changed: true,
+                group: { id: 'G', name: 'Mine', parent_id: null, member_count: 0 } }, op),
+            state => state.fields.name.revision,
+            row => Object.assign({ parent_id: null, member_count: 0 }, row)],
+    ].flatMap(([name, kind, id, listKey, label, newer, run, revision, shape]) => {
+        const other = (rowId, text) => shape({ id: rowId, [label]: text });
+        /* Newest first for Playlists, by name elsewhere: either way the
+         * renamed row sits between the others. */
+        const renamed = [other('A', 'Alpha'), other(id, 'Renamed'), other('Z', 'Zeta')];
+        const deleted = [other('A', 'Alpha'), other('Z', 'Zeta')];
+        return [['renamed', renamed], ['deleted', deleted]].map(([change, rows]) => ({
+            name: name + ' (' + change + ' elsewhere)',
+            fail: kind,
+            async before(cache) {
+                await cache.putEntity(kind, id, { [kind.replace(/-state$/, '').replace('person-group', 'group') + '_id']: id, fields: {} });
+                await cache.putList(listKey, [other('A', 'Alpha'), other('Z', 'Zeta')], '');
+            },
+            op: () => createdNow(),
+            async failed(cache) {
+                assert.deepEqual((await cache.getList(listKey)).value.map(row => row.id).sort(), ['A', id, 'Z'].sort(),
+                    this.name + ' adds the row to a catalogue read before the create');
+            },
+            async newer(cache) {
+                await cache.putEntity(kind, id, newer());
+                await cache.putList(listKey, rows.map(row => Object.assign({}, row)), '');
+            },
+            run,
+            async kept(cache) {
+                assert.equal(revision(await value(cache, kind, id)), 2, this.name + ' keeps the read revision');
+                const list = await cache.getList(listKey);
+                const held = list ? list.value : null;
+                if (change === 'renamed') {
+                    assert.deepEqual(held, rows, this.name + ' keeps the read catalogue, in its order');
+                } else {
+                    assert.ok(!held || !held.some(row => row && row.id === id),
+                        this.name + ' does not give the deleted row back');
+                }
+            },
+        }));
+    }),
 ];
 
 async function runReplay(spec) {
@@ -620,6 +666,7 @@ async function runReplay(spec) {
     fail.add(spec.fail);
     assert.equal(await spec.run(offline, op), false, spec.name + ': the failed write keeps the row');
     fail.delete(spec.fail);
+    if (spec.failed) await spec.failed(cache);
     await later();
     await spec.newer(cache);
     assert.equal(await spec.run(offline, op), true, spec.name + ': the replay retires the row');
