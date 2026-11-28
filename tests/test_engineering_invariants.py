@@ -2480,6 +2480,47 @@ class ManagedPdfRemovalTests(unittest.TestCase):
         )
         self.assertEqual(_codes(unmanaged), [])
 
+    def test_getattr_and_walrus_move_destinations_are_reported(self):
+        """A constant ``getattr``, a walrus or a ``getattr`` of a stored
+        attribute names the same bound move as ``p.move``."""
+        lp = (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch, people_dir):\n"
+            "    with storage.local_path(key) as p:\n"
+        )
+        cases = {
+            "getattr_move": lp + "        getattr(Path(scratch), 'move')(p)\n",
+            "getattr_move_into_target_dir": (
+                lp + "        getattr(Path(scratch), 'move_into')(target_dir=people_dir)\n"
+            ),
+            "getattr_rename": lp + "        getattr(Path(scratch), 'rename')(p)\n",
+            "walrus_move": lp + "        (m := Path(scratch).move)(p)\n",
+            "walrus_getattr_rename": lp + "        (m := getattr(Path(scratch), 'rename'))(p)\n",
+            "getattr_of_stored_attribute": (
+                "from pathlib import Path\n"
+                "class H:\n"
+                "    def f(self, storage, key, scratch):\n"
+                "        self.mv = Path(scratch).move\n"
+                "        with storage.local_path(key) as p:\n"
+                "            getattr(self, 'mv')(p)\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source), ["INV-STORAGE-002"])
+        replace = lp + "        getattr(Path(scratch), 'replace')(p)\n"
+        self.assertEqual(sorted(_codes(replace)), ["INV-DURABILITY-001", "INV-STORAGE-002"])
+        self.assertEqual(
+            _codes(replace, "backend/media/derived_cache_publish.py"), ["INV-STORAGE-002"]
+        )
+        unmanaged = (
+            "from pathlib import Path\n"
+            "def f(scratch, other):\n"
+            "    getattr(Path(scratch), 'move')(other)\n"
+            "    getattr(Path(scratch), 'move_into')(target_dir=other)\n"
+        )
+        self.assertEqual(_codes(unmanaged), [])
+
     def test_unrelated_file_cleanup_passes(self):
         cases = {
             "pure_path_other_dir": (
@@ -2760,6 +2801,14 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
             "def f(pdfs_dir, n, scratch):\n"
             "    copy = (Path(pdfs_dir) / n).copy_into\n"
             "    copy(scratch)\n"
+        ),
+        "getattr_of_stored_bound_hardlink_to": (
+            "from pathlib import Path\n"
+            "class H:\n"
+            "    def f(self, storage, key, scratch):\n"
+            "        self.link = Path(scratch).hardlink_to\n"
+            "        with storage.local_path(key) as path:\n"
+            "            getattr(self, 'link')(path)\n"
         ),
         "make_archive_root_dir": (
             "import shutil\n"
@@ -3239,6 +3288,10 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
             ),
             "saved_touch_managed": (
                 "def f(n):\n    creator = (Path(pdfs_dir) / n).touch\n    creator()\n"
+            ),
+            "getattr_of_attribute_stored_open_exclusive": (
+                "class H:\n    def f(self, n):\n        self.writer = Path(n).open\n"
+                "        getattr(self, 'writer')('xb')\n"
             ),
         }
         # Saving a managed Path's method is itself INV-STORAGE-005, on the

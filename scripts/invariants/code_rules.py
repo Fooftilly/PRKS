@@ -600,12 +600,14 @@ class _InvariantVisitor(ast.NodeVisitor):
                 targets.append((f"pathlib.Path.{method}()", target))
             return targets
         moves = {b[1] for b in self._callee_bindings(func) if b[0] == _BOUND_PATH_MOVE}
+        callee = _unwrap_walrus(func)
+        bound = _getattr_as_attribute(callee, self.scopes) or callee
         if (
-            isinstance(func, ast.Attribute)
-            and func.attr in _PATH_MOVE_METHODS
-            and _PATH in _expr_facts(func.value, self.scopes)
+            isinstance(bound, ast.Attribute)
+            and bound.attr in _PATH_MOVE_METHODS
+            and _PATH in _expr_facts(bound.value, self.scopes)
         ):
-            moves.add(func.attr)
+            moves.add(bound.attr)
         # ``p.rename(dst)``: the source is checked at the attribute
         # (visit_Attribute); the overwritten destination is checked here.
         return [
@@ -622,6 +624,8 @@ class _InvariantVisitor(ast.NodeVisitor):
             return _partial_bindings(func, self.scopes)
         if isinstance(func, ast.Name):
             return set(_resolve(self.scopes, func.id))
+        # ``getattr(self, "move")(...)`` reads the same stored binding.
+        func = _getattr_as_attribute(func, self.scopes) or func
         key = _attr_key(func) if isinstance(func, ast.Attribute) else None
         return set(_resolve(self.scopes, key)) if key is not None else set()
 
