@@ -31,10 +31,10 @@ function host(): HTMLElement {
   return el
 }
 
-function owner(current = true) {
+function owner(current = true, tabId = 'tab-1') {
   let cleanup: (() => void) | null = null
   return {
-    tabId: 'tab-1',
+    tabId,
     __prksRetainFolderDetailSurface: false,
     isCurrent: () => current,
     getEntity: () => null as { id?: string } | null,
@@ -378,6 +378,19 @@ describe('Folder detail route bridge', () => {
     expect(opened).toEqual(['Empty'])
     expect(deleted).toEqual(['f1'])
     expect(el.textContent).toContain('No description provided.')
+  })
+
+  it('gives each pane its own Delete Folder reason for one folder', () => {
+    const folder = { id: 'f1', title: 'Shared', works: [{ id: 'w1' }], children: [] }
+    const left = host()
+    const right = host()
+    presentFolderDetail({ owner: owner(true, 'tab-main'), host: left, folder, generation: 1 })
+    presentFolderDetail({ owner: owner(true, 'tab-side'), host: right, folder, generation: 1 })
+    const leftId = left.querySelector('[data-delete-folder-id]')?.getAttribute('aria-describedby')
+    const rightId = right.querySelector('[data-delete-folder-id]')?.getAttribute('aria-describedby')
+    expect(leftId).toBeTruthy()
+    expect(leftId).not.toBe(rightId)
+    expect(document.querySelectorAll(`#${leftId}`)).toHaveLength(1)
   })
 
   it('keeps Delete Folder disabled with counted reasons while the folder holds anything', async () => {

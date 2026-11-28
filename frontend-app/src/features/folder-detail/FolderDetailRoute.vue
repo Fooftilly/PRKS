@@ -50,7 +50,6 @@ const deleteBlockedReason = computed(() => {
   ].filter(Boolean)
   return held.length ? `To delete this folder, first move or delete its ${held.join(' and ')}.` : ''
 })
-const deleteReasonId = computed(() => `prks-folder-delete-reason-${encodedId.value}`)
 
 const summaryParts = computed(() => {
   const current = folder.value
@@ -79,6 +78,8 @@ const tabId = computed(() => {
   const id = intents?.owner()?.tabId
   return id == null ? '' : String(id)
 })
+// One Folder can be open in two panes: the id names the pane too.
+const deleteReasonId = computed(() => `prks-folder-delete-reason-${tabId.value}-${encodedId.value}`)
 
 const collectionClass = computed(() => {
   void props.projection.generation
