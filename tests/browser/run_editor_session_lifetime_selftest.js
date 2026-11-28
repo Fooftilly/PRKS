@@ -19,7 +19,6 @@ installMiniDocument([
     '<div id="right-panel">',
     '<div class="tabs">',
     '<button class="tab-btn" data-target="details" type="button">Details</button>',
-    '<button class="tab-btn" data-target="annotations" type="button">Annotations</button>',
     '</div>',
     '<div id="panel-content"></div>',
     '</div>',

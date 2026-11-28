@@ -34,7 +34,7 @@ from tests.e2e.test_app import (
     _diagnostics_requests,
     _drag_divider,
     _expand_research,
-    _open_annotations_tab,
+    _open_focused_pdf_annotation_drawer,
     _open_pane_actions,
     _open_settings,
     _open_work_from_home,
@@ -719,11 +719,9 @@ class WorkPdfTourTest(_UXTour):
             tag_done.wait_for()
             tag_done.click()
 
-            tour.step("Open Annotations tab")
-            _open_annotations_tab(page)
-            page.wait_for_selector("#annotation-fallback-list", state="attached")
+            tour.step("Open the PDF Annotations drawer")
+            _open_focused_pdf_annotation_drawer(page)
             tour.checkpoint(page, "annotation-selected")
-            page.locator('#right-panel .tab-btn[data-target="details"]').click()
             page.locator("#panel-content .card-title", has_text="Saved UX Tour Title").wait_for()
 
 

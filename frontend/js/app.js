@@ -4661,11 +4661,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         typeof prksTabContextIsFocused === 'function' ? prksTabContextIsFocused(ctx) : isMain;
     const onWorkDetailPage = route.name === 'work' && ctx.getEntity('work');
     if (isFocused) {
-        let tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
-        if (!onWorkDetailPage && tab === 'annotations') {
-            tab = 'details';
-            if (ctx.ui) ctx.ui.rightPanelTab = 'details';
-        }
+        const tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
         if (typeof prksSyncRightPanelTabStrip === 'function') prksSyncRightPanelTabStrip(tab);
         if (!onWorkDetailPage) {
             updatePanelContent(tab);

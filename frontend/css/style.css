@@ -6418,46 +6418,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-y: auto;
 }
 
-/* Annotations tab: fill sidebar height; scroll the list, not a nested mini-window */
-.tab-content:has(.annotations-tab) {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    padding: 12px 14px 16px;
-}
-
-.annotations-tab {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-sm);
-}
-
-.annotations-tab__header {
-    flex-shrink: 0;
-}
-
-.annotations-tab__header-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    margin-bottom: 2px;
-}
-
-.annotations-tab__title {
-    font-size: var(--text-md);
-    font-weight: var(--weight-bold);
-    margin: 0;
-    flex: 1;
-    min-width: 0;
-}
-
-.annotations-tab__toggle-row {
-    flex-shrink: 0;
-    margin: -4px 0 8px;
-}
-
 /* Shared in-app help (?); native title tooltips not used — see initPrksHintUi */
 .prks-hint-btn {
     flex-shrink: 0;
@@ -6517,37 +6477,10 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin-top: 0.5em;
 }
 
-.annotations-tab__hint-btn {
-    width: 1.35rem;
-    height: 1.35rem;
-}
-
-.annotations-tab__empty {
+.pdf-annotation-drawer__empty {
     font-size: var(--text-sm);
     color: var(--text-secondary);
     margin-top: 4px;
-}
-
-.annotations-tab .annotation-fallback-list {
-    flex: 1;
-    min-height: 0;
-    max-height: none;
-    margin-top: 0;
-    padding: 0;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    border: none;
-    border-radius: 0;
-    background: transparent;
-}
-
-.annotations-tab .annotation-fallback-list .annotation-list-status {
-    flex-shrink: 0;
-    font-size: 0.65rem;
-    color: var(--text-tertiary);
-    margin-bottom: 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--border);
 }
 
 .document-view--work [data-prks-role="pdf-annotation-drawer-host"] {
@@ -10481,7 +10414,6 @@ textarea[data-prks-autosize="1"] {
     line-height: 1.45;
 }
 
-/* Default list chrome (e.g. non–annotations-tab); annotations tab overrides via .annotations-tab .annotation-fallback-list */
 .annotation-fallback-list {
     margin-top: 4px;
 }
@@ -10790,8 +10722,9 @@ button.tag-add-shell__icon:focus-visible {
     overflow-wrap: anywhere;
 }
 
-/* List routes: hide tab strip — single contextual pane */
-#right-panel.right-panel--single-pane .tabs {
+/* No tab strip on a single contextual pane or with one tab left */
+#right-panel.right-panel--single-pane .tabs,
+#right-panel .tabs[hidden] {
     display: none;
 }
 

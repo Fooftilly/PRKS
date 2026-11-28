@@ -1455,16 +1455,6 @@ function renderAnnotationFallbackList(items, docId = null, workId = null, ctx) {
     prksSyncAnnotationDrawer(owner);
 }
 
-window.applyCachedAnnotationListToPanel = function applyCachedAnnotationListToPanel(ctx) {
-    const owner = prksPdfOwnerOrFocused(ctx);
-    const pdf = prksPdfRuntime(owner);
-    const c = pdf && pdf.annotationCache;
-    if (!c) return;
-    const src = Array.isArray(c.rawItems) ? c.rawItems : c.items;
-    if (!Array.isArray(src)) return;
-    renderAnnotationFallbackList(src, c.docId, c.workId, owner);
-};
-
 function prksFormatSyncClock(tsMs) {
     if (!Number.isFinite(tsMs) || tsMs <= 0) return '';
     try {
