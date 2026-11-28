@@ -1,0 +1,172 @@
+"""Planted PostgreSQL defects for ``mutation_testing.py run pg-planted`` (#1512).
+
+mutmut and Stryker run without a database. Each defect here turns one check
+that only a PostgreSQL test can see into a no-op: authorization, the Library
+scope, Library isolation, the Asset lifecycle, backup and BibTeX export. A
+defect names one file, the exact text to replace (it MUST occur once), the
+replacement and the one test module that SHOULD fail on it (a ``tests.pg``
+module, or the database-free module that owns the rule).
+
+``high_risk`` defects run weekly; the manual dispatch runs all of them.
+``equivalent`` records why no test can kill a defect: its survivor is
+reported as explained, not as a gap. A Library-scoped Tag or Work id is a
+global primary key, and each command looks it up with a Library-scoped
+query first, so a later statement that drops its ``library_id`` predicate
+can only meet a row of the caller's own Library.
+
+Edit the text here when the code moves: a defect that no longer applies
+fails the run.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Defect:
+    name: str
+    path: str
+    original: str
+    replacement: str
+    test: str
+    high_risk: bool = False
+    equivalent: str = ""
+
+
+_AUTH = "backend/domain/identity/authorization.py"
+_SCOPE = "backend/domain/identity/library_scope.py"
+_TAGS = "backend/domain/organization/tags.py"
+_FOLDERS = "backend/domain/organization/folders.py"
+_WORKS = "backend/domain/works/commands.py"
+_LIFE = "backend/domain/objects/lifecycle.py"
+_BACKUP = "backend/domain/maintenance/backup.py"
+_BIB = "backend/domain/works/bibtex_format.py"
+_NEVER = "if False:"
+_GLOBAL_KEY = "equivalent: the global primary key is first locked by a Library-scoped query"
+
+DEFECTS: tuple[Defect, ...] = (
+    # -- authorization ---------------------------------------------------------
+    Defect("auth-session-revoked", _AUTH, "   AND s.revoked_at IS NULL\n", "",
+           "tests.pg.test_authorization", high_risk=True),
+    Defect("auth-user-disabled", _AUTH, "   AND u.disabled_at IS NULL\n", "",
+           "tests.pg.test_authorization", high_risk=True),
+    Defect("auth-session-other-library", _AUTH, "   AND s.library_id = %(library_id)s\n", "",
+           "tests.pg.test_authorization", high_risk=True),
+    Defect("auth-worker-any-lease", _AUTH, "   AND lease_id = %(lease_id)s\n", "",
+           "tests.pg.test_authorization", high_risk=True),
+    Defect("auth-worker-not-running", _AUTH, "   AND state = 'running'\n", "",
+           "tests.pg.test_authorization"),
+    Defect("auth-worker-any-library", _AUTH,
+           "   AND library_id IS NOT DISTINCT FROM %(library_id)s\n", "",
+           "tests.pg.test_authorization", high_risk=True),
+    Defect("auth-foreign-device", _AUTH,
+           "        if device is None:\n            raise AccessRefused(Refusal.FORBIDDEN)",
+           f"        {_NEVER}\n            raise AccessRefused(Refusal.FORBIDDEN)",
+           "tests.pg.test_authorization"),
+    Defect("auth-reader-edits", _AUTH,
+           '"reader": frozenset({Capability.READ_LIBRARY}),',
+           '"reader": frozenset({Capability.READ_LIBRARY, Capability.EDIT_LIBRARY}),',
+           "tests.pg.test_authorization", high_risk=True),
+    Defect("auth-editor-administers", _AUTH,
+           '"editor": frozenset({Capability.READ_LIBRARY, Capability.EDIT_LIBRARY}),',
+           '"editor": LIBRARY_CAPABILITIES,',
+           "tests.pg.test_authorization"),
+    Defect("auth-worker-instance-capabilities", _AUTH,
+           "return WORKER_CAPABILITIES if ctx.library_id is not None else frozenset()",
+           "return WORKER_CAPABILITIES",
+           "tests.pg.test_authorization"),
+    # -- Library scope ---------------------------------------------------------
+    Defect("scope-stale-epoch", _SCOPE,
+           "        if epoch != acted_on:\n",
+           f"        {_NEVER}\n",
+           "tests.pg.test_library_scope", high_risk=True),
+    Defect("scope-maintenance-flag", _SCOPE,
+           "        if in_maintenance:\n",
+           f"        {_NEVER}\n",
+           "tests.pg.test_library_scope"),
+    Defect("scope-maintenance-lock", _SCOPE,
+           "        if not locked:\n",
+           f"        {_NEVER}\n",
+           "tests.pg.test_library_scope", high_risk=True),
+    Defect("scope-caller-library-id", _SCOPE,
+           '        if params is not None and "library_id" in params:\n',
+           f"        {_NEVER}\n",
+           "tests.pg.test_library_scope"),
+    Defect("scope-used-after-close", _SCOPE,
+           "        if not self._lifetime.open:\n",
+           f"        {_NEVER}\n",
+           "tests.pg.test_identity_hardening"),
+    # -- Library isolation -----------------------------------------------------
+    Defect("iso-tag-share-foreign", _TAGS,
+           "SELECT id FROM prks.tags WHERE library_id = %(library_id)s AND id = %(tag_id)s FOR SHARE\n",
+           "SELECT id FROM prks.tags WHERE %(library_id)s::text IS NOT NULL AND id = %(tag_id)s FOR SHARE\n",
+           "tests.pg.test_tags_sync", high_risk=True),
+    Defect("iso-tag-color-foreign", _TAGS,
+           "UPDATE prks.tags SET color = %(color)s WHERE library_id = %(library_id)s AND id = %(tag_id)s\n",
+           "UPDATE prks.tags SET color = %(color)s WHERE %(library_id)s::text IS NOT NULL AND id = %(tag_id)s\n",
+           "tests.pg.test_tags",
+           equivalent=f"{_GLOBAL_KEY} (_LOCK_SQL on the Tag that _owner found)"),
+    Defect("iso-work-opened-lock-foreign", _WORKS,
+           "FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s\nFOR NO KEY UPDATE\n",
+           "FROM prks.works WHERE %(library_id)s::text IS NOT NULL AND id = %(work_id)s\nFOR NO KEY UPDATE\n",
+           "tests.pg.test_works_mutations"),
+    Defect("iso-set-opened-foreign", _WORKS,
+           "UPDATE prks.works SET last_opened_at = %(moment)s\nWHERE library_id = %(library_id)s AND id = %(work_id)s\n",
+           "UPDATE prks.works SET last_opened_at = %(moment)s\n"
+           "WHERE %(library_id)s::text IS NOT NULL AND id = %(work_id)s\n",
+           "tests.pg.test_works_mutations",
+           equivalent=f"{_GLOBAL_KEY} (_LOCK_OPENED)"),
+    Defect("iso-folder-row-foreign", _FOLDERS,
+           "FROM prks.folders f WHERE f.library_id = %(library_id)s AND f.id = %(folder_id)s\"",
+           "FROM prks.folders f WHERE %(library_id)s::text IS NOT NULL AND f.id = %(folder_id)s\"",
+           "tests.pg.test_folders", high_risk=True),
+    Defect("iso-folder-exists-foreign", _FOLDERS,
+           '"SELECT 1 FROM prks.folders WHERE library_id = %(library_id)s AND id = %(folder_id)s"',
+           '"SELECT 1 FROM prks.folders WHERE %(library_id)s::text IS NOT NULL AND id = %(folder_id)s"',
+           "tests.pg.test_folders"),
+    # -- Asset lifecycle -------------------------------------------------------
+    Defect("life-held-claim-settled", _LIFE,
+           "    if claim[\"hold\"]:\n        return Settled.HELD\n", "",
+           "tests.pg.test_objects_lifecycle", high_risk=True),
+    Defect("life-referenced-deleted", _LIFE,
+           "    if referenced:\n        tx.execute(_FORGET_CLAIM, params)\n",
+           f"    {_NEVER}\n        tx.execute(_FORGET_CLAIM, params)\n",
+           "tests.pg.test_objects_lifecycle", high_risk=True),
+    Defect("life-unknown-namespace-deleted", _LIFE,
+           "    if referenced is None:\n        tx.execute(_NOTE_ATTEMPT, params)\n        return Settled.UNKNOWN\n",
+           "",
+           "tests.pg.test_objects_lifecycle", high_risk=True),
+    Defect("life-backup-lock-ignored", _LIFE,
+           "        if locked is None or not locked[\"locked\"]:\n",
+           f"        {_NEVER}\n",
+           "tests.pg.test_objects_lifecycle"),
+    Defect("life-staged-reference-ignored", _LIFE,
+           "    if staged is not None and staged[\"referenced\"]:\n        return True\n", "",
+           "tests.pg.test_objects_lifecycle"),
+    Defect("life-adopt-held-elsewhere", _LIFE,
+           "    if row is not None and row[\"held\"]:\n        raise ObjectMissing()\n", "",
+           "tests.pg.test_objects_lifecycle", high_risk=True),
+    Defect("life-release-still-named", _LIFE,
+           "    if named_here is not None and scope.execute(named_here, {\"name\": key.name}).fetchone() is not None:\n"
+           "        return False\n", "",
+           "tests.pg.test_objects_lifecycle"),
+    # -- backup ----------------------------------------------------------------
+    Defect("backup-any-library-rows", _BACKUP,
+           'sql.SQL("SELECT {} FROM {} WHERE library_id = {} ORDER BY {}")',
+           'sql.SQL("SELECT {} FROM {} WHERE {} IS NOT NULL ORDER BY {}")',
+           "tests.pg.test_backup_export", high_risk=True),
+    Defect("backup-under-maintenance", _BACKUP,
+           "        if row[0] is not None:\n            raise BackupFailed(\"MAINTENANCE\"",
+           f"        {_NEVER}\n            raise BackupFailed(\"MAINTENANCE\"",
+           "tests.pg.test_backup_export"),
+    Defect("backup-object-changed-ignored", _BACKUP,
+           "            if (ref.size is not None and size != ref.size) or (ref.sha256 is not None and sha256 != ref.sha256):\n",
+           f"            {_NEVER}\n",
+           "tests.pg.test_backup_export"),
+    # -- BibTeX export -----------------------------------------------------------
+    Defect("bib-verbatim-space", _BIB,
+           '_VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\\\\s]")',
+           '_VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\\]")',
+           # The database-free BibTeX tests of #1511 own this rule; the PostgreSQL export test does not kill it.
+           "tests.test_bibtex_format"),
+)

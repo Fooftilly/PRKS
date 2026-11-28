@@ -262,6 +262,43 @@ class EscalationTests(ScopeTestCase):
         assert own is not None
         self.assertEqual(library_command(self.db, own, Capability.EDIT_LIBRARY, bump("a1")), 2)
 
+    def test_a_job_context_needs_the_current_lease_of_a_running_job(self) -> None:
+        job_a, lease_a = self.job(self.lib_a, 1)
+        done, done_lease = self.job(self.lib_a, 1, state="succeeded")
+        cases = {
+            "another lease of the running job": self.worker(job_a, uuid.uuid4(), self.lib_a),
+            "the lease of a finished job": self.worker(done, done_lease, self.lib_a),
+        }
+        before = self.state()
+        for name, ctx in cases.items():
+            with self.subTest(name):
+                for capability in ALL:
+                    def check(tx: Transaction, ctx: RequestContext = ctx, capability: Capability = capability) -> None:
+                        authorize(tx, ctx, capability)
+
+                    self.assert_refused(Refusal.NOT_AUTHENTICATED, lambda check=check: self.db.command(check))
+                self.assert_refused(
+                    Refusal.NOT_AUTHENTICATED,
+                    lambda ctx=ctx: library_command(self.db, ctx, Capability.EDIT_LIBRARY, bump("a1")),
+                )
+                self.assertEqual(self.state(), before)
+        self.assertIsNotNone(RequestContext.for_job(self.db, job_a, lease_a))
+
+    def test_an_instance_job_holds_no_library_capability(self) -> None:
+        lease = uuid.uuid4()
+        rows = self.run_sql(
+            "INSERT INTO prks.jobs (kind, state, lease_id, locked_until) "
+            "VALUES ('test.edit', 'running', %s, now() + interval '5 minutes') RETURNING id",
+            (lease,),
+        )
+        ctx = self.worker(rows[0]["id"], lease, None)
+        for capability in ALL:
+            with self.subTest(capability=capability):
+                def check(tx: Transaction, capability: Capability = capability) -> None:
+                    authorize(tx, ctx, capability)
+
+                self.assert_refused(Refusal.FORBIDDEN, lambda check=check: self.db.command(check))
+
     def test_a_non_member_session_cannot_reach_another_library(self) -> None:
         outsider = self.member("Outsider", "owner", self.lib_b)
         ctx_b = self.ctx(outsider, self.lib_b)

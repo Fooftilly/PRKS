@@ -4,27 +4,41 @@ from __future__ import annotations
 
 import ast
 import io
+import json
+import os
 import re
+import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
+from scripts.ci import mutation_testing
 from scripts.ci.docs_only import AUDITED_CONFIG_FILES
 from scripts.ci.mutation_testing import (
+    OUTCOMES,
+    PLANTED,
     STATS_KEYS,
     TARGETS,
     Target,
+    apply_defect,
     by_function,
     main,
     mutmut_config,
+    planted_defects,
+    planted_result_json,
     prepare_workspace,
+    reported_targets,
     stryker_config,
     stryker_stats,
     survivors,
+    unittest_outcome,
     validate_stats,
     vitest_mutation_config,
 )
+from scripts.ci.planted_defects import DEFECTS, Defect
+from scripts.ci.scheduled_report import mutation_comment, parse_result
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "mutation-testing.yml"
@@ -61,7 +75,7 @@ class MutationTargetTests(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         match = re.search(r"target: \[([^\]]*)\]", text)
         assert match is not None
-        self.assertEqual([t.strip() for t in match.group(1).split(",")], sorted(TARGETS))
+        self.assertEqual([t.strip() for t in match.group(1).split(",")], reported_targets())
         self.assertIn("python scripts/ci/install_pinned_python.py mutation", text)
         self.assertNotIn("pip install", text)
 
@@ -208,6 +222,200 @@ class StrykerTargetTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()) as err:
             self.assertEqual(main(["show", "ts-workspace", "x", "--workspace", "/nonexistent"]), 1)
         self.assertIn("no show", err.getvalue())
+
+
+def _git_repo(folder: Path, text: str) -> Path:
+    for argv in (["git", "init", "-q"], ["git", "config", "user.email", "t@example.invalid"],
+                 ["git", "config", "user.name", "t"]):
+        subprocess.run(argv, cwd=folder, check=True)
+    (folder / "m.py").write_text(text, encoding="utf-8")
+    subprocess.run(["git", "add", "m.py"], cwd=folder, check=True)
+    subprocess.run(["git", "commit", "-qm", "m"], cwd=folder, check=True)
+    return folder / "m.py"
+
+
+_DEFECT = Defect("x-check", "m.py", "if ok:\n", "if False:\n", "tests.pg.test_x")
+_SOURCE = "def f(ok):\n    if ok:\n        return 1\n    return 0\n"
+
+
+class PlantedDefectTests(unittest.TestCase):
+    def test_every_defect_applies_once_compiles_and_names_a_test_module(self):
+        tracked = set(subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
+                                     check=True).stdout.split())
+        self.assertEqual(len({d.name for d in DEFECTS}), len(DEFECTS))
+        for defect in DEFECTS:
+            with self.subTest(defect=defect.name):
+                self.assertRegex(defect.name, r"\A[a-z0-9-]{1,40}\Z")
+                self.assertIn(defect.path, tracked)
+                self.assertTrue(defect.path.endswith(".py"))
+                source = (ROOT / defect.path).read_text(encoding="utf-8")
+                self.assertEqual(apply_defect(source, defect)[1], None)
+                self.assertRegex(defect.test, r"\Atests\.(pg\.)?test_\w+\Z")
+                self.assertTrue((ROOT / (defect.test.replace(".", "/") + ".py")).is_file())
+
+    def test_the_weekly_set_is_the_high_risk_subset(self):
+        weekly = planted_defects("high-risk")
+        self.assertTrue(weekly)
+        self.assertTrue(all(d.high_risk for d in weekly))
+        self.assertLess(len(weekly), len(planted_defects("all")))
+        self.assertEqual(planted_defects("all"), list(DEFECTS))
+        with self.assertRaises(ValueError):
+            planted_defects("some")
+
+    def test_known_equivalent_defects_record_their_reason(self):
+        reasons = {d.name: d.equivalent for d in DEFECTS if d.equivalent}
+        self.assertEqual(sorted(reasons), ["iso-set-opened-foreign", "iso-tag-color-foreign"])
+        for reason in reasons.values():
+            self.assertIn("Library-scoped query", reason)
+
+    def test_a_defect_that_does_not_apply_or_compile_is_invalid(self):
+        self.assertEqual(apply_defect(_SOURCE, _DEFECT),
+                         (_SOURCE.replace("if ok:", "if False:"), None))
+        self.assertEqual(apply_defect("x = 1\n", _DEFECT), (None, "invalid_not_applied"))
+        self.assertEqual(apply_defect(_SOURCE + "if ok:\n    pass\n", _DEFECT), (None, "invalid_not_applied"))
+        same = Defect("x-same", "m.py", "if ok:\n", "if ok:\n", "tests.pg.test_x")
+        self.assertEqual(apply_defect(_SOURCE, same), (None, "invalid_not_applied"))
+        broken = Defect("x-broken", "m.py", "if ok:\n", "if ok\n", "tests.pg.test_x")
+        self.assertEqual(apply_defect(_SOURCE, broken), (None, "invalid_syntax"))
+
+    def test_unittest_output_classifies_the_run(self):
+        ran = "\n----------------------------------------------------------------------\nRan 4 tests in 1.2s\n\n"
+        for label, code, output, outcome in (
+            ("ok", 0, ran + "OK\n", "passed"),
+            ("ok with skips", 0, ran + "OK (skipped=2)\n", "passed"),
+            ("all skipped", 0, ran + "OK (skipped=4)\n", "infrastructure"),
+            ("failure", 1, ran + "FAILED (failures=1)\n", "failure"),
+            ("failure and skips", 1, ran + "FAILED (failures=1, skipped=1)\n", "failure"),
+            ("unexpected success", 1, ran + "FAILED (unexpected successes=1)\n", "failure"),
+            ("error", 1, ran + "FAILED (errors=1)\n", "error"),
+            ("no summary", 1, "Traceback (most recent call last):\n", "infrastructure"),
+            ("killed", -9, ran + "OK\n", "infrastructure"),
+        ):
+            with self.subTest(label):
+                self.assertEqual(unittest_outcome(code, output), outcome)
+
+    def test_a_defect_runs_mutated_and_the_file_is_restored(self):
+        seen: list[str] = []
+
+        def module(name, timeout, cache):
+            seen.append((root / "m.py").read_text(encoding="utf-8"))
+            return "failure", 1.0, ""
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = _git_repo(root, _SOURCE)
+            mtime = path.stat().st_mtime_ns
+            clean = mutation_testing._git_status(root)
+            with mock.patch.object(mutation_testing, "ROOT", root), \
+                    mock.patch.object(mutation_testing, "_run_module", module):
+                self.assertEqual(mutation_testing._run_defect(_DEFECT, 60, root, clean), ("killed_assertion", 1.0))
+            self.assertEqual(seen, [_SOURCE.replace("if ok:", "if False:")])
+            self.assertEqual(path.read_text(encoding="utf-8"), _SOURCE)
+            self.assertEqual(path.stat().st_mtime_ns, mtime)
+            self.assertEqual(mutation_testing._git_status(root), "")
+
+    def test_a_run_that_changes_the_checkout_stops_after_restoring_the_file(self):
+        def module(name, timeout, cache):
+            (root / "stray.txt").write_text("x", encoding="utf-8")
+            raise_after = "passed"
+            return raise_after, 1.0, ""
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = _git_repo(root, _SOURCE)
+            with mock.patch.object(mutation_testing, "ROOT", root), \
+                    mock.patch.object(mutation_testing, "_run_module", module), \
+                    self.assertRaisesRegex(RuntimeError, "checkout changed"):
+                mutation_testing._run_defect(_DEFECT, 60, root, "")
+            self.assertEqual(path.read_text(encoding="utf-8"), _SOURCE)
+
+    def _run_planted(self, defects, modules):
+        """run_planted over ``defects`` in a scratch repo; ``modules`` maps (module, mutated) to an outcome."""
+        def module(name, timeout, cache):
+            mutated = (root / "m.py").read_text(encoding="utf-8") != _SOURCE
+            return modules[(name, mutated)], 2.0, ""
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _git_repo(root, _SOURCE)
+            output = root / "github_output"
+            env = {"PRKS_TEST_DATABASE_URL": "postgresql://unused", "GITHUB_OUTPUT": str(output)}
+            with mock.patch.object(mutation_testing, "ROOT", root), \
+                    mock.patch.object(mutation_testing, "DEFECTS", tuple(defects)), \
+                    mock.patch.object(mutation_testing, "_run_module", module), \
+                    mock.patch.dict(os.environ, env), mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+                code = mutation_testing.run_planted("all", write_json=True)
+            key, _, value = output.read_text(encoding="utf-8").rstrip("\n").partition("=")
+            self.assertEqual(key, f"result-{PLANTED}")
+            return code, json.loads(value), err.getvalue()
+
+    def test_killed_and_survived_are_results_and_pass_the_run(self):
+        survivor = Defect("x-other", "m.py", "return 0\n", "return 1\n", "tests.pg.test_y")
+        code, result, _ = self._run_planted([_DEFECT, survivor], {
+            ("tests.pg.test_x", False): "passed", ("tests.pg.test_x", True): "error",
+            ("tests.pg.test_y", False): "passed", ("tests.pg.test_y", True): "passed",
+        })
+        self.assertEqual(code, 0)
+        self.assertEqual(result["stats"]["killed_error"], 1)
+        self.assertEqual(result["stats"]["survived"], 1)
+        self.assertEqual(result["survivors_by_function"], [["x-other", 1]])
+
+    def test_a_stale_defect_or_a_failing_baseline_fails_the_run(self):
+        stale = Defect("x-stale", "m.py", "no such text", "", "tests.pg.test_x")
+        unbased = Defect("x-unbased", "m.py", "return 0\n", "return 1\n", "tests.pg.test_y")
+        code, result, err = self._run_planted([_DEFECT, stale, unbased], {
+            ("tests.pg.test_x", False): "passed", ("tests.pg.test_x", True): "failure",
+            ("tests.pg.test_y", False): "failure",
+        })
+        self.assertEqual(code, 1)
+        stats = result["stats"]
+        self.assertEqual((stats["killed_assertion"], stats["invalid_not_applied"], stats["baseline_failed"]),
+                         (1, 1, 1))
+        self.assertIn("x-stale, x-unbased", err)
+
+    def test_infrastructure_and_timeouts_fail_the_run(self):
+        slow = Defect("x-slow", "m.py", "return 0\n", "return 1\n", "tests.pg.test_x")
+        code, result, _ = self._run_planted([_DEFECT, slow], {
+            ("tests.pg.test_x", False): "passed", ("tests.pg.test_x", True): "infrastructure",
+        })
+        self.assertEqual(code, 1)
+        self.assertEqual(result["stats"]["infrastructure"], 2)
+
+    def test_a_run_without_a_database_server_is_refused(self):
+        with mock.patch.dict(os.environ, {"PRKS_TEST_DATABASE_URL": ""}), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["run", PLANTED]), 1)
+        self.assertIn("PRKS_TEST_DATABASE_URL", err.getvalue())
+
+    def test_set_and_keep_are_refused_where_they_do_not_apply(self):
+        with redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["run", "text-identity", "--set", "all"]), 1)
+            self.assertEqual(main(["run", PLANTED, "--keep", "/nonexistent"]), 1)
+        self.assertIn("pg-planted only", err.getvalue())
+        self.assertIn("no workspace", err.getvalue())
+
+    def test_the_report_reads_the_planted_result(self):
+        outcomes = {d.name: "killed_assertion" for d in DEFECTS}
+        outcomes["life-unknown-namespace-deleted"] = "survived"
+        outcomes["iso-tag-color-foreign"] = "survived"
+        result = parse_result(planted_result_json("all", outcomes, 420.0))
+        self.assertEqual(result.key, "pg-planted-all")
+        self.assertEqual(result.open_survivors, 1)
+        self.assertEqual(result.seconds, 420)
+        self.assertEqual(set(result.stats), {*OUTCOMES, "total", "killed"})
+        body = mutation_comment(result, "https://run", 0)
+        self.assertTrue(body.startswith("<!-- mutation-report:pg-planted-all survived=1 -->\n"))
+        self.assertIn("in 7.0 min", body)
+        self.assertIn("**1 survived** (last report: 0), 1 equivalent", body)
+        self.assertIn("| `life-unknown-namespace-deleted` |", body)
+        self.assertIn("| `iso-tag-color-foreign` | equivalent: the global primary key", body)
+
+    def test_the_workflow_runs_the_planted_leg_against_a_postgresql_service(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("scripts/ci/planted_defects.py", text)
+        self.assertIn("image: ${{ matrix.target == 'pg-planted' && 'postgres:18.6@sha256:", text)
+        self.assertIn("PLANTED_SET: ${{ github.event_name == 'workflow_dispatch' && 'all' || 'high-risk' }}", text)
+        self.assertIn('mutation_testing.py run pg-planted --set "$PLANTED_SET" --json', text)
 
 
 if __name__ == "__main__":

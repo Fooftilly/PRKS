@@ -19,7 +19,10 @@ Two reports, both stdlib-only and driven by the workflow's ``GITHUB_TOKEN``:
     its last report. The matrix legs hold no issue token: each hands its
     result to one report job as the step output ``result-<target>``, and that
     job (never run for a pull request) updates the issue. On pull requests a
-    dry run checks that every target handed over a result.
+    dry run checks that every target handed over a result. The planted
+    PostgreSQL defects (``pg-planted``) keep one comment per defect set,
+    with the job time, and count only survivors without a recorded
+    equivalence reason.
 
 ``ci``
     Once a week, one comment, edited in place, on the standing issue "CI cost
@@ -244,11 +247,29 @@ def report_failure(client: Client, workflow: str, run_id: int, run_url: str, con
 # --- mutation report --------------------------------------------------------
 
 
+_PLANTED_SETS = ("high-risk", "all")
+
+
 @dataclass(frozen=True)
 class MutationResult:
     target: str
     stats: dict[str, int]
     survivors: tuple[tuple[str, int], ...]
+    # Planted defects only: the defect set, the run's seconds and the
+    # survivors with a recorded equivalence reason (name, reason).
+    selection: str = ""
+    seconds: int = 0
+    equivalent: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def key(self) -> str:
+        """The sticky comment's name: one per target, and one per planted defect set."""
+        return f"{self.target}-{self.selection}" if self.selection else self.target
+
+    @property
+    def open_survivors(self) -> int:
+        """Survivors that still need a test: equivalent ones are explained."""
+        return self.stats["survived"] - len(self.equivalent)
 
 
 def parse_result(text: str) -> MutationResult:
@@ -259,7 +280,15 @@ def parse_result(text: str) -> MutationResult:
         raise ValueError("invalid mutation target name")
     stats = {str(key): int(value) for key, value in data["stats"].items()}
     survivors = tuple((str(name), int(count)) for name, count in data["survivors_by_function"])
-    return MutationResult(target, stats, survivors)
+    if data.get("kind", "mutants") == "mutants":
+        return MutationResult(target, stats, survivors)
+    if data["kind"] != "planted" or data.get("set") not in _PLANTED_SETS:
+        raise ValueError("invalid planted defect result")
+    equivalent = tuple((str(name), str(reason)) for name, reason in data["equivalent"])
+    for name, _ in survivors + equivalent:
+        if not _TARGET.fullmatch(name):
+            raise ValueError("invalid planted defect name")
+    return MutationResult(target, stats, survivors, data["set"], int(data["seconds"]), equivalent)
 
 
 def results_from_outputs(outputs: str, targets: list[str]) -> tuple[list[MutationResult], list[str]]:
@@ -286,7 +315,34 @@ def previous_survivors(body: str, target: str) -> int | None:
     return None
 
 
+def planted_comment(result: MutationResult, run_url: str, previous: int | None) -> str:
+    stats = result.stats
+    change = "" if previous is None else f" (last report: {previous})"
+    lines = [
+        f"<!-- mutation-report:{result.key} survived={result.open_survivors} -->",
+        f"### `{result.target}`: planted PostgreSQL defects, `{result.selection}` set",
+        "",
+        f"{stats['total']} defects in {result.seconds / 60:.1f} min: {stats['killed']} killed "
+        f"({stats['killed_assertion']} by an assertion, {stats['killed_error']} by an error), "
+        f"**{result.open_survivors} survived**{change}, {len(result.equivalent)} equivalent, "
+        f"{stats['infrastructure']} infrastructure, {stats['timeout']} timed out. Run: {run_url}",
+    ]
+    invalid = stats["invalid_not_applied"] + stats["invalid_syntax"] + stats["baseline_failed"]
+    if invalid:
+        lines += ["", f"{invalid} defects did not run (stale text, a syntax error or a failing baseline); "
+                      "the run failed."]
+    if result.survivors:
+        lines += ["", "| Surviving defect |", "| --- |"]
+        lines += [f"| `{name}` |" for name, _ in result.survivors]
+    if result.equivalent:
+        lines += ["", "| Equivalent defect | Reason |", "| --- | --- |"]
+        lines += [f"| `{name}` | {reason} |" for name, reason in result.equivalent]
+    return "\n".join(lines) + _FOOTER
+
+
 def mutation_comment(result: MutationResult, run_url: str, previous: int | None) -> str:
+    if result.selection:
+        return planted_comment(result, run_url, previous)
     stats = result.stats
     change = "" if previous is None else f" (last report: {previous})"
     lines = [
@@ -309,6 +365,8 @@ MUTATION_BODY = (
     "mutants than its last report. A survivor is a change no test noticed: add an "
     "assertion, or note it as equivalent. Reproduce with "
     "`python scripts/ci/mutation_testing.py run TARGET --keep DIR`.\n\n"
+    "`pg-planted` runs the planted PostgreSQL defects of `scripts/ci/planted_defects.py`: "
+    "the high-risk set weekly, every defect on manual dispatch, one comment per set.\n\n"
     "An incomplete run opens a separate `scheduled-check` issue." + _FOOTER
 )
 
@@ -333,22 +391,22 @@ def _comments(client: Client, number: int) -> list[dict[str, Any]]:
 
 def report_mutation(client: Client, number: int, result: MutationResult, run_url: str) -> str:
     """Edit the target's sticky comment; post a new one if survivors went up."""
-    marker = f"<!-- mutation-report:{result.target} "
+    marker = f"<!-- mutation-report:{result.key} "
     sticky = next(
         (c for c in _comments(client, number)
          if str(c.get("body", "")).startswith(marker)
          and (c.get("user") or {}).get("login") == REPORTER_LOGIN),
         None,
     )
-    previous = previous_survivors(sticky["body"], result.target) if sticky else None
+    previous = previous_survivors(sticky["body"], result.key) if sticky else None
     body = mutation_comment(result, run_url, previous)
-    survived = result.stats["survived"]
+    survived = result.open_survivors
     rose = previous is not None and survived > previous
     if rose:
         # Notify before the sticky comment moves the baseline: if this post
         # fails, the next run still sees the old count and notifies again.
         client.request("POST", f"issues/{number}/comments", {
-            "body": f"**`{result.target}`: survivors went from {previous} to {survived}.** "
+            "body": f"**`{result.key}`: survivors went from {previous} to {survived}.** "
                     f"The target's comment lists them. Run: {run_url}" + _FOOTER,
         })
     if sticky is None:
@@ -356,8 +414,8 @@ def report_mutation(client: Client, number: int, result: MutationResult, run_url
     else:
         client.request("PATCH", f"issues/comments/{sticky['id']}", {"body": body})
     if rose:
-        return f"{result.target}: survivors up {previous} -> {survived}"
-    return f"{result.target}: {survived} survivors"
+        return f"{result.key}: survivors up {previous} -> {survived}"
+    return f"{result.key}: {survived} survivors"
 
 
 # --- CI report --------------------------------------------------------------
@@ -1118,14 +1176,14 @@ def main(argv: list[str] | None = None) -> int:
         root = str(Path(__file__).resolve().parents[2])
         if root not in sys.path:
             sys.path.insert(0, root)
-        from scripts.ci.mutation_testing import TARGETS
+        from scripts.ci.mutation_testing import reported_targets
 
-        results, missing = results_from_outputs(os.environ.get("MUTATION_OUTPUTS", ""), sorted(TARGETS))
+        results, missing = results_from_outputs(os.environ.get("MUTATION_OUTPUTS", ""), reported_targets())
         for target in missing:
             print(f"{target}: no result (incomplete run; the failure issue reports it)")
         if args.dry_run:
             for result in results:
-                print(f"{result.target}: would report {result.stats['survived']} survivors")
+                print(f"{result.key}: would report {result.open_survivors} survivors")
             return 1 if missing else 0
     repo = os.environ["GITHUB_REPOSITORY"]
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")

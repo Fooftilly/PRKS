@@ -260,13 +260,15 @@ class MutationReportTests(unittest.TestCase):
         self.assertEqual(found[0], MutationResult("sync-envelope", stats, (("backend.sync.envelope.x_f", 2),)))
 
     def test_the_dry_run_fails_when_a_target_handed_over_nothing(self):
-        from scripts.ci.mutation_testing import TARGETS
+        from scripts.ci.mutation_testing import reported_targets
 
         def outputs(targets: list[str]) -> str:
             return json.dumps({f"result-{name}": json.dumps({
                 "target": name, "stats": {"survived": 0}, "survivors_by_function": []}) for name in targets})
 
-        for targets, code in ((sorted(TARGETS), 0), (sorted(TARGETS)[1:], 1)):
+        self.assertIn("pg-planted", reported_targets())
+        for targets, code in ((reported_targets(), 0), (reported_targets()[1:], 1),
+                              ([t for t in reported_targets() if t != "pg-planted"], 1)):
             with self.subTest(code=code), mock.patch.dict(os.environ, {"MUTATION_OUTPUTS": outputs(targets)}), \
                     redirect_stdout(io.StringIO()):
                 self.assertEqual(report.main(["mutation", "--run-id", "1", "--dry-run"]), code)
@@ -274,7 +276,7 @@ class MutationReportTests(unittest.TestCase):
     def test_a_missing_result_fails_the_report_after_reporting_the_rest(self):
         from scripts.ci.mutation_testing import TARGETS
 
-        names = sorted(TARGETS)
+        names = sorted(TARGETS)  # pg-planted has no result either
         outputs = json.dumps({f"result-{name}": json.dumps({
             "target": name, "stats": {"total": 1, "killed": 1, "survived": 0, "no_tests": 0, "timeout": 0},
             "survivors_by_function": []}) for name in names[1:]})
@@ -285,6 +287,34 @@ class MutationReportTests(unittest.TestCase):
             self.assertEqual(report.main(["mutation", "--run-id", "1"]), 1)
         (issue,) = gh.issues.values()
         self.assertEqual(len(gh.bodies(issue["number"])), len(names) - 1)
+
+    def test_planted_defects_keep_one_comment_per_set_and_count_only_unexplained_survivors(self):
+        def planted(selection: str, survivors: list[str], equivalent: list[str]) -> str:
+            stats = {key: 0 for key in ("killed_assertion", "killed_error", "infrastructure", "timeout",
+                                        "invalid_not_applied", "invalid_syntax", "baseline_failed")}
+            stats.update(total=10, killed=10 - len(survivors) - len(equivalent),
+                         killed_assertion=10 - len(survivors) - len(equivalent),
+                         survived=len(survivors) + len(equivalent))
+            return json.dumps({"target": "pg-planted", "kind": "planted", "set": selection, "seconds": 200,
+                               "stats": stats, "survivors_by_function": [[n, 1] for n in survivors],
+                               "equivalent": [[n, "equivalent: a reason"] for n in equivalent]})
+
+        gh = FakeGitHub()
+        number = report.ensure_mutation_issue(gh)
+        weekly = report.parse_result(planted("high-risk", [], ["iso-a"]))
+        self.assertEqual(report.report_mutation(gh, number, weekly, URL), "pg-planted-high-risk: 0 survivors")
+        full = report.parse_result(planted("all", ["life-b"], ["iso-a"]))
+        self.assertEqual(report.report_mutation(gh, number, full, URL), "pg-planted-all: 1 survivors")
+        # The weekly set's baseline is its own: the full set's survivor never notifies it.
+        self.assertEqual(report.report_mutation(gh, number, weekly, URL), "pg-planted-high-risk: 0 survivors")
+        rose = report.parse_result(planted("high-risk", ["auth-c"], ["iso-a"]))
+        self.assertEqual(report.report_mutation(gh, number, rose, URL), "pg-planted-high-risk: survivors up 0 -> 1")
+        bodies = gh.bodies(number)
+        self.assertEqual(sum(b.startswith("<!-- mutation-report:pg-planted-") for b in bodies), 2)
+        self.assertIn("**`pg-planted-high-risk`: survivors went from 0 to 1.**", "\n".join(bodies))
+        for bad in ({"kind": "other"}, {"set": "some"}, {"equivalent": [["Bad Name", "x"]]}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                report.parse_result(json.dumps({**json.loads(planted("all", [], [])), **bad}))
 
     def test_previous_survivors_reads_only_that_target(self):
         body = "<!-- mutation-report:a survived=3 -->\n<!-- mutation-report:ab survived=9 -->"
@@ -1083,7 +1113,7 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("pull_request", text.split("jobs:", 1)[0].split("on:", 1)[1].split("permissions:", 1)[0])
 
     def test_only_the_non_pull_request_report_job_holds_an_issue_token(self):
-        from scripts.ci.mutation_testing import TARGETS
+        from scripts.ci.mutation_testing import reported_targets
 
         text = self._text("mutation-testing.yml")
         jobs = dict(re.findall(r"^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)", text.split("\njobs:\n", 1)[1],
@@ -1100,7 +1130,7 @@ class WorkflowWiringTests(unittest.TestCase):
         # One output per target, each set only by its own matrix leg.
         self.assertEqual(
             re.findall(r"result-([a-z-]+): \$\{\{ steps\.run\.outputs\.result-\1 \}\}", jobs["mutation"]),
-            sorted(TARGETS),
+            reported_targets(),
         )
         self.assertIn('mutation_testing.py run "$TARGET" --json', jobs["mutation"])
 
