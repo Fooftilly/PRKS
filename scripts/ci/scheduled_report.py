@@ -569,6 +569,17 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
     return key
 
 
+def run_scope(workflow: str, run: dict[str, Any]) -> str:
+    """What the run tests: a pass proves nothing about a run that tested more.
+
+    The nightly test gate repeats the unit tests and skips the PostgreSQL
+    shards and their aggregator, so it is not a full gate.
+    """
+    if workflow == "test-gate.yml" and run.get("event") == "schedule":
+        return "nightly-unit"
+    return "full"
+
+
 def job_minutes(jobs: list[dict[str, Any]]) -> float:
     total = 0.0
     for job in jobs:
@@ -617,6 +628,24 @@ def _started(run: dict[str, Any]) -> str:
     return str(run.get("run_started_at") or run.get("created_at") or "")
 
 
+def _superseded(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]]) -> bool:
+    """A newer run started in the cancelled run's concurrency group."""
+    group = concurrency_group(workflow, run)
+    if group is None:
+        return False
+    return any(other["id"] != run["id"] and _started(other) > _started(run)
+               and concurrency_group(workflow, other) == group for other in runs)
+
+
+def _passed_later(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]]) -> bool:
+    """A later run of the same SHA and the same scope passed."""
+    created = str(run.get("created_at", ""))
+    scope = run_scope(workflow, run)
+    return any(other["id"] != run["id"] and str(other.get("created_at", "")) > created
+               and other.get("head_sha") == run.get("head_sha") and other.get("conclusion") == "success"
+               and run_scope(workflow, other) == scope for other in runs)
+
+
 def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], runs: list[dict[str, Any]],
                  jobs: Callable[[dict[str, Any]], list[dict[str, Any]]] | None) -> str:
     """One completed run's class. ``jobs`` is None when the failed-run read budget is spent."""
@@ -629,21 +658,14 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
                 return "flaky"
         return "passed"
     if conclusion == "cancelled":
-        group = concurrency_group(workflow, run)
-        if group is not None and any(other["id"] != run["id"] and _started(other) > _started(run)
-                                     and concurrency_group(workflow, other) == group for other in runs):
-            return "superseded"
-        return "cancelled"
+        return "superseded" if _superseded(workflow, run, runs) else "cancelled"
     if conclusion not in _FAILED:
         # skipped, neutral, stale, action_required: neither a pass nor a failure.
         return "other"
     aggregators = AGGREGATORS.get(workflow, frozenset())
     if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
         return "infrastructure"
-    created = str(run.get("created_at", ""))
-    if any(other["id"] != run["id"] and str(other.get("created_at", "")) > created
-           and other.get("head_sha") == run.get("head_sha") and other.get("conclusion") == "success"
-           for other in runs):
+    if _passed_later(workflow, run, runs):
         return "flaky"
     if on_master(run, repo):
         return "regression"
@@ -685,9 +707,13 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
         minutes[classes[int(run["id"])]] += job_minutes(jobs(run))
     measured = sum(minutes.values())
     weekly = measured * len(completed) / len(sample) if sample else 0.0
-    ours = [run for run in completed if on_master(run, repo)
-            and classes[int(run["id"])] not in ("superseded", "cancelled", "other")]
-    regressing = bool(ours) and classes[int(ours[0]["id"])] == "regression"
+    # The newest comparable master run of each scope decides: a nightly unit
+    # pass never clears a full gate's failure.
+    newest: dict[str, str] = {}
+    for run in completed:
+        if on_master(run, repo) and classes[int(run["id"])] not in ("superseded", "cancelled", "other"):
+            newest.setdefault(run_scope(workflow, run), classes[int(run["id"])])
+    regressing = "regression" in newest.values()
     return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing)
 
 
@@ -805,6 +831,27 @@ def _private_scan(read: AdvisoryRead, before: set[str], key: bytes | None, sourc
             f"{len(keys & before)} | {len(before - keys)} |"), keys, new_count
 
 
+def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
+    """The runs-by-class table and the job-minutes table."""
+    header = " | ".join(name.capitalize() for name in CI_CLASSES)
+    lines = [f"| Workflow | Runs | {header} |", "| --- | ---: |" + " ---: |" * len(CI_CLASSES)]
+    for cost in costs:
+        cells = " | ".join(str(cost.counts[name]) for name in CI_CLASSES)
+        lines.append(f"| {cost.workflow} | {sum(cost.counts.values())} | {cells} |")
+    lines += [
+        "",
+        "| Workflow | Runs measured | Job-min measured | Job-min per week (est.) | Superseded | Not passed |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for cost in costs:
+        total = sum(cost.measured_minutes.values())
+        superseded = cost.measured_minutes["superseded"]
+        not_passed = sum(cost.measured_minutes[name] for name in ("infrastructure", "flaky", "regression", "failed"))
+        lines.append(f"| {cost.workflow} | {cost.measured_runs} | {_minutes(total)} | "
+                     f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
+    return lines
+
+
 def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
                run_url: str, since: datetime, key: bytes | None = None) -> tuple[str, list[str]]:
     """The standing comment, and the lines of the notifying comment (empty: no notice)."""
@@ -852,31 +899,13 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
         notices = [f"| fails on {BRANCH} | {name} | - | - |" for name in regressing
                    if name not in previous["regressions"]] + notices
 
-    header = " | ".join(name.capitalize() for name in CI_CLASSES)
     lines = [
         _CI_MARKER,
         f"### CI report: runs since {since:%Y-%m-%d %H:%M} UTC",
         "",
         f"Run: {run_url}",
         "",
-        f"| Workflow | Runs | {header} |",
-        "| --- | ---: |" + " ---: |" * len(CI_CLASSES),
-    ]
-    for cost in costs:
-        cells = " | ".join(str(cost.counts[name]) for name in CI_CLASSES)
-        lines.append(f"| {cost.workflow} | {sum(cost.counts.values())} | {cells} |")
-    lines += [
-        "",
-        "| Workflow | Runs measured | Job-min measured | Job-min per week (est.) | Superseded | Not passed |",
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    for cost in costs:
-        total = sum(cost.measured_minutes.values())
-        superseded = cost.measured_minutes["superseded"]
-        not_passed = sum(cost.measured_minutes[name] for name in ("infrastructure", "flaky", "regression", "failed"))
-        lines.append(f"| {cost.workflow} | {cost.measured_runs} | {_minutes(total)} | "
-                     f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
-    lines += [
+        *_cost_tables(costs),
         "",
         "| Advisory scan | State | Newest master run | Job-min | Findings | New | Persistent | Resolved |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",

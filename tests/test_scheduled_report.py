@@ -506,6 +506,26 @@ class CIReportTests(unittest.TestCase):
         self.assertTrue(report.infrastructure_failure([_job(1, "failure", step="Unit tests", attempt=1),
                                                         _job(1, "failure", attempt=2)], 2))
 
+    def test_a_nightly_unit_pass_neither_excuses_nor_clears_a_full_gate_failure(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [
+            _run(2, "success", branch="master", event="schedule", hours=1),  # unit tests only, same SHA
+            _run(1, "failure", branch="master", hours=3),  # the full gate, PostgreSQL shards included
+        ]
+        gh.run_jobs = {1: [_job(9, "failure", step="Run shard", name="PostgreSQL helpers (1/4)")]}
+        cost = self._cost(gh)
+        self.assertEqual(cost.counts, self._counts(passed=1, regression=1))
+        self.assertTrue(cost.regressing)
+        # A comparable full gate that passes on the same SHA makes the failure flaky and clears it.
+        gh.runs["test-gate.yml"].insert(0, _run(3, "success", branch="master", hours=0.5))
+        cost = self._cost(gh)
+        self.assertEqual(cost.counts, self._counts(passed=2, flaky=1))
+        self.assertFalse(cost.regressing)
+        # A failing nightly run is a master regression of its own scope.
+        gh.runs["test-gate.yml"].insert(0, _run(4, "failure", branch="master", event="schedule", sha="e" * 40,
+                                               hours=0.2))
+        self.assertTrue(self._cost(gh).regressing)
+
     def test_an_aggregator_failure_follows_the_failure_it_aggregates(self):
         for workflow, aggregator, shard in (("e2e-gate.yml", "Full E2E gate", "E2E (2/4)"),
                                             ("test-gate.yml", "PostgreSQL helper tests", "PostgreSQL helpers (1/4)")):
@@ -963,6 +983,25 @@ class WorkflowWiringTests(unittest.TestCase):
                     text = head.group(1) + job.group(1)
                     self.assertIn("    needs:", text)
                     self.assertIn("always()", text)
+
+    def test_the_nightly_test_gate_is_a_scope_of_its_own(self):
+        # run_scope() copies this: the scheduled run skips the PostgreSQL shards and their aggregator.
+        text = self._text("test-gate.yml")
+        self.assertIn("\n  schedule:\n", text)
+        jobs = self._jobs("test-gate.yml")
+        for job in ("postgres-helpers-shards", "postgres-helpers"):
+            with self.subTest(job=job):
+                self.assertIn("github.event_name != 'schedule'", jobs[job].split("steps:", 1)[0])
+        for job in ("docs-only-plan", "unit-api-contract"):
+            with self.subTest(job=job):
+                self.assertNotIn("github.event_name != 'schedule'", jobs[job].split("steps:", 1)[0])
+        self.assertEqual(report.run_scope("test-gate.yml", {"event": "schedule"}), "nightly-unit")
+        for workflow in report.CI_WORKFLOWS:
+            for event in ("pull_request", "workflow_dispatch"):
+                self.assertEqual(report.run_scope(workflow, {"event": event}), "full")
+        for workflow in set(report.CI_WORKFLOWS) - {"test-gate.yml"}:
+            with self.subTest(workflow=workflow):
+                self.assertNotIn("\n  schedule:", self._text(workflow).split("\njobs:\n", 1)[0])
 
     def test_the_advisory_scans_keep_their_triggers_concurrency_and_job_names(self):
         """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
