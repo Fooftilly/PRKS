@@ -109,6 +109,26 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
     await expectForbidden(eslint, file, '<script setup lang="ts">\nfetch("/api/works")\n</script>', 'fetch')
   })
 
+  it('follows script setup aliases into Vue templates', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
+    const sfc = (script: string, template: string) =>
+      `<script setup lang="ts">\n${script}\n</script>\n<template>\n${template}\n</template>\n`
+    await expectForbidden(eslint, file, sfc('const browser = window', `<button @click="browser.fetch('/api/works')">x</button>`), 'fetch')
+    await expectForbidden(eslint, file, sfc('const nav = navigator', '<button @click="nav.locks.query()">x</button>'), 'navigator.locks')
+    await expectForbidden(eslint, file, sfc('const g = globalThis', '<button @click="g.navigator.locks.query()">x</button>'), 'navigator.locks')
+    await expectForbidden(eslint, file, sfc('const browser = window', '<p>{{ browser.indexedDB }}</p>'), 'indexedDB')
+    await expectForbidden(eslint, file, sfc('const browser = window\nconst items = [1]',
+      `<div><i v-for="browser in items" :key="browser" /><button @click="browser.fetch('/x')">x</button></div>`), 'fetch')
+    // Vue templates never reach browser globals such as navigator or fetch.
+    await expectAllowed(eslint, file, sfc('', '<button @click="navigator.locks.query()">x</button>'))
+    await expectAllowed(eslint, file, sfc('const browser = { fetch() {} }', `<button @click="browser.fetch('/api/works')">x</button>`))
+    await expectAllowed(eslint, file, sfc('const browser = window\nconst items = [{ fetch() {} }]',
+      `<button v-for="browser in items" :key="1" @click="browser.fetch('/x')">x</button>`))
+    await expectAllowed(eslint, file, sfc('const browser = window',
+      `<Comp v-slot="{ browser }"><button @click="browser.fetch('/x')">x</button></Comp>`))
+  })
+
   it('rejects the same use in a classic JavaScript component', async () => {
     const eslint = classic()
     const file = `${repoRoot}/frontend/js/components/io-owner-fixture.js`

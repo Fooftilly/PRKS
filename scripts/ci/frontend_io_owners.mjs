@@ -73,16 +73,57 @@ function aliases(node, sourceCode, isBase, depth = 0) {
     case 'Identifier': {
       const variable = findVariable(node.name, sourceCode.getScope(node));
       if (!variable || variable.defs.length === 0) return isBase(node, sourceCode, depth);
-      // Every binding and write counts: over-reporting is safe, a bypass is not.
-      const targets = [...variable.defs.map((def) => def.name),
-        ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
-      const kind = baseKind(isBase);
-      return targets.some((target) => bindingSources(target).some(([pattern, value]) =>
-        destructuredKinds(pattern, target, value, sourceCode, depth + 1).has(kind)));
+      return variableHasKind(variable, baseKind(isBase), sourceCode, depth);
     }
     default:
       return false;
   }
+}
+
+// Every binding and write counts: over-reporting is safe, a bypass is not.
+function variableHasKind(variable, kind, sourceCode, depth) {
+  const targets = [...variable.defs.map((def) => def.name),
+    ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
+  return targets.some((target) => bindingSources(target).some(([pattern, value]) =>
+    destructuredKinds(pattern, target, value, sourceCode, depth + 1).has(kind)));
+}
+
+/**
+ * A Vue template reaches script setup bindings, never browser globals such as
+ * `window` or `fetch`. A `v-for` or slot-scope variable shadows a binding.
+ */
+function templateBinding(id, sourceCode) {
+  let container = id.parent;
+  while (container && container.type !== 'VExpressionContainer') container = container.parent;
+  const reference = container?.references?.find((ref) => ref.id === id);
+  if (!reference || reference.variable) return null;
+  const globalScope = sourceCode.scopeManager.globalScope;
+  const scriptScope = globalScope.childScopes.find((scope) => scope.type === 'module') ?? globalScope;
+  const variable = scriptScope.set.get(id.name);
+  return variable && variable.defs.length > 0 ? variable : null;
+}
+
+/** The base kinds a template expression reaches through script setup bindings. */
+function templateKinds(node, sourceCode, depth = 0) {
+  node = unwrap(node);
+  const kinds = new Set();
+  if (!node || depth > 6) return kinds;
+  if (node.type === 'ConditionalExpression' || node.type === 'LogicalExpression') {
+    const [a, b] = node.type === 'LogicalExpression' ? [node.left, node.right] : [node.consequent, node.alternate];
+    return new Set([...templateKinds(a, sourceCode, depth + 1), ...templateKinds(b, sourceCode, depth + 1)]);
+  }
+  if (node.type === 'Identifier') {
+    const variable = templateBinding(node, sourceCode);
+    for (const kind of ['global', 'navigator']) {
+      if (variable && variableHasKind(variable, kind, sourceCode, depth)) kinds.add(kind);
+    }
+  } else if (node.type === 'MemberExpression') {
+    const inner = templateKinds(node.object, sourceCode, depth + 1);
+    const key = memberKey(node);
+    if (inner.has('global') && GLOBAL_NAMES.has(key)) kinds.add('global');
+    if (inner.has('global') && key === 'navigator') kinds.add('navigator');
+  }
+  return kinds;
 }
 
 function isGlobalBase(node, sourceCode, depth = 0) {
@@ -226,7 +267,15 @@ export const frontendIoOwnerPlugin = {
           if (!value || pattern.type !== 'ObjectPattern') return;
           for (const kind of baseKinds(value, sourceCode, 0)) checkPattern(pattern, kind, report);
         };
-        return {
+        const templateVisitor = {
+          MemberExpression(node) {
+            const key = memberKey(node);
+            const kinds = templateKinds(node.object, sourceCode);
+            if (GLOBAL_KEYS.has(key) && kinds.has('global')) report(node, key);
+            else if (key === 'locks' && kinds.has('navigator')) report(node, 'navigator.locks');
+          },
+        };
+        const scriptVisitor = {
           MemberExpression(node) {
             const key = memberKey(node);
             if (GLOBAL_KEYS.has(key) && aliases(node.object, sourceCode, isGlobalBase)) {
@@ -254,6 +303,8 @@ export const frontendIoOwnerPlugin = {
             }
           },
         };
+        const vue = sourceCode.parserServices?.defineTemplateBodyVisitor;
+        return vue ? vue(templateVisitor, scriptVisitor) : scriptVisitor;
       },
     },
   },
