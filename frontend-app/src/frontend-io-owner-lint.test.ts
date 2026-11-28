@@ -29,6 +29,9 @@ const forbidden: [string, string][] = [
   ["const { window: { XMLHttpRequest: Xhr } } = globalThis; new Xhr()", 'XMLHttpRequest'],
   ["(function (root) { const { fetch: f = null } = root; f('/api/works') })(self)", 'fetch'],
   ["let f; ({ fetch: f } = globalThis)", 'fetch'],
+  ["const { navigator: nav } = window; nav.locks.request('prks', () => {})", 'navigator.locks'],
+  ["const { window: g } = globalThis; g.fetch('/api/works')", 'fetch'],
+  ["const { window: { navigator: nav = null } } = globalThis; nav.locks.query()", 'navigator.locks'],
 ]
 
 const allowed = [
@@ -42,6 +45,9 @@ const allowed = [
   "const nav = { locks: [] }; const { locks } = nav",
   "const { navigator: { locks } } = { navigator: { locks: [] } }",
   "const { document } = window; const { fetch } = document",
+  "const { navigator: nav } = { navigator: { locks: [] } }; nav.locks.length",
+  "const { window: g } = { window: { fetch() {} } }; g.fetch('/api/works')",
+  "const { document: d } = window; d.fetch",
 ]
 
 async function violations(eslint: ESLint, filePath: string, code: string) {

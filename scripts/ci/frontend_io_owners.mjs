@@ -75,6 +75,9 @@ function aliases(node, sourceCode, isBase, depth = 0) {
       if (!variable || variable.defs.length === 0) return isBase(node, sourceCode);
       const def = variable.defs[0];
       if (def.type === 'Variable' && def.node.id === def.name && def.node.init) return follow(def.node.init);
+      if (def.type === 'Variable' && def.node.init) {
+        return destructuredBase(def.node.id, def.name, def.node.init, sourceCode, depth + 1) === baseKind(isBase);
+      }
       if (def.type === 'Parameter') {
         const fn = def.node;
         const call = fn.parent;
@@ -98,6 +101,38 @@ function isGlobalBase(node, sourceCode) {
 function isNavigatorBase(node, sourceCode) {
   if (node.type === 'Identifier') return node.name === 'navigator';
   return memberKey(node) === 'navigator' && aliases(node.object, sourceCode, isGlobalBase);
+}
+
+function baseKind(isBase) {
+  return isBase === isGlobalBase ? 'global' : 'navigator';
+}
+
+/** The property keys from `pattern` down to the binding `target`, or null. */
+function patternPath(pattern, target) {
+  if (pattern === target) return [];
+  if (pattern.type === 'AssignmentPattern') return patternPath(pattern.left, target);
+  if (pattern.type !== 'ObjectPattern') return null;
+  for (const property of pattern.properties) {
+    const key = patternKey(property);
+    const rest = key === null ? null : patternPath(property.value, target);
+    if (rest) return [key, ...rest];
+  }
+  return null;
+}
+
+// `const { navigator: nav } = window` binds a base only when every key on the
+// path stays on a global object or its navigator.
+function destructuredBase(pattern, target, init, sourceCode, depth) {
+  const path = patternPath(pattern, target);
+  if (!path) return null;
+  let kind = aliases(init, sourceCode, isGlobalBase, depth) ? 'global'
+    : aliases(init, sourceCode, isNavigatorBase, depth) ? 'navigator' : null;
+  for (const key of path) {
+    if (kind === 'global' && GLOBAL_NAMES.has(key)) continue;
+    kind = kind === 'global' && key === 'navigator' ? 'navigator' : null;
+    if (!kind) return null;
+  }
+  return kind;
 }
 
 function patternKey(property) {
