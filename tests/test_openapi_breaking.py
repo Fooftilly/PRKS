@@ -248,7 +248,8 @@ class AlternativeTests(unittest.TestCase):
             "application/json"
         ]["schema"]
         found = report.fields(document, schema, chain_required=False)
-        self.assertEqual(found.variants, {"{format=bibtex}.", "{format=csl-json}."})
+        self.assertEqual(set(found.slots[""]), {"{format=bibtex}.", "{format=csl-json}."})
+        self.assertIn("CitationsBibtex", found.slots[""]["{format=bibtex}."])
         self.assertTrue(found.fields["{format=bibtex}.missing"])
         self.assertTrue(found.fields["{format=csl-json}.missing"])
         self.assertEqual(found.incomplete, set())
@@ -314,6 +315,114 @@ class AlternativeTests(unittest.TestCase):
 
         self.assertEqual(_real_changes(edit), [])
 
+    def _citations_200(self, document: dict) -> dict:
+        return document["paths"]["/api/citations"]["post"]["responses"]["200"]["content"][
+            "application/json"
+        ]
+
+    def test_surviving_alternative_keeps_its_label(self):
+        """Dropping Bibtex alone breaks no client; a change in CSL JSON still shows."""
+
+        def drop(schemas, document):
+            response = self._citations_200(document)["schema"]
+            response["oneOf"] = [{"$ref": "#/components/schemas/CitationsCslJson"}]
+            del response["discriminator"]["mapping"]["bibtex"]
+
+        self.assertEqual(_real_changes(drop), [])
+        document = _checked_in()
+        drop(document["components"]["schemas"], document)
+        found = report.fields(document, self._citations_200(document)["schema"], chain_required=False)
+        self.assertEqual(set(found.slots[""]), {"{format=csl-json}."})
+        nullable = report.fields(
+            document,
+            {"anyOf": [{"$ref": "#/components/schemas/CitationsCslJson"}, {"type": "null"}]},
+            chain_required=False,
+        )
+        self.assertFalse(report._has_alternatives(nullable, ""))
+
+        def drop_and_relax(schemas, document):
+            drop(schemas, document)
+            schemas["CitationsCslJson"]["required"].remove("missing")
+
+        self.assertEqual(
+            _real_changes(drop_and_relax),
+            [
+                (
+                    "Response field no longer required",
+                    "POST /api/citations",
+                    "200 `{format=csl-json}.missing`",
+                )
+            ],
+        )
+
+    def test_union_rewritten_as_a_plain_schema_is_matched_by_identity(self):
+        def plain(schemas, document):
+            self._citations_200(document)["schema"] = {"$ref": "#/components/schemas/CitationsCslJson"}
+
+        self.assertEqual(_real_changes(plain), [])
+
+        def plain_and_relax(schemas, document):
+            plain(schemas, document)
+            schemas["CitationsCslJson"]["required"].remove("missing")
+
+        self.assertEqual(
+            _real_changes(plain_and_relax),
+            [
+                (
+                    "Response field no longer required",
+                    "POST /api/citations",
+                    "200 `{format=csl-json}.missing`",
+                )
+            ],
+        )
+
+    def test_union_rewritten_without_any_identity_is_incomplete(self):
+        def anonymous(schemas, document):
+            self._citations_200(document)["schema"] = {
+                "type": "object",
+                "properties": {"missing": {"type": "array"}},
+                "required": ["missing"],
+            }
+
+        changes = _real_changes(anonymous)
+        self.assertEqual(
+            sorted({c for c in changes if c[0] == report.INCOMPLETE}),
+            [
+                (report.INCOMPLETE, "POST /api/citations", "200 `{format=bibtex}`"),
+                (report.INCOMPLETE, "POST /api/citations", "200 `{format=csl-json}`"),
+            ],
+        )
+        self.assertEqual([c for c in changes if c[0] != report.INCOMPLETE], [])
+
+    def test_collapsed_request_union_adds_no_required_field(self):
+        def collapse(schemas, document):
+            document["paths"]["/api/works/bulk"]["post"]["requestBody"]["content"][
+                "application/json"
+            ]["schema"] = {"$ref": "#/components/schemas/BulkTags"}
+
+        self.assertEqual(_real_changes(collapse), [])
+
+    def test_plain_schema_widened_to_a_union_is_matched(self):
+        def widen(d):
+            items = d["paths"]["/api/items"]["post"]["requestBody"]["content"]["application/json"]
+            items["schema"] = {
+                "oneOf": [
+                    {"$ref": "#/components/schemas/ItemCreate"},
+                    {"type": "object", "properties": {"copy_of": {"type": "string"}},
+                     "required": ["copy_of"], "title": "Copy"},
+                ]
+            }
+            created = d["components"]["responses"]["Created"]["content"]["application/json"]
+            created["schema"] = {
+                "anyOf": [
+                    {"$ref": "#/components/schemas/Item"},
+                    {"$ref": "#/components/schemas/ItemList"},
+                ]
+            }
+
+        changes = _changes(widen)
+        self.assertEqual([c for c in changes if c[0] != report.INCOMPLETE], [])
+
     def test_alternatives_without_a_label_are_not_compared(self):
         old = _document()
         old["paths"]["/api/items"]["get"]["responses"]["200"]["content"]["application/json"][
@@ -343,7 +452,7 @@ class AlternativeTests(unittest.TestCase):
         }
         found = report.fields(old, {"$ref": "#/components/schemas/ItemList"}, chain_required=False)
         self.assertEqual(found.fields, {"total": True, "next": False})
-        self.assertEqual(found.variants, set())
+        self.assertFalse(report._has_alternatives(found, ""))
 
 
 class SummaryTests(unittest.TestCase):

@@ -82,19 +82,38 @@ class FieldMap:
 
     ``fields`` maps each field to whether it is required. A field of one
     ``oneOf`` / ``anyOf`` alternative carries the alternative's label in its
-    path (``{format=bibtex}.missing``); ``variants`` holds each labelled
-    prefix. ``incomplete`` holds each place whose alternatives have no label,
-    which the comparison skips.
+    path (``{format=bibtex}.missing``). ``slots`` maps each place to the
+    objects found there: the prefix their fields use, and the names that
+    identify them (label, component name, ``const`` properties), so that a
+    union and a plain schema can be matched across versions. ``incomplete``
+    holds each place whose alternatives have no label. Paths use ``.``
+    between all parts (``items.[].title``); ``render_path`` tidies them.
     """
 
     fields: dict[str, bool]
-    variants: set[str]
+    slots: dict[str, dict[str, set[str]]]
     incomplete: set[str]
+
+    def add_slot(self, place: str, prefix: str, names: set[str]) -> None:
+        self.slots.setdefault(place, {}).setdefault(prefix, set()).update(names)
+
+
+def render_path(path: str) -> str:
+    return path.replace(".[]", "[]").rstrip(".")
 
 
 def _is_null(document: Json, node: Any) -> bool:
     node = _resolve(document, node)
     return isinstance(node, dict) and node.get("type") == "null" and len(node) <= 2
+
+
+def _const_names(body: Any) -> set[str]:
+    properties = (body.get("properties") or {}) if isinstance(body, dict) else {}
+    return {
+        f"{name}={child['const']}"
+        for name, child in properties.items()
+        if isinstance(child, dict) and "const" in child
+    }
 
 
 def _variant_labels(document: Json, node: Json, branches: list[Any]) -> list[str | None]:
@@ -150,19 +169,26 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
     With ``chain_required`` a field is required only when every field above
     it is required too (what a request must send). Otherwise it is required
     when its own object requires it (what a response promises). ``allOf``
-    combines its parts; ``oneOf`` and ``anyOf`` keep each alternative apart.
+    combines its parts. ``oneOf`` and ``anyOf`` keep each alternative apart,
+    except a single alternative beside ``null`` with no discriminator
+    (``X | None``), which stays inline.
     """
-    out = FieldMap({}, set(), set())
+    out = FieldMap({}, {}, set())
 
     def walk(node: Any, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap) -> None:
         if len(refs) > _MAX_DEPTH or not isinstance(node, dict):
             return
+        component = _component_label(node)
+        if component is not None:
+            into.add_slot(prefix, prefix, {component})
         ref = node.get("$ref")
         if isinstance(ref, str):
             if ref in refs:
                 return
             walk(_resolve(document, node), prefix, parent_required, (*refs, ref), into)
             return
+        if node.get("properties"):
+            into.add_slot(prefix, prefix, _const_names(node))
         for part in node.get("allOf") or ():
             walk(part, prefix, parent_required, refs, into)
         for key in ("anyOf", "oneOf"):
@@ -183,43 +209,82 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
         node: Json, key: str, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap
     ) -> None:
         branches = [b for b in node.get(key) or () if not _is_null(document, b)]
+        if len(branches) == 1 and not node.get("discriminator"):
+            walk(branches[0], prefix, parent_required, refs, into)
+            return
         with_fields = []
         for branch in branches:
-            probe = FieldMap({}, set(), set())
+            probe = FieldMap({}, {}, set())
             walk(branch, "", parent_required, refs, probe)
             if probe.fields or probe.incomplete:
                 with_fields.append(branch)
-        if len(with_fields) == 1:
-            walk(with_fields[0], prefix, parent_required, refs, into)
-            return
         labels = _variant_labels(document, node, with_fields)
         for branch, label in zip(with_fields, labels):
             if label is None:
-                into.incomplete.add(prefix.rstrip(".") or "(body)")
+                into.incomplete.add(prefix)
                 continue
             variant = f"{prefix}{{{label}}}."
-            into.variants.add(variant)
+            names = {label, *_const_names(_resolve(document, branch))}
+            component = _component_label(branch)
+            if component is not None:
+                names.add(component)
+            into.add_slot(prefix, variant, names)
             walk(branch, variant, parent_required, refs, into)
 
     walk(schema, "", True, (), out)
-
-    def tidy(path: str) -> str:
-        return path.replace(".[]", "[]")
-
-    return FieldMap(
-        {tidy(path): required for path, required in out.fields.items()},
-        {tidy(prefix) for prefix in out.variants},
-        {tidy(place) for place in out.incomplete},
-    )
+    return out
 
 
-def _in_variants(path: str, variants: set[str]) -> bool:
-    """Whether each alternative ``path`` lies in is one of ``variants``."""
-    return all(
-        path[: index + 2] in variants
-        for index, char in enumerate(path)
-        if char == "}" and path[index + 1 : index + 2] == "."
-    )
+def _has_alternatives(found: FieldMap, place: str) -> bool:
+    return any(prefix != place for prefix in found.slots.get(place, {}))
+
+
+def _match(target: FieldMap, place: str, names: set[str]) -> str | None:
+    for prefix, known in sorted(target.slots.get(place, {}).items()):
+        if known & names:
+            return prefix
+    return None
+
+
+DROPPED = "dropped"
+UNMATCHED = "unmatched"
+
+
+def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, str]:
+    """Where ``path`` of ``source`` lies in ``target``.
+
+    An alternative is matched by any name that identifies it, also when one
+    side is a union and the other a plain schema. Without a match the result
+    is ``(None, DROPPED)`` when ``target`` has other alternatives, nothing,
+    or a plain schema that matches another alternative at that place, else
+    ``(None, UNMATCHED)``.
+    """
+    parts = path.split(".")
+    here, there = "", ""
+    for index, part in enumerate(parts):
+        if part.startswith("{") and part.endswith("}"):
+            mine = f"{here}{part}."
+            names = source.slots.get(here, {}).get(mine, {part[1:-1]})
+            found = _match(target, there, names)
+            if found is None:
+                plain = target.slots.get(there, {}).get(there)
+                if plain is None or _has_alternatives(target, there):
+                    return None, DROPPED
+                # The plain schema is another alternative of ``source``.
+                others = _match(source, here, plain)
+                return None, DROPPED if others not in (None, here) else UNMATCHED
+            here, there = mine, found
+            continue
+        if _has_alternatives(target, there) and not _has_alternatives(source, here):
+            names = source.slots.get(here, {}).get(here, set())
+            found = _match(target, there, names)
+            if found is None:
+                return None, UNMATCHED
+            there = found
+        if index == len(parts) - 1:
+            return f"{there}{part}", "ok"
+        here, there = f"{here}{part}.", f"{there}{part}."
+    return None, DROPPED
 
 
 def _operations(document: Json) -> dict[tuple[str, str], Json]:
@@ -257,17 +322,21 @@ def _response_changes(old: Json, new: Json, label: str, before: Json, after: Jso
         for media in sorted(old_media.keys() & new_media.keys()):
             was = fields(old, old_media[media], chain_required=False)
             now = fields(new, new_media[media], chain_required=False)
-            for place in sorted(was.incomplete | now.incomplete):
-                changes.append(Change(INCOMPLETE, label, f"{status} `{place}`"))
+            places = set(was.incomplete | now.incomplete)
             for path in sorted(was.fields):
-                # A dropped alternative is never sent again; no client breaks.
-                if not _in_variants(path, now.variants):
+                where, why = locate(path, was, now)
+                if where is None:
+                    # A dropped alternative is never sent again; no client breaks.
+                    if why == UNMATCHED:
+                        places.add(path.rsplit("}.", 1)[0] + "}")
                     continue
-                where = f"{status} `{path}`"
-                if path not in now.fields:
-                    changes.append(Change("Removed response field", label, where))
-                elif was.fields[path] and not now.fields[path]:
-                    changes.append(Change("Response field no longer required", label, where))
+                shown = f"{status} `{render_path(path)}`"
+                if where not in now.fields:
+                    changes.append(Change("Removed response field", label, shown))
+                elif was.fields[path] and not now.fields[where]:
+                    changes.append(Change("Response field no longer required", label, shown))
+            for place in sorted(places):
+                changes.append(Change(INCOMPLETE, label, f"{status} `{render_path(place) or '(body)'}`"))
     return changes
 
 
@@ -282,14 +351,20 @@ def _request_changes(old: Json, new: Json, label: str, before: Json, after: Json
     for media in sorted(new_media):
         was = fields(old, old_media.get(media, {}), chain_required=True)
         now = fields(new, new_media[media], chain_required=True)
-        for place in sorted(was.incomplete | now.incomplete):
-            changes.append(Change(INCOMPLETE, label, f"request `{place}`"))
+        places = set(was.incomplete | now.incomplete)
         for path in sorted(now.fields):
-            # A new alternative is one more thing a client may send.
-            if not _in_variants(path, was.variants):
+            if not now.fields[path]:
                 continue
-            if now.fields[path] and not was.fields.get(path, False):
-                changes.append(Change("New required request field", label, f"`{path}`"))
+            where, why = locate(path, now, was)
+            if where is None:
+                # A new alternative is one more thing a client may send.
+                if why == UNMATCHED:
+                    places.add(path.rsplit("}.", 1)[0] + "}")
+                continue
+            if not was.fields.get(where, False):
+                changes.append(Change("New required request field", label, f"`{render_path(path)}`"))
+        for place in sorted(places):
+            changes.append(Change(INCOMPLETE, label, f"request `{render_path(place) or '(body)'}`"))
     return changes
 
 
