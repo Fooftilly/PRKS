@@ -364,9 +364,10 @@ def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subpro
 def _stryker(workspace: Path, max_children: int) -> tuple[dict[str, int], list[str]] | None:
     app = workspace / _APP
     env = {**os.environ, "PRKS_STRYKER": "1"}
-    argv = [str(app / "node_modules" / ".bin" / "stryker"), "run", "--concurrency", str(max_children)]
+    # --no: never download Stryker; use the frontend-app install.
+    argv = ["npx", "--no", "stryker", "run", "--concurrency", str(max_children)]
     try:
-        ran = subprocess.run(  # nosec B603 - fixed Stryker argv
+        ran = subprocess.run(  # nosec B603,B607 - fixed Stryker argv
             argv, cwd=app, env=env, capture_output=True, text=True, timeout=RUN_TIMEOUT_S, check=False,
         )
     except subprocess.TimeoutExpired:
