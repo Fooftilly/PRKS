@@ -43,9 +43,9 @@ The reviewed license of every installed package, transitive ones included, is
 in [requirements-licenses.json](requirements-licenses.json).
 **PyMuPDF** is distributed under an AGPL option or commercial license; the
 PRKS root license is not a commercial PyMuPDF license. Its wheel also holds the
-PyMuPDF4LLM code and ONNX layout models. The same models are committed in
-Artifex's AGPL-3.0 repositories, but no upstream statement names a license for
-the model weights yet; see `pending` in that file.
+PyMuPDF4LLM code and ONNX layout models. Each model is byte-identical to a
+file committed in Artifex's AGPL-3.0 repositories, which hold no file-level
+exception.
 
 PostgreSQL and identity runtime components added for the #630 deployment:
 

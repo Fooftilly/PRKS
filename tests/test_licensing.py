@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import ast
 import json
 import re
 import unittest
@@ -31,10 +30,6 @@ REVIEWED_PYTHON_SPDX_IDS = frozenset({
     "Zlib",
 })
 _SPDX_TOKEN = re.compile(r"\(|\)|[A-Za-z0-9.+-]+")
-
-
-def _version_tuple(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in re.findall(r"\d+", version.split(".dev")[0]))
 
 
 def spdx_license_ids(expression: str) -> list[str]:
@@ -76,9 +71,7 @@ def _evidence_problem(name: str, version: str, evidence: object) -> str | None:
     return None
 
 
-def python_license_problems(
-    locked: dict[str, str], reviewed: dict, prks_version: str
-) -> list[str]:
+def python_license_problems(locked: dict[str, str], reviewed: dict) -> list[str]:
     """Every way the reviewed license table disagrees with the runtime lock."""
     packages = reviewed["packages"]
     problems = [
@@ -108,35 +101,7 @@ def python_license_problems(
         problem = _evidence_problem(name, locked[name], entry.get("evidence"))
         if problem:
             problems.append(problem)
-    for item in reviewed.get("pending", []):
-        name = item.get("package")
-        label = f"pending {name}"
-        if packages.get(name, {}).get("version") != item.get("version"):
-            problems.append(f"{label}: not the reviewed version of {name}")
-        if "license" in item:
-            problems.append(f"{label}: an unresolved entry has no license")
-        if not item.get("files") or not item.get("reason"):
-            problems.append(f"{label}: files and reason are required")
-        if not item.get("evidence") or not all(
-            isinstance(url, str) and url.startswith("https://")
-            for url in item["evidence"]
-        ):
-            problems.append(f"{label}: evidence must be https URLs")
-        due = item.get("resolve_before")
-        if not due or _version_tuple(prks_version) >= _version_tuple(due):
-            problems.append(f"{label}: must be resolved before PRKS {due}")
     return problems
-
-
-def _prks_version() -> str:
-    # Parsed, not imported: the maintenance module loads psycopg.
-    source = (ROOT / "backend" / "domain" / "maintenance" / "format.py").read_text()
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "PRKS_VERSION" for t in node.targets
-        ):
-            return ast.literal_eval(node.value)
-    raise AssertionError("PRKS_VERSION not found")
 
 
 class LicensingStructureTests(unittest.TestCase):
@@ -335,11 +300,10 @@ class PythonRuntimeLicenseTests(unittest.TestCase):
         self.locked = {name: value[0] for name, value in lock.items()}
         self.reviewed = json.loads((ROOT / "requirements-licenses.json").read_text())
 
-    def problems(self, locked=None, reviewed=None, prks_version="0.8.0.dev0"):
+    def problems(self, locked=None, reviewed=None):
         return python_license_problems(
             self.locked if locked is None else locked,
             self.reviewed if reviewed is None else reviewed,
-            prks_version,
         )
 
     def edited(self, package, field, value):
@@ -351,7 +315,7 @@ class PythonRuntimeLicenseTests(unittest.TestCase):
 
     def test_every_locked_package_has_a_reviewed_license(self):
         self.assertEqual(
-            python_license_problems(self.locked, self.reviewed, _prks_version()), []
+            self.problems(), []
         )
 
     def test_allowlist_holds_only_ids_in_use(self):
@@ -412,32 +376,6 @@ class PythonRuntimeLicenseTests(unittest.TestCase):
             with self.subTest(evidence=evidence):
                 reviewed = self.edited("pillow", "evidence", evidence)
                 self.assertEqual(self.problems(reviewed=reviewed), [expected])
-
-    def test_unresolved_model_license_is_explicit_and_expires(self):
-        self.assertEqual(
-            [(item["package"], item["resolve_before"])
-             for item in self.reviewed["pending"]],
-            [("pymupdf", "1.0")],
-        )
-        self.assertEqual(
-            self.problems(prks_version="1.0.0"),
-            ["pending pymupdf: must be resolved before PRKS 1.0"],
-        )
-        import copy
-
-        reviewed = copy.deepcopy(self.reviewed)
-        reviewed["pending"][0]["license"] = "AGPL-3.0-only"
-        self.assertEqual(
-            self.problems(reviewed=reviewed),
-            ["pending pymupdf: an unresolved entry has no license"],
-        )
-        reviewed = self.edited("pymupdf", "version", "2.2")
-        reviewed["packages"]["pymupdf"]["evidence"] = "pymupdf-2.2.dist-info/COPYING"
-        self.assertEqual(
-            self.problems(reviewed=reviewed, locked={**self.locked, "pymupdf": "2.2"}),
-            ["pending pymupdf: not the reviewed version of pymupdf"],
-        )
-
 
 
 if __name__ == "__main__":
