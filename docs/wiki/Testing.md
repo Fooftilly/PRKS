@@ -60,6 +60,8 @@ After every step, each op_id the server receives MUST have been queued and not c
 
 `PRKS_QUEUE_SEED` and `PRKS_QUEUE_RUNS` (default 300) choose the sequences. A failure prints the shrunk sequence. Add it to `REGRESSIONS` with a link to its finding. `tests/test_frontend_sync_queue_generated.py` runs it in the unit gate.
 
+A failed cache write MUST keep the row queued (#1509). Each family's sequences MUST reach its projection writes with a `cache_fails` drain. `tests/browser/run_ack_projection_write_selftest.js` fails each required write of every reconciler once, one cache kind at a time: the reconciler MUST return false, a stale value it could not delete MUST NOT be served offline, and the replay MUST retire the row once the cache heals.
+
 The families here never consume a refusal, so a refused prerequisite whose dependent walk fails is not reachable from these sequences. `tests/browser/run_operation_dependency_selftest.js` covers it with `CREATE_PERSON`.
 
 ## Research markup differential

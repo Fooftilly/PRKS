@@ -141,6 +141,15 @@ using the current queue snapshot. It must not mutate intent or send requests.
 The coordinator must name no family and no result code beyond the envelope-level
 protocol errors; `tests/test_frontend_work_open_sync.py` pins that.
 
+`reconcile` MUST return false unless every required cache write committed,
+and the coordinator then keeps the row for a replay (#1509). A required write
+is a revision projection the ACK moves, a cached value it patches, and the
+deletion of a value it makes stale; a value that could not be deleted stays
+unservable for the session. A domain sweep (`markDomainChanged`) is not
+required: a failed sweep keeps its domain blocked instead.
+`tests/browser/run_ack_projection_write_selftest.js` fails each such write of
+every reconciler in `offline-runtime.js` once.
+
 The families are deliberately different in kind, and that is the point:
 
 | | Work Tags | Work opens | Work metadata fields |
