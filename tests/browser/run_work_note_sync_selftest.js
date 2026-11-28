@@ -1394,6 +1394,60 @@ async function privateReminderHandoffRequiresExactAckProof() {
     }
 }
 
+/* #1491: a remount onto an unsettled row reads a newer server revision. The
+ * edit base stays at the row's base_revision, while the server revision still
+ * rejects that row's late ACK as superseded. */
+async function unsettledRowPinsTheEditBaseNotTheAckGuard() {
+    const listeners = [];
+    const saved = [];
+    const row = { op_id: 'late-b', operation: RESEARCH, entity_type: 'work', entity_id: 'W-Q',
+        status: 'syncing', base_revision: 1, payload: { text: 'B' }, created_at: new Date(0).toISOString() };
+    globalThis.prksSync = {
+        subscribe(fn) { listeners.push(fn); return () => {}; },
+        changed() {},
+        store: {
+            listOperations: async () => [row],
+            saveWorkNote: async (_id, _op, text, base) => { saved.push([text, base]); return { op_id: 'next' }; },
+        },
+    };
+    const reads = [];
+    globalThis.prksOfflineReadEntity = async (kind) => {
+        reads.push(kind);
+        return { value: { work_id: 'W-Q', research_note_revision: 3, private_note_revision: 0 }, source: 'server' };
+    };
+    const resources = {};
+    const work = { id: 'W-Q', text_content: 'C', private_notes: null };
+    const ctx = {
+        destroyed: false, tabId: 'pinned-edit', generation: 1,
+        registerCleanup() {},
+        getEntity: () => work,
+        getResource: key => resources[key],
+        setResource: (key, value) => { resources[key] = value; },
+    };
+    try {
+        await globalThis.prksEnsureWorkNotesBase(ctx, work);
+        const slot = resources.workNotesObserved.research;
+        assert.deepEqual([slot.value, slot.revision, slot.editRevision], ['C', 3, 1],
+            'the server revision stays; the edit base is the row\'s');
+
+        globalThis.prksBindWorkNotesSync(ctx);
+        reads.length = 0;
+        listeners.forEach(fn => fn({ op: row, operation: RESEARCH,
+            acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W-Q', server_revision: 2 } }));
+        await settle();
+        assert.equal(work.text_content, 'C', 'the late ACK of B is superseded by revision 3');
+        assert.deepEqual([slot.value, slot.revision, slot.editRevision], ['C', 3, 1]);
+        assert.deepEqual(reads, [], 'a superseded ACK needs no corrective read');
+
+        await globalThis.prksSaveWorkNoteDurably('W-Q', RESEARCH_KIND, 'B and more', slot);
+        assert.deepEqual(saved, [['B and more', { value: 'C', revision: 1 }]],
+            'the next save conflicts instead of overwriting revision 3');
+    } finally {
+        delete globalThis.prksSync;
+        delete globalThis.prksOfflineReadEntity;
+    }
+}
+
 async function main() {
     acknowledgedBase();
     committedReminderRemountRequiresExactEvidence();
@@ -1424,6 +1478,7 @@ async function main() {
     /* After the private ACK proof: the first bind owns that module's one
      * private-ACK subscription. */
     await correctiveAckReplacesTheMountedNote();
+    await unsettledRowPinsTheEditBaseNotTheAckGuard();
     console.log('All ' + checks + ' Work note checks passed');
 }
 

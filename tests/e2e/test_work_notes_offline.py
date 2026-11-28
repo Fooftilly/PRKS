@@ -279,6 +279,65 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
                          'Other device wrote C')
 
+    def test_typing_after_a_remount_onto_a_conflict_still_conflicts(self):
+        """#1491: the remount rebuilds the base from the newer server note."""
+        from backend.domain.works import work_commands
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        self.offline(page, context)
+        self.set_notes(page, 'This device wrote B')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        self.other_device_writes_research(server, work, 'Other device wrote C')
+        self.reconnect(page, context)
+        self.conflicts(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        o._open_work_from_home(page, WORK_A_TITLE)
+        page.wait_for_selector('.CodeMirror')
+        self.assertEqual(self.editor_text(page), 'This device wrote B')
+        self.set_notes(page, 'This device wrote B, then more')
+
+        page.locator('button.settings-btn').click()
+        page.locator('#prks-settings-tab-diagnostics').click()
+        panel = page.locator('#prks-settings-panel-diagnostics')
+        panel.get_by_role('button', name='Discard local change', exact=True).click()
+        wait_for_async(
+            page,
+            """() => prksSync.store.listOperations().then(rows => rows.length === 1
+                && rows[0].status === 'conflict' && rows[0].payload.text === 'This device wrote B, then more')""",
+            timeout=25000, message='the newer typing was not refused')
+        self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
+                         'Other device wrote C')
+
+    def test_discarding_a_conflict_never_saves_the_discarded_text_over_the_newer_note(self):
+        """#1491: the open editor still holds the discarded body after Discard."""
+        from backend.domain.works import work_commands
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        self.offline(page, context)
+        self.set_notes(page, 'This device wrote B')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        self.other_device_writes_research(server, work, 'Other device wrote C')
+        self.reconnect(page, context)
+        self.conflicts(page, 'SET_WORK_RESEARCH_NOTE', 1)
+
+        page.locator('button.settings-btn').click()
+        page.locator('#prks-settings-tab-diagnostics').click()
+        panel = page.locator('#prks-settings-panel-diagnostics')
+        panel.get_by_role('button', name='Discard local change', exact=True).click()
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.keyboard.press('Escape')
+        page.wait_for_function(
+            "() => window.prksGetFocusedTabContext().getResource('workNotes').editor.value() === 'Other device wrote C'",
+            timeout=10000)
+        # A same-Work remount must not bring the discarded text back.
+        o._open_work_from_home(page, WORK_A_TITLE)
+        page.wait_for_selector('.CodeMirror')
+        self.assertEqual(self.editor_text(page), 'Other device wrote C')
+
+        self.set_notes(page, 'Other device wrote C, then this device')
+        page.locator('[data-prks-role="editor-status"]', has_text='All changes saved').wait_for()
+        self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
+                         'Other device wrote C, then this device')
+
 
 _WITHOUT_WEB_LOCKS = """
     Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get() { return undefined; } });
@@ -494,6 +553,53 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         self.assertTrue(records[0]['body'].endswith(' Mine'))
         self.assertEqual(self.note_rows(page), [])
         self.assertEqual(self.server_text(server, work), 'Another device wrote this.')
+
+    def test_a_draft_typed_on_a_conflicted_row_is_review_only_after_discard_and_reload(self):
+        """#1491: a new lineage typed on another tab's conflicted row must not
+        claim the newer note as its base."""
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        self.offline(page, context)
+        self.set_notes(page, 'This device wrote B')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        self.other_device_writes_research(server, work, 'Other device wrote C')
+        self.reconnect(page, context)
+        self.conflicts(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        other = context.new_page()
+        other.goto(page.url, wait_until='domcontentloaded')
+        other.wait_for_selector('.CodeMirror')
+        other.wait_for_function(
+            "() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        self.assertEqual(self.editor_text(other), 'This device wrote B')
+        self.type_marker(other, ' plus')
+        self.wait_recorded(other, work, ' plus')
+        # The document is lost before the debounced save would enqueue B plus.
+        other.evaluate("() => prksGetFocusedTabContext().clearTimer('saveNotesTimeout')")
+
+        other.locator('button.settings-btn').click()
+        other.locator('#prks-settings-tab-diagnostics').click()
+        panel = other.locator('#prks-settings-panel-diagnostics')
+        panel.get_by_role('button', name='Discard local change', exact=True).click()
+        wait_for_async(other, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.close()
+        # Only this tab's lineage is left, so nothing else forces a review.
+        other.evaluate("""async (workId) => {
+            const store = window.prksEditorRecovery.runtime().store;
+            for (const row of await store.listByEntity('work-research-note', workId)) {
+                const body = await store.getBody(row.draftId);
+                if (body && body.body === 'This device wrote B') await store.discard(row.draftId);
+            }
+        }""", work)
+        other.reload(wait_until='domcontentloaded')
+        other.wait_for_selector('.CodeMirror')
+        other.wait_for_function("() => !!prksGetFocusedTabContext().ui.researchNotesRecovery")
+        notice = self.recovery_notice(other)
+        self.assertEqual([c['reason'] for c in notice['candidates']], ['base-unverified'], notice)
+        self.assertEqual(self.editor_text(other), 'Other device wrote C')
+        # prks-allow-wait-for-timeout: an automatic restore would save within the 2 s debounce
+        other.wait_for_timeout(3000)
+        self.assertEqual(self.note_rows(other), [])
+        self.assertEqual(self.server_text(server, work), 'Other device wrote C')
 
     def test_offline_reload_keeps_the_text_until_the_server_can_be_checked(self):
         server, page, context = self.start()

@@ -675,6 +675,9 @@
                     try {
                         invalidate(op);
                         await root.prksSync.store.resolveConflict(op.op_id, false);
+                        if (typeof root.prksResearchNotesConflictDiscarded === 'function') {
+                            root.prksResearchNotesConflictDiscarded(op);
+                        }
                         root.prksSync.changed();
                         await root.prksRenderSyncDiagnostics(host);
                     } catch (_) {
