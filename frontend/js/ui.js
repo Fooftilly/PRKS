@@ -3383,7 +3383,7 @@ async function prksSaveWorkPrivateNoteForSession(editor, entityId, content) {
     const source = acked
         ? { value: session.handoffText, revision: receipt.revision }
         : handoff || observed;
-    const base = source ? { value: source.value, revision: source.revision } : null;
+    const base = source ? { value: source.value, revision: prksWorkNoteEditRevision(source) } : null;
     /* Cancel the never-sent X row only when ACK proof is unavailable.
      * An acknowledged revert to V is a real edit from X, not a no-op. */
     const options = handoff && !acked && content === handoff.value

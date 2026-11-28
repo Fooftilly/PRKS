@@ -182,18 +182,24 @@
     }
 
     /* The editor shows an unsettled row's text, typed on that row's base. A
-     * newer server revision must not become its base, or the next save
-     * overwrites a note nobody here has seen. */
+     * newer server revision must not become its edit base, or the next save
+     * overwrites a note nobody here has seen. `revision` stays the server's:
+     * ACK ordering and recovery verification compare against it. */
     async function keepQueuedBases(base, workId) {
         const rows = await readPendingSnapshot();
         if (!rows) return;
         for (const [kind, slot] of [[RESEARCH_KIND, base.research], [PRIVATE_KIND, base.private]]) {
             for (const op of noteOperations(rows, workId, kind)) {
-                if (Number.isSafeInteger(op.base_revision) && op.base_revision < slot.revision) {
-                    slot.revision = op.base_revision;
+                if (Number.isSafeInteger(op.base_revision) && op.base_revision < editRevision(slot)) {
+                    slot.editRevision = op.base_revision;
                 }
             }
         }
+    }
+
+    /** The revision a save from this base is measured against. */
+    function editRevision(base) {
+        return base && Number.isSafeInteger(base.editRevision) ? base.editRevision : base && base.revision;
     }
 
     async function ensureBase(ctx, work, options) {
@@ -300,6 +306,7 @@
                 slot.value = text;
                 slot.revision = rev;
                 slot.source = 'server';
+                delete slot.editRevision;
             }
         }
     }
@@ -405,6 +412,7 @@
                     slot.value = body;
                     slot.revision = revision;
                     slot.source = 'server';
+                    delete slot.editRevision;
                 }
                 /* Last, so its preview renders with the references above. */
                 if (editor !== true) root.prksResearchNotesApplyText(editor, body);
@@ -498,7 +506,8 @@
         }
         let row;
         try {
-            row = await root.prksSync.store.saveWorkNote(workId, op, text, observed, options);
+            row = await root.prksSync.store.saveWorkNote(workId, op, text,
+                { value: observed.value, revision: editRevision(observed) }, options);
         } catch (e) {
             return { code: (e && e.prksLocalStoreCode) || 'failed',
                 error: (e && e.message) || 'Store refused write.' };
@@ -604,6 +613,7 @@
         prksRememberWorkNotesCanonical: rememberCanonical,
         prksEnsureWorkNotesBase: ensureBase,
         prksWorkNoteObserved: observed,
+        prksWorkNoteEditRevision: editRevision,
         prksAdoptServerWorkNote: adoptServerNote,
         prksBindWorkNotesSync: bindSync,
         prksAcknowledgedWorkPrivateNote: acknowledgedPrivateNote,

@@ -1577,7 +1577,7 @@ function prksResearchNotesBlockedSendBase(ctx, entry) {
     const slot = typeof prksWorkNoteObserved === 'function' ? prksWorkNoteObserved(ctx, 'work-research-note') : null;
     if (!blockedBase) return prksResearchNotesBaseCopy(slot);
     if (!slot) return blockedBase;
-    if (slot.value === blockedBase.value && slot.revision === blockedBase.revision) return prksResearchNotesBaseCopy(slot);
+    if (slot.value === blockedBase.value && prksWorkNoteEditRevision(slot) === blockedBase.revision) return prksResearchNotesBaseCopy(slot);
     const ownBase = entry.ownQueuedBase;
     const advancedByOwn = typeof entry.ownQueuedText === 'string' && slot.value === entry.ownQueuedText &&
         !!ownBase && ownBase.value === blockedBase.value && ownBase.revision === blockedBase.revision &&
@@ -1773,7 +1773,7 @@ function prksResearchDraftSettledState(code, hasNewerDraft) {
 }
 
 function prksResearchNotesBaseCopy(base) {
-    return base ? { value: base.value, revision: base.revision } : null;
+    return base ? { value: base.value, revision: prksWorkNoteEditRevision(base) } : null;
 }
 
 function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
