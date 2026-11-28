@@ -25,6 +25,7 @@ import functools
 import io
 import json
 import re
+import threading
 import unittest
 import uuid
 from collections import Counter
@@ -54,7 +55,7 @@ from tests.pg.test_tags import OrganizationTestCase
 from tests.pg.test_works_sync import SyncTestCase
 
 Rows = dict[str, Counter[str]]
-Revisions = dict[tuple[str, str], int]
+Revisions = dict[tuple[str, str, str], int]
 
 # Compared on their own: the ledger by row, revisions by value, devices by id.
 _APART = frozenset({"sync_operations", "entity_revisions", "devices"})
@@ -80,7 +81,8 @@ class State:
 @dataclass(frozen=True)
 class Effect:
     tables: frozenset[str]
-    moved: dict[tuple[str, str], tuple[int, int]]
+    moved: dict[tuple[str, str, str], tuple[int, int]]
+    """Each revision that changed, by ``(library_id, scope_type, scope_id)``."""
     new_ledger: frozenset[str]
     changed_ledger: frozenset[str]
     devices: frozenset[tuple[str, Optional[str]]]
@@ -113,8 +115,8 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
         rows: Rows = {}
         for row in self.sql(self._rows_sql):
             rows.setdefault(row["t"], Counter())[row["h"]] += 1
-        revisions = {(row["scope_type"], row["scope_id"]): int(row["revision"]) for row in self.sql(
-            "SELECT scope_type, scope_id, revision FROM prks.entity_revisions")}
+        revisions = {(row["library_id"], row["scope_type"], row["scope_id"]): int(row["revision"])
+                     for row in self.sql("SELECT library_id, scope_type, scope_id, revision FROM prks.entity_revisions")}
         ledger = {row["op_id"]: row["h"] for row in self.sql(
             "SELECT op_id::text AS op_id, md5(x::text) AS h FROM prks.sync_operations x")}
         devices = {row["id"]: (row["user_id"], row["h"]) for row in self.sql(
@@ -334,11 +336,12 @@ class OutcomeTests(LedgerTestCase):
                 self.assertIs(answer[1].get("changed", True), True)
                 self.assertTrue(effect.tables)
                 self.assertLessEqual(effect.tables, case.writes)
-                self.assertEqual({scope_type for scope_type, _ in effect.moved}, case.scopes, effect.moved)
+                self.assertLessEqual({library for library, _, _ in effect.moved}, {self.actor.library_id})
+                self.assertEqual({scope_type for _, scope_type, _ in effect.moved}, case.scopes, effect.moved)
                 if "field" in data["payload"]:
                     (scope_type,) = case.scopes
                     field = json.dumps([data["entity_id"], data["payload"]["field"]], separators=(",", ":"))
-                    self.assertEqual(set(effect.moved), {(scope_type, field)})
+                    self.assertEqual(set(effect.moved), {(self.actor.library_id, scope_type, field)})
                 for scope, (was, now) in effect.moved.items():
                     self.assertEqual(now, was + 1, scope)
                 self.assert_one_ledger_row(data, answer, effect)
@@ -446,6 +449,29 @@ class PrecedenceTests(LedgerTestCase):
         self.assert_untouched(effect)
 
 
+class SnapshotTests(LedgerTestCase):
+    def test_a_revision_is_told_apart_from_the_same_scope_in_another_library(self) -> None:
+        other = provision_actor(self.db, name="Other").library_id
+        scope = ("work-field", json.dumps(["W-SHARED", "title"], separators=(",", ":")))
+        for library in (self.actor.library_id, other):
+            self.sql("INSERT INTO prks.entity_revisions (library_id, scope_type, scope_id, revision)"
+                     " VALUES (%s, %s, %s, 3)", (library, *scope))
+        before = self.library_state()
+        self.sql("UPDATE prks.entity_revisions SET revision = 4 WHERE library_id = %s AND scope_type = %s"
+                 " AND scope_id = %s", (other, *scope))
+        self.assertEqual(self.effect(before, self.library_state()).moved, {(other, *scope): (3, 4)})
+
+    def test_a_revision_0_row_equals_no_row_in_its_own_library(self) -> None:
+        other = provision_actor(self.db, name="Other").library_id
+        scope = ("work-field", json.dumps(["W-SHARED", "title"], separators=(",", ":")))
+        self.sql("INSERT INTO prks.entity_revisions (library_id, scope_type, scope_id, revision)"
+                 " VALUES (%s, %s, %s, 2)", (self.actor.library_id, *scope))
+        before = self.library_state()
+        self.sql("INSERT INTO prks.entity_revisions (library_id, scope_type, scope_id, revision)"
+                 " VALUES (%s, %s, %s, 0)", (other, *scope))
+        self.assert_untouched(self.effect(before, self.library_state()))
+
+
 class CatalogTests(LedgerTestCase):
     def test_the_snapshot_covers_every_table_of_the_migrated_database(self) -> None:
         # The migration runner creates its own table outside backend/db/schema.
@@ -474,12 +500,41 @@ class PermittedWriteTests(LedgerTestCase):
 
 
 class ConcurrentClaimTests(LedgerTestCase):
+    def both_miss_the_ledger(self) -> tuple[Counter[str], Any]:
+        """Hold each send after a ledger lookup that found nothing until the other also has.
+
+        Neither send can then replay early: both claim, and the loser's claim conflicts.
+        """
+        lookups, calls = threading.Barrier(2, timeout=30), Counter[str]()
+        query, claim, replay = protocol.library_query, protocol._claim_and_apply, protocol._replay
+
+        def missed(*args: Any, **kwargs: Any) -> Any:
+            seen = query(*args, **kwargs)
+            if seen is None:
+                lookups.wait()
+            return seen
+
+        def counted(name: str, real: Callable[..., Any]) -> Callable[..., Any]:
+            def call(*args: Any, **kwargs: Any) -> Any:
+                calls[name] += 1
+                return real(*args, **kwargs)
+            return call
+
+        patches = mock.patch.multiple(protocol, library_query=missed, _claim_and_apply=counted("claim", claim),
+                                      _replay=counted("replay", replay))
+        return calls, patches
+
     def test_one_op_id_sent_on_two_connections_applies_once(self) -> None:
         for case, build in self.cases("change"):
             with self.subTest(operation=case.operation):
                 data = build(self.world())
                 before = self.library_state()
-                answers = self.concurrently([functools.partial(self.send, data)] * 2)
+                calls, patches = self.both_miss_the_ledger()
+                with patches:
+                    answers = self.concurrently([functools.partial(self.send, data)] * 2)
+                # A SERIALIZABLE family reruns a claim that failed to serialize.
+                self.assertGreaterEqual(calls["claim"], 2)
+                self.assertEqual(calls["replay"], 1)
                 effect = self.effect(before, self.library_state())
                 row = self.stored(rules.normalize_envelope(data)["op_id"])
                 for answer in answers:
@@ -487,6 +542,7 @@ class ConcurrentClaimTests(LedgerTestCase):
                 self.assertEqual(row["status"], "ACKNOWLEDGED")
                 self.assertEqual(len(effect.new_ledger), 1)
                 self.assertLessEqual(effect.tables, case.writes)
+                self.assertLessEqual({library for library, _, _ in effect.moved}, {self.actor.library_id})
                 for was, now in effect.moved.values():
                     self.assertEqual(now, was + 1)
 
