@@ -468,7 +468,8 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         from backend.domain.works import metadata_rules
         server = metadata_rules.codec_for('thumb_page')
         cases = ['', '1', '3', '003', ' 3 ', '  ', '0', '-1', '1.5', 'abc',
-                 '3abc', '+3', '\uff13', '1_0', '1e3', '٣']
+                 '3abc', '+3', '\uff13', '1_0', '1e3', '٣', '2147483647', '2147483648',
+                 '9007199254740993']
         js = """
         require(process.argv[1] + '/frontend/js/date-format.js');
         require(process.argv[1] + '/frontend/js/work-metadata-state.js');

@@ -127,12 +127,10 @@ The model must keep each one or say explicitly why it changes.
    p. 45" means nothing once two paginations exist.
 9. **`thumb_page`, `hide_pdf_link_annotations` and the browser's last-page key**
    describe one file and are stored against the Work.
-10. **`updated_at` is also the BibTeX `urldate`**, so any tag or status edit
-    changes a citation's access date.
-11. **`year` and `published_date` overlap.** BibTeX takes `year`, then falls
+10. **`year` and `published_date` overlap.** BibTeX takes `year`, then falls
     back to a prefix of `published_date`.
-12. **`edition` is free text** ("2nd rev. ed."), not version identity.
-13. **Nothing detects duplicates.** Import creates a new Work even when the
+11. **`edition` is free text** ("2nd rev. ed."), not version identity.
+12. **Nothing detects duplicates.** Import creates a new Work even when the
     same bytes already exist.
 
 ---
@@ -510,7 +508,7 @@ describes where today's value goes; §12 covers how.
 | ISBN (`isbn`) | **M** (+ identifiers) | copied | Per edition and binding. |
 | URL for citation (`source_url` on a non-video Work) | **M** (`url`) | copied for non-video Works | This is the BibTeX `url` today. **Tradeoff:** it is also "where I downloaded the PDF from" (Asset provenance). Keeping one value on M preserves the current single field. Asset `origin_url` is populated going forward by capture/import, not by the backfill. |
 | URL as video identity (`source_url` + `provider*` on a video Work) | **A** (external_stream aggregate) | moved into the Asset | Keeps I3: `SET_WORK_SOURCE` becomes an Asset-scoped aggregate. The M's citation `url` is derived from it for `@online`. |
-| Access date (`urldate`) | **M** | copied | This is a citation fact about the version. The current BibTeX use of `updated_at` is a quirk the projection preserves until #41 decides (§8.6). |
+| Access date (`urldate`) | **M** | copied | This is a citation fact about the version. |
 | Abstract (`abstract`) | **W**, with optional **M** override (NULL = inherit) | stays on `works.abstract` | **Genuinely ambiguous.** Usually one summary of the intellectual work, but preprint and published abstracts can differ, and translations are in another language. Keeping it on W avoids an FTS rewrite (`works_fts` indexes it). The override covers the cases where it differs. |
 | Free-text author (`author_text`) | **W** | stays | Search/card/channel fallback for the work's creators. Edition credits come from roles. |
 | People / roles (`roles`) | **J**, scoped to W (NULL `manifestation_id`) or M | by role type, §7.3 | §7. |
@@ -893,10 +891,7 @@ bibtex_from_record(record, export_profile) -> str
 
 The record builder is where #41's CSL-JSON adapter will attach. A
 **byte-identical output test** over a fixture library proves parity before the
-old generator is deleted. The current `urldate`-from-`updated_at` behavior is
-preserved **deliberately** in the projection, documented as a known quirk, and
-left for #41 to change with its own review, because changing citation output is
-not a #60 concern.
+old generator is deleted.
 
 ---
 
@@ -1698,7 +1693,7 @@ its own identity or asset model.
 
 | Issue | Implications |
 | --- | --- |
-| **#41 Citation V2** | Cite a **Manifestation**. Default to `citation_target(work)` = `COALESCE(citation_manifestation_id, primary_manifestation_id)`, and own the UI for choosing the citation Version (D4). Batch export resolves each Work to exactly one Manifestation. Build CSL-JSON from `citation_record(manifestation_id)` (§8.6), not from `works` columns. Decide cite-key persistence (§8.4) and the `urldate` quirk. Do not add citation fields to `works`. |
+| **#41 Citation V2** | Cite a **Manifestation**. Default to `citation_target(work)` = `COALESCE(citation_manifestation_id, primary_manifestation_id)`, and own the UI for choosing the citation Version (D4). Batch export resolves each Work to exactly one Manifestation. Build CSL-JSON from `citation_record(manifestation_id)` (§8.6), not from `works` columns. Decide cite-key persistence (§8.4). Do not add citation fields to `works`. |
 | **#42 Ingestion / Web Works** | Every ingest creates, or attaches to, Work → Manifestation → Asset through one canonical command. Web Work = Manifestation(`web_page`) + snapshot Asset(s) under a new managed area, classified as canonical in the backup inventory. Duplicate warnings use §10 (hash, then identifiers, then optional RapidFuzz ranking). Provenance attaches to Manifestation fields and Asset origin. BibTeX/RIS import creates Manifestations and uses identifier normalization. |
 | **#57 History / Trash** | Trash granularity is Work, Manifestation, or Asset. Asset `state = trashed` keeps bytes until purge, and purge uses the `pending_pdf_cleanup` rules. Merge and move are history events with previews. `sync_work_lifecycle` redirects are the durable record of merges. |
 | **#58 Offline UX** | "Available offline" is a property of **Assets** (bytes) plus the Work's metadata. Default to the primary Asset. Validate cached bytes with `content_sha256`. Pending edits stay keyed to the entity they were made on (§14.2). |

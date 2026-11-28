@@ -61,31 +61,34 @@ def recently_added_browse(db: Database, ctx: RequestContext, limit: int = RECENT
 
 
 def detail(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict]:
-    """``GET /api/works/:id`` without its Research refs; ``None`` for a missing Work.
+    """``GET /api/works/:id``; ``None`` for a missing Work.
 
-    The Work, its Tags, its annotations and the Research Note's wiki links
-    resolved to HTML come from one snapshot.
+    The Work, its Tags, its annotations, the Research Note's wiki links
+    resolved to HTML and its Research refs come from one snapshot.
     """
     from backend.domain.annotations import store as annotation_store
     from backend.domain.organization import links
+    from backend.domain.research import reindex
     from backend.domain.works import wiki_links
 
-    def read(scope: LibraryScope) -> Optional[tuple[dict, List[dict], Optional[str], List[dict]]]:
+    def read(scope: LibraryScope) -> Optional[tuple[dict, List[dict], Optional[str], List[dict], dict]]:
         found = queries.work(scope, work_id)
         if found is None:
             return None
         text = found.get("text_content")
         html_content = wiki_links.render(scope, text) if text else None
+        refs = reindex.research_refs(scope, work_id) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, work_id), html_content,
-                annotation_store.work_annotations(scope, work_id))
+                annotation_store.work_annotations(scope, work_id), refs)
 
     taken = library_query(db, ctx, read)
     if taken is None:
         return None
-    core, tags, html_content, annotations = taken
+    core, tags, html_content, annotations, refs = taken
     work = projection.work_detail(core)
     work["tags"] = tags
     work["annotations"] = json.dumps(annotations)
+    work["research_refs"] = refs
     if html_content is not None:
         work["html_content"] = html_content
     return work
@@ -359,12 +362,12 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
 def _new_asset(objects: StorageBackend, kind: Optional[str], stored_key: str, url: Optional[str],
                provider: Optional[str], provider_id: Optional[str], source_mime: str,
                thumb_url: str, thumb_page: Any, managed: Any = None) -> Any:
-    from backend.domain.works import commands
+    from backend.domain.works import commands, metadata_rules
 
     presentation: dict[str, Any] = {
         "media_type": (source_mime or "").strip() or None,
         "thumb_url": (thumb_url or "").strip() or None,
-        "thumb_page": _thumb_page(thumb_page),
+        "thumb_page": metadata_rules.thumb_page_or_none(thumb_page),
     }
     has_file = managed is not None or bool((stored_key or "").strip())
     if kind == "video":
@@ -402,17 +405,6 @@ def _managed_file(objects: StorageBackend, name: str) -> Any:
         # A key that names no regular file (a directory, a link) is no managed PDF either.
         raise ValueError("the managed PDF does not exist") from None
     return commands.ManagedFile(storage_locator=name, sha256=digest.hexdigest(), byte_size=size)
-
-
-def _thumb_page(value: Any) -> Optional[int]:
-    """SQLite's ``add_work`` rule: a positive integer, else no preferred page."""
-    if value is None or value == "":
-        return None
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number >= 1 else None
 
 
 def mark_opened(db: Database, ctx: RequestContext, work_id: str) -> bool:

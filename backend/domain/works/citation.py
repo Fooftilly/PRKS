@@ -1,11 +1,9 @@
-"""What a Work's BibTeX entry is built from, on PostgreSQL (L-W-2 #631).
+"""What a Work's citation entry is built from (L-W-2 #631).
 
-``generate_bibtex`` formats one entry from three inputs, and the formatter
-(``backend.domain.works.bibtex_format.format_bibtex``) is shared by both backends, so equal inputs
-give byte-identical text. This module reads the inputs, in the caller's one
-``library_query`` snapshot, by SQLite's rules (``work_projection.citation_target``
-and ``citation_record``, ``_roles_for_manifestation_on_conn``,
-``_get_bibtex_export_profile``):
+The formatters (``backend.domain.works.bibtex_format.format_bibtex`` and
+``csl_format.format_csl``) read no store, so equal inputs give byte-identical
+text. This module reads the inputs in the caller's one ``library_query``
+snapshot:
 
 - **the citation target**: the Work's ``citation_manifestation_id``, else
   its primary Manifestation;
@@ -14,9 +12,10 @@ and ``citation_record``, ``_roles_for_manifestation_on_conn``,
   Manifestation's title, abstract and bibliographic fields override the
   Work's, ``source_url`` is a stream's URL or else the Manifestation's
   citation URL, ``source_kind`` and ``file_path`` come from its primary
-  Asset, and ``author_text`` and ``updated_at`` are the Work's;
+  Asset, the access date ``urldate`` is the Manifestation's, and
+  ``author_text`` is the Work's;
 - **the credits**: ``target_credits``, i.e. ``credits(target)``, the Work-scoped roles and the roles
-  scoped to the target, ``ORDER BY order_index, seq`` (SQLite's ``rowid``),
+  scoped to the target, ``ORDER BY order_index, seq``,
   each as its Person's row with ``role_type``, ``order_index``,
   ``credit_name`` and ``manifestation_id``;
 - **the export profile**: the Library's ``bibtex_export_fields`` setting,

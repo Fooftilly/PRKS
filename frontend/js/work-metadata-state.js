@@ -228,6 +228,9 @@
      * every save, so a draft is canonicalized to the wire form before any
      * comparison.
      */
+    // The column is a PostgreSQL integer (`metadata_rules.MAX_THUMB_PAGE`).
+    const MAX_THUMB_PAGE = 2147483647;
+    const isPage = page => Number.isInteger(page) && page >= 1 && page <= MAX_THUMB_PAGE;
     const CODECS = {
         /* The editor has always trimmed this before sending it to the ordinary
          * PATCH, so the durable path must trim identically -- otherwise moving
@@ -255,8 +258,7 @@
              * oddly. Validation asks whether the stored representation is
              * valid -- never whether it could be repaired. */
             isCanonicalWire: value => typeof value === 'string' &&
-                (value === '' || (/^[1-9][0-9]*$/.test(value) &&
-                    Number.isSafeInteger(Number(value)))),
+                (value === '' || (/^[1-9][0-9]*$/.test(value) && isPage(Number(value)))),
             toDisplay: value => (value == null ? '' : String(value)),
             toCanonical: draft => {
                 const text = canonical(draft).trim();
@@ -266,14 +268,14 @@
                 // the bug an uninterpretable Published Date used to have.
                 if (!/^[0-9]+$/.test(text)) return null;
                 const page = Number(text);
-                return Number.isSafeInteger(page) && page >= 1 ? String(page) : null;
+                return isPage(page) ? String(page) : null;
             },
             // "3" -> 3 and "" -> null, so a read model never holds a string.
             toEntity: wire => {
                 const text = canonical(wire).trim();
                 if (!/^[0-9]+$/.test(text)) return null;
                 const page = Number(text);
-                return Number.isSafeInteger(page) && page >= 1 ? page : null;
+                return isPage(page) ? page : null;
             },
         },
         published_date: {

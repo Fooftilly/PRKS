@@ -1,14 +1,17 @@
-"""The BibLaTeX entry formatter shared by every Library backend (PG-C2 #641).
+"""The BibLaTeX entry formatter.
 
 ``format_bibtex`` turns a citation record, its credits and the Library's
-export profile into one entry. It reads no store, so equal inputs give
-byte-identical text whichever backend read them
-(``backend.domain.works.citation`` reads them on PostgreSQL). Moved from
-``PRKSDatabase`` in ``backend/db_manager.py``.
+export profile into one entry (``backend.domain.works.citation`` reads the
+inputs). It reads no store, so equal inputs give byte-identical text.
+
+Metadata is plain text. Each field kind has its own writer: text and list
+items (names, places) show every TeX-special character as a symbol, URLs and
+DOIs stay verbatim, and cite keys keep only safe characters.
 """
 
 from __future__ import annotations
 
+import datetime
 import re
 import unicodedata
 from typing import Any, Dict, List, Optional
@@ -20,13 +23,13 @@ from backend.domain.works.rules import normalize_doc_type
 _CITE_KEY_UNSAFE_RE = re.compile(r"[^\w\-.:]")
 
 
-def _format_biblatex_location(raw: Any) -> Optional[str]:
-    """Join place names for BibLaTeX list field (; separated → ' and ')."""
+def _biblatex_places(raw: Any) -> List[str]:
+    """The place names of a ``;``-separated location, for the BibLaTeX list field."""
     if raw is None:
-        return None
+        return []
     s = str(raw).strip()
     if not s:
-        return None
+        return []
     parts: List[str] = []
     # Plain str.split: the per-segment strip below already absorbs the
     # whitespace a r"\s*;\s*" pattern would have consumed, without its
@@ -35,9 +38,7 @@ def _format_biblatex_location(raw: Any) -> Optional[str]:
         seg = re.sub(r"\s+", " ", seg.strip())
         if seg:
             parts.append(seg)
-    if not parts:
-        return None
-    return " and ".join(parts)
+    return parts
 
 
 def _format_biblatex_person_name(last_name: Any, first_name: Any) -> Optional[str]:
@@ -104,11 +105,26 @@ def _biblatex_names_for_role(roles: List[dict], role_type: str) -> List[str]:
     return out
 
 
-def _bibtex_escape_field(value: Any) -> str:
-    """Escape characters that have special meaning inside BibTeX braces."""
+# Plain-text characters TeX reads as markup, written as the symbols they show.
+_TEXT_REPLACEMENTS = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "#": r"\#",
+    "$": r"\$",
+    "%": r"\%",
+    "_": r"\_",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+_NAME_AND_RE = re.compile(r"(?:^|\s)and(?:\s|$)", re.IGNORECASE)
+# Characters a verbatim field cannot hold as they are: a brace would end the
+# field, and whitespace or a backslash is no part of a URL or DOI.
+_VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\s]")
+
+
+def _bibtex_text(value: Any) -> str:
+    """``value`` as plain text in a braced field: every TeX-special character is a symbol."""
     s = str(value) if value is not None else ""
-    # Percent signs introduce BibTeX comments inside fields; braces must be balanced.
-    s = s.replace('%', r'\%')
     # BibTeX counts a brace whatever precedes it, so \{ and \} are only
     # safe in pairs: a lone "}" would end the field and a lone "{" swallow
     # the rest of the entry. A brace without its partner is written as the
@@ -126,20 +142,72 @@ def _bibtex_escape_field(value: Any) -> str:
     unpaired.update(opened)
     out: List[str] = []
     for index, char in enumerate(s):
-        if char not in "{}":
-            out.append(char)
-        elif index in unpaired:
-            out.append(r"{\textbraceleft}" if char == "{" else r"{\textbraceright}")
+        if char in "{}":
+            if index in unpaired:
+                out.append(r"{\textbraceleft}" if char == "{" else r"{\textbraceright}")
+            else:
+                out.append("\\" + char)
         else:
-            out.append("\\" + char)
+            out.append(_TEXT_REPLACEMENTS.get(char, char))
     return "".join(out)
+
+
+def _bibtex_place(value: Any) -> str:
+    """One place of a list field; braced when it holds the word "and", which separates items."""
+    text = _bibtex_text(value)
+    return "{" + text + "}" if _NAME_AND_RE.search(str(value or "")) else text
+
+
+def _bibtex_name(value: Any) -> str:
+    """One name of a name list. Each comma part ("Family", "Given") that holds
+    the word "and" is braced on its own, so the name keeps its parts."""
+    text = _bibtex_text(value)
+    parts: List[str] = []
+    depth = start = 0
+    for index, char in enumerate(text):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(text[start:index])
+            start = index + 1
+    parts.append(text[start:])
+    return ",".join(_brace_name_part(part) if _NAME_AND_RE.search(part) else part for part in parts)
+
+
+def _brace_name_part(part: str) -> str:
+    core = part.strip()
+    lead = part[:len(part) - len(part.lstrip())]
+    return lead + "{" + core + "}" + part[len(lead) + len(core):]
+
+
+_ACCESS_DATE_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
+
+
+def _bibtex_access_date(value: Any) -> str:
+    """The stored access date as ``YYYY-MM-DD``; "" unless it is a whole calendar date.
+
+    ``urldate`` is free text, and Biber drops a date field it cannot parse."""
+    match = _ACCESS_DATE_RE.fullmatch(str(value or "").strip())
+    if not match:
+        return ""
+    try:
+        return datetime.date(*(int(part) for part in match.groups())).isoformat()
+    except ValueError:
+        return ""
+
+
+def _bibtex_verbatim(value: Any) -> str:
+    """A URL or DOI for a verbatim field: kept as typed, unsafe characters percent-encoded."""
+    return _VERBATIM_UNSAFE_RE.sub(lambda m: "".join(f"%{b:02X}" for b in m.group().encode("utf-8")),
+                                   str(value or "").strip())
 
 
 def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
                   *, video: bool) -> str:
     """One BibLaTeX entry from a citation record, its credits and the export profile.
 
-    Database-independent, so both backends export byte-identical text:
     ``work`` is the Work-shaped citation record (``citation_record``),
     ``roles`` the citation Manifestation's credits as Person rows with
     ``role_type`` and ``credit_name``, in role order, and
@@ -152,7 +220,6 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     PostgreSQL with no ``source_kind`` at all, so neither may make a Work
     a video here (#690).
     """
-    # Roles sorted by order_index, then rowid (stable order when order_index ties).
     linked_authors = _biblatex_names_for_role(roles, "Author")
     editors = _biblatex_names_for_role(roles, "Editor")
     translators = _biblatex_names_for_role(roles, "Translator")
@@ -203,12 +270,12 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
             else "misc"
         )
 
-    esc = _bibtex_escape_field
+    esc = _bibtex_text
 
     def names(people: List[str]) -> str:
         # Each name on its own, so a brace in one cannot pair with a brace
         # in the next and hide the "and" between them.
-        return " and ".join(esc(name) for name in people)
+        return " and ".join(_bibtex_name(name) for name in people)
     bf = export_fields
 
     def _export(key: str) -> bool:
@@ -217,9 +284,10 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     bibtex = f"@{entry_type}{{{cite_key},\n"
     bibtex += f"  title = {{{esc(work['title'])}}},\n"
     if author_names and _export("author"):
-        author_value = names(author_names)
         if corporate_credit:
-            author_value = "{" + author_value + "}"  # BibLaTeX corporate name
+            author_value = "{" + esc(text_credit) + "}"  # BibLaTeX corporate name
+        else:
+            author_value = names(author_names)
         bibtex += f"  author = {{{author_value}}},\n"
     if editors and _export("editor"):
         bibtex += f"  editor = {{{names(editors)}}},\n"
@@ -235,9 +303,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  year = {{{esc(year)}}},\n"
     if work.get('publisher') and _export("publisher"):
         bibtex += f"  publisher = {{{esc(work['publisher'])}}},\n"
-    loc_fmt = _format_biblatex_location(work.get("location"))
-    if loc_fmt and _export("location"):
-        bibtex += f"  location = {{{esc(loc_fmt)}}},\n"
+    places = _biblatex_places(work.get("location"))
+    if places and _export("location"):
+        bibtex += f"  location = {{{' and '.join(_bibtex_place(place) for place in places)}}},\n"
     if work.get('edition') and _export("edition"):
         bibtex += f"  edition = {{{esc(work['edition'])}}},\n"
     if work.get('journal') and _export("journal"):
@@ -251,25 +319,15 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     if work.get('isbn') and _export("isbn"):
         bibtex += f"  isbn = {{{esc(work['isbn'])}}},\n"
     if work.get('doi') and _export("doi"):
-        bibtex += f"  doi = {{{esc(work['doi'])}}},\n"
+        bibtex += f"  doi = {{{_bibtex_verbatim(work['doi'])}}},\n"
     # BibLaTeX: url + urldate for @online; optional url for other types (e.g. PDF saved from web).
-    url = (work.get("source_url") or "").strip()
+    url = _bibtex_verbatim(work.get("source_url"))
+    urldate = _bibtex_access_date(work.get("urldate"))
     if _export("url"):
-        if entry_type == "online":
-            if url:
-                bibtex += f"  url = {{{esc(url)}}},\n"
-            # Accessed date should always match last edit time on the work.
-            # `updated_at` is maintained by update_work_metadata().
-            ua = (work.get("updated_at") or "").strip()
-            urld = ua[:10] if len(ua) >= 10 else ""
-            if urld:
-                bibtex += f"  urldate = {{{urld}}},\n"
-        elif url:
-            bibtex += f"  url = {{{esc(url)}}},\n"
-            ua = (work.get("updated_at") or "").strip()
-            urld = ua[:10] if len(ua) >= 10 else ""
-            if urld:
-                bibtex += f"  urldate = {{{urld}}},\n"
+        if url:
+            bibtex += f"  url = {{{url}}},\n"
+        if urldate and (url or entry_type == "online"):
+            bibtex += f"  urldate = {{{urldate}}},\n"
     if work.get('abstract') and _export("abstract"):
         bibtex += f"  abstract = {{{esc(work['abstract'])}}},\n"
     bibtex += "}"
