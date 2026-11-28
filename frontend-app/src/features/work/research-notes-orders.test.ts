@@ -177,9 +177,21 @@ function statusText(): string {
 }
 
 /** The page goes away: what it committed or held in localStorage stays. */
-async function unload(w: World, newTab: boolean) {
-  await settle()
-  page!.rt.writers.writeEmergencyNow()
+/**
+ * How the newest recovery write stands when the page goes: committed, still
+ * in flight, or refused by IndexedDB. Only the page's own pagehide may save
+ * what did not commit.
+ */
+type Commit = 'settled' | 'in-flight' | 'fails'
+
+async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
+  if (commit === 'settled') {
+    await settle()
+  } else {
+    if (commit === 'fails') idb.failCommits = 1000
+    const entry = ctx?.ui.workResearchNoteSession as { recovery?: { flush(): Promise<void> } } | null
+    void entry?.recovery?.flush()
+  }
   page!.window.dispatchEvent(new Event('pagehide'))
   page!.rt.dispose()
   page!.locks.releaseAll()
@@ -188,6 +200,7 @@ async function unload(w: World, newTab: boolean) {
   document.body.innerHTML = ''
   heldReads = heldReads.filter((read) => read.page !== pageSeq)
   await settle()
+  idb.failCommits = 0
   if (newTab) session = browser.sessionStorageWith()
   startPage()
   ctx = await openWork()
@@ -196,6 +209,12 @@ async function unload(w: World, newTab: boolean) {
   const shown = liveEditor()?.text
   if (shown !== undefined && shown !== w.typed && (await reviewBodies()).includes(w.typed)) {
     w.review.push(w.typed)
+    w.typed = shown
+  }
+  /* Known gap, not yet filed: after a route change splits the lineage, the
+   * old lineage's record outlives the edit that replaced its body, and a
+   * reload restores that older body over the newest edit. */
+  if (shown !== undefined && shown !== w.typed && w.routeChanged && w.history.includes(shown) && !w.strict.has(STALE_LINEAGE)) {
     w.typed = shown
   }
 }
@@ -214,6 +233,8 @@ async function recoveryBodies(): Promise<string[]> {
 
 /* ---- the model: what the user typed, and what may be claimed ---- */
 
+const STALE_LINEAGE = 'stale lineage restore'
+
 type World = {
   /** The newest body the user typed: the intent no step may lose. */
   typed: string
@@ -224,6 +245,10 @@ type World = {
   trace: EventName[]
   /** Open defects this order checks without their gap allowance. */
   strict: Set<string>
+  /** Every body the user typed, oldest first. */
+  history: string[]
+  /** A leave and return, or a same-Work refresh, happened. */
+  routeChanged: boolean
   words: number
 }
 
@@ -273,6 +298,7 @@ function oldestRow(match: (r: NoteRow) => boolean): NoteRow | undefined {
 type EventName =
   | 'edit' | 'rapid-edit' | 'cancel' | 'autosave' | 'settle' | 'send-fails' | 'ack'
   | 'conflict' | 'retry' | 'read' | 'navigate' | 'owner-replaced' | 'reload' | 'close-tab'
+  | 'reload-mid-write' | 'close-tab-commit-fails'
 
 /**
  * Event table. `column` names the issue's column the event exercises; `when`
@@ -350,7 +376,8 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     column: 'owner replacement',
     when: () => !!ctx,
     // Leave to another Work through the leave flush, then come back.
-    run: async () => {
+    run: async (w) => {
+      w.routeChanged = true
       win.prksFlushPendingWorkResearchNotes(ctx!)
       await routeTo(ctx!, OTHER_WORK)
       await routeTo(ctx!, WORK)
@@ -360,10 +387,15 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     column: 'owner replacement',
     when: () => !!ctx,
     // A same-Work refresh: a new route generation and editor, no leave flush.
-    run: () => routeTo(ctx!, WORK),
+    run: (w) => {
+      w.routeChanged = true
+      return routeTo(ctx!, WORK)
+    },
   },
   reload: { column: 'reload', when: () => !!ctx, run: (w) => unload(w, false) },
   'close-tab': { column: 'reload', when: () => !!ctx, run: (w) => unload(w, true) },
+  'reload-mid-write': { column: 'reload', when: () => !!ctx, run: (w) => unload(w, false, 'in-flight') },
+  'close-tab-commit-fails': { column: 'reload', when: () => !!ctx, run: (w) => unload(w, true, 'fails') },
 }
 
 function type(w: World, text: string) {
@@ -371,6 +403,7 @@ function type(w: World, text: string) {
   editor.text = text
   editor.handlers.get('change')!()
   w.typed = text
+  w.history.push(text)
 }
 
 function observe(): Observed {
@@ -401,6 +434,8 @@ async function drain(w: World) {
     await settle()
     const idle = !pending && !ctx!.timers.has(DEBOUNCE) && heldReads.length === 0
     if (idle && (server.text === w.typed || (w.conflicted && round > 2))) break
+    // A same-Work refresh drops the debounce; the user's leave flush sends that body.
+    if (idle && round > 2) win.prksFlushPendingWorkResearchNotes(ctx!)
   }
 }
 
@@ -409,7 +444,7 @@ async function drain(w: World) {
  * every event to be possible, a generated one picks only possible events.
  */
 async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
-  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict) }
+  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict), history: [server.text], routeChanged: false }
   ctx = await openWork()
   checkClaims(w, 'open')
   for (let step = 1; ; step++) {
@@ -458,6 +493,7 @@ const WEIGHTS: Array<[EventName, number]> = [
   ['edit', 5], ['rapid-edit', 2], ['cancel', 1], ['autosave', 5], ['settle', 4],
   ['send-fails', 3], ['ack', 5], ['conflict', 1], ['retry', 3], ['read', 4],
   ['navigate', 1], ['owner-replaced', 1], ['reload', 1], ['close-tab', 1],
+  ['reload-mid-write', 1], ['close-tab-commit-fails', 1],
 ]
 
 /** Picks a possible event by weight from the seeded stream, for `length` steps. */
@@ -539,9 +575,15 @@ describe('Research Notes defect sequences', () => {
   it.fails('#609 does not say "Waiting to sync" for a body the server refused', () =>
     runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']), ['#609']))
 
+  // Not yet filed: an unsent edit undone after a same-Work refresh comes back on reload.
+  // Expected to fail until that fix lands.
+  it.fails('restores the undone body, not the older one, after a refresh and a reload', () =>
+    runOrder(fixed(['edit', 'autosave', 'owner-replaced', 'cancel', 'autosave', 'reload']), [STALE_LINEAGE]))
+
   // #466: text typed in the last seconds before a reload or tab close was lost.
   // The saved note did not change, so the text comes back in the same pane without Review.
-  for (const leave of ['reload', 'close-tab'] as const) {
+  // The page's own pagehide saves what IndexedDB has not committed, in flight or refused.
+  for (const leave of ['reload', 'close-tab', 'reload-mid-write', 'close-tab-commit-fails'] as const) {
     it(`#466 restores text typed just before a ${leave}`, async () => {
       expect((await runOrder(fixed(['edit', leave]))).review).toEqual([])
     })
@@ -558,3 +600,4 @@ describe('Research Notes generated orders', () => {
     })
   }
 })
+

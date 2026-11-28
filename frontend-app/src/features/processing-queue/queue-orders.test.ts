@@ -101,6 +101,8 @@ type World = {
   submitted: Draft | null
   /** The last save answered with a failure or a refusal. */
   failed: boolean
+  /** What this card's last successful save stored, until another save is sent or fails. */
+  saved: Draft | null
   words: number
   trace: EventName[]
   /** Open defects this order checks without their gap allowance. */
@@ -118,7 +120,7 @@ const STATUS_CLAIMS: Record<string, { claim: string; holds: (o: Observed, w: Wor
   'Saving…': { claim: 'a save is in flight', holds: (_o, w) => w.submitted !== null },
   'Unsaved changes. Save the draft before importing.': { claim: 'the shown draft is not saved', holds: (_o, w) => dirty(w) },
   // The card cannot see a later save from elsewhere; it claims its own save's answer.
-  'Draft saved.': { claim: 'this card\'s last save stored the shown draft', holds: (o, w) => same(o.shown, w.painted) && !w.failed },
+  'Draft saved.': { claim: 'this card\'s last save stored the shown draft', holds: (o, w) => w.saved !== null && same(o.shown, w.saved) },
 }
 
 type Exit = {
@@ -182,6 +184,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       // A new save clears the last one's message.
       w.submitted = { ...w.typed }
       w.failed = false
+      w.saved = null
       card().querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'))
     },
   },
@@ -213,6 +216,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       writes += 1
       w.submitted = null
       w.failed = true
+      w.saved = null
     },
   },
   remote: {
@@ -268,6 +272,7 @@ function settleSave(w: World, incoming: Draft, refused: boolean) {
   w.typed = next
   w.submitted = null
   w.failed = refused
+  w.saved = refused ? null : incoming
 }
 
 async function check(w: World, after: string) {
@@ -288,7 +293,7 @@ async function check(w: World, after: string) {
 }
 
 async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
-  const w: World = { typed: { ...server.draft }, painted: { ...server.draft }, submitted: null, failed: false, words: 0, trace: [], strict: new Set(strict) }
+  const w: World = { typed: { ...server.draft }, painted: { ...server.draft }, submitted: null, failed: false, saved: null, words: 0, trace: [], strict: new Set(strict) }
   presentProcessingQueue({ owner, host: el, folders: [], docTypes: [], api: api() })
   await flush()
   await EVENTS.read.run(w)
@@ -373,6 +378,11 @@ describe('Processing card defect sequences', () => {
   it.fails('#621 guards unsaved card edits on reload and tab close', () => {
     setup()
     return runOrder(fixed(['edit', 'edit-year']), ['#621'])
+  })
+
+  it('claims no save on a pristine card or after an unsaved edit is typed back', async () => {
+    setup()
+    await runOrder(fixed(['edit', 'edit-year', 'cancel', 'refresh', 'read', 'edit', 'cancel']))
   })
 
   it('keeps edits typed while a save is in flight, and a refusal says so', async () => {
