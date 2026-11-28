@@ -228,6 +228,124 @@ class BreakingChangeTests(unittest.TestCase):
         self.assertEqual(_changes(edit), [])
 
 
+def _checked_in() -> dict:
+    return json.loads((ROOT / report.DOCUMENT).read_text(encoding="utf-8"))
+
+
+def _real_changes(edit) -> list[tuple[str, str, str]]:
+    old = _checked_in()
+    new = copy.deepcopy(old)
+    edit(new["components"]["schemas"], new)
+    return [(c.kind, c.operation, c.detail) for c in report.breaking_changes(old, new)]
+
+
+class AlternativeTests(unittest.TestCase):
+    """Each oneOf / anyOf alternative is compared on its own (review of #1529)."""
+
+    def test_citations_variant_labels(self):
+        document = _checked_in()
+        schema = document["paths"]["/api/citations"]["post"]["responses"]["200"]["content"][
+            "application/json"
+        ]["schema"]
+        found = report.fields(document, schema, chain_required=False)
+        self.assertEqual(found.variants, {"{format=bibtex}.", "{format=csl-json}."})
+        self.assertTrue(found.fields["{format=bibtex}.missing"])
+        self.assertTrue(found.fields["{format=csl-json}.missing"])
+        self.assertEqual(found.incomplete, set())
+
+    def test_shared_field_optional_in_one_citations_branch(self):
+        def edit(schemas, _document):
+            schemas["CitationsBibtex"]["required"].remove("missing")
+
+        self.assertEqual(
+            _real_changes(edit),
+            [
+                (
+                    "Response field no longer required",
+                    "POST /api/citations",
+                    "200 `{format=bibtex}.missing`",
+                )
+            ],
+        )
+
+    def test_shared_field_removed_from_one_citations_branch(self):
+        def edit(schemas, _document):
+            del schemas["CitationsBibtex"]["properties"]["missing"]
+            schemas["CitationsBibtex"]["required"].remove("missing")
+
+        self.assertEqual(
+            _real_changes(edit),
+            [("Removed response field", "POST /api/citations", "200 `{format=bibtex}.missing`")],
+        )
+
+    def test_new_required_field_in_one_bulk_request_variant(self):
+        def edit(schemas, _document):
+            schemas["BulkMoveFolder"]["properties"]["reason"] = {"type": "string"}
+            schemas["BulkMoveFolder"]["required"].append("reason")
+
+        self.assertEqual(
+            _real_changes(edit),
+            [
+                (
+                    "New required request field",
+                    "POST /api/works/bulk",
+                    "`{action=move_folder}.reason`",
+                )
+            ],
+        )
+
+    def test_added_request_and_dropped_response_variants_break_no_client(self):
+        def edit(schemas, document):
+            body = document["paths"]["/api/works/bulk"]["post"]["requestBody"]["content"][
+                "application/json"
+            ]["schema"]
+            schemas["BulkRename"] = {
+                "type": "object",
+                "properties": {"action": {"const": "rename"}, "title": {"type": "string"}},
+                "required": ["action", "title"],
+            }
+            body["oneOf"].append({"$ref": "#/components/schemas/BulkRename"})
+            body["discriminator"]["mapping"]["rename"] = "#/components/schemas/BulkRename"
+            response = document["paths"]["/api/citations"]["post"]["responses"]["200"]["content"][
+                "application/json"
+            ]["schema"]
+            response["oneOf"] = [{"$ref": "#/components/schemas/CitationsCslJson"}]
+            del response["discriminator"]["mapping"]["bibtex"]
+
+        self.assertEqual(_real_changes(edit), [])
+
+    def test_alternatives_without_a_label_are_not_compared(self):
+        old = _document()
+        old["paths"]["/api/items"]["get"]["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ] = {
+            "anyOf": [
+                {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
+                {"type": "object", "properties": {"b": {"type": "string"}}, "required": ["b"]},
+            ]
+        }
+        changes = report.breaking_changes(old, copy.deepcopy(old))
+        self.assertEqual(
+            [(c.kind, c.operation, c.detail) for c in changes],
+            [(report.INCOMPLETE, "GET /api/items", "200 `(body)`")],
+        )
+        text = report.summary(changes, "abc1234")
+        self.assertIn("No change found", text)
+        self.assertIn("The comparison is incomplete here:", text)
+
+    def test_all_of_combines_its_parts(self):
+        old = _document()
+        old["components"]["schemas"]["ItemList"] = {
+            "allOf": [
+                {"type": "object", "properties": {"total": {"type": "integer"}}, "required": ["total"]},
+                {"type": "object", "properties": {"next": {"type": "string"}}},
+            ]
+        }
+        found = report.fields(old, {"$ref": "#/components/schemas/ItemList"}, chain_required=False)
+        self.assertEqual(found.fields, {"total": True, "next": False})
+        self.assertEqual(found.variants, set())
+
+
 class SummaryTests(unittest.TestCase):
     def test_summary_lists_changes(self):
         text = report.summary([report.Change("Removed path", "/api/x")], "abc123")

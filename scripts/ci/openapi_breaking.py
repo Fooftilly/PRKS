@@ -11,8 +11,12 @@ route table builds now, and reports:
   newly required.
 
 A field is named by its place in the schema: ``items[].title`` is the
-``title`` of each element of ``items``, ``*`` a value of a map. ``$ref``,
-``anyOf``, ``oneOf`` and ``allOf`` are followed. Changed types, enums,
+``title`` of each element of ``items``, ``*`` a value of a map. ``$ref`` and
+``allOf`` are followed. Each ``oneOf`` / ``anyOf`` alternative is compared
+on its own (``{format=bibtex}.missing``), matched by the discriminator
+mapping, a shared ``const`` property or the component name. Alternatives
+without such a label are listed as not compared. A response alternative
+that is dropped, and a request alternative that is added, break no client. Changed types, enums,
 formats, parameters and status codes other than removed 2xx responses are
 not reported. Parameters stay out because a newly declared header usually
 documents a rule the server already enforced (#1451 declared the existing
@@ -43,6 +47,7 @@ _MAX_DEPTH = 32
 _COMMIT = re.compile(r"[0-9a-f]{7,64}")
 
 Json = dict[str, Any]
+INCOMPLETE = "Not compared: alternatives without a label"
 
 
 @dataclass(frozen=True, order=True)
@@ -71,44 +76,150 @@ def _resolve(document: Json, node: Any) -> Any:
     return node
 
 
-def fields(document: Json, schema: Any, chain_required: bool) -> dict[str, bool]:
-    """Each field under ``schema`` -> whether it is required.
+@dataclass
+class FieldMap:
+    """The fields of one schema.
+
+    ``fields`` maps each field to whether it is required. A field of one
+    ``oneOf`` / ``anyOf`` alternative carries the alternative's label in its
+    path (``{format=bibtex}.missing``); ``variants`` holds each labelled
+    prefix. ``incomplete`` holds each place whose alternatives have no label,
+    which the comparison skips.
+    """
+
+    fields: dict[str, bool]
+    variants: set[str]
+    incomplete: set[str]
+
+
+def _is_null(document: Json, node: Any) -> bool:
+    node = _resolve(document, node)
+    return isinstance(node, dict) and node.get("type") == "null" and len(node) <= 2
+
+
+def _variant_labels(document: Json, node: Json, branches: list[Any]) -> list[str | None]:
+    """A label for each alternative that stays the same across versions.
+
+    The discriminator mapping decides first, then a ``const`` property that
+    every alternative has, then the component name (of the items, for an
+    array).
+    """
+    raw = node.get("discriminator")
+    discriminator: Json = raw if isinstance(raw, dict) else {}
+    mapping = discriminator.get("mapping") or {}
+    tag = discriminator.get("propertyName")
+    resolved = [_resolve(document, branch) for branch in branches]
+    consts: set[str] | None = None
+    for branch in resolved:
+        names = {
+            name
+            for name, child in ((branch.get("properties") or {}) if isinstance(branch, dict) else {}).items()
+            if isinstance(child, dict) and "const" in child
+        }
+        consts = names if consts is None else consts & names
+    const_name = tag if consts and tag in consts else (min(consts) if consts else None)
+    labels: list[str | None] = []
+    for branch, body in zip(branches, resolved):
+        ref = branch.get("$ref") if isinstance(branch, dict) else None
+        keys = sorted(key for key, target in mapping.items() if ref is not None and target == ref)
+        if tag and keys:
+            labels.append(f"{tag}={'|'.join(keys)}")
+        elif const_name is not None:
+            labels.append(f"{const_name}={body['properties'][const_name]['const']}")
+        else:
+            labels.append(_component_label(branch))
+    return labels
+
+
+def _component_label(branch: Any) -> str | None:
+    """``Tag`` for a ``$ref`` to it, ``[Tag]`` for an array of them."""
+    if not isinstance(branch, dict):
+        return None
+    ref = branch.get("$ref")
+    if isinstance(ref, str):
+        return ref.rsplit("/", 1)[-1]
+    if branch.get("type") == "array":
+        inner = _component_label(branch.get("items"))
+        return None if inner is None else f"[{inner}]"
+    return None
+
+
+def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
+    """The fields under ``schema``.
 
     With ``chain_required`` a field is required only when every field above
     it is required too (what a request must send). Otherwise it is required
-    when its own object requires it (what a response promises).
+    when its own object requires it (what a response promises). ``allOf``
+    combines its parts; ``oneOf`` and ``anyOf`` keep each alternative apart.
     """
-    found: dict[str, bool] = {}
+    out = FieldMap({}, set(), set())
 
-    def add(path: str, required: bool) -> None:
-        found[path] = found.get(path, False) or required
-
-    def walk(node: Any, prefix: str, parent_required: bool, refs: tuple[str, ...]) -> None:
+    def walk(node: Any, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap) -> None:
         if len(refs) > _MAX_DEPTH or not isinstance(node, dict):
             return
         ref = node.get("$ref")
         if isinstance(ref, str):
             if ref in refs:
                 return
-            walk(_resolve(document, node), prefix, parent_required, (*refs, ref))
+            walk(_resolve(document, node), prefix, parent_required, (*refs, ref), into)
             return
-        for key in ("anyOf", "oneOf", "allOf"):
-            for branch in node.get(key) or ():
-                walk(branch, prefix, parent_required, refs)
+        for part in node.get("allOf") or ():
+            walk(part, prefix, parent_required, refs, into)
+        for key in ("anyOf", "oneOf"):
+            alternatives(node, key, prefix, parent_required, refs, into)
         required = set(node.get("required") or ())
         for name, child in (node.get("properties") or {}).items():
             own = name in required
             is_required = (parent_required and own) if chain_required else own
             path = f"{prefix}{name}"
-            add(path, is_required)
-            walk(child, f"{path}.", is_required, refs)
+            into.fields[path] = into.fields.get(path, False) or is_required
+            walk(child, f"{path}.", is_required, refs, into)
         if isinstance(node.get("items"), dict):
-            walk(node["items"], f"{prefix}[].", parent_required, refs)
+            walk(node["items"], f"{prefix}[].", parent_required, refs, into)
         if isinstance(node.get("additionalProperties"), dict):
-            walk(node["additionalProperties"], f"{prefix}*.", parent_required, refs)
+            walk(node["additionalProperties"], f"{prefix}*.", parent_required, refs, into)
 
-    walk(schema, "", True, ())
-    return {path.replace(".[]", "[]"): required for path, required in found.items()}
+    def alternatives(
+        node: Json, key: str, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap
+    ) -> None:
+        branches = [b for b in node.get(key) or () if not _is_null(document, b)]
+        with_fields = []
+        for branch in branches:
+            probe = FieldMap({}, set(), set())
+            walk(branch, "", parent_required, refs, probe)
+            if probe.fields or probe.incomplete:
+                with_fields.append(branch)
+        if len(with_fields) == 1:
+            walk(with_fields[0], prefix, parent_required, refs, into)
+            return
+        labels = _variant_labels(document, node, with_fields)
+        for branch, label in zip(with_fields, labels):
+            if label is None:
+                into.incomplete.add(prefix.rstrip(".") or "(body)")
+                continue
+            variant = f"{prefix}{{{label}}}."
+            into.variants.add(variant)
+            walk(branch, variant, parent_required, refs, into)
+
+    walk(schema, "", True, (), out)
+
+    def tidy(path: str) -> str:
+        return path.replace(".[]", "[]")
+
+    return FieldMap(
+        {tidy(path): required for path, required in out.fields.items()},
+        {tidy(prefix) for prefix in out.variants},
+        {tidy(place) for place in out.incomplete},
+    )
+
+
+def _in_variants(path: str, variants: set[str]) -> bool:
+    """Whether each alternative ``path`` lies in is one of ``variants``."""
+    return all(
+        path[: index + 2] in variants
+        for index, char in enumerate(path)
+        if char == "}" and path[index + 1 : index + 2] == "."
+    )
 
 
 def _operations(document: Json) -> dict[tuple[str, str], Json]:
@@ -146,11 +257,16 @@ def _response_changes(old: Json, new: Json, label: str, before: Json, after: Jso
         for media in sorted(old_media.keys() & new_media.keys()):
             was = fields(old, old_media[media], chain_required=False)
             now = fields(new, new_media[media], chain_required=False)
-            for path in sorted(was):
+            for place in sorted(was.incomplete | now.incomplete):
+                changes.append(Change(INCOMPLETE, label, f"{status} `{place}`"))
+            for path in sorted(was.fields):
+                # A dropped alternative is never sent again; no client breaks.
+                if not _in_variants(path, now.variants):
+                    continue
                 where = f"{status} `{path}`"
-                if path not in now:
+                if path not in now.fields:
                     changes.append(Change("Removed response field", label, where))
-                elif was[path] and not now[path]:
+                elif was.fields[path] and not now.fields[path]:
                     changes.append(Change("Response field no longer required", label, where))
     return changes
 
@@ -166,8 +282,13 @@ def _request_changes(old: Json, new: Json, label: str, before: Json, after: Json
     for media in sorted(new_media):
         was = fields(old, old_media.get(media, {}), chain_required=True)
         now = fields(new, new_media[media], chain_required=True)
-        for path in sorted(now):
-            if now[path] and not was.get(path, False):
+        for place in sorted(was.incomplete | now.incomplete):
+            changes.append(Change(INCOMPLETE, label, f"request `{place}`"))
+        for path in sorted(now.fields):
+            # A new alternative is one more thing a client may send.
+            if not _in_variants(path, was.variants):
+                continue
+            if now.fields[path] and not was.fields.get(path, False):
                 changes.append(Change("New required request field", label, f"`{path}`"))
     return changes
 
@@ -197,15 +318,22 @@ def summary(changes: list[Change], base: str) -> str:
     lines = ["### OpenAPI breaking changes (advisory)", ""]
     lines.append(f"`{DOCUMENT}` at `{base}` compared with this change's document.")
     lines.append("")
-    if not changes:
+    breaking = [change for change in changes if change.kind != INCOMPLETE]
+    incomplete = [change for change in changes if change.kind == INCOMPLETE]
+    if not breaking:
         lines.append("No change found that may break an existing client.")
     else:
         lines.append(
-            f"{len(changes)} change(s) may break an existing client. "
+            f"{len(breaking)} change(s) may break an existing client. "
             "This check never fails the pull request."
         )
         lines.append("")
-        lines.extend(change.render() for change in changes)
+        lines.extend(change.render() for change in breaking)
+    if incomplete:
+        lines.append("")
+        lines.append("The comparison is incomplete here:")
+        lines.append("")
+        lines.extend(change.render() for change in incomplete)
     return "\n".join(lines) + "\n"
 
 
