@@ -214,15 +214,30 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
             is_required = (parent_required and own) if chain_required else own
             path = f"{prefix}{name}"
             into.fields[path] = into.fields.get(path, False) or is_required
-            for child, child_refs in children:
-                walk(child, f"{path}.", is_required, child_refs, into)
+            walk_together(children, f"{path}.", is_required, into)
+        items: list[tuple[Any, tuple[str, ...]]] = []
+        values: list[tuple[Any, tuple[str, ...]]] = []
         for part, part_refs in parts:
             for key in ("anyOf", "oneOf"):
                 alternatives(part, key, prefix, parent_required, part_refs, into)
             if isinstance(part.get("items"), dict):
-                walk(part["items"], f"{prefix}[].", parent_required, part_refs, into)
+                items.append((part["items"], part_refs))
             if isinstance(part.get("additionalProperties"), dict):
-                walk(part["additionalProperties"], f"{prefix}*.", parent_required, part_refs, into)
+                values.append((part["additionalProperties"], part_refs))
+        walk_together(items, f"{prefix}[].", parent_required, into)
+        walk_together(values, f"{prefix}*.", parent_required, into)
+
+    def walk_together(
+        schemas: list[tuple[Any, tuple[str, ...]]], prefix: str, parent_required: bool, into: FieldMap
+    ) -> None:
+        """Walk the schemas that several allOf parts give one location as one."""
+        if not schemas:
+            return
+        if len(schemas) == 1:
+            walk(schemas[0][0], prefix, parent_required, schemas[0][1], into)
+            return
+        refs = tuple(dict.fromkeys(ref for _, part_refs in schemas for ref in part_refs))
+        walk({"allOf": [schema for schema, _ in schemas]}, prefix, parent_required, refs, into)
 
     def flatten(node: Json, refs: tuple[str, ...]) -> list[tuple[Json, tuple[str, ...]]]:
         """``node`` and every ``allOf`` part under it, resolved."""

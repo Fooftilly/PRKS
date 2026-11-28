@@ -475,6 +475,58 @@ class AlternativeTests(unittest.TestCase):
             ],
         )
 
+    def test_nested_required_from_another_all_of_part(self):
+        """The property is in one part, its nested ``required`` in another."""
+
+        def edit(d):
+            d["components"]["schemas"]["ItemCreate"]["required"].append("meta")
+            body = d["paths"]["/api/items"]["post"]["requestBody"]["content"]["application/json"]
+            body["schema"] = {
+                "allOf": [
+                    {"$ref": "#/components/schemas/ItemCreate"},
+                    {"properties": {"meta": {"required": ["source"]}}},
+                ]
+            }
+
+        self.assertEqual(
+            _changes(edit),
+            [
+                ("New required request field", "POST /api/items", "`meta`"),
+                ("New required request field", "POST /api/items", "`meta.source`"),
+            ],
+        )
+
+    def test_item_and_map_constraints_from_several_all_of_parts_combine(self):
+        old = _document()
+        old["components"]["schemas"]["ItemCreate"]["properties"]["tags"] = {
+            "type": "array",
+            "items": {"type": "object", "properties": {"name": {"type": "string"}}},
+        }
+        old["components"]["schemas"]["ItemCreate"]["properties"]["labels"] = {
+            "type": "object",
+            "additionalProperties": {"type": "object", "properties": {"color": {"type": "string"}}},
+        }
+        old["components"]["schemas"]["ItemCreate"]["required"] += ["tags", "labels"]
+        new = copy.deepcopy(old)
+        new["paths"]["/api/items"]["post"]["requestBody"]["content"]["application/json"]["schema"] = {
+            "allOf": [
+                {"$ref": "#/components/schemas/ItemCreate"},
+                {
+                    "properties": {
+                        "tags": {"items": {"required": ["name"]}},
+                        "labels": {"additionalProperties": {"required": ["color"]}},
+                    }
+                },
+            ]
+        }
+        self.assertEqual(
+            [(c.kind, c.operation, c.detail) for c in report.breaking_changes(old, new)],
+            [
+                ("New required request field", "POST /api/items", "`labels.*.color`"),
+                ("New required request field", "POST /api/items", "`tags[].name`"),
+            ],
+        )
+
     def test_dropped_required_only_all_of_part_relaxes_a_response_field(self):
         old = _document()
         created = old["components"]["responses"]["Created"]["content"]["application/json"]
