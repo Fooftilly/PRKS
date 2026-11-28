@@ -75,6 +75,7 @@ export default tseslint.config(
   },
   ...frontendIoOwnerConfigs({
     root: 'frontend-app/',
+    scope: 'frontend-app/src/',
     files: ['src/**/*.{ts,vue}'],
     ignores: ['src/**/*.test.ts', 'src/**/*.stories.ts', 'src/**/test-support/**'],
   }),

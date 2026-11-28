@@ -146,12 +146,13 @@ export const frontendIoOwnerPlugin = {
 
 /**
  * Flat-config blocks for one ESLint root. `root` is that config's directory
- * relative to the repository ('' or 'frontend-app/').
+ * relative to the repository ('' or 'frontend-app/'). `scope` is the
+ * repository-relative prefix of the files that `files` covers.
  */
-export function frontendIoOwnerConfigs({ root, files, ignores = [] }) {
+export function frontendIoOwnerConfigs({ root, scope, files, ignores = [] }) {
   const rule = 'prks-io/single-io-owner';
   const owners = IO_OWNERS
-    .filter((owner) => owner.file.startsWith(root))
+    .filter((owner) => owner.file.startsWith(scope))
     .map((owner) => ({
       files: [owner.file.slice(root.length)],
       rules: { [rule]: ['error', { allow: owner.allow }] },

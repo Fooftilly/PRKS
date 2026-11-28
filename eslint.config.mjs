@@ -74,7 +74,7 @@ export default [
       "prks/no-synthetic-window-resize": "error",
     },
   },
-  ...frontendIoOwnerConfigs({ root: "", files: ["frontend/**/*.js"] }),
+  ...frontendIoOwnerConfigs({ root: "", scope: "frontend/", files: ["frontend/**/*.js"] }),
   {
     files: [
       "frontend/js/components/works-pdf.js",

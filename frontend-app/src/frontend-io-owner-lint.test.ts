@@ -86,6 +86,11 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
     await expectForbidden(legacy, `${repoRoot}/frontend/js/local-store.js`, "fetch('/api/works')", 'fetch')
   })
 
+  it('keeps each config to its own owners', async () => {
+    const config = await classic().calculateConfigForFile(`${repoRoot}/frontend-app/src/api/http.ts`)
+    expect(config?.rules?.[ruleId]).toBeUndefined()
+  })
+
   it('does not apply to Vue tests', async () => {
     await expectAllowed(vue(), `${vueRoot}/src/features/io-owner-fixture/session.test.ts`, "fetch('/api/works')")
   })
