@@ -10,6 +10,7 @@ const chrome = useAppChrome()
 const open = ref(false)
 const menuIndex = ref(0)
 const chevron = ref<HTMLButtonElement | null>(null)
+const split = ref<HTMLElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
 const shortcutHint = paletteShortcutHint()
 
@@ -39,7 +40,7 @@ function itemButtons(): HTMLButtonElement[] {
 
 function positionMenu(): void {
   const node = menu.value
-  const anchor = chevron.value
+  const anchor = split.value
   if (!node || !anchor) return
   const rect = anchor.getBoundingClientRect()
   const vw = document.documentElement?.clientWidth || window.innerWidth || 800
@@ -74,7 +75,9 @@ function closeMenu(restore = true): void {
   if (!open.value) return
   open.value = false
   const target = chevron.value
-  if (restore && target && document.contains(target)) target.focus({ preventScroll: true })
+  const active = document.activeElement
+  const focusLost = !active || active === document.body || ownsFocus(active)
+  if (restore && focusLost && target && document.contains(target)) target.focus({ preventScroll: true })
 }
 
 async function openMenu(): Promise<void> {
@@ -122,8 +125,17 @@ function onDocPointer(event: Event): void {
   closeMenu()
 }
 
+function ownsFocus(node: unknown): boolean {
+  if (!(node instanceof Node)) return false
+  return !!menu.value?.contains(node) || !!chevron.value?.contains(node)
+}
+
+function onDocFocus(event: FocusEvent): void {
+  if (open.value && !ownsFocus(event.target)) closeMenu(false)
+}
+
 function onDocKey(event: KeyboardEvent): void {
-  if (!open.value) return
+  if (!open.value || !ownsFocus(document.activeElement)) return
   if (event.key === 'Escape') {
     event.preventDefault()
     closeMenu()
@@ -165,16 +177,19 @@ watch(open, (isOpen) => {
   if (isOpen) {
     document.addEventListener('pointerdown', onDocPointer, true)
     document.addEventListener('keydown', onDocKey, true)
+    document.addEventListener('focusin', onDocFocus, true)
     return
   }
-  document.removeEventListener('pointerdown', onDocPointer, true)
-  document.removeEventListener('keydown', onDocKey, true)
+  removeDocListeners()
 })
 
-onUnmounted(() => {
+function removeDocListeners(): void {
   document.removeEventListener('pointerdown', onDocPointer, true)
   document.removeEventListener('keydown', onDocKey, true)
-})
+  document.removeEventListener('focusin', onDocFocus, true)
+}
+
+onUnmounted(removeDocListeners)
 
 function openPalette(): void {
   window.prksOpenCommandPalette?.({ scope: 'all' })
@@ -227,7 +242,7 @@ function openSyncDiagnostics(): void {
       <span class="prks-palette-launch__label">Search or jump…</span>
       <kbd class="prks-palette-launch__hint" data-palette-shortcut-hint>{{ shortcutHint }}</kbd>
     </button>
-    <div class="prks-split-btn" id="prks-ribbon-create">
+    <div ref="split" class="prks-split-btn" id="prks-ribbon-create">
       <PrksButton
         id="prks-ribbon-new-file"
         class="ribbon-btn prks-split-btn__main"
