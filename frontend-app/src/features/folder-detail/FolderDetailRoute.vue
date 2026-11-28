@@ -37,22 +37,25 @@ const trashIcon = computed(() => window.prksIcon?.('trash', { size: 'sm' }) ?? '
 const newFolderIcon = computed(() => window.prksIcon?.('plus', { size: 14 }) ?? '+')
 const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '')))
 
-const canDelete = computed(() => {
+function countLabel(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
+}
+
+const deleteBlockedReason = computed(() => {
   const current = folder.value
-  if (!current) return false
-  const hasChildren = current.children.length > 0
-  return current.works.length === 0 && !hasChildren
+  if (!current) return ''
+  const held = [
+    current.children.length ? countLabel(current.children.length, 'subfolder') : '',
+    current.works.length ? countLabel(current.works.length, 'file') : '',
+  ].filter(Boolean)
+  return held.length ? `To delete this folder, first move or delete its ${held.join(' and ')}.` : ''
 })
+const deleteReasonId = computed(() => `prks-folder-delete-reason-${encodedId.value}`)
 
 const summaryParts = computed(() => {
   const current = folder.value
   if (!current) return []
-  const childN = current.children.length
-  const workN = current.works.length
-  return [
-    `${childN} subfolder${childN === 1 ? '' : 's'}`,
-    `${workN} file${workN === 1 ? '' : 's'}`,
-  ]
+  return [countLabel(current.children.length, 'subfolder'), countLabel(current.works.length, 'file')]
 })
 
 const parentRef = computed(() => {
@@ -278,8 +281,11 @@ watch(
             {{ title }}
           </h2>
           <PrksButton
-            v-if="canDelete"
+            v-if="folder"
             variant="danger"
+            :disabled="!!deleteBlockedReason"
+            :title="deleteBlockedReason || undefined"
+            :aria-describedby="deleteBlockedReason ? deleteReasonId : undefined"
             :data-delete-folder-id="encodedId"
             @click="onDelete"
           >
@@ -287,6 +293,9 @@ watch(
             Delete Folder
           </PrksButton>
         </div>
+        <p v-if="deleteBlockedReason" :id="deleteReasonId" class="meta-row meta-row--hint">
+          {{ deleteBlockedReason }}
+        </p>
         <p v-if="summaryParts.length" class="prks-page-summary">
           <template v-for="(part, index) in summaryParts" :key="part">
             <span v-if="index > 0" class="prks-summary-sep" aria-hidden="true"> · </span>
