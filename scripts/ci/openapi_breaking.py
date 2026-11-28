@@ -40,6 +40,7 @@ if str(ROOT) not in sys.path:
 DOCUMENT = "docs/api/openapi.json"
 METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 _MAX_DEPTH = 32
+_COMMIT = re.compile(r"[0-9a-f]{7,64}")
 
 Json = dict[str, Any]
 
@@ -209,9 +210,9 @@ def summary(changes: list[Change], base: str) -> str:
 
 
 def _document_at(root: Path, revision: str) -> Json | None:
-    if not revision or revision.startswith("-"):
-        raise ValueError(f"refused revision {revision!r}: it MUST name a commit, not an option")
-    shown = subprocess.run(  # nosec B603,B607 - fixed git argv
+    if not _COMMIT.fullmatch(revision):
+        raise ValueError(f"refused revision {revision!r}: it MUST be a hexadecimal commit id")
+    shown = subprocess.run(  # nosec B603,B607 - fixed git argv, validated commit id
         ["git", "show", "--end-of-options", f"{revision}:{DOCUMENT}"],
         cwd=root,
         capture_output=True,
@@ -231,7 +232,9 @@ def _current_document() -> Json:
 def run(argv: list[str] | None = None) -> str:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--base", help="commit to compare against (the pull request base)")
+    source.add_argument(
+        "--base", help="commit id to compare against (the pull request base SHA)"
+    )
     source.add_argument("--old", type=Path, help="the old document as a file")
     parser.add_argument("--new", type=Path, help="the new document (default: build it)")
     args = parser.parse_args(argv)

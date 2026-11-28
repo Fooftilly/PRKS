@@ -254,9 +254,9 @@ class SummaryTests(unittest.TestCase):
             self.assertIn("**Removed path** `/api/items/{item_id}`", summary.read_text(encoding="utf-8"))
 
     def test_option_like_revision_is_refused(self):
-        for revision in ("--output=/tmp/x", "-p", ""):
+        for revision in ("--output=/tmp/x", "-p", "", "origin/master", "HEAD", "abc12", "ABCDEF1"):
             with self.subTest(revision=revision):
-                with self.assertRaisesRegex(ValueError, "MUST name a commit"):
+                with self.assertRaisesRegex(ValueError, "MUST be a hexadecimal commit id"):
                     report._document_at(ROOT, revision)
 
     def test_option_like_base_reports_and_exits_zero(self):

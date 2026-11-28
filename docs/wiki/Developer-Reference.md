@@ -24,7 +24,7 @@ job summary lists removed paths and operations, removed 2xx responses, 2xx
 response fields that are removed or no longer required, and request fields
 or bodies that are newly required. The list is advisory before 1.0 and never
 fails the pull request. Locally:
-`python scripts/ci/openapi_breaking.py --base origin/master`.
+`python scripts/ci/openapi_breaking.py --base "$(git rev-parse origin/master)"`. `--base` takes a commit id only.
 
 ## UI design
 
