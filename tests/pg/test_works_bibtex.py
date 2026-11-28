@@ -446,6 +446,15 @@ class AnswerTests(BibtexTestCase):
         entry = self.bibtex(work)
         self.assertIn("  url = {https://example.org/b},\n", entry)
         self.assertIn("  urldate = {2005-06-07},\n", entry)
+        for stored, written in (("2005-6-7", "2005-06-07"), ("yesterday", None), ("2005-02-30", None),
+                                ("2005-06-070", None), ("2005-06", None)):
+            with self.subTest(stored=stored):
+                self.sql("UPDATE prks.manifestations SET urldate = %s WHERE id = %s", (stored, cited))
+                entry = self.bibtex(work)
+                if written:
+                    self.assertIn(f"  urldate = {{{written}}},\n", entry)
+                else:
+                    self.assertNotIn("urldate", entry)
 
     def test_cite_keys(self) -> None:
         cases: list[tuple[str, Optional[dict[str, str]], Optional[str], str]] = [

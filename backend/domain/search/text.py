@@ -67,7 +67,8 @@ LOGGER = logging.getLogger("prks.search.text")
 KIND = "text.extract"
 # Bump when the extracted text of the same bytes would change; a row of an
 # older version is then stale and re-extracted by the rebuild. Version 2
-# reads the same text as version 1, so most version 1 rows stay (CURRENT_ROW).
+# reads the same text as version 1, so while this is 2 most version 1 rows
+# stay current (CURRENT_ROW).
 EXTRACTOR_VERSION = 2
 MAX_CHARS = 2_000_000
 # A tsvector holds at most 1 MiB; a text whose lexemes exceed it is halved
@@ -112,11 +113,12 @@ def drop_assets(scope: LibraryScope, asset_ids: list[str]) -> None:
 # -- the job ---------------------------------------------------------------------------
 
 # Version 1 could drop the truncated flag of a row that filled MAX_CHARS or
-# came out empty (#1041). Only such a row is read again; its other rows stay.
+# came out empty (#1041). Only such a row is read again; its other rows stay
+# until the version moves past 2.
 CURRENT_ROW: LiteralString = """
 t.content_sha256 = a.content_sha256
 AND (t.extractor_version = %(version)s
-     OR (t.extractor_version = 1 AND (t.truncated OR t.status = 'failed'
+     OR (t.extractor_version = 1 AND %(version)s = 2 AND (t.truncated OR t.status = 'failed'
          OR (t.status = 'indexed' AND char_length(t.text) < %(max_chars)s))))
 """
 
@@ -253,7 +255,8 @@ JOIN prks.assets a
 JOIN derived.asset_text t
   ON t.library_id = a.library_id AND t.asset_id = a.id AND t.content_sha256 = a.content_sha256
 WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND t.status = 'indexed'
-  AND t.extractor_version IN (1, %(version)s) AND t.doc @@ q.query
+  AND (t.extractor_version = %(version)s OR (t.extractor_version = 1 AND %(version)s = 2))
+  AND t.doc @@ q.query
 ORDER BY w.updated_at DESC, w.id COLLATE "C"
 LIMIT %(limit)s
 """

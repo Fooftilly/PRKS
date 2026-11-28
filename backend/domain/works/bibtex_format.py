@@ -11,6 +11,7 @@ DOIs stay verbatim, and cite keys keep only safe characters.
 
 from __future__ import annotations
 
+import datetime
 import re
 import unicodedata
 from typing import Any, Dict, List, Optional
@@ -181,6 +182,22 @@ def _brace_name_part(part: str) -> str:
     return lead + "{" + core + "}" + part[len(lead) + len(core):]
 
 
+_ACCESS_DATE_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
+
+
+def _bibtex_access_date(value: Any) -> str:
+    """The stored access date as ``YYYY-MM-DD``; "" unless it is a whole calendar date.
+
+    ``urldate`` is free text, and Biber drops a date field it cannot parse."""
+    match = _ACCESS_DATE_RE.fullmatch(str(value or "").strip())
+    if not match:
+        return ""
+    try:
+        return datetime.date(*(int(part) for part in match.groups())).isoformat()
+    except ValueError:
+        return ""
+
+
 def _bibtex_verbatim(value: Any) -> str:
     """A URL or DOI for a verbatim field: kept as typed, unsafe characters percent-encoded."""
     return _VERBATIM_UNSAFE_RE.sub(lambda m: "".join(f"%{b:02X}" for b in m.group().encode("utf-8")),
@@ -305,12 +322,12 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  doi = {{{_bibtex_verbatim(work['doi'])}}},\n"
     # BibLaTeX: url + urldate for @online; optional url for other types (e.g. PDF saved from web).
     url = _bibtex_verbatim(work.get("source_url"))
-    urldate = str(work.get("urldate") or "").strip()
+    urldate = _bibtex_access_date(work.get("urldate"))
     if _export("url"):
         if url:
             bibtex += f"  url = {{{url}}},\n"
         if urldate and (url or entry_type == "online"):
-            bibtex += f"  urldate = {{{esc(urldate)}}},\n"
+            bibtex += f"  urldate = {{{urldate}}},\n"
     if work.get('abstract') and _export("abstract"):
         bibtex += f"  abstract = {{{esc(work['abstract'])}}},\n"
     bibtex += "}"

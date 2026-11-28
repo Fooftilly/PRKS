@@ -166,6 +166,8 @@ class ExtractionTests(TextTestCase):
         self.assertEqual(self.found("versioned"), [])
         self.sql("UPDATE derived.asset_text SET extractor_version = 1")
         self.assertEqual(self.found("versioned"), [work])
+        with mock.patch.object(search_text, "EXTRACTOR_VERSION", 3):
+            self.assertEqual(self.found("versioned"), [])
 
     def test_a_text_too_long_for_a_tsvector_is_cut_and_marked(self) -> None:
         work = self.pdf_work("Long", "")
@@ -204,6 +206,18 @@ class ExtractionTests(TextTestCase):
         self.assertEqual([(r["text"], r["truncated"]) for r in self.rows(full)], [("abcdefgh", True)])
         self.assertEqual([(r["text"], r["truncated"]) for r in self.rows(empty)], [("abcdefgh", True)])
         self.assertEqual([r["truncated"] for r in self.rows(current)], [False])
+
+    def test_a_version_past_2_reads_every_version_1_row_again(self) -> None:
+        work = self.pdf_work("Short", "short words")
+        self.run_jobs()
+        self.sql("UPDATE derived.asset_text SET extractor_version = 1")
+        with mock.patch.object(search_text, "EXTRACTOR_VERSION", 3):
+            self.command(lambda scope: search_text.queue.enqueue_library_job(
+                scope, search_text.KIND, {"asset_id": self.asset(work)["id"]}))
+            self.extracted.clear()
+            self.run_jobs()
+        self.assertEqual(len(self.extracted), 1)
+        self.assertEqual(self.scalar("SELECT extractor_version FROM derived.asset_text"), 3)
 
     def test_another_librarys_pdf_is_never_found(self) -> None:
         mine = self.pdf_work("Mine", "shared words", "m.pdf")
