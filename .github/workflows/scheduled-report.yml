@@ -6,11 +6,19 @@ name: Scheduled test report
 # failure, comments on it while it keeps failing, and closes it on the next
 # pass (scripts/ci/scheduled_report.py). Mutation survivors are reported by
 # mutation-testing.yml itself, on its standing "Mutation testing report" issue.
+# Once a week the ci-report job edits the standing "CI cost and failure
+# report" comment: gate runs by class, job-minutes and advisory findings.
 #
 # workflow_run always runs this file from the default branch, never from a
 # pull request, and only for scheduled runs, so the issue token never meets
-# pull request code. The watched workflows stay unchanged.
+# pull request code. The watched workflows stay unchanged. The weekly report
+# runs on schedule, or by hand on master only.
 on:
+  schedule:
+    # Monday 06:41 local time, after the night jobs.
+    - cron: "41 6 * * 1"
+      timezone: Europe/Podgorica
+  workflow_dispatch:
   workflow_run: # zizmor: ignore[dangerous-triggers] default-branch code only, never checks out the triggering run
     workflows:
       - PRKS Test Gate
@@ -56,3 +64,29 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion == 'success' && 'success' || 'failure' }}
         run: python3 scripts/ci/scheduled_report.py failure --workflow "$WORKFLOW" --run-id "$RUN_ID" --conclusion "$CONCLUSION"
+
+  ci-report:
+    name: Weekly CI report
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' }}
+    concurrency:
+      group: ci-report
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write # edit the standing report comment, post a notice for what is new
+      actions: read # list runs, jobs and artifacts, download advisory summaries
+    steps:
+      - name: Checkout PRKS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Edit the weekly CI report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          # Keys the Grype and Schemathesis fingerprints in the public state block.
+          CI_REPORT_KEY: ${{ secrets.CI_REPORT_KEY }}
+        run: python3 scripts/ci/scheduled_report.py ci --run-id "$RUN_ID"

@@ -3,14 +3,17 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from backend.api_contract.openapi import openapi_document
+from scripts.ci.scheduled_report import ScanDidNotRun, parse_schemathesis
 from scripts.ci.schemathesis_pilot import (
     CLI_TIMEOUT, DOCUMENT, MAX_EXAMPLES, METHOD, OPERATION, ROUTE,
-    command, read_json, scoped_contract,
+    command, findings_of, read_json, scoped_contract, write_summary,
 )
 
 
@@ -66,6 +69,22 @@ class SchemathesisPilotContracts(unittest.TestCase):
             read_json("https://example.com", "/api/publishers?used=1")
         with self.assertRaisesRegex(ValueError, "unexpected"):
             read_json("http://127.0.0.1:5000", "/api/works")
+
+    def test_a_scan_that_never_tested_the_api_has_no_findings_and_is_incomplete(self):
+        location = "GET /api/publishers"
+        for labels in (["cli_option"], ["schema_loading", "network_error"], []):
+            with self.subTest(labels=labels):
+                self.assertIsNone(findings_of(labels, location))
+        self.assertEqual(findings_of(["cli_option", "unexpected_status"], location),
+                         [("unexpected_status", location)])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "summary.json"
+            with mock.patch.dict(os.environ, {"PRKS_SCHEMATHESIS_SUMMARY": str(path)}):
+                write_summary([], complete=False)
+                with self.assertRaises(ScanDidNotRun):
+                    parse_schemathesis(path.read_bytes())
+                write_summary([("unexpected_status", location)])
+                self.assertEqual(parse_schemathesis(path.read_bytes()), {("unexpected_status", location)})
 
 
 if __name__ == "__main__":

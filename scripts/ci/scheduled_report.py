@@ -21,24 +21,46 @@ Two reports, both stdlib-only and driven by the workflow's ``GITHUB_TOKEN``:
     job (never run for a pull request) updates the issue. On pull requests a
     dry run checks that every target handed over a result.
 
+``ci``
+    Once a week, one comment, edited in place, on the standing issue "CI cost
+    and failure report" (label ``ci-report``): the last seven days of runs of
+    each gate workflow in ``CI_WORKFLOWS``, by class, with job-minutes, and the
+    findings of each advisory job in ``ADVISORIES``, read from the summary
+    artifact of its newest master run, as clean, failed, missing, stale or
+    incomplete. A cancelled run with a newer run in its concurrency group is
+    superseded: the expected cost of fast feedback, never a failure.
+    A finding is (tool, rule, location); the comment keeps the last findings in
+    a hidden state block, so each one is new, persistent or resolved. A new
+    comment, which notifies, is posted only for a new finding or a workflow
+    that newly fails on master.
+
 Usage::
 
     python scripts/ci/scheduled_report.py failure --workflow NAME --run-id ID --conclusion failure
     MUTATION_OUTPUTS='{...}' python scripts/ci/scheduled_report.py mutation --run-id ID [--dry-run]
+    python scripts/ci/scheduled_report.py ci --run-id ID [--dry-run]
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import http.client
+import io
 import json
+import math
 import os
 import re
 import sys
 import urllib.error
 import urllib.request
+import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import quote
 
 API_VERSION = "2022-11-28"
 FAILURE_LABEL = "scheduled-check"
@@ -46,9 +68,12 @@ MUTATION_LABEL = "mutation-report"
 MUTATION_TITLE = "Mutation testing report"
 # The E2E selection accuracy report (scripts/ci/e2e_selection_accuracy.py).
 ACCURACY_LABEL = "e2e-selection-report"
+CI_LABEL = "ci-report"
+CI_TITLE = "CI cost and failure report"
 # Only the workflow token's own comments are state; anyone else's marker is ignored.
 REPORTER_LOGIN = "github-actions[bot]"
-_LABEL_COLORS = {FAILURE_LABEL: "d73a4a", MUTATION_LABEL: "fbca04", ACCURACY_LABEL: "0e8a16"}
+_LABEL_COLORS = {FAILURE_LABEL: "d73a4a", MUTATION_LABEL: "fbca04", ACCURACY_LABEL: "0e8a16",
+                 CI_LABEL: "5319e7"}
 _FOOTER = "\n\n---\n_Posted by `scripts/ci/scheduled_report.py`._"
 _TARGET = re.compile(r"[a-z0-9-]{1,40}\Z")
 _STATE = re.compile(r"<!-- mutation-report:([a-z0-9-]+) survived=(\d+) -->")
@@ -62,6 +87,15 @@ class ApiError(Exception):
 
 class Client(Protocol):
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any: ...
+
+
+class ArtifactClient(Client, Protocol):
+    def download(self, path: str, limit: int) -> bytes: ...
+
+
+class _KeepRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
 
 
 class GitHubClient:
@@ -94,6 +128,40 @@ class GitHubClient:
         except (OSError, http.client.HTTPException) as error:
             raise ApiError(0, method, path, type(error).__name__) from None
         return json.loads(raw) if raw else None
+
+    def download(self, path: str, limit: int) -> bytes:
+        """The bytes behind a redirecting endpoint (an artifact zip), at most ``limit``."""
+        request = urllib.request.Request(
+            f"{self._base}/{path.lstrip('/')}", method="GET",
+            headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {self._token}",
+                     "X-GitHub-Api-Version": API_VERSION, "User-Agent": "prks-scheduled-report"},
+        )
+        location = ""
+        try:
+            # The token is for the API only: the storage URL it redirects to is signed.
+            with urllib.request.build_opener(_KeepRedirect).open(request, timeout=30) as response:  # nosec B310
+                return _bounded(response, limit, path)
+        except urllib.error.HTTPError as error:
+            location = error.headers.get("Location", "") if error.code in (301, 302, 303, 307, 308) else ""
+            if not location.startswith("https://"):
+                raise ApiError(error.code, "GET", path) from None
+        except (OSError, http.client.HTTPException) as error:
+            raise ApiError(0, "GET", path, type(error).__name__) from None
+        try:
+            storage = urllib.request.Request(location, headers={"User-Agent": "prks-scheduled-report"})
+            with urllib.request.urlopen(storage, timeout=60) as response:  # nosec B310
+                return _bounded(response, limit, path)
+        except urllib.error.HTTPError as error:
+            raise ApiError(error.code, "GET", path, "artifact storage") from None
+        except (OSError, http.client.HTTPException) as error:
+            raise ApiError(0, "GET", path, type(error).__name__) from None
+
+
+def _bounded(response: Any, limit: int, path: str) -> bytes:
+    raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ApiError(0, "GET", path, "the download exceeds its size limit")
+    return bytes(raw)
 
 
 def _find_issue(client: Client, label: str, title: str, state: str = "open") -> dict[str, Any] | None:
@@ -292,6 +360,742 @@ def report_mutation(client: Client, number: int, result: MutationResult, run_url
     return f"{result.target}: {survived} survivors"
 
 
+# --- CI report --------------------------------------------------------------
+
+# The gate workflows a pull request waits for (master CI runs them too).
+CI_WORKFLOWS = (
+    "test-gate.yml",
+    "e2e-gate.yml",
+    "static-analysis.yml",
+    "sonarcloud.yml",
+    "e2e-classic-distribution-gate.yml",
+)
+# Jobs that only check their dependencies' results (``needs`` with
+# ``always()``): their failure follows the failure of a dependency.
+AGGREGATORS = {
+    "e2e-gate.yml": frozenset({"Full E2E gate"}),
+    "test-gate.yml": frozenset({"PostgreSQL helper tests"}),
+}
+CI_DAYS = 7
+# A gate runs several hundred times a week: job-minutes come from this many
+# runs per workflow, spread evenly over the week, to stay inside the token's
+# hourly request budget.
+CI_SAMPLE = 60
+# Failed runs per workflow whose jobs are read to find infrastructure failures.
+CI_FAILED_READ = 60
+# GitHub returns at most this many runs for one filtered run search.
+RUN_CAP = 1000
+BRANCH = "master"
+# Runs of master itself. A pull request (a fork's ``master`` branch included)
+# is never one.
+MASTER_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
+CI_CLASSES = ("passed", "superseded", "cancelled", "infrastructure", "flaky", "regression", "failed", "other")
+_FAILED = frozenset({"failure", "timed_out", "startup_failure"})
+_SETUP_STEP = re.compile(r"(Set up job|Initialize containers|Set ?up\b|Checkout\b|Install\b)", re.IGNORECASE)
+_CI_MARKER = "<!-- ci-report -->"
+_CI_STATE = re.compile(r"<!-- ci-report-state (\{.*?\}) -->", re.DOTALL)
+_UNSAFE = re.compile(r"[^A-Za-z0-9 _.,:;/@#+=()\[\]{}*~'!?$%&^-]")
+_HASH = re.compile(r"[0-9a-f]{12}\Z")
+# The state keeps every finding as a short hash, and the text of only this
+# many per tool: a comment holds at most 65536 characters.
+MAX_TEXT = 40
+MAX_ROWS = 40
+MAX_COMMENT = 65_000
+MAX_ARTIFACT_BYTES = 40 * 1024 * 1024
+MAX_SUMMARY_BYTES = 24 * 1024 * 1024
+_GRYPE_SEVERITIES = frozenset({"Critical", "High"})
+# A scan's state in the report. Only clean and failed are read results.
+SCAN_STATES = ("clean", "failed", "missing", "stale", "incomplete")
+
+Finding = tuple[str, str]
+
+
+def _text(value: Any, limit: int) -> str:
+    """A rule or location as one safe table cell: no Markdown, HTML or comment end."""
+    return _UNSAFE.sub("?", " ".join(str(value).split()))[:limit] or "-"
+
+
+def _finding(rule: Any, location: Any) -> Finding:
+    """A finding as the tool reports it: its identity, never cut or rewritten."""
+    return str(rule), str(location)
+
+
+def display(finding: Finding) -> Finding:
+    """The bounded, safe text of a finding, for the report only."""
+    return _text(finding[0], 60), _text(finding[1], 100)
+
+
+def fingerprint(tool: str, finding: Finding, key: bytes | None = None) -> str:
+    """The finding's identity, from the complete tool, rule and location.
+
+    With ``key`` it is an HMAC: the state block is public, and an unkeyed hash
+    of a CVE id and a package name can be found again by trying them all.
+    """
+    payload = json.dumps([tool, *finding]).encode()
+    digest = hmac.new(key, payload, hashlib.sha256) if key else hashlib.sha256(payload)
+    return digest.hexdigest()[:12]
+
+
+def key_version(key: bytes | None) -> str | None:
+    """A non-secret name of the key: a new key takes a fresh baseline, not a flood of notices."""
+    return hmac.new(key, b"prks-ci-report-key-version", hashlib.sha256).hexdigest()[:8] if key else None
+
+
+def parse_grype(raw: bytes) -> set[Finding]:
+    matches = json.loads(raw)["matches"]
+    return {
+        _finding(match["vulnerability"]["id"], match["artifact"]["name"])
+        for match in matches
+        if match["vulnerability"].get("severity") in _GRYPE_SEVERITIES
+    }
+
+
+class ScanDidNotRun(ValueError):
+    """The summary says the scan stopped before it tested anything."""
+
+
+def parse_schemathesis(raw: bytes) -> set[Finding]:
+    data = json.loads(raw)
+    if data.get("format") != "prks-schemathesis-summary-v1":
+        raise ValueError("unknown Schemathesis summary format")
+    if data.get("complete") is not True:
+        raise ScanDidNotRun("the scan did not run")
+    return {_finding(item["rule"], item["location"]) for item in data["findings"]}
+
+
+def parse_axe(raw: bytes) -> set[Finding]:
+    return {
+        _finding(rule["rule"], surface["surface"])
+        for surface in json.loads(raw)["surfaces"] for rule in surface["violations"]
+    }
+
+
+def parse_visual(raw: bytes) -> set[Finding]:
+    return {_finding("visual-diff", scene) for scene, entry in json.loads(raw).items() if not entry["passed"]}
+
+
+def parse_knip(raw: bytes) -> set[Finding]:
+    found: set[Finding] = set()
+    for row in json.loads(raw)["issues"]:
+        for kind, items in row.items():
+            if kind in ("file", "owners") or not isinstance(items, list):
+                continue
+            for item in items:
+                group = item if isinstance(item, list) else [item]
+                names = ",".join(f"{entry.get('namespace') or ''}{'.' if entry.get('namespace') else ''}"
+                                 f"{entry.get('name') or ''}" for entry in group)
+                found.add(_finding(kind, f"{row['file']}:{names}" if names else row["file"]))
+    return found
+
+
+def parse_import_linter(raw: bytes) -> set[Finding]:
+    text = raw.decode("utf-8", "replace")
+    if not re.search(r"^Contracts: \d+ kept, \d+ broken\.$", text, re.MULTILINE):
+        raise ValueError("the Import Linter output has no contract summary")
+    return {_finding(name, ".importlinter") for name in re.findall(r"^(.+) BROKEN$", text, re.MULTILINE)}
+
+
+@dataclass(frozen=True)
+class Advisory:
+    tool: str
+    workflow: str
+    artifact: str
+    member: str
+    parse: Callable[[bytes], set[Finding]]
+    # The scan's job, when its workflow runs other jobs too.
+    job: str | None = None
+    # Vulnerability and request details never go in a public issue (AGENTS.md,
+    # SECURITY.md): the comment shows counts only, and the state keyed hashes.
+    private: bool = False
+
+
+ADVISORIES = (
+    Advisory("grype", "runtime-sbom-pilot.yml", "prks-runtime-grype-advisory",
+             "prks-runtime.grype.json", parse_grype, private=True),
+    Advisory("schemathesis", "schemathesis-readonly-pilot.yml", "schemathesis-readonly-summary",
+             "prks-schemathesis-summary.json", parse_schemathesis, private=True),
+    Advisory("schemathesis-mutations", "schemathesis-mutations.yml", "schemathesis-mutations-summary",
+             "prks-schemathesis-summary.json", parse_schemathesis, private=True),
+    Advisory("axe", "axe-playwright-advisory.yml", "synthetic-axe-advisory", "prks-axe-advisory.json", parse_axe),
+    Advisory("visual", "visual-regression-pilot.yml", "synthetic-local-visual",
+             "prks-visual-results.json", parse_visual),
+    Advisory("knip", "static-analysis.yml", "knip-advisory", "prks-knip.json", parse_knip,
+             job="Knip unused code (advisory)"),
+    Advisory("import-linter", "static-analysis.yml", "import-linter-advisory",
+             "prks-import-linter.txt", parse_import_linter, job="Import Linter layer contracts (advisory)"),
+)
+
+
+@dataclass(frozen=True)
+class AdvisoryRead:
+    tool: str
+    state: str
+    run_url: str | None = None
+    findings: frozenset[Finding] | None = None
+    note: str = ""
+    minutes: float | None = None
+
+
+def _time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
+def _paged(client: Client, path: str, key: str, pages: int = 20) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for page in range(1, pages + 1):
+        batch = (client.request("GET", f"{path}&per_page=100&page={page}") or {}).get(key) or []
+        found += batch
+        if len(batch) < 100:
+            break
+    return found
+
+
+def on_master(run: dict[str, Any], repo: str) -> bool:
+    """A run of this repository's master itself, not a pull request from a branch named master."""
+    return (run.get("head_branch") == BRANCH and run.get("event") in MASTER_EVENTS
+            and (run.get("head_repository") or {}).get("full_name") == repo)
+
+
+def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
+    """The run's concurrency group as its workflow names it, or None when no newer run cancels it."""
+    event = run.get("event")
+    attempt = int(run.get("run_attempt") or 1)
+    if event == "pull_request":
+        numbers = [pr.get("number") for pr in run.get("pull_requests") or []]
+        # A fork's pull request lists no number: its repository and branch name it.
+        key = f"pr-{numbers[0]}" if numbers else \
+            f"pr-{(run.get('head_repository') or {}).get('full_name')}:{run.get('head_branch')}"
+    else:
+        key = f"ref-{run.get('head_branch')}"
+    if workflow == "test-gate.yml":
+        lane = "nightly" if event == "schedule" else key
+        return f"{lane}-{run.get('id') if attempt > 1 else 'first'}"
+    if workflow == "e2e-gate.yml":
+        if event == "workflow_dispatch":
+            return None
+        return (f"rerun-{run.get('head_sha')}-" if attempt > 1 else "") + key
+    if workflow == "e2e-classic-distribution-gate.yml":
+        return key if event == "pull_request" else None
+    return key
+
+
+CLASSIC = "e2e-classic-distribution-gate.yml"
+CLASSIC_SHARD = "Packaged classic bundles ("
+CLASSIC_SMOKE = "Packaged classic smoke"
+
+Jobs = Callable[[dict[str, Any]], list[dict[str, Any]]]
+
+
+def run_scope(workflow: str, run: dict[str, Any], jobs: Jobs | None = None) -> str:
+    """What the run tests: a pass proves nothing about a run that tested more.
+
+    A pull request runs a plan (docs-only, affected E2E, packaged smoke) that
+    may skip part of the gate. The nightly test gate repeats the unit tests and
+    skips the PostgreSQL shards. A classic distribution dispatch may run only
+    the packaged smoke, and the run API does not show its inputs, so its jobs
+    say: the full packaged shards, or the smoke job alone. A pass whose scope
+    is unknown clears nothing; a failure whose tests never ran counts as full.
+    """
+    if run.get("event") == "pull_request":
+        return "pull-request"
+    if workflow == "test-gate.yml" and run.get("event") == "schedule":
+        return "nightly-unit"
+    if workflow != CLASSIC:
+        return "full"
+    attempt = int(run.get("run_attempt") or 1)
+    ran = {str(job.get("name", "")) for job in (jobs(run) if jobs else [])
+           if int(job.get("run_attempt") or attempt) == attempt
+           and job.get("conclusion") not in (None, "skipped")}
+    if any(name.startswith(CLASSIC_SHARD) for name in ran):
+        return "full"
+    if CLASSIC_SMOKE in ran:
+        return "smoke"
+    return "unknown" if run.get("conclusion") == "success" else "full"
+
+
+def job_minutes(jobs: list[dict[str, Any]]) -> float:
+    total = 0.0
+    for job in jobs:
+        start, end = _time(job.get("started_at")), _time(job.get("completed_at"))
+        if start and end and end > start:
+            total += (end - start).total_seconds() / 60
+    return total
+
+
+def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int, aggregators: frozenset[str] = frozenset()) -> bool:
+    """Every failed job of the attempt timed out, lost its runner or failed in a setup step.
+
+    An aggregator fails because a dependency failed, so it follows that
+    dependency; an aggregator that failed alone failed on its own.
+    """
+    failed = [job for job in jobs if job.get("run_attempt", attempt) == attempt
+              and job.get("conclusion") in ("failure", "timed_out")]
+    if any(job.get("name") not in aggregators for job in failed):
+        failed = [job for job in failed if job.get("name") not in aggregators]
+    for job in failed:
+        if job.get("conclusion") == "timed_out":
+            continue
+        if job.get("name") in aggregators:
+            return False
+        steps = [step for step in job.get("steps") or [] if step.get("conclusion") in ("failure", "timed_out")]
+        if steps and not _SETUP_STEP.match(str(steps[0].get("name", ""))):
+            return False
+    return bool(failed)
+
+
+class _Jobs:
+    """Each run's jobs, all attempts, read once."""
+
+    def __init__(self, client: Client) -> None:
+        self._client = client
+        self._cache: dict[int, list[dict[str, Any]]] = {}
+
+    def __call__(self, run: dict[str, Any]) -> list[dict[str, Any]]:
+        run_id = int(run["id"])
+        if run_id not in self._cache:
+            self._cache[run_id] = _paged(self._client, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
+        return self._cache[run_id]
+
+
+def _started(run: dict[str, Any]) -> str:
+    return str(run.get("run_started_at") or run.get("created_at") or "")
+
+
+def _superseded(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]]) -> bool:
+    """A newer run started in the cancelled run's concurrency group."""
+    group = concurrency_group(workflow, run)
+    if group is None:
+        return False
+    return any(other["id"] != run["id"] and _started(other) > _started(run)
+               and concurrency_group(workflow, other) == group for other in runs)
+
+
+def _passed_later(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]], jobs: Jobs | None) -> bool:
+    """A later run of the same SHA and the same scope passed."""
+    created = str(run.get("created_at", ""))
+    scope = run_scope(workflow, run, jobs)
+    return any(other["id"] != run["id"] and str(other.get("created_at", "")) > created
+               and other.get("head_sha") == run.get("head_sha") and other.get("conclusion") == "success"
+               and run_scope(workflow, other, jobs) == scope for other in runs)
+
+
+def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], runs: list[dict[str, Any]],
+                 jobs: Jobs | None, scope_jobs: Jobs | None = None) -> str:
+    """One completed run's class. ``jobs`` is None when the failed-run read budget is spent.
+
+    ``scope_jobs`` reads the jobs that tell a classic run's scope; it is read
+    only for the classic gate, so the job reads stay bounded.
+    """
+    conclusion = run.get("conclusion")
+    attempt = int(run.get("run_attempt") or 1)
+    if conclusion == "success":
+        for previous in range(attempt - 1, 0, -1):
+            earlier = client.request("GET", f"actions/runs/{run['id']}/attempts/{previous}") or {}
+            if earlier.get("conclusion") in _FAILED:
+                return "flaky"
+        return "passed"
+    if conclusion == "cancelled":
+        return "superseded" if _superseded(workflow, run, runs) else "cancelled"
+    if conclusion not in _FAILED:
+        # skipped, neutral, stale, action_required: neither a pass nor a failure.
+        return "other"
+    aggregators = AGGREGATORS.get(workflow, frozenset())
+    if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
+        return "infrastructure"
+    if _passed_later(workflow, run, runs, scope_jobs):
+        return "flaky"
+    if on_master(run, repo):
+        return "regression"
+    return "failed"
+
+
+@dataclass(frozen=True)
+class WorkflowCost:
+    workflow: str
+    counts: dict[str, int]
+    measured_runs: int
+    measured_minutes: dict[str, float]
+    weekly_minutes: float
+    regressing: bool
+    # The run search hit GitHub's result cap: the week's totals are incomplete.
+    capped: bool = False
+
+
+def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> WorkflowCost:
+    """Every run of the week, pull requests included, by class; job-minutes from a spread sample."""
+    stamp = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
+    runs = _paged(client, f"actions/workflows/{workflow}/runs?created={stamp}", "workflow_runs")
+    capped = len(runs) >= RUN_CAP
+    runs = [run for run in runs if (_time(run.get("created_at")) or since) >= since]
+    completed = sorted((run for run in runs if run.get("status") == "completed"),
+                       key=lambda run: str(run.get("created_at", "")), reverse=True)
+    jobs = _Jobs(client)
+    classes: dict[int, str] = {}
+    failed_read = 0
+    for run in completed:
+        budget = jobs if failed_read < CI_FAILED_READ else None
+        if run.get("conclusion") in _FAILED:
+            failed_read += 1
+        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget, jobs)
+    counts = {name: 0 for name in CI_CLASSES}
+    for name in classes.values():
+        counts[name] += 1
+    step = max(1, math.ceil(len(completed) / CI_SAMPLE))
+    sample = completed[::step]
+    minutes = {name: 0.0 for name in CI_CLASSES}
+    for run in sample:
+        minutes[classes[int(run["id"])]] += job_minutes(jobs(run))
+    measured = sum(minutes.values())
+    weekly = measured * len(completed) / len(sample) if sample else 0.0
+    # The newest comparable master run of each scope decides: a nightly unit
+    # pass never clears a full gate's failure.
+    newest: dict[str, str] = {}
+    for run in completed:
+        if on_master(run, repo) and classes[int(run["id"])] not in ("superseded", "cancelled", "other"):
+            scope = run_scope(workflow, run, jobs)
+            if scope != "unknown":
+                newest.setdefault(scope, classes[int(run["id"])])
+    regressing = "regression" in newest.values()
+    return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing, capped)
+
+
+def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo: str,
+                  since: datetime) -> AdvisoryRead:
+    """The scan's state and findings, from the summary artifact of its newest master run."""
+    listed = client.request("GET", f"actions/workflows/{advisory.workflow}/runs?branch={BRANCH}"
+                                   "&event=workflow_dispatch&per_page=20") or {}
+    run = next((run for run in listed.get("workflow_runs") or [] if on_master(run, repo)), None)
+    if run is None:
+        return AdvisoryRead(advisory.tool, "missing", note="no master run")
+    run_url = f"{server}/{repo}/actions/runs/{int(run['id'])}"
+
+    def result(state: str, note: str = "", findings: frozenset[Finding] | None = None,
+               minutes: float | None = None) -> AdvisoryRead:
+        return AdvisoryRead(advisory.tool, state, run_url, findings, note, minutes)
+
+    if run.get("status") != "completed":
+        return result("incomplete", "run in progress")
+    if run.get("conclusion") not in ("success", "failure", "timed_out"):
+        return result("incomplete", f"run {_text(run.get('conclusion'), 20)}")
+    if (_time(run.get("created_at")) or since) < since:
+        return result("stale", "newest master run is older than the report window")
+    jobs = _paged(client, f"actions/runs/{int(run['id'])}/jobs?filter=all", "jobs")
+    if advisory.job is not None:
+        jobs = [job for job in jobs if job.get("name") == advisory.job]
+        if not jobs:
+            return result("incomplete", "no scan job in the run")
+    minutes = job_minutes(jobs)
+    latest = max((int(job.get("run_attempt") or 1) for job in jobs), default=1)
+    job_failed = any(job.get("conclusion") in ("failure", "timed_out") for job in jobs
+                     if int(job.get("run_attempt") or 1) == latest)
+    artifacts = (client.request("GET", f"actions/runs/{int(run['id'])}/artifacts?name={advisory.artifact}")
+                 or {}).get("artifacts") or []
+    artifact = next((item for item in artifacts if item.get("name") == advisory.artifact), None)
+    if artifact is None:
+        return result("incomplete", f"no `{advisory.artifact}` artifact", minutes=minutes)
+    if artifact.get("expired"):
+        return result("stale", "artifact expired", minutes=minutes)
+    if int(artifact.get("size_in_bytes") or 0) > MAX_ARTIFACT_BYTES:
+        return result("incomplete", "artifact too large", minutes=minutes)
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(client.download(f"actions/artifacts/{int(artifact['id'])}/zip",
+                                                             MAX_ARTIFACT_BYTES)))
+        member = next((info for info in archive.infolist()
+                       if info.filename.rsplit("/", 1)[-1] == advisory.member), None)
+        if member is None:
+            return result("incomplete", f"no `{advisory.member}` in the artifact", minutes=minutes)
+        if member.file_size > MAX_SUMMARY_BYTES:
+            return result("incomplete", "summary too large", minutes=minutes)
+        findings = frozenset(advisory.parse(archive.read(member)))
+    except ApiError as error:
+        return result("incomplete", f"download failed (HTTP {error.status})", minutes=minutes)
+    except ScanDidNotRun:
+        return result("incomplete", "the scan did not run", minutes=minutes)
+    except (zipfile.BadZipFile, ValueError, KeyError, TypeError, AttributeError):
+        return result("incomplete", "partial or unreadable summary", minutes=minutes)
+    if findings:
+        return result("failed", findings=findings, minutes=minutes)
+    if job_failed:
+        return result("incomplete", "the scan failed without a finding", minutes=minutes)
+    return result("clean", findings=findings, minutes=minutes)
+
+
+def ci_state(body: str) -> dict[str, Any] | None:
+    """The findings and regressions of the last report, from its hidden state block."""
+    match = _CI_STATE.search(body or "")
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(1))
+        findings: dict[str, set[str]] = {}
+        texts: dict[str, Finding] = {}
+        for tool, entry in data["findings"].items():
+            hashes = {str(value) for value in entry["h"]}
+            if not all(_HASH.fullmatch(value) for value in hashes):
+                return None
+            findings[str(tool)] = hashes
+            for value, (rule, location) in entry["t"].items():
+                texts[str(value)] = (str(rule), str(location))
+        regressions = {str(name) for name in data["regressions"]}
+        version = data.get("kv")
+        if version is not None and not re.fullmatch(r"[0-9a-f]{8}", str(version)):
+            return None
+        generation = data.get("gen", 0)
+        if type(generation) is not int or generation < 0:
+            return None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"findings": findings, "texts": texts, "regressions": regressions, "kv": version,
+            "gen": generation}
+
+
+def _minutes(value: float) -> str:
+    return f"{value:,.0f}"
+
+
+def _share(part: float, total: float) -> str:
+    return f"{part / total:.0%}" if total else "-"
+
+
+def _private_summary(tool: str, findings: frozenset[Finding]) -> str:
+    """Counts only: Grype above its severity floor, Schemathesis by failure category."""
+    if tool == "grype":
+        return f"{len(findings)} Critical/High"
+    counts: dict[str, int] = {}
+    for rule, _ in findings:
+        counts[_text(rule, 60)] = counts.get(_text(rule, 60), 0) + 1
+    return f"{len(findings)}: " + ", ".join(f"`{rule}` {count}" for rule, count in sorted(counts.items()))
+
+
+def _private_scan(read: AdvisoryRead, before: set[str], key: bytes | None, source: str,
+                  minutes: str) -> tuple[str, set[str] | None, int]:
+    """A private scan's row, its keyed fingerprints (None without a key) and its count of new findings."""
+    findings = read.findings or frozenset()
+    summary = _private_summary(read.tool, findings) if findings else "0"
+    if key is None:
+        kept = f"; {len(before)} kept from the last report" if before else ""
+        return (f"| {read.tool} | {read.state} (no fingerprint key{kept}) | {source} | {minutes} | "
+                f"{summary} | - | - | - |"), None, 0
+    keys = {fingerprint(read.tool, finding, key) for finding in findings}
+    new_count = len(keys - before)
+    return (f"| {read.tool} | {read.state} | {source} | {minutes} | {summary} | {new_count} | "
+            f"{len(keys & before)} | {len(before - keys)} |"), keys, new_count
+
+
+def _workflow_cell(cost: WorkflowCost) -> str:
+    return f"{cost.workflow} (incomplete: {RUN_CAP:,}-run cap)" if cost.capped else cost.workflow
+
+
+def _cost_tables(costs: list[WorkflowCost]) -> list[str]:
+    """The runs-by-class table and the job-minutes table."""
+    header = " | ".join(name.capitalize() for name in CI_CLASSES)
+    lines = [f"| Workflow | Runs | {header} |", "| --- | ---: |" + " ---: |" * len(CI_CLASSES)]
+    for cost in costs:
+        cells = " | ".join(str(cost.counts[name]) for name in CI_CLASSES)
+        lines.append(f"| {_workflow_cell(cost)} | {sum(cost.counts.values())} | {cells} |")
+    lines += [
+        "",
+        "| Workflow | Runs measured | Job-min measured | Job-min per week (est.) | Superseded | Not passed |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for cost in costs:
+        total = sum(cost.measured_minutes.values())
+        superseded = cost.measured_minutes["superseded"]
+        not_passed = sum(cost.measured_minutes[name] for name in ("infrastructure", "flaky", "regression", "failed"))
+        lines.append(f"| {_workflow_cell(cost)} | {cost.measured_runs} | {_minutes(total)} | "
+                     f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
+    return lines
+
+
+def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
+               run_url: str, since: datetime, key: bytes | None = None) -> tuple[str, list[tuple[str, str]]]:
+    """The standing comment, and the notifying comment's rows as (change, row) (empty: no notice).
+
+    A change names what is new: a scan's fingerprints, or a gate that newly fails.
+
+    The hidden state shares the comment's size limit. A scan whose state does
+    not fit loses its lifecycle for this report, largest first: its row stays,
+    it sends no notice, and its next report takes a fresh baseline, so nothing
+    it dropped counts as resolved.
+    """
+    unavailable: set[str] = set()
+    while True:
+        body, notices, sizes = _ci_comment(costs, reads, previous, run_url, since, key, frozenset(unavailable))
+        if len(body) <= MAX_COMMENT:
+            return body, notices
+        if not sizes:
+            raise ValueError(f"the CI report has {len(body)} characters; a comment holds {MAX_COMMENT}")
+        unavailable.add(max(sizes, key=lambda tool: (sizes[tool], tool)))
+
+
+def _baseline(previous: dict[str, Any] | None, version: str | None, private: set[str],
+              unavailable: frozenset[str]) -> dict[str, set[str]]:
+    """The last report's fingerprints this report compares with.
+
+    A new key, or a state that no longer fits, starts that scan from a fresh baseline.
+    """
+    old: dict[str, set[str]] = dict(previous["findings"]) if previous else {}
+    if previous is not None and version is not None and previous.get("kv") != version:
+        for tool in private:
+            old.pop(tool, None)
+    for tool in unavailable:
+        old.pop(tool, None)
+    return old
+
+
+def _public_scan(read: AdvisoryRead, before: set[str], old_texts: dict[str, Finding], source: str,
+                 minutes: str) -> tuple[str, dict[str, Any], list[tuple[int, str]], list[tuple[str, str]]]:
+    """A public scan's row, state entry, finding rows and new-finding notice rows."""
+    current = {fingerprint(read.tool, finding): display(finding) for finding in read.findings or ()}
+    fresh = sorted(current.keys() - before, key=lambda h: current[h])
+    new = [current[h] for h in fresh]
+    persistent = sorted(current[h] for h in current.keys() & before)
+    resolved = sorted(old_texts.get(h, ("(not kept)", h)) for h in before - current.keys())
+    shown = sorted(current, key=lambda h: (h in before, current[h]))[:MAX_TEXT]
+    entry = {"h": sorted(current), "t": {h: list(current[h]) for h in sorted(shown)}}
+    row = (f"| {read.tool} | {read.state} | {source} | {minutes} | {len(current)} | {len(new)} | "
+           f"{len(persistent)} | {len(resolved)} |")
+    finding_rows = [(rank, f"| {status} | {read.tool} | `{rule}` | `{location}` |")
+                    for rank, status, items in ((0, "new", new), (1, "resolved", resolved),
+                                                (2, "persistent", persistent))
+                    for rule, location in items]
+    notices = [(f"{read.tool}:{h}", f"| new finding | {read.tool} | `{current[h][0]}` | `{current[h][1]}` |")
+               for h in fresh]
+    return row, entry, finding_rows, notices
+
+
+def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
+                run_url: str, since: datetime, key: bytes | None,
+                unavailable: frozenset[str]) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
+    private = {advisory.tool for advisory in ADVISORIES if advisory.private}
+    version = key_version(key)
+    old = _baseline(previous, version, private, unavailable)
+    old_texts: dict[str, Finding] = previous["texts"] if previous else {}
+    state: dict[str, dict[str, Any]] = {}
+    for tool, hashes in old.items():
+        state[tool] = {"h": sorted(hashes), "t": {h: list(old_texts[h]) for h in sorted(hashes) if h in old_texts}}
+    tool_rows: list[str] = []
+    finding_rows: list[tuple[int, str]] = []
+    notices: list[tuple[str, str]] = []
+    for read in reads:
+        before = old.get(read.tool, set())
+        source = f"[run]({read.run_url})" if read.run_url else "-"
+        minutes = _minutes(read.minutes) if read.minutes is not None else "-"
+        if read.findings is None:
+            kept = f"; {len(before)} kept from the last report" if before else ""
+            if read.tool in unavailable:
+                kept = "; lifecycle unavailable: state too large"
+            tool_rows.append(f"| {read.tool} | {read.state} ({read.note}{kept}) | {source} | {minutes} "
+                             f"| - | - | - | - |")
+            continue
+        if read.tool in unavailable:
+            tool_rows.append(f"| {read.tool} | {read.state} (lifecycle unavailable: state too large) | {source} | "
+                             f"{minutes} | {len(read.findings)} | - | - | - |")
+            continue
+        if read.tool in private:
+            row, keys, new_count = _private_scan(read, before, key, source, minutes)
+            tool_rows.append(row)
+            if keys is not None:
+                state[read.tool] = {"h": sorted(keys), "t": {}}
+            if previous is not None and read.tool in old and keys and new_count:
+                notices.append((f"{read.tool}:{','.join(sorted(keys - before))}",
+                                f"| new findings | {read.tool} | {new_count} new | - |"))
+            continue
+        row, state[read.tool], rows, new_notices = _public_scan(read, before, old_texts, source, minutes)
+        tool_rows.append(row)
+        finding_rows += rows
+        if previous is not None and read.tool in old:
+            notices += new_notices
+    regressing = sorted(cost.workflow for cost in costs if cost.regressing)
+    if previous is not None:
+        notices = [(f"regression:{name}", f"| fails on {BRANCH} | {name} | - | - |") for name in regressing
+                   if name not in previous["regressions"]] + notices
+
+    lines = [
+        _CI_MARKER,
+        f"### CI report: runs since {since:%Y-%m-%d %H:%M} UTC",
+        "",
+        f"Run: {run_url}",
+        "",
+        *_cost_tables(costs),
+        "",
+        "| Advisory scan | State | Newest master run | Job-min | Findings | New | Persistent | Resolved |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        *tool_rows,
+    ]
+    finding_rows.sort(key=lambda row: row[0])
+    if finding_rows:
+        lines += ["", "| Status | Tool | Rule | Location |", "| --- | --- | --- | --- |"]
+        lines += [row for _, row in finding_rows[:MAX_ROWS]]
+        if len(finding_rows) > MAX_ROWS:
+            lines.append(f"| … {len(finding_rows) - MAX_ROWS} more | | | |")
+    kept_version = version if version is not None else (previous or {}).get("kv")
+    # One more on each report that lands: a notice is the same notice only against the same baseline.
+    generation = (previous or {}).get("gen", 0) + 1
+    encoded = json.dumps({"findings": state, "regressions": regressing, "kv": kept_version, "gen": generation},
+                         sort_keys=True, separators=(",", ":"))
+    lines += ["", f"<!-- ci-report-state {encoded} -->"]
+    sizes = {tool: len(json.dumps(entry, separators=(",", ":"))) for tool, entry in state.items()
+             if tool not in unavailable}
+    return "\n".join(lines) + _FOOTER, notices, sizes
+
+
+CI_BODY = (
+    "The weekly **CI report** keeps one comment below, edited in place each week (an edit sends "
+    "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
+    "the advisory jobs on master.\n\n"
+    "A superseded run (cancelled because a newer run started in its concurrency group) is the expected cost "
+    "of fast feedback, not a failure. A new comment, which does notify, appears only for a new "
+    "advisory finding or a workflow that newly fails on master." + _FOOTER
+)
+
+
+def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
+              now: datetime | None = None, key: bytes | None = None) -> str:
+    """Build the week's report; edit the standing comment, and notify for what is new."""
+    since = (now or datetime.now(UTC)) - timedelta(days=CI_DAYS)
+    costs = [workflow_cost(client, workflow, repo, since) for workflow in CI_WORKFLOWS]
+    reads = [read_advisory(client, advisory, server, repo, since) for advisory in ADVISORIES]
+    issue = _open_issue(client, CI_LABEL, CI_TITLE)
+    ours: list[dict[str, Any]] = []
+    if issue is not None:
+        ours = [c for c in _comments(client, int(issue["number"]))
+                if (c.get("user") or {}).get("login") == REPORTER_LOGIN]
+    sticky = next((c for c in ours if str(c.get("body", "")).startswith(_CI_MARKER)), None)
+    previous = ci_state(sticky["body"]) if sticky else None
+    body, notices = ci_comment(costs, reads, previous, run_url, since, key)
+    notice = ""
+    posted = False
+    if notices:
+        # The same change against the same baseline is the same notice: if the
+        # standing comment failed to move after it was posted, it is not posted again.
+        # A finding that comes back after a report that landed is a new notice.
+        changes = sorted(change for change, _ in notices)
+        change = hashlib.sha256(json.dumps([(previous or {}).get("gen", 0), changes]).encode()).hexdigest()[:16]
+        marker = f"<!-- ci-report-notice {change} -->"
+        posted = any(marker in str(c.get("body", "")) for c in ours)
+        notice = "\n".join([f"**CI report: {len(notices)} new.** Run: {run_url}", "",
+                            "| What | Where | Rule | Location |", "| --- | --- | --- | --- |",
+                            *[row for _, row in notices[:MAX_ROWS]], "", marker]) + _FOOTER
+    if dry_run:
+        return body + ("\n\n" + notice if notice else "")
+    if issue is None:
+        issue = _create_issue(client, CI_LABEL, CI_TITLE, CI_BODY)
+    number = int(issue["number"])
+    if notice and not posted:
+        # Notify before the standing comment moves the baseline: if this post
+        # fails, the next run still sees the old state and notifies again.
+        client.request("POST", f"issues/{number}/comments", {"body": notice})
+    if sticky is None:
+        client.request("POST", f"issues/{number}/comments", {"body": body})
+    else:
+        client.request("PATCH", f"issues/comments/{sticky['id']}", {"body": body})
+    return f"#{number}: {len(notices)} new" if notices else f"#{number}: nothing new"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -303,6 +1107,9 @@ def main(argv: list[str] | None = None) -> int:
     mutation.add_argument("--run-id", type=int, required=True)
     mutation.add_argument("--dry-run", action="store_true",
                           help="only check that every target handed over a result (pull requests)")
+    ci = sub.add_parser("ci")
+    ci.add_argument("--run-id", type=int, required=True)
+    ci.add_argument("--dry-run", action="store_true", help="print the report; write nothing")
     args = parser.parse_args(argv)
 
     results: list[MutationResult] = []
@@ -326,6 +1133,10 @@ def main(argv: list[str] | None = None) -> int:
     run_url = f"{server}/{repo}/actions/runs/{args.run_id}"
     if args.command == "failure":
         print(report_failure(client, args.workflow, args.run_id, run_url, args.conclusion))
+        return 0
+    if args.command == "ci":
+        key = os.environ.get("CI_REPORT_KEY", "").encode() or None
+        print(report_ci(client, run_url, server, repo, dry_run=args.dry_run, key=key))
         return 0
     number = ensure_mutation_issue(client)
     for result in results:

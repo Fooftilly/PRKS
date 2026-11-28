@@ -76,6 +76,7 @@ jobs:
       - name: Scan the allowlisted families, writes included
         env:
           PRKS_TESTING: "1"
+          PRKS_SCHEMATHESIS_SUMMARY: ${{ runner.temp }}/prks-schemathesis-summary.json
         run: python scripts/ci/schemathesis_mutations.py
 
       - name: Summarize the mutation scan scope
@@ -93,3 +94,12 @@ jobs:
           - Unexpected 5xx, HTTP status, content-type and response-schema checks enabled
           - No raw generated HTTP requests or fuzz payloads are printed or uploaded
           EOF
+
+      - name: Retain the finding summary for the weekly CI report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: schemathesis-mutations-summary
+          path: ${{ runner.temp }}/prks-schemathesis-summary.json
+          retention-days: 7
+          if-no-files-found: warn

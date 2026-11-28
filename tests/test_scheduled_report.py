@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
 import re
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
+import zipfile
 from contextlib import redirect_stdout
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 from typing import Any
@@ -24,6 +29,8 @@ NOT_TEST_RUNS = (
     "codeql.yml", "zizmor.yml",
     "project3-agent-queue.yml", "project3-planning.yml", "project3-readiness.yml",
     "project3-view-sync.yml",
+    # Its own schedule is the weekly CI report, not a test run.
+    "scheduled-report.yml",
 )
 
 
@@ -286,6 +293,772 @@ class MutationReportTests(unittest.TestCase):
         self.assertIsNone(report.previous_survivors(body, "b"))
 
 
+NOW = datetime(2026, 11, 30, 6, 0, tzinfo=UTC)
+SINCE = NOW - timedelta(days=7)
+SHA = "a" * 40
+REPO = "o/r"
+
+
+def _at(hours: float, base: datetime = NOW) -> str:
+    return (base - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run(run_id: int, conclusion: str | None, *, branch: str = "feature", sha: str = SHA, hours: float = 10,
+         attempt: int = 1, event: str | None = None, pr: int | None = None, head: str = REPO) -> dict[str, Any]:
+    """A run; on master a dispatch, elsewhere a pull request numbered after its branch."""
+    event = event or ("workflow_dispatch" if branch == "master" else "pull_request")
+    numbers = [] if event != "pull_request" or head != REPO else [pr or sum(map(ord, branch))]
+    return {"id": run_id, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion,
+            "head_branch": branch, "head_sha": sha, "created_at": _at(hours), "run_attempt": attempt,
+            "event": event, "head_repository": {"full_name": head},
+            "pull_requests": [{"number": number} for number in numbers]}
+
+
+def _job(minutes: float, conclusion: str = "success", *, step: str | None = None, attempt: int = 1,
+         name: str = "job") -> dict[str, Any]:
+    steps = [{"number": 1, "name": "Set up job", "conclusion": "success"}]
+    if step:
+        steps.append({"number": 2, "name": step, "conclusion": "failure"})
+    return {"name": name, "started_at": _at(10), "completed_at": _at(10 - minutes / 60), "conclusion": conclusion,
+            "run_attempt": attempt, "steps": steps}
+
+
+def _zip(name: str, content: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+def _tool(name: str) -> report.Advisory:
+    return next(item for item in report.ADVISORIES if item.tool == name)
+
+
+class FakeCI(FakeGitHub):
+    """The runs, jobs and artifacts API on top of the issues fake."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.runs: dict[str, list[dict[str, Any]]] = {}
+        self.run_jobs: dict[int, list[dict[str, Any]]] = {}
+        self.attempts: dict[tuple[int, int], dict[str, Any]] = {}
+        self.artifacts: dict[int, list[dict[str, Any]]] = {}
+        self.blobs: dict[int, bytes] = {}
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        route = path.split("?", 1)[0]
+        page = int(match.group(1)) if (match := re.search(r"[?&]page=(\d+)", path)) else 1
+        if match := re.fullmatch(r"actions/workflows/([a-z0-9.-]+)/runs", route):
+            self.calls.append((method, route))
+            runs = self.runs.get(match.group(1), [])
+            if "branch=master" in path:
+                # GitHub filters by head branch name only, whoever's branch it is.
+                runs = [run for run in runs if run["head_branch"] == "master"
+                        and ("event=workflow_dispatch" not in path or run["event"] == "workflow_dispatch")]
+            return {"workflow_runs": runs[(page - 1) * 100:page * 100]}
+        if match := re.fullmatch(r"actions/runs/(\d+)/jobs", route):
+            self.calls.append((method, route))
+            return {"jobs": self.run_jobs.get(int(match.group(1)), [])[(page - 1) * 100:page * 100]}
+        if match := re.fullmatch(r"actions/runs/(\d+)/attempts/(\d+)", route):
+            self.calls.append((method, route))
+            return self.attempts[(int(match.group(1)), int(match.group(2)))]
+        if match := re.fullmatch(r"actions/runs/(\d+)/artifacts", route):
+            self.calls.append((method, route))
+            return {"artifacts": self.artifacts.get(int(match.group(1)), [])}
+        return super().request(method, path, body)
+
+    def download(self, path: str, limit: int) -> bytes:
+        self.calls.append(("DOWNLOAD", path))
+        return self.blobs[int(re.fullmatch(r"actions/artifacts/(\d+)/zip", path).group(1))]  # type: ignore[union-attr]
+
+    def publish(self, advisory: str, run_id: int, content: str, *, conclusion: str = "success",
+                job_conclusion: str = "success", hours: float = 10) -> None:
+        """A master run of the advisory's workflow whose artifact holds ``content``."""
+        tool = _tool(advisory)
+        self.runs[tool.workflow] = [_run(run_id, conclusion, branch="master", hours=hours)]
+        self.run_jobs[run_id] = [_job(5, job_conclusion, name=tool.job or "scan"), _job(2, name="other job")]
+        if tool.job is None:
+            self.run_jobs[run_id].pop()
+        self.artifacts[run_id] = [{"id": run_id, "name": tool.artifact, "size_in_bytes": 100, "expired": False}]
+        self.blobs[run_id] = _zip(tool.member, content)
+
+    def writes(self) -> list[tuple[str, str]]:
+        return [call for call in self.calls if call[0] in ("POST", "PATCH")]
+
+
+def _knip(*names: str) -> str:
+    return json.dumps({"issues": [{"file": "src/a.ts", "exports": [{"name": name, "line": 1} for name in names],
+                                   "types": []}] if names else []})
+
+
+def _ci(gh: FakeCI) -> str:
+    return report.report_ci(gh, URL, "https://github.com", REPO, now=NOW)
+
+
+def _sticky(gh: FakeCI) -> str:
+    (issue,) = gh.issues.values()
+    return next(body for body in gh.bodies(issue["number"]) if body.startswith("<!-- ci-report -->"))
+
+
+def _read(gh: FakeCI, tool: str) -> report.AdvisoryRead:
+    return report.read_advisory(gh, _tool(tool), "https://github.com", REPO, SINCE)
+
+
+class CIReportTests(unittest.TestCase):
+    def _cost(self, gh: FakeCI, workflow: str = "test-gate.yml") -> report.WorkflowCost:
+        return report.workflow_cost(gh, workflow, REPO, SINCE)
+
+    def _counts(self, **counts: int) -> dict[str, int]:
+        return {name: counts.get(name, 0) for name in report.CI_CLASSES}
+
+    def test_a_superseded_run_is_never_counted_as_a_failure(self):
+        gh = FakeCI()
+        gh.runs["static-analysis.yml"] = [
+            _run(9, None, branch="pr", hours=1),  # a newer run still in progress
+            _run(8, "cancelled", branch="pr", hours=2),
+            _run(7, "cancelled", branch="pr", hours=3),
+            _run(6, "success", branch="master", hours=4),
+            _run(5, "cancelled", branch="master", hours=5),
+            _run(4, "cancelled", branch="lonely", hours=6),
+        ]
+        gh.run_jobs = {8: [_job(10, "cancelled")], 7: [_job(5, "cancelled")], 5: [_job(20, "cancelled")]}
+        cost = self._cost(gh, "static-analysis.yml")
+        self.assertEqual(cost.counts, self._counts(passed=1, superseded=3, cancelled=1))
+        self.assertFalse(cost.regressing)
+        self.assertEqual(round(cost.measured_minutes["superseded"]), 35)
+        gh.runs = {name: list(gh.runs["static-analysis.yml"]) for name in report.CI_WORKFLOWS}
+        _ci(gh)
+        self.assertIn("| static-analysis.yml | 5 | 1 | 3 | 1 | 0 | 0 | 0 | 0 | 0 |", _sticky(gh))
+        self.assertIn('"regressions":[]', _sticky(gh))
+
+    def test_supersession_follows_each_workflows_concurrency_group(self):
+        runs = [
+            _run(10, "success", branch="shared", pr=2, hours=1),
+            _run(9, "cancelled", branch="shared", pr=1, hours=2),  # another PR with the same branch name
+            _run(8, "success", branch="shared", head="fork/r", hours=3),
+            _run(7, "cancelled", branch="shared", head="other/r", hours=4),  # another fork's PR
+            _run(6, "success", branch="master", event="schedule", hours=5),
+            _run(5, "cancelled", branch="master", hours=6),  # a dispatch is not in the nightly lane
+            _run(4, "success", branch="pr", hours=7, attempt=1),
+            _run(3, "cancelled", branch="pr", hours=8, attempt=2),  # a rerun has its own group
+        ]
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = runs
+        self.assertEqual(self._cost(gh).counts, self._counts(passed=4, cancelled=4))
+        # The E2E gate never cancels a dispatch; the classic gate cancels only pull requests.
+        dispatch = [_run(2, "success", branch="master", hours=1), _run(1, "cancelled", branch="master", hours=2)]
+        for workflow in ("e2e-gate.yml", "e2e-classic-distribution-gate.yml"):
+            with self.subTest(workflow=workflow):
+                gh.runs[workflow] = dispatch
+                self.assertEqual(self._cost(gh, workflow).counts, self._counts(passed=1, cancelled=1))
+        gh.runs["static-analysis.yml"] = dispatch
+        self.assertEqual(self._cost(gh, "static-analysis.yml").counts, self._counts(passed=1, superseded=1))
+
+    def test_a_pull_request_from_a_forks_master_is_not_master(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [
+            _run(3, "failure", branch="master", event="pull_request", head="fork/r", sha="f" * 40, hours=1),
+            _run(2, "success", branch="master", hours=2),
+            _run(1, "failure", branch="master", sha="b" * 40, hours=3),
+        ]
+        cost = self._cost(gh)
+        # The fork's failure is a pull request failure and stays in the week's totals.
+        self.assertEqual(cost.counts, self._counts(passed=1, failed=1, regression=1))
+        self.assertFalse(cost.regressing)
+        gh.runs["test-gate.yml"] = [
+            _run(3, "success", branch="master", event="pull_request", head="fork/r", sha="f" * 40, hours=1),
+            _run(2, "failure", branch="master", sha="b" * 40, hours=2),
+        ]
+        self.assertTrue(self._cost(gh).regressing)
+        # Nor is a fork's run read as an advisory baseline.
+        gh.runs["runtime-sbom-pilot.yml"] = [_run(5, "success", branch="master", event="workflow_dispatch",
+                                                  head="fork/r")]
+        self.assertEqual(_read(gh, "grype").state, "missing")
+
+    def test_failures_are_classed_by_cause(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [
+            _run(20, "success", branch="pr-b", sha="b" * 40, hours=1),
+            _run(19, "failure", branch="pr-b", sha="b" * 40, hours=2),  # passed on a later run of its SHA
+            _run(18, "success", branch="pr-c", hours=3, attempt=2),  # passed on a rerun
+            _run(17, "failure", branch="pr-d", hours=4),  # a setup step failed
+            _run(16, "failure", branch="pr-e", hours=5),  # a job hit its runner timeout
+            _run(15, "startup_failure", branch="pr-f", hours=6),
+            _run(14, "failure", branch="pr-g", sha="d" * 40, hours=7),  # a test failed
+            _run(13, "failure", branch="master", sha="c" * 40, hours=8),
+            _run(12, "skipped", branch="pr-h", hours=9),
+            _run(11, "action_required", branch="pr-i", hours=9),
+        ]
+        gh.attempts[(18, 1)] = {"conclusion": "failure"}
+        gh.run_jobs = {
+            17: [_job(3, "failure", step="Install Python E2E dependencies"), _job(1, "cancelled")],
+            16: [_job(30, "timed_out")],
+            14: [_job(9, "failure", step="Unit tests"), _job(2, "failure", step="Checkout PRKS")],
+            13: [_job(9, "failure", step="Unit tests")],
+            19: [_job(9, "failure", step="Unit tests")],
+        }
+        cost = self._cost(gh)
+        self.assertEqual(cost.counts, self._counts(passed=1, infrastructure=3, flaky=2, regression=1, failed=1,
+                                                   other=2))
+        self.assertTrue(cost.regressing)
+        self.assertFalse(report.infrastructure_failure([_job(1, "failure", step="Set up job", attempt=1),
+                                                         _job(1, "failure", step="Unit tests", attempt=2)], 2))
+        self.assertTrue(report.infrastructure_failure([_job(1, "failure", step="Unit tests", attempt=1),
+                                                        _job(1, "failure", attempt=2)], 2))
+
+    def test_a_nightly_unit_pass_neither_excuses_nor_clears_a_full_gate_failure(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [
+            _run(2, "success", branch="master", event="schedule", hours=1),  # unit tests only, same SHA
+            _run(1, "failure", branch="master", hours=3),  # the full gate, PostgreSQL shards included
+        ]
+        gh.run_jobs = {1: [_job(9, "failure", step="Run shard", name="PostgreSQL helpers (1/4)")]}
+        cost = self._cost(gh)
+        self.assertEqual(cost.counts, self._counts(passed=1, regression=1))
+        self.assertTrue(cost.regressing)
+        # A comparable full gate that passes on the same SHA makes the failure flaky and clears it.
+        gh.runs["test-gate.yml"].insert(0, _run(3, "success", branch="master", hours=0.5))
+        cost = self._cost(gh)
+        self.assertEqual(cost.counts, self._counts(passed=2, flaky=1))
+        self.assertFalse(cost.regressing)
+        # A failing nightly run is a master regression of its own scope.
+        gh.runs["test-gate.yml"].insert(0, _run(4, "failure", branch="master", event="schedule", sha="e" * 40,
+                                               hours=0.2))
+        self.assertTrue(self._cost(gh).regressing)
+
+    def test_a_packaged_smoke_pass_neither_excuses_nor_clears_a_full_classic_failure(self):
+        shard = "Packaged classic bundles (3/8)"
+        gh = FakeCI()
+        gh.runs[report.CLASSIC] = [
+            _run(2, "success", branch="master", hours=2),  # packaged_mode=smoke, same SHA
+            _run(1, "failure", branch="master", hours=3),  # the full packaged suite
+        ]
+        gh.run_jobs = {
+            1: [_job(9, "failure", step="Run shard", name=shard), _job(0, "skipped", name="Packaged classic smoke")],
+            2: [_job(0, "skipped", name=shard), _job(4, name="Packaged classic smoke")],
+        }
+        cost = self._cost(gh, report.CLASSIC)
+        self.assertEqual(cost.counts, self._counts(passed=1, regression=1))
+        self.assertTrue(cost.regressing)
+        # A pass whose scope its jobs do not show clears nothing either.
+        gh.runs[report.CLASSIC].insert(0, _run(3, "success", branch="master", hours=1.5))
+        cost = self._cost(gh, report.CLASSIC)
+        self.assertEqual(cost.counts, self._counts(passed=2, regression=1))
+        self.assertTrue(cost.regressing)
+        gh.runs[report.CLASSIC].insert(0, _run(4, "success", branch="master", hours=1))
+        gh.run_jobs[4] = [_job(30, name=shard)]
+        cost = self._cost(gh, report.CLASSIC)
+        self.assertEqual(cost.counts, self._counts(passed=3, flaky=1))
+        self.assertFalse(cost.regressing)
+        # Only classic runs have their jobs read for the scope.
+        gh.calls.clear()
+        gh.runs["sonarcloud.yml"] = [_run(6, "success", branch="master", hours=1),
+                                     _run(5, "failure", branch="master", sha="9" * 40, hours=2)]
+        with mock.patch.object(report, "CI_SAMPLE", 1):
+            self._cost(gh, "sonarcloud.yml")
+        # Run 5 for its failure, run 6 as the sample: no read for a scope.
+        self.assertEqual(sorted(c[1] for c in gh.calls if c[1].endswith("/jobs")),
+                         ["actions/runs/5/jobs", "actions/runs/6/jobs"])
+
+    def test_a_pull_request_pass_never_excuses_a_master_failure(self):
+        gh = FakeCI()
+        gh.runs["e2e-gate.yml"] = [
+            _run(2, "success", branch="pr", hours=1),  # an affected-only plan on the same SHA
+            _run(1, "failure", branch="master", hours=2),
+        ]
+        cost = self._cost(gh, "e2e-gate.yml")
+        self.assertEqual(cost.counts, self._counts(passed=1, regression=1))
+        self.assertTrue(cost.regressing)
+
+    def test_an_aggregator_failure_follows_the_failure_it_aggregates(self):
+        for workflow, aggregator, shard in (("e2e-gate.yml", "Full E2E gate", "E2E (2/4)"),
+                                            ("test-gate.yml", "PostgreSQL helper tests", "PostgreSQL helpers (1/4)")):
+            with self.subTest(workflow=workflow):
+                gh = FakeCI()
+                gh.runs[workflow] = [_run(3, "failure", branch="a", sha="1" * 40, hours=1),
+                                     _run(2, "failure", branch="b", sha="2" * 40, hours=2),
+                                     _run(1, "failure", branch="c", sha="3" * 40, hours=3)]
+                gate = _job(1, "failure", step="Aggregate shard outcomes", name=aggregator)
+                gh.run_jobs = {
+                    3: [_job(9, "failure", step="Set up job", name=shard), gate],  # setup failure, propagated
+                    2: [_job(20, "timed_out", name=shard), gate],  # runner timeout, propagated
+                    1: [_job(9, "failure", step="Run shard", name=shard), gate],  # a real test failure
+                }
+                self.assertEqual(self._cost(gh, workflow).counts, self._counts(infrastructure=2, failed=1))
+                # An aggregator that failed on its own is no infrastructure failure.
+                self.assertFalse(report.infrastructure_failure([gate], 1, report.AGGREGATORS[workflow]))
+
+    def test_job_minutes_come_from_job_start_and_end_times_of_a_spread_sample(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [_run(i, "success", hours=i) for i in range(1, 5)]
+        gh.run_jobs = {i: [_job(10 * i), _job(1, attempt=2), {"started_at": None, "completed_at": None}]
+                       for i in range(1, 5)}
+        with mock.patch.object(report, "CI_SAMPLE", 2):
+            cost = self._cost(gh)
+        self.assertEqual(cost.measured_runs, 2)
+        self.assertEqual(round(cost.measured_minutes["passed"]), 11 + 31)  # runs 1 and 3
+        self.assertEqual(round(cost.weekly_minutes), 84)
+        self.assertEqual(round(report.job_minutes(gh.run_jobs[2])), 21)
+
+    def test_runs_older_than_the_window_are_left_out(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [_run(2, "success", hours=1), _run(1, "failure", hours=24 * 8)]
+        self.assertEqual(sum(self._cost(gh).counts.values()), 1)
+
+    def test_a_planted_advisory_finding_is_new_then_persistent_then_resolved(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip())
+        self.assertEqual(_ci(gh), "#2: nothing new")  # the first report sets the baseline
+        self.assertIn("| knip | clean | [run](https://github.com/o/r/actions/runs/100) | 5 | 0 | 0 | 0 | 0 |",
+                      _sticky(gh))
+
+        gh.publish("knip", 101, _knip("plantedExport"), job_conclusion="failure")
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        self.assertIn("| new | knip | `exports` | `src/a.ts:plantedExport` |", _sticky(gh))
+        notice = gh.bodies(2)[-1]
+        self.assertTrue(notice.startswith("**CI report: 1 new.**"))
+        self.assertIn("| new finding | knip | `exports` | `src/a.ts:plantedExport` |", notice)
+
+        gh.publish("knip", 102, _knip("plantedExport"), job_conclusion="failure")
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn("| knip | failed | [run](https://github.com/o/r/actions/runs/102) | 5 | 1 | 0 | 1 | 0 |",
+                      _sticky(gh))
+        self.assertEqual(_sticky(gh).count("`src/a.ts:plantedExport` |"), 1)  # a persistent finding is listed once
+
+        # A run whose summary cannot be read resolves nothing.
+        gh.publish("knip", 103, "{")
+        _ci(gh)
+        self.assertIn("| knip | incomplete (partial or unreadable summary; 1 kept from the last report) |",
+                      _sticky(gh))
+
+        gh.publish("knip", 104, _knip())
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn("| resolved | knip | `exports` | `src/a.ts:plantedExport` |", _sticky(gh))
+        self.assertIn("| knip | clean | [run](https://github.com/o/r/actions/runs/104) | 5 | 0 | 0 | 0 | 1 |",
+                      _sticky(gh))
+        # One standing comment, edited in place, and one notice.
+        self.assertEqual(len(gh.bodies(2)), 2)
+
+    def test_more_findings_than_the_text_cap_keep_their_lifecycle(self):
+        gh = FakeCI()
+        names = [f"export{i:03}" for i in range(report.MAX_TEXT + 25)]
+        gh.publish("knip", 100, _knip(*names))
+        _ci(gh)
+        self.assertIn(f"| knip | failed | [run](https://github.com/o/r/actions/runs/100) | 5 | {len(names)} | "
+                      f"{len(names)} | 0 | 0 |", _sticky(gh))
+        gh.publish("knip", 101, _knip(*names, "zzLast"))
+        self.assertEqual(_ci(gh), "#2: 1 new")  # only the one new finding, though it sorts past the cap
+        self.assertIn(f"| {len(names) + 1} | 1 | {len(names)} | 0 |", _sticky(gh))
+        self.assertIn("| new finding | knip | `exports` | `src/a.ts:zzLast` |", gh.bodies(2)[-1])
+        gh.publish("knip", 102, _knip(*names[1:], "zzLast"))
+        _ci(gh)
+        self.assertIn(f"| {len(names)} | 0 | {len(names)} | 1 |", _sticky(gh))
+        self.assertIn("| resolved | knip | `exports` | `src/a.ts:export000` |", _sticky(gh))
+
+    def test_findings_that_look_alike_once_cut_or_made_safe_keep_their_own_lifecycle(self):
+        stem = "src/" + "x" * 100  # longer than the shown location
+        for first, second in (
+            (stem + "/a.ts", stem + "/b.ts"),  # alike in their first 100 characters
+            ("src/a|b.ts", "src/a`b.ts"),  # alike once made safe: both show as src/a?b.ts
+        ):
+            with self.subTest(first=first):
+                def knip(*files: str) -> str:
+                    return json.dumps({"issues": [{"file": name, "files": [{"name": "unused"}]} for name in files]})
+
+                self.assertEqual(report.display(("files", first)), report.display(("files", second)))
+                gh = FakeCI()
+                gh.publish("knip", 100, knip())
+                _ci(gh)
+                gh.publish("knip", 101, knip(first))
+                self.assertEqual(_ci(gh), "#2: 1 new")
+                gh.publish("knip", 102, knip(second))  # one resolved and one new, not one persistent
+                self.assertEqual(_ci(gh), "#2: 1 new")
+                self.assertIn("| knip | failed | [run](https://github.com/o/r/actions/runs/102) | 5 | 1 | 1 | 0 | 1 |",
+                              _sticky(gh))
+                self.assertEqual(sum(row.startswith(("| new | knip |", "| resolved | knip |"))
+                                     for row in _sticky(gh).splitlines()), 2)
+                gh.publish("knip", 103, knip(first, second))
+                self.assertEqual(_ci(gh), "#2: 1 new")
+                self.assertIn("| 5 | 2 | 1 | 1 | 0 |", _sticky(gh))
+                gh.publish("knip", 104, knip(first))
+                self.assertEqual(_ci(gh), "#2: nothing new")
+                self.assertIn("| 5 | 1 | 0 | 1 | 1 |", _sticky(gh))
+
+    def _everything(self, gh: FakeCI) -> str:
+        return "\n".join(body for issue in gh.issues.values() for body in gh.bodies(issue["number"]))
+
+    def test_vulnerability_and_request_details_never_reach_the_public_issue(self):
+        key = b"test-key"
+        grype = json.dumps({"matches": [{"vulnerability": {"id": "CVE-2026-31337", "severity": "Critical"},
+                                         "artifact": {"name": "planted-libfoo"}}]})
+        schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "complete": True, "findings": [
+            {"rule": "unexpected_status", "location": "GET /api/publishers/{publisher_id}?name=planted-payload"}]})
+        clean_grype = json.dumps({"matches": []})
+        clean_schemathesis = json.dumps({"format": "prks-schemathesis-summary-v1", "complete": True, "findings": []})
+        gh = FakeCI()
+        for run, planted in ((100, False), (101, True), (102, True)):
+            outcome = "failure" if planted else "success"
+            gh.publish("grype", run, grype if planted else clean_grype, job_conclusion=outcome)
+            gh.runs["schemathesis-readonly-pilot.yml"] = [_run(run + 10, outcome, branch="master")]
+            gh.run_jobs[run + 10] = [_job(1, outcome, name="scan")]
+            gh.artifacts[run + 10] = [{"id": run + 10, "name": "schemathesis-readonly-summary", "size_in_bytes": 1,
+                                       "expired": False}]
+            gh.blobs[run + 10] = _zip("prks-schemathesis-summary.json",
+                                      schemathesis if planted else clean_schemathesis)
+            result = report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, key=key)
+            self.assertEqual(result, "#2: 2 new" if run == 101 else "#2: nothing new")
+            self.assertEqual(sum(body.startswith("**CI report:") for body in gh.bodies(2)), 1 if planted else 0)
+        everything = self._everything(gh)
+        for secret in ("CVE-2026-31337", "planted-libfoo", "planted-payload", "publisher_id", "/api/publishers"):
+            self.assertNotIn(secret, everything)
+        body = _sticky(gh)
+        self.assertIn("| grype | failed | [run](https://github.com/o/r/actions/runs/102) | 5 | 1 Critical/High | "
+                      "0 | 1 | 0 |", body)
+        self.assertIn("| schemathesis | failed | [run](https://github.com/o/r/actions/runs/112) | 1 | "
+                      "1: `unexpected_status` 1 | 0 | 1 | 0 |", body)
+        self.assertIn("| new findings | grype | 1 new | - |", everything)
+        # The state holds keyed hashes only: no text, and not the unkeyed hash anyone could recompute.
+        state = report.ci_state(body)
+        assert state is not None
+        finding = ("CVE-2026-31337", "planted-libfoo")
+        self.assertEqual(state["findings"]["grype"], {report.fingerprint("grype", finding, key)})
+        self.assertNotIn(report.fingerprint("grype", finding), body)
+        self.assertNotIn(report.fingerprint("grype", finding, key), state["texts"])
+
+        gh.publish("grype", 103, json.dumps({"matches": []}))
+        report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, key=key)
+        self.assertIn("| grype | clean | [run](https://github.com/o/r/actions/runs/103) | 5 | 0 | 0 | 0 | 1 |",
+                      _sticky(gh))
+
+    def test_without_a_fingerprint_key_private_scans_show_counts_and_keep_their_state(self):
+        gh = FakeCI()
+        _ci(gh)
+        gh.publish("grype", 101, json.dumps({"matches": [{"vulnerability": {"id": "CVE-2026-31337", "severity": "High"},
+                                                          "artifact": {"name": "planted-libfoo"}}]}))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn("| grype | failed (no fingerprint key) | [run](https://github.com/o/r/actions/runs/101) | 5 | "
+                      "1 Critical/High | - | - | - |", _sticky(gh))
+        self.assertNotIn("CVE-2026-31337", self._everything(gh))
+        self.assertNotIn("planted-libfoo", self._everything(gh))
+        self.assertNotIn("grype", report.ci_state(_sticky(gh))["findings"])  # type: ignore[index]
+
+    def test_a_full_comment_is_refused_not_cut(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip("x"))
+        with mock.patch.object(report, "MAX_COMMENT", 500), self.assertRaisesRegex(ValueError, "a comment holds"):
+            _ci(gh)  # too long even with every scan's state left out
+
+    def test_a_state_too_large_drops_that_scans_lifecycle_and_keeps_the_rest(self):
+        gh = FakeCI()
+        gh.publish("axe", 300, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        gh.publish("knip", 200, _knip("a"))
+        _ci(gh)
+        gh.publish("knip", 201, _knip(*(f"e{i}" for i in range(5000))))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        body = _sticky(gh)
+        self.assertLessEqual(len(body), report.MAX_COMMENT)
+        self.assertIn("| knip | failed (lifecycle unavailable: state too large) | "
+                      "[run](https://github.com/o/r/actions/runs/201) | 5 | 5000 | - | - | - |", body)
+        self.assertIn("| persistent | axe | `region` | `shell` |", body)
+        state = report.ci_state(body)
+        assert state is not None
+        self.assertNotIn("knip", state["findings"])
+        self.assertIn("axe", state["findings"])
+        # The next report takes a fresh baseline: what was left out never counts as resolved.
+        gh.publish("knip", 202, _knip("a", "b"))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn("| knip | failed | [run](https://github.com/o/r/actions/runs/202) | 5 | 2 | 2 | 0 | 0 |",
+                      _sticky(gh))
+        gh.publish("knip", 203, _knip("a", "b", "c"))
+        self.assertEqual(_ci(gh), "#2: 1 new")
+
+    def test_a_new_fingerprint_key_takes_a_fresh_baseline_without_notice(self):
+        def grype(*ids: str) -> str:
+            return json.dumps({"matches": [{"vulnerability": {"id": i, "severity": "High"},
+                                            "artifact": {"name": "libfoo"}} for i in ids]})
+
+        gh = FakeCI()
+        for run, key, ids, expected, counts in (
+            (100, b"old-key", ("CVE-1",), "#2: nothing new", "1 | 0 | 0"),
+            (101, b"old-key", ("CVE-1",), "#2: nothing new", "0 | 1 | 0"),
+            (102, b"new-key", ("CVE-1",), "#2: nothing new", "1 | 0 | 0"),  # a fresh baseline
+            (103, b"new-key", ("CVE-1",), "#2: nothing new", "0 | 1 | 0"),
+            (104, b"new-key", ("CVE-1", "CVE-2"), "#2: 1 new", "1 | 1 | 0"),
+        ):
+            with self.subTest(run=run):
+                gh.publish("grype", run, grype(*ids), job_conclusion="failure")
+                self.assertEqual(report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, key=key), expected)
+                body = _sticky(gh)
+                self.assertIn(f"| {len(ids)} Critical/High | {counts} |", body)
+                self.assertEqual(report.ci_state(body)["kv"], report.key_version(key))  # type: ignore[index]
+        self.assertNotIn("old-key", self._everything(gh))
+        self.assertNotIn("new-key", self._everything(gh))
+        # Without a key the version is kept, so the same key back later is no new key.
+        report.report_ci(gh, URL, "https://github.com", REPO, now=NOW)
+        self.assertEqual(report.ci_state(_sticky(gh))["kv"], report.key_version(b"new-key"))  # type: ignore[index]
+        body = _sticky(gh).replace(f'"kv":"{report.key_version(b"new-key")}"', '"kv":"not-hex"')
+        self.assertIsNone(report.ci_state(body))
+
+    def test_a_notice_posted_before_a_failed_edit_is_not_posted_again(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip())
+        _ci(gh)
+        gh.publish("knip", 101, _knip("x"))
+        request = gh.request
+
+        def failing_edit(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            if method == "PATCH":
+                raise ApiError(502, method, path)
+            return request(method, path, body)
+
+        with mock.patch.object(gh, "request", failing_edit), self.assertRaises(ApiError):
+            _ci(gh)
+
+        def notices() -> list[str]:
+            return [body for body in gh.bodies(2) if body.startswith("**CI report:")]
+
+        self.assertEqual(len(notices()), 1)
+        self.assertEqual(_ci(gh), "#2: 1 new")  # the same change: the edit lands, the notice is not posted again
+        self.assertEqual(len(notices()), 1)
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        gh.publish("knip", 102, _knip("x", "y"))
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        self.assertEqual(len(notices()), 2)
+
+    def test_a_finding_or_regression_that_comes_back_notifies_again(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip())
+        _ci(gh)
+        for run, content, expected in ((101, _knip("x"), "#2: 1 new"), (102, _knip(), "#2: nothing new"),
+                                       (103, _knip("x"), "#2: 1 new")):
+            gh.publish("knip", run, content)
+            self.assertEqual(_ci(gh), expected)
+        gh.runs["e2e-gate.yml"] = [_run(5, "failure", branch="master", hours=3)]
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        gh.runs["e2e-gate.yml"].insert(0, _run(6, "success", branch="master", hours=2))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        gh.runs["e2e-gate.yml"].insert(0, _run(7, "failure", branch="master", hours=1, sha="f" * 40))
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        notices = [body for body in gh.bodies(2) if body.startswith("**CI report:")]
+        self.assertEqual(len(notices), 4)
+        self.assertEqual(sum("| new finding | knip |" in body for body in notices), 2)
+        self.assertEqual(sum("| fails on master | e2e-gate.yml |" in body for body in notices), 2)
+
+    def test_a_missing_scans_kept_state_dropped_for_size_says_so(self):
+        gh = FakeCI()
+        gh.publish("knip", 200, _knip(*(f"k{i}" for i in range(3000))))
+        gh.publish("axe", 300, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        _ci(gh)
+        self.assertIn("knip", report.ci_state(_sticky(gh))["findings"])  # type: ignore[index]
+        gh.runs.pop("static-analysis.yml")  # Knip now has no master run: its state is only kept
+        gh.publish("axe", 301, json.dumps({"surfaces": [{"surface": f"s{i}", "violations": [{"rule": "region"}]}
+                                                        for i in range(2500)]}))
+        self.assertEqual(_ci(gh), "#2: 2500 new")
+        body = _sticky(gh)
+        self.assertIn("| knip | missing (no master run; lifecycle unavailable: state too large) | - | - |", body)
+        self.assertNotIn("kept from the last report", body)
+        state = report.ci_state(body)
+        assert state is not None
+        self.assertNotIn("knip", state["findings"])
+        self.assertEqual(len(state["findings"]["axe"]), 2500)
+
+    def test_a_notice_marker_in_someone_elses_comment_does_not_stop_the_notice(self):
+        gh = FakeCI()
+        gh.publish("knip", 100, _knip())
+        _ci(gh)
+        gh.publish("knip", 101, _knip("x"))
+        notice = report.report_ci(gh, URL, "https://github.com", REPO, now=NOW, dry_run=True).split("\n\n**CI", 1)[1]
+        self.assertIn("<!-- ci-report-notice ", notice)
+        gh.request("POST", "issues/2/comments", {"body": "**CI" + notice})
+        gh.comments[max(gh.comments)]["user"] = {"login": "someone"}
+        _ci(gh)
+        self.assertEqual(sum(body.startswith("**CI report:") for body in gh.bodies(2)), 2)
+
+    def test_totals_at_the_run_search_cap_are_marked_incomplete(self):
+        gh = FakeCI()
+        gh.runs["test-gate.yml"] = [_run(i, "success", branch="master", hours=i) for i in range(1, 4)]
+        with mock.patch.object(report, "RUN_CAP", 4):
+            self.assertFalse(self._cost(gh).capped)
+        with mock.patch.object(report, "RUN_CAP", 3):
+            cost = self._cost(gh)
+            self.assertTrue(cost.capped)
+            body, _ = report.ci_comment([cost], [], None, URL, SINCE)
+        self.assertIn("| test-gate.yml (incomplete: 3-run cap) | 3 |", body)
+
+    def test_a_schemathesis_scan_that_did_not_run_is_incomplete_not_clean(self):
+        for summary in ({"format": "prks-schemathesis-summary-v1", "complete": False, "findings": []},
+                        {"format": "prks-schemathesis-summary-v1", "findings": []}):
+            with self.subTest(summary=summary):
+                gh = FakeCI()
+                gh.publish("schemathesis", 1, json.dumps(summary), job_conclusion="failure")
+                read = _read(gh, "schemathesis")
+                self.assertEqual((read.state, read.note, read.findings), ("incomplete", "the scan did not run", None))
+
+    def test_a_tool_read_for_the_first_time_sets_its_baseline_without_notice(self):
+        gh = FakeCI()
+        _ci(gh)
+        gh.publish("axe", 100, json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]}]}))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn("| new | axe | `region` | `shell` |", _sticky(gh))
+
+    def test_a_new_master_failure_notifies_once(self):
+        gh = FakeCI()
+        _ci(gh)
+        gh.runs["e2e-gate.yml"] = [_run(5, "failure", branch="master", hours=1)]
+        self.assertEqual(_ci(gh), "#2: 1 new")
+        self.assertIn("| fails on master | e2e-gate.yml | - | - |", gh.bodies(2)[-1])
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        gh.runs["e2e-gate.yml"].insert(0, _run(6, "success", branch="master", hours=0.5))
+        self.assertEqual(_ci(gh), "#2: nothing new")
+        self.assertIn('"regressions":[]', _sticky(gh))
+        self.assertEqual(len(gh.bodies(2)), 2)
+
+    def test_each_scan_state_is_told_apart(self):
+        clean, found = _knip(), _knip("x")
+        cases = (
+            ("clean", "", lambda gh: gh.publish("knip", 1, clean)),
+            ("failed", "", lambda gh: gh.publish("knip", 1, found, job_conclusion="failure")),
+            ("missing", "no master run", lambda gh: None),
+            ("stale", "newest master run is older than the report window",
+             lambda gh: gh.publish("knip", 1, clean, hours=24 * 8)),
+            ("stale", "artifact expired", lambda gh: (gh.publish("knip", 1, clean),
+                                                       gh.artifacts[1][0].update(expired=True))),
+            ("incomplete", "run in progress", lambda gh: gh.publish("knip", 1, clean, conclusion=None)),
+            ("incomplete", "run cancelled", lambda gh: gh.publish("knip", 1, clean, conclusion="cancelled")),
+            ("incomplete", "no `knip-advisory` artifact", lambda gh: (gh.publish("knip", 1, clean),
+                                                                       gh.artifacts.clear())),
+            ("incomplete", "artifact too large", lambda gh: (gh.publish("knip", 1, clean),
+                                                             gh.artifacts[1][0].update(size_in_bytes=10 ** 9))),
+            ("incomplete", "no `prks-knip.json` in the artifact",
+             lambda gh: (gh.publish("knip", 1, clean), gh.blobs.update({1: _zip("other.json", "{}")}))),
+            ("incomplete", "partial or unreadable summary", lambda gh: gh.publish("knip", 1, clean[:-3])),
+            ("incomplete", "the scan failed without a finding",
+             lambda gh: gh.publish("knip", 1, clean, job_conclusion="failure")),
+            ("incomplete", "no scan job in the run", lambda gh: (gh.publish("knip", 1, clean),
+                                                                  gh.run_jobs[1].pop(0))),
+        )
+        for state, note, arrange in cases:
+            with self.subTest(state=state, note=note):
+                gh = FakeCI()
+                arrange(gh)
+                read = _read(gh, "knip")
+                self.assertEqual((read.state, read.note), (state, note))
+                self.assertEqual(read.findings is None, state not in ("clean", "failed"))
+        self.assertEqual(set(report.SCAN_STATES), {case[0] for case in cases})
+
+    def test_the_scan_job_minutes_are_its_own(self):
+        gh = FakeCI()
+        gh.publish("knip", 1, _knip())
+        self.assertEqual(round(_read(gh, "knip").minutes or 0), 5)  # not the other static-analysis jobs
+        gh.publish("grype", 2, json.dumps({"matches": []}))
+        self.assertEqual(round(_read(gh, "grype").minutes or 0), 5)
+
+    def test_each_advisory_summary_is_parsed(self):
+        cases = {
+            "grype": (json.dumps({"matches": [
+                {"vulnerability": {"id": "CVE-2026-0001", "severity": "High"}, "artifact": {"name": "openssl"}},
+                {"vulnerability": {"id": "CVE-2026-0002", "severity": "Low"}, "artifact": {"name": "zlib"}},
+            ]}), {("CVE-2026-0001", "openssl")}),
+            "schemathesis": (json.dumps({"format": "prks-schemathesis-summary-v1", "complete": True, "findings": [
+                {"rule": "unexpected_status", "location": "GET /api/publishers"}]}),
+                {("unexpected_status", "GET /api/publishers")}),
+            "axe": (json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]},
+                                             {"surface": "settings-dialog", "violations": []}]}),
+                    {("region", "shell")}),
+            "visual": (json.dumps({"shell": {"passed": True}, "work-detail": {"passed": False}}),
+                       {("visual-diff", "work-detail")}),
+            "knip": (json.dumps({"issues": [{"file": "src/a.ts", "owners": [], "exports": [{"name": "x"}],
+                                             "enumMembers": [{"namespace": "E", "name": "A"}],
+                                             "files": [{"name": "src/a.ts"}], "duplicates": [[{"name": "a"},
+                                                                                              {"name": "b"}]]}]}),
+                     {("exports", "src/a.ts:x"), ("enumMembers", "src/a.ts:E.A"), ("files", "src/a.ts:src/a.ts"),
+                      ("duplicates", "src/a.ts:a,b")}),
+            "import-linter": ("Analyzed 2 files.\n\nLayers KEPT\nDomain stays pure BROKEN\n\n"
+                              "Contracts: 1 kept, 1 broken.\n", {("Domain stays pure", ".importlinter")}),
+        }
+        parsers = {advisory.tool: advisory.parse for advisory in report.ADVISORIES}
+        for tool, (raw, expected) in cases.items():
+            with self.subTest(tool=tool):
+                self.assertEqual(parsers[tool](raw.encode()), expected)
+        with self.assertRaises(ValueError):
+            report.parse_import_linter(b"lint-imports crashed\n")
+        with self.assertRaises(ValueError):
+            report.parse_schemathesis(b'{"format": "other", "findings": []}')
+
+    def test_untrusted_text_cannot_break_the_table_or_the_state(self):
+        gh = FakeCI()
+        _ci(gh)
+        gh.publish("import-linter", 100, "a|b`c --> <img src=x>@team BROKEN\nContracts: 0 kept, 1 broken.\n")
+        _ci(gh)
+        body = _sticky(gh)
+        self.assertIn("| new | import-linter | `a?b?c --? ?img src=x?@team` | `.importlinter` |", body)
+        self.assertEqual(body.count("-->"), 2)  # the marker and the state block only
+        state = report.ci_state(body)
+        assert state is not None
+        # The identity is the raw finding; only its displayed text is made safe.
+        raw = ("a|b`c --> <img src=x>@team", ".importlinter")
+        (key,) = state["findings"]["import-linter"]
+        self.assertEqual(key, report.fingerprint("import-linter", raw))
+        self.assertEqual(state["texts"][key], ("a?b?c --? ?img src=x?@team", ".importlinter"))
+
+    def test_someone_elses_state_is_ignored_and_a_dry_run_writes_nothing(self):
+        gh = FakeCI()
+        issue = report._create_issue(gh, report.CI_LABEL, report.CI_TITLE, "x")
+        gh.request("POST", f"issues/{issue['number']}/comments", {"body": "x"})
+        forged = gh.issues[issue["number"]]["comments"][0]
+        gh.comments[forged] = {"id": forged, "user": {"login": "someone"}, "body":
+                               '<!-- ci-report -->\n<!-- ci-report-state {"findings":{"knip":{"h":[],"t":{}}},'
+                               '"regressions":[]} -->'}
+        gh.publish("knip", 100, _knip("x"))
+        gh.calls.clear()
+        text = report.report_ci(gh, URL, "https://github.com", REPO, dry_run=True, now=NOW)
+        self.assertEqual(gh.writes(), [])
+        self.assertIn("| new | knip | `exports` | `src/a.ts:x` |", text)
+        self.assertNotIn("CI report: 1 new", text)  # no trusted baseline, so nothing to notify
+
+    def test_main_runs_the_ci_report(self):
+        gh = FakeCI()
+        env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(report, "GitHubClient", lambda *a: gh), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(report.main(["ci", "--run-id", "3", "--dry-run"]), 0)
+        self.assertEqual(gh.writes(), [])
+        self.assertIn("Run: https://github.com/o/r/actions/runs/3", out.getvalue())
+
+    def test_the_artifact_download_never_sends_the_token_to_storage(self):
+        sent: list[urllib.request.Request] = []
+
+        class Opener:
+            def open(self, request: urllib.request.Request, timeout: float) -> Any:
+                sent.append(request)
+                raise urllib.error.HTTPError(request.full_url, 302, "Found",
+                                             {"Location": "https://storage.example/zip?sig=1"}, None)  # type: ignore[arg-type]
+
+        def storage(request: urllib.request.Request, timeout: float) -> Any:
+            sent.append(request)
+            return io.BytesIO(b"PK" * 10)
+
+        client = report.GitHubClient("secret", REPO)
+        with mock.patch.object(urllib.request, "build_opener", lambda *a: Opener()), \
+                mock.patch.object(urllib.request, "urlopen", storage):
+            self.assertEqual(client.download("actions/artifacts/1/zip", 100), b"PK" * 10)
+            with self.assertRaisesRegex(ApiError, "size limit"):
+                client.download("actions/artifacts/1/zip", 5)
+        self.assertEqual(sent[0].get_header("Authorization"), "Bearer secret")
+        self.assertEqual(sent[1].full_url, "https://storage.example/zip?sig=1")
+        self.assertIsNone(sent[1].get_header("Authorization"))
+
+    def test_the_schemathesis_scans_write_what_the_report_reads(self):
+        from scripts.ci import schemathesis_pilot
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "summary.json"
+            with mock.patch.dict(os.environ, {"PRKS_SCHEMATHESIS_SUMMARY": str(path)}):
+                schemathesis_pilot.write_summary([("unexpected_status", "positions"),
+                                                  ("unexpected_status", "positions")])
+            self.assertEqual(report.parse_schemathesis(path.read_bytes()), {("unexpected_status", "positions")})
+
+
 class WorkflowWiringTests(unittest.TestCase):
     def _text(self, name: str) -> str:
         return (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
@@ -330,6 +1103,147 @@ class WorkflowWiringTests(unittest.TestCase):
             sorted(TARGETS),
         )
         self.assertIn('mutation_testing.py run "$TARGET" --json', jobs["mutation"])
+
+    def _jobs(self, name: str) -> dict[str, str]:
+        return dict(re.findall(r"^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)", self._text(name).split("\njobs:\n", 1)[1],
+                               re.MULTILINE | re.DOTALL))
+
+    def test_the_weekly_ci_report_runs_only_on_schedule_or_by_hand_on_master(self):
+        text = self._text("scheduled-report.yml")
+        jobs = self._jobs("scheduled-report.yml")
+        self.assertEqual(sorted(jobs), ["ci-report", "report"])
+        self.assertIn('cron: "41 6 * * 1"', text)
+        ci = jobs["ci-report"]
+        self.assertIn("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", ci)
+        self.assertIn("github.ref == 'refs/heads/master'", ci)
+        self.assertIn("issues: write", ci)
+        self.assertIn("actions: read", ci)
+        self.assertIn('python3 scripts/ci/scheduled_report.py ci --run-id "$RUN_ID"', ci)
+        self.assertIn("CI_REPORT_KEY: ${{ secrets.CI_REPORT_KEY }}", ci)
+        self.assertNotIn("secrets.", jobs["report"])
+        self.assertNotIn("pull_request", text)
+
+    def test_every_advisory_job_uploads_the_summary_the_report_reads(self):
+        for advisory in report.ADVISORIES:
+            with self.subTest(tool=advisory.tool):
+                text = self._text(advisory.workflow)
+                upload = re.search(rf"uses: actions/upload-artifact@.*\n\s+with:\n\s+name: "
+                                   rf"{re.escape(advisory.artifact)}\n\s+path: (.*?)\n\s+retention-days:", text, re.DOTALL)
+                assert upload is not None, advisory.artifact
+                self.assertIn("/" + advisory.member, upload.group(1))
+        for workflow in report.CI_WORKFLOWS:
+            self.assertTrue((ROOT / ".github" / "workflows" / workflow).is_file(), workflow)
+
+    def test_the_report_mirrors_each_gates_concurrency_group(self):
+        # concurrency_group() and AGGREGATORS copy these: change them together.
+        groups = {
+            "test-gate.yml": "test-gate-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || "
+                             "github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && "
+                             "github.run_id || 'first' }}",
+            "e2e-gate.yml": "e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && "
+                            "'dispatch-' || '' }}${{ github.event_name != 'workflow_dispatch' && "
+                            "github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha "
+                            "|| github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}",
+            "static-analysis.yml": "static-analysis-${{ github.workflow }}-${{ github.event.pull_request.number "
+                                   "|| github.ref }}",
+            "sonarcloud.yml": "sonarcloud-${{ github.event.pull_request.number || github.ref }}",
+            "e2e-classic-distribution-gate.yml": "e2e-classic-distribution-${{ github.event.pull_request.number || "
+                                                 "format('{0}-{1}', github.ref, inputs.packaged_mode) }}",
+        }
+        cancels = {
+            "test-gate.yml": "true", "e2e-gate.yml": "${{ github.event_name != 'workflow_dispatch' }}",
+            "static-analysis.yml": "true", "sonarcloud.yml": "true",
+            "e2e-classic-distribution-gate.yml": "${{ github.event_name == 'pull_request' }}",
+        }
+        self.assertEqual(sorted(groups), sorted(report.CI_WORKFLOWS))
+        for workflow in report.CI_WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                block = re.search(r"\nconcurrency:\n(.*?)\n(?=[a-z])", self._text(workflow), re.DOTALL)
+                assert block is not None
+                self.assertIn(f"  group: {groups[workflow]}\n", block.group(1) + "\n")
+                self.assertIn(f"  cancel-in-progress: {cancels[workflow]}", block.group(1))
+        for workflow, names in report.AGGREGATORS.items():
+            for name in names:
+                with self.subTest(aggregator=name):
+                    job = re.search(rf"^    name: {re.escape(name)}\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)",
+                                    self._text(workflow), re.MULTILINE | re.DOTALL)
+                    head = re.search(rf"((?:^    .*\n)*?)^    name: {re.escape(name)}\n", self._text(workflow),
+                                     re.MULTILINE)
+                    assert job is not None and head is not None
+                    text = head.group(1) + job.group(1)
+                    self.assertIn("    needs:", text)
+                    self.assertIn("always()", text)
+
+    def test_the_nightly_test_gate_is_a_scope_of_its_own(self):
+        # run_scope() copies this: the scheduled run skips the PostgreSQL shards and their aggregator.
+        text = self._text("test-gate.yml")
+        self.assertIn("\n  schedule:\n", text)
+        jobs = self._jobs("test-gate.yml")
+        for job in ("postgres-helpers-shards", "postgres-helpers"):
+            with self.subTest(job=job):
+                self.assertIn("github.event_name != 'schedule'", jobs[job].split("steps:", 1)[0])
+        for job in ("docs-only-plan", "unit-api-contract"):
+            with self.subTest(job=job):
+                self.assertNotIn("github.event_name != 'schedule'", jobs[job].split("steps:", 1)[0])
+        self.assertEqual(report.run_scope("test-gate.yml", {"event": "schedule"}), "nightly-unit")
+        for workflow in report.CI_WORKFLOWS:
+            self.assertEqual(report.run_scope(workflow, {"event": "pull_request"}), "pull-request")
+        for workflow in set(report.CI_WORKFLOWS) - {report.CLASSIC}:
+            self.assertEqual(report.run_scope(workflow, {"event": "workflow_dispatch"}), "full")
+        for workflow in set(report.CI_WORKFLOWS) - {"test-gate.yml"}:
+            with self.subTest(workflow=workflow):
+                self.assertNotIn("\n  schedule:", self._text(workflow).split("\njobs:\n", 1)[0])
+
+    def test_the_classic_scope_comes_from_the_job_names_and_the_e2e_gate_dispatch_runs_everything(self):
+        # run_scope() reads these names; the E2E gate forces the full suite outside pull requests.
+        jobs = self._jobs(report.CLASSIC)
+        self.assertIn(f"    name: {report.CLASSIC_SHARD}${{{{ matrix.shard }}}}/${{{{ matrix.total }}}})\n",
+                      jobs["packaged-frontend"])
+        self.assertIn(f"    name: {report.CLASSIC_SMOKE}\n", jobs["packaged-smoke"])
+        self.assertIn("inputs.packaged_mode == 'smoke'", jobs["packaged-smoke"])
+        plan = self._text("e2e-gate.yml").split("\n  e2e-plan:\n", 1)[1].split("\n  e2e:\n", 1)[0]
+        self.assertIn('if [[ "${{ github.event_name }}" == "pull_request" ]]; then', plan)
+        self.assertRegex(plan, r"else\n\s+# workflow_dispatch .* always runs the complete suite\.\n"
+                               r"\s+echo \"ref=\" >> \"\$GITHUB_OUTPUT\"\n\s+echo \"force=1\"")
+        on = self._text("e2e-gate.yml").split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"^  ([a-z_]+):", on, re.MULTILINE), ["pull_request", "workflow_dispatch"])
+
+    def test_the_advisory_scans_keep_their_triggers_concurrency_and_job_names(self):
+        """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
+        frozen = {
+            "runtime-sbom-pilot.yml": "899853ddbf7c23e2",
+            "schemathesis-readonly-pilot.yml": "a9af023c9777bcf0",
+            "schemathesis-mutations.yml": "722db4e53e31de4c",
+            "axe-playwright-advisory.yml": "405cf3778af0d39c",
+            "visual-regression-pilot.yml": "26efd8c1e6d25e1b",
+            "static-analysis.yml": "adb2a74a12191981",
+        }
+        self.assertEqual(sorted(frozen), sorted({advisory.workflow for advisory in report.ADVISORIES}))
+        for workflow, expected in frozen.items():
+            with self.subTest(workflow=workflow):
+                text = self._text(workflow)
+                on = re.search(r"\non:\n(.*?)\n(?=[a-z])", text, re.DOTALL)
+                concurrency = re.search(r"\nconcurrency:\n(.*?)\n(?=[a-z])", text, re.DOTALL)
+                assert on is not None and concurrency is not None
+                self.assertIn("  pull_request:\n", on.group(1))
+                self.assertIn("  workflow_dispatch:", on.group(1))
+                self.assertNotIn("  schedule:", on.group(1))
+                names = "\n".join(re.findall(r"^(?:  [a-z0-9-]+:|    name: .+)$", text.split("\njobs:\n", 1)[1],
+                                             re.MULTILINE))
+                digest = hashlib.sha256(f"{on.group(1)}\n--\n{concurrency.group(1)}\n--\n{names}".encode())
+                self.assertEqual(digest.hexdigest()[:16], expected)
+
+    def test_a_dispatched_schemathesis_scan_runs_on_a_disposable_test_instance(self):
+        for workflow in ("schemathesis-readonly-pilot.yml", "schemathesis-mutations.yml"):
+            with self.subTest(workflow=workflow):
+                text = self._text(workflow)
+                job = text.split("\njobs:\n", 1)[1]
+                # The same job serves every trigger: nothing differs for a dispatch.
+                self.assertNotIn("github.event_name", job)
+                self.assertIn("    services:\n      postgres:\n", job)
+                self.assertIn("PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres", job)
+                self.assertRegex(job, r"env:\n          PRKS_TESTING: \"1\"\n(?:.*\n)?        run: python "
+                                      r"scripts/ci/schemathesis_(pilot|mutations)\.py\n")
 
     def test_the_workflow_token_is_the_only_trusted_commenter(self):
         self.assertEqual(report.REPORTER_LOGIN, "github-actions[bot]")
