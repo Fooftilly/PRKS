@@ -1,0 +1,563 @@
+'use strict';
+/* #1465: generated operation sequences through the real browser queue
+ * (local-store.js), drain (sync-runtime.js) and ACK reconciliation
+ * (offline-runtime.js), against a server double that answers as the ledger
+ * pinned by tests/pg/test_sync_ledger.py does. Families: Work and Folder Tag
+ * links, Folder fields.
+ *
+ * Every sequence checks, after each step:
+ * - each op_id the server receives was queued by an edit, and a cancelled
+ *   (coalesced away) op_id is never sent;
+ * - the newest intent of every scope stays queued until its own op_id is
+ *   ledgered, and no other row replaces it;
+ * - once a live owner has drained, no row stays `syncing`.
+ * Then it heals every fault, resolves conflicts and drains: the queue MUST be
+ * empty, and every cached record read after the last remote change of its
+ * scope MUST equal the server or be gone.
+ *
+ * PRKS_QUEUE_SEED and PRKS_QUEUE_RUNS choose the sequences. A failing
+ * sequence is shrunk and printed; it then belongs in REGRESSIONS.
+ */
+const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
+const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+const readOrder = require('./lib/read_order.js');
+globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+require('../../frontend/js/work-tag-state.js');
+require('../../frontend/js/folder-tag-state.js');
+require('../../frontend/js/folder-state.js');
+require('../../frontend/js/sync-runtime.js');
+
+const WORK = 'W-1';
+const FOLDER = 'F-1';
+const TAGS = ['T-1', 'T-2'];
+const TEXT_FIELDS = ['title', 'description'];
+const VALUES = { title: ['Alpha', 'Beta', 'Gamma'], description: ['', 'One', 'Two'] };
+const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'unsatisfied', 'refused',
+    'offline', 'reload', 'owner_gone', 'cache_fails'];
+const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
+
+const tagRow = id => ({ id, name: 'Tag ' + id, color: null, aliases: [] });
+const linkScope = (owner, tag) => owner + ':' + tag;
+const fieldScope = field => 'field:' + field;
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+/* The fake IndexedDB settles each request on a zero-delay timer; an
+ * immediate keeps the same order without the 1 ms timer floor. */
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => (ms ? realSetTimeout(fn, ms, ...args) : setImmediate(fn, ...args));
+globalThis.clearTimeout = handle => (handle && handle.constructor && handle.constructor.name === 'Immediate'
+    ? clearImmediate(handle) : realClearTimeout(handle));
+
+function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/* ---- the server: ledger answers as tests/pg/test_sync_ledger.py pins them ---- */
+
+function createServer() {
+    const links = new Map(LINKS.map(([owner, tag]) => [linkScope(owner, tag), { present: false, revision: 0 }]));
+    const fields = new Map(TEXT_FIELDS.map(f => [f, { value: VALUES[f][0], revision: 0 }]));
+    const ledger = new Map();
+    const received = [];
+    const applied = new Map();
+
+    function decideLink(op) {
+        const owner = op.entity_type;
+        const key = owner === 'work' ? 'work_id' : 'folder_id';
+        const desired = op.operation.startsWith('ADD_');
+        const link = links.get(linkScope(owner, op.payload.tag_id));
+        const body = { [key]: op.entity_id, tag_id: op.payload.tag_id };
+        if (op.base_revision > link.revision) {
+            return [400, Object.assign(body, { code: 'FUTURE_REVISION', current_revision: link.revision,
+                current_state: link.present, requested_state: desired })];
+        }
+        if (op.base_revision < link.revision && link.present !== desired) {
+            return [409, Object.assign(body, { code: 'REVISION_CONFLICT', current_revision: link.revision,
+                current_state: link.present, requested_state: desired })];
+        }
+        const changed = link.present !== desired;
+        if (changed) { link.present = desired; link.revision += 1; }
+        return [200, Object.assign(body, { code: 'ACKNOWLEDGED', present: desired, server_revision: link.revision,
+            changed, tag: tagRow(op.payload.tag_id) })];
+    }
+
+    function decideField(op) {
+        const { field, value } = op.payload;
+        const held = fields.get(field);
+        const body = { folder_id: op.entity_id, field };
+        if (op.base_revision > held.revision) {
+            return [400, Object.assign(body, { code: 'FUTURE_REVISION', current_revision: held.revision,
+                current_value: held.value, requested_value: value })];
+        }
+        if (op.base_revision < held.revision && held.value !== value) {
+            return [409, Object.assign(body, { code: 'REVISION_CONFLICT', current_revision: held.revision,
+                current_value: held.value, requested_value: value })];
+        }
+        const changed = held.value !== value;
+        if (changed) { held.value = value; held.revision += 1; }
+        const out = Object.assign(body, { code: 'ACKNOWLEDGED', server_revision: held.revision, changed,
+            value_omitted: true });
+        if (field === 'title' && changed) out.member_work_ids = [];
+        return [200, out];
+    }
+
+    /** One delivery of an envelope: the ledger answers a replay, else the family decides once. */
+    function serve(op) {
+        received.push(op.op_id);
+        const digest = JSON.stringify(op);
+        const stored = ledger.get(op.op_id);
+        if (stored) {
+            return stored.digest === digest ? [stored.status, stored.body] : [409, { code: 'OP_ID_REUSE' }];
+        }
+        const unmet = (op.depends_on || []).some(id => !ledger.has(id) || ledger.get(id).body.code !== 'ACKNOWLEDGED');
+        if (unmet) return [400, { code: 'UNSATISFIED_DEPENDENCY' }];
+        const [status, body] = op.operation === 'SET_FOLDER_FIELD' ? decideField(op) : decideLink(op);
+        ledger.set(op.op_id, { digest, status, body, op });
+        if (body.code === 'ACKNOWLEDGED') applied.set(op.op_id, (applied.get(op.op_id) || 0) + 1);
+        return [status, body];
+    }
+
+    /** Another device changes one scope. */
+    function remoteEdit(scope, choose) {
+        if (scope.startsWith('field:')) {
+            const held = fields.get(scope.slice(6));
+            const others = VALUES[scope.slice(6)].filter(v => v !== held.value);
+            held.value = others[Math.floor(choose() * others.length)];
+            held.revision += 1;
+            return;
+        }
+        const link = links.get(scope);
+        link.present = !link.present;
+        link.revision += 1;
+    }
+
+    return { links, fields, ledger, received, applied, serve, remoteEdit };
+}
+
+/* ---- the device: one durable queue, one cache, replaceable owners ---- */
+
+async function createDevice(server) {
+    let clock = Date.parse('2026-11-28T12:00:00Z');
+    Date.now = () => clock;
+    let sequence = 0;
+    const uuid = () => '00000000-0000-4000-8000-' + (++sequence).toString(16).padStart(12, '0');
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid, now: () => clock });
+    readOrder.useQueue(store);
+    await store.getOrCreateDeviceId();
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('reads are seeded by read steps'); } });
+    const delivered = [];
+    const reconcilers = {
+        work: (data, op) => offline.reconcileWorkTag(data, op),
+        folder: (data, op) => offline.reconcileFolderTag(data, op),
+        field: (data, op) => offline.reconcileFolderField(data, op),
+    };
+    function family(handler, reconcile) {
+        return Object.assign({}, handler, { reconcile: async (data, op) => {
+            delivered.push({ data, op: JSON.parse(JSON.stringify(op)) });
+            return reconcile(data, op);
+        } });
+    }
+    const workTags = family(globalThis.prksWorkTagSyncHandler, reconcilers.work);
+    const folderTags = family(globalThis.prksFolderTagSyncHandler, reconcilers.folder);
+    const handlers = {
+        ADD_WORK_TAG: workTags, REMOVE_WORK_TAG: workTags,
+        ADD_FOLDER_TAG: folderTags, REMOVE_FOLDER_TAG: folderTags,
+        SET_FOLDER_FIELD: family(globalThis.prksFolderFieldSyncHandler, reconcilers.field),
+    };
+    const device = {
+        server, store, cache, factory, delivered, reconcilers,
+        online: true, fault: 'none', hung: false,
+        created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
+        runtime: null,
+        advance(ms) { clock += ms; },
+    };
+    device.newOwner = function () {
+        device.runtime = globalThis.createPrksSyncRuntime({ store, handlers, online: () => device.online,
+            request: (path, init) => device.transport(JSON.parse(init.body)) });
+    };
+    device.transport = async function (op) {
+        const respond = ([status, body]) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+        switch (device.fault) {
+            case 'lost': server.serve(op); throw new Error('response lost');
+            case 'duplicate': server.serve(op); return respond(server.serve(op));
+            case 'unavailable': return { ok: false, status: 503, json: async () => ({}) };
+            // The ledger lookup precedes the dependency check: a stored op_id replays.
+            case 'unsatisfied':
+                return respond(server.ledger.has(op.op_id) ? server.serve(op) : [400, { code: 'UNSATISFIED_DEPENDENCY' }]);
+            case 'refused': return respond([403, { code: 'FORBIDDEN' }]);
+            case 'reload': server.serve(op); device.hung = true; return new Promise(() => {});
+            case 'owner_gone': device.hung = true; return new Promise(() => {});
+            default: return respond(server.serve(op));
+        }
+    };
+    device.newOwner();
+    return device;
+}
+
+/* The app fetches a detail and its revisioned projection with separate
+ * GETs, so a read may refresh only one of them. */
+const READ_PARTS = { all: ['detail', 'projection'], detail: ['detail'], projection: ['projection'] };
+
+async function read(device, part) {
+    const { server, cache } = device;
+    const parts = READ_PARTS[part || 'all'];
+    const wants = name => parts.includes(name);
+    const linked = owner => TAGS.filter(t => server.links.get(linkScope(owner, t)).present);
+    const options = (owner, key, id) => {
+        const assigned = [];
+        const absent = {};
+        for (const tag of TAGS) {
+            const link = server.links.get(linkScope(owner, tag));
+            if (link.present) assigned.push({ tag_id: tag, relation_revision: link.revision });
+            else if (link.revision > 0) absent[tag] = link.revision;
+        }
+        return { [key]: id, assigned, known_absent: absent };
+    };
+    const field = name => server.fields.get(name);
+    if (wants('detail')) {
+        await cache.putEntity('work', WORK, { id: WORK, title: 'Work', tags: linked('work').map(tagRow) });
+        await cache.putEntity('folder', FOLDER, { id: FOLDER, title: field('title').value,
+            description: field('description').value, parent_id: null, tags: linked('folder').map(tagRow) });
+        await cache.putList('folders:index', [{ id: FOLDER, title: field('title').value,
+            description: field('description').value, parent_id: null }]);
+    }
+    if (wants('projection')) {
+        await cache.putEntity('work-tag-options', WORK, options('work', 'work_id', WORK));
+        await cache.putEntity('folder-tag-options', FOLDER, options('folder', 'folder_id', FOLDER));
+        await cache.putEntity('folder-state', FOLDER, { folder_id: FOLDER, fields: {
+            title: { revision: field('title').revision }, description: { revision: field('description').revision },
+            private_notes: { revision: 0 }, parent_id: { revision: 0 } } });
+    }
+    for (const stale of Array.from(device.remoteSinceRead)) {
+        if (wants(stale.split('|')[1])) device.remoteSinceRead.delete(stale);
+    }
+    // A later operation must not share the read's millisecond.
+    device.advance(5);
+}
+
+const unsettled = op => op && op.status !== 'acknowledged';
+function scopeOf(op) {
+    return op.operation === 'SET_FOLDER_FIELD' ? fieldScope(op.payload.field)
+        : linkScope(op.entity_type, op.payload.tag_id);
+}
+const intentOf = op => op.operation === 'SET_FOLDER_FIELD' ? op.payload.value : op.operation.startsWith('ADD_');
+
+/* ---- steps ---- */
+
+async function edit(device, scope, choose) {
+    const rows = await device.store.listOperations();
+    const queued = rows.find(op => unsettled(op) && scopeOf(op) === scope);
+    let written;
+    let desired;
+    if (scope.startsWith('field:')) {
+        const name = scope.slice(6);
+        const folder = await device.cache.getEntity('folder', FOLDER);
+        const state = await device.cache.getEntity('folder-state', FOLDER);
+        if (!folder || !state) return 'no base';
+        const base = globalThis.prksObservedFolderFields(folder.value, state.value)[name];
+        const seen = queued ? queued.payload.value : base.value;
+        const choices = VALUES[name].filter(v => v !== seen);
+        desired = choices[Math.floor(choose() * choices.length)];
+        const out = await device.store.saveFolderFields(FOLDER, { [name]: desired }, { [name]: base });
+        written = out.length ? out[0] : null;
+    } else {
+        const [owner, tag] = scope.split(':');
+        const cached = await device.cache.getEntity(owner + '-tag-options', owner === 'work' ? WORK : FOLDER);
+        if (!cached) return 'no base';
+        const base = (owner === 'work' ? globalThis.prksWorkTagBase : globalThis.prksFolderTagBase)(cached.value, tag);
+        desired = !(queued ? intentOf(queued) : base.present);
+        written = await (owner === 'work'
+            ? device.store.coalesceWorkTag(WORK, tag, desired, base.present, base.revision, tagRow(tag))
+            : device.store.coalesceFolderTag(FOLDER, tag, desired, base.present, base.revision, tagRow(tag)));
+    }
+    const previous = device.owed.get(scope);
+    if (previous && (!written || written.op_id !== previous.opId)) device.cancelled.add(previous.opId);
+    if (written) {
+        device.created.add(written.op_id);
+        device.owed.set(scope, { opId: written.op_id, value: desired });
+    } else {
+        device.owed.delete(scope);
+    }
+    return written ? 'queued' : 'withdrawn';
+}
+
+async function guardedEdit(device, scope, choose) {
+    try {
+        return await edit(device, scope, choose);
+    } catch (error) {
+        if (error && error.prksLocalStoreCode === 'scope_busy') return 'busy';
+        throw error;
+    }
+}
+
+async function failedCommitEdit(device, scope, choose) {
+    const before = JSON.stringify(await device.store.listOperations());
+    const owed = JSON.stringify(Array.from(device.owed));
+    const operations = device.factory.__databases.get('prks-local-v2:test')._stores.get('operations');
+    operations.failCommit = true;
+    let outcome;
+    try {
+        outcome = await edit(device, scope, choose);
+    } catch (error) {
+        outcome = 'rejected:' + (error && error.prksLocalStoreCode);
+    } finally {
+        operations.failCommit = false;
+    }
+    if (outcome === 'queued' || outcome === 'withdrawn') {
+        throw new Error('an edit whose transaction aborted reported ' + outcome);
+    }
+    device.owed = new Map(JSON.parse(owed));
+    if (JSON.stringify(await device.store.listOperations()) !== before) {
+        throw new Error('an aborted edit changed the queue');
+    }
+    return outcome;
+}
+
+async function drain(device, fault) {
+    device.advance(10 * 60 * 1000);
+    device.fault = fault;
+    device.online = fault !== 'offline';
+    device.hung = false;
+    // Every cache write of the drain aborts at commit.
+    const cacheStores = ['entities', 'lists'].map(name =>
+        device.factory.__databases.get('prks-offline-v2:test')._stores.get(name));
+    cacheStores.forEach(st => { st.failCommit = fault === 'cache_fails'; });
+    const runtime = device.runtime;
+    let finished = false;
+    const run = runtime.wake().then(() => { finished = true; });
+    while (!finished && !device.hung) await tick();
+    cacheStores.forEach(st => { st.failCommit = false; });
+    if (device.hung) {
+        // The page is gone mid-request; its rows are what it left behind.
+        runtime.stop();
+        device.newOwner();
+        device.fault = 'none';
+        return 'owner replaced';
+    }
+    await run;
+    runtime.stop();
+    device.fault = 'none';
+    device.online = true;
+    return 'drained';
+}
+
+async function lateAck(device, choose) {
+    const acks = device.delivered.filter(d => d.data.code === 'ACKNOWLEDGED');
+    if (!acks.length) return 'none';
+    const { data, op } = acks[Math.floor(choose() * acks.length)];
+    const kind = op.operation === 'SET_FOLDER_FIELD' ? 'field' : op.entity_type;
+    await device.reconcilers[kind](data, op);
+    return 'redelivered ' + op.op_id;
+}
+
+/* ---- properties ---- */
+
+async function checkSafety(device, live) {
+    const { server } = device;
+    for (const id of server.received) {
+        if (!device.created.has(id)) throw new Error('the server received an op_id no edit queued: ' + id);
+        if (device.cancelled.has(id)) throw new Error('a cancelled op_id was sent: ' + id);
+    }
+    for (const [id, count] of server.applied) {
+        if (count > 1) throw new Error('op_id took effect twice: ' + id);
+    }
+    const rows = await device.store.listOperations();
+    for (const [scope, owed] of device.owed) {
+        const holders = rows.filter(op => unsettled(op) && scopeOf(op) === scope);
+        const own = holders.find(op => op.op_id === owed.opId);
+        if (holders.some(op => op.op_id !== owed.opId)) {
+            throw new Error('another row replaced the newest intent of ' + scope);
+        }
+        if (own && intentOf(own) !== owed.value) throw new Error('the queued intent of ' + scope + ' changed');
+        const ledgered = server.ledger.get(owed.opId);
+        if (!own && !(ledgered && ledgered.body.code === 'ACKNOWLEDGED')) {
+            throw new Error('the newest intent of ' + scope + ' left the queue unapplied');
+        }
+        if (!own) device.owed.delete(scope);
+    }
+    if (live && rows.some(op => op.status === 'syncing')) {
+        throw new Error('a row stayed syncing after its owner drained');
+    }
+}
+
+async function converge(device) {
+    for (let round = 0; round < 8; round += 1) {
+        for (const op of await device.store.listOperations()) {
+            if (op.status !== 'conflict') continue;
+            await device.store.resolveConflict(op.op_id, false);
+            device.owed.delete(scopeOf(op));
+        }
+        await drain(device, 'none');
+        await checkSafety(device, true);
+        if (!(await device.store.listOperations()).length) break;
+    }
+    const left = await device.store.listOperations();
+    if (left.length) throw new Error('the queue did not empty: ' + JSON.stringify(left.map(op => [op.operation, op.status])));
+    await checkCache(device);
+}
+
+async function checkCache(device) {
+    const { server, cache } = device;
+    const fresh = (scope, part) => !device.remoteSinceRead.has(scope + '|' + part);
+    for (const owner of ['work', 'folder']) {
+        const id = owner === 'work' ? WORK : FOLDER;
+        const detail = await cache.getEntity(owner, id);
+        const options = await cache.getEntity(owner + '-tag-options', id);
+        for (const tag of TAGS) {
+            const scope = linkScope(owner, tag);
+            const link = server.links.get(scope);
+            if (detail && fresh(scope, 'detail') && detail.value.tags.some(t => t.id === tag) !== link.present) {
+                throw new Error('cached ' + owner + ' shows ' + tag + ' wrongly');
+            }
+            if (options && fresh(scope, 'projection')) {
+                const assigned = options.value.assigned.find(t => t.tag_id === tag);
+                const revision = assigned ? assigned.relation_revision : (options.value.known_absent[tag] || 0);
+                if (!!assigned !== link.present || revision !== link.revision) {
+                    throw new Error('cached ' + owner + ' options disagree on ' + tag);
+                }
+            }
+        }
+    }
+    const folder = await cache.getEntity('folder', FOLDER);
+    const state = await cache.getEntity('folder-state', FOLDER);
+    const list = await cache.getList('folders:index');
+    for (const name of TEXT_FIELDS) {
+        const scope = fieldScope(name);
+        const held = server.fields.get(name);
+        if (folder && fresh(scope, 'detail') && folder.value[name] !== held.value) {
+            throw new Error('cached Folder ' + name + ' is stale');
+        }
+        if (state && fresh(scope, 'projection') && state.value.fields[name].revision !== held.revision) {
+            throw new Error('cached Folder ' + name + ' revision is stale');
+        }
+        if (list && fresh(scope, 'detail') && list.value[0][name] !== held.value) throw new Error('cached Folder list ' + name + ' is stale');
+    }
+}
+
+/* ---- sequences ---- */
+
+const SCOPES = LINKS.map(([owner, tag]) => linkScope(owner, tag)).concat(TEXT_FIELDS.map(fieldScope));
+
+function generate(seed, length) {
+    const random = rng(seed);
+    const pick = list => list[Math.floor(random() * list.length)];
+    const steps = [{ kind: 'read' }];
+    for (let i = 0; i < length; i += 1) {
+        const roll = random();
+        if (roll < 0.35) steps.push({ kind: 'edit', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.65) steps.push({ kind: 'drain', fault: pick(FAULTS) });
+        else if (roll < 0.75) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
+        else if (roll < 0.85) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.93) steps.push({ kind: 'late_ack', choice: random() });
+        else steps.push({ kind: 'failed_commit', scope: pick(SCOPES), choice: random() });
+    }
+    return steps;
+}
+
+async function runSteps(steps) {
+    const server = createServer();
+    const device = await createDevice(server);
+    const trace = [];
+    for (const step of steps) {
+        const choose = (() => { let c = step.choice || 0; return () => { const v = c; c = (c * 7.3) % 1; return v; }; })();
+        let outcome;
+        switch (step.kind) {
+            case 'read': await read(device, step.part); outcome = 'read'; break;
+            case 'edit': outcome = await guardedEdit(device, step.scope, choose); break;
+            case 'drain': outcome = await drain(device, step.fault); break;
+            case 'remote':
+                server.remoteEdit(step.scope, choose);
+                device.remoteSinceRead.add(step.scope + '|detail');
+                device.remoteSinceRead.add(step.scope + '|projection');
+                outcome = 'remote';
+                break;
+            case 'late_ack': outcome = await lateAck(device, choose); break;
+            case 'failed_commit': outcome = await failedCommitEdit(device, step.scope, choose); break;
+            default: throw new Error('unknown step ' + step.kind);
+        }
+        trace.push(step.kind + (step.fault ? '(' + step.fault + ')' : '') + (step.part ? '(' + step.part + ')' : '') + (step.scope ? ' ' + step.scope : '') +
+            ' -> ' + outcome);
+        await checkSafety(device, step.kind === 'drain' && outcome === 'drained');
+    }
+    await converge(device);
+    return { trace, sent: server.received.length, applied: server.applied.size };
+}
+
+async function fails(steps) {
+    try {
+        await runSteps(steps);
+        return null;
+    } catch (error) {
+        return error;
+    }
+}
+
+/** Remove steps while the sequence still fails the same way, then report the smallest. */
+async function shrink(steps, message) {
+    let current = steps;
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (let i = 1; i < current.length; i += 1) {
+            const candidate = current.slice(0, i).concat(current.slice(i + 1));
+            const error = await fails(candidate);
+            if (error && error.message === message) { current = candidate; changed = true; break; }
+        }
+    }
+    return current;
+}
+
+/* Shrunk counterexamples, kept as named cases. Each stays green once fixed. */
+const REGRESSIONS = {
+    // A Folder field ACK retired its row although the folder-state revision write failed (#1509).
+    folder_state_write_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'field:title', choice: 0.93 },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'read', part: 'detail' },
+        { kind: 'drain', fault: 'cache_fails' },
+    ],
+};
+
+async function main() {
+    const seed = Number(process.env.PRKS_QUEUE_SEED || 1465);
+    const runs = Number(process.env.PRKS_QUEUE_RUNS || 300);
+    let sent = 0;
+    let applied = 0;
+    for (const [name, steps] of Object.entries(REGRESSIONS)) {
+        const error = await fails(steps);
+        if (error) throw new Error('regression ' + name + ': ' + error.message);
+    }
+    for (let i = 0; i < runs; i += 1) {
+        const steps = generate(seed + i, 30);
+        const error = await fails(steps);
+        if (error) {
+            const smallest = await shrink(steps, error.message);
+            console.error('FAIL seed ' + (seed + i) + ': ' + error.message);
+            console.error('Shrunk sequence:\n' + JSON.stringify(smallest, null, 1));
+            try { await runSteps(smallest); } catch (shrunk) { console.error('Shrunk failure: ' + shrunk.message); }
+            process.exit(1);
+        }
+        const result = await runSteps(steps);
+        sent += result.sent;
+        applied += result.applied;
+    }
+    console.log('All ' + runs + ' generated sync queue sequences passed (' + sent + ' deliveries, ' +
+        applied + ' operations applied, ' + Object.keys(REGRESSIONS).length + ' regressions)');
+    process.exit(0);
+}
+
+main().catch(error => { console.error(error); process.exit(1); });
