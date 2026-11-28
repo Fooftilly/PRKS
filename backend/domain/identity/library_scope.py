@@ -78,8 +78,13 @@ that a statement's rows belong to the Library: without row-level security
 SQL predicates. :meth:`LibraryScope.execute` only refuses a statement that
 does not mention ``%(library_id)s`` and binds that parameter from the
 context, which catches a forgotten or caller-chosen Library, not a
-predicate that fails to filter (``WHERE %(library_id)s = %(library_id)s``
-passes and touches every Library). :meth:`LibraryScope.execute_unscoped`
+predicate that names the parameter without filtering on it. ``WHERE
+%(library_id)s = %(library_id)s`` and ``WHERE %(library_id)s::text IS NOT
+NULL AND id = %(tag_id)s`` both pass and touch every Library, and
+``scripts/check_invariants.py`` does not refuse them either. Only a
+cross-Library test catches them: the cross-Library sweep, which sends
+another Library's ids to each route and operation and checks that no row
+of that Library is returned or changed. :meth:`LibraryScope.execute_unscoped`
 bypasses even that check and is for trusted statements on tables without a
 Library column. So every command and query that later lanes build on these
 helpers must filter Library-scoped rows by ``library_id`` itself, have each
@@ -173,7 +178,10 @@ class LibraryScope:
         """Run a statement that mentions ``%(library_id)s``, with that parameter bound to this Library.
 
         The check is textual: the caller must use the parameter as a real row
-        filter on every Library-scoped table it touches (see the module docs).
+        filter on every Library-scoped table it touches. A predicate such as
+        ``%(library_id)s::text IS NOT NULL AND id = %(tag_id)s`` passes it and
+        reads every Library; only the cross-Library sweep catches that (see
+        the module docs).
         """
         self._check(query)
         if _SCOPE_PARAMETER not in query:

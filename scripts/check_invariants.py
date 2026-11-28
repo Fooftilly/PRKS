@@ -8,6 +8,11 @@ call is almost certainly a regression.
 Keep semantic invariants in tests; add checks here only when the forbidden
 syntax has a clear approved replacement/boundary.
 
+These checks do not read SQL predicates. ``LibraryScope.execute`` accepts any
+statement that names ``%(library_id)s``, also one that does not filter on it,
+such as ``%(library_id)s::text IS NOT NULL AND id = %(tag_id)s``. Only the
+cross-Library sweep (tests that send another Library's ids) catches that.
+
 The checks live in ``scripts/invariants/`` by topic: ``boundaries`` (the
 reviewed homes of each primitive), ``provenance`` (value tracking),
 ``code_rules`` (the AST rules), ``allowlist_entries`` (stale allowlist
