@@ -373,6 +373,21 @@ class AlternativeTests(unittest.TestCase):
             "application/json"
         ]
 
+    def test_lost_media_type_takes_the_fields_of_each_alternative(self):
+        old = _checked_in()
+        expected = [
+            ("Removed response field", "POST /api/citations", f"200 `{report.render_path(path)}`")
+            for path in sorted(
+                report.fields(old, self._citations_200(old)["schema"], chain_required=False).fields
+            )
+        ]
+        self.assertTrue(any("{format=" in detail for _, _, detail in expected))
+
+        def drop(schemas, document):
+            del document["paths"]["/api/citations"]["post"]["responses"]["200"]["content"]
+
+        self.assertEqual(_real_changes(drop), expected)
+
     def test_surviving_alternative_keeps_its_label(self):
         """Dropping Bibtex alone breaks no client; a change in CSL JSON still shows."""
 

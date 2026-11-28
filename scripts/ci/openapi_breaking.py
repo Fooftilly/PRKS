@@ -467,9 +467,16 @@ def _response_changes(old: Json, new: Json, label: str, before: Json, after: Jso
         old_media = _media_schemas(old, old_responses[status])
         new_media = _media_schemas(new, new_responses[status])
         for media in sorted(old_media):
-            # A media type the response no longer has takes its fields away.
             was = fields(old, old_media[media], chain_required=False)
-            now = fields(new, new_media.get(media, {}), chain_required=False)
+            if media not in new_media:
+                # A lost media type takes every field away, of each
+                # alternative too: no alternative is left to match.
+                changes.extend(
+                    Change("Removed response field", label, f"{status} `{render_path(path)}`")
+                    for path in sorted(was.fields)
+                )
+                continue
+            now = fields(new, new_media[media], chain_required=False)
             changes.extend(_compare_response(label, status, was, now))
     return changes
 
