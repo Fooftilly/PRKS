@@ -46,7 +46,12 @@ const TAGS = ['T-1', 'T-2'];
 const TEXT_FIELDS = ['title', 'description'];
 const VALUES = { title: ['Alpha', 'Beta', 'Gamma'], description: ['', 'One', 'Two'] };
 const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'unavailable_coded', 'unsatisfied',
-    'refused', 'offline', 'reload', 'owner_gone', 'cache_fails'];
+    'refused', 'offline', 'reload', 'owner_gone', 'cache_fails', 'cache_kind_fails'];
+/* The cache records one `cache_kind_fails` drain fails, one at a time: every
+ * other write commits, so a reconciler that ignores this one write retires
+ * its row while the record keeps the older value (#1509). */
+const CACHE_KINDS = ['work', 'work-tag-options', 'folder', 'folder-tag-options', 'folder-state', 'folders:index',
+    'playlist', 'playlist-state', 'playlist-edit-base', 'playlists:index'];
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
 const PLAYLIST = 'PL-1';
 const PLAYLIST_FIELDS = ['title', 'description'];
@@ -141,7 +146,8 @@ function createServer() {
         if (changed) { held.value = value; held.revision += 1; }
         const out = Object.assign(body, { code: 'ACKNOWLEDGED', server_revision: held.revision, changed,
             value_omitted: true });
-        if (field === 'title' && changed) out.member_work_ids = [];
+        /* As folder_rules does: a rename names the member Works it stales. */
+        if (field === 'title' && changed) out.member_work_ids = [WORK];
         return [200, out];
     }
 
@@ -224,6 +230,12 @@ async function createDevice(server) {
     readOrder.useQueue(store);
     await store.getOrCreateDeviceId();
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
+    /* Writes and deletes of `device.failingKind` report failure, as an
+     * aborted IndexedDB transaction does. */
+    for (const method of ['putEntity', 'updateEntity', 'deleteEntity', 'putList', 'deleteList']) {
+        const real = cache[method].bind(cache);
+        cache[method] = (kind, ...rest) => (device.failingKind === kind ? Promise.resolve(false) : real(kind, ...rest));
+    }
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('reads are seeded by read steps'); } });
     const delivered = [];
@@ -327,7 +339,8 @@ async function read(device, part) {
     };
     const field = name => server.fields.get(name);
     if (wants('detail')) {
-        await cache.putEntity('work', WORK, { id: WORK, title: 'Work', tags: linked('work').map(tagRow) });
+        await cache.putEntity('work', WORK, { id: WORK, title: 'Work', tags: linked('work').map(tagRow),
+            folder_id: FOLDER, folder_title: field('title').value });
         await cache.putEntity('folder', FOLDER, { id: FOLDER, title: field('title').value,
             description: field('description').value, parent_id: null, tags: linked('folder').map(tagRow) });
         await cache.putList('folders:index', [{ id: FOLDER, title: field('title').value,
@@ -550,7 +563,7 @@ async function failedCommitEdit(device, scope, choose) {
     return outcome;
 }
 
-async function drain(device, fault) {
+async function drain(device, fault, cacheKind) {
     device.advance(10 * 60 * 1000);
     device.fault = fault;
     device.online = fault !== 'offline';
@@ -560,11 +573,13 @@ async function drain(device, fault) {
     const cacheStores = ['entities', 'lists'].map(name =>
         device.factory.__databases.get('prks-offline-v2:test')._stores.get(name));
     cacheStores.forEach(st => { st.failCommit = fault === 'cache_fails'; });
+    device.failingKind = fault === 'cache_kind_fails' ? cacheKind : null;
     const runtime = device.runtime;
     let finished = false;
     const run = runtime.wake().then(() => { finished = true; });
     while (!finished && !device.hung) await tick();
     cacheStores.forEach(st => { st.failCommit = false; });
+    device.failingKind = null;
     if (device.hung) {
         // The page is gone mid-request; its rows are what it left behind.
         runtime.stop();
@@ -733,6 +748,11 @@ async function checkFields(device) {
             throw new Error('cached Folder ' + name + ' revision is stale');
         }
     }
+    /* The member Work embeds the Folder title; a rename evicts it. */
+    const work = await cache.getEntity('work', WORK);
+    if (work && fresh(fieldScope('title'), 'detail') && work.value.folder_title !== server.fields.get('title').value) {
+        throw new Error('cached member Work shows a stale Folder title');
+    }
 }
 
 async function checkPlaylist(device) {
@@ -778,7 +798,10 @@ function generate(seed, length) {
         else if (roll < 0.32) steps.push({ kind: 'pl_open', tab: pick(TABS), online: random() < 0.5 });
         else if (roll < 0.40) {
             steps.push({ kind: 'pl_save', tab: pick(TABS), field: pick(PLAYLIST_FIELDS), choice: random() });
-        } else if (roll < 0.65) steps.push({ kind: 'drain', fault: pick(FAULTS) });
+        } else if (roll < 0.65) {
+            const fault = pick(FAULTS);
+            steps.push(fault === 'cache_kind_fails' ? { kind: 'drain', fault, cache: pick(CACHE_KINDS) } : { kind: 'drain', fault });
+        }
         else if (roll < 0.75) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
         else if (roll < 0.85) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
         else if (roll < 0.93) steps.push({ kind: 'late_ack', choice: random() });
@@ -800,7 +823,7 @@ async function runSteps(steps) {
             case 'drain': {
                 const before = await editBaseOf(device);
                 const queued = (await device.store.listOperations()).filter(op => op.operation === 'SET_PLAYLIST_FIELD');
-                outcome = await drain(device, step.fault);
+                outcome = await drain(device, step.fault, step.cache);
                 if (outcome === 'drained') await checkEditBaseMoved(device, before, queued);
                 break;
             }
@@ -821,11 +844,15 @@ async function runSteps(steps) {
         if (step.expect && outcome !== step.expect) {
             throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
         }
+        /* A named case may pin how many rows a step leaves queued. */
+        if (step.queued !== undefined && (await device.store.listOperations()).length !== step.queued) {
+            throw new Error(step.kind + ' left ' + (await device.store.listOperations()).length + ' rows, not ' + step.queued);
+        }
         if (step.kind === 'drain' && step.clean &&
             (await device.store.listOperations()).some(op => op.status === 'conflict')) {
             throw new Error('a drain of this device\'s own edits ended in a conflict');
         }
-        trace.push(step.kind + (step.fault ? '(' + step.fault + ')' : '') + (step.part ? '(' + step.part + ')' : '') +
+        trace.push(step.kind + (step.fault ? '(' + step.fault + (step.cache ? ' ' + step.cache : '') + ')' : '') + (step.part ? '(' + step.part + ')' : '') +
             (step.scope ? ' ' + step.scope : '') + (step.tab ? ' ' + step.tab : '') + (step.field ? ' ' + step.field : '') +
             ' -> ' + outcome);
         await checkSafety(device, step.kind === 'drain' && outcome === 'drained');
@@ -970,6 +997,36 @@ const REGRESSIONS = {
         { kind: 'pl_open', tab: 'B', online: true },
         { kind: 'edit', scope: 'playlist:title', choice: 0.375 },
         { kind: 'drain', fault: 'none' },
+    ],
+    // #1509: a Folder Tag ACK retired its row although the folder-tag-options write failed.
+    tag_options_write_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'folder:T-2', choice: 0.883746620034799 },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'edit', scope: 'folder:T-2', choice: 0.13712646695785224 },
+        { kind: 'drain', fault: 'cache_fails' },
+    ],
+    // #1509: only the playlist-state write fails, so no other failed write keeps the row.
+    playlist_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.18192544695921242 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlist-state' },
+    ],
+    // #1509: only the folder-state write fails. Once a rename names its member Work, a
+    // cache_fails drain also fails that Work's deletion, which keeps the row by itself.
+    folder_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'field:title', choice: 0.3449800154194236 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'folder-state' },
+    ],
+    // #1542 review: only the member Work deletion of a Folder rename fails; the ACK MUST stay queued.
+    folder_member_work_drop_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'field:title', choice: 0 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [
