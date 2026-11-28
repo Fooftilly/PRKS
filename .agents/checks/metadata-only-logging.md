@@ -50,15 +50,12 @@ except Exception as e:
     LOGGER.warning("portrait cleanup failed for %s at %s: %s", person["name"], path, e)
 ```
 
-Correct (`backend/api/persons.py`):
+Correct (`backend/api/sync.py`):
 
 ```python
 except Exception as e:
-    LOGGER.warning(
-        "person_image_cache_cleanup_failed person_id=%s error_type=%s",
-        safe_log_id(p_id),
-        safe_error_type(e),
-    )
+    LOGGER.warning("research_refs_read_failed request_id=%s error_type=%s",
+                   safe_log_id(req.request_id), safe_error_type(e))
 ```
 
 ## Why it matters

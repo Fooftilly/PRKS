@@ -26,7 +26,6 @@ from typing import Any
 from unittest import mock
 from urllib.parse import quote
 
-from backend.media.derived_caches import prks_person_image_cache_safe_id
 from backend.domain.maintenance import backup, restore
 from backend.media.person_image import PortraitImage, decode_and_transcode
 from backend.storage.objects import NAMESPACE_PORTRAITS, LocalFilesystemStorage, StorageKey
@@ -63,18 +62,14 @@ class PortraitTests(ServerApiTestCase):
         return self.sql("SELECT portrait_locator, portrait_sha256, portrait_byte_size FROM prks.persons "
                         "WHERE id = %s", (person_id,))[0]
 
-    def cache_files(self, person_id: str) -> list[str]:
-        """Files of the retired per-Person cache (``<safe id>_<url hash>_v<rev>.webp``) in ``people_dir``.
-
-        Portrait objects share the directory under their own random names.
-        """
+    def people_files(self) -> list[str]:
+        """Every file in ``people_dir``, where portrait objects live."""
         assert self.storage is not None
         people_dir = self.storage.people_dir
-        prefix = prks_person_image_cache_safe_id(person_id) + "_"
-        return sorted(n for n in (os.listdir(people_dir) if os.path.isdir(people_dir) else [])
-                      if n.startswith(prefix))
+        return sorted(os.listdir(people_dir)) if os.path.isdir(people_dir) else []
 
     def test_a_fetched_portrait_becomes_the_catalogued_object(self) -> None:
+        before = self.people_files()
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
             person_id = self.person("Object", "Portrait", "https://example.invalid/o.jpg")
             served = self.image(person_id)
@@ -86,7 +81,8 @@ class PortraitTests(ServerApiTestCase):
         objects = LocalFilesystemStorage.for_config(self.storage)
         with objects.open_read(StorageKey(NAMESPACE_PORTRAITS, row["portrait_locator"])) as handle:
             self.assertEqual(handle.read(), self.portrait.body)
-        self.assertEqual(self.cache_files(person_id), [], "no per-Person cache file is written")
+        self.assertEqual(self.people_files(), sorted([*before, row["portrait_locator"]]),
+                         "the object is the only file written")
 
     def test_a_catalogued_portrait_is_served_without_fetching(self) -> None:
         person_id = self.person("Stored", "Portrait", "https://example.invalid/s.jpg")
@@ -101,11 +97,12 @@ class PortraitTests(ServerApiTestCase):
         person_id = self.person("Reader", "Portrait", "https://example.invalid/r.jpg")
         self.user("Reader", library=self.lib, role="reader")
         reader = self.session_cookie("Reader")
+        before = self.people_files()
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
             served = self.call("GET", f"/api/persons/{quote(person_id)}/profile-image", cookies=reader)
         self.assertEqual((served.status, served.raw), (200, self.portrait.body))
         self.assertIsNone(self.catalogued(person_id)["portrait_locator"], "a reader never writes")
-        self.assertEqual(self.cache_files(person_id), [])
+        self.assertEqual(self.people_files(), before)
 
     def test_the_backed_up_portrait_is_served_after_a_restore(self) -> None:
         encoded = decode_and_transcode(portrait_png((10, 200, 40)))

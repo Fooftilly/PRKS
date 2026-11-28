@@ -89,59 +89,6 @@ def prks_prune_thumbnail_page(
             pass
 
 
-def prks_person_image_cache_safe_id(person_id: str) -> str:
-    """Sanitize person id for on-disk profile image cache filenames."""
-    return re.sub(r"[^A-Za-z0-9_-]+", "_", str(person_id))
-
-
-# Bump when portrait encode format changes (invalidates on-disk cache by filename).
-PRKS_PERSON_IMAGE_CACHE_REV = 1
-
-
-def prks_person_image_url_hash(image_url: str) -> str:
-    """Stable short hash of normalized image_url for cache filenames."""
-    norm = (image_url or "").strip()
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]
-
-
-def prks_person_image_cache_path(person_id: str, image_url: str, people_dir: str) -> str:
-    """On-disk path for one person's compressed portrait (WebP)."""
-    d = people_dir
-    safe = prks_person_image_cache_safe_id(person_id)
-    h = prks_person_image_url_hash(image_url)
-    return os.path.join(
-        d, f"{safe}_{h}_v{PRKS_PERSON_IMAGE_CACHE_REV}.webp"
-    )
-
-
-def prks_person_image_legacy_bin_path(person_id: str, people_dir: str) -> str:
-    """Pre-compression cache file (raw bytes); migrated lazily to WebP."""
-    d = people_dir
-    safe = prks_person_image_cache_safe_id(person_id)
-    return os.path.join(d, safe + ".bin")
-
-
-def prks_delete_person_image_cache(person_id: str, people_dir: str) -> None:
-    """Remove all cached portrait files for one person (best-effort)."""
-    d = people_dir
-    safe = prks_person_image_cache_safe_id(person_id)
-    if not os.path.isdir(d):
-        return
-    legacy_bin = safe + ".bin"
-    prefix = safe + "_"
-    try:
-        names = os.listdir(d)
-    except OSError:
-        return
-    for fname in names:
-        if fname != legacy_bin and not fname.startswith(prefix):
-            continue
-        try:
-            os.remove(os.path.join(d, fname))
-        except OSError:
-            pass
-
-
 _PRKS_THUMB_CACHE_FINAL_RE = re.compile(
     r"^(.+)_p(\d+)(?:_a([A-Za-z0-9_-]+))?_v(\d+)\.(webp|png|jpg|jpeg)$",
     re.IGNORECASE,

@@ -76,7 +76,16 @@ _PATH_RETURNING_ATTRS = frozenset({"parent"})
 # Path attributes naming (part of) the same file as a string.
 _PATH_STRING_ATTRS = frozenset({"name", "stem"})
 # Path methods that take the file away from its managed name.
-_PATH_REMOVAL_METHODS = ("rename", "replace", "unlink")
+_PATH_REMOVAL_METHODS = ("move", "move_into", "rename", "replace", "unlink")
+# Path methods that may also overwrite their destination, by the keyword that
+# names it. ``move_into`` writes ``target_dir / name``.
+_PATH_MOVE_TARGETS = {
+    "move": "target",
+    "move_into": "target_dir",
+    "rename": "target",
+    "replace": "target",
+}
+_PATH_MOVE_METHODS = frozenset(_PATH_MOVE_TARGETS)
 _PATH_UNBOUND_UNLINK = frozenset(
     f"{cls}.{method}" for cls in PATHLIB_PATH_CLASSES for method in _PATH_REMOVAL_METHODS
 )
@@ -84,7 +93,7 @@ _PATH_UNBOUND_UNLINK = frozenset(
 _PATH_STRING_METHODS = frozenset({"__fspath__", "__str__", "as_posix", "as_uri"})
 # Path methods yielding Paths under the receiver (``for p in d.glob("*")``).
 _PATH_ITERATOR_METHODS = frozenset({"glob", "iterdir", "rglob", "walk"})
-# Stdlib calls whose string result is built from their arguments; managed-PDF
+# Stdlib calls whose string result is built from their arguments; managed-object
 # provenance survives them (a Path value does not).
 _PATH_STRING_FUNCS = frozenset(
     {
@@ -127,26 +136,172 @@ _STR_TRANSFORM_METHODS = frozenset(
     }
 )
 
-# --- Managed-PDF removal boundary (INV-STORAGE-002) -------------------------
+# --- Managed-object path boundary (INV-STORAGE-002/005) --------------------
 #
+# Managed objects (Asset PDFs, cached portraits) belong to
+# ``backend.storage.objects.StorageBackend``. Code outside ``backend/storage/``
+# names an object by ``StorageKey`` and reads it through ``open_read``. A PDF
+# engine that needs a path gets one from ``readable_path`` and only hands it on.
+#
+# A value is a *managed-object path* when it is built from:
+#   * a name or attribute spelled ``pdfs_dir`` or ``people_dir`` (the
+#     StorageConfig fields that name the ``asset-objects`` and ``portraits``
+#     namespace directories), or
+#   * the target of ``with <x>.local_path(...) as p`` or
+#     ``with readable_path(...) as p``.
 # Provenance is tracked per lexical binding with the same flow-sensitive,
-# alias-aware machinery as INV-BACKUP-001. Everything is intraprocedural:
-# values returned from arbitrary helpers and container contents (other than
-# literal lists/tuples/sets) are not tracked, and neither are paths passed
-# across function boundaries.
+# alias-aware machinery as INV-BACKUP-001.
 #
-# A value is a *managed-PDF filesystem path* when it is built from a name or
-# attribute spelled ``pdfs_dir`` (the StorageConfig field).
-MANAGED_PDF_DIR_NAMES = frozenset({"pdfs_dir"})
+# Limits. The rules do not see a managed-object path that is:
+#   * passed to another function or returned from one. The analysis is
+#     intraprocedural: a helper that receives the path under another parameter
+#     name and stats or opens it is not reported. ``readable_path`` callers
+#     rely on this to hand the path to a PDF engine;
+#   * built without one of the sources above, for example from ``config.root``
+#     and a literal ``"pdfs"``, from ``LAYOUT_1_NAMESPACE_DIRS`` or from a
+#     ``storage_locator`` column;
+#   * yielded by a context manager that is stored before ``with`` enters it,
+#     entered through ``ExitStack.enter_context`` or ``__enter__``, or given by
+#     a method not named ``local_path``;
+#   * kept in a container other than a literal list / tuple / set / dict, in an
+#     attribute deeper than ``obj.attr``, or in a module global read from
+#     another module.
+# A callee is recognised through import aliases, local aliases, a constant
+# ``getattr`` and ``functools.partial``. A computed ``getattr`` name,
+# ``importlib``, ``ctypes`` and third-party openers (``pymupdf.open``) are not
+# filesystem calls for these rules. Neither are the member methods of an open
+# archive (``ZipFile.write`` / ``TarFile.add`` of a managed path); opening or
+# building the archive itself on one is.
+MANAGED_OBJECT_DIR_NAMES = frozenset({"pdfs_dir", "people_dir"})
+# Context managers whose ``as`` target is a managed-object path.
+MANAGED_PATH_CONTEXT_FUNCS = frozenset({"backend.storage.objects.readable_path"})
+MANAGED_PATH_CONTEXT_METHODS = frozenset({"local_path"})
+# The reviewed home of the managed-object layout (INV-STORAGE-005).
+STORAGE_PACKAGE = "backend/storage/"
 
-# A raw removal of a managed-PDF path takes bytes away from every Work that
-# references them. ``shutil.rmtree`` of the managed directory drops every
-# PDF at once. ``os.rename`` / ``shutil.move`` of a managed source takes its
-# bytes away just as an unlink does.
+
+def is_storage_module(relpath: str) -> bool:
+    """Whether ``relpath`` is in the storage package (INV-STORAGE-005)."""
+    return relpath.startswith(STORAGE_PACKAGE)
+
+
+# INV-STORAGE-005: a filesystem call on a managed-object path outside
+# ``backend/storage/`` depends on the local layout and skips the backend.
+# Every argument is checked, and a bound Path method's receiver too
+# (``Path(scratch).hardlink_to(managed)``). A removal is reported once, as
+# INV-STORAGE-002 (RAW_REMOVE_CALLS); ``shutil.copy*`` once, as
+# INV-STORAGE-001; a write from the HTTP adapter once, as INV-ADAPTER-001.
+MANAGED_PATH_FS_CALLS = frozenset(
+    {
+        "builtins.open",
+        "io.open",
+        "os.access",
+        "os.chdir",
+        "os.chmod",
+        "os.chown",
+        "os.fwalk",
+        "os.lchown",
+        "os.link",
+        "os.listdir",
+        "os.lstat",
+        "os.makedirs",
+        "os.mkdir",
+        "os.mkfifo",
+        "os.mknod",
+        "os.open",
+        "os.readlink",
+        "os.removedirs",
+        "os.rmdir",
+        "os.scandir",
+        "os.stat",
+        "os.statvfs",
+        "os.symlink",
+        "os.truncate",
+        "os.utime",
+        "os.walk",
+        "os.path.exists",
+        "os.path.getatime",
+        "os.path.getctime",
+        "os.path.getmtime",
+        "os.path.getsize",
+        "os.path.isdir",
+        "os.path.isfile",
+        "os.path.isjunction",
+        "os.path.islink",
+        "os.path.ismount",
+        "os.path.lexists",
+        "os.path.realpath",
+        "os.path.samefile",
+        "shutil.chown",
+        "shutil.copymode",
+        "shutil.copystat",
+        "shutil.copytree",
+        "shutil.disk_usage",
+        "shutil.make_archive",
+        "shutil.unpack_archive",
+        "tarfile.TarFile",
+        "tarfile.is_tarfile",
+        "tarfile.open",
+        "tempfile.NamedTemporaryFile",
+        "tempfile.SpooledTemporaryFile",
+        "tempfile.TemporaryDirectory",
+        "tempfile.TemporaryFile",
+        "tempfile.mkdtemp",
+        "tempfile.mkstemp",
+        "zipfile.PyZipFile",
+        "zipfile.ZipFile",
+        "zipfile.is_zipfile",
+    }
+)
+# pathlib Path methods that touch the filesystem. ``move`` / ``move_into`` /
+# ``rename`` / ``replace`` / ``unlink`` are removals (INV-STORAGE-002).
+MANAGED_PATH_FS_METHODS = frozenset(
+    {
+        "chmod",
+        "copy",
+        "copy_into",
+        "exists",
+        "glob",
+        "group",
+        "hardlink_to",
+        "is_dir",
+        "is_file",
+        "is_junction",
+        "is_mount",
+        "is_symlink",
+        "iterdir",
+        "lchmod",
+        "lstat",
+        "mkdir",
+        "open",
+        "owner",
+        "read_bytes",
+        "read_text",
+        "readlink",
+        "resolve",
+        "rglob",
+        "rmdir",
+        "samefile",
+        "stat",
+        "symlink_to",
+        "touch",
+        "walk",
+        "write_bytes",
+        "write_text",
+    }
+)
+MANAGED_PATH_UNBOUND_FS = frozenset(
+    f"{cls}.{method}" for cls in PATHLIB_PATH_CLASSES for method in MANAGED_PATH_FS_METHODS
+)
+
+# INV-STORAGE-002: a raw removal or move of a managed-object path takes bytes
+# away from every row that names them. ``shutil.rmtree`` of a managed
+# directory drops every object at once. ``os.rename`` / ``shutil.move`` of a
+# managed source takes its bytes away just as an unlink does.
 # Primitives that also overwrite their destination (POSIX rename semantics).
-# ``os.replace`` is excluded: replacing onto a canonical name is the reviewed
-# durable publish, governed by INV-DURABILITY-001's allowlist.
-_OVERWRITING_MOVE_CALLS = frozenset({"os.rename", "os.renames", "shutil.move"})
+# Replacing onto a managed name is a publish only StorageBackend.replace may
+# make, so INV-DURABILITY-001's allowlist does not exempt it.
+_OVERWRITING_MOVE_CALLS = frozenset({"os.rename", "os.renames", "os.replace", "shutil.move"})
 RAW_REMOVE_CALLS = frozenset(
     {
         "os.remove",
@@ -163,13 +318,13 @@ RAW_REMOVE_CALLS = frozenset(
 #
 # ``backend/server.py`` parses and validates requests, dispatches, maps
 # responses, and serves static files. It must not become storage or process
-# authority itself: claiming a filename exclusively, writing managed-PDF
+# authority itself: claiming a filename exclusively, writing managed-object
 # bytes, or spawning qpdf (or any other process) belongs behind the focused
 # helpers it already calls. Only the adapter module is scoped; the same
 # primitives stay legal inside those focused modules. Detection reuses the
-# import/alias/partial resolution and managed-PDF provenance above; the
+# import/alias/partial resolution and managed-object provenance above; the
 # durability primitives (shutil.copy*, os.replace, Path.replace, os.fsync)
-# and raw managed-PDF removal are already INV-STORAGE-001/002 and
+# and raw managed-object removal are already INV-STORAGE-001/002 and
 # INV-DURABILITY-001/002, which have no server.py exemption.
 HTTP_ADAPTER_MODULE = "backend/server.py"
 # The adapter is ``backend/server.py`` plus the HTTP layer (``backend/web``)

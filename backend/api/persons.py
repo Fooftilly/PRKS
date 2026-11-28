@@ -30,7 +30,6 @@ from backend.api_contract.operation import BINARY, Header, Operation, body, erro
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import Created, Done
 from backend.api_contract.people import PersonCard, PersonCreateRequest, PersonDetail, PersonMetadataState, PersonPatch
-from backend.media.derived_caches import prks_delete_person_image_cache
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.media.person_image import (
     PersonImageUrlError,
@@ -134,8 +133,7 @@ def update(req: Request) -> Response:
     p_id = unquote(req.params["person_id"])
     data = dict(req.data)
     group_ids = data.pop("group_ids", None)
-    image_url_changed = "image_url" in data
-    if image_url_changed:
+    if "image_url" in data:
         try:
             data["image_url"] = normalize_person_image_url(data.get("image_url"))
         except PersonImageUrlError:
@@ -150,19 +148,6 @@ def update(req: Request) -> Response:
         person_commands.update_profile(*req.actor, p_id, data, group_ids)
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
-    storage = req.library.storage
-    if image_url_changed and storage is not None:
-        # Disposable per-Person cache of the retired layout, cleared only after
-        # the canonical profile change committed; a failure here never fails
-        # the PATCH.
-        try:
-            prks_delete_person_image_cache(p_id, storage.people_dir)
-        except Exception as e:
-            LOGGER.warning(
-                "person_image_cache_cleanup_failed person_id=%s error_type=%s",
-                safe_log_id(p_id),
-                safe_error_type(e),
-            )
     return json_response(req, 200, {"status": "updated"})
 
 

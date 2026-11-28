@@ -28,7 +28,7 @@ def _contained_cache_path(cache_dir: str, filename: str) -> str:
     """Return ``cache_dir/filename`` after CodeQL path-injection containment.
 
     Runtime callers already build cache basenames from sanitized ids
-    (``prks_thumb_cache_stem`` / ``prks_person_image_cache_path``). The sink
+    (``prks_thumb_cache_stem``). The sink
     still rebuilds with join+normpath+startswith so CodeQL does not treat a
     helper return as still-tainted user data at the FS boundary.
     """

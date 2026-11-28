@@ -1,7 +1,7 @@
 """Lexical bindings and value provenance for the code-invariant rules.
 
 Resolves import aliases, partials and attribute bindings, and tracks which
-values are zipfile archives, pathlib Paths and managed-PDF paths.
+values are zipfile archives, pathlib Paths and managed-object paths.
 """
 from __future__ import annotations
 
@@ -9,7 +9,10 @@ import ast
 from typing import Any, Iterable, Sequence, TypeGuard
 
 from .boundaries import (
-    MANAGED_PDF_DIR_NAMES,
+    MANAGED_OBJECT_DIR_NAMES,
+    MANAGED_PATH_CONTEXT_FUNCS,
+    MANAGED_PATH_CONTEXT_METHODS,
+    MANAGED_PATH_FS_METHODS,
     PATHLIB_PATH_CLASSES,
     ZIPFILE_ARCHIVE_CLASSES,
     _ALIASED_BUILTINS,
@@ -19,7 +22,7 @@ from .boundaries import (
     _OS_OPEN_WRITE_FLAGS,
     _PATH_CLASS_FACTORIES,
     _PATH_ITERATOR_METHODS,
-    _PATH_OPEN_METHODS,
+    _PATH_MOVE_METHODS,
     _PATH_RETURNING_ATTRS,
     _PATH_RETURNING_METHODS,
     _PATH_STRING_ATTRS,
@@ -39,7 +42,7 @@ from .boundaries import (
 #   ("class", info) / ("instance", info)   a same-module class / its self or cls
 #   ("other",)                        any other local binding (shadows imports)
 #   ("path",)                         a value known to be a pathlib Path
-#   ("managed_pdf",)                  may be a managed-PDF filesystem path
+#   ("managed_pdf",)                  may be a managed-object filesystem path
 # ``obj.attr`` targets are bound under the dotted key ``"obj.attr"``. Every
 # absolute import is recorded (``("module", ...)`` / ``("name", ...)``) so
 # helper and stdlib identities resolve through ``import m as a`` /
@@ -49,8 +52,9 @@ _ARCHIVE: _Binding = ("archive",)
 _OTHER: _Binding = ("other",)
 _PATH: _Binding = ("path",)
 _MANAGED: _Binding = ("managed_pdf",)
-# A saved bound ``Path.rename`` method (``move = p.rename``).
-_BOUND_PATH_RENAME: _Binding = ("bound_path_rename",)
+# A saved bound ``Path.rename`` / ``Path.replace`` method (``move = p.rename``):
+# ``("bound_path_move", "rename")``.
+_BOUND_PATH_MOVE = "bound_path_move"
 _FACT_TAGS = frozenset({"path", "managed_pdf"})
 # An ``obj.attr`` key that some joined path never bound locally: the class-level
 # archive-attribute record still applies on that path.
@@ -406,14 +410,15 @@ def _attribute_alias_bindings(
     """``mod.attr`` / ``pkg.mod.attr`` keep their import identity, and a bound
     method of a tracked helper keeps its name (``save = db.add_work``);
     ``upd = Cls.method`` stays unbound (receiver passed explicitly)."""
-    if value.attr == "rename" and _PATH in _expr_facts(value.value, scopes):
+    if value.attr in _PATH_MOVE_METHODS and _PATH in _expr_facts(value.value, scopes):
         # ``move = p.rename``: invoking it overwrites its destination argument.
-        return {_BOUND_PATH_RENAME} | _expr_facts(value, scopes)
-    if value.attr in _PATH_OPEN_METHODS and not _is_path_class_expr(value.value, scopes):
+        return {(_BOUND_PATH_MOVE, value.attr)} | _expr_facts(value, scopes)
+    if value.attr in MANAGED_PATH_FS_METHODS and not _is_path_class_expr(value.value, scopes):
         receiver = _expr_facts(value.value, scopes)
         if _PATH in receiver:
             # ``writer = p.open``: the call's mode / ``exist_ok`` decides later
-            # (INV-ADAPTER-001); whether ``p`` is a managed PDF is fixed now.
+            # (INV-ADAPTER-001), and ``link = p.hardlink_to`` its argument
+            # (INV-STORAGE-005); whether ``p`` is a managed object is fixed now.
             return {("bound_path_method", value.attr, _MANAGED in receiver)} | _expr_facts(
                 value, scopes
             )
@@ -432,7 +437,7 @@ def _attribute_alias_bindings(
     return None
 
 
-# --- qualified names and value provenance (Path / managed PDF) ---
+# --- qualified names and value provenance (Path / managed object) ---
 
 
 def _dict_literal_value(node: ast.Dict, key: str) -> ast.expr | None:
@@ -613,7 +618,7 @@ def _without_path(facts: set[_Binding]) -> set[_Binding]:
 
 
 def _expr_facts(node: ast.expr | None, scopes: list[_Scope]) -> set[_Binding]:
-    """May-provenance of ``node``: Path value or managed-PDF path."""
+    """May-provenance of ``node``: Path value or managed-object path."""
     if node is None:
         return set()
     branches = _branch_values(node)
@@ -621,7 +626,7 @@ def _expr_facts(node: ast.expr | None, scopes: list[_Scope]) -> set[_Binding]:
         return set().union(*(_expr_facts(branch, scopes) for branch in branches))
     if isinstance(node, ast.Name):
         facts = _facts_of(_resolve(scopes, node.id))
-        if node.id in MANAGED_PDF_DIR_NAMES:
+        if node.id in MANAGED_OBJECT_DIR_NAMES:
             facts.add(_MANAGED)
         return facts
     if isinstance(node, ast.Attribute):
@@ -686,7 +691,7 @@ def _container_facts(node: ast.expr, scopes: list[_Scope]) -> set[_Binding]:
 
 def _attribute_facts(node: ast.Attribute, scopes: list[_Scope]) -> set[_Binding]:
     facts: set[_Binding] = set()
-    if node.attr in MANAGED_PDF_DIR_NAMES:
+    if node.attr in MANAGED_OBJECT_DIR_NAMES:
         facts.add(_MANAGED)
     key = _attr_key(node)
     if key is not None:
@@ -964,6 +969,18 @@ def _dir_iterator_context_facts(node: ast.expr, scopes: list[_Scope]) -> set[_Bi
     return set()
 
 
+def _is_managed_path_context(node: ast.expr, scopes: list[_Scope]) -> bool:
+    """``storage.local_path(key)`` / ``readable_path(storage, key)``, directly
+    or through a walrus."""
+    node = _unwrap_walrus(node)
+    if not isinstance(node, ast.Call):
+        return False
+    func = _unwrap_walrus(node.func)
+    if isinstance(func, ast.Attribute) and func.attr in MANAGED_PATH_CONTEXT_METHODS:
+        return True
+    return bool(_qualified_names(func, scopes) & MANAGED_PATH_CONTEXT_FUNCS)
+
+
 def _with_pairs(node: ast.With | ast.AsyncWith, scopes: list[_Scope]) -> _Pairs:
     pairs: _Pairs = []
     for item in node.items:
@@ -976,6 +993,8 @@ def _with_pairs(node: ast.With | ast.AsyncWith, scopes: list[_Scope]) -> _Pairs:
         elif key is not None and (entered := _dir_iterator_context_facts(item.context_expr, scopes)):
             # ``with os.scandir(d) as entries`` yields the iterator itself.
             pairs.append((key, entered))
+        elif key is not None and _is_managed_path_context(item.context_expr, scopes):
+            pairs.append((key, {_OTHER, _MANAGED}))
         else:
             pairs.extend((name, {_OTHER}) for name in _stored_names(target))
     return pairs

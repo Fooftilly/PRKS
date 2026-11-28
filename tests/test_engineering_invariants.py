@@ -1972,10 +1972,39 @@ class PathReplaceDurabilityTests(unittest.TestCase):
 
 
 class ManagedPdfRemovalTests(unittest.TestCase):
-    """INV-STORAGE-002: raw managed-PDF deletes bypass the StorageBackend."""
+    """INV-STORAGE-002: raw managed-object deletes bypass the StorageBackend."""
+
+    # These fixtures also list or resolve the managed directory before they
+    # remove from it, which is INV-STORAGE-005 on its own line.
+    _ALSO_LISTS_MANAGED_DIR = frozenset(
+        {
+            "os_fwalk_root",
+            "os_scandir_entry_path",
+            "os_walk_root",
+            "path_glob_loop",
+            "path_iterdir_comprehension",
+            "path_walk_root",
+            "scandir_context_manager_assigned",
+            "scandir_context_manager_conditional",
+            "scandir_context_manager_entries",
+            "scandir_context_manager_walrus",
+            "server_style_realpath",
+        }
+    )
 
     def test_blocks_raw_managed_pdf_removals(self):
         cases = {
+            "people_dir_portrait_namespace": (
+                "from pathlib import Path\n"
+                "def prune(people_dir, fname):\n"
+                "    Path(people_dir, fname).unlink()\n"
+            ),
+            "local_path_target": (
+                "import os\n"
+                "def drop(storage, key):\n"
+                "    with storage.local_path(key) as path:\n"
+                "        os.remove(path)\n"
+            ),
             "os_remove_pure_path_joinpath": (
                 "import os\n"
                 "from pathlib import PurePath\n"
@@ -2337,7 +2366,11 @@ class ManagedPdfRemovalTests(unittest.TestCase):
         }
         for label, source in cases.items():
             with self.subTest(case=label):
-                self.assertEqual(_codes(source), ["INV-STORAGE-002"])
+                expected = ["INV-STORAGE-002"]
+                if label in self._ALSO_LISTS_MANAGED_DIR:
+                    expected.append("INV-STORAGE-005")
+                self.assertEqual(sorted(_codes(source)), expected)
+        self.assertLessEqual(self._ALSO_LISTS_MANAGED_DIR, set(cases))
 
     def test_removal_message_names_capability(self):
         [finding] = checker.check_source(
@@ -2361,6 +2394,132 @@ class ManagedPdfRemovalTests(unittest.TestCase):
         self.assertEqual(
             _codes(source, "backend/storage/objects.py"), ["INV-STORAGE-002"]
         )
+
+    def test_replace_onto_managed_destination_is_reported(self):
+        """Replacing *onto* a managed name overwrites its bytes, even in a file
+        whose os.replace durability boundary is allowlisted."""
+        cases = {
+            "os_replace": (
+                "import os\n"
+                "def publish(tmp, people_dir, n):\n"
+                "    os.replace(tmp, os.path.join(people_dir, n))\n"
+            ),
+            "os_replace_dst_keyword": (
+                "import os\n"
+                "def publish(tmp, people_dir):\n"
+                "    os.replace(tmp, dst=people_dir)\n"
+            ),
+            "unbound_path_replace": (
+                "from pathlib import Path\n"
+                "def publish(tmp, pdfs_dir, n):\n"
+                "    Path.replace(Path(tmp), Path(pdfs_dir) / n)\n"
+            ),
+            "bound_path_replace": (
+                "from pathlib import Path\n"
+                "def publish(tmp, pdfs_dir, n):\n"
+                "    Path(tmp).replace(Path(pdfs_dir) / n)\n"
+            ),
+            "saved_bound_path_replace": (
+                "from pathlib import Path\n"
+                "def publish(tmp, pdfs_dir, n):\n"
+                "    put = Path(tmp).replace\n"
+                "    put(target=Path(pdfs_dir) / n)\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(
+                    _codes(source, "backend/media/derived_cache_publish.py"),
+                    ["INV-STORAGE-002"],
+                )
+                self.assertEqual(
+                    sorted(_codes(source)), ["INV-DURABILITY-001", "INV-STORAGE-002"]
+                )
+        unmanaged = (
+            "import os\n"
+            "from pathlib import Path\n"
+            "def publish(tmp, thumbs_dir, n):\n"
+            "    os.replace(tmp, os.path.join(thumbs_dir, n))\n"
+            "    Path(tmp).replace(Path(thumbs_dir) / n)\n"
+        )
+        self.assertEqual(_codes(unmanaged, "backend/media/derived_cache_publish.py"), [])
+
+    def test_path_move_of_managed_source_or_destination_is_reported(self):
+        """Python 3.14 ``Path.move`` / ``move_into`` take the source away and
+        may overwrite the destination, like ``rename``, in every module."""
+        lp = "from pathlib import Path\ndef f(storage, key, scratch):\n    with storage.local_path(key) as p:\n"
+        cases = {
+            "bound_move_source": lp + "        Path(p).move(scratch)\n",
+            "bound_move_destination": lp + "        Path(scratch).move(target=p)\n",
+            "bound_move_into_source": lp + "        Path(p).move_into(scratch)\n",
+            "bound_move_into_destination": lp + "        Path(scratch).move_into(target_dir=p)\n",
+            "unbound_move_source": lp + "        Path.move(Path(p), scratch)\n",
+            "unbound_move_destination": lp + "        Path.move(Path(scratch), p)\n",
+            "unbound_move_into_destination": (
+                lp + "        Path.move_into(Path(scratch), target_dir=p)\n"
+            ),
+            "saved_move_source": lp + "        move = Path(p).move\n",
+            "saved_move_destination": (
+                "from pathlib import Path\n"
+                "def f(storage, key, scratch):\n"
+                "    move = Path(scratch).move_into\n"
+                "    with storage.local_path(key) as p:\n"
+                "        move(p)\n"
+            ),
+        }
+        for label, source in cases.items():
+            for relpath in ("backend/new_feature.py", "backend/storage/objects.py"):
+                with self.subTest(case=label, relpath=relpath):
+                    self.assertEqual(_codes(source, relpath), ["INV-STORAGE-002"])
+        unmanaged = (
+            "from pathlib import Path\n"
+            "def f(scratch, other):\n"
+            "    Path(scratch).move(other)\n"
+            "    Path(scratch).move_into(target_dir=other)\n"
+            "    Path.move(Path(scratch), other)\n"
+        )
+        self.assertEqual(_codes(unmanaged), [])
+
+    def test_getattr_and_walrus_move_destinations_are_reported(self):
+        """A constant ``getattr``, a walrus or a ``getattr`` of a stored
+        attribute names the same bound move as ``p.move``."""
+        lp = (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch, people_dir):\n"
+            "    with storage.local_path(key) as p:\n"
+        )
+        cases = {
+            "getattr_move": lp + "        getattr(Path(scratch), 'move')(p)\n",
+            "getattr_move_into_target_dir": (
+                lp + "        getattr(Path(scratch), 'move_into')(target_dir=people_dir)\n"
+            ),
+            "getattr_rename": lp + "        getattr(Path(scratch), 'rename')(p)\n",
+            "walrus_move": lp + "        (m := Path(scratch).move)(p)\n",
+            "walrus_getattr_rename": lp + "        (m := getattr(Path(scratch), 'rename'))(p)\n",
+            "getattr_of_stored_attribute": (
+                "from pathlib import Path\n"
+                "class H:\n"
+                "    def f(self, storage, key, scratch):\n"
+                "        self.mv = Path(scratch).move\n"
+                "        with storage.local_path(key) as p:\n"
+                "            getattr(self, 'mv')(p)\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source), ["INV-STORAGE-002"])
+        replace = lp + "        getattr(Path(scratch), 'replace')(p)\n"
+        self.assertEqual(sorted(_codes(replace)), ["INV-DURABILITY-001", "INV-STORAGE-002"])
+        self.assertEqual(
+            _codes(replace, "backend/media/derived_cache_publish.py"), ["INV-STORAGE-002"]
+        )
+        unmanaged = (
+            "from pathlib import Path\n"
+            "def f(scratch, other):\n"
+            "    getattr(Path(scratch), 'move')(other)\n"
+            "    getattr(Path(scratch), 'move_into')(target_dir=other)\n"
+        )
+        self.assertEqual(_codes(unmanaged), [])
 
     def test_unrelated_file_cleanup_passes(self):
         cases = {
@@ -2388,21 +2547,10 @@ class ManagedPdfRemovalTests(unittest.TestCase):
                 "    scratch = tempfile.mkdtemp()\n"
                 "    shutil.rmtree(scratch)\n"
             ),
-            "temp_file_in_managed_dir": (
-                "import os, tempfile\n"
-                "def publish(pdfs_dir):\n"
-                "    fd, tmp = tempfile.mkstemp(dir=os.path.realpath(pdfs_dir))\n"
-                "    os.remove(tmp)\n"
-            ),
             "thumbnail_cache": (
                 "import os\n"
                 "def prune(thumbs_dir, fname):\n"
                 "    os.remove(os.path.join(thumbs_dir, fname))\n"
-            ),
-            "person_image_cache_path": (
-                "from pathlib import Path\n"
-                "def prune(people_dir, fname):\n"
-                "    Path(people_dir, fname).unlink()\n"
             ),
             "index_files": (
                 "import os\n"
@@ -2447,10 +2595,411 @@ class ManagedPdfRemovalTests(unittest.TestCase):
                 "def f(pdfs_dir, link):\n"
                 "    link.unlink(pdfs_dir)\n"
             ),
-            "exists_check_only": (
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source), [])
+
+
+class ManagedObjectFilesystemCallTests(unittest.TestCase):
+    """INV-STORAGE-005: no filesystem call on a managed-object path outside backend/storage/."""
+
+    _CASES = {
+        "os_stat_join": (
+            "import os\n"
+            "def size(pdfs_dir, name):\n"
+            "    return os.stat(os.path.join(pdfs_dir, name)).st_size\n"
+        ),
+        "os_path_getsize_config_attribute": (
+            "import os\n"
+            "def size(config, name):\n"
+            "    return os.path.getsize(os.path.join(config.pdfs_dir, name))\n"
+        ),
+        "os_path_exists": (
+            "import os\n"
+            "def f(pdfs_dir, n):\n"
+            "    return os.path.exists(os.path.join(pdfs_dir, n))\n"
+        ),
+        "from_os_path_import_isfile_alias": (
+            "import os\n"
+            "from os.path import isfile as is_there\n"
+            "def f(pdfs_dir, n):\n"
+            "    return is_there(os.path.join(pdfs_dir, n))\n"
+        ),
+        "os_path_module_alias": (
+            "from os import path as osp\n"
+            "def f(pdfs_dir, n):\n"
+            "    return osp.getmtime(osp.join(pdfs_dir, n))\n"
+        ),
+        "os_path_realpath_dir": (
+            "import os\n"
+            "def root(pdfs_dir):\n"
+            "    return os.path.realpath(pdfs_dir)\n"
+        ),
+        "os_listdir_people_dir": (
+            "import os\n"
+            "def names(people_dir):\n"
+            "    return os.listdir(people_dir)\n"
+        ),
+        "constant_getattr_stat": (
+            "import os\n"
+            "def f(pdfs_dir, n):\n"
+            "    return getattr(os, 'stat')(os.path.join(pdfs_dir, n))\n"
+        ),
+        "saved_stat_alias": (
+            "import os\n"
+            "def f(pdfs_dir, n):\n"
+            "    st = os.stat\n"
+            "    return st(f'{pdfs_dir}/{n}')\n"
+        ),
+        "partial_prebound_stat": (
+            "import functools, os\n"
+            "def f(pdfs_dir, n):\n"
+            "    return functools.partial(os.stat, os.path.join(pdfs_dir, n))()\n"
+        ),
+        "builtin_open_read": (
+            "import os\n"
+            "def read(pdfs_dir, n):\n"
+            "    with open(os.path.join(pdfs_dir, n), 'rb') as fh:\n"
+            "        return fh.read()\n"
+        ),
+        "io_open_keyword": (
+            "import io, os\n"
+            "def read(pdfs_dir, n):\n"
+            "    return io.open(file=os.path.join(pdfs_dir, n))\n"
+        ),
+        "path_stat": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n):\n"
+            "    return (Path(pdfs_dir) / n).stat()\n"
+        ),
+        "path_read_bytes": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n):\n"
+            "    return Path(pdfs_dir, n).read_bytes()\n"
+        ),
+        "path_exists_saved_bound_method": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n):\n"
+            "    there = (Path(pdfs_dir) / n).exists\n"
+            "    return there()\n"
+        ),
+        "path_iterdir": (
+            "from pathlib import Path\n"
+            "def f(people_dir):\n"
+            "    return list(Path(people_dir).iterdir())\n"
+        ),
+        "unbound_path_stat": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n):\n"
+            "    return Path.stat(Path(pdfs_dir) / n)\n"
+        ),
+        "tempfile_dir": (
+            "import os, tempfile\n"
+            "def stage(pdfs_dir):\n"
+            "    return tempfile.mkstemp(dir=os.path.realpath(pdfs_dir))\n"
+        ),
+        "shutil_copytree": (
+            "import shutil\n"
+            "def snapshot(pdfs_dir, dest):\n"
+            "    shutil.copytree(pdfs_dir, dest)\n"
+        ),
+        "local_path_target": (
+            "import os\n"
+            "def size(storage, key):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        return os.path.getsize(path)\n"
+        ),
+        "local_path_target_walrus": (
+            "import os\n"
+            "def size(storage, key):\n"
+            "    with (cm := storage.local_path(key)) as path:\n"
+            "        return os.stat(path)\n"
+        ),
+        "readable_path_target": (
+            "from backend.storage.objects import readable_path\n"
+            "def read(storage, key):\n"
+            "    with readable_path(storage, key) as path:\n"
+            "        with open(path, 'rb') as fh:\n"
+            "            return fh.read()\n"
+        ),
+        "readable_path_module_attribute": (
+            "from pathlib import Path\n"
+            "from backend.storage import objects\n"
+            "def read(storage, key):\n"
+            "    with objects.readable_path(storage, key, suffix='.pdf') as path:\n"
+            "        return Path(path).stat()\n"
+        ),
+        "bound_hardlink_to_managed_argument": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(scratch).hardlink_to(path)\n"
+        ),
+        "bound_symlink_to_managed_argument": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(scratch).symlink_to(target=path)\n"
+        ),
+        "bound_samefile_managed_argument": (
+            "import os\n"
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n, scratch):\n"
+            "    return Path(scratch).samefile(os.path.join(pdfs_dir, n))\n"
+        ),
+        "saved_bound_hardlink_to": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    link = Path(scratch).hardlink_to\n"
+            "    with storage.local_path(key) as path:\n"
+            "        link(path)\n"
+        ),
+        "constant_getattr_bound_symlink_to": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        getattr(Path(scratch), 'symlink_to')(path)\n"
+        ),
+        "bound_copy_managed_source": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(path).copy(scratch)\n"
+        ),
+        "bound_copy_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(scratch).copy(target=path)\n"
+        ),
+        "bound_copy_into_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(people_dir, scratch):\n"
+            "    Path(scratch).copy_into(target_dir=people_dir)\n"
+        ),
+        "unbound_copy_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path.copy(Path(scratch), path)\n"
+        ),
+        "unbound_copy_into_managed_source": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n, scratch):\n"
+            "    Path.copy_into(Path(pdfs_dir) / n, scratch)\n"
+        ),
+        "saved_copy_managed_destination": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    copy = Path(scratch).copy\n"
+            "    with storage.local_path(key) as path:\n"
+            "        copy(path)\n"
+        ),
+        "saved_copy_into_managed_source": (
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n, scratch):\n"
+            "    copy = (Path(pdfs_dir) / n).copy_into\n"
+            "    copy(scratch)\n"
+        ),
+        "getattr_of_stored_bound_hardlink_to": (
+            "from pathlib import Path\n"
+            "class H:\n"
+            "    def f(self, storage, key, scratch):\n"
+            "        self.link = Path(scratch).hardlink_to\n"
+            "        with storage.local_path(key) as path:\n"
+            "            getattr(self, 'link')(path)\n"
+        ),
+        "make_archive_root_dir": (
+            "import shutil\n"
+            "def snapshot(people_dir, dest):\n"
+            "    return shutil.make_archive(dest, 'zip', root_dir=people_dir)\n"
+        ),
+        "zipfile_on_managed_path": (
+            "import os, zipfile\n"
+            "def read(pdfs_dir, n):\n"
+            "    return zipfile.ZipFile(os.path.join(pdfs_dir, n))\n"
+        ),
+        "tarfile_open_on_managed_path": (
+            "import os, tarfile\n"
+            "def read(pdfs_dir, n):\n"
+            "    return tarfile.open(os.path.join(pdfs_dir, n))\n"
+        ),
+    }
+
+    def test_blocks_filesystem_calls_on_managed_object_paths(self):
+        for label, source in self._CASES.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source), ["INV-STORAGE-005"])
+
+    def test_covers_prks_app_and_every_backend_package(self):
+        source = self._CASES["os_stat_join"]
+        for relpath in ("prks_app.py", "backend/server.py", "backend/domain/new.py", "backend/media/x.py"):
+            with self.subTest(relpath=relpath):
+                self.assertEqual(_codes(source, relpath), ["INV-STORAGE-005"])
+
+    def test_message_names_the_backend(self):
+        [finding] = checker.check_source(self._CASES["os_stat_join"], "backend/new_feature.py")
+        self.assertIn("os.stat()", finding.message)
+        self.assertIn("outside backend/storage/", finding.message)
+        self.assertIn("StorageBackend", finding.message)
+
+    def test_storage_package_owns_the_layout(self):
+        for label, source in self._CASES.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source, "backend/storage/objects.py"), [])
+
+    def test_a_people_dir_listing_removal_is_reported(self):
+        source = (
+            "import os\n"
+            "def prune(people_dir, safe):\n"
+            "    for fname in os.listdir(people_dir):\n"
+            "        if fname.startswith(safe + '_'):\n"
+            "            os.remove(os.path.join(people_dir, fname))\n"
+        )
+        self.assertEqual(
+            _codes(source), ["INV-STORAGE-005", "INV-STORAGE-002"]
+        )
+
+    def test_one_finding_per_call_owned_by_another_rule(self):
+        """A removal is INV-STORAGE-002, a copy INV-STORAGE-001 and an adapter
+        write INV-ADAPTER-001; the same line is not INV-STORAGE-005 too."""
+        cases = {
+            "removal_of_resolved_path": (
                 "import os\n"
-                "def f(pdfs_dir, n):\n"
-                "    return os.path.exists(os.path.join(pdfs_dir, n))\n"
+                "def drop(pdfs_dir, n):\n"
+                "    os.remove(os.path.realpath(os.path.join(pdfs_dir, n)))\n",
+                "backend/new_feature.py",
+                ["INV-STORAGE-002"],
+            ),
+            "shutil_copy2": (
+                "import os, shutil\n"
+                "def copy(pdfs_dir, n, dest):\n"
+                "    shutil.copy2(os.path.join(pdfs_dir, n), dest)\n",
+                "backend/new_feature.py",
+                ["INV-STORAGE-001"],
+            ),
+            "adapter_write": (
+                "import os\n"
+                "def f(n, d):\n"
+                "    open(os.path.join(pdfs_dir, n), 'wb').write(d)\n",
+                "backend/server.py",
+                ["INV-ADAPTER-001"],
+            ),
+            "adapter_exclusive_create": (
+                "import os\n"
+                "def f(n):\n"
+                "    open(os.path.join(pdfs_dir, n), 'xb')\n",
+                "backend/server.py",
+                ["INV-ADAPTER-001"],
+            ),
+        }
+        for label, (source, relpath, expected) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source, relpath), expected)
+
+    def test_unrelated_and_handed_on_paths_pass(self):
+        cases = {
+            "string_join_only": (
+                "import os\n"
+                "def name(pdfs_dir, n):\n"
+                "    return os.path.basename(os.path.join(pdfs_dir, n))\n"
+            ),
+            "other_component_dirs": (
+                "import os\n"
+                "def f(thumbs_dir, db_path, n):\n"
+                "    os.stat(os.path.join(thumbs_dir, n))\n"
+                "    return os.path.exists(db_path)\n"
+            ),
+            "readable_path_handed_to_pdf_engine": (
+                "import pymupdf\n"
+                "from backend.storage.objects import readable_path\n"
+                "def render(storage, key):\n"
+                "    with readable_path(storage, key) as path:\n"
+                "        return pymupdf.open(path)\n"
+            ),
+            "local_path_handed_to_helper": (
+                "from backend.pdf.pdf_linearize import is_pdf_linearized\n"
+                "def check(storage, key):\n"
+                "    with storage.local_path(key) as path:\n"
+                "        return is_pdf_linearized(path)\n"
+            ),
+            "open_read_through_backend": (
+                "def read(storage, key):\n"
+                "    with storage.open_read(key) as fh:\n"
+                "        return fh.read()\n"
+            ),
+            "local_path_target_rebound": (
+                "import os\n"
+                "def f(storage, key, scratch):\n"
+                "    with storage.local_path(key) as path:\n"
+                "        path = scratch\n"
+                "        return os.stat(path)\n"
+            ),
+            "unrelated_context_manager": (
+                "import os, tempfile\n"
+                "def f():\n"
+                "    with tempfile.TemporaryDirectory() as scratch:\n"
+                "        return os.listdir(scratch)\n"
+            ),
+            "shadowed_os": "def f(os, pdfs_dir):\n    return os.stat(pdfs_dir)\n",
+            "bound_copy_unmanaged": (
+                "from pathlib import Path\n"
+                "def f(scratch, other):\n"
+                "    Path(scratch).copy(other)\n"
+                "    Path.copy_into(Path(scratch), target_dir=other)\n"
+            ),
+            "bound_hardlink_to_unmanaged": (
+                "from pathlib import Path\n"
+                "def f(scratch, other):\n"
+                "    link = Path(scratch).hardlink_to\n"
+                "    link(other)\n"
+                "    Path(scratch).symlink_to(Path(other))\n"
+                "    return Path(scratch).samefile(other)\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source), [])
+
+    def test_documented_limits(self):
+        """The limits boundaries.py states: none of these is reported."""
+        cases = {
+            "helper_parameter_renamed": (
+                "import os\n"
+                "def _size(path):\n"
+                "    return os.path.getsize(path)\n"
+                "def size(pdfs_dir, n):\n"
+                "    return _size(os.path.join(pdfs_dir, n))\n"
+            ),
+            "root_and_literal_namespace_dir": (
+                "import os\n"
+                "def f(config, n):\n"
+                "    return os.stat(os.path.join(config.root, 'pdfs', n))\n"
+            ),
+            "context_manager_stored_first": (
+                "import os\n"
+                "def f(storage, key):\n"
+                "    cm = storage.local_path(key)\n"
+                "    with cm as path:\n"
+                "        return os.stat(path)\n"
+            ),
+            "exit_stack": (
+                "import contextlib, os\n"
+                "def f(storage, key):\n"
+                "    with contextlib.ExitStack() as stack:\n"
+                "        path = stack.enter_context(storage.local_path(key))\n"
+                "        return os.stat(path)\n"
+            ),
+            "computed_getattr": (
+                "import os\n"
+                "def f(pdfs_dir, op):\n"
+                "    return getattr(os, op)(pdfs_dir)\n"
+            ),
+            "archive_member_write": (
+                "import os\n"
+                "def add(archive, pdfs_dir, n):\n"
+                "    archive.write(os.path.join(pdfs_dir, n))\n"
             ),
         }
         for label, source in cases.items():
@@ -2740,14 +3289,28 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
             "saved_touch_managed": (
                 "def f(n):\n    creator = (Path(pdfs_dir) / n).touch\n    creator()\n"
             ),
+            "getattr_of_attribute_stored_open_exclusive": (
+                "class H:\n    def f(self, n):\n        self.writer = Path(n).open\n"
+                "        getattr(self, 'writer')('xb')\n"
+            ),
         }
+        # Saving a managed Path's method is itself INV-STORAGE-005, on the
+        # line before the call that writes.
+        saved_managed = {"saved_open_managed_write", "attribute_stored_open", "saved_touch_managed"}
         for label, source in cases.items():
             with self.subTest(case=label):
-                self.assertEqual(_codes(path + source, self._SERVER), ["INV-ADAPTER-001"])
-        controls = {
-            "saved_open_read": (
-                "def f(n):\n    reader = (Path(pdfs_dir) / n).open\n    reader('rb')\n"
+                expected = ["INV-ADAPTER-001"]
+                if label in saved_managed:
+                    expected.append("INV-STORAGE-005")
+                self.assertEqual(sorted(_codes(path + source, self._SERVER)), expected)
+        self.assertEqual(
+            _codes(
+                path + "def f(n):\n    reader = (Path(pdfs_dir) / n).open\n    reader('rb')\n",
+                self._SERVER,
             ),
+            ["INV-STORAGE-005"],
+        )
+        controls = {
             "saved_open_non_managed_write": (
                 "def f(n):\n    writer = (Path(thumbs_dir) / n).open\n    writer('wb')\n"
             ),
@@ -2805,9 +3368,32 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
                 "import functools\ndef f(p):\n    o = functools.partial(open, p)\n    o('xb')\n"
             ),
         }
+        # A partial that pre-binds a managed path is INV-STORAGE-005 where it
+        # is built; the write is INV-ADAPTER-001 where it is invoked.
+        prebound_managed = {
+            "attribute_stored_partial",
+            "inline_nested_bound_method_receiver",
+            "inline_nested_target_rebound_away",
+            "nested_stored_partials",
+            "open_target_bound_mode_at_call",
+            "os_open_target_bound_flags_at_call",
+            "unbound_path_open_receiver_bound",
+        }
         for label, source in cases.items():
             with self.subTest(case=label):
-                self.assertEqual(_codes(source, self._SERVER), ["INV-ADAPTER-001"])
+                expected = ["INV-ADAPTER-001"]
+                if label in prebound_managed:
+                    expected.append("INV-STORAGE-005")
+                self.assertEqual(sorted(_codes(source, self._SERVER)), expected)
+        self.assertLessEqual(prebound_managed, set(cases))
+        self.assertEqual(
+            _codes(
+                "import functools, os\ndef f(n):\n"
+                "    reader = functools.partial(open, os.path.join(pdfs_dir, n))\n    reader('rb')\n",
+                self._SERVER,
+            ),
+            ["INV-STORAGE-005"],
+        )
         controls = {
             "non_managed_target": (
                 "import functools, os\ndef f(n):\n"
@@ -2823,10 +3409,6 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
                 "import functools, os\ndef f(n):\n"
                 "    p = os.path.join(thumbs_dir, n)\n    writer = functools.partial(open, p)\n"
                 "    p = os.path.join(pdfs_dir, n)\n    writer('wb')\n"
-            ),
-            "managed_read": (
-                "import functools, os\ndef f(n):\n"
-                "    reader = functools.partial(open, os.path.join(pdfs_dir, n))\n    reader('rb')\n"
             ),
             "unknown_target": "import functools\ndef f(p):\n    w = functools.partial(open, p)\n    w('wb')\n",
         }
@@ -2953,6 +3535,32 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
             with self.subTest(relpath=relpath):
                 self.assertEqual(_codes("import subprocess\n", relpath), ["INV-ADAPTER-002"])
 
+    def test_managed_reads_are_storage_findings_not_adapter_findings(self):
+        """A read of a managed path claims no storage authority, but it still
+        skips the StorageBackend (INV-STORAGE-005)."""
+        cases = {
+            "serve_managed_pdf": (
+                "import os\ndef get(path):\n"
+                "    pdf_path = os.path.join(pdfs_dir, path)\n"
+                "    size = os.path.getsize(pdf_path)\n"
+                "    with open(pdf_path, 'rb') as f:\n"
+                "        return size, f.read()\n",
+                2,
+            ),
+            "default_mode_and_pathlib_reads": (
+                "from pathlib import Path\ndef get(n):\n"
+                "    p = Path(pdfs_dir) / n\n"
+                "    with p.open('rb') as fh:\n"
+                "        fh.read()\n"
+                "    open(p).close()\n"
+                "    return p.read_bytes(), p.stat().st_size\n",
+                3,
+            ),
+        }
+        for label, (source, count) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(_codes(source, self._SERVER), ["INV-STORAGE-005"] * count)
+
     def test_ordinary_adapter_code_passes(self):
         cases = {
             "approved_storage_and_linearize_helpers": (
@@ -2962,21 +3570,6 @@ class HttpAdapterBoundaryTests(unittest.TestCase):
                 "    abs_path = os.path.join(pdfs_dir, key.name)\n"
                 "    if abs_path and not is_pdf_linearized(abs_path):\n"
                 "        linearize_pdf_to(abs_path, abs_path + '.linearized', context='upload')\n"
-            ),
-            "serve_managed_pdf": (
-                "import os\ndef get(path):\n"
-                "    pdf_path = os.path.join(pdfs_dir, path)\n"
-                "    size = os.path.getsize(pdf_path)\n"
-                "    with open(pdf_path, 'rb') as f:\n"
-                "        return size, f.read()\n"
-            ),
-            "default_mode_and_pathlib_reads": (
-                "from pathlib import Path\ndef get(n):\n"
-                "    p = Path(pdfs_dir) / n\n"
-                "    with p.open('rb') as fh:\n"
-                "        fh.read()\n"
-                "    open(p).close()\n"
-                "    return p.read_bytes(), p.stat().st_size\n"
             ),
             "non_managed_writes": (
                 "import os, tempfile\nfrom pathlib import Path\ndef f(n, d):\n"
