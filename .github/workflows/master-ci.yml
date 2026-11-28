@@ -75,6 +75,10 @@ jobs:
       - name: Start the advisory scans on Monday
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          ANY_DAY: ${{ github.event_name == 'workflow_dispatch' && '--any-day' || '' }}
-        # ANY_DAY is empty or one flag, so it is left unquoted.
-        run: python3 scripts/ci/master_ci.py --weekly $ANY_DAY
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            python3 scripts/ci/master_ci.py --weekly --any-day
+          else
+            python3 scripts/ci/master_ci.py --weekly
+          fi

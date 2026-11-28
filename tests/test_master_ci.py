@@ -283,8 +283,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn("permissions:\n      contents: read\n      actions: write", job)
         self.assertNotIn("issues:", job)
         self.assertIn("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", job)
-        self.assertIn("python3 scripts/ci/master_ci.py --weekly $ANY_DAY", job)
-        self.assertIn("ANY_DAY: ${{ github.event_name == 'workflow_dispatch' && '--any-day' || '' }}", job)
+        self.assertIn('if [[ "$EVENT" == "workflow_dispatch" ]]; then\n'
+                      "            python3 scripts/ci/master_ci.py --weekly --any-day\n"
+                      "          else\n            python3 scripts/ci/master_ci.py --weekly\n", job)
         for name in master_ci.WEEKLY:
             with self.subTest(workflow=name):
                 triggers = re.search(r"\non:\n(.*?)\n(?=[a-z])", self._text(name), re.DOTALL).group(1)  # type: ignore[union-attr]
