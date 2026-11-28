@@ -2448,8 +2448,14 @@
             const field = result.field;
             if (!root.prksIsSupportedPlaylistField ||
                 !root.prksIsSupportedPlaylistField(field)) return false;
-            const raw = String((op && op.payload && op.payload.value) || '');
-            const value = field === 'original_url' ? (raw || null) : raw;
+            if (typeof root.prksCanonicalPlaylistFieldValue !== 'function') return false;
+            /* The server stores the canonical text, so the body, the catalogue
+             * row and the edit base take it: an edit base holding the payload
+             * would not match the text a later read shows, and the next Edit
+             * would see a change made elsewhere. */
+            const canonical = root.prksCanonicalPlaylistFieldValue(field,
+                String((op && op.payload && op.payload.value) || ''));
+            const value = field === 'original_url' ? (canonical || null) : canonical;
             let stateNewer = false;
             const stateWritten = await patchEntity('playlist-state', id, function (state) {
                 if (typeof root.prksIsPlaylistStateShape === 'function' &&
@@ -2463,28 +2469,38 @@
                 return next;
             });
             if (!stateWritten) return false;
-            if (!await patchEditBase('playlist-edit-base', id, field, raw, op, result.server_revision)) return false;
+            if (!await patchEditBase('playlist-edit-base', id, field, canonical, op, result.server_revision)) return false;
             /* The held revisions are past this ACK, so its value is older than
              * them: written into the body, it would be paired with a revision
-             * that vouches for newer text. */
+             * that vouches for newer text. A body read after this operation
+             * may be newer too (#1425). Either is stale: it is fenced at once
+             * and dropped only after the member Works are evicted. */
             const held = await store.getEntity('playlist', id).catch(function () { return null; });
-            if (stateNewer) fenceEntity('playlist', id);
-            const rows = stateNewer ? null : await cachedPlaylistRows();
-            if (rows && rows.some(row => row && row.id === id)) {
-                const patched = rows.map(function (row) {
-                    if (!row || row.id !== id) return row;
-                    const next = Object.assign({}, row);
-                    next[field] = value;
-                    return next;
-                });
-                if (!await writePlaylistRows(patched, rows)) return false;
-            }
-            const bodyWritten = !stateNewer && await patchEntity('playlist', id, function (playlist) {
+            const sameValue = record => (field === 'original_url' ? (record[field] || null) : record[field]) === value;
+            const bodyPlan = held && held.value ? reconcileCore.planAck({
+                ackRevision: result.server_revision, agrees: sameValue(held.value),
+                observedOrder: readOrderOf(held), operationOrder: operationOrderOf(op),
+            }) : 'unchanged';
+            const stale = stateNewer || bodyPlan === 'unproven';
+            if (stale) fenceEntity('playlist', id);
+            if (!stateNewer && !await patchProvenList(PLAYLISTS_LIST_KEY, DOMAIN_PLAYLISTS,
+                result.server_revision, op,
+                rows => rows.every(row => !row || row.id !== id || sameValue(row)),
+                function (rows) {
+                    if (!rows.some(row => row && row.id === id)) return null;
+                    return rows.map(function (row) {
+                        if (!row || row.id !== id) return row;
+                        const next = Object.assign({}, row);
+                        next[field] = value;
+                        return next;
+                    });
+                })) return false;
+            const bodyWritten = !stale && (bodyPlan !== 'apply' || await patchEntity('playlist', id, function (playlist) {
                 if (!playlist || playlist.id !== id) return null;
                 const next = Object.assign({}, playlist);
                 next[field] = value;
                 return next;
-            });
+            }));
             if (field === 'title' && result.changed) {
                 /* `get_work()` embeds `playlist_title`, so renaming a playlist
                  * stales the cached Work of every video in it. Unlike the
@@ -2510,9 +2526,9 @@
                 }
             }
             /* The revisions already moved: a body left at the older value
-             * would be paired with them, so it goes. Only a body behind newer
-             * revisions retires the ACK once it is gone. */
-            if (!bodyWritten) return await dropUnprovenEntity('playlist', id) && stateNewer;
+             * would be paired with them, so it goes. Only a stale body retires
+             * the ACK once it is gone. */
+            if (!bodyWritten) return await dropUnprovenEntity('playlist', id) && stale;
             return true;
         }
 

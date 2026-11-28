@@ -28,6 +28,18 @@
 
     const DEFAULT_TITLE = 'Untitled playlist';
 
+    /* The characters Python's `str.strip()` drops, as folder-state.js
+     * spells them; JavaScript's `trim()` is a different set. */
+    const PY_SPACE = '\t\n\u000b\u000c\r\u001c-\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
+    const PY_STRIP = new RegExp('^[' + PY_SPACE + ']+|[' + PY_SPACE + ']+$', 'g');
+
+    /* What the server stores for a field value (playlist_rules.canonical_wire):
+     * the text stripped, and an empty title as the default name. */
+    function canonicalFieldValue(field, value) {
+        const text = String(value == null ? '' : value).replace(PY_STRIP, '');
+        return field === 'title' ? (text || DEFAULT_TITLE) : text;
+    }
+
     function isSupportedField(field) {
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
     }
@@ -526,9 +538,22 @@
          * stay the base a replacement or cancellation is measured from. */
         if (!shown) return reconcileCore.pinEditBase(shown, read, pending);
         const compared = Object.assign({}, shown);
+        /* A read that holds an unsent edit as the server stores it (stripped,
+         * or the default title) has seen that edit applied, exactly as a read
+         * that holds its text. */
+        const owned = Object.assign({}, pending);
+        Object.keys(pending).forEach(function (field) {
+            const own = pending[field];
+            const entry = read && read[field];
+            if (!own || !entry || own.value === entry.value ||
+                canonicalFieldValue(field, own.value) !== entry.value) return;
+            owned[field] = Object.assign({}, own, { value: entry.value });
+            if (field in compared && String(compared[field] == null ? '' : compared[field]).trim() ===
+                canonicalFieldValue(field, own.value).trim()) compared[field] = entry.value;
+        });
         ['title', 'original_url'].forEach(function (field) {
             if (!(field in shown)) return;
-            const own = pending[field];
+            const own = owned[field];
             const stored = own ? own.value : (read && read[field] ? read[field].value : null);
             if (typeof stored !== 'string') return;
             const displayed = String(shown[field] == null ? '' : shown[field]).trim();
@@ -537,7 +562,7 @@
                 compared[field] = stored;
             }
         });
-        return reconcileCore.pinEditBase(compared, read, pending);
+        return reconcileCore.pinEditBase(compared, read, owned);
     }
 
     /**
@@ -775,6 +800,7 @@
         PRKS_PLAYLIST_FIELDS: FIELDS,
         PRKS_PLAYLIST_FIELD_LABELS: LABELS,
         prksIsSupportedPlaylistField: isSupportedField,
+        prksCanonicalPlaylistFieldValue: canonicalFieldValue,
         prksPlaylistRowFromOp: catalogRowFromOp,
         prksPendingPlaylistCreates: pendingCreates,
         prksPendingPlaylistDeletions: pendingDeletions,

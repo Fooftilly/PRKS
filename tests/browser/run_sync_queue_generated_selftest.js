@@ -3,7 +3,13 @@
  * (local-store.js), drain (sync-runtime.js) and ACK reconciliation
  * (offline-runtime.js), against a server double that answers as the ledger
  * pinned by tests/pg/test_sync_ledger.py does. Families: Work and Folder Tag
- * links, Folder fields.
+ * links, Folder fields, Playlist fields.
+ *
+ * Playlist edits go through the real caller: an edit session pins its base
+ * when it opens (prksPinPlaylistEdit), checks it with pinnedEdits at Save,
+ * and saves through updatePlaylist, which settles the pin
+ * (prksSettlePinnedPlaylistBase) before savePlaylistFields. Two tabs share
+ * the device's queue and cache, and a session may stay open across drains.
  *
  * Every sequence checks, after each step:
  * - each op_id the server receives was queued by an edit, and a cancelled
@@ -30,6 +36,9 @@ require('../../frontend/js/work-tag-state.js');
 require('../../frontend/js/folder-tag-state.js');
 require('../../frontend/js/folder-state.js');
 require('../../frontend/js/sync-runtime.js');
+require('../../frontend/js/playlist-state.js');
+globalThis.window = globalThis;
+const { updatePlaylist } = require('../../frontend/js/components/playlists.js');
 
 const WORK = 'W-1';
 const FOLDER = 'F-1';
@@ -39,10 +48,21 @@ const VALUES = { title: ['Alpha', 'Beta', 'Gamma'], description: ['', 'One', 'Tw
 const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'unavailable_coded', 'unsatisfied',
     'refused', 'offline', 'reload', 'owner_gone', 'cache_fails'];
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
+const PLAYLIST = 'PL-1';
+const PLAYLIST_FIELDS = ['title', 'description'];
+/* What an editor may type: the server stores the trimmed text, and an empty
+ * title as the default name (playlist_rules.canonical_wire). */
+const PLAYLIST_VALUES = { title: ['Alpha', 'Beta', ' Beta ', ''], description: ['', 'One', ' One'] };
+const TABS = ['A', 'B'];
+const canonicalPlaylistValue = (field, value) => {
+    const text = String(value == null ? '' : value).trim();
+    return field === 'title' ? (text || 'Untitled playlist') : text;
+};
 
 const tagRow = id => ({ id, name: 'Tag ' + id, color: null, aliases: [] });
 const linkScope = (owner, tag) => owner + ':' + tag;
 const fieldScope = field => 'field:' + field;
+const playlistScope = field => 'playlist:' + field;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 /* The fake IndexedDB settles each request on a zero-delay timer; an
@@ -69,6 +89,10 @@ function rng(seed) {
 function createServer() {
     const links = new Map(LINKS.map(([owner, tag]) => [linkScope(owner, tag), { present: false, revision: 0 }]));
     const fields = new Map(TEXT_FIELDS.map(f => [f, { value: VALUES[f][0], revision: 0 }]));
+    const playlist = new Map(PLAYLIST_FIELDS.map(f =>
+        [f, { value: canonicalPlaylistValue(f, PLAYLIST_VALUES[f][0]), revision: 0 }]));
+    /* The value each Playlist field held at each revision. */
+    const playlistHistory = new Map(PLAYLIST_FIELDS.map(f => [f, [playlist.get(f).value]]));
     const ledger = new Map();
     const received = [];
     const applied = new Set();
@@ -114,6 +138,28 @@ function createServer() {
         return [200, out];
     }
 
+    /* backend/domain/organization/playlists.py apply_field_operation. */
+    function decidePlaylistField(op) {
+        const { field } = op.payload;
+        const desired = canonicalPlaylistValue(field, op.payload.value);
+        const held = playlist.get(field);
+        const body = { playlist_id: op.entity_id, field };
+        if (op.base_revision > held.revision) {
+            return [400, Object.assign(body, { code: 'FUTURE_REVISION', current_revision: held.revision,
+                current_value: held.value, requested_value: desired })];
+        }
+        if (op.base_revision < held.revision && held.value !== desired) {
+            return [409, Object.assign(body, { code: 'REVISION_CONFLICT', current_revision: held.revision,
+                current_value: held.value, requested_value: desired })];
+        }
+        const changed = held.value !== desired;
+        if (changed) { held.value = desired; held.revision += 1; playlistHistory.get(field).push(desired); }
+        return [200, Object.assign(body, { code: 'ACKNOWLEDGED', server_revision: held.revision, changed,
+            value_omitted: true })];
+    }
+
+    const DECIDE = { SET_FOLDER_FIELD: decideField, SET_PLAYLIST_FIELD: decidePlaylistField };
+
     /** One delivery of an envelope: the ledger answers a replay, else the family decides once. */
     function serve(op) {
         received.push(op.op_id);
@@ -126,7 +172,7 @@ function createServer() {
         }
         const unmet = (op.depends_on || []).some(id => !ledger.has(id) || ledger.get(id).body.code !== 'ACKNOWLEDGED');
         if (unmet) return [400, { code: 'UNSATISFIED_DEPENDENCY' }];
-        const [status, body] = op.operation === 'SET_FOLDER_FIELD' ? decideField(op) : decideLink(op);
+        const [status, body] = (DECIDE[op.operation] || decideLink)(op);
         ledger.set(op.op_id, { digest, status, body, op });
         if (body.code === 'ACKNOWLEDGED') applied.add(op.op_id);
         return [status, body];
@@ -134,6 +180,16 @@ function createServer() {
 
     /** Another device changes one scope. */
     function remoteEdit(scope, choose) {
+        if (scope.startsWith('playlist:')) {
+            const name = scope.slice(9);
+            const held = playlist.get(name);
+            const others = Array.from(new Set(PLAYLIST_VALUES[name].map(v => canonicalPlaylistValue(name, v))))
+                .filter(v => v !== held.value);
+            held.value = others[Math.floor(choose() * others.length)];
+            held.revision += 1;
+            playlistHistory.get(name).push(held.value);
+            return;
+        }
         if (scope.startsWith('field:')) {
             const held = fields.get(scope.slice(6));
             const others = VALUES[scope.slice(6)].filter(v => v !== held.value);
@@ -146,7 +202,7 @@ function createServer() {
         link.revision += 1;
     }
 
-    return { links, fields, ledger, received, applied, reused, serve, remoteEdit };
+    return { links, fields, playlist, playlistHistory, ledger, received, applied, reused, serve, remoteEdit };
 }
 
 /* ---- the device: one durable queue, one cache, replaceable owners ---- */
@@ -168,6 +224,7 @@ async function createDevice(server) {
         work: (data, op) => offline.reconcileWorkTag(data, op),
         folder: (data, op) => offline.reconcileFolderTag(data, op),
         field: (data, op) => offline.reconcileFolderField(data, op),
+        playlist: (data, op) => offline.reconcilePlaylistField(data, op),
     };
     function family(handler, reconcile) {
         return Object.assign({}, handler, { reconcile: async (data, op) => {
@@ -181,13 +238,14 @@ async function createDevice(server) {
         ADD_WORK_TAG: workTags, REMOVE_WORK_TAG: workTags,
         ADD_FOLDER_TAG: folderTags, REMOVE_FOLDER_TAG: folderTags,
         SET_FOLDER_FIELD: family(globalThis.prksFolderFieldSyncHandler, reconcilers.field),
+        SET_PLAYLIST_FIELD: family(globalThis.prksPlaylistFieldSyncHandler, reconcilers.playlist),
     };
     const device = {
         server, store, cache, factory, delivered, reconcilers,
         online: true, fault: 'none', hung: false,
         created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
         sent: new Map(), drifted: [], unavailable: new Set(),
-        runtime: null,
+        runtime: null, tabs: {}, pinSource: 'cache', remoteTouched: new Set(),
         advance(ms) { clock += ms; },
     };
     device.newOwner = function () {
@@ -227,6 +285,17 @@ async function createDevice(server) {
         }
     };
     device.newOwner();
+    /* The page globals playlist-state.js and playlists.js call. A read the
+     * editor makes answers what the cache holds: an online Edit first reads
+     * the server into it (see openPlaylist). */
+    globalThis.prksSync = { store, changed() {} };
+    globalThis.prksDurableOperationsOrNone = () => store.listOperations();
+    globalThis.prksOfflinePeekEntity = (kind, id) => offline.peekEntity(kind, id);
+    globalThis.prksOfflineMergeEntity = (kind, id, merge) => offline.mergeEntity(kind, id, merge);
+    globalThis.prksOfflineReadEntity = async (kind, id) => {
+        const held = await cache.getEntity(kind, id);
+        return { value: held ? held.value : null, source: device.pinSource };
+    };
     return device;
 }
 
@@ -256,6 +325,10 @@ async function read(device, part) {
             description: field('description').value, parent_id: null, tags: linked('folder').map(tagRow) });
         await cache.putList('folders:index', [{ id: FOLDER, title: field('title').value,
             description: field('description').value, parent_id: null }]);
+        const row = { id: PLAYLIST, title: server.playlist.get('title').value,
+            description: server.playlist.get('description').value, original_url: null };
+        await cache.putEntity('playlist', PLAYLIST, Object.assign({ items: [{ id: WORK }] }, row));
+        await cache.putList('playlists:index', [row]);
     }
     if (wants('projection')) {
         await cache.putEntity('work-tag-options', WORK, options('work', 'work_id', WORK));
@@ -263,6 +336,10 @@ async function read(device, part) {
         await cache.putEntity('folder-state', FOLDER, { folder_id: FOLDER, fields: {
             title: { revision: field('title').revision }, description: { revision: field('description').revision },
             private_notes: { revision: 0 }, parent_id: { revision: 0 } } });
+        await cache.putEntity('playlist-state', PLAYLIST, { playlist_id: PLAYLIST, fields: {
+            title: { revision: server.playlist.get('title').revision },
+            description: { revision: server.playlist.get('description').revision },
+            original_url: { revision: 0 } }, order_revision: 0 });
     }
     for (const stale of Array.from(device.remoteSinceRead)) {
         if (wants(stale.split('|')[1])) device.remoteSinceRead.delete(stale);
@@ -273,10 +350,12 @@ async function read(device, part) {
 
 const unsettled = op => op && op.status !== 'acknowledged';
 function scopeOf(op) {
+    if (op.operation === 'SET_PLAYLIST_FIELD') return playlistScope(op.payload.field);
     return op.operation === 'SET_FOLDER_FIELD' ? fieldScope(op.payload.field)
         : linkScope(op.entity_type, op.payload.tag_id);
 }
-const intentOf = op => op.operation === 'SET_FOLDER_FIELD' ? op.payload.value : op.operation.startsWith('ADD_');
+const intentOf = op => (op.operation === 'SET_FOLDER_FIELD' || op.operation === 'SET_PLAYLIST_FIELD'
+    ? op.payload.value : op.operation.startsWith('ADD_'));
 
 /* ---- steps ---- */
 
@@ -305,7 +384,107 @@ async function editLink(device, owner, tag, queued) {
     return { desired, written };
 }
 
+/** Open a Playlist edit session in `tab`: the form shows the effective detail and pins its base. */
+async function openPlaylist(device, tab, online) {
+    if (online) await read(device, 'all');
+    device.pinSource = online ? 'server' : 'cache';
+    try {
+        const cached = await device.cache.getEntity('playlist', PLAYLIST);
+        if (!cached) { device.tabs[tab] = null; return 'no detail'; }
+        const detail = globalThis.prksEffectivePlaylistDetail(cached.value, await device.store.listOperations());
+        const shown = Object.fromEntries(PLAYLIST_FIELDS.map(name => [name, detail[name] == null ? '' : detail[name]]));
+        const pin = await globalThis.prksPinPlaylistEdit(PLAYLIST, Object.assign({}, shown));
+        /* Only another writer makes a field's base unknown: a field no other
+         * device changed MUST be pinned once the base is known at all, unless
+         * an unsent edit of it was measured from a revision another tab has
+         * moved past, which the server will refuse. */
+        const rows = await device.store.listOperations();
+        for (const name of PLAYLIST_FIELDS) {
+            const held = device.server.playlist.get(name);
+            const conflicted = rows.some(op => unsettled(op) && scopeOf(op) === playlistScope(name) &&
+                op.base_revision < held.revision && canonicalPlaylistValue(name, op.payload.value) !== held.value);
+            if (pin && pin[name] === null && !conflicted && !device.remoteTouched.has(playlistScope(name))) {
+                throw new Error('Edit pinned no base for Playlist ' + name + ' that only this device changed');
+            }
+        }
+        const seen = rows.map(op => op.op_id);
+        device.tabs[tab] = { shown, pin, seen };
+        return pin ? 'pinned' : 'no base';
+    } finally {
+        device.pinSource = 'cache';
+    }
+}
+
+/* The queue's newest intent of `scope` after a write: a new op_id is owed,
+ * and a row of the old one that left the queue unsent was cancelled. */
+async function trackOwed(device, scope) {
+    const rows = await device.store.listOperations();
+    const previous = device.owed.get(scope);
+    const own = rows.find(op => unsettled(op) && scopeOf(op) === scope);
+    if (previous && !rows.some(op => op.op_id === previous.opId)) device.cancelled.add(previous.opId);
+    if (own) {
+        if (!previous || own.op_id !== previous.opId) device.created.add(own.op_id);
+        device.owed.set(scope, { opId: own.op_id, value: intentOf(own) });
+    } else if (previous && !rows.some(op => op.op_id === previous.opId)) {
+        device.owed.delete(scope);
+    }
+    return own ? 'queued' : 'withdrawn';
+}
+
+/** Save one field from the session in `tab`, as the Playlist editor does. */
+async function savePlaylist(device, tab, name, choose) {
+    const session = device.tabs[tab];
+    if (!session) return 'no session';
+    if (!session.pin) return 'no base';
+    const choices = PLAYLIST_VALUES[name].filter(v => v !== session.shown[name]);
+    const draft = Object.assign({}, session.shown, { [name]: choices[Math.floor(choose() * choices.length)] });
+    const edits = globalThis.prksSyncReconcile.pinnedEdits(session.shown, draft, session.pin);
+    if (edits.unknown.length) return 'changed elsewhere';
+    const rows = await device.store.listOperations();
+    const before = JSON.stringify(rows);
+    try {
+        await updatePlaylist(PLAYLIST, edits.changes, { base: edits.base, still: () => true });
+    } catch (error) {
+        const code = error && error.prksLocalStoreCode;
+        if (code !== 'pending_elsewhere' && code !== 'scope_busy') throw error;
+        if (JSON.stringify(await device.store.listOperations()) !== before) {
+            throw new Error('a refused Playlist save changed the queue');
+        }
+        return code === 'scope_busy' ? 'busy' : 'pending elsewhere';
+    }
+    device.tabs[tab] = null;
+    const after = await device.store.listOperations();
+    const shownValue = canonicalPlaylistValue(name, session.shown[name]);
+    /* The form never showed an unsent edit queued after it opened, unless
+     * that edit has the text and base it shows: replacing one would drop it. */
+    for (const op of rows) {
+        if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id)) continue;
+        const pinned = session.pin[name];
+        if (canonicalPlaylistValue(name, op.payload.value) !== shownValue || !pinned || op.base_revision !== pinned.revision) {
+            throw new Error('a Playlist save replaced an unsent edit its form never showed');
+        }
+    }
+    /* A write is measured from a revision whose value the form showed or
+     * pinned: any other base would overwrite a change nobody here saw. */
+    for (const op of after) {
+        if (rows.some(row => row.op_id === op.op_id) || op.operation !== 'SET_PLAYLIST_FIELD') continue;
+        const atBase = device.server.playlistHistory.get(name)[op.base_revision];
+        const pinned = session.pin[name];
+        const known = [shownValue, pinned && canonicalPlaylistValue(name, pinned.value)];
+        if (!known.includes(atBase)) {
+            throw new Error('a Playlist save was measured from revision ' + op.base_revision +
+                ', whose value its form never showed');
+        }
+    }
+    return trackOwed(device, playlistScope(name));
+}
+
 async function edit(device, scope, choose) {
+    if (scope.startsWith('playlist:')) {
+        const opened = await openPlaylist(device, 'edit', false);
+        if (opened !== 'pinned') return opened;
+        return savePlaylist(device, 'edit', scope.slice(9), choose);
+    }
     const rows = await device.store.listOperations();
     const queued = rows.find(op => unsettled(op) && scopeOf(op) === scope);
     const outcome = scope.startsWith('field:')
@@ -375,6 +554,7 @@ async function drain(device, fault) {
         // The page is gone mid-request; its rows are what it left behind.
         runtime.stop();
         device.newOwner();
+        device.tabs = {};
         device.fault = 'none';
         return 'owner replaced';
     }
@@ -395,7 +575,7 @@ async function lateAck(device, choose) {
     const acks = device.delivered.filter(d => d.data.code === 'ACKNOWLEDGED');
     if (!acks.length) return 'none';
     const { data, op } = acks[Math.floor(choose() * acks.length)];
-    const kind = op.operation === 'SET_FOLDER_FIELD' ? 'field' : op.entity_type;
+    const kind = { SET_FOLDER_FIELD: 'field', SET_PLAYLIST_FIELD: 'playlist' }[op.operation] || op.entity_type;
     await device.reconcilers[kind](data, op);
     return 'redelivered ' + op.op_id;
 }
@@ -491,15 +671,38 @@ async function checkFields(device) {
     }
 }
 
+async function checkPlaylist(device) {
+    const { server, cache } = device;
+    const fresh = freshFor(device);
+    const detail = await cache.getEntity('playlist', PLAYLIST);
+    const state = await cache.getEntity('playlist-state', PLAYLIST);
+    const list = await cache.getList('playlists:index');
+    for (const name of PLAYLIST_FIELDS) {
+        const scope = playlistScope(name);
+        const held = server.playlist.get(name);
+        if (fresh(scope, 'detail') && detail && detail.value[name] !== held.value) {
+            throw new Error('cached Playlist ' + name + ' is stale');
+        }
+        if (fresh(scope, 'detail') && list && list.value[0][name] !== held.value) {
+            throw new Error('cached Playlist list ' + name + ' is stale');
+        }
+        if (fresh(scope, 'projection') && state && state.value.fields[name].revision !== held.revision) {
+            throw new Error('cached Playlist ' + name + ' revision is stale');
+        }
+    }
+}
+
 async function checkCache(device) {
     await checkLinks(device, 'work');
     await checkLinks(device, 'folder');
     await checkFields(device);
+    await checkPlaylist(device);
 }
 
 /* ---- sequences ---- */
 
-const SCOPES = LINKS.map(([owner, tag]) => linkScope(owner, tag)).concat(TEXT_FIELDS.map(fieldScope));
+const SCOPES = LINKS.map(([owner, tag]) => linkScope(owner, tag)).concat(TEXT_FIELDS.map(fieldScope),
+    PLAYLIST_FIELDS.map(playlistScope));
 
 function generate(seed, length) {
     const random = rng(seed);
@@ -507,8 +710,11 @@ function generate(seed, length) {
     const steps = [{ kind: 'read' }];
     for (let i = 0; i < length; i += 1) {
         const roll = random();
-        if (roll < 0.35) steps.push({ kind: 'edit', scope: pick(SCOPES), choice: random() });
-        else if (roll < 0.65) steps.push({ kind: 'drain', fault: pick(FAULTS) });
+        if (roll < 0.26) steps.push({ kind: 'edit', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.32) steps.push({ kind: 'pl_open', tab: pick(TABS), online: random() < 0.5 });
+        else if (roll < 0.40) {
+            steps.push({ kind: 'pl_save', tab: pick(TABS), field: pick(PLAYLIST_FIELDS), choice: random() });
+        } else if (roll < 0.65) steps.push({ kind: 'drain', fault: pick(FAULTS) });
         else if (roll < 0.75) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
         else if (roll < 0.85) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
         else if (roll < 0.93) steps.push({ kind: 'late_ack', choice: random() });
@@ -530,15 +736,27 @@ async function runSteps(steps) {
             case 'drain': outcome = await drain(device, step.fault); break;
             case 'remote':
                 server.remoteEdit(step.scope, choose);
+                device.remoteTouched.add(step.scope);
                 device.remoteSinceRead.add(step.scope + '|detail');
                 device.remoteSinceRead.add(step.scope + '|projection');
                 outcome = 'remote';
                 break;
             case 'late_ack': outcome = await lateAck(device, choose); break;
             case 'failed_commit': outcome = await failedCommitEdit(device, step.scope, choose); break;
+            case 'pl_open': outcome = await openPlaylist(device, step.tab, step.online); break;
+            case 'pl_save': outcome = await savePlaylist(device, step.tab, step.field, choose); break;
             default: throw new Error('unknown step ' + step.kind);
         }
-        trace.push(step.kind + (step.fault ? '(' + step.fault + ')' : '') + (step.part ? '(' + step.part + ')' : '') + (step.scope ? ' ' + step.scope : '') +
+        /* A named case may pin the outcome of a step. */
+        if (step.expect && outcome !== step.expect) {
+            throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
+        }
+        if (step.kind === 'drain' && step.clean &&
+            (await device.store.listOperations()).some(op => op.status === 'conflict')) {
+            throw new Error('a drain of this device\'s own edits ended in a conflict');
+        }
+        trace.push(step.kind + (step.fault ? '(' + step.fault + ')' : '') + (step.part ? '(' + step.part + ')' : '') +
+            (step.scope ? ' ' + step.scope : '') + (step.tab ? ' ' + step.tab : '') + (step.field ? ' ' + step.field : '') +
             ' -> ' + outcome);
         await checkSafety(device, step.kind === 'drain' && outcome === 'drained');
     }
@@ -583,6 +801,89 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'reload' },
         { kind: 'read', part: 'detail' },
         { kind: 'drain', fault: 'cache_fails' },
+    ],
+    // A Playlist field ACK wrote the payload, not the stored text, into the cached body and list (#1465).
+    playlist_canonical_body: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.5136924593243748 },
+    ],
+    // The ACK stamped the payload into the edit base, so an offline Edit after a
+    // detail read saw ' One' against 'One' and refused as changed elsewhere (#1472).
+    playlist_canonical_edit_base: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:description', choice: 0.7306752724107355 },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'read', part: 'detail' },
+        { kind: 'edit', scope: 'playlist:description', choice: 0.40115351090207696, expect: 'queued' },
+    ],
+    // After a lost answer, a read holding the unsent '' as the default title pinned no base (#1472).
+    playlist_canonical_pending_pin: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.8286872629541904 },
+        { kind: 'drain', fault: 'lost' },
+        { kind: 'pl_open', tab: 'A', online: true, expect: 'pinned' },
+    ],
+    // A late ACK repainted a Playlist body read after another device's change (#1425).
+    playlist_late_ack_body: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:description', choice: 0.20033798716031015 },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'remote', scope: 'playlist:description', choice: 0.6368454105686396 },
+        { kind: 'read', part: 'detail' },
+        { kind: 'late_ack', choice: 0.7610253039747477 },
+    ],
+    // The replayed ACK reaches the playlist-state write while every cache write fails (#1509).
+    playlist_state_write_fails: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0 },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'read', part: 'detail' },
+        { kind: 'drain', fault: 'cache_fails' },
+    ],
+    // #1472: another tab queued an edit after this form opened; the Save MUST refuse (#1471).
+    two_tab_pending_elsewhere: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0 },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.5, expect: 'pending elsewhere' },
+    ],
+    // #1472: a read already holding the unsent edit pins the newer revision (the max case).
+    max_case_pin: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:description', choice: 0.4 },
+        { kind: 'drain', fault: 'lost' },
+        { kind: 'pl_open', tab: 'A', online: true, expect: 'pinned' },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'pl_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'none', clean: true },
+    ],
+    // #1472: a pin settles only on its own edit's stamp, never on a newer read of another change.
+    settle_on_own_stamp_only: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0 },
+        { kind: 'pl_open', tab: 'A', online: false, expect: 'pinned' },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'remote', scope: 'playlist:title', choice: 0.9 },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.9, expect: 'queued' },
+    ],
+    // #1472: another edit replaces the pinned unsent edit and its ACK stamps the base:
+    // that stamp MUST NOT settle the pin, whose form never showed its text.
+    settle_skips_replacing_stamp: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0 },
+        { kind: 'pl_open', tab: 'A', online: false, expect: 'pinned' },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.9 },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.6, expect: 'queued' },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [

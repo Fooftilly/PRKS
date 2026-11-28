@@ -323,6 +323,27 @@ const CASES = [
         },
     },
     {
+        name: 'reconcilePlaylistField',
+        targets: [['playlist-state', 'L', 'write'], ['playlist-edit-base', 'L', 'write'],
+            ['playlist', 'L', 'write']],
+        async seed(cache) {
+            await cache.putEntity('playlist-state', 'L', root.prksNewPlaylistState('L'));
+            await cache.putEntity('playlist-edit-base', 'L', { playlist_id: 'L', fields: {
+                title: { value: 'Old', revision: 0 }, description: { value: '', revision: 0 },
+                original_url: { value: '', revision: 0 } } });
+            await cache.putEntity('playlist', 'L', { id: 'L', title: 'Old', items: [] });
+        },
+        run: (offline, op) => offline.reconcilePlaylistField({ playlist_id: 'L', field: 'title',
+            server_revision: 1, changed: true }, op),
+        op: () => createdNow({ base_revision: 0, payload: { field: 'title', value: ' New ' } }),
+        async after(cache) {
+            assert.equal((await value(cache, 'playlist-state', 'L')).fields.title.revision, 1);
+            const base = (await value(cache, 'playlist-edit-base', 'L')).fields.title;
+            assert.deepEqual([base.value, base.revision], ['New', 1]);
+            assert.equal((await value(cache, 'playlist', 'L')).title, 'New');
+        },
+    },
+    {
         name: 'reconcileWorkPlaylist',
         targets: [['work-playlist-state', 'W', 'write'], ['work', 'W', 'write']],
         async seed(cache) {
