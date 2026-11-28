@@ -8,6 +8,8 @@
  * Every sequence checks, after each step:
  * - each op_id the server receives was queued by an edit, and a cancelled
  *   (coalesced away) op_id is never sent;
+ * - every delivery of an op_id carries the same envelope, so the ledger
+ *   replays it and it takes effect at most once;
  * - the newest intent of every scope stays queued until its own op_id is
  *   ledgered, and no other row replaces it;
  * - once a live owner has drained, no row stays `syncing`.
@@ -69,7 +71,8 @@ function createServer() {
     const fields = new Map(TEXT_FIELDS.map(f => [f, { value: VALUES[f][0], revision: 0 }]));
     const ledger = new Map();
     const received = [];
-    const applied = new Map();
+    const applied = new Set();
+    const reused = [];
 
     function decideLink(op) {
         const owner = op.entity_type;
@@ -117,13 +120,15 @@ function createServer() {
         const digest = JSON.stringify(op);
         const stored = ledger.get(op.op_id);
         if (stored) {
-            return stored.digest === digest ? [stored.status, stored.body] : [409, { code: 'OP_ID_REUSE' }];
+            if (stored.digest === digest) return [stored.status, stored.body];
+            reused.push(op.op_id);
+            return [409, { code: 'OP_ID_REUSE' }];
         }
         const unmet = (op.depends_on || []).some(id => !ledger.has(id) || ledger.get(id).body.code !== 'ACKNOWLEDGED');
         if (unmet) return [400, { code: 'UNSATISFIED_DEPENDENCY' }];
         const [status, body] = op.operation === 'SET_FOLDER_FIELD' ? decideField(op) : decideLink(op);
         ledger.set(op.op_id, { digest, status, body, op });
-        if (body.code === 'ACKNOWLEDGED') applied.set(op.op_id, (applied.get(op.op_id) || 0) + 1);
+        if (body.code === 'ACKNOWLEDGED') applied.add(op.op_id);
         return [status, body];
     }
 
@@ -141,7 +146,7 @@ function createServer() {
         link.revision += 1;
     }
 
-    return { links, fields, ledger, received, applied, serve, remoteEdit };
+    return { links, fields, ledger, received, applied, reused, serve, remoteEdit };
 }
 
 /* ---- the device: one durable queue, one cache, replaceable owners ---- */
@@ -378,9 +383,8 @@ async function checkSafety(device, live) {
         if (!device.created.has(id)) throw new Error('the server received an op_id no edit queued: ' + id);
         if (device.cancelled.has(id)) throw new Error('a cancelled op_id was sent: ' + id);
     }
-    for (const [id, count] of server.applied) {
-        if (count > 1) throw new Error('op_id took effect twice: ' + id);
-    }
+    // The ledger keeps one effect per op_id only while every delivery of it carries the same envelope.
+    if (server.reused.length) throw new Error('an op_id was resent with another envelope: ' + server.reused[0]);
     const rows = await device.store.listOperations();
     for (const [scope, owed] of device.owed) {
         const holders = rows.filter(op => unsettled(op) && scopeOf(op) === scope);
