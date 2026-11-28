@@ -12,6 +12,7 @@ from .boundaries import (
     MANAGED_OBJECT_DIR_NAMES,
     MANAGED_PATH_CONTEXT_FUNCS,
     MANAGED_PATH_CONTEXT_METHODS,
+    MANAGED_PATH_FS_METHODS,
     PATHLIB_PATH_CLASSES,
     ZIPFILE_ARCHIVE_CLASSES,
     _ALIASED_BUILTINS,
@@ -21,7 +22,7 @@ from .boundaries import (
     _OS_OPEN_WRITE_FLAGS,
     _PATH_CLASS_FACTORIES,
     _PATH_ITERATOR_METHODS,
-    _PATH_OPEN_METHODS,
+    _PATH_MOVE_METHODS,
     _PATH_RETURNING_ATTRS,
     _PATH_RETURNING_METHODS,
     _PATH_STRING_ATTRS,
@@ -51,8 +52,9 @@ _ARCHIVE: _Binding = ("archive",)
 _OTHER: _Binding = ("other",)
 _PATH: _Binding = ("path",)
 _MANAGED: _Binding = ("managed_pdf",)
-# A saved bound ``Path.rename`` method (``move = p.rename``).
-_BOUND_PATH_RENAME: _Binding = ("bound_path_rename",)
+# A saved bound ``Path.rename`` / ``Path.replace`` method (``move = p.rename``):
+# ``("bound_path_move", "rename")``.
+_BOUND_PATH_MOVE = "bound_path_move"
 _FACT_TAGS = frozenset({"path", "managed_pdf"})
 # An ``obj.attr`` key that some joined path never bound locally: the class-level
 # archive-attribute record still applies on that path.
@@ -408,14 +410,15 @@ def _attribute_alias_bindings(
     """``mod.attr`` / ``pkg.mod.attr`` keep their import identity, and a bound
     method of a tracked helper keeps its name (``save = db.add_work``);
     ``upd = Cls.method`` stays unbound (receiver passed explicitly)."""
-    if value.attr == "rename" and _PATH in _expr_facts(value.value, scopes):
+    if value.attr in _PATH_MOVE_METHODS and _PATH in _expr_facts(value.value, scopes):
         # ``move = p.rename``: invoking it overwrites its destination argument.
-        return {_BOUND_PATH_RENAME} | _expr_facts(value, scopes)
-    if value.attr in _PATH_OPEN_METHODS and not _is_path_class_expr(value.value, scopes):
+        return {(_BOUND_PATH_MOVE, value.attr)} | _expr_facts(value, scopes)
+    if value.attr in MANAGED_PATH_FS_METHODS and not _is_path_class_expr(value.value, scopes):
         receiver = _expr_facts(value.value, scopes)
         if _PATH in receiver:
             # ``writer = p.open``: the call's mode / ``exist_ok`` decides later
-            # (INV-ADAPTER-001); whether ``p`` is a managed object is fixed now.
+            # (INV-ADAPTER-001), and ``link = p.hardlink_to`` its argument
+            # (INV-STORAGE-005); whether ``p`` is a managed object is fixed now.
             return {("bound_path_method", value.attr, _MANAGED in receiver)} | _expr_facts(
                 value, scopes
             )

@@ -2395,6 +2395,55 @@ class ManagedPdfRemovalTests(unittest.TestCase):
             _codes(source, "backend/storage/objects.py"), ["INV-STORAGE-002"]
         )
 
+    def test_replace_onto_managed_destination_is_reported(self):
+        """Replacing *onto* a managed name overwrites its bytes, even in a file
+        whose os.replace durability boundary is allowlisted."""
+        cases = {
+            "os_replace": (
+                "import os\n"
+                "def publish(tmp, people_dir, n):\n"
+                "    os.replace(tmp, os.path.join(people_dir, n))\n"
+            ),
+            "os_replace_dst_keyword": (
+                "import os\n"
+                "def publish(tmp, people_dir):\n"
+                "    os.replace(tmp, dst=people_dir)\n"
+            ),
+            "unbound_path_replace": (
+                "from pathlib import Path\n"
+                "def publish(tmp, pdfs_dir, n):\n"
+                "    Path.replace(Path(tmp), Path(pdfs_dir) / n)\n"
+            ),
+            "bound_path_replace": (
+                "from pathlib import Path\n"
+                "def publish(tmp, pdfs_dir, n):\n"
+                "    Path(tmp).replace(Path(pdfs_dir) / n)\n"
+            ),
+            "saved_bound_path_replace": (
+                "from pathlib import Path\n"
+                "def publish(tmp, pdfs_dir, n):\n"
+                "    put = Path(tmp).replace\n"
+                "    put(target=Path(pdfs_dir) / n)\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(
+                    _codes(source, "backend/media/derived_cache_publish.py"),
+                    ["INV-STORAGE-002"],
+                )
+                self.assertEqual(
+                    sorted(_codes(source)), ["INV-DURABILITY-001", "INV-STORAGE-002"]
+                )
+        unmanaged = (
+            "import os\n"
+            "from pathlib import Path\n"
+            "def publish(tmp, thumbs_dir, n):\n"
+            "    os.replace(tmp, os.path.join(thumbs_dir, n))\n"
+            "    Path(tmp).replace(Path(thumbs_dir) / n)\n"
+        )
+        self.assertEqual(_codes(unmanaged, "backend/media/derived_cache_publish.py"), [])
+
     def test_unrelated_file_cleanup_passes(self):
         cases = {
             "pure_path_other_dir": (
@@ -2604,6 +2653,52 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
             "    with objects.readable_path(storage, key, suffix='.pdf') as path:\n"
             "        return Path(path).stat()\n"
         ),
+        "bound_hardlink_to_managed_argument": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(scratch).hardlink_to(path)\n"
+        ),
+        "bound_symlink_to_managed_argument": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        Path(scratch).symlink_to(target=path)\n"
+        ),
+        "bound_samefile_managed_argument": (
+            "import os\n"
+            "from pathlib import Path\n"
+            "def f(pdfs_dir, n, scratch):\n"
+            "    return Path(scratch).samefile(os.path.join(pdfs_dir, n))\n"
+        ),
+        "saved_bound_hardlink_to": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    link = Path(scratch).hardlink_to\n"
+            "    with storage.local_path(key) as path:\n"
+            "        link(path)\n"
+        ),
+        "constant_getattr_bound_symlink_to": (
+            "from pathlib import Path\n"
+            "def f(storage, key, scratch):\n"
+            "    with storage.local_path(key) as path:\n"
+            "        getattr(Path(scratch), 'symlink_to')(path)\n"
+        ),
+        "make_archive_root_dir": (
+            "import shutil\n"
+            "def snapshot(people_dir, dest):\n"
+            "    return shutil.make_archive(dest, 'zip', root_dir=people_dir)\n"
+        ),
+        "zipfile_on_managed_path": (
+            "import os, zipfile\n"
+            "def read(pdfs_dir, n):\n"
+            "    return zipfile.ZipFile(os.path.join(pdfs_dir, n))\n"
+        ),
+        "tarfile_open_on_managed_path": (
+            "import os, tarfile\n"
+            "def read(pdfs_dir, n):\n"
+            "    return tarfile.open(os.path.join(pdfs_dir, n))\n"
+        ),
     }
 
     def test_blocks_filesystem_calls_on_managed_object_paths(self):
@@ -2665,6 +2760,13 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
                 "backend/server.py",
                 ["INV-ADAPTER-001"],
             ),
+            "adapter_exclusive_create": (
+                "import os\n"
+                "def f(n):\n"
+                "    open(os.path.join(pdfs_dir, n), 'xb')\n",
+                "backend/server.py",
+                ["INV-ADAPTER-001"],
+            ),
         }
         for label, (source, relpath, expected) in cases.items():
             with self.subTest(case=label):
@@ -2715,6 +2817,14 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
                 "        return os.listdir(scratch)\n"
             ),
             "shadowed_os": "def f(os, pdfs_dir):\n    return os.stat(pdfs_dir)\n",
+            "bound_hardlink_to_unmanaged": (
+                "from pathlib import Path\n"
+                "def f(scratch, other):\n"
+                "    link = Path(scratch).hardlink_to\n"
+                "    link(other)\n"
+                "    Path(scratch).symlink_to(Path(other))\n"
+                "    return Path(scratch).samefile(other)\n"
+            ),
         }
         for label, source in cases.items():
             with self.subTest(case=label):
@@ -2753,6 +2863,11 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
                 "import os\n"
                 "def f(pdfs_dir, op):\n"
                 "    return getattr(os, op)(pdfs_dir)\n"
+            ),
+            "archive_member_write": (
+                "import os\n"
+                "def add(archive, pdfs_dir, n):\n"
+                "    archive.write(os.path.join(pdfs_dir, n))\n"
             ),
         }
         for label, source in cases.items():

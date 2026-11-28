@@ -19,6 +19,7 @@ from .boundaries import (
     _MAX_PARTIAL_DEPTH,
     _OPEN_CALLS,
     _OVERWRITING_MOVE_CALLS,
+    _PATH_MOVE_METHODS,
     _PATH_OPEN_METHODS,
     _PATH_REMOVAL_METHODS,
     _PATH_UNBOUND_CREATE,
@@ -31,7 +32,7 @@ from .boundaries import (
 )
 from .provenance import (
     _ARCHIVE,
-    _BOUND_PATH_RENAME,
+    _BOUND_PATH_MOVE,
     _Binding,
     _ClassInfo,
     _FuncInfo,
@@ -593,20 +594,22 @@ class _InvariantVisitor(ast.NodeVisitor):
             # ``Path.unlink(p)`` or an alias of it: the path is the first argument.
             method = sorted(unbound)[0].rsplit(".", 1)[1]
             targets = [(f"pathlib.Path.{method}()", node.args[0] if node.args else None)]
-            if method == "rename":
+            if method in _PATH_MOVE_METHODS:
                 targets.append((f"pathlib.Path.{method}()", self._call_argument(node, 1, "target")))
             return targets
+        moves = {b[1] for b in self._callee_bindings(func) if b[0] == _BOUND_PATH_MOVE}
         if (
             isinstance(func, ast.Attribute)
-            and func.attr == "rename"
+            and func.attr in _PATH_MOVE_METHODS
             and _PATH in _expr_facts(func.value, self.scopes)
-        ) or _BOUND_PATH_RENAME in self._callee_bindings(func):
-            # ``p.rename(dst)``: the source is checked at the attribute
-            # (visit_Attribute); the overwritten destination is checked here.
-            return [("pathlib.Path.rename()", self._call_argument(node, 0, "target"))]
-        # ``path.unlink`` on a Path value is checked at the attribute itself
-        # (visit_Attribute), so a saved bound method is covered too.
-        return []
+        ):
+            moves.add(func.attr)
+        # ``p.rename(dst)``: the source is checked at the attribute
+        # (visit_Attribute); the overwritten destination is checked here.
+        return [
+            (f"pathlib.Path.{method}()", self._call_argument(node, 0, "target"))
+            for method in sorted(moves)
+        ]
 
     def _callee_bindings(self, func: ast.expr) -> set[_Binding]:
         """What a bare-name or tracked one-level attribute callee is bound to
@@ -654,11 +657,27 @@ class _InvariantVisitor(ast.NodeVisitor):
         if _is_builtin(func, self.scopes, "open"):
             names = names | {"builtins.open"}
         primitives = sorted(names & (MANAGED_PATH_FS_CALLS | MANAGED_PATH_UNBOUND_FS))
+        # The receiver of a bound method is checked at the attribute.
+        primitives += [f"pathlib.Path.{method}" for method in self._bound_path_fs_methods(func)]
         if not primitives:
             return
         values = [*node.args, *(kw.value for kw in node.keywords)]
         if any(_MANAGED in _expr_facts(value, self.scopes) for value in values):
             self._report_managed_fs(node, f"{primitives[0]}()")
+
+    def _bound_path_fs_methods(self, func: ast.expr) -> list[str]:
+        """``Path(scratch).hardlink_to`` / ``getattr(p, "samefile")`` or a
+        saved ``link = p.hardlink_to``: the Path methods ``func`` may be."""
+        methods = {b[1] for b in self._callee_bindings(func) if b[0] == "bound_path_method"}
+        bound = _getattr_as_attribute(func, self.scopes) or func
+        if (
+            isinstance(bound, ast.Attribute)
+            and bound.attr in MANAGED_PATH_FS_METHODS
+            and not _is_path_class_expr(bound.value, self.scopes)
+            and _PATH in _expr_facts(bound.value, self.scopes)
+        ):
+            methods.add(bound.attr)
+        return sorted(methods)
 
     def _check_managed_fs_method(self, node: ast.Attribute) -> None:
         """``p.stat`` / ``p.open`` on a managed-object Path, called now or saved."""
@@ -898,7 +917,7 @@ class _InvariantVisitor(ast.NodeVisitor):
             effect = self._path_create_effect(node, bound.attr, 0)
             found.append((f"pathlib.Path.{bound.attr}()", *effect, managed(bound.value)))
         for binding in self._callee_bindings(func):
-            if binding[0] == "bound_path_method":
+            if binding[0] == "bound_path_method" and binding[1] in _PATH_OPEN_METHODS:
                 # ``writer = p.open; writer("wb")`` / ``self.writer(...)``.
                 effect = self._path_create_effect(node, binding[1], 0)
                 found.append((f"pathlib.Path.{binding[1]}()", *effect, binding[2]))
@@ -938,6 +957,7 @@ class _InvariantVisitor(ast.NodeVisitor):
         )
 
     def _report_adapter_exclusive_create(self, node: ast.AST, primitive: str) -> None:
+        self._managed_lines.add(getattr(node, "lineno", 1))
         self._report(
             "INV-ADAPTER-001",
             node,

@@ -77,6 +77,8 @@ _PATH_RETURNING_ATTRS = frozenset({"parent"})
 _PATH_STRING_ATTRS = frozenset({"name", "stem"})
 # Path methods that take the file away from its managed name.
 _PATH_REMOVAL_METHODS = ("rename", "replace", "unlink")
+# Path methods that also overwrite their destination argument.
+_PATH_MOVE_METHODS = frozenset({"rename", "replace"})
 _PATH_UNBOUND_UNLINK = frozenset(
     f"{cls}.{method}" for cls in PATHLIB_PATH_CLASSES for method in _PATH_REMOVAL_METHODS
 )
@@ -160,7 +162,9 @@ _STR_TRANSFORM_METHODS = frozenset(
 # A callee is recognised through import aliases, local aliases, a constant
 # ``getattr`` and ``functools.partial``. A computed ``getattr`` name,
 # ``importlib``, ``ctypes`` and third-party openers (``pymupdf.open``) are not
-# filesystem calls for these rules.
+# filesystem calls for these rules. Neither are the member methods of an open
+# archive (``ZipFile.write`` / ``TarFile.add`` of a managed path); opening or
+# building the archive itself on one is.
 MANAGED_OBJECT_DIR_NAMES = frozenset({"pdfs_dir", "people_dir"})
 # Context managers whose ``as`` target is a managed-object path.
 MANAGED_PATH_CONTEXT_FUNCS = frozenset({"backend.storage.objects.readable_path"})
@@ -176,9 +180,10 @@ def is_storage_module(relpath: str) -> bool:
 
 # INV-STORAGE-005: a filesystem call on a managed-object path outside
 # ``backend/storage/`` depends on the local layout and skips the backend.
-# Every argument is checked. A removal is reported once, as INV-STORAGE-002
-# (RAW_REMOVE_CALLS); ``shutil.copy*`` once, as INV-STORAGE-001; a write from
-# the HTTP adapter once, as INV-ADAPTER-001.
+# Every argument is checked, and a bound Path method's receiver too
+# (``Path(scratch).hardlink_to(managed)``). A removal is reported once, as
+# INV-STORAGE-002 (RAW_REMOVE_CALLS); ``shutil.copy*`` once, as
+# INV-STORAGE-001; a write from the HTTP adapter once, as INV-ADAPTER-001.
 MANAGED_PATH_FS_CALLS = frozenset(
     {
         "builtins.open",
@@ -225,12 +230,20 @@ MANAGED_PATH_FS_CALLS = frozenset(
         "shutil.copystat",
         "shutil.copytree",
         "shutil.disk_usage",
+        "shutil.make_archive",
+        "shutil.unpack_archive",
+        "tarfile.TarFile",
+        "tarfile.is_tarfile",
+        "tarfile.open",
         "tempfile.NamedTemporaryFile",
         "tempfile.SpooledTemporaryFile",
         "tempfile.TemporaryDirectory",
         "tempfile.TemporaryFile",
         "tempfile.mkdtemp",
         "tempfile.mkstemp",
+        "zipfile.PyZipFile",
+        "zipfile.ZipFile",
+        "zipfile.is_zipfile",
     }
 )
 # pathlib Path methods that touch the filesystem. ``rename`` / ``replace`` /
@@ -277,9 +290,9 @@ MANAGED_PATH_UNBOUND_FS = frozenset(
 # directory drops every object at once. ``os.rename`` / ``shutil.move`` of a
 # managed source takes its bytes away just as an unlink does.
 # Primitives that also overwrite their destination (POSIX rename semantics).
-# ``os.replace`` is excluded: replacing onto a canonical name is the reviewed
-# durable publish, governed by INV-DURABILITY-001's allowlist.
-_OVERWRITING_MOVE_CALLS = frozenset({"os.rename", "os.renames", "shutil.move"})
+# Replacing onto a managed name is a publish only StorageBackend.replace may
+# make, so INV-DURABILITY-001's allowlist does not exempt it.
+_OVERWRITING_MOVE_CALLS = frozenset({"os.rename", "os.renames", "os.replace", "shutil.move"})
 RAW_REMOVE_CALLS = frozenset(
     {
         "os.remove",
