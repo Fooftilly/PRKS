@@ -28,7 +28,8 @@ function queue(factory, extra) {
  * server answers each Work read with `server.work`, after `server.gate`. */
 function tab(factory, local, extra) {
     const server = { work: { id: 'W', text_content: 'A', private_notes: '' }, gate: null, reads: 0 };
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory,
+        now: extra && extra.now });
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         syncOrder: { readWatermark: local.readWatermark, operationOrder: local.operationOrder },
         prksRequest: async () => {
