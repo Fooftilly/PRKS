@@ -931,18 +931,49 @@ def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: d
         unavailable.add(max(sizes, key=lambda tool: (sizes[tool], tool)))
 
 
-def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
-                run_url: str, since: datetime, key: bytes | None,
-                unavailable: frozenset[str]) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
-    private = {advisory.tool for advisory in ADVISORIES if advisory.private}
+def _baseline(previous: dict[str, Any] | None, version: str | None, private: set[str],
+              unavailable: frozenset[str]) -> dict[str, set[str]]:
+    """The last report's fingerprints this report compares with.
+
+    A new key, or a state that no longer fits, starts that scan from a fresh baseline.
+    """
     old: dict[str, set[str]] = dict(previous["findings"]) if previous else {}
-    old_texts: dict[str, Finding] = previous["texts"] if previous else {}
-    version = key_version(key)
     if previous is not None and version is not None and previous.get("kv") != version:
         for tool in private:
             old.pop(tool, None)
     for tool in unavailable:
         old.pop(tool, None)
+    return old
+
+
+def _public_scan(read: AdvisoryRead, before: set[str], old_texts: dict[str, Finding], source: str,
+                 minutes: str) -> tuple[str, dict[str, Any], list[tuple[int, str]], list[tuple[str, str]]]:
+    """A public scan's row, state entry, finding rows and new-finding notice rows."""
+    current = {fingerprint(read.tool, finding): display(finding) for finding in read.findings or ()}
+    fresh = sorted(current.keys() - before, key=lambda h: current[h])
+    new = [current[h] for h in fresh]
+    persistent = sorted(current[h] for h in current.keys() & before)
+    resolved = sorted(old_texts.get(h, ("(not kept)", h)) for h in before - current.keys())
+    shown = sorted(current, key=lambda h: (h in before, current[h]))[:MAX_TEXT]
+    entry = {"h": sorted(current), "t": {h: list(current[h]) for h in sorted(shown)}}
+    row = (f"| {read.tool} | {read.state} | {source} | {minutes} | {len(current)} | {len(new)} | "
+           f"{len(persistent)} | {len(resolved)} |")
+    finding_rows = [(rank, f"| {status} | {read.tool} | `{rule}` | `{location}` |")
+                    for rank, status, items in ((0, "new", new), (1, "resolved", resolved),
+                                                (2, "persistent", persistent))
+                    for rule, location in items]
+    notices = [(f"{read.tool}:{h}", f"| new finding | {read.tool} | `{current[h][0]}` | `{current[h][1]}` |")
+               for h in fresh]
+    return row, entry, finding_rows, notices
+
+
+def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
+                run_url: str, since: datetime, key: bytes | None,
+                unavailable: frozenset[str]) -> tuple[str, list[tuple[str, str]], dict[str, int]]:
+    private = {advisory.tool for advisory in ADVISORIES if advisory.private}
+    version = key_version(key)
+    old = _baseline(previous, version, private, unavailable)
+    old_texts: dict[str, Finding] = previous["texts"] if previous else {}
     state: dict[str, dict[str, Any]] = {}
     for tool, hashes in old.items():
         state[tool] = {"h": sorted(hashes), "t": {h: list(old_texts[h]) for h in sorted(hashes) if h in old_texts}}
@@ -973,21 +1004,11 @@ def _ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: 
                 notices.append((f"{read.tool}:{','.join(sorted(keys - before))}",
                                 f"| new findings | {read.tool} | {new_count} new | - |"))
             continue
-        current = {fingerprint(read.tool, finding): display(finding) for finding in read.findings}
-        fresh = sorted(current.keys() - before, key=lambda h: current[h])
-        new = [current[h] for h in fresh]
-        persistent = sorted(current[h] for h in current.keys() & before)
-        resolved = sorted(old_texts.get(h, ("(not kept)", h)) for h in before - current.keys())
-        shown = sorted(current, key=lambda h: (h in before, current[h]))[:MAX_TEXT]
-        state[read.tool] = {"h": sorted(current), "t": {h: list(current[h]) for h in sorted(shown)}}
-        tool_rows.append(f"| {read.tool} | {read.state} | {source} | {minutes} | {len(current)} | {len(new)} | "
-                         f"{len(persistent)} | {len(resolved)} |")
-        for rank, status, items in ((0, "new", new), (1, "resolved", resolved), (2, "persistent", persistent)):
-            finding_rows += [(rank, f"| {status} | {read.tool} | `{rule}` | `{location}` |")
-                             for rule, location in items]
+        row, state[read.tool], rows, new_notices = _public_scan(read, before, old_texts, source, minutes)
+        tool_rows.append(row)
+        finding_rows += rows
         if previous is not None and read.tool in old:
-            notices += [(f"{read.tool}:{h}", f"| new finding | {read.tool} | `{current[h][0]}` | `{current[h][1]}` |")
-                        for h in fresh]
+            notices += new_notices
     regressing = sorted(cost.workflow for cost in costs if cost.regressing)
     if previous is not None:
         notices = [(f"regression:{name}", f"| fails on {BRANCH} | {name} | - | - |") for name in regressing
