@@ -1666,6 +1666,7 @@ body.prks-workspace-dragging * {
     gap: var(--space-sm);
     flex-wrap: wrap;
     min-width: 0;
+    overflow-wrap: anywhere;
     font-size: var(--text-xl);
     font-weight: var(--weight-bold);
     line-height: var(--line-compact);
@@ -8934,6 +8935,7 @@ textarea[data-prks-autosize="1"] {
 .card-title {
     font-weight: 600;
     margin-bottom: var(--space-sm);
+    overflow-wrap: anywhere;
 }
 
 .doc-meta-card--editing {
