@@ -26,6 +26,8 @@ DEV_PROFILES: dict[str, tuple[str, ...]] = {
     "plan": ("playwright",),
     "e2e": ("playwright",),
     "schemathesis": ("schemathesis",),
+    # Import Linter reads the source tree; it imports no PRKS module.
+    "imports": ("import-linter",),
     # Mutation testing reruns the targets' unit tests, so it needs what they
     # import (Hypothesis, the docs validator's parser) beside mutmut itself.
     # SonarCloud coverage (#1373) reruns the unit and PostgreSQL suites
@@ -44,7 +46,7 @@ def pins_for_profile(root: Path, profile: str) -> list[str]:
         raise ValueError(f"unknown install profile: {profile}")
     runtime = read_requirements_pins(root / "requirements.txt")
     dev = read_requirements_pins(root / "requirements-dev.txt")
-    selected = dict(runtime) if profile not in ("plan", "docs") else {}
+    selected = dict(runtime) if profile not in ("plan", "docs", "imports") else {}
     for name in DEV_PROFILES[profile]:
         if name not in dev:
             raise ValueError(f"missing required development pin: {name}")
