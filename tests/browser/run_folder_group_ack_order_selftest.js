@@ -14,10 +14,12 @@ require('../../frontend/js/folder-state.js');
 require('../../frontend/js/person-group-state.js');
 
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
-const createdNow = extra => ({ created_at: new Date().toISOString(), ...(extra || {}) });
+const readOrder = require('./lib/read_order.js');
+const createdNow = readOrder.operation;
+readOrder.install();
 
 function setup() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     return { cache, offline };
@@ -268,14 +270,14 @@ async function failuresAndReplays() {
     }
     {
         const { cache, offline } = setup();
-        const readAt = Date.now() - 60000;
+        const readAt = readOrder.watermark();
         await cache.putList('folders:index', [{ id: 'A', title: 'Other', parent_id: null }], '', readAt);
         await later();
         const op = createdNow({ payload: { value: 'described' } });
         await later();
         assert(await offline.reconcileCreatedFolder({ folder_id: 'F', changed: false,
             folder: { id: 'F', title: 'New', description: '', parent_id: null } }));
-        assert.equal((await cache.getList('folders:index')).observedAt, readAt,
+        assert.deepEqual((await cache.getList('folders:index')).readOrder, readAt,
             'a created row does not make the catalogue newer');
         assert(await offline.reconcileFolderField(folderAck(1), op));
         const rows = (await cache.getList('folders:index')).value;
@@ -284,7 +286,7 @@ async function failuresAndReplays() {
     }
     {
         const { cache, offline } = setup();
-        const readAt = Date.now() - 60000;
+        const readAt = readOrder.watermark();
         await cache.putList('person-groups:index', [{ id: 'G', name: 'G', parent_id: null, member_count: 0 },
             { id: 'H', name: 'H', parent_id: null, member_count: 0 }], '', readAt);
         await later();
@@ -292,7 +294,7 @@ async function failuresAndReplays() {
         await later();
         assert(await offline.reconcileCreatedPersonGroup({ group_id: 'N', changed: true,
             group: { id: 'N', name: 'N', parent_id: null, member_count: 0 } }));
-        assert.equal((await cache.getList('person-groups:index')).observedAt, readAt,
+        assert.deepEqual((await cache.getList('person-groups:index')).readOrder, readAt,
             'a created Group does not make the catalogue newer');
         assert(await offline.reconcilePersonGroupMember({ code: 'ACKNOWLEDGED', group_id: 'G',
             person_id: 'P', present: true, changed: true, server_revision: 1, group_name: 'Group', group_name_revision: 0 }, op));

@@ -15,7 +15,9 @@ globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 
 const tag = { id: 'T-A', name: 'Existing', color: null, aliases: [] };
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
-const createdNow = () => ({ created_at: new Date().toISOString() });
+const readOrder = require('./lib/read_order.js');
+const createdNow = readOrder.operation;
+readOrder.install();
 
 const FAMILIES = [
     { name: 'Work', kind: 'work', options: 'work-tag-options', idKey: 'work_id',
@@ -25,7 +27,7 @@ const FAMILIES = [
 ];
 
 function setup() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     return { cache, offline };
@@ -82,18 +84,18 @@ async function cacheOrdering(family) {
             label + 'a superseded ACK leaves the options');
     }
     /* Forward ACK on a detail read before the operation: applied, and the
-     * detail keeps its original read time so the next ACK can be proven. */
+     * detail keeps its original read order so the next ACK can be proven. */
     {
         const { cache, offline } = setup();
         await cache.putEntity(family.kind, 'X', { id: 'X', tags: [] });
-        const read = (await cache.getEntity(family.kind, 'X')).observedAt;
+        const read = (await cache.getEntity(family.kind, 'X')).readOrder;
         await later();
         const first = createdNow();
         const second = createdNow();
         assert.equal(await family.reconcile(offline, ackFor(family, 'X', 1, true), first), true);
         assert.deepEqual(await tagsOf(cache, family, 'X'), [tag.id], label + 'a forward ACK applies');
-        assert.equal((await cache.getEntity(family.kind, 'X')).observedAt, read,
-            label + 'an ACK patch keeps the read time of the detail it patched');
+        assert.deepEqual((await cache.getEntity(family.kind, 'X')).readOrder, read,
+            label + 'an ACK patch keeps the read order of the detail it patched');
         assert.equal(await family.reconcile(offline, ackFor(family, 'X', 2, false), second), true);
         assert.deepEqual(await tagsOf(cache, family, 'X'), [], label + 'a second queued ACK is still proven');
     }
@@ -151,7 +153,7 @@ async function parkedWorkOwner() {
     let reads = 0;
     globalThis.prksOfflineReadEntity = async () => {
         reads += 1;
-        return { value: globalThis.prksSyncReconcile.observe(fresh, Date.now()), source: 'server', cachedAt: Date.now() };
+        return { value: globalThis.prksSyncReconcile.observe(fresh, readOrder.watermark()), source: 'server', cachedAt: Date.now() };
     };
     globalThis.prksRightPanelOwnedBy = () => false;
     globalThis.prksOwnerTabIsFocused = () => false;
@@ -167,7 +169,7 @@ async function parkedWorkOwner() {
     const ack = { work_id: 'W', tag_id: tag.id, present: true, server_revision: 1, tag };
 
     /* Read before the operation: patched in place, no re-read. */
-    const before = owner(core.observe({ id: 'W', tags: [] }, Date.now()));
+    const before = owner(core.observe({ id: 'W', tags: [] }, readOrder.watermark()));
     await later();
     apply(before, ack, createdNow());
     await flush();
@@ -177,15 +179,15 @@ async function parkedWorkOwner() {
     /* Read after the operation (the newer detail): the server read wins. */
     const op = createdNow();
     await later();
-    const after = owner(core.observe({ id: 'W', tags: [], folder_id: 'PENDING-FOLDER' }, Date.now()));
+    const after = owner(core.observe({ id: 'W', tags: [], folder_id: 'PENDING-FOLDER' }, readOrder.watermark()));
     apply(after, ack, op);
     await flush();
     assert.equal(reads, 1, 'an unproven ACK re-reads the Work');
     assert.deepEqual(after.entity.tags, fresh.tags, 'the parked owner ends on the server links, not the older ACK');
     assert.equal(after.entity.folder_id, 'PENDING-FOLDER',
         'the re-read takes only the links: a pending Folder move on the held Work survives');
-    assert(core.observedAt(after.entity) >= core.observedAt(fresh),
-        'the merged Work carries the re-read time');
+    assert.deepEqual(core.observedOrder(after.entity), core.observedOrder(fresh),
+        'the merged Work carries the re-read order');
 
     /* A Work replaced while the re-read was in flight keeps its replacement. */
     const raced = owner({ id: 'W', tags: [] });
@@ -205,7 +207,7 @@ async function parkedWorkOwner() {
 /* A dropped Work is re-read while the server is reachable, so the device
  * keeps the Work offline after it syncs. */
 async function droppedWorkIsRefilled() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const paths = [];
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async path => {
@@ -225,7 +227,7 @@ async function droppedWorkIsRefilled() {
 
     /* A later ACK for the same Work lands while the refill is in flight and
      * fences its write: the refill reads again. */
-    const cache2 = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache2 = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const paths2 = [];
     let release;
     const gate = new Promise(resolve => { release = resolve; });

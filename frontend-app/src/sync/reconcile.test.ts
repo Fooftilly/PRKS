@@ -10,15 +10,18 @@ import {
   entityKey,
   isRevision,
   observe,
-  observedAt,
+  observedOrder,
+  orderOf,
   overlay,
   pendingFor,
   pinEditBase,
   pinnedEdits,
   planAck,
   readBefore,
-  timeOf,
 } from './reconcile'
+
+const at = (sequence: number, fence: Record<string, unknown> = {}) =>
+  ({ scope: 'prks-local-v2:test', epoch: '1', device: 'D', sequence, ...fence })
 
 describe('revisions', () => {
   it('are non-negative safe integers', () => {
@@ -51,7 +54,7 @@ describe('decideAck with a held revision', () => {
   it('never lets an older ACK replace a newer value', () => {
     expect(decideAck({ ackRevision: 1, heldRevision: 2 })).toBe('superseded')
     // A held revision outranks agreement and read time.
-    expect(decideAck({ ackRevision: 1, heldRevision: 2, agrees: true, observedAt: 1, operationCreatedAt: 5 }))
+    expect(decideAck({ ackRevision: 1, heldRevision: 2, agrees: true, observedOrder: at(1), operationOrder: at(5) }))
       .toBe('superseded')
   })
 
@@ -65,40 +68,51 @@ describe('decideAck with a held revision', () => {
 })
 
 describe('decideAck without a held revision', () => {
-  const created = '2026-11-25T10:00:00.000Z'
-  const before = Date.parse(created) - 1
-  const after = Date.parse(created) + 1
+  const created = at(5)
 
   it('applies when the value was read before the operation existed', () => {
-    expect(decideAck({ ackRevision: 1, observedAt: before, operationCreatedAt: created })).toBe('apply')
+    expect(decideAck({ ackRevision: 1, observedOrder: at(4), operationOrder: created })).toBe('apply')
   })
 
   it('is unproven when the value was read at or after the operation was created', () => {
-    expect(decideAck({ ackRevision: 1, observedAt: after, operationCreatedAt: created })).toBe('unproven')
-    expect(decideAck({ ackRevision: 1, observedAt: Date.parse(created), operationCreatedAt: created }))
-      .toBe('unproven')
+    expect(decideAck({ ackRevision: 1, observedOrder: at(5), operationOrder: created })).toBe('unproven')
+    expect(decideAck({ ackRevision: 1, observedOrder: at(6), operationOrder: created })).toBe('unproven')
   })
 
-  it('is unproven when either time is unknown', () => {
-    expect(decideAck({ ackRevision: 1, operationCreatedAt: created })).toBe('unproven')
-    expect(decideAck({ ackRevision: 1, observedAt: before })).toBe('unproven')
-    expect(decideAck({ ackRevision: 1, observedAt: before, operationCreatedAt: 'not a time' })).toBe('unproven')
+  it('is unproven when either order is unknown or malformed', () => {
+    expect(decideAck({ ackRevision: 1, operationOrder: created })).toBe('unproven')
+    expect(decideAck({ ackRevision: 1, observedOrder: at(4) })).toBe('unproven')
+    for (const bad of [4, '4', null, { ...at(4), sequence: -1 }, { ...at(4), sequence: 1.5 },
+      { ...at(4), device: '' }, { ...at(4), scope: undefined }]) {
+      expect(decideAck({ ackRevision: 1, observedOrder: bad, operationOrder: created })).toBe('unproven')
+    }
+  })
+
+  it('never compares across a scope, an epoch or a reset (#1473)', () => {
+    for (const fence of [{ scope: 'other' }, { epoch: '2' }, { device: 'reset' }]) {
+      expect(decideAck({ ackRevision: 1, observedOrder: at(4, fence), operationOrder: created })).toBe('unproven')
+    }
+  })
+
+  it('takes no wall-clock time as proof (#1473)', () => {
+    // A read stamped before the operation by a clock that later stepped back.
+    expect(decideAck({ ackRevision: 1, observedOrder: Date.parse('2026-11-25T09:59:00Z'),
+      operationOrder: '2026-11-25T10:00:00.000Z' })).toBe('unproven')
   })
 
   it('needs no proof when the value already shows the ACK', () => {
-    expect(decideAck({ ackRevision: 1, observedAt: after, operationCreatedAt: created, agrees: true })).toBe('apply')
+    expect(decideAck({ ackRevision: 1, observedOrder: at(6), operationOrder: created, agrees: true })).toBe('apply')
   })
 })
 
-describe('times', () => {
-  it('accept epoch ms and ISO strings only', () => {
-    expect(timeOf(5)).toBe(5)
-    expect(timeOf('1970-01-01T00:00:00.010Z')).toBe(10)
-    expect(timeOf('')).toBeNull()
-    expect(timeOf(Infinity)).toBeNull()
-    expect(timeOf({})).toBeNull()
-    expect(readBefore(9, '1970-01-01T00:00:00.010Z')).toBe(true)
-    expect(readBefore(10, 10)).toBe(false)
+describe('read orders', () => {
+  it('keep only complete evidence', () => {
+    expect(orderOf(at(3))).toEqual(at(3))
+    expect(orderOf({ ...at(3), extra: true })).toEqual(at(3))
+    expect(orderOf(null)).toBeNull()
+    expect(orderOf({ ...at(3), epoch: 1 })).toBeNull()
+    expect(readBefore(at(2), at(3))).toBe(true)
+    expect(readBefore(at(3), at(3))).toBe(false)
   })
 })
 
@@ -139,32 +153,32 @@ describe('pending overlay', () => {
 
 describe('observations', () => {
   it('belong to one object and survive only an explicit carry', () => {
-    const read = observe({ id: 'W-1', tags: [] }, 42)
-    expect(observedAt(read)).toBe(42)
+    const read = observe({ id: 'W-1', tags: [] }, at(42))
+    expect(observedOrder(read)).toEqual(at(42))
     const copied = { ...read, tags: ['T-1'] }
-    expect(observedAt(copied)).toBeNull()
-    expect(observedAt(carryObservation(read, copied))).toBe(42)
-    expect(observedAt(null)).toBeNull()
-    expect(observedAt('x')).toBeNull()
-    expect(observe(null, 1)).toBeNull()
-    const untimed = observe({}, 'never')
-    expect(observedAt(untimed)).toBeNull()
+    expect(observedOrder(copied)).toBeNull()
+    expect(observedOrder(carryObservation(read, copied))).toEqual(at(42))
+    expect(observedOrder(null)).toBeNull()
+    expect(observedOrder('x')).toBeNull()
+    expect(observe(null, at(1))).toBeNull()
+    const untimed = observe({}, Date.now())
+    expect(observedOrder(untimed)).toBeNull()
   })
 })
 
 describe('planAck', () => {
-  const created = 1000
+  const created = at(1000)
 
   it('lets a sibling revision prove an ACK superseded', () => {
-    expect(planAck({ ackRevision: 1, heldRevision: 2, agrees: false, observedAt: 1, operationCreatedAt: created }))
+    expect(planAck({ ackRevision: 1, heldRevision: 2, agrees: false, observedOrder: at(1), operationOrder: created }))
       .toBe('superseded')
   })
 
   it('never lets a sibling revision prove the value current', () => {
     // Options at revision 1 say "apply", but the detail was read after the op.
-    expect(planAck({ ackRevision: 1, heldRevision: 1, observedAt: created + 5, operationCreatedAt: created }))
+    expect(planAck({ ackRevision: 1, heldRevision: 1, observedOrder: at(1005), operationOrder: created }))
       .toBe('unproven')
-    expect(planAck({ ackRevision: 1, heldRevision: 0, observedAt: created - 5, operationCreatedAt: created }))
+    expect(planAck({ ackRevision: 1, heldRevision: 0, observedOrder: at(995), operationOrder: created }))
       .toBe('apply')
   })
 
@@ -220,17 +234,17 @@ describe('applyOwnerAck', () => {
   }
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-  it('patches a value read before the operation and keeps its read time', () => {
-    const { state, api } = owner(observe({ id: 'W', tags: [] }, 10))
-    expect(applyOwnerAck({ ackRevision: 1, operationCreatedAt: 20 }, api)).toBe('apply')
+  it('patches a value read before the operation and keeps its read order', () => {
+    const { state, api } = owner(observe({ id: 'W', tags: [] }, at(10)))
+    expect(applyOwnerAck({ ackRevision: 1, operationOrder: at(20) }, api)).toBe('apply')
     expect(state.value?.tags).toEqual(['T'])
-    expect(observedAt(state.value)).toBe(10)
+    expect(observedOrder(state.value)).toEqual(at(10))
     expect(state.reads).toBe(0)
   })
 
   it('skips a superseded ACK and an agreeing value', () => {
-    const a = owner(observe({ id: 'W', tags: [] }, 10))
-    expect(applyOwnerAck({ ackRevision: 1, heldRevision: 2, operationCreatedAt: 20 }, a.api)).toBe('superseded')
+    const a = owner(observe({ id: 'W', tags: [] }, at(10)))
+    expect(applyOwnerAck({ ackRevision: 1, heldRevision: 2, operationOrder: at(20) }, a.api)).toBe('superseded')
     expect(a.state.value?.tags).toEqual([])
     const b = owner({ id: 'W', tags: ['T'] })
     expect(applyOwnerAck({ ackRevision: 1 }, b.api)).toBe('unchanged')
@@ -241,7 +255,7 @@ describe('applyOwnerAck', () => {
   it('patches an unproven value, then lets the server read correct it', async () => {
     const newer = { id: 'W', tags: ['N'] }
     const { state, api } = owner({ id: 'W', tags: [] }, newer)
-    expect(applyOwnerAck({ ackRevision: 1, operationCreatedAt: 20 }, api)).toBe('unproven')
+    expect(applyOwnerAck({ ackRevision: 1, operationOrder: at(20) }, api)).toBe('unproven')
     expect(state.value?.tags).toEqual(['T'])
     await flush()
     expect(state.reads).toBe(1)
@@ -249,11 +263,11 @@ describe('applyOwnerAck', () => {
     expect(state.adopted).toBe(1)
   })
 
-  it('adopts only the merged part of the re-read, stamped with its read time', async () => {
+  it('adopts only the merged part of the re-read, stamped with its read order', async () => {
     type Held = Work & { folder: string }
-    const newer = observe({ id: 'W', tags: ['N'], folder: 'server' }, 50)
-    const state = { value: observe({ id: 'W', tags: [], folder: 'pending' } as Held, 30) as Held }
-    const plan = applyOwnerAck<Held>({ ackRevision: 1, operationCreatedAt: 20 }, {
+    const newer = observe({ id: 'W', tags: ['N'], folder: 'server' }, at(50))
+    const state = { value: observe({ id: 'W', tags: [], folder: 'pending' } as Held, at(30)) as Held }
+    const plan = applyOwnerAck<Held>({ ackRevision: 1, operationOrder: at(20) }, {
       get: () => state.value,
       set: (value) => { state.value = value },
       agrees: (value) => value.tags.includes('T'),
@@ -264,7 +278,7 @@ describe('applyOwnerAck', () => {
     expect(plan).toBe('unproven')
     await flush()
     expect(state.value).toEqual({ id: 'W', tags: ['N'], folder: 'pending' })
-    expect(observedAt(state.value)).toBe(50)
+    expect(observedOrder(state.value)).toEqual(at(50))
   })
 })
 

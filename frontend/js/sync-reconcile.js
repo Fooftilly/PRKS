@@ -13,18 +13,24 @@ var prksSyncReconcile = (function(exports) {
 	function entityKey(kind, id) {
 		return String(kind) + "\0" + String(id);
 	}
-	/** Epoch ms from a number or an ISO timestamp; null when it is neither. */
-	function timeOf(value) {
-		if (typeof value === "number") return Number.isFinite(value) ? value : null;
-		if (typeof value !== "string" || value === "") return null;
-		const parsed = Date.parse(value);
-		return Number.isFinite(parsed) ? parsed : null;
+	/** `value` as a ReadOrder, or null when any part is missing or malformed. */
+	function orderOf(value) {
+		if (value === null || typeof value !== "object") return null;
+		const { scope, epoch, device, sequence } = value;
+		const text = (v) => typeof v === "string" && v !== "";
+		if (!text(scope) || !text(epoch) || !text(device) || !isRevision(sequence)) return null;
+		return {
+			scope,
+			epoch,
+			device,
+			sequence
+		};
 	}
-	/** True when a value read at `observedAt` provably predates an operation created at `createdAt`. */
-	function readBefore(observedAt, createdAt) {
-		const read = timeOf(observedAt);
-		const created = timeOf(createdAt);
-		return read !== null && created !== null && read < created;
+	/** True when a read at `observed` provably predates the operation at `operation`. */
+	function readBefore(observed, operation) {
+		const read = orderOf(observed);
+		const op = orderOf(operation);
+		return read !== null && op !== null && read.scope === op.scope && read.epoch === op.epoch && read.device === op.device && read.sequence < op.sequence;
 	}
 	function decideAck(evidence) {
 		if (!isRevision(evidence.ackRevision)) throw new TypeError("an ACK carries a revision");
@@ -33,7 +39,7 @@ var prksSyncReconcile = (function(exports) {
 			return compareRevisions(evidence.ackRevision, evidence.heldRevision) < 0 ? "superseded" : "apply";
 		}
 		if (evidence.agrees === true) return "apply";
-		return readBefore(evidence.observedAt, evidence.operationCreatedAt) ? "apply" : "unproven";
+		return readBefore(evidence.observedOrder, evidence.operationOrder) ? "apply" : "unproven";
 	}
 	function planAck(evidence) {
 		if (evidence.heldRevision !== void 0 && evidence.heldRevision !== null && decideAck({
@@ -43,8 +49,8 @@ var prksSyncReconcile = (function(exports) {
 		if (evidence.agrees === true) return "unchanged";
 		return decideAck({
 			ackRevision: evidence.ackRevision,
-			observedAt: evidence.observedAt,
-			operationCreatedAt: evidence.operationCreatedAt
+			observedOrder: evidence.observedOrder,
+			operationOrder: evidence.operationOrder
 		});
 	}
 	/**
@@ -90,29 +96,29 @@ var prksSyncReconcile = (function(exports) {
 		return pendingFor(operations, match).reduce((value, op) => apply(value, op), base);
 	}
 	var observations = /* @__PURE__ */ new WeakMap();
-	/** Record that `value` came from a read that finished no later than `at`. */
-	function observe(value, at) {
-		const time = timeOf(at);
-		if (value !== null && typeof value === "object" && time !== null) observations.set(value, time);
+	/** Record that `value` came from a read at `order` (a ReadOrder). */
+	function observe(value, order) {
+		const read = orderOf(order);
+		if (value !== null && typeof value === "object" && read !== null) observations.set(value, read);
 		return value;
 	}
-	/** When `value` was read, or null when this page cannot prove it. */
-	function observedAt(value) {
+	/** Where `value` was read, or null when this page cannot prove it. */
+	function observedOrder(value) {
 		if (value === null || typeof value !== "object") return null;
 		return observations.get(value) ?? null;
 	}
 	/**
-	* Keep the read time of `from` on `to`. Use it when `to` is `from` with an
+	* Keep the read order of `from` on `to`. Use it when `to` is `from` with an
 	* ACK or local edit applied: the rest of `to` is still only as new as `from`.
 	*/
 	function carryObservation(from, to) {
-		const time = observedAt(from);
-		if (time !== null && to !== null && typeof to === "object") observations.set(to, time);
+		const read = observedOrder(from);
+		if (read !== null && to !== null && typeof to === "object") observations.set(to, read);
 		return to;
 	}
 	/**
 	* Merge one ACK into a live owner's value under the shared rule. The value's
-	* read time comes from `observe` (stamped by the offline read path) and is
+	* read order comes from `observe` (stamped by the offline read path) and is
 	* carried onto the patched copy. `evidence.heldRevision` is an optional
 	* sibling revision (an editor's Tag-options base). Returns the plan used.
 	*/
@@ -122,9 +128,9 @@ var prksSyncReconcile = (function(exports) {
 		const plan = planAck({
 			ackRevision: evidence.ackRevision,
 			heldRevision: evidence.heldRevision,
-			operationCreatedAt: evidence.operationCreatedAt,
+			operationOrder: evidence.operationOrder,
 			agrees: owner.agrees(value),
-			observedAt: observedAt(value)
+			observedOrder: observedOrder(value)
 		});
 		if (plan !== "apply" && plan !== "unproven") return plan;
 		const next = carryObservation(value, owner.patch(value));
@@ -247,14 +253,14 @@ var prksSyncReconcile = (function(exports) {
 	exports.isRevision = isRevision;
 	exports.newerEditBase = newerEditBase;
 	exports.observe = observe;
-	exports.observedAt = observedAt;
+	exports.observedOrder = observedOrder;
+	exports.orderOf = orderOf;
 	exports.overlay = overlay;
 	exports.pendingFor = pendingFor;
 	exports.pinEditBase = pinEditBase;
 	exports.pinnedEdits = pinnedEdits;
 	exports.planAck = planAck;
 	exports.readBefore = readBefore;
-	exports.timeOf = timeOf;
 	return exports;
 })({});
 if (typeof module === "object" && module != null && module.exports) module.exports = prksSyncReconcile;
