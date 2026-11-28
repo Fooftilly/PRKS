@@ -182,7 +182,14 @@ Performance diagnostics loads on first activation of the Diagnostics category an
 
 ## Client request coordinator
 
-- First-party `/api` traffic from `frontend/js` uses `prksRequest()`. Raw `fetch()` is a reviewed bypass only for `POST /api/client-errors` keepalive, backup progress/stage/restore and YouTube oEmbed. The owner-only API reference page (`/api/docs`, `frontend/js/api-docs.js`) is not part of the app: it loads no classic runtime, and Swagger UI fetches `/api/openapi.json` and runs Try it out reads itself. The coordinator never replaces `window.fetch`. ESLint enforces the owners of `fetch`, `XMLHttpRequest`, `indexedDB` and `navigator.locks` with the file allowlist in `scripts/ci/frontend_io_owners.mjs`; a new owner or bypass needs review there.
+- First-party `/api` traffic from `frontend/js` uses `prksRequest()`. Raw `fetch()` is a reviewed bypass only for `POST /api/client-errors` keepalive, backup progress/stage/restore and YouTube oEmbed. The owner-only API reference page (`/api/docs`, `frontend/js/api-docs.js`) is not part of the app: it loads no classic runtime, and Swagger UI fetches `/api/openapi.json` and runs Try it out reads itself. The coordinator never replaces `window.fetch`. ESLint enforces the owners of `fetch`, `XMLHttpRequest`, `indexedDB` and `navigator.locks` with the file allowlist in `scripts/ci/frontend_io_owners.mjs`; a new owner or bypass needs review there. The owners are:
+  - Network: `api.js`, `request-coordinator.js`, `frontend-app/src/api/http.ts` (with the `XMLHttpRequest` upload path) and `frontend-app/src/features/setup/setup-service.ts` (the first-run setup server, before the application runs).
+  - Service worker: `sw.js`.
+  - IndexedDB: `local-store.js`, `offline-store.js`, `browser-scope.js` and `frontend-app/src/lifecycle/editor-recovery/store.ts`.
+  - Web Locks: `sync-runtime.js` (the `prks-sync` runner lock) and `frontend-app/src/lifecycle/editor-recovery/identity.ts` (the draft owner lock).
+  - Approved bypasses: the CSL asset load (`features/citations/engine.ts`) and the oEmbed call (`create-forms/new-file/NewFileSource.vue`).
+  - `editor-recovery.js` is generated output of `frontend-app/src/lifecycle/editor-recovery/`, not a separate owner.
+  - `work-lifecycle-state.js` is allowlisted for `indexedDB` only until its recovery database probe moves behind the editor-recovery storage interface (#1539).
 - Reads are bounded (foreground 4, background 1). Mutations are serialized, never retried, never merged: every accepted write is sent in order. Coalescing belongs to the durable store owners. Safe GET retry covers network errors and 502/503/504, at most two retries.
 - `window.__prksRouteAbortController` aborts route reads only; writes survive navigation. Route generation still guards paint.
 - Diagnostics are aggregate counts only, never URLs, queries, bodies, ids or search text.

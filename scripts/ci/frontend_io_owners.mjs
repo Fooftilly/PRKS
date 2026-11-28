@@ -10,6 +10,7 @@ export const IO_OWNERS = [
   { file: 'frontend/js/api.js', allow: ['fetch'] }, // client-error keepalive, backup streams
   { file: 'frontend/js/request-coordinator.js', allow: ['fetch'] },
   { file: 'frontend-app/src/api/http.ts', allow: ['fetch', 'XMLHttpRequest'] }, // XHR upload progress
+  { file: 'frontend-app/src/features/setup/setup-service.ts', allow: ['fetch'] }, // setup server, before the app runs
   // Service worker.
   { file: 'frontend/sw.js', allow: ['fetch', 'indexedDB'] },
   // IndexedDB store modules.
@@ -17,15 +18,16 @@ export const IO_OWNERS = [
   { file: 'frontend/js/offline-store.js', allow: ['indexedDB'] },
   { file: 'frontend/js/browser-scope.js', allow: ['indexedDB'] },
   { file: 'frontend-app/src/lifecycle/editor-recovery/store.ts', allow: ['indexedDB'] },
+  // Web Locks owners.
+  { file: 'frontend/js/sync-runtime.js', allow: ['navigator.locks'] }, // one sync runner per browser
+  { file: 'frontend-app/src/lifecycle/editor-recovery/identity.ts', allow: ['navigator.locks'] }, // draft owner lock
+  // Generated output of src/lifecycle/editor-recovery/ (store.ts, identity.ts), not a separate owner.
+  { file: 'frontend/js/editor-recovery.js', allow: ['indexedDB', 'navigator.locks'] },
   // Approved bypasses.
   { file: 'frontend-app/src/features/citations/engine.ts', allow: ['fetch'] }, // CSL asset load
   { file: 'frontend-app/src/features/create-forms/new-file/NewFileSource.vue', allow: ['fetch'] }, // oEmbed
-  // Owners on master that #1467 does not list yet; an owner decision is pending.
-  { file: 'frontend-app/src/features/setup/setup-service.ts', allow: ['fetch'] }, // setup server, before the app runs
-  { file: 'frontend/js/sync-runtime.js', allow: ['navigator.locks'] }, // one sync runner per browser
-  { file: 'frontend-app/src/lifecycle/editor-recovery/identity.ts', allow: ['navigator.locks'] }, // draft owner lock
-  { file: 'frontend/js/editor-recovery.js', allow: ['indexedDB', 'navigator.locks'] }, // built from src/lifecycle/editor-recovery/
-  { file: 'frontend/js/work-lifecycle-state.js', allow: ['indexedDB'] }, // recovery database probe
+  // Temporary: the recovery database probe moves behind the editor-recovery storage interface (#1539).
+  { file: 'frontend/js/work-lifecycle-state.js', allow: ['indexedDB'] },
 ];
 
 const GLOBAL_NAMES = new Set(['window', 'globalThis', 'self']);
