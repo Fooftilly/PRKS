@@ -82,9 +82,7 @@ predicate that names the parameter without filtering on it. ``WHERE
 %(library_id)s = %(library_id)s`` and ``WHERE %(library_id)s::text IS NOT
 NULL AND id = %(tag_id)s`` both pass and touch every Library, and
 ``scripts/check_invariants.py`` does not refuse them either. Only a
-cross-Library test catches them: the cross-Library sweep, which sends
-another Library's ids to each route and operation and checks that no row
-of that Library is returned or changed. :meth:`LibraryScope.execute_unscoped`
+cross-Library negative test catches them. :meth:`LibraryScope.execute_unscoped`
 bypasses even that check and is for trusted statements on tables without a
 Library column. So every command and query that later lanes build on these
 helpers must filter Library-scoped rows by ``library_id`` itself, have each
@@ -180,8 +178,7 @@ class LibraryScope:
         The check is textual: the caller must use the parameter as a real row
         filter on every Library-scoped table it touches. A predicate such as
         ``%(library_id)s::text IS NOT NULL AND id = %(tag_id)s`` passes it and
-        reads every Library; only the cross-Library sweep catches that (see
-        the module docs).
+        reads every Library; only a cross-Library negative test catches that.
         """
         self._check(query)
         if _SCOPE_PARAMETER not in query:
