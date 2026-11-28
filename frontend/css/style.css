@@ -7725,7 +7725,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 .prks-segmented--normal .prks-segmented__btn--active,
 .prks-segmented--normal .prks-segmented__btn--active:hover,
-.prks-segmented--normal.prks-segmented--icons .prks-segmented__btn--active {
+.prks-segmented--normal.prks-segmented--icons .prks-segmented__btn--active,
+.prks-segmented--normal.prks-segmented--icons .prks-segmented__btn--active:hover {
     background: var(--surface-selected);
     color: var(--text-primary);
     font-weight: 600;
