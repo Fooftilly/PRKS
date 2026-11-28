@@ -1137,8 +1137,11 @@
             if (!box) return;
             const shown = findOpen && !!findQuery;
             const input = queryRole('graph-find');
+            const optionId = function (i) { return (box.id || 'prks-graph-find-results') + '-option-' + i; };
             if (input && typeof input.setAttribute === 'function') {
                 input.setAttribute('aria-expanded', shown ? 'true' : 'false');
+                if (shown && findHits[findIndex]) input.setAttribute('aria-activedescendant', optionId(findIndex));
+                else if (typeof input.removeAttribute === 'function') input.removeAttribute('aria-activedescendant');
             }
             box.hidden = !shown;
             if (!findQuery || !findHits.length) {
@@ -1148,7 +1151,9 @@
             box.innerHTML = findHits
                 .map(function (n, i) {
                     return (
-                        '<button type="button" class="prks-list-row research-graph__find-hit' +
+                        '<button type="button" id="' +
+                        esc(optionId(i)) +
+                        '" class="prks-list-row research-graph__find-hit' +
                         (i === findIndex ? ' is-active' : '') +
                         '" role="option" aria-selected="' +
                         (i === findIndex ? 'true' : 'false') +
@@ -1173,7 +1178,7 @@
             return findHits;
         }
 
-        function chooseFindHit(id) {
+        function chooseFindHit(id, refocusFind) {
             const vis = visibleGraph(snapshot, filters);
             const allowed = vis.nodes.some(function (n) {
                 return n.id === id;
@@ -1187,6 +1192,8 @@
             renderStatusMessage();
             findOpen = false;
             renderFindResults();
+            // The pick removes the result button that held focus.
+            if (refocusFind) focusRole('graph-find');
             selectNode(id);
         }
 
@@ -1245,7 +1252,8 @@
                 const hit = t.closest('[data-graph-node]');
                 if (hit) {
                     ev.preventDefault();
-                    chooseFindHit(hit.getAttribute('data-graph-node'));
+                    chooseFindHit(hit.getAttribute('data-graph-node'),
+                        !!hit.closest('[data-prks-role="graph-find-results"]'));
                     return;
                 }
                 if (t.id === 'prks-graph-open' || (t.closest && t.closest('#prks-graph-open'))) {
@@ -1314,12 +1322,13 @@
                     } else if (ev.key === 'ArrowUp') {
                         ev.preventDefault();
                         if (findHits.length) {
-                            findIndex = Math.max(0, findIndex - 1);
+                            findIndex = findOpen ? Math.max(0, findIndex - 1) : findIndex;
+                            findOpen = true;
                             renderFindResults();
                         }
                     } else if (ev.key === 'Enter') {
                         ev.preventDefault();
-                        if (findIndex >= 0 && findHits[findIndex]) chooseFindHit(findHits[findIndex].id);
+                        if (findOpen && findIndex >= 0 && findHits[findIndex]) chooseFindHit(findHits[findIndex].id);
                     } else if (ev.key === 'Escape') {
                         findInput.value = '';
                         runFind('');

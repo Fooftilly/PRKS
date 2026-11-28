@@ -649,18 +649,45 @@ function makeCtx(tabId) {
     const find = findHost._find();
     find.attrs = {};
     find.setAttribute = function (name, value) { find.attrs[name] = value; };
+    find.removeAttribute = function (name) { delete find.attrs[name]; };
+    let findFocused = 0;
+    find.focus = function () { findFocused += 1; };
     find.value = 'culture';
     find._on.input();
     assertEq(rows, 'find lists hits while typing', findHost._findResults.hidden, false);
     assertEq(rows, 'find reports the open list', find.attrs['aria-expanded'], 'true');
+    const activeId = find.attrs['aria-activedescendant'];
+    assert(rows, 'find names the active option', !!activeId &&
+        String(findHost._findResults.innerHTML).indexOf('id="' + activeId + '"') >= 0, activeId);
     find._on.keydown({ key: 'Enter', preventDefault: function () {} });
     assertEq(rows, 'find selects the hit on Enter', g.getSelectedGraphNodeId(), 'concept:C-1');
     assertEq(rows, 'find hides the list after a pick', findHost._findResults.hidden, true);
     assertEq(rows, 'find reports the closed list', find.attrs['aria-expanded'], 'false');
+    assertEq(rows, 'a closed list has no active option', find.attrs['aria-activedescendant'], undefined);
+    find._on.keydown({ key: 'ArrowUp', preventDefault: function () {} });
+    assertEq(rows, 'ArrowUp reopens the list', findHost._findResults.hidden, false);
+    assertEq(rows, 'a reopened list names its active option', find.attrs['aria-activedescendant'], activeId);
+    find._on.keydown({ key: 'Escape', preventDefault: function () {} });
+    find.value = 'culture';
+    find._on.input();
+    find._on.keydown({ key: 'Enter', preventDefault: function () {} });
     find._on.keydown({ key: 'ArrowDown', preventDefault: function () {} });
     assertEq(rows, 'ArrowDown reopens the list', findHost._findResults.hidden, false);
     find._on.input();
     assertEq(rows, 'typing reopens the list', findHost._findResults.hidden, false);
+    const resultHit = {
+        getAttribute: function (name) { return name === 'data-graph-node' ? 'concept:C-1' : null; },
+        closest: function (sel) {
+            return sel === '[data-prks-role="graph-find-results"]' ? findHost._findResults : null;
+        },
+    };
+    const focusedBefore = findFocused;
+    findHost.querySelector('.research-graph')._on.click({
+        target: { closest: function (sel) { return sel === '[data-graph-node]' ? resultHit : null; } },
+        preventDefault: function () {},
+    });
+    assertEq(rows, 'a clicked result closes the list', findHost._findResults.hidden, true);
+    assertEq(rows, 'a clicked result returns focus to Find', findFocused, focusedBefore + 1);
 
     fetchCalls.length = 0;
     const conceptHost = makeGraphHost();
