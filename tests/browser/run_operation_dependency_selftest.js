@@ -186,6 +186,53 @@ async function readinessJudgesOutcome() {
         'only an actual successful prerequisite unlocks the role');
 }
 
+/* ---- the dependent walk fails: the dependent waits, and the next wake repairs it ---- */
+async function failedPropagationKeepsDependentUnsent() {
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
+    const created = await store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    await store.saveWorkPersonRole('W-1',
+        { person_id: created.entity_id, role_type: 'Author', state: '' },
+        { state: null, revision: 0 }, null);
+    const operations = factory.__databases.get('prks-local-v2:test')._stores.get('operations');
+    let walkFails = true;
+    // Only the walk aborts at commit; the refusal itself is stored.
+    const failingWalk = Object.assign({}, store, { markDependentsFailed: async opId => {
+        operations.failCommit = walkFails;
+        try { return await store.markDependentsFailed(opId); } finally { operations.failCommit = false; }
+    } });
+
+    const sent = [];
+    const respond = async (_path, options) => {
+        const body = JSON.parse(options.body);
+        sent.push(body.operation);
+        if (body.operation === 'CREATE_PERSON') {
+            return { ok: false, status: 400, json: async () => ({ code: 'INVALID_ENVELOPE' }) };
+        }
+        return { ok: true, status: 200, json: async () => roleAck(body) };
+    };
+    const first = runtimeFor(failingWalk, respond, []);
+    await first.wake();
+    await settle();
+    first.stop();
+    assert.deepEqual(sent, ['CREATE_PERSON'], 'a refused prerequisite never unlocks its dependent');
+    let rows = await store.listOperations();
+    assert.equal(rows.find(r => r.op_id === created.op_id).server_result.code, 'INVALID_ENVELOPE');
+    assert.equal(rows.find(r => r.operation === 'ADD_WORK_PERSON_ROLE').status, 'pending',
+        'the failed walk left the dependent unsettled');
+
+    walkFails = false;
+    const next = runtimeFor(failingWalk, respond, []);
+    await next.wake();
+    await settle();
+    next.stop();
+    assert.deepEqual(sent, ['CREATE_PERSON'], 'the next wake does not send it either');
+    rows = await store.listOperations();
+    const role = rows.find(r => r.operation === 'ADD_WORK_PERSON_ROLE');
+    assert.equal(role.status, 'conflict', 'the next wake repairs the dependent');
+    assert.equal(role.server_result.code, 'DEPENDENCY_FAILED');
+}
+
 /* ---- a server that disagrees about dependencies is terminal, not retried ---- */
 async function unsatisfiedDependencyIsTerminal() {
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
@@ -518,6 +565,7 @@ async function main() {
     await retention();
     await failedPrerequisite();
     await readinessJudgesOutcome();
+    await failedPropagationKeepsDependentUnsent();
     await unsatisfiedDependencyIsTerminal();
     await failurePropagatesThroughAChain();
     await failureFansOutWithoutRepeating();

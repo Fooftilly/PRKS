@@ -36,8 +36,8 @@ const FOLDER = 'F-1';
 const TAGS = ['T-1', 'T-2'];
 const TEXT_FIELDS = ['title', 'description'];
 const VALUES = { title: ['Alpha', 'Beta', 'Gamma'], description: ['', 'One', 'Two'] };
-const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'unsatisfied', 'refused',
-    'offline', 'reload', 'owner_gone', 'cache_fails'];
+const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'unavailable_coded', 'unsatisfied',
+    'refused', 'offline', 'reload', 'owner_gone', 'cache_fails'];
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
 
 const tagRow = id => ({ id, name: 'Tag ' + id, color: null, aliases: [] });
@@ -186,7 +186,7 @@ async function createDevice(server) {
         server, store, cache, factory, delivered, reconcilers,
         online: true, fault: 'none', hung: false,
         created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
-        sent: new Map(), drifted: [],
+        sent: new Map(), drifted: [], unavailable: new Set(),
         runtime: null,
         advance(ms) { clock += ms; },
     };
@@ -212,7 +212,11 @@ async function createDevice(server) {
         switch (device.fault) {
             case 'lost': server.serve(op); throw new Error('response lost');
             case 'duplicate': server.serve(op); return respond(server.serve(op));
-            case 'unavailable': return { ok: false, status: 503, json: async () => ({}) };
+            case 'unavailable': device.unavailable.add(op.op_id); return { ok: false, status: 503, json: async () => ({}) };
+            // A proxy or a failing worker can answer 5xx with any body; only the status counts.
+            case 'unavailable_coded':
+                device.unavailable.add(op.op_id);
+                return { ok: false, status: 503, json: async () => ({ code: 'INVALID_ENVELOPE' }) };
             // The ledger lookup precedes the dependency check: a stored op_id replays.
             case 'unsatisfied':
                 return respond(server.ledger.has(op.op_id) ? server.serve(op) : [400, { code: 'UNSATISFIED_DEPENDENCY' }]);
@@ -357,6 +361,7 @@ async function drain(device, fault) {
     device.fault = fault;
     device.online = fault !== 'offline';
     device.hung = false;
+    device.unavailable.clear();
     // Every cache write of the drain aborts at commit.
     const cacheStores = ['entities', 'lists'].map(name =>
         device.factory.__databases.get('prks-offline-v2:test')._stores.get(name));
@@ -375,6 +380,12 @@ async function drain(device, fault) {
     }
     await run;
     runtime.stop();
+    // The server never decided an operation it answered with 5xx: it stays pending for a retry.
+    for (const op of await device.store.listOperations()) {
+        if (device.unavailable.has(op.op_id) && op.status !== 'pending') {
+            throw new Error('a 5xx answer settled ' + op.operation + ' as ' + op.status);
+        }
+    }
     device.fault = 'none';
     device.online = true;
     return 'drained';
@@ -578,6 +589,13 @@ const REGRESSIONS = {
         { kind: 'read' },
         { kind: 'edit', scope: 'work:T-1', choice: 0 },
         { kind: 'drain', fault: 'unavailable' },
+        { kind: 'drain', fault: 'none' },
+    ],
+    // A 503 whose body carries a protocol code settled as a terminal refusal (#1465).
+    unavailable_with_protocol_code: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'field:title', choice: 0 },
+        { kind: 'drain', fault: 'unavailable_coded' },
         { kind: 'drain', fault: 'none' },
     ],
 };
