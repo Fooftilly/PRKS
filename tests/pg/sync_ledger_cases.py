@@ -1,9 +1,10 @@
 """One ledger case per registered sync operation, for ``tests/pg/test_sync_ledger.py``.
 
-A case builds envelopes against fresh entities: one that applies a change,
-one that applies with no change, and one that ends in a terminal domain
-refusal. It declares the tables an applied change MAY write besides the
-ledger, and the revision scope types it MAY advance.
+A case builds envelopes against fresh entities: one that applies a change
+and, where the family has them, one that applies with no change and one
+that ends in a terminal domain refusal. It declares the tables an applied
+change MAY write besides the ledger, and the revision scope types that
+change advances.
 """
 
 from __future__ import annotations
@@ -651,11 +652,7 @@ _WORK_ROWS = _tables("works", "manifestations", "assets", "work_notes", "folder_
                      "roles", "work_tags", "annotations", "argument_sources", "jobs", _SEARCH,
                      "derived.asset_text", "derived.work_note_state", "derived.argument_mentions",
                      "derived.concept_mentions")
-_WORK_SCOPES = frozenset({"work-field", "work-folder", "work-playlist", "work-private-note",
-                          "work-research-note", "work-source", "work-tag", "work-person-role",
-                          "asset-annotation"})
 _TAG_ROWS = _tables("tags", "tag_aliases", "tag_keys", "sync_tag_lifecycle", "work_tags", "folder_tags")
-_TAG_SCOPES = frozenset({"work-tag", "folder-tag"})
 
 CASES: tuple[Case, ...] = (
     Case("MARK_WORK_OPENED", _opened, _opened_earlier, _merged("MARK_WORK_OPENED", {}, None), _tables("works")),
@@ -667,7 +664,8 @@ CASES: tuple[Case, ...] = (
     Case("CREATE_WORK", _create_work, _create_work_again, _create_work_in_missing_folder,
          _tables("works", "manifestations", "assets", "work_notes", "folders", "folder_files", _SEARCH)),
     Case("DELETE_WORK", _delete_work, _delete_missing_work, _merged("DELETE_WORK", {}, None), _WORK_ROWS,
-         _WORK_SCOPES),
+         frozenset({"work-field", "work-folder", "work-playlist", "work-private-note", "work-research-note",
+                    "work-source"})),
     Case("SET_WORK_RESEARCH_NOTE", *_notes("SET_WORK_RESEARCH_NOTE"),
          _tables("works", "work_notes", "jobs", _SEARCH), frozenset({"work-research-note"})),
     Case("SET_WORK_PRIVATE_NOTE", *_notes("SET_WORK_PRIVATE_NOTE"),
@@ -710,9 +708,9 @@ CASES: tuple[Case, ...] = (
     Case("CREATE_TAG", _create("CREATE_TAG", "T", _tag_payload), _create_again("CREATE_TAG", "T", _tag_payload),
          _create_taken("CREATE_TAG", "T", _tag_payload), _tables("tags", "tag_keys", "sync_tag_lifecycle")),
     Case("DELETE_TAG", _delete("DELETE_TAG", World.tag), _delete_missing("DELETE_TAG", "T"), _delete_tag_merged,
-         _TAG_ROWS, _TAG_SCOPES),
+         _TAG_ROWS),
     # A second merge of the same Tag is TAG_MERGED: no merge applies without a change.
-    Case("MERGE_TAG", _merge_tag, None, _merge_tag_into_missing, _TAG_ROWS, _TAG_SCOPES),
+    Case("MERGE_TAG", _merge_tag, None, _merge_tag_into_missing, _TAG_ROWS),
     Case("CREATE_FOLDER", _create("CREATE_FOLDER", "F", _folder_payload),
          _create_again("CREATE_FOLDER", "F", _folder_payload),
          _create_taken("CREATE_FOLDER", "F", _folder_payload), _tables("folders")),
@@ -720,7 +718,7 @@ CASES: tuple[Case, ...] = (
          _tables("folders"), frozenset({"folder-field"})),
     Case("DELETE_FOLDER", _delete("DELETE_FOLDER", World.folder), _delete_missing("DELETE_FOLDER", "F"),
          _delete_folder_with_child, _tables("folders", "folder_tags", "folder_files"),
-         frozenset({"folder-field", "folder-tag"})),
+         frozenset({"folder-field"})),
     Case("CREATE_PLAYLIST", _create("CREATE_PLAYLIST", "PL", _playlist_payload),
          _create_again("CREATE_PLAYLIST", "PL", _playlist_payload), None, _tables("playlists")),
     Case("SET_PLAYLIST_FIELD", *_fields("SET_PLAYLIST_FIELD", World.playlist, "description"),
@@ -728,13 +726,12 @@ CASES: tuple[Case, ...] = (
     Case("REORDER_PLAYLIST_ITEMS", _reorder(), _reorder(same=True), _reorder(base=0),
          _tables("playlist_items", "playlists"), frozenset({"playlist-order"})),
     Case("DELETE_PLAYLIST", _delete("DELETE_PLAYLIST", World.playlist), _delete_missing("DELETE_PLAYLIST", "PL"),
-         None, _tables("playlists", "playlist_items"), frozenset({"playlist-field", "playlist-order",
-                                                                   "work-playlist"})),
+         None, _tables("playlists", "playlist_items"), frozenset({"playlist-field", "playlist-order"})),
     Case("CREATE_PERSON", _create("CREATE_PERSON", "P", person_payload),
          _create_again("CREATE_PERSON", "P", person_payload), None, _tables("persons", "person_aliases")),
     Case("DELETE_PERSON", _delete("DELETE_PERSON", World.person), _delete_missing("DELETE_PERSON", "P"),
          _delete_linked_person, _tables("persons", "person_aliases", "person_group_members", "person_groups"),
-         frozenset({"person-field", "person-group-member"})),
+         frozenset({"person-field"})),
     Case("SET_PERSON_METADATA_FIELD", *_fields("SET_PERSON_METADATA_FIELD", World.person, "about"),
          _tables("persons"), frozenset({"person-field"})),
     Case("CREATE_PERSON_GROUP", _create("CREATE_PERSON_GROUP", "PG", _group_payload),
@@ -751,7 +748,7 @@ CASES: tuple[Case, ...] = (
     Case("DELETE_PERSON_GROUP", _delete("DELETE_PERSON_GROUP", World.group),
          _delete_missing("DELETE_PERSON_GROUP", "PG"), None,
          _tables("person_groups", "person_group_members", "persons"),
-         frozenset({"person-group-field", "person-group-member"})),
+         frozenset({"person-group-field"})),
     Case("CREATE_CONCEPT", _create("CREATE_CONCEPT", "C", _concept_payload),
          _create_again("CREATE_CONCEPT", "C", _concept_payload),
          _create_taken("CREATE_CONCEPT", "C", _concept_payload), _tables("concepts", "concept_keys")),
@@ -786,3 +783,52 @@ CASES: tuple[Case, ...] = (
 )
 
 BY_OPERATION = {case.operation: case for case in CASES}
+
+# What each ``refused`` envelope answers.
+REFUSALS: dict[str, tuple[int, str]] = {
+    "MARK_WORK_OPENED": (409, "WORK_MERGED"),
+    "SET_WORK_METADATA_FIELD": (409, "REVISION_CONFLICT"),
+    "SET_WORK_SOURCE": (409, "SOURCE_REVISION_CONFLICT"),
+    "CREATE_WORK": (404, "FOLDER_NOT_FOUND"),
+    "DELETE_WORK": (409, "WORK_MERGED"),
+    "SET_WORK_RESEARCH_NOTE": (409, "REVISION_CONFLICT"),
+    "SET_WORK_PRIVATE_NOTE": (409, "REVISION_CONFLICT"),
+    "ADD_WORK_PERSON_ROLE": (404, "PERSON_NOT_FOUND"),
+    "REMOVE_WORK_PERSON_ROLE": (409, "REVISION_CONFLICT"),
+    "SET_WORK_PERSON_ROLE_CREDIT": (409, "REVISION_CONFLICT"),
+    "CREATE_PDF_ANNOTATION": (404, "ENTITY_NOT_FOUND"),
+    "SET_PDF_ANNOTATION": (409, "REVISION_CONFLICT"),
+    "DELETE_PDF_ANNOTATION": (409, "REVISION_CONFLICT"),
+    "ADD_WORK_TAG": (404, "ENTITY_NOT_FOUND"),
+    "REMOVE_WORK_TAG": (404, "ENTITY_NOT_FOUND"),
+    "ADD_FOLDER_TAG": (404, "ENTITY_NOT_FOUND"),
+    "REMOVE_FOLDER_TAG": (404, "ENTITY_NOT_FOUND"),
+    "SET_WORK_FOLDER": (404, "FOLDER_NOT_FOUND"),
+    "SET_WORK_PLAYLIST": (404, "PLAYLIST_NOT_FOUND"),
+    "CREATE_TAG": (409, "NAME_TAKEN"),
+    "DELETE_TAG": (409, "TAG_MERGED"),
+    "MERGE_TAG": (404, "ENTITY_NOT_FOUND"),
+    "CREATE_FOLDER": (409, "TITLE_TAKEN"),
+    "SET_FOLDER_FIELD": (409, "TITLE_TAKEN"),
+    "DELETE_FOLDER": (409, "FOLDER_HAS_SUBFOLDERS"),
+    "SET_PLAYLIST_FIELD": (409, "REVISION_CONFLICT"),
+    "REORDER_PLAYLIST_ITEMS": (409, "REVISION_CONFLICT"),
+    "DELETE_PERSON": (409, "PERSON_HAS_LINKS"),
+    "SET_PERSON_METADATA_FIELD": (409, "REVISION_CONFLICT"),
+    "CREATE_PERSON_GROUP": (409, "NAME_TAKEN"),
+    "SET_PERSON_GROUP_FIELD": (409, "NAME_TAKEN"),
+    "ADD_PERSON_GROUP_MEMBER": (404, "PERSON_NOT_FOUND"),
+    "REMOVE_PERSON_GROUP_MEMBER": (409, "REVISION_CONFLICT"),
+    "CREATE_CONCEPT": (409, "CONCEPT_EXISTS"),
+    "SET_CONCEPT_FIELD": (409, "REVISION_CONFLICT"),
+    "SET_CONCEPT_IDENTITY": (409, "CONCEPT_EXISTS"),
+    "SET_CONCEPT_PARENTS": (409, "CONCEPT_CYCLE"),
+    "DELETE_CONCEPT": (409, "CONCEPT_IN_USE"),
+    "SET_POSITION_FIELD": (409, "REVISION_CONFLICT"),
+    "DELETE_POSITION": (409, "POSITION_IN_USE"),
+    "CREATE_ARGUMENT": (404, "WORK_NOT_FOUND"),
+    "SET_ARGUMENT_FIELD": (409, "REVISION_CONFLICT"),
+    "SET_ARGUMENT_SOURCES": (404, "WORK_NOT_FOUND"),
+    "SET_ARGUMENT_TARGETS": (404, "POSITION_NOT_FOUND"),
+    "DELETE_ARGUMENT": (409, "ARGUMENT_IN_USE"),
+}

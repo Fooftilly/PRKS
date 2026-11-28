@@ -1,10 +1,11 @@
 """Ledger outcomes for every registered sync operation on PostgreSQL.
 
 :mod:`tests.pg.sync_ledger_cases` builds, per operation, an envelope that
-applies a change, one that applies none and one that is refused by the
-family. Each test here sends them and compares the whole Library before
-and after: every ``prks`` table by row, revisions by value (a scope with no
-row is at 0) and the ledger by row.
+applies a change and, where the family has them, one that applies none and
+one that is refused. Each test here sends them and compares the database
+before and after: every ``prks`` and ``derived`` table by row contents,
+revisions by value (a scope with no row is at 0), the ledger by row and the
+devices by id and user.
 
 The precedence ``process_operation`` keeps, pinned by
 :class:`PrecedenceTests`:
@@ -47,15 +48,14 @@ from backend.sync import envelope as rules
 from backend.sync import protocol
 from backend.sync.families import Environment, Result
 from tests.pg.facade_context import provision_actor
-from tests.pg.sync_ledger_cases import BY_OPERATION, CASES, Builder, Case, Envelope, World, unique
+from tests.pg.sync_ledger_cases import BY_OPERATION, CASES, REFUSALS, Builder, Case, Envelope, World, unique
 from tests.pg.test_tags import OrganizationTestCase
 from tests.pg.test_works_sync import SyncTestCase
 
 Rows = dict[str, Counter[str]]
 Revisions = dict[tuple[str, str], int]
 
-# Compared on their own: the ledger by row, revisions by value, and the
-# device a first operation binds.
+# Compared on their own: the ledger by row, revisions by value, devices by id.
 _APART = frozenset({"sync_operations", "entity_revisions", "devices"})
 _NOW = datetime(2026, 9, 11, 10, tzinfo=timezone.utc)
 _SCHEMA = Path(__file__).resolve().parents[2] / "backend" / "db" / "schema"
@@ -73,7 +73,7 @@ class State:
     rows: Rows
     revisions: Revisions
     ledger: dict[str, str]
-    devices: frozenset[str]
+    devices: dict[str, tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -82,11 +82,12 @@ class Effect:
     moved: dict[tuple[str, str], tuple[int, int]]
     new_ledger: frozenset[str]
     changed_ledger: frozenset[str]
-    new_devices: frozenset[str]
+    devices: frozenset[tuple[str, Optional[str]]]
+    """Each added, changed or removed device, with its user afterwards (None once removed)."""
 
     @property
     def empty(self) -> bool:
-        return not (self.tables or self.moved or self.new_ledger or self.changed_ledger or self.new_devices)
+        return not (self.tables or self.moved or self.new_ledger or self.changed_ledger or self.devices)
 
 
 class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[reportIncompatibleMethodOverride]  # MRO picks the first base
@@ -115,7 +116,8 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
             "SELECT scope_type, scope_id, revision FROM prks.entity_revisions")}
         ledger = {row["op_id"]: row["h"] for row in self.sql(
             "SELECT op_id::text AS op_id, md5(x::text) AS h FROM prks.sync_operations x")}
-        devices = frozenset(row["id"] for row in self.sql("SELECT id::text AS id FROM prks.devices"))
+        devices = {row["id"]: (row["user_id"], row["h"]) for row in self.sql(
+            "SELECT id::text AS id, user_id, md5(x::text) AS h FROM prks.devices x")}
         return State(rows, revisions, ledger, devices)
 
     def effect(self, before: State, after: State) -> Effect:
@@ -124,9 +126,12 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
         moved = {key: (before.revisions.get(key, 0), after.revisions.get(key, 0))
                  for key in set(before.revisions) | set(after.revisions)
                  if before.revisions.get(key, 0) != after.revisions.get(key, 0)}
+        devices = frozenset((device, after.devices[device][0] if device in after.devices else None)
+                            for device in set(before.devices) | set(after.devices)
+                            if before.devices.get(device) != after.devices.get(device))
         return Effect(tables, moved, frozenset(set(after.ledger) - set(before.ledger)),
                       frozenset(op for op in before.ledger if after.ledger.get(op) != before.ledger[op]),
-                      after.devices - before.devices)
+                      devices)
 
     def observe(self, call: Callable[..., Any], *args: Any) -> tuple[Any, Effect]:
         """``call(*args)``'s answer (or the refusal it raised) and what it changed."""
@@ -152,9 +157,10 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
 
     # -- actors and Library state --------------------------------------------------
 
-    def context_for(self, user_id: str, role: Optional[str], *, device: Optional[uuid.UUID] = None) -> RequestContext:
-        """A signed-in context of ``user_id`` in this Library (joined as ``role`` unless None)."""
-        library_id = self.actor.library_id
+    def context_for(self, user_id: str, role: Optional[str], *, device: Optional[uuid.UUID] = None,
+                    library_id: Optional[str] = None) -> RequestContext:
+        """A signed-in context of ``user_id`` in this or ``library_id``'s Library (joined as ``role`` unless None)."""
+        library_id = library_id or self.actor.library_id
         if role is not None:
             self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, %s)",
                      (library_id, user_id, role))
@@ -212,7 +218,7 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
         self.assertEqual((row["status"], row["http_status"], row["result"]),
                          (ledgered["code"], status, ledgered))
         self.assertEqual((row["library_id"], row["user_id"]), (self.actor.library_id, self.actor.user_id))
-        self.assertEqual(effect.new_devices, frozenset())
+        self.assertEqual(effect.devices, frozenset())
 
 
 def _malformed_payload(data: Envelope) -> Envelope:
@@ -238,6 +244,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual({case.operation for case in CASES if case.refused is None},
                          {"CREATE_PLAYLIST", "DELETE_PLAYLIST", "CREATE_PERSON", "DELETE_PERSON_GROUP",
                           "CREATE_POSITION"})
+        self.assertEqual(set(REFUSALS), {case.operation for case in CASES if case.refused is not None})
 
     def test_every_retry_constraint_has_a_race(self) -> None:
         declared = {(name, constraint) for name, handler in protocol._HANDLERS.items()
@@ -301,8 +308,7 @@ class OutcomeTests(LedgerTestCase):
                 data = build(self.world())
                 answer, effect = self.observe(self.send, data)
                 self.assertNotIsInstance(answer, AccessRefused)
-                self.assertGreaterEqual(answer[0], 400, answer)
-                self.assertNotEqual(answer[1]["code"], "ACKNOWLEDGED")
+                self.assertEqual((answer[0], answer[1]["code"]), REFUSALS[case.operation], answer)
                 self.assertEqual((effect.tables, effect.moved), (frozenset(), {}))
                 self.assert_one_ledger_row(data, answer, effect)
 
@@ -317,7 +323,7 @@ class OutcomeTests(LedgerTestCase):
                 self.assertEqual((effect.tables, effect.moved), (frozenset(), {}))
                 self.assert_one_ledger_row(data, answer, effect)
 
-    def test_a_change_writes_only_declared_tables_and_advances_only_declared_scopes(self) -> None:
+    def test_a_change_writes_only_declared_tables_and_advances_exactly_the_declared_scopes(self) -> None:
         for case, build in self.cases("change"):
             with self.subTest(operation=case.operation):
                 data = build(self.world())
@@ -327,9 +333,9 @@ class OutcomeTests(LedgerTestCase):
                 self.assertIs(answer[1].get("changed", True), True)
                 self.assertTrue(effect.tables)
                 self.assertLessEqual(effect.tables, case.writes)
-                for (scope_type, scope_id), (was, now) in effect.moved.items():
-                    self.assertIn(scope_type, case.scopes, scope_id)
-                    self.assertEqual(now, was + 1, (scope_type, scope_id))
+                self.assertEqual({scope_type for scope_type, _ in effect.moved}, case.scopes, effect.moved)
+                for scope, (was, now) in effect.moved.items():
+                    self.assertEqual(now, was + 1, scope)
                 self.assert_one_ledger_row(data, answer, effect)
 
     def test_an_exact_replay_answers_the_stored_result_at_any_epoch(self) -> None:
@@ -347,13 +353,16 @@ class OutcomeTests(LedgerTestCase):
 
     def test_an_op_id_reused_for_another_request_library_or_user_discloses_nothing(self) -> None:
         editor, stranger = self.member("editor"), provision_actor(self.db, name="Stranger")
+        elsewhere = self.context_for(self.actor.user_id, "editor", device=self.actor.device_id,
+                                     library_id=stranger.library_id)
         for case, build in self.cases("change"):
             data = build(self.world())
             self.send(data)
             reuses: list[tuple[str, Envelope, Optional[RequestContext]]] = [
                 ("another request", dict(data, occurred_at="2026-09-12T10:00:00Z"), None),
-                ("another user", dict(data, device_id=str(editor.device_id)), editor),
-                ("another Library", dict(data, device_id=str(stranger.device_id)), stranger.context),
+                ("another user", data, editor),
+                ("another Library", data, elsewhere),
+                ("another user and Library", data, stranger.context),
             ]
             for name, reuse, ctx in reuses:
                 with self.subTest(operation=case.operation, reuse=name):
@@ -447,7 +456,7 @@ class PermittedWriteTests(LedgerTestCase):
                 data = dict(build(self.world()), device_id=device)
                 answer, effect = self.observe(self.send, data)
                 self.assertEqual(answer[1]["code"], "ACKNOWLEDGED")
-                self.assertEqual(effect.new_devices, frozenset({device}))
+                self.assertEqual(effect.devices, frozenset({(device, self.actor.user_id)}))
                 self.assertLessEqual(effect.tables, case.writes)
 
     def test_an_unledgered_refusal_does_not_bind_the_device(self) -> None:
@@ -498,42 +507,44 @@ class RaceTests(LedgerTestCase):
         super().setUp()
         self.w = self.world()
 
-    def contest(self, operation: str, constraint: str) -> tuple[Callable[[LibraryScope], Any], Envelope]:
-        """The holder's write and the operation that loses to it."""
+    def contest(self, operation: str, constraint: str) -> tuple[Callable[[LibraryScope], Any], Envelope, str]:
+        """The holder's write, the operation that loses to it and the SQL of the contested Tag link."""
         w = self.w
         if operation == "SET_FOLDER_FIELD":
             taken, loser = unique("Same"), w.folder()
             create = rules.normalize_envelope(w.op("CREATE_FOLDER", generate("F"), {
                 "title": taken, "parent_id": "", "description": "", "private_notes": ""}))
             return (lambda scope: protocol._HANDLERS["CREATE_FOLDER"].apply(scope, create, _NOW, self.env),
-                    w.op(operation, loser, {"field": "title", "value": taken.upper()}, 0))
+                    w.op(operation, loser, {"field": "title", "value": taken.upper()}, 0), "")
         if operation == "SET_PERSON_GROUP_FIELD":
             winner, loser, taken = w.group(), w.group(), unique("Circle")
             return (lambda scope: people_groups.set_field(scope, winner, "name", taken),
-                    w.op(operation, loser, {"field": "name", "value": taken.upper()}, 0))
+                    w.op(operation, loser, {"field": "name", "value": taken.upper()}, 0), "")
         if operation == "SET_CONCEPT_IDENTITY":
             loser, taken = w.concept(), unique("Shared")
             create = rules.normalize_envelope(w.op("CREATE_CONCEPT", generate("C"),
                                                    {"name": taken, "description": ""}))
             return (lambda scope: protocol._HANDLERS["CREATE_CONCEPT"].apply(scope, create, _NOW, self.env),
-                    w.op(operation, loser, {"name": taken.upper(), "aliases": []}, 0))
+                    w.op(operation, loser, {"name": taken.upper(), "aliases": []}, 0), "")
         if operation == "DELETE_PERSON":
             work_id, person_id = w.work(), w.person()
             return (lambda scope: roles.set_role(scope, roles.Role(work_id, person_id, "Author"), True),
-                    w.op(operation, person_id, {}))
+                    w.op(operation, person_id, {}), "")
         source_tag, target = w.tag(), w.tag()
         merge = w.op(operation, source_tag, {"target_tag_id": target})
         if constraint == "work_tags_tag_fkey":
             work_id = w.work()
-            return lambda scope: links.apply_operation(scope, links.WORK, work_id, source_tag, True, 0), merge
+            return (lambda scope: links.apply_operation(scope, links.WORK, work_id, source_tag, True, 0), merge,
+                    f"SELECT tag_id FROM prks.work_tags WHERE work_id = '{work_id}'")
         if constraint == "folder_tags_tag_fkey":
             folder_id = w.folder()
-            return lambda scope: links.apply_operation(scope, links.FOLDER, folder_id, source_tag, True, 0), merge
+            return (lambda scope: links.apply_operation(scope, links.FOLDER, folder_id, source_tag, True, 0), merge,
+                    f"SELECT tag_id FROM prks.folder_tags WHERE folder_id = '{folder_id}'")
         item_id = self.processing_item()
         return (lambda scope: scope.execute(
             "INSERT INTO prks.processing_item_tags (library_id, item_id, tag_id)"
             " VALUES (%(library_id)s, %(item_id)s, %(tag_id)s)", {"item_id": item_id, "tag_id": source_tag}),
-            merge)
+            merge, f"SELECT tag_id FROM prks.processing_item_tags WHERE item_id = '{item_id}'")
 
     def processing_item(self) -> str:
         data = b"%PDF-1.4\n% " + uuid.uuid4().hex.encode() + b"\n%%EOF\n"
@@ -561,7 +572,7 @@ class RaceTests(LedgerTestCase):
     def test_the_loser_runs_once_more_and_ledgers_what_it_then_reads(self) -> None:
         for (operation, constraint), code in self.RACES.items():
             with self.subTest(operation=operation, constraint=constraint):
-                holder, data = self.contest(operation, constraint)
+                holder, data, link = self.contest(operation, constraint)
                 attempts, counting = self.counting_attempts()
                 with counting:
                     held, answer = self.race(holder, functools.partial(self.send, data))
@@ -571,3 +582,5 @@ class RaceTests(LedgerTestCase):
                 self.assertEqual(attempts, [constraint, None])
                 row = self.stored(rules.normalize_envelope(data)["op_id"])
                 self.assertEqual((row["status"], row["result"]), (code, self.ledgered(data, answer)[1]))
+                if link:
+                    self.assertEqual([r["tag_id"] for r in self.sql(link)], [data["payload"]["target_tag_id"]])
