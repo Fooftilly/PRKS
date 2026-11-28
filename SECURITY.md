@@ -35,6 +35,10 @@ Maintainers will make a best effort to acknowledge a report within 7 days and pr
 
 Please do not publicly disclose an unresolved vulnerability before the maintainer has had a reasonable opportunity to investigate and prepare a fix.
 
+## Automated Scan Reports
+
+The public weekly CI report MAY show the state and the aggregate finding counts of the Grype and Schemathesis scans, and a notice when the count of new findings is not zero. It MUST NOT show a CVE id, package name, request, response or payload. The scan runs are public in this repository, so the counts disclose nothing that the runs do not already show.
+
 ## Security Scope
 
 Reports are especially useful when they involve issues such as:
