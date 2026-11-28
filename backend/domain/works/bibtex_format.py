@@ -151,10 +151,34 @@ def _bibtex_text(value: Any) -> str:
     return "".join(out)
 
 
-def _bibtex_list_item(value: Any) -> str:
-    """One name or place of a list field; braced when it holds the word "and", which separates items."""
+def _bibtex_place(value: Any) -> str:
+    """One place of a list field; braced when it holds the word "and", which separates items."""
     text = _bibtex_text(value)
     return "{" + text + "}" if _NAME_AND_RE.search(str(value or "")) else text
+
+
+def _bibtex_name(value: Any) -> str:
+    """One name of a name list. Each comma part ("Family", "Given") that holds
+    the word "and" is braced on its own, so the name keeps its parts."""
+    text = _bibtex_text(value)
+    parts: List[str] = []
+    depth = start = 0
+    for index, char in enumerate(text):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(text[start:index])
+            start = index + 1
+    parts.append(text[start:])
+    return ",".join(_brace_name_part(part) if _NAME_AND_RE.search(part) else part for part in parts)
+
+
+def _brace_name_part(part: str) -> str:
+    core = part.strip()
+    lead = part[:len(part) - len(part.lstrip())]
+    return lead + "{" + core + "}" + part[len(lead) + len(core):]
 
 
 def _bibtex_verbatim(value: Any) -> str:
@@ -234,7 +258,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     def names(people: List[str]) -> str:
         # Each name on its own, so a brace in one cannot pair with a brace
         # in the next and hide the "and" between them.
-        return " and ".join(_bibtex_list_item(name) for name in people)
+        return " and ".join(_bibtex_name(name) for name in people)
     bf = export_fields
 
     def _export(key: str) -> bool:
@@ -264,7 +288,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  publisher = {{{esc(work['publisher'])}}},\n"
     places = _biblatex_places(work.get("location"))
     if places and _export("location"):
-        bibtex += f"  location = {{{names(places)}}},\n"
+        bibtex += f"  location = {{{' and '.join(_bibtex_place(place) for place in places)}}},\n"
     if work.get('edition') and _export("edition"):
         bibtex += f"  edition = {{{esc(work['edition'])}}},\n"
     if work.get('journal') and _export("journal"):

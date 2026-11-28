@@ -19,7 +19,7 @@ from backend.domain.works import citation
 from tests import acting_context as facade_context
 from backend.domain.settings.rules import PRKS_BIBTEX_EXPORT_FIELD_IDS
 from backend.domain.works.metadata_rules import DOC_TYPES
-from tests.bibtex_entry import assert_one_bibtex_entry
+from tests.bibtex_entry import assert_one_bibtex_entry, bibtex_name_parts
 from tests.pg.test_works_facade import WorksFacadeTestCase
 from backend.domain.settings import commands as settings_commands
 from backend.domain.people import role_commands
@@ -412,6 +412,18 @@ class AnswerTests(BibtexTestCase):
         self.credit(work, self.person("Band", first_name="Ann", last_name="Sand"), "Editor",
                     credit_name="Simon and Garfunkel")
         self.assertIn("  editor = {{Simon and Garfunkel}},\n", self.bibtex(work))
+
+    def test_a_person_name_holding_and_keeps_its_family_and_given_parts(self) -> None:
+        work = self.work("Names", year="2001", author_text="Doe, Jane")
+        self.credit(work, self.person("And", first_name="Alice", last_name="And Smith"), "Author")
+        self.credit(work, self.person("Given", first_name="Ann and Bo", last_name="Lee"), "Author")
+        self.credit(work, self.person("Credit", first_name="X", last_name="Y"), "Editor",
+                    credit_name="Bread and Puppet")
+        entry = self.bibtex(work)
+        self.assertIn("  author = {{And Smith}, Alice and Lee, {Ann and Bo}},\n", entry)
+        author = entry.split("  author = {", 1)[1].split("},\n", 1)[0]
+        self.assertEqual(bibtex_name_parts(author), [["{And Smith}", "Alice"], ["Lee", "{Ann and Bo}"]])
+        self.assertIn("  editor = {{Bread and Puppet}},\n", entry)
 
     def test_urls_and_dois_are_verbatim(self) -> None:
         work = self.work("Verbatim", doc_type="online", year="2001", doi="10.1000/a_b<c>;d#e%",
