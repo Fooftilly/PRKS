@@ -6,8 +6,10 @@
  *
  * Two tables below are the contract: STATUS_CLAIMS says what each status text
  * claims and the evidence that claim needs, and EVENTS says when each event
- * may happen and what it does to the user's intent. Every generated order
- * checks both after every step, and checks convergence when it ends.
+ * may happen and what it does to the user's intent. Every order checks both
+ * after every step, and checks convergence when it ends. A claim with a `gap`
+ * names an open defect: generated orders accept what master shows, and the
+ * defect's own sequence, marked `it.fails`, does not.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
@@ -92,14 +94,12 @@ function readAnswer(type: string, workId: string) {
 
 /* The EasyMDE surface works.js uses. The change handler is the real one. */
 type Mde = { text: string; handlers: Map<string, () => void> }
-let editors: Mde[] = []
 class FakeEasyMDE {
   record: Mde
   codemirror: { getInputField: () => HTMLElement; on: (e: string, h: () => void) => void; off: (e: string, h: () => void) => void }
   constructor(options: { element: HTMLTextAreaElement }) {
     const record: Mde = { text: options.element.value, handlers: new Map() }
     this.record = record
-    editors.push(record)
     const input = document.createElement('textarea')
     this.codemirror = {
       getInputField: () => input,
@@ -502,7 +502,6 @@ beforeEach(() => {
   server.revision = 5
   revision = 5
   heldReads = []
-  editors = []
   ctx = null
   startPage()
 })
