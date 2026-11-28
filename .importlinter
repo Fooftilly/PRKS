@@ -57,3 +57,16 @@ forbidden_modules =
     backend.db.migrate
     backend.db.schema_snapshot
 allow_indirect_imports = True
+
+[importlinter:contract:controllers-skip-db-package]
+name = HTTP controllers never import the backend.db package re-exports
+type = forbidden
+source_modules =
+    backend.api
+    backend.api.**
+    backend.web
+    backend.web.**
+forbidden_modules =
+    backend.db
+allow_indirect_imports = True
+as_packages = False

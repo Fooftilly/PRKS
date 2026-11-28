@@ -203,7 +203,7 @@ Repository workflows include CodeQL and static-analysis checks. Local tooling al
 
 The dependency gate verifies dependency declarations/vendor state as part of repository hygiene.
 
-[Import Linter](https://import-linter.readthedocs.io/) checks the backend import layers in [`.importlinter`](https://github.com/Fooftilly/PRKS/blob/master/.importlinter). Domain, database, storage, PDF, media, job and sync code never import the HTTP layer (`backend.api`, `backend.api_contract`, `backend.web`, `backend.server`). Only sync handlers import `backend.sync`. `backend.db` imports no domain code. Controllers in `backend.api` and `backend.web` never import `backend.db.database` themselves; they call domain commands. Imports under `TYPE_CHECKING` do not count. The Fast Static Analysis job "Import Linter layer contracts (advisory)" runs it on every pull request. Locally:
+[Import Linter](https://import-linter.readthedocs.io/) checks the backend import layers in [`.importlinter`](https://github.com/Fooftilly/PRKS/blob/master/.importlinter). Domain, database, storage, PDF, media, job and sync code never import the HTTP layer (`backend.api`, `backend.api_contract`, `backend.web`, `backend.server`). Domain, database, storage, PDF, media and job code never import `backend.sync`. `backend.db` imports no domain code. Controllers in `backend.api` and `backend.web` call domain commands. They never import `backend.db.database` or the `backend.db` package re-exports; `backend.db.errors` is allowed. Imports under `TYPE_CHECKING` do not count. The Fast Static Analysis job "Import Linter layer contracts (advisory)" runs it on every pull request. Locally:
 
 ```bash
 python scripts/ci/install_pinned_python.py imports

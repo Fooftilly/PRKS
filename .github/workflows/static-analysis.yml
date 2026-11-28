@@ -144,6 +144,8 @@ jobs:
       contents: read
     # Advisory: not a required check until its contracts have a track record.
     name: Import Linter layer contracts (advisory)
+    # A finding must not fail the nightly master CI conclusion.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
