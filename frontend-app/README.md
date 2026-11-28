@@ -103,7 +103,7 @@ Storybook 10.6 has no lightweight story or accessibility command that avoids a b
 
 ### Knip
 
-`npm run knip` reports unused files, exports, exported types and dependencies across the module graph, which ESLint and `vue-tsc` do not see. `knip.json` names the classic-script build entries (`*-entry.ts`, `browser-entry.ts`) and ignores the generated OpenAPI types. Two narrow exceptions apply. `axe-core` is used by the Python E2E harness (`tests/e2e/axe_advisory.py`), not by this package's code. `src/api/*.ts` re-export DTO types from `generated/openapi` as each module's typed contract, so unused type re-exports there are allowed. When Knip names an export, drop the `export`, or delete the code if nothing uses it. Fast Static Analysis runs it in the advisory job "Knip unused code (advisory)".
+`npm run knip` reports unused files, exports, exported types and dependencies across the module graph, which ESLint and `vue-tsc` do not see. `knip.json` names the classic-script build entries (`*-entry.ts`, `browser-entry.ts`) and ignores the generated OpenAPI types. Two narrow exceptions apply. `axe-core` and the Stryker packages are used by Python scripts (`tests/e2e/axe_advisory.py`, `scripts/ci/mutation_testing.py`), not by this package's code. `src/api/*.ts` re-export DTO types from `generated/openapi` as each module's typed contract, so unused type re-exports there are allowed. When Knip names an export, drop the `export`, or delete the code if nothing uses it. Fast Static Analysis runs it in the advisory job "Knip unused code (advisory)".
 
 Storybook is a maintainer catalog. It does not ship in `frontend/vue/`, does not change the production mount, and does not require Node to run PRKS.
 

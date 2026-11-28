@@ -3,7 +3,7 @@
   "entry": ["src/**/*-entry.ts", "src/**/browser-entry.ts"],
   "project": ["src/**/*.{ts,vue}", "scripts/**/*.mjs", "*.mjs"],
   "ignore": ["src/api/generated/**"],
-  "ignoreDependencies": ["axe-core"],
+  "ignoreDependencies": ["axe-core", "@stryker-mutator/core", "@stryker-mutator/vitest-runner"],
   "ignoreExportsUsedInFile": true,
   "ignoreIssues": {
     "src/api/*.ts": ["types"],
