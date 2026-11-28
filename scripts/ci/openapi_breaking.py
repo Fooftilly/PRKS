@@ -135,35 +135,47 @@ def _const_names(body: Any) -> set[str]:
 def _variant_labels(document: Json, node: Json, branches: list[Any]) -> list[str | None]:
     """A label for each alternative that stays the same across versions.
 
-    The discriminator mapping decides first, then a ``const`` property that
-    every alternative has, then the component name (of the items, for an
-    array).
+    The discriminator mapping decides first, then a ``const`` property whose
+    value differs in every alternative, then the component name (of the
+    items, for an array). A label that two alternatives share is no label.
     """
     raw = node.get("discriminator")
     discriminator: Json = raw if isinstance(raw, dict) else {}
     mapping = discriminator.get("mapping") or {}
     tag = discriminator.get("propertyName")
-    resolved = [_resolve(document, branch) for branch in branches]
-    consts: set[str] | None = None
-    for branch in resolved:
-        names = {
-            name
-            for name, child in ((branch.get("properties") or {}) if isinstance(branch, dict) else {}).items()
-            if isinstance(child, dict) and "const" in child
-        }
-        consts = names if consts is None else consts & names
-    const_name = tag if consts and tag in consts else (min(consts) if consts else None)
+    values = [_const_values(_resolve(document, branch)) for branch in branches]
+    const_name = _distinct_const(values, tag)
     labels: list[str | None] = []
-    for branch, body in zip(branches, resolved):
+    for branch, branch_values in zip(branches, values):
         ref = branch.get("$ref") if isinstance(branch, dict) else None
         keys = sorted(key for key, target in mapping.items() if ref is not None and target == ref)
         if tag and keys:
             labels.append(f"{tag}={'|'.join(keys)}")
         elif const_name is not None:
-            labels.append(f"{const_name}={body['properties'][const_name]['const']}")
+            labels.append(f"{const_name}={branch_values[const_name]}")
         else:
             labels.append(_component_label(branch))
-    return labels
+    return [label if labels.count(label) == 1 else None for label in labels]
+
+
+def _distinct_const(values: list[dict[str, str]], tag: str | None) -> str | None:
+    """A ``const`` property whose value differs in every alternative."""
+    if not values:
+        return None
+    shared = set.intersection(*(set(v) for v in values))
+    distinct = sorted(name for name in shared if len({v[name] for v in values}) == len(values))
+    if tag in distinct:
+        return tag
+    return distinct[0] if distinct else None
+
+
+def _const_values(body: Any) -> dict[str, str]:
+    properties = (body.get("properties") or {}) if isinstance(body, dict) else {}
+    return {
+        name: str(child["const"])
+        for name, child in properties.items()
+        if isinstance(child, dict) and "const" in child
+    }
 
 
 def _component_label(branch: Any) -> str | None:
@@ -190,8 +202,18 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
     (``X | None``), which stays inline.
     """
     out = FieldMap({}, {}, set())
+    _Walker(document, chain_required).walk(schema, "", True, (), out)
+    return out
 
-    def walk(node: Any, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap) -> None:
+
+class _Walker:
+    """Walks one schema of ``document`` into a ``FieldMap``."""
+
+    def __init__(self, document: Json, chain_required: bool) -> None:
+        self.document = document
+        self.chain_required = chain_required
+
+    def walk(self, node: Any, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap) -> None:
         if len(refs) > _MAX_DEPTH or not isinstance(node, dict):
             return
         component = _component_label(node)
@@ -201,27 +223,28 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
         if isinstance(ref, str):
             if ref in refs:
                 return
-            walk(_resolve(document, node), prefix, parent_required, (*refs, ref), into)
+            self.walk(_resolve(self.document, node), prefix, parent_required, (*refs, ref), into)
             return
         # allOf parts constrain one object together: a part may only add
         # ``required`` to properties that another part declares.
-        parts = flatten(node, refs)
+        parts = self.flatten(node, refs)
         if any(_is_object(part) for part, _ in parts):
             into.add_slot(prefix, prefix, _object_names(node, parts))
-        properties(parts, prefix, parent_required, into)
+        self.properties(parts, prefix, parent_required, into)
         items: list[tuple[Any, tuple[str, ...]]] = []
         values: list[tuple[Any, tuple[str, ...]]] = []
         for part, part_refs in parts:
             for key in ("anyOf", "oneOf"):
-                alternatives(part, key, prefix, parent_required, part_refs, into)
+                self.alternatives(part, key, prefix, parent_required, part_refs, into)
             if isinstance(part.get("items"), dict):
                 items.append((part["items"], part_refs))
             if isinstance(part.get("additionalProperties"), dict):
                 values.append((part["additionalProperties"], part_refs))
-        walk_together(items, f"{prefix}[].", parent_required, into)
-        walk_together(values, f"{prefix}*.", parent_required, into)
+        self.walk_together(items, f"{prefix}[].", parent_required, into)
+        self.walk_together(values, f"{prefix}*.", parent_required, into)
 
     def properties(
+        self,
         parts: list[tuple[Json, tuple[str, ...]]], prefix: str, parent_required: bool, into: FieldMap
     ) -> None:
         required: set[str] = set()
@@ -232,24 +255,25 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
                 children.setdefault(name, []).append((child, part_refs))
         for name, schemas in children.items():
             own = name in required
-            is_required = (parent_required and own) if chain_required else own
+            is_required = (parent_required and own) if self.chain_required else own
             path = f"{prefix}{name}"
             into.fields[path] = into.fields.get(path, False) or is_required
-            walk_together(schemas, f"{path}.", is_required, into)
+            self.walk_together(schemas, f"{path}.", is_required, into)
 
     def walk_together(
+        self,
         schemas: list[tuple[Any, tuple[str, ...]]], prefix: str, parent_required: bool, into: FieldMap
     ) -> None:
         """Walk the schemas that several allOf parts give one location as one."""
         if not schemas:
             return
         if len(schemas) == 1:
-            walk(schemas[0][0], prefix, parent_required, schemas[0][1], into)
+            self.walk(schemas[0][0], prefix, parent_required, schemas[0][1], into)
             return
         refs = tuple(dict.fromkeys(ref for _, part_refs in schemas for ref in part_refs))
-        walk({"allOf": [schema for schema, _ in schemas]}, prefix, parent_required, refs, into)
+        self.walk({"allOf": [schema for schema, _ in schemas]}, prefix, parent_required, refs, into)
 
-    def flatten(node: Json, refs: tuple[str, ...]) -> list[tuple[Json, tuple[str, ...]]]:
+    def flatten(self, node: Json, refs: tuple[str, ...]) -> list[tuple[Json, tuple[str, ...]]]:
         """``node`` and every ``allOf`` part under it, resolved."""
         found = [(node, refs)]
         for part in node.get("allOf") or ():
@@ -259,39 +283,37 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
                 if ref in refs or len(refs) >= _MAX_DEPTH:
                     continue
                 part_refs = (*refs, ref)
-                part = _resolve(document, part)
+                part = _resolve(self.document, part)
             if isinstance(part, dict):
-                found.extend(flatten(part, part_refs))
+                found.extend(self.flatten(part, part_refs))
         return found
 
     def alternatives(
+        self,
         node: Json, key: str, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap
     ) -> None:
-        branches = [b for b in node.get(key) or () if not _is_null(document, b)]
+        branches = [b for b in node.get(key) or () if not _is_null(self.document, b)]
         if len(branches) == 1 and not node.get("discriminator"):
-            walk(branches[0], prefix, parent_required, refs, into)
+            self.walk(branches[0], prefix, parent_required, refs, into)
             return
         with_fields = []
         for branch in branches:
             probe = FieldMap({}, {}, set())
-            walk(branch, "", parent_required, refs, probe)
+            self.walk(branch, "", parent_required, refs, probe)
             if probe.fields or probe.incomplete:
                 with_fields.append(branch)
-        labels = _variant_labels(document, node, with_fields)
+        labels = _variant_labels(self.document, node, with_fields)
         for branch, label in zip(with_fields, labels):
             if label is None:
                 into.incomplete.add(prefix)
                 continue
             variant = f"{prefix}{{{label}}}."
-            names = {label, *_const_names(_resolve(document, branch))}
+            names = {label, *_const_names(_resolve(self.document, branch))}
             component = _component_label(branch)
             if component is not None:
                 names.add(component)
             into.add_slot(prefix, variant, names)
-            walk(branch, variant, parent_required, refs, into)
-
-    walk(schema, "", True, (), out)
-    return out
+            self.walk(branch, variant, parent_required, refs, into)
 
 
 def _has_alternatives(found: FieldMap, place: str) -> bool:
@@ -299,14 +321,24 @@ def _has_alternatives(found: FieldMap, place: str) -> bool:
 
 
 def _match(target: FieldMap, place: str, names: set[str]) -> str | None:
-    for prefix, known in sorted(target.slots.get(place, {}).items()):
-        if known & names:
-            return prefix
-    return None
+    """The object at ``place`` that shares the most of ``names``.
+
+    A tie names no object: a shared ``const`` alone does not tell two
+    components apart.
+    """
+    scores = {
+        prefix: len(known & names) for prefix, known in target.slots.get(place, {}).items()
+    }
+    best = max(scores.values(), default=0)
+    winners = [prefix for prefix, score in scores.items() if score == best]
+    if not best:
+        return None
+    return winners[0] if len(winners) == 1 else AMBIGUOUS
 
 
 DROPPED = "dropped"
 UNMATCHED = "unmatched"
+AMBIGUOUS = "\0ambiguous"
 
 
 def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, str]:
@@ -330,7 +362,7 @@ def locate(path: str, source: FieldMap, target: FieldMap) -> tuple[str | None, s
             continue
         if _has_alternatives(target, there) and not _has_alternatives(source, here):
             found = _match(target, there, source.slots.get(here, {}).get(here, set()))
-            if found is None:
+            if found is None or found == AMBIGUOUS:
                 return None, UNMATCHED
             there = found
         if index == len(parts) - 1:
@@ -343,8 +375,15 @@ def _enter_alternative(
     source: FieldMap, target: FieldMap, here: str, there: str, mine: str
 ) -> tuple[str | None, str]:
     """The ``target`` prefix of the ``source`` alternative ``mine``."""
-    names = source.slots.get(here, {}).get(mine, {mine[len(here) + 1 : -2]})
+    siblings = source.slots.get(here, {})
+    names = set(siblings.get(mine, {mine[len(here) + 1 : -2]}))
+    # A name another alternative shares tells nothing apart.
+    for prefix, known in siblings.items():
+        if prefix != mine:
+            names -= known
     found = _match(target, there, names)
+    if found == AMBIGUOUS:
+        return None, UNMATCHED
     if found is not None:
         return found, "ok"
     plain = target.slots.get(there, {}).get(there)
@@ -352,7 +391,7 @@ def _enter_alternative(
         return None, DROPPED
     # The plain schema is another alternative of ``source``.
     others = _match(source, here, plain)
-    return None, DROPPED if others not in (None, here) else UNMATCHED
+    return None, DROPPED if others not in (None, here, AMBIGUOUS) else UNMATCHED
 
 
 def _operations(document: Json) -> dict[tuple[str, str], Json]:
@@ -390,21 +429,27 @@ def _response_changes(old: Json, new: Json, label: str, before: Json, after: Jso
         for media in sorted(old_media.keys() & new_media.keys()):
             was = fields(old, old_media[media], chain_required=False)
             now = fields(new, new_media[media], chain_required=False)
-            places = set(was.incomplete | now.incomplete)
-            for path in sorted(was.fields):
-                where, why = locate(path, was, now)
-                if where is None:
-                    # A dropped alternative is never sent again; no client breaks.
-                    if why == UNMATCHED:
-                        places.add(path.rsplit("}.", 1)[0] + "}")
-                    continue
-                shown = f"{status} `{render_path(path)}`"
-                if where not in now.fields:
-                    changes.append(Change("Removed response field", label, shown))
-                elif was.fields[path] and not now.fields[where]:
-                    changes.append(Change("Response field no longer required", label, shown))
-            for place in sorted(places):
-                changes.append(Change(INCOMPLETE, label, f"{status} `{render_path(place) or '(body)'}`"))
+            changes.extend(_compare_response(label, status, was, now))
+    return changes
+
+
+def _compare_response(label: str, status: str, was: FieldMap, now: FieldMap) -> list[Change]:
+    changes: list[Change] = []
+    places = set(was.incomplete | now.incomplete)
+    for path in sorted(was.fields):
+        where, why = locate(path, was, now)
+        if where is None:
+            # A dropped alternative is never sent again; no client breaks.
+            if why == UNMATCHED:
+                places.add(path.rsplit("}.", 1)[0] + "}")
+            continue
+        shown = f"{status} `{render_path(path)}`"
+        if where not in now.fields:
+            changes.append(Change("Removed response field", label, shown))
+        elif was.fields[path] and not now.fields[where]:
+            changes.append(Change("Response field no longer required", label, shown))
+    for place in sorted(places):
+        changes.append(Change(INCOMPLETE, label, f"{status} `{render_path(place) or '(body)'}`"))
     return changes
 
 

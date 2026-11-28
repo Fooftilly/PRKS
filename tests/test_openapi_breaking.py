@@ -431,6 +431,45 @@ class AlternativeTests(unittest.TestCase):
         changes = _changes(widen)
         self.assertEqual([c for c in changes if c[0] != report.INCOMPLETE], [])
 
+    def test_shared_non_distinct_const_does_not_label_alternatives(self):
+        """PdfReplaced and PdfMaterialized both have ``status: success``."""
+        document = _checked_in()
+        schema = document["paths"]["/api/works/{work_id}/pdf"]["post"]["responses"]["200"][
+            "content"
+        ]["application/json"]["schema"]
+        found = report.fields(document, schema, chain_required=False)
+        self.assertEqual(set(found.slots[""]), {"{PdfMaterialized}.", "{PdfReplaced}."})
+
+        def relax(schemas, _document):
+            schemas["PdfMaterialized"]["required"].remove("content_sha256")
+
+        self.assertEqual(
+            _real_changes(relax),
+            [
+                (
+                    "Response field no longer required",
+                    "POST /api/works/{work_id}/pdf",
+                    "200 `{PdfMaterialized}.content_sha256`",
+                )
+            ],
+        )
+
+    def test_a_shared_const_alone_matches_no_alternative(self):
+        def plain(schemas, document):
+            document["paths"]["/api/works/{work_id}/pdf"]["post"]["responses"]["200"]["content"][
+                "application/json"
+            ]["schema"] = {
+                "type": "object",
+                "properties": {"status": {"const": "success"}, "content_sha256": {"type": "string"}},
+            }
+
+        changes = _real_changes(plain)
+        self.assertEqual([c for c in changes if c[0] != report.INCOMPLETE], [])
+        self.assertEqual(
+            sorted({c[2] for c in changes if c[0] == report.INCOMPLETE}),
+            ["200 `{PdfMaterialized}`", "200 `{PdfReplaced}`"],
+        )
+
     def test_alternatives_without_a_label_are_not_compared(self):
         old = _document()
         old["paths"]["/api/items"]["get"]["responses"]["200"]["content"]["application/json"][
