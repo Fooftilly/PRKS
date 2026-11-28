@@ -211,12 +211,35 @@ async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
     w.review.push(w.typed)
     w.typed = shown
   }
-  /* Known gap, not yet filed: after a route change splits the lineage, the
-   * old lineage's record outlives the edit that replaced its body, and a
-   * reload restores that older body over the newest edit. */
-  if (shown !== undefined && shown !== w.typed && w.routeChanged && w.history.includes(shown) && !w.strict.has(STALE_LINEAGE)) {
-    w.typed = shown
+  /* Known gap, not yet filed: a route change splits the lineage. When the
+   * user then types the saved note back, the old lineage's unsent row is
+   * cancelled but its record stays, and a reload restores exactly that row's
+   * body. Only that state and that body are the known failure. */
+  noteCancelled(w)
+  if (shown !== undefined && shown !== w.typed && w.typed === server.text &&
+      w.cancelledAfterSplit.has(shown) && !w.strict.has(STALE_LINEAGE)) {
+    w.knownFailure = shown
   }
+}
+
+/** Rows queued before a route change that left the queue without an ACK were cancelled. */
+function noteCancelled(w: World) {
+  const live = new Set(liveRows().map((r) => r.op_id))
+  for (const [opId, text] of w.splitRows) {
+    if (live.has(opId)) continue
+    w.splitRows.delete(opId)
+    if (!w.acked.has(opId)) w.cancelledAfterSplit.add(text)
+  }
+}
+
+/** A route change: every row queued now belongs to the lineage it leaves behind. */
+function splitLineage(w: World) {
+  for (const row of liveRows()) w.splitRows.set(row.op_id, row.payload.text)
+}
+
+function ackRow(w: World, opId: string) {
+  w.acked.add(opId)
+  sync.ack(opId, ++revision)
 }
 
 async function reviewBodies(): Promise<string[]> {
@@ -245,10 +268,13 @@ type World = {
   trace: EventName[]
   /** Open defects this order checks without their gap allowance. */
   strict: Set<string>
-  /** Every body the user typed, oldest first. */
-  history: string[]
-  /** A leave and return, or a same-Work refresh, happened. */
-  routeChanged: boolean
+  /** Rows queued when a route change split the lineage, by op_id. */
+  splitRows: Map<string, string>
+  /** Bodies of such rows that left the queue without an ACK. */
+  cancelledAfterSplit: Set<string>
+  acked: Set<string>
+  /** The stale body a reload restored: the known failure; the order stops there. */
+  knownFailure: string | null
   words: number
 }
 
@@ -347,7 +373,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
   ack: {
     column: 'acknowledged',
     when: () => !!oldestRow((r) => r.status === 'pending'),
-    run: () => sync.ack(oldestRow((r) => r.status === 'pending')!.op_id, ++revision),
+    run: (w) => ackRow(w, oldestRow((r) => r.status === 'pending')!.op_id),
   },
   conflict: {
     column: 'conflict',
@@ -377,7 +403,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     when: () => !!ctx,
     // Leave to another Work through the leave flush, then come back.
     run: async (w) => {
-      w.routeChanged = true
+      splitLineage(w)
       win.prksFlushPendingWorkResearchNotes(ctx!)
       await routeTo(ctx!, OTHER_WORK)
       await routeTo(ctx!, WORK)
@@ -388,7 +414,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     when: () => !!ctx,
     // A same-Work refresh: a new route generation and editor, no leave flush.
     run: (w) => {
-      w.routeChanged = true
+      splitLineage(w)
       return routeTo(ctx!, WORK)
     },
   },
@@ -403,7 +429,6 @@ function type(w: World, text: string) {
   editor.text = text
   editor.handlers.get('change')!()
   w.typed = text
-  w.history.push(text)
 }
 
 function observe(): Observed {
@@ -419,7 +444,13 @@ function checkClaims(w: World, after: string) {
   const known = !!row!.gap && !w.strict.has(row!.gap.issue) && row!.gap.shows(o)
   expect(row!.holds(o) || known, `${after}: "${o.status}" claims ${row!.claim}; ${JSON.stringify(o)}`).toBe(true)
   // The editor never drops or replaces what the user typed.
-  if (o.editor !== null) expect(o.editor, `${after}: editor lost the newest edit`).toBe(w.typed)
+  if (w.knownFailure !== null) {
+    // The known stale restore, and nothing else: the server still holds the newest edit.
+    expect(o.editor, `${after}: only the known stale body may replace the newest edit`).toBe(w.knownFailure)
+    expect(o.server).toBe(w.typed)
+  } else if (o.editor !== null) {
+    expect(o.editor, `${after}: editor lost the newest edit`).toBe(w.typed)
+  }
 }
 
 /** Every remaining save completes, then the server holds the newest edit. */
@@ -429,7 +460,7 @@ async function drain(w: World) {
     if (ctx!.timers.has(DEBOUNCE)) await EVENTS.autosave.run(w)
     while (heldReads.length) await EVENTS.read.run(w)
     const pending = oldestRow((r) => r.status === 'pending')
-    if (pending) sync.ack(pending.op_id, ++revision)
+    if (pending) ackRow(w, pending.op_id)
     else sync.changed()
     await settle()
     const idle = !pending && !ctx!.timers.has(DEBOUNCE) && heldReads.length === 0
@@ -444,7 +475,8 @@ async function drain(w: World) {
  * every event to be possible, a generated one picks only possible events.
  */
 async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
-  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict), history: [server.text], routeChanged: false }
+  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict),
+    splitRows: new Map(), cancelledAfterSplit: new Set(), acked: new Set(), knownFailure: null }
   ctx = await openWork()
   checkClaims(w, 'open')
   for (let step = 1; ; step++) {
@@ -454,7 +486,9 @@ async function runOrder(next: (w: World, step: number) => EventName | null, stri
     const event = EVENTS[name]
     expect(event.when(w), `${w.trace.join(' ')}: ${name} is not possible here`).toBe(true)
     await event.run(w)
+    noteCancelled(w)
     checkClaims(w, w.trace.join(' '))
+    if (w.knownFailure !== null) return w
   }
   await drain(w)
   checkClaims(w, `${w.trace.join(' ')} (drained)`)
@@ -579,6 +613,13 @@ describe('Research Notes defect sequences', () => {
   // Expected to fail until that fix lands.
   it.fails('restores the undone body, not the older one, after a refresh and a reload', () =>
     runOrder(fixed(['edit', 'autosave', 'owner-replaced', 'cancel', 'autosave', 'reload']), [STALE_LINEAGE]))
+
+  // Outside that state no stale body may come back: a refresh, a new edit and a
+  // tab close whose recovery commit fails restore the new edit.
+  it('restores the new edit after a refresh and a tab close whose commit fails', () =>
+    runOrder(fixed(['edit', 'autosave', 'owner-replaced', 'edit', 'close-tab-commit-fails']), [STALE_LINEAGE]))
+  it('restores the new edit after a refresh with nothing queued and a tab close whose commit fails', () =>
+    runOrder(fixed(['owner-replaced', 'edit', 'close-tab-commit-fails']), [STALE_LINEAGE]))
 
   // #466: text typed in the last seconds before a reload or tab close was lost.
   // The saved note did not change, so the text comes back in the same pane without Review.
