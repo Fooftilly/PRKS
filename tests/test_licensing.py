@@ -65,9 +65,12 @@ def _evidence_problem(name: str, version: str, evidence: object) -> str | None:
     if "://" in evidence or evidence.startswith("/") or ".." in evidence.split("/"):
         return f"{name}: evidence {evidence!r} is neither https nor a wheel path"
     # A version bump must also move the evidence to the new wheel's metadata.
-    dist_info = f"{name.replace('-', '_')}-{version}.dist-info/"
+    module = name.replace("-", "_")
+    dist_info = f"{module}-{version}.dist-info/"
     if ".dist-info/" in evidence and not evidence.startswith(dist_info):
         return f"{name}: evidence {evidence!r} is not in {dist_info}"
+    if not evidence.startswith((dist_info, f"{module}/")):
+        return f"{name}: evidence {evidence!r} is not in {dist_info} or {module}/"
     return None
 
 
@@ -243,7 +246,7 @@ assert.throws(() => renderLicenseInventory(source, pkg, future), /Unreviewed SPD
     def test_docker_distribution_includes_legal_notices(self):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
-        self.assertIn("COPY LICENSE THIRD_PARTY_NOTICES.md ./", dockerfile)
+        self.assertIn("COPY LICENSE THIRD_PARTY_NOTICES.md requirements-licenses.json ./", dockerfile)
         self.assertIn("COPY frontend ./frontend", dockerfile)
         for exception in (
             "!THIRD_PARTY_NOTICES.md",
@@ -371,6 +374,10 @@ class PythonRuntimeLicenseTests(unittest.TestCase):
             ("http://example.invalid/LICENSE",
              "pillow: evidence 'http://example.invalid/LICENSE' "
              "is neither https nor a wheel path"),
+            ("LICENSE",
+             "pillow: evidence 'LICENSE' is not in pillow-13.0.0.dist-info/ or pillow/"),
+            ("PIL/LICENSE",
+             "pillow: evidence 'PIL/LICENSE' is not in pillow-13.0.0.dist-info/ or pillow/"),
             ("", "pillow: evidence is missing"),
         ):
             with self.subTest(evidence=evidence):
