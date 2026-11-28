@@ -171,7 +171,8 @@ export function startRecoveryPage(options: {
       window: pageWindow,
       localStorage: options.local,
     },
-    writers: { window: null, document: null },
+    // The page's pagehide reaches the writers, as `window` does in the browser.
+    writers: { window: pageWindow, document: null },
     emergencyStorage: options.local,
   })
   if (!options.background) {
