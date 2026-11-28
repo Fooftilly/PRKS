@@ -5,7 +5,7 @@ import ast
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from .dynamic_imports import check_dynamic_imports
+from .dynamic_imports import dynamic_import_findings
 from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
@@ -1054,8 +1054,16 @@ class _InvariantVisitor(ast.NodeVisitor):
                         ),
                     )
                 )
+        self._check_dynamic_import(effective)
         self._check_managed_pdf_boundary(effective)
         self.generic_visit(node)
+
+    def _check_dynamic_import(self, node: ast.Call) -> None:
+        func = _unwrap_walrus(node.func)
+        callees = _qualified_names(func, self.scopes)
+        if _is_builtin(func, self.scopes, "__import__"):
+            callees.add("builtins.__import__")
+        self.findings.extend(dynamic_import_findings(node, callees, self.relpath))
 
 
 def check_source(source: str, relpath: str) -> list[Finding]:
@@ -1086,7 +1094,7 @@ def check_source(source: str, relpath: str) -> list[Finding]:
         if snapshot == previous:
             break
         previous = snapshot
-    return findings + check_dynamic_imports(tree, relpath)
+    return findings
 
 
 _MAX_ANALYSIS_PASSES = 10

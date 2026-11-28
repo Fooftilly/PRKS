@@ -12,12 +12,16 @@ contract in ``.importlinter``. This rule reports each call of
 - not a string literal, or an ``__import__`` call whose ``level`` is not a
   literal, outside ``DYNAMIC_IMPORT_ALLOWLIST``.
 
-Limits: the rule resolves names bound by ``import`` and ``from ... import``
-statements and the bare ``__import__`` builtin. It does not follow a function
-stored in a variable or attribute (``load = importlib.import_module``),
-``getattr`` lookups, ``sys.modules``, ``pkgutil``, ``runpy``,
-``importlib.util.spec_from_file_location``, ``importlib.reload``, ``exec`` or
-``eval``. Review those by hand.
+The checker resolves each callee in the call's lexical scope with the
+shared provenance tracking (``code_rules``): ``import`` / ``from ... import``
+aliases, a function stored in a name or one-level attribute, ``getattr`` with
+a literal name and ``functools.partial``. A local name that shadows a module
+or ``__import__`` is not a dynamic import.
+
+Limits: a function returned by a helper or kept in a container,
+``sys.modules``, ``pkgutil``, ``runpy``,
+``importlib.util.spec_from_file_location``, ``importlib.reload``, ``exec`` and
+``eval`` are not seen. Review those by hand.
 """
 from __future__ import annotations
 
@@ -35,35 +39,6 @@ DYNAMIC_IMPORT_CALLS = frozenset(
         "importlib.util.find_spec",
     }
 )
-_IMPORTABLE = ("builtins", "importlib", "importlib.util")
-
-
-def _aliases(tree: ast.Module) -> dict[str, str]:
-    """Local name -> dotted name, for the modules and functions above."""
-    aliases: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname is not None:
-                    aliases[alias.asname] = alias.name
-                else:
-                    head = alias.name.split(".")[0]
-                    aliases[head] = head
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            for alias in node.names:
-                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-    return aliases
-
-
-def _dotted(node: ast.expr, aliases: dict[str, str]) -> str | None:
-    if isinstance(node, ast.Name):
-        if node.id in aliases:
-            return aliases[node.id]
-        return "builtins.__import__" if node.id == "__import__" else None
-    if isinstance(node, ast.Attribute):
-        base = _dotted(node.value, aliases)
-        return None if base is None else f"{base}.{node.attr}"
-    return None
 
 
 def _module_argument(call: ast.Call) -> ast.expr | None:
@@ -101,51 +76,36 @@ def _level_value(node: ast.expr) -> int:
     return _UNKNOWN
 
 
-def check_dynamic_imports(tree: ast.Module, relpath: str) -> list[Finding]:
-    aliases = {
-        name: target
-        for name, target in _aliases(tree).items()
-        if target in _IMPORTABLE or target in DYNAMIC_IMPORT_CALLS
-    }
-    findings: list[Finding] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        callee = _dotted(node.func, aliases)
-        if callee not in DYNAMIC_IMPORT_CALLS:
-            continue
-        name = callee.rsplit(".", 1)[1]
-        argument = _module_argument(node)
-        level = _import_level(node) if callee in _DUNDER_IMPORTS else 0
-        if level > 0:
-            findings.append(
-                Finding(
-                    CODE,
-                    relpath,
-                    node.lineno,
-                    f"{name}() with level={level} is a relative backend import hidden "
-                    "from Import Linter; use an import statement",
-                )
-            )
-        elif level == 0 and isinstance(argument, ast.Constant) and isinstance(argument.value, str):
-            if argument.value.startswith(("backend", ".")):
-                findings.append(
-                    Finding(
-                        CODE,
-                        relpath,
-                        node.lineno,
-                        f"{name}({argument.value!r}) hides a backend import from Import Linter; "
-                        "use an import statement",
-                    )
-                )
-        elif relpath not in DYNAMIC_IMPORT_ALLOWLIST:
-            findings.append(
-                Finding(
-                    CODE,
-                    relpath,
-                    node.lineno,
-                    f"{name}() with a computed module name is outside the reviewed "
-                    "dynamic-import boundary; use an import statement",
-                )
-            )
-    return findings
+def dynamic_import_findings(call: ast.Call, callees: set[str], relpath: str) -> list[Finding]:
+    """INV-IMPORT-001 findings for ``call``, whose callee may be any of ``callees``.
+
+    ``callees`` are the dotted names the caller resolved in the call's
+    lexical scope (``builtins.__import__`` for the unshadowed builtin).
+    """
+    matched = sorted(callees & DYNAMIC_IMPORT_CALLS)
+    if not matched:
+        return []
+    callee = matched[0]
+    name = callee.rsplit(".", 1)[1]
+    argument = _module_argument(call)
+    level = _import_level(call) if callee in _DUNDER_IMPORTS else 0
+    if level > 0:
+        message = (
+            f"{name}() with level={level} is a relative backend import hidden "
+            "from Import Linter; use an import statement"
+        )
+    elif level == 0 and isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+        if not argument.value.startswith(("backend", ".")):
+            return []
+        message = (
+            f"{name}({argument.value!r}) hides a backend import from Import Linter; "
+            "use an import statement"
+        )
+    elif relpath in DYNAMIC_IMPORT_ALLOWLIST:
+        return []
+    else:
+        message = (
+            f"{name}() with a computed module name is outside the reviewed "
+            "dynamic-import boundary; use an import statement"
+        )
+    return [Finding(CODE, relpath, call.lineno, message)]

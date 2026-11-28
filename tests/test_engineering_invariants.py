@@ -3677,6 +3677,45 @@ class DynamicImportTests(unittest.TestCase):
                 self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
                 self.assertEqual(self._codes(source, self._ALLOWED), [])
 
+    def test_aliases_resolve_in_their_own_scope(self):
+        """One name bound to different modules in two functions (review of #1527)."""
+        load = "def load():\n    import importlib as lib\n    return lib.import_module('backend.web')\n"
+        encode = "def encode():\n    import json as lib\n    return lib.dumps({})\n"
+        safe_load = "def load():\n    import importlib as lib\n    return lib.import_module('json')\n"
+        other = "def other(lib):\n    return lib.import_module('backend.web')\n"
+        cases = {
+            "importlib_first": (load + encode, ["INV-IMPORT-001"]),
+            "json_first": (encode + load, ["INV-IMPORT-001"]),
+            "unrelated_receiver_after": (safe_load + other, []),
+            "unrelated_receiver_before": (other + safe_load, []),
+        }
+        for label, (source, codes) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), codes)
+
+    def test_shadowed_receivers_are_not_dynamic_imports(self):
+        cases = {
+            "parameter": "import importlib\ndef f(importlib):\n    return importlib.import_module('backend.web')\n",
+            "dunder_parameter": "def f(__import__):\n    return __import__('backend.web')\n",
+            "dunder_rebound": "__import__ = print\n__import__('backend.web')\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), [])
+
+    def test_follows_stored_and_prepared_callees(self):
+        cases = {
+            "stored": "import importlib\nload = importlib.import_module\nload('backend.web')\n",
+            "getattr": "import importlib\ngetattr(importlib, 'import_module')('backend.web')\n",
+            "partial": (
+                "import importlib\nfrom functools import partial\n"
+                "partial(importlib.import_module, 'backend.web')()\n"
+            ),
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
+
     def test_allowlist_never_exempts_a_backend_literal(self):
         source = "import importlib\nimportlib.import_module('backend.web')\n"
         self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])
