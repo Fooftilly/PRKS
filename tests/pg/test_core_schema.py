@@ -139,3 +139,34 @@ class CoreSchemaTests(PostgresTestCase):
             psycopg.errors.CheckViolation,
             "UPDATE prks.entity_revisions SET revision = -1",
         )
+
+
+# Each foreign key whose two tables both have a ``library_id`` column, with its
+# (local, referenced) column pairs in key order. Keys that partitions inherit
+# from their parent are left out: the parent's key is the one declared.
+LIBRARY_FOREIGN_KEYS_SQL = """
+SELECT k.conrelid::regclass::text AS child, k.confrelid::regclass::text AS parent, k.conname,
+       array(SELECT ARRAY[ca.attname::text, pa.attname::text]
+               FROM unnest(k.conkey, k.confkey) WITH ORDINALITY u(c, p, i)
+               JOIN pg_attribute ca ON ca.attrelid = k.conrelid AND ca.attnum = u.c
+               JOIN pg_attribute pa ON pa.attrelid = k.confrelid AND pa.attnum = u.p
+              ORDER BY u.i) AS pairs
+  FROM pg_constraint k
+ WHERE k.contype = 'f' AND k.conparentid = 0
+   AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid
+                AND a.attname = 'library_id' AND NOT a.attisdropped)
+   AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.confrelid
+                AND a.attname = 'library_id' AND NOT a.attisdropped)
+ ORDER BY 1, 3
+"""
+
+
+class LibraryForeignKeyTests(PostgresTestCase):
+    def test_a_key_between_library_tables_matches_library_id_to_library_id(self) -> None:
+        with self.connect() as conn:
+            keys = conn.execute(LIBRARY_FOREIGN_KEYS_SQL).fetchall()
+        self.assertTrue(keys)
+        for child, parent, name, pairs in keys:
+            with self.subTest(constraint=f"{child}.{name}", parent=parent):
+                self.assertIn(["library_id", "library_id"], pairs,
+                              "a row could reference another Library's row")

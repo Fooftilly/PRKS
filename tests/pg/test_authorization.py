@@ -213,6 +213,55 @@ class EscalationTests(ScopeTestCase):
         self.assertEqual(self.revisions(), before)
         self.assertEqual([scope for scope, _rev in library_query(self.db, ctx_a, read_all)], ["a1", "a2"])
 
+    def worker(self, job_id: uuid.UUID, lease_id: uuid.UUID, library_id: str | None) -> RequestContext:
+        # for_job always copies the job's own Library; authorize() must refuse any other on its own.
+        return RequestContext._issue(Source.WORKER, None, library_id, 1 if library_id else None,
+                                     job_id=job_id, lease_id=lease_id)
+
+    def state(self) -> tuple[object, ...]:
+        return (
+            self.revisions(),
+            self.run_sql("SELECT * FROM prks.jobs ORDER BY id"),
+            self.run_sql("SELECT * FROM prks.libraries ORDER BY id"),
+        )
+
+    def test_a_job_lease_works_only_with_the_jobs_own_library(self) -> None:
+        job_a, lease_a = self.job(self.lib_a, 1)
+        lease_instance = uuid.uuid4()
+        instance_rows = self.run_sql(
+            "INSERT INTO prks.jobs (kind, state, lease_id, locked_until) "
+            "VALUES ('test.edit', 'running', %s, now() + interval '5 minutes') RETURNING id",
+            (lease_instance,),
+        )
+        job_instance = instance_rows[0]["id"]
+        cases = {
+            "library A job used with Library B": (self.worker(job_a, lease_a, self.lib_b), "b1"),
+            "instance job used with Library A": (self.worker(job_instance, lease_instance, self.lib_a), "a1"),
+            "library A job used with no Library": (self.worker(job_a, lease_a, None), None),
+        }
+        before = self.state()
+        for name, (ctx, scope_id) in cases.items():
+            with self.subTest(name):
+                for capability in ALL:
+                    def check(tx: Transaction, ctx: RequestContext = ctx, capability: Capability = capability) -> None:
+                        authorize(tx, ctx, capability)
+
+                    self.assert_refused(Refusal.NOT_AUTHENTICATED, lambda check=check: self.db.command(check))
+                if scope_id is not None:
+                    self.assert_refused(
+                        Refusal.NOT_AUTHENTICATED,
+                        lambda ctx=ctx, scope_id=scope_id: library_command(
+                            self.db, ctx, Capability.EDIT_LIBRARY, bump(scope_id)),
+                    )
+                    self.assert_refused(
+                        Refusal.NOT_AUTHENTICATED, lambda ctx=ctx: library_query(self.db, ctx, read_all)
+                    )
+                self.assertEqual(self.state(), before)
+        # The lease itself is still good for its own Library.
+        own = RequestContext.for_job(self.db, job_a, lease_a)
+        assert own is not None
+        self.assertEqual(library_command(self.db, own, Capability.EDIT_LIBRARY, bump("a1")), 2)
+
     def test_a_non_member_session_cannot_reach_another_library(self) -> None:
         outsider = self.member("Outsider", "owner", self.lib_b)
         ctx_b = self.ctx(outsider, self.lib_b)
