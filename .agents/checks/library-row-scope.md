@@ -20,11 +20,13 @@ scope**. `LibraryScope.execute` only checks that the text contains
 
 ## What breaks the requirement
 
-In added or changed SQL that touches a Library-scoped table: a table with a
-`library_id` column, or `prks.libraries` itself, whose key is `id`. A
-statement on `prks.libraries` filters by `id = %(library_id)s` or joins on it.
-`updates_library=True` only lets a command write or lock its own Library row.
-It never allows access to another Library's row.
+A Library-scoped table is a table with a `library_id` column, or
+`prks.libraries` itself, whose key is `id`. A statement on `prks.libraries`
+filters by `id = %(library_id)s` or joins on it. `updates_library=True` only
+lets a command write or lock its own Library row. It never allows access to
+another Library's row.
+
+In added or changed SQL that touches a Library-scoped table:
 
 - A table in the statement (each `FROM`/`JOIN` source, subquery, CTE, and the
   target of `UPDATE`/`DELETE`/`INSERT … SELECT`/`ON CONFLICT … DO UPDATE`) is
