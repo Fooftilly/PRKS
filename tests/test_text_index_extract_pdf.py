@@ -61,10 +61,9 @@ class _FakeDoc:
     def __len__(self) -> int:
         return len(self._pages)
 
-    def __iter__(self) -> Iterator[_FakePage]:
-        for page in self._pages:
-            self.pages_yielded += 1
-            yield page
+    def load_page(self, index: int) -> _FakePage:
+        self.pages_yielded += 1
+        return self._pages[index]
 
 
 def _fake_pymupdf(doc: _FakeDoc) -> types.ModuleType:
@@ -175,9 +174,10 @@ class ExtractPdfErrorMappingTests(unittest.TestCase):
 
     def test_a_damaged_page_past_the_cap_is_never_loaded(self):
         class DamagedTail(_FakeDoc):
-            def __iter__(self) -> Iterator[_FakePage]:
-                yield from self._pages[:2]
-                raise ValueError("damaged page")
+            def load_page(self, index: int) -> _FakePage:
+                if index >= 2:
+                    raise ValueError("damaged page")
+                return super().load_page(index)
 
         doc = DamagedTail([_FakePage("abc"), _FakePage("def"), _FakePage("never")])
         with patch.dict(sys.modules, {"pymupdf": _fake_pymupdf(doc)}):
