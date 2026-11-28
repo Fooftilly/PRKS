@@ -145,10 +145,16 @@ protocol errors; `tests/test_frontend_work_open_sync.py` pins that.
 and the coordinator then keeps the row for a replay (#1509). A required write
 is a revision projection the ACK moves, a cached value it patches, and the
 deletion of a value it makes stale; a value that could not be deleted stays
-unservable for the session. A domain sweep (`markDomainChanged`) is not
-required: a failed sweep keeps its domain blocked instead.
+unservable for the session, to `peekEntity` as well, until a merge or a read
+replaces it. A domain sweep (`markDomainChanged`) is not required: a failed
+sweep keeps its domain blocked instead, so a snapshot the reconciler sweeps
+needs no patch. A replay MUST obey the ordering rule (#1425): a held revision
+newer than the ACK stops it before any write, a record without a revision
+takes the ACK only through `patchProvenEntity` / `patchProvenList`, and a
+creation seed keeps a valid state a read already cached.
 `tests/browser/run_ack_projection_write_selftest.js` fails each such write of
-every reconciler in `offline-runtime.js` once.
+every reconciler in `offline-runtime.js` once, and replays the ACK after a
+newer read.
 
 The families are deliberately different in kind, and that is the point:
 

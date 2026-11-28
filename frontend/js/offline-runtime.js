@@ -537,9 +537,13 @@
         /** Read a disposable cached entity value with no network. Null if missing. */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
+            const key = entityKey(kind, id);
+            if (ineligibleEntities.has(key)) return null;
+            const generation = currentEntityGeneration(kind, id);
             try {
                 const snap = await store.getEntity(kind, id);
-                if (!snap) return null;
+                if (!snap || ineligibleEntities.has(key) ||
+                    currentEntityGeneration(kind, id) !== generation) return null;
                 return snap.value;
             } catch (_e) {
                 return null;
@@ -610,8 +614,18 @@
             });
         }
 
+        /* A fenced value is stale: the merge starts from nothing, and once
+         * it commits the entity is servable again. */
         function mergeEntity(kind, id, merge) {
-            return mergeEntityIfCurrent(kind, id, merge, currentEntityGeneration(kind, id));
+            const key = entityKey(kind, id);
+            if (!ineligibleEntities.has(key)) {
+                return mergeEntityIfCurrent(kind, id, merge, currentEntityGeneration(kind, id));
+            }
+            return mergeEntityIfCurrent(kind, id, function () { return merge(null); },
+                currentEntityGeneration(kind, id)).then(function (ok) {
+                if (ok) ineligibleEntities.delete(key);
+                return ok;
+            });
         }
 
         /* One acknowledged Tag link (Work or Folder), merged into the two
@@ -1719,7 +1733,8 @@
             }
             if (result.changed && typeof root.prksNewFolderState === 'function') {
                 if (!await patchEntity('folder-state', folder.id,
-                    () => root.prksNewFolderState(folder.id))) return false;
+                    held => (seededState(held, folder.id, 'prksIsFolderStateShape')
+                        ? null : root.prksNewFolderState(folder.id)))) return false;
             }
             return true;
         }
@@ -1867,37 +1882,50 @@
         async function cachedPositionRows() {
             const cached = await store.getList(POSITIONS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value) ? cached.value : null;
+            return cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        async function writePositionRows(rows) {
+        /* `from` as for writeFolderRows. */
+        async function writePositionRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_POSITIONS);
-            return cacheListForDomain(POSITIONS_LIST_KEY, rows, DOMAIN_POSITIONS, token);
+            return cacheListForDomain(POSITIONS_LIST_KEY, rows, DOMAIN_POSITIONS, token,
+                reconcileCore.observedOrder(from));
         }
 
-        /* A Position node already IN the cached Graph snapshot, patched in
-         * place. `record_id` is the Position's own id -- a node's `id` is the
-         * namespaced `position:<id>`, because the projection holds several
-         * record types in one list. Nothing is ever synthesized: a Position the
-         * snapshot does not contain is one the server did not put there. */
-        async function patchGraphPositionLabel(positionId, name) {
-            const kinds = ['research-graph-core', 'research-graph-people'];
+        function byName(a, b) {
+            return String(a.name || '').localeCompare(String(b.name || ''),
+                undefined, { sensitivity: 'base' });
+        }
+
+        /* A node already IN a cached Graph snapshot, relabelled in place
+         * under the shared ordering rule. `record_id` is the record's own id
+         * (a node's `id` is namespaced, as `position:<id>`). Nothing is ever
+         * synthesized: a record the snapshot does not contain is one the
+         * server did not put there. */
+        async function patchGraphLabel(type, recordId, name, ackRevision, op, kinds) {
+            const ours = node => node && node.type === type && node.record_id === recordId;
             let patched = true;
             for (let i = 0; i < kinds.length; i += 1) {
-                if (!await patchEntity(kinds[i], 'snapshot', function (snapshot) {
-                    if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
-                    let changed = false;
-                    const nodes = snapshot.nodes.map(function (node) {
-                        if (!node || node.type !== 'position') return node;
-                        if (node.record_id !== positionId) return node;
-                        if (node.label === name) return node;
-                        changed = true;
-                        return Object.assign({}, node, { label: name });
-                    });
-                    return changed ? Object.assign({}, snapshot, { nodes: nodes }) : null;
-                })) patched = false;
+                if (!await patchProvenEntity(kinds[i], 'snapshot', ackRevision, op,
+                    snapshot => !Array.isArray(snapshot.nodes) ||
+                        snapshot.nodes.every(node => !ours(node) || node.label === name),
+                    function (snapshot) {
+                        if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
+                        if (!snapshot.nodes.some(node => ours(node) && node.label !== name)) return null;
+                        return Object.assign({}, snapshot, { nodes: snapshot.nodes.map(node =>
+                            (ours(node) ? Object.assign({}, node, { label: name }) : node)) });
+                    })) patched = false;
             }
             return patched;
+        }
+        const GRAPH_KINDS = ['research-graph-core', 'research-graph-people'];
+
+        /* A valid state already cached was read from the server after the
+         * creation, so it is at least as new as the seed and is kept: a replay
+         * after a newer read MUST NOT reset its revisions. */
+        function seededState(held, id, shape) {
+            return typeof root[shape] === 'function' && root[shape](held, id);
         }
 
         /** A Position the server has accepted. */
@@ -1913,11 +1941,12 @@
                     return String(a.name || '').localeCompare(String(b.name || ''),
                         undefined, { sensitivity: 'base' });
                 });
-                if (!await writePositionRows(merged)) return false;
+                if (!await writePositionRows(merged, rows)) return false;
             }
             if (result.changed && typeof root.prksNewPositionState === 'function') {
                 if (!await patchEntity('position-state', position.id,
-                    () => root.prksNewPositionState(position.id))) return false;
+                    held => (seededState(held, position.id, 'prksIsPositionStateShape')
+                        ? null : root.prksNewPositionState(position.id)))) return false;
             }
             /* A brand-new Position is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented into
@@ -1934,36 +1963,42 @@
             if (!root.prksIsSupportedPositionField ||
                 !root.prksIsSupportedPositionField(field)) return false;
             const value = String((op && op.payload && op.payload.value) || '');
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): the field's revision in
+             * position-state decides first, and an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('position-state', id,
+                state => state.fields && state.fields[field]))) return true;
             if (!await patchEntity('position-state', id, function (state) {
                 if (typeof root.prksIsPositionStateShape === 'function' &&
                     !root.prksIsPositionStateShape(state, id)) return null;
                 const entry = state.fields[field];
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (!entry || superseded(ackRevision, entry.revision)) return null;
                 const next = Object.assign({}, state,
                     { fields: Object.assign({}, state.fields) });
-                next.fields[field] = { revision: result.server_revision };
+                next.fields[field] = { revision: ackRevision };
                 return next;
             })) return false;
-            const rows = await cachedPositionRows();
-            if (rows && rows.some(row => row && row.id === id)) {
-                const patched = rows.map(function (row) {
-                    if (!row || row.id !== id) return row;
-                    const next = Object.assign({}, row);
+            const holds = row => row[field] === value;
+            if (!await patchProvenList(POSITIONS_LIST_KEY, DOMAIN_POSITIONS, ackRevision, op,
+                rows => rows.every(row => !row || row.id !== id || holds(row)),
+                function (rows) {
+                    if (!rows.some(row => row && row.id === id)) return null;
+                    return reconcileCore.observe(rows.map(function (row) {
+                        if (!row || row.id !== id) return row;
+                        const next = Object.assign({}, row);
+                        next[field] = value;
+                        return next;
+                    }).sort(byName), reconcileCore.observedOrder(rows));
+                })) return false;
+            if (!await patchProvenEntity('position', id, ackRevision, op,
+                position => position.id === id && holds(position),
+                function (position) {
+                    if (!position || position.id !== id) return null;
+                    const next = Object.assign({}, position);
                     next[field] = value;
                     return next;
-                });
-                patched.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writePositionRows(patched)) return false;
-            }
-            if (!await patchEntity('position', id, function (position) {
-                if (!position || position.id !== id) return null;
-                const next = Object.assign({}, position);
-                next[field] = value;
-                return next;
-            })) return false;
+                })) return false;
             if (field !== 'name' || !result.changed) return true;
             /* A cached ARGUMENT embeds the name of every Position it targets,
              * and this device cannot patch those without knowing which
@@ -1973,7 +2008,7 @@
             prksOfflineMarkArgumentsChanged();
             /* The Graph node carries the LABEL, which the acknowledgement's own
              * operation states exactly, so it is corrected in place. */
-            return patchGraphPositionLabel(id, value);
+            return patchGraphLabel('position', id, value, ackRevision, op, GRAPH_KINDS);
         }
 
         /** A Position the server has removed. */
@@ -1982,7 +2017,7 @@
             const id = result.position_id;
             const rows = await cachedPositionRows();
             if (rows) {
-                if (!await writePositionRows(rows.filter(row => row && row.id !== id))) {
+                if (!await writePositionRows(rows.filter(row => row && row.id !== id), rows)) {
                     return false;
                 }
             }
@@ -1996,30 +2031,6 @@
         }
 
         /* ---- Arguments and Stances ---------------------------------------- */
-
-        /* An Argument node already IN the cached Graph snapshot, patched in
-         * place. `record_id` is the Argument's own id -- a node's `id` is the
-         * namespaced `argument:<id>`. Stances are `argument` nodes too, so a
-         * kind change moves nothing here. Nothing is ever synthesized. */
-        async function patchGraphArgumentLabel(argumentId, name) {
-            const kinds = ['research-graph-core', 'research-graph-people'];
-            let patched = true;
-            for (let i = 0; i < kinds.length; i += 1) {
-                if (!await patchEntity(kinds[i], 'snapshot', function (snapshot) {
-                    if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
-                    let changed = false;
-                    const nodes = snapshot.nodes.map(function (node) {
-                        if (!node || node.type !== 'argument') return node;
-                        if (node.record_id !== argumentId) return node;
-                        if (node.label === name) return node;
-                        changed = true;
-                        return Object.assign({}, node, { label: name });
-                    });
-                    return changed ? Object.assign({}, snapshot, { nodes: nodes }) : null;
-                })) patched = false;
-            }
-            return patched;
-        }
 
         function patchArgumentStateRevision(argumentId, mutate) {
             return patchEntity('argument-state', argumentId, function (state) {
@@ -2060,20 +2071,27 @@
             if (!root.prksIsSupportedArgumentField ||
                 !root.prksIsSupportedArgumentField(field)) return false;
             const value = String((op && op.payload && op.payload.value) || '');
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('argument-state', id,
+                state => state.fields && state.fields[field]))) return true;
             if (!await patchArgumentStateRevision(id, function (state) {
                 const entry = state.fields[field];
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (!entry || superseded(ackRevision, entry.revision)) return null;
                 const next = Object.assign({}, state,
                     { fields: Object.assign({}, state.fields) });
-                next.fields[field] = { revision: result.server_revision };
+                next.fields[field] = { revision: ackRevision };
                 return next;
             })) return false;
-            if (!await patchEntity('argument', id, function (argument) {
-                if (!argument || argument.id !== id) return null;
-                const next = Object.assign({}, argument);
-                next[field] = value;
-                return next;
-            })) return false;
+            if (!await patchProvenEntity('argument', id, ackRevision, op,
+                argument => argument.id === id && argument[field] === value,
+                function (argument) {
+                    if (!argument || argument.id !== id) return null;
+                    const next = Object.assign({}, argument);
+                    next[field] = value;
+                    return next;
+                })) return false;
             if (!result.changed) return true;
             if (field === 'main_text') {
                 /* The body is shown on the Argument's own page and nowhere
@@ -2093,7 +2111,10 @@
             if (field === 'name') {
                 /* The Graph node carries the LABEL, which the acknowledgement's
                  * own operation states exactly, so it is corrected in place. */
-                const labelled = await patchGraphArgumentLabel(id, value);
+                /* The people snapshot is swept right after, so only the core
+                 * label is a required write. */
+                const labelled = await patchGraphLabel('argument', id, value, ackRevision, op,
+                    ['research-graph-core']);
                 prksOfflineMarkResearchGraphPeopleChanged();
                 return labelled;
             }
@@ -2158,40 +2179,15 @@
         async function cachedConceptRows() {
             const cached = await store.getList(CONCEPTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && Array.isArray(cached.value) ? cached.value : null;
+            return cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
         }
 
-        async function writeConceptRows(rows) {
+        /* `from` as for writeFolderRows. */
+        async function writeConceptRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_CONCEPTS);
-            return cacheListForDomain(CONCEPTS_LIST_KEY, rows, DOMAIN_CONCEPTS, token);
-        }
-
-        /* A Concept node already IN the cached Graph snapshot, patched in
-         * place. Nothing is ever synthesized: a Concept the snapshot does not
-         * contain is a Concept the server did not put there, and inventing a
-         * node from a domain cache would show a graph nobody computed. */
-        async function patchGraphConceptLabel(conceptId, name) {
-            const kinds = ['research-graph-core', 'research-graph-people'];
-            let patched = true;
-            for (let i = 0; i < kinds.length; i += 1) {
-                if (!await patchEntity(kinds[i], 'snapshot', function (snapshot) {
-                    if (!snapshot || !Array.isArray(snapshot.nodes)) return null;
-                    let changed = false;
-                    const nodes = snapshot.nodes.map(function (node) {
-                        /* `record_id` is the Concept's own id. A node's `id` is
-                         * the NAMESPACED `concept:<id>`, because the projection
-                         * holds several record types in one list -- matching on
-                         * it would silently patch nothing. */
-                        if (!node || node.type !== 'concept') return node;
-                        if (node.record_id !== conceptId) return node;
-                        if (node.label === name) return node;
-                        changed = true;
-                        return Object.assign({}, node, { label: name });
-                    });
-                    return changed ? Object.assign({}, snapshot, { nodes: nodes }) : null;
-                })) patched = false;
-            }
-            return patched;
+            return cacheListForDomain(CONCEPTS_LIST_KEY, rows, DOMAIN_CONCEPTS, token,
+                reconcileCore.observedOrder(from));
         }
 
         /** A Concept the server has accepted. */
@@ -2207,11 +2203,12 @@
                     return String(a.name || '').localeCompare(String(b.name || ''),
                         undefined, { sensitivity: 'base' });
                 });
-                if (!await writeConceptRows(merged)) return false;
+                if (!await writeConceptRows(merged, rows)) return false;
             }
             if (result.changed && typeof root.prksNewConceptState === 'function') {
                 if (!await patchEntity('concept-state', concept.id,
-                    () => root.prksNewConceptState(concept.id, concept))) return false;
+                    held => (seededState(held, concept.id, 'prksIsConceptStateShape')
+                        ? null : root.prksNewConceptState(concept.id, concept)))) return false;
             }
             /* A brand-new Concept is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented
@@ -2247,7 +2244,7 @@
                     next[field] = value;
                     return next;
                 });
-                if (!await writeConceptRows(patched)) return false;
+                if (!await writeConceptRows(patched, rows)) return false;
             }
             /* The base moves only once the shown text has: a failed text
              * write leaves the acknowledgement unreconciled, to be retried. */
@@ -2278,33 +2275,39 @@
             const id = result.concept_id;
             const name = result.name;
             const aliases = Array.isArray(result.aliases) ? result.aliases.slice() : [];
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('concept-state', id,
+                state => state.identity_revision))) return true;
             if (!await patchEntity('concept-state', id, function (state) {
                 if (typeof root.prksIsConceptStateShape === 'function' &&
                     !root.prksIsConceptStateShape(state, id)) return null;
-                if (state.identity_revision > result.server_revision) return null;
+                if (superseded(ackRevision, state.identity_revision)) return null;
                 return Object.assign({}, state, {
                     identity: { name: name, aliases: aliases },
-                    identity_revision: result.server_revision,
+                    identity_revision: ackRevision,
                 });
             })) return false;
             /* The answer states the stored name and the stored alias set
-             * exactly, so both the catalogue and the detail are PATCHED. */
-            const rows = await cachedConceptRows();
-            if (rows && rows.some(row => row && row.id === id)) {
-                const patched = rows.map(function (row) {
-                    if (!row || row.id !== id) return row;
-                    return Object.assign({}, row, { name: name, aliases: aliases.slice() });
-                });
-                patched.sort(function (a, b) {
-                    return String(a.name || '').localeCompare(String(b.name || ''),
-                        undefined, { sensitivity: 'base' });
-                });
-                if (!await writeConceptRows(patched)) return false;
-            }
-            if (!await patchEntity('concept', id, function (concept) {
-                if (!concept || concept.id !== id) return null;
-                return Object.assign({}, concept, { name: name, aliases: aliases.slice() });
-            })) return false;
+             * exactly, so both the catalogue and the detail are PATCHED when
+             * their read predates the operation. */
+            const holds = row => row.name === name &&
+                JSON.stringify(Array.isArray(row.aliases) ? row.aliases : []) === JSON.stringify(aliases);
+            if (!await patchProvenList(CONCEPTS_LIST_KEY, DOMAIN_CONCEPTS, ackRevision, op,
+                rows => rows.every(row => !row || row.id !== id || holds(row)),
+                function (rows) {
+                    if (!rows.some(row => row && row.id === id)) return null;
+                    return reconcileCore.observe(rows.map(row => (row && row.id === id
+                        ? Object.assign({}, row, { name: name, aliases: aliases.slice() }) : row))
+                        .sort(byName), reconcileCore.observedOrder(rows));
+                })) return false;
+            if (!await patchProvenEntity('concept', id, ackRevision, op,
+                concept => concept.id === id && holds(concept),
+                function (concept) {
+                    if (!concept || concept.id !== id) return null;
+                    return Object.assign({}, concept, { name: name, aliases: aliases.slice() });
+                })) return false;
             if (!result.changed) return true;
             /* Every OTHER Concept's cached detail may name this one as a parent
              * or a child, and this device cannot know which without reading
@@ -2314,14 +2317,18 @@
             /* A Graph node carries the LABEL, which the answer states, so the
              * node is corrected in place rather than the snapshot dropped. An
              * alias is not a Graph label and moves nothing there. */
-            return await patchGraphConceptLabel(id, name) && dropped;
+            return await patchGraphLabel('concept', id, name, ackRevision, op, GRAPH_KINDS) && dropped;
         }
 
-        /** Cached Concept details other than `id` that may embed its name. */
+        /* Cached Concept details other than `id`, any of which may embed its
+         * name. They are listed from the cache itself, not the catalogue: a
+         * detail can be cached while the catalogue is not. */
         async function invalidateConceptNeighbours(conceptId) {
-            const rows = await cachedConceptRows();
-            if (!rows) return true;
-            const others = rows.map(row => row && row.id).filter(other => other && other !== conceptId);
+            const held = typeof store.getEntitiesByKind === 'function'
+                ? await store.getEntitiesByKind('concept').catch(function () { return null; }) : null;
+            if (!Array.isArray(held)) return false;
+            const others = held.map(envelope => envelope && envelope.id)
+                .filter(other => other && other !== conceptId);
             return dropStaleEntities(others.map(other => ['concept', other]));
         }
 
@@ -2360,7 +2367,7 @@
             const id = result.concept_id;
             const rows = await cachedConceptRows();
             if (rows) {
-                if (!await writeConceptRows(rows.filter(row => row && row.id !== id))) {
+                if (!await writeConceptRows(rows.filter(row => row && row.id !== id), rows)) {
                     return false;
                 }
             }
@@ -2405,7 +2412,8 @@
             }
             if (result.changed && typeof root.prksNewPlaylistState === 'function') {
                 if (!await patchEntity('playlist-state', playlist.id,
-                    () => root.prksNewPlaylistState(playlist.id))) return false;
+                    held => (seededState(held, playlist.id, 'prksIsPlaylistStateShape')
+                        ? null : root.prksNewPlaylistState(playlist.id)))) return false;
             }
             if (result.changed && !await seedEditBase('playlist-edit-base', 'playlist_id', playlist,
                 root.PRKS_PLAYLIST_FIELDS)) return false;
@@ -2526,23 +2534,30 @@
         async function reconcileWorkPlaylist(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const workId = result.work_id;
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('work-playlist-state', workId,
+                state => state.revision))) return true;
             if (!await patchEntity('work-playlist-state', workId, function (state) {
                 if (typeof root.prksIsWorkPlaylistStateShape === 'function' &&
                     !root.prksIsWorkPlaylistStateShape(state, workId)) return null;
-                if (state.revision > result.server_revision) return null;
+                if (superseded(ackRevision, state.revision)) return null;
                 return Object.assign({}, state, { playlist_id: result.playlist_id,
-                    revision: result.server_revision });
+                    revision: ackRevision });
             })) return false;
             /* The Work's own snapshot carries the playlist's TITLE, and the
              * acknowledgement states it exactly -- so it is patched rather than
-             * dropped. */
-            if (!await patchEntity('work', workId, function (work) {
-                if (!work || work.id !== workId) return null;
-                return Object.assign({}, work, {
-                    playlist_id: result.playlist_id || null,
-                    playlist_title: result.playlist_title || null,
-                });
-            })) return false;
+             * dropped, when the snapshot provably predates it. */
+            const playlistId = result.playlist_id || null;
+            const playlistTitle = result.playlist_title || null;
+            if (!await patchProvenEntity('work', workId, ackRevision, op,
+                work => (work.playlist_id || null) === playlistId &&
+                    (work.playlist_title || null) === playlistTitle,
+                function (work) {
+                    if (!work || work.id !== workId) return null;
+                    return Object.assign({}, work, { playlist_id: playlistId, playlist_title: playlistTitle });
+                })) return false;
             if (!result.changed) return true;
             /* Both playlists' contents and order changed, and this device does
              * not know which playlist the video left -- the answer names only
@@ -2556,11 +2571,16 @@
         async function reconcilePlaylistOrder(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            if (superseded(ackRevision, await heldRevision('playlist-state', id,
+                state => state.order_revision))) return true;
             if (!await patchEntity('playlist-state', id, function (state) {
                 if (typeof root.prksIsPlaylistStateShape === 'function' &&
                     !root.prksIsPlaylistStateShape(state, id)) return null;
-                if (state.order_revision > result.server_revision) return null;
-                return Object.assign({}, state, { order_revision: result.server_revision });
+                if (superseded(ackRevision, state.order_revision)) return null;
+                return Object.assign({}, state, { order_revision: ackRevision });
             })) return false;
             /* The answer names the order the server ENDED with, resolved
              * against what it actually holds -- so the cached detail is patched
@@ -2568,12 +2588,14 @@
              * its playlist page. */
             const order = Array.isArray(result.work_ids) ? result.work_ids : null;
             if (order && typeof root.prksApplyPlaylistOrder === 'function') {
-                if (!await patchEntity('playlist', id, function (playlist) {
-                    if (!playlist || playlist.id !== id ||
-                        !Array.isArray(playlist.items)) return null;
-                    return Object.assign({}, playlist,
-                        { items: root.prksApplyPlaylistOrder(playlist.items, order) });
-                })) return false;
+                const ordered = playlist => root.prksApplyPlaylistOrder(playlist.items, order);
+                const ids = items => JSON.stringify(items.map(item => item && item.id));
+                if (!await patchProvenEntity('playlist', id, ackRevision, op,
+                    playlist => !Array.isArray(playlist.items) || ids(playlist.items) === ids(ordered(playlist)),
+                    function (playlist) {
+                        if (!playlist || playlist.id !== id || !Array.isArray(playlist.items)) return null;
+                        return Object.assign({}, playlist, { items: ordered(playlist) });
+                    })) return false;
             } else if (result.changed) {
                 if (!await dropStaleEntity('playlist', id)) return false;
             }
@@ -2914,6 +2936,14 @@
          * unproven one is, rather than written with a guess. */
         const UNSTATED_PATCH = Object.freeze({});
 
+        /* The revision `pick` finds in a cached revision projection, or null. */
+        async function heldRevision(kind, id, pick) {
+            const held = await store.getEntity(kind, id).catch(function () { return null; });
+            const entry = held && held.value ? pick(held.value) : null;
+            if (entry && typeof entry === 'object') return entry.revision;
+            return entry;
+        }
+
         /* True when a revision projection proves the ACK older than it holds. */
         function superseded(ackRevision, heldRevision) {
             return reconcileCore.isRevision(heldRevision) && reconcileCore.decideAck({
@@ -2954,7 +2984,8 @@
             }
             if (result.changed && typeof root.prksNewPersonGroupState === 'function') {
                 if (!await patchEntity('person-group-state', group.id,
-                    () => root.prksNewPersonGroupState(group.id))) return false;
+                    held => (seededState(held, group.id, 'prksIsPersonGroupStateShape')
+                        ? null : root.prksNewPersonGroupState(group.id)))) return false;
             }
             if (result.changed && !await seedEditBase('person-group-edit-base', 'group_id', group,
                 root.PRKS_PERSON_GROUP_FIELDS)) return false;

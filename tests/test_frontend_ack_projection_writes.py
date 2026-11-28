@@ -12,7 +12,7 @@ class AckProjectionWriteTests(unittest.TestCase):
             ['node', str(ROOT / 'tests' / 'browser' / 'run_ack_projection_write_selftest.js')],
             cwd=ROOT, capture_output=True, text=True, timeout=120)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn('ACK projection write cases passed', proc.stdout)
+        self.assertIn('replays passed', proc.stdout)
 
 
 if __name__ == '__main__':
