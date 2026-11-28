@@ -37,6 +37,7 @@ describe('revisions', () => {
     expect(compareRevisions(2, 2)).toBe(0)
     expect(compareRevisions(10, 9)).toBeGreaterThan(0)
     expect(() => compareRevisions(-1, 2)).toThrow(TypeError)
+    expect(() => compareRevisions(1, 0.5)).toThrow('revisions are non-negative safe integers')
   })
 
   it('share the offline runtime entity key', () => {
@@ -64,6 +65,7 @@ describe('decideAck with a held revision', () => {
 
   it('refuses an ACK without a revision', () => {
     expect(() => decideAck({ ackRevision: null })).toThrow(TypeError)
+    expect(() => decideAck({ ackRevision: -1 })).toThrow('an ACK carries a revision')
   })
 })
 
@@ -111,6 +113,7 @@ describe('read orders', () => {
     expect(orderOf({ ...at(3), extra: true })).toEqual(at(3))
     expect(orderOf(null)).toBeNull()
     expect(orderOf({ ...at(3), epoch: 1 })).toBeNull()
+    for (const empty of ['scope', 'epoch', 'device']) expect(orderOf(at(3, { [empty]: '' }))).toBeNull()
     expect(readBefore(at(2), at(3))).toBe(true)
     expect(readBefore(at(3), at(3))).toBe(false)
   })
@@ -143,11 +146,8 @@ describe('pending overlay', () => {
   })
 
   it('keeps arrival order when sequences are missing', () => {
-    const rows = [
-      { op_id: 'second', status: 'pending' },
-      { op_id: 'first', status: 'pending' },
-    ]
-    expect(pendingFor(rows, () => true).map((op) => op.op_id)).toEqual(['second', 'first'])
+    const rows = ['d', 'c', 'b', 'a'].map((op_id) => ({ op_id, status: 'pending' }))
+    expect(pendingFor(rows, () => true).map((op) => op.op_id)).toEqual(['d', 'c', 'b', 'a'])
   })
 })
 
@@ -161,6 +161,9 @@ describe('observations', () => {
     expect(observedOrder(null)).toBeNull()
     expect(observedOrder('x')).toBeNull()
     expect(observe(null, at(1))).toBeNull()
+    expect(observe('x', at(1))).toBe('x')
+    expect(carryObservation(read, 'y')).toBe('y')
+    expect(carryObservation(read, null)).toBeNull()
     const untimed = observe({}, Date.now())
     expect(observedOrder(untimed)).toBeNull()
   })
@@ -213,6 +216,7 @@ describe('adoptFresh', () => {
     const never = () => { throw new Error('must not adopt') }
     expect(await adoptFresh(async () => ({ value: {}, source: 'cache' }), () => held, held, never)).toBe(false)
     expect(await adoptFresh(async () => ({ value: null, source: 'server' }), () => held, held, never)).toBe(false)
+    expect(await adoptFresh(async () => ({ value: undefined, source: 'server' }), () => held, held, never)).toBe(false)
     expect(await adoptFresh(async () => null, () => held, held, never)).toBe(false)
     expect(await adoptFresh(async () => { throw new Error('offline') }, () => held, held, never)).toBe(false)
   })
