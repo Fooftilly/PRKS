@@ -32,6 +32,8 @@ const forbidden: [string, string][] = [
   ["const { navigator: nav } = window; nav.locks.request('prks', () => {})", 'navigator.locks'],
   ["const { window: g } = globalThis; g.fetch('/api/works')", 'fetch'],
   ["const { window: { navigator: nav = null } } = globalThis; nav.locks.query()", 'navigator.locks'],
+  ["let nav = {}; nav = navigator; nav.locks.query()", 'navigator.locks'],
+  ["let g = null; g = globalThis; g.fetch('/api/works')", 'fetch'],
 ]
 
 const allowed = [
@@ -48,6 +50,7 @@ const allowed = [
   "const { navigator: nav } = { navigator: { locks: [] } }; nav.locks.length",
   "const { window: g } = { window: { fetch() {} } }; g.fetch('/api/works')",
   "const { document: d } = window; d.fetch",
+  "let nav = {}; nav = { locks: [] }; nav.locks.length",
 ]
 
 async function violations(eslint: ESLint, filePath: string, code: string) {

@@ -73,6 +73,13 @@ function aliases(node, sourceCode, isBase, depth = 0) {
     case 'Identifier': {
       const variable = findVariable(node.name, sourceCode.getScope(node));
       if (!variable || variable.defs.length === 0) return isBase(node, sourceCode, depth);
+      // Any later `x = base` makes `x` an alias: over-reporting is safe, a bypass is not.
+      const assigned = variable.references.some((ref) => {
+        const parent = ref.identifier.parent;
+        return ref.isWrite() && parent.type === 'AssignmentExpression' && parent.left === ref.identifier &&
+          follow(parent.right);
+      });
+      if (assigned) return true;
       const def = variable.defs[0];
       if (def.type === 'Variable' && def.node.id === def.name && def.node.init) return follow(def.node.init);
       if (def.type === 'Variable' && def.node.init) {
