@@ -223,8 +223,12 @@ def _bibtex_doi(value: Any) -> tuple[str, str]:
 
 
 def _bibtex_note(parts: List[str]) -> str:
-    """Note parts as one text field; whitespace runs are one space and control characters U+FFFD."""
-    joined = "; ".join(re.sub(r"\s+", " ", _CONTROL_RE.sub("\ufffd", part)).strip() for part in parts)
+    """Note parts as one text field; whitespace runs are one space and a control character ``[U+XXXX]``."""
+    # ASCII, because pdfLaTeX without extra setup stops on U+FFFD.
+    joined = "; ".join(
+        re.sub(r"\s+", " ", _CONTROL_RE.sub(lambda match: f"[U+{ord(match.group()):04X}]", part)).strip()
+        for part in parts
+    )
     return _bibtex_text(joined)
 
 

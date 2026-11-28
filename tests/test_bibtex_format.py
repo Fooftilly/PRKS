@@ -44,7 +44,8 @@ class DoiTests(EntryTestCase):
             ("10.1000/a b", "Invalid DOI: 10.1000/a b"),
             ("10.1000/a\tb", "Invalid DOI: 10.1000/a b"),
             ("10.1000/a\nb", "Invalid DOI: 10.1000/a b"),
-            ("10.1000/a\x01b", "Invalid DOI: 10.1000/a�b"),
+            ("10.1000/a\x01b", "Invalid DOI: 10.1000/a[U+0001]b"),
+            ("10.1000/a\x7f\x9fb", "Invalid DOI: 10.1000/a[U+007F][U+009F]b"),
             ("10.1000/{x}", "Invalid DOI: 10.1000/\\{x\\}"),
             ("10.1000/a\\b", "Invalid DOI: 10.1000/a\\textbackslash{}b"),
             ("10.1000/50% & #1_$", "Invalid DOI: 10.1000/50\\% \\& \\#1\\_\\$"),
@@ -94,7 +95,11 @@ class NoteTests(unittest.TestCase):
                          "First part; Invalid DOI: 10.1/a b")
 
     def test_each_part_is_plain_text(self) -> None:
-        self.assertEqual(bibtex_format._bibtex_note(["a{b}", "50%\n\x02"]), "a\\{b\\}; 50\\% �")
+        self.assertEqual(bibtex_format._bibtex_note(["a{b}", "50%\n\x02"]), "a\\{b\\}; 50\\% [U+0002]")
+
+    def test_control_characters_become_printable_ascii(self) -> None:
+        note = bibtex_format._bibtex_note(["".join(map(chr, [*range(0x20), *range(0x7f, 0xa0)]))])
+        self.assertTrue(note.isascii() and note.isprintable(), note)
 
 
 class UrlTests(EntryTestCase):
