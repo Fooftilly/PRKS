@@ -117,6 +117,32 @@ function prksResearchNotesAdoptBody(ctx, workId, shown) {
     return true;
 }
 
+/**
+ * Diagnostics discarded a refused Research Notes save. A clean session that
+ * keeps its text would show it again on remount over a base read from the
+ * newer note, and the next edit would overwrite that note unseen. An editor
+ * with newer typing keeps its old base, so its next save conflicts.
+ */
+function prksResearchNotesConflictDiscarded(op) {
+    const text = op && op.payload ? op.payload.text : null;
+    if (!op || op.operation !== 'SET_WORK_RESEARCH_NOTE' || typeof text !== 'string') return;
+    const id = String(op.entity_id || '');
+    prksWorkResearchDrafts.forEach(function (entry) {
+        if (entry.workId !== id || entry.state !== 'committed' || entry.promise || entry.text !== text) return;
+        prksWorkResearchDrafts.delete(entry.key);
+        prksResearchRecoveryRelease(entry);
+    });
+    if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function') return;
+    prksForEachLiveTabContext(function (ctx) {
+        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        if (!work || String(work.id) !== id) return;
+        if (ctx.ui && ctx.ui.workResearchNoteSession && !prksWorkResearchDrafts.has(ctx.ui.workResearchNoteSession.key)) {
+            ctx.ui.workResearchNoteSession = null;
+        }
+        prksAdoptServerWorkNote(ctx, id, 'work-research-note', text);
+    });
+}
+
 function prksResearchNotesMayPaint(owner, workId, generation) {
     if (!owner || owner.destroyed) return false;
     if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return false;
@@ -406,6 +432,7 @@ window.prksRefreshResearchNotesRecovery = function (ctx, workId) {
 window.prksRestoreResearchNotesRecovery = prksRestoreResearchNotesRecovery;
 window.prksResearchNotesTextForWork = prksResearchNotesTextForWork;
 window.prksResearchNotesAdoptBody = prksResearchNotesAdoptBody;
+window.prksResearchNotesConflictDiscarded = prksResearchNotesConflictDiscarded;
 /* work-notes-state.js writes a corrective body through it; named here, not
  * left to classic-script globals. */
 window.prksResearchNotesApplyText = prksResearchNotesApplyText;

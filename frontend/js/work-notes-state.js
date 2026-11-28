@@ -181,6 +181,21 @@
         return stateSource === 'server' || stateSource === 'cache' ? 'cache' : stateSource;
     }
 
+    /* The editor shows an unsettled row's text, typed on that row's base. A
+     * newer server revision must not become its base, or the next save
+     * overwrites a note nobody here has seen. */
+    async function keepQueuedBases(base, workId) {
+        const rows = await readPendingSnapshot();
+        if (!rows) return;
+        for (const [kind, slot] of [[RESEARCH_KIND, base.research], [PRIVATE_KIND, base.private]]) {
+            for (const op of noteOperations(rows, workId, kind)) {
+                if (Number.isSafeInteger(op.base_revision) && op.base_revision < slot.revision) {
+                    slot.revision = op.base_revision;
+                }
+            }
+        }
+    }
+
     async function ensureBase(ctx, work, options) {
         if (!ctx || !work || typeof work.id !== 'string') return null;
         /* A save can outlive the Work that started it. publish:false returns
@@ -218,6 +233,7 @@
         if (base) {
             base.research.source = baseSource(source, canonical.sources.research);
             base.private.source = baseSource(source, canonical.sources.private);
+            await keepQueuedBases(base, work.id);
         }
         if (!deferPublish && typeof ctx.setResource === 'function') {
             ctx.setResource('workNotesObserved', base);
@@ -342,7 +358,7 @@
      * revision paired with it. A save in between can only pair a newer body
      * with an older revision, which conflicts; the reverse order could pair an
      * older body with a newer revision and overwrite a save never shown. */
-    function rereadNoteBody(ctx, workId, field, fence) {
+    function rereadNoteBody(ctx, workId, field, fence, expectedShown) {
         if (typeof root.prksOfflineReadEntity !== 'function') return;
         /* A refresh or reopen of the same Work starts a new route generation
          * with its own note and base; this read belongs to the old one. */
@@ -368,7 +384,8 @@
             ({ work: read, revision }) => {
                 const work = ctx.getEntity('work');
                 const body = read[field] == null ? '' : String(read[field]);
-                const shown = work[field] == null ? '' : String(work[field]);
+                const shown = typeof expectedShown === 'string' ? expectedShown
+                    : work[field] == null ? '' : String(work[field]);
                 const editor = editorFor(ctx, workId, field, shown);
                 if (!editor) return;
                 work[field] = field === 'private_notes' ? (read[field] == null ? null : body) : body;
@@ -392,6 +409,17 @@
                 /* Last, so its preview renders with the references above. */
                 if (editor !== true) root.prksResearchNotesApplyText(editor, body);
             });
+    }
+
+    /**
+     * A discarded save leaves the editor on text the server never stored.
+     * The editor takes the server's body and revision only while it still
+     * shows `shown`.
+     */
+    function adoptServerNote(ctx, workId, kind, shown) {
+        if (!ctx || ctx.destroyed) return;
+        const field = kind === PRIVATE_KIND ? 'private_notes' : 'text_content';
+        rereadNoteBody(ctx, workId, field, advanceNoteFence(ctx, workId, field), shown);
     }
 
     /**
@@ -576,6 +604,7 @@
         prksRememberWorkNotesCanonical: rememberCanonical,
         prksEnsureWorkNotesBase: ensureBase,
         prksWorkNoteObserved: observed,
+        prksAdoptServerWorkNote: adoptServerNote,
         prksBindWorkNotesSync: bindSync,
         prksAcknowledgedWorkPrivateNote: acknowledgedPrivateNote,
         prksWorkPrivateNoteNeedsCommittedHandoff: prksWorkPrivateNoteNeedsCommittedHandoff,
