@@ -184,12 +184,18 @@ async function backwardClock() {
     assert(await t.offline.reconcileWorkNote(ack(1), op));
     assert.equal(await cached(t), 'B', 'the ACK is still proven by sequence');
 
-    const later = queue(factory, { now: () => Date.UTC(2030, 0, 1) });
-    const op2 = await later.saveWorkNote('W', RESEARCH, 'C', { value: 'B', revision: 1 });
-    const t2 = tab(createFakeIndexedDBFactory(), local, { now: () => Date.UTC(2031, 0, 1) });
+    /* #1473: save, step the clock back, read a newer server body, then the
+     * old ACK arrives. */
+    const saved = queue(factory, { now: () => Date.UTC(2030, 0, 1) });
+    const op2 = await saved.saveWorkNote('W', RESEARCH, 'C', { value: 'B', revision: 1 });
+    const t2 = tab(createFakeIndexedDBFactory(), local, { now: () => Date.UTC(2029, 0, 1) });
+    t2.server.work.text_content = 'D';
     await read(t2);
+    const envelope = await t2.cache.getEntity('work', 'W');
+    assert(envelope.cachedAt < Date.parse(op2.created_at), 'the read is stamped before the save');
+    assert(envelope.readOrder.sequence >= op2.sequence, 'but its watermark is not before the save');
     assert(await t2.offline.reconcileWorkNote(ack(2), op2));
-    assert.equal(await cached(t2), null, 'a read stamped later on the clock is still after the save');
+    assert.equal(await cached(t2), null, 'the old ACK drops the newer read instead of overwriting it');
 }
 
 /* Reload and a second tab share the queue database: one sequence. */
