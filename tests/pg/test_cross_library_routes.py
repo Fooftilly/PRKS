@@ -714,6 +714,25 @@ _WORLD: tuple[tuple[str, str, Any], ...] = (
 _WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work")
 
 
+# Kinds one POST makes: the route and the body for a name.
+_MADE_BY_POST: dict[str, tuple[str, Callable[[str], dict[str, Any]]]] = {
+    "portrait": ("/api/persons", lambda name: {
+        "first_name": "Ada", "last_name": name, "image_url": f"https://portraits.invalid/{uuid.uuid4().hex}.jpg"}),
+    "tag": ("/api/tags", lambda name: {"name": name}),
+    "folder": ("/api/folders", lambda name: {"title": name}),
+    "playlist": ("/api/playlists", lambda name: {"title": name}),
+    "person": ("/api/persons", lambda name: {"first_name": "Ada", "last_name": name}),
+    "group": ("/api/person-groups", lambda name: {"name": name}),
+    "publisher": ("/api/publishers", lambda name: {"name": name}),
+    "concept": ("/api/concepts", lambda name: {"name": name}),
+    "position": ("/api/positions", lambda name: {"name": name}),
+    "argument": ("/api/arguments", lambda name: {"name": name, "kind": "argument"}),
+    "view": ("/api/saved-views", lambda name: {"name": name, "search": {
+        "mode": "all", "q": name, "tag": "", "author": "", "publisher": ""}}),
+    "style": ("/api/citation-styles", lambda name: {"csl": _CSL.format(title=name)}),
+}
+
+
 class CrossLibraryRouteTests(HttpAuthTestCase):
     raw_upload = ProcessingHttpTestCase.raw_upload
 
@@ -782,77 +801,61 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         """A new ``kind`` in ``side``'s Library, through its routes; its id and what else requests name."""
         name = f"Xlib {kind} {uuid.uuid4().hex[:12]}"
         made: dict[str, Any] = {"name": name}
-        if kind in ("work", "pdfwork", "paper"):
-            body: dict[str, Any] = {"title": name}
-            if kind != "work":
-                body.update(file_b64=base64.b64encode(pdf_bytes(name)).decode(), file_name="paper.pdf")
-            made["id"] = self.ok(side, "POST", "/api/works", body)["id"]
-            notes = {"text_content": f"{name} research note", "private_notes": f"{name} private note"}
-            self.ok(side, "PATCH", f"/api/works/{made['id']}", notes)
-            detail = self.ok(side, "GET", f"/api/works/{made['id']}")
-            made["asset"], made["version"] = detail.get("primary_asset_id"), detail["primary_manifestation_id"]
-            if kind == "pdfwork":
-                annotation = {**_HIGHLIGHT, "id": f"ann-{uuid.uuid4().hex[:8]}", "contents": f"{name} comment",
-                              "custom": {"prksComment": f"{name} comment"}}
-                self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
-                    "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
-        elif kind == "video":
-            made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"
-            made["id"] = self.ok(side, "POST", "/api/works", {
-                "title": name, "source_kind": "video", "source_url": _VIDEO, "provider": "youtube",
-                "provider_id": "dQw4w9WgXcQ", "thumb_url": made["thumb"]})["id"]
-        elif kind == "portrait":
-            image = f"https://portraits.invalid/{uuid.uuid4().hex}.jpg"
-            made["id"] = self.ok(side, "POST", "/api/persons", {"first_name": "Ada", "last_name": name,
-                                                                "image_url": image})["id"]
-        elif kind == "tag":
-            made["id"] = self.ok(side, "POST", "/api/tags", {"name": name})["id"]
-        elif kind == "folder":
-            made["id"] = self.ok(side, "POST", "/api/folders", {"title": name})["id"]
-        elif kind == "playlist":
-            made["id"] = self.ok(side, "POST", "/api/playlists", {"title": name})["id"]
-        elif kind == "person":
-            made["id"] = self.ok(side, "POST", "/api/persons", {"first_name": "Ada", "last_name": name})["id"]
-        elif kind == "group":
-            made["id"] = self.ok(side, "POST", "/api/person-groups", {"name": name})["id"]
-        elif kind == "publisher":
-            made["id"] = self.ok(side, "POST", "/api/publishers", {"name": name})["id"]
-        elif kind == "concept":
-            made["id"] = self.ok(side, "POST", "/api/concepts", {"name": name})["id"]
-        elif kind == "position":
-            made["id"] = self.ok(side, "POST", "/api/positions", {"name": name})["id"]
-        elif kind == "argument":
-            made["id"] = self.ok(side, "POST", "/api/arguments", {"name": name, "kind": "argument"})["id"]
-        elif kind == "view":
-            made["id"] = self.ok(side, "POST", "/api/saved-views", {"name": name, "search": {
-                "mode": "all", "q": name, "tag": "", "author": "", "publisher": ""}})["id"]
-        elif kind == "style":
-            made["id"] = self.ok(side, "POST", "/api/citation-styles", {"csl": _CSL.format(title=name)})["id"]
-        elif kind == "item":
-            with self.on(side):
-                uploaded = self.raw_upload(pdf_bytes(name), filename="upload.pdf")
-            self.assertEqual(uploaded.status, 201, uploaded.raw[:300])
-            made["id"] = uploaded.body["item"]["id"]
-        elif kind == "cursor":
-            self.make(side, "item")
-            self.make(side, "item")
-            made["id"] = self.ok(side, "GET", "/api/processing-items?limit=1")["next_cursor"]
-            following = self.ok(side, "GET", f"/api/processing-items?limit=1&cursor={quote(made['id'], safe='')}")
-            made["next"] = following["items"][0]["id"]
-        elif kind == "backup":
-            run = uuid.uuid4()
-            data = name.encode()
-            with open(os.path.join(backup_jobs.archive_dir(self._storage.root), f"{run}{BACKUP_EXTENSION}"),
-                      "wb") as handle:
-                handle.write(data)
-            self.run_sql("INSERT INTO prks.backup_runs (id, library_id, state, finished_at, archive_bytes,"
-                         " archive_sha256) VALUES (%s, %s, 'published', now(), %s, %s)",
-                         (run, self.sides[side].library, len(data), hashlib.sha256(data).hexdigest()))
-            made["id"] = run.hex
+        if kind in _MADE_BY_POST:
+            path, body = _MADE_BY_POST[kind]
+            made["id"] = self.ok(side, "POST", path, body(name))["id"]
+        elif kind in ("work", "pdfwork", "paper"):
+            self._make_work(side, kind, made)
         else:
-            raise AssertionError(f"no maker for {kind}")
+            getattr(self, f"_make_{kind}")(side, made)
         self.sides[side].names.append(name)
         return made
+
+    def _make_work(self, side: str, kind: str, made: dict[str, Any]) -> None:
+        name = made["name"]
+        body: dict[str, Any] = {"title": name}
+        if kind != "work":
+            body.update(file_b64=base64.b64encode(pdf_bytes(name)).decode(), file_name="paper.pdf")
+        made["id"] = self.ok(side, "POST", "/api/works", body)["id"]
+        notes = {"text_content": f"{name} research note", "private_notes": f"{name} private note"}
+        self.ok(side, "PATCH", f"/api/works/{made['id']}", notes)
+        detail = self.ok(side, "GET", f"/api/works/{made['id']}")
+        made["asset"], made["version"] = detail.get("primary_asset_id"), detail["primary_manifestation_id"]
+        if kind == "pdfwork":
+            annotation = {**_HIGHLIGHT, "id": f"ann-{uuid.uuid4().hex[:8]}", "contents": f"{name} comment",
+                          "custom": {"prksComment": f"{name} comment"}}
+            self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
+                "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
+
+    def _make_video(self, side: str, made: dict[str, Any]) -> None:
+        made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"
+        made["id"] = self.ok(side, "POST", "/api/works", {
+            "title": made["name"], "source_kind": "video", "source_url": _VIDEO, "provider": "youtube",
+            "provider_id": "dQw4w9WgXcQ", "thumb_url": made["thumb"]})["id"]
+
+    def _make_item(self, side: str, made: dict[str, Any]) -> None:
+        with self.on(side):
+            uploaded = self.raw_upload(pdf_bytes(made["name"]), filename="upload.pdf")
+        self.assertEqual(uploaded.status, 201, uploaded.raw[:300])
+        made["id"] = uploaded.body["item"]["id"]
+
+    def _make_cursor(self, side: str, made: dict[str, Any]) -> None:
+        self.make(side, "item")
+        self.make(side, "item")
+        made["id"] = self.ok(side, "GET", "/api/processing-items?limit=1")["next_cursor"]
+        following = self.ok(side, "GET", f"/api/processing-items?limit=1&cursor={quote(made['id'], safe='')}")
+        made["next"] = following["items"][0]["id"]
+
+    def _make_backup(self, side: str, made: dict[str, Any]) -> None:
+        run = uuid.uuid4()
+        data = made["name"].encode()
+        with open(os.path.join(backup_jobs.archive_dir(self._storage.root), f"{run}{BACKUP_EXTENSION}"),
+                  "wb") as handle:
+            handle.write(data)
+        self.run_sql("INSERT INTO prks.backup_runs (id, library_id, state, finished_at, archive_bytes,"
+                     " archive_sha256) VALUES (%s, %s, 'published', now(), %s, %s)",
+                     (run, self.sides[side].library, len(data), hashlib.sha256(data).hexdigest()))
+        made["id"] = run.hex
 
     # -- the sweep -------------------------------------------------------------------
 
