@@ -22,7 +22,8 @@ class CIPinsTests(unittest.TestCase):
         )
         (self.root / "requirements-dev.txt").write_text(
             "playwright==1.63.0\nopenapi-core==0.23.1\nhypothesis==6.170.9\n"
-            "markdown-it-py==4.2.0\nmdurl==0.1.2\nrequests==2.34.2\nmutmut==3.8.1\npytest==9.2.0\n",
+            "markdown-it-py==4.2.0\nmdurl==0.1.2\nrequests==2.34.2\nmutmut==3.8.1\npytest==9.2.0\n"
+            "import-linter==2.17\n",
             encoding="utf-8",
         )
 
@@ -56,6 +57,9 @@ class CIPinsTests(unittest.TestCase):
             pins_for_profile(self.root, "docs"),
             ["markdown-it-py==4.2.0", "mdurl==0.1.2"],
         )
+
+    def test_imports_profile_installs_only_import_linter(self) -> None:
+        self.assertEqual(pins_for_profile(self.root, "imports"), ["import-linter==2.17"])
 
     def test_mutation_profile_adds_the_targets_test_imports_and_mutmut(self) -> None:
         self.assertEqual(

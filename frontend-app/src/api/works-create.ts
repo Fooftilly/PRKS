@@ -54,12 +54,6 @@ export interface WorkCreated {
   id: string
 }
 
-/**
- * Refusal codes `POST /api/works` names. Any other refusal carries its
- * server message only.
- */
-export type WorkCreateRefusalCode = 'FOLDER_NOT_FOUND' | 'PERSON_NOT_FOUND'
-
 const CREATE_ERROR = 'PRKS answered the create in an unexpected shape.'
 const ATTACH_ERROR = 'PRKS answered the tag attach in an unexpected shape.'
 

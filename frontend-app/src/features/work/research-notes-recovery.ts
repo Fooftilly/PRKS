@@ -8,7 +8,6 @@ import {
   closeRecoveryReview,
   createRecoveryPresenter,
   registerRecoveryReviewBridge,
-  requestRecoveryReviewClose,
   type ClassicRecoveryAdapter,
   type RecoveryOwner,
 } from '../editor-recovery/recovery-presenter'
@@ -61,10 +60,6 @@ export function openResearchNotesRecoveryReview(ctx: RecoveryOwner, opener: HTML
 
 export function closeResearchNotesRecoveryReview(modal?: Element | null): boolean {
   return closeRecoveryReview(modal)
-}
-
-export function requestResearchNotesRecoveryReviewClose(modal?: Element | null): boolean {
-  return requestRecoveryReviewClose(modal)
 }
 
 export function registerResearchNotesRecoveryBridge(root: Window & typeof globalThis): void {

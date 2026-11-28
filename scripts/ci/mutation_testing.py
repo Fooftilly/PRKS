@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Advisory mutation testing of selected pure PRKS modules (#651 B2).
 
-``mutmut`` changes one small piece of a module at a time (a comparison, a
-constant, a boolean operator) and reruns that module's unit tests. A mutant
+``mutmut`` (Python) and StrykerJS (TypeScript, ``ts-`` targets) change one
+small piece of a module at a time (a comparison, a constant, a boolean
+operator) and rerun that module's unit tests. A mutant
 the tests still pass on ("survived") is a behaviour change no test notices:
 either a missing assertion or a redundant line of code. Each target in
 :data:`TARGETS` names the modules to mutate and the fast, database-free tests
@@ -13,6 +14,10 @@ temporary workspace, writes mutmut's ``[mutmut]`` configuration there (mutmut
 reads only ``setup.cfg`` or ``pyproject.toml``), and runs with the
 ``mutation`` Hypothesis profile: derandomized, so a survivor is reproducible,
 and without the health check that mutmut's repeated in-process runs trip.
+A ``ts-`` target runs Stryker in place in the workspace's ``frontend-app``,
+because its tests read ``frontend/`` files that Stryker's own sandbox would
+not copy. It uses the checkout's ``frontend-app/node_modules`` (run
+``npm ci --prefix frontend-app`` first).
 
 Results are counts plus surviving mutant names (module and function), which
 name code, never data. Survivors never fail the run: they need review, and
@@ -30,9 +35,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
-import subprocess  # nosec B404 - fixed git and mutmut argv only
+import subprocess  # nosec B404 - fixed git, mutmut and Stryker argv only
 import sys
 import tempfile
 from collections import Counter
@@ -56,6 +62,19 @@ STATS_KEYS = (
 # so they are not copied.
 _UNCOPIED = AUDITED_CONFIG_FILES
 RUN_TIMEOUT_S = 1500
+_APP = "frontend-app/"
+STRYKER_REPORT = "reports/mutation/mutation.json"
+# Stryker's mutant statuses, folded into mutmut's STATS_KEYS. A mutant that
+# does not compile or crashes the runner is an invalid mutant, not a kill.
+_STRYKER_STATUS = {
+    "Killed": "killed",
+    "Survived": "survived",
+    "Timeout": "timeout",
+    "NoCoverage": "no_tests",
+    "Ignored": "skipped",
+    "CompileError": "skipped",
+    "RuntimeError": "skipped",
+}
 
 
 @dataclass(frozen=True)
@@ -67,6 +86,10 @@ class Target:
     # Tests that run a module as a subprocess: mutmut's trampolines only work
     # in-process, so these cannot judge a mutant and would fail the clean run.
     deselect: tuple[str, ...] = ()
+
+    @property
+    def stryker(self) -> bool:
+        return self.mutate[0].startswith(_APP)
 
 
 TARGETS: dict[str, Target] = {
@@ -97,6 +120,28 @@ TARGETS: dict[str, Target] = {
     "research-markup": Target(
         mutate=("backend/domain/research/research_markup.py",),
         tests=("tests/test_research_markup.py", "tests/test_research_markup_differential.py"),
+    ),
+    "ts-sync-reconcile": Target(
+        mutate=("frontend-app/src/sync/reconcile.ts",),
+        tests=(
+            "frontend-app/src/sync/reconcile.test.ts",
+            "frontend-app/src/sync/reconcile.order.test.ts",
+            "frontend-app/src/sync/reconcile.property.test.ts",
+        ),
+    ),
+    "ts-search-codec": Target(
+        mutate=("frontend-app/src/features/search/codec.ts",),
+        tests=(
+            "frontend-app/src/features/search/codec.test.ts",
+            "frontend-app/src/features/search/codec.property.test.ts",
+        ),
+    ),
+    "ts-workspace": Target(
+        mutate=("frontend-app/src/workspace/transitions.ts", "frontend-app/src/workspace/tree.ts"),
+        tests=(
+            "frontend-app/src/workspace/workspace.test.ts",
+            "frontend-app/src/workspace/workspace.property.test.ts",
+        ),
     ),
     "docs-only-ci": Target(
         mutate=("scripts/ci/docs_only.py", "scripts/ci/check_docs_only.py", "scripts/ci/wiki_links.py"),
@@ -133,8 +178,35 @@ def mutmut_config(target: Target, top_level: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def stryker_config(target: Target) -> dict[str, object]:
+    """Stryker's configuration for ``target``, relative to ``frontend-app``."""
+    return {
+        "testRunner": "vitest",
+        "vitest": {"configFile": "vitest.mutation.config.ts", "related": False},
+        "mutate": [path.removeprefix(_APP) for path in target.mutate],
+        "inPlace": True,
+        "coverageAnalysis": "perTest",
+        "reporters": ["json", "progress"],
+        "jsonReporter": {"fileName": STRYKER_REPORT},
+        "thresholds": {"high": 90, "low": 70, "break": None},
+        "tempDirName": ".stryker-tmp",
+        "cleanTempDir": True,
+    }
+
+
+def vitest_mutation_config(target: Target) -> str:
+    """A Vitest config that runs only ``target``'s tests."""
+    tests = ", ".join(json.dumps(path.removeprefix(_APP)) for path in target.tests)
+    return (
+        "import base from './vite.config'\n\n"
+        # node_modules is a symlink to the checkout's; keep the cache in the workspace.
+        "export default { ...base, cacheDir: '.vite-mutation', "
+        f"test: {{ ...base.test, fsModuleCachePath: '.vite-mutation/modules', include: [{tests}] }} }}\n"
+    )
+
+
 def prepare_workspace(root: Path, target: Target, workspace: Path) -> None:
-    """Copy the tracked tree into ``workspace`` and write its mutmut config."""
+    """Copy the tracked tree into ``workspace`` and write the runner's config."""
     tracked = _tracked(root)
     for name in target.mutate + target.tests:
         if name not in tracked:
@@ -151,6 +223,15 @@ def prepare_workspace(root: Path, target: Target, workspace: Path) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, dest)
         top_level.add(top)
+    if target.stryker:
+        app = workspace / _APP
+        (app / "stryker.config.json").write_text(json.dumps(stryker_config(target), indent=2), encoding="utf-8")
+        (app / "vitest.mutation.config.ts").write_text(vitest_mutation_config(target), encoding="utf-8")
+        modules = root / _APP / "node_modules"
+        if not modules.is_dir():
+            raise ValueError("frontend-app/node_modules is missing: run npm ci --prefix frontend-app")
+        (app / "node_modules").symlink_to(modules, target_is_directory=True)
+        return
     (workspace / "setup.cfg").write_text(
         mutmut_config(target, sorted(top_level)), encoding="utf-8"
     )
@@ -175,6 +256,24 @@ def validate_stats(stats: object) -> dict[str, int]:
     return clean
 
 
+def stryker_stats(report: object) -> tuple[dict[str, int], list[str]]:
+    """Counts in STATS_KEYS and ``file:line`` survivors from Stryker's JSON report."""
+    if not isinstance(report, dict) or not isinstance(report.get("files"), dict):
+        raise ValueError("unexpected Stryker report schema")
+    stats = {key: 0 for key in STATS_KEYS}
+    names: list[str] = []
+    for path, entry in report["files"].items():
+        for mutant in entry.get("mutants", []) if isinstance(entry, dict) else []:
+            status = mutant.get("status")
+            if status not in _STRYKER_STATUS:
+                raise ValueError(f"unknown Stryker mutant status {status!r}")
+            stats["total"] += 1
+            stats[_STRYKER_STATUS[status]] += 1
+            if status == "Survived":
+                names.append(f"{_APP}{path}:{mutant['location']['start']['line']}")
+    return validate_stats(stats), sorted(names, key=_natural)
+
+
 def survivors(results: str) -> list[str]:
     """Surviving mutant names from ``mutmut results`` output."""
     found = []
@@ -186,9 +285,16 @@ def survivors(results: str) -> list[str]:
 
 
 def by_function(names: list[str]) -> list[tuple[str, int]]:
-    """Survivor counts per mutated function (mutmut names are ``x_<func>__mutmut_<n>``)."""
+    """Survivor counts per mutated function (mutmut names are ``x_<func>__mutmut_<n>``).
+
+    Stryker names no function, so its ``file:line`` survivors count per line.
+    """
     counts = Counter(name.rsplit("__mutmut_", 1)[0] for name in names)
-    return sorted(counts.items())
+    return sorted(counts.items(), key=lambda item: _natural(item[0]))
+
+
+def _natural(text: str) -> list[str | int]:
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]
 
 
 def result_json(name: str, stats: dict[str, int], names: list[str]) -> str:
@@ -230,17 +336,21 @@ def summary(name: str, target: Target, stats: dict[str, int], names: list[str]) 
     if names:
         lines += ["", "| Surviving mutants in | Count |", "| --- | ---: |"]
         lines += [f"| `{func}` | {count} |" for func, count in by_function(names)]
-        lines += ["", f"Reproduce locally with `run {name} --keep DIR`, then "
-                  f"`show {name} <mutant> --workspace DIR`."]
+        if target.stryker:
+            lines += ["", f"Reproduce locally with `run {name} --keep DIR`; each mutant's diff is in "
+                      f"`DIR/{name}/{_APP}{STRYKER_REPORT}`."]
+        else:
+            lines += ["", f"Reproduce locally with `run {name} --keep DIR`, then "
+                      f"`show {name} <mutant> --workspace DIR`."]
     return "\n".join(lines) + "\n"
 
 
-def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
-    """Run mutmut in its own process group, so a timeout also stops its forked workers."""
-    env = {**os.environ, "PRKS_HYPOTHESIS_PROFILE": "mutation"}
-    argv = [sys.executable, "-m", "mutmut", *args]
-    with subprocess.Popen(  # nosec B603 - fixed interpreter and mutmut argv
-        argv, cwd=workspace, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+def _in_own_group(
+    argv: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
+) -> subprocess.CompletedProcess[str]:
+    """Run ``argv`` in its own process group, so a timeout also stops its forked workers."""
+    with subprocess.Popen(  # nosec B603 - fixed mutmut and Stryker argv only
+        argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True,
     ) as process:
         try:
@@ -253,9 +363,59 @@ def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subpro
     return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
 
+def _mutmut(workspace: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PRKS_HYPOTHESIS_PROFILE": "mutation"}
+    return _in_own_group([sys.executable, "-m", "mutmut", *args], workspace, env, timeout)
+
+
+def _stryker(workspace: Path, max_children: int) -> tuple[dict[str, int], list[str]] | None:
+    app = workspace / _APP
+    env = {**os.environ, "PRKS_STRYKER": "1"}
+    config_file = app / "stryker.config.json"
+    config = json.loads(config_file.read_text(encoding="utf-8"))
+    config["concurrency"] = int(max_children)
+    config_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    try:
+        # --no: never download Stryker; use the frontend-app install.
+        ran = _in_own_group(["npx", "--no", "stryker", "run"], app, env, RUN_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        print(f"Mutation run incomplete: Stryker exceeded {RUN_TIMEOUT_S} s", file=sys.stderr)
+        return None
+    report = app / STRYKER_REPORT
+    if ran.returncode or not report.is_file():
+        # The clean test run failed or Stryker crashed; its last lines name the test.
+        print("Mutation run incomplete: Stryker failed", file=sys.stderr)
+        print("\n".join((ran.stdout + ran.stderr).splitlines()[-40:]), file=sys.stderr)
+        return None
+    try:
+        return stryker_stats(json.loads(report.read_text(encoding="utf-8")))
+    except (ValueError, KeyError, TypeError) as exc:
+        print(f"Mutation run incomplete: {exc}", file=sys.stderr)
+        return None
+
+
+def _report(name: str, target: Target, stats: dict[str, int], names: list[str], write_json: bool) -> int:
+    if write_json:
+        _write_result(name, stats, names)
+    text = summary(name, target, stats, names)
+    print(text)
+    print("\n".join(names))
+    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step_summary:
+        with open(step_summary, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    return 0
+
+
 def run(name: str, workspace: Path, max_children: int, write_json: bool = False) -> int:
     target = TARGETS[name]
     prepare_workspace(ROOT, target, workspace)
+    if target.stryker:
+        counted = _stryker(workspace, max_children)
+        if counted is None:
+            print(f"Mutation run incomplete: {name}", file=sys.stderr)
+            return 1
+        return _report(name, target, *counted, write_json)
     try:
         ran = _mutmut(workspace, "run", "--max-children", str(max_children), timeout=RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -279,17 +439,7 @@ def run(name: str, workspace: Path, max_children: int, write_json: bool = False)
         print(f"Mutation run incomplete: {name}: mutmut results failed", file=sys.stderr)
         print("\n".join(results.stderr.splitlines()[-20:]), file=sys.stderr)
         return 1
-    names = survivors(results.stdout)
-    if write_json:
-        _write_result(name, stats, names)
-    text = summary(name, target, stats, names)
-    print(text)
-    print("\n".join(names))
-    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if step_summary:
-        with open(step_summary, "a", encoding="utf-8") as handle:
-            handle.write(text)
-    return 0
+    return _report(name, target, stats, survivors(results.stdout), write_json)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -311,6 +461,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name}: {', '.join(target.mutate)}")
         return 0
     if args.command == "show":
+        if TARGETS[args.target].stryker:
+            print(f"Stryker targets have no show: read {args.target}/{_APP}{STRYKER_REPORT} in the workspace",
+                  file=sys.stderr)
+            return 1
         shown = _mutmut(args.workspace / args.target, "show", args.mutant)
         print(shown.stdout or shown.stderr)
         return shown.returncode

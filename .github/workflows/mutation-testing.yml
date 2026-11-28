@@ -1,14 +1,15 @@
 name: Mutation testing (advisory)
 
-# mutmut changes one small piece of a pure module at a time and reruns that
-# module's unit tests (scripts/ci/mutation_testing.py lists the targets). A
-# survivor is a behaviour change no test noticed; the job summary names the
-# functions they are in. Survivors never fail the job: they need review and
-# some are equivalent. The job fails only when a run is incomplete. Not a
-# required check, and no pull_request run unless the mutation setup changes.
-# Scheduled results reach issues (scripts/ci/scheduled_report.py): one
-# standing report issue; scheduled-report.yml opens a failure issue when a
-# run is incomplete.
+# mutmut (Python) and StrykerJS (ts- targets) change one small piece of a
+# pure module at a time and rerun that module's unit tests
+# (scripts/ci/mutation_testing.py lists the targets). A survivor is a
+# behaviour change no test noticed; the job summary names the functions
+# (Stryker: lines) they are in. Survivors never fail the job: they need
+# review and some are equivalent. The job fails only when a run is
+# incomplete. Not a required check, and no pull_request run unless the
+# mutation setup changes. Scheduled results reach issues
+# (scripts/ci/scheduled_report.py): one standing report issue;
+# scheduled-report.yml opens a failure issue when a run is incomplete.
 on:
   workflow_dispatch:
   schedule:
@@ -24,6 +25,10 @@ on:
       - "requirements.txt"
       # The mutmut and pytest pins: a bump must prove the runner still works.
       - "requirements-dev.txt"
+      # The Stryker pins and the Vite config its Vitest run extends.
+      - "frontend-app/package.json"
+      - "frontend-app/package-lock.json"
+      - "frontend-app/vite.config.ts"
 
 permissions:
   contents: read
@@ -49,11 +54,14 @@ jobs:
       result-sync-envelope: ${{ steps.run.outputs.result-sync-envelope }}
       result-tag-color: ${{ steps.run.outputs.result-tag-color }}
       result-text-identity: ${{ steps.run.outputs.result-text-identity }}
+      result-ts-search-codec: ${{ steps.run.outputs.result-ts-search-codec }}
+      result-ts-sync-reconcile: ${{ steps.run.outputs.result-ts-sync-reconcile }}
+      result-ts-workspace: ${{ steps.run.outputs.result-ts-workspace }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        target: [byte-range, docs-only-ci, entity-ids, pdf-byte-mentions, research-markup, sync-envelope, tag-color, text-identity]
+        target: [byte-range, docs-only-ci, entity-ids, pdf-byte-mentions, research-markup, sync-envelope, tag-color, text-identity, ts-search-codec, ts-sync-reconcile, ts-workspace]
     steps:
       - name: Checkout PRKS
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +77,11 @@ jobs:
         # The research-markup differential compares against the JS renderer.
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version: ">=24.15.0 <25"
+
+      - name: Install the Vue toolchain and Stryker from the lockfile
+        if: startsWith(matrix.target, 'ts-')
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix frontend-app
 
       - name: Install pinned mutation-testing dependencies
         run: python scripts/ci/install_pinned_python.py mutation

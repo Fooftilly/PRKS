@@ -61,31 +61,34 @@ def recently_added_browse(db: Database, ctx: RequestContext, limit: int = RECENT
 
 
 def detail(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict]:
-    """``GET /api/works/:id`` without its Research refs; ``None`` for a missing Work.
+    """``GET /api/works/:id``; ``None`` for a missing Work.
 
-    The Work, its Tags, its annotations and the Research Note's wiki links
-    resolved to HTML come from one snapshot.
+    The Work, its Tags, its annotations, the Research Note's wiki links
+    resolved to HTML and its Research refs come from one snapshot.
     """
     from backend.domain.annotations import store as annotation_store
     from backend.domain.organization import links
+    from backend.domain.research import reindex
     from backend.domain.works import wiki_links
 
-    def read(scope: LibraryScope) -> Optional[tuple[dict, List[dict], Optional[str], List[dict]]]:
+    def read(scope: LibraryScope) -> Optional[tuple[dict, List[dict], Optional[str], List[dict], dict]]:
         found = queries.work(scope, work_id)
         if found is None:
             return None
         text = found.get("text_content")
         html_content = wiki_links.render(scope, text) if text else None
+        refs = reindex.research_refs(scope, work_id) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, work_id), html_content,
-                annotation_store.work_annotations(scope, work_id))
+                annotation_store.work_annotations(scope, work_id), refs)
 
     taken = library_query(db, ctx, read)
     if taken is None:
         return None
-    core, tags, html_content, annotations = taken
+    core, tags, html_content, annotations, refs = taken
     work = projection.work_detail(core)
     work["tags"] = tags
     work["annotations"] = json.dumps(annotations)
+    work["research_refs"] = refs
     if html_content is not None:
         work["html_content"] = html_content
     return work
