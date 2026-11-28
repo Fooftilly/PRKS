@@ -145,7 +145,7 @@
   "tests.e2e.test_app.WorkCreateWorkflowTests.test_video_valid_watch_and_short_urls_accepted": 3.113,
   "tests.e2e.test_app.WorkCreateWorkflowTests.test_youtube_details_fetch_never_fills_a_reopened_form": 3.134,
   "tests.e2e.test_app.WorkCreateWorkflowTests.test_youtube_source_details_and_playlist_live_in_disclosures": 3.023,
-  "tests.e2e.test_app.WorkDetailsPolishTests.test_details_modes_and_metadata_draft_survive_panel_tab_changes": 4.26,
+  "tests.e2e.test_app.WorkDetailsPolishTests.test_details_modes_and_metadata_draft_survive_a_panel_repaint": 4.26,
   "tests.e2e.test_app.WorkDetailsPolishTests.test_manage_tags_add_remove_existing_tag_stays_active_until_done": 4.695,
   "tests.e2e.test_app.WorkDetailsPolishTests.test_metadata_draft_isolated_to_its_work_context": 3.902,
   "tests.e2e.test_app.WorkDetailsPolishTests.test_metadata_invalid_date_blocks_save_and_marks_field": 3.083,

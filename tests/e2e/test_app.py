@@ -1195,7 +1195,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         self.assertEqual(page.locator("#meta-title").count(), 0)
         self.assertNotIn("Only Work A Draft", page.locator("#panel-content").inner_text())
 
-    def test_details_modes_and_metadata_draft_survive_panel_tab_changes(self):
+    def test_details_modes_and_metadata_draft_survive_a_panel_repaint(self):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         page.locator("#panel-content .card-title", has_text=WORK_A_TITLE).wait_for()
@@ -1220,6 +1220,10 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.locator('#panel-content .prks-segmented__btn[data-value="In Progress"]').click()
         page.locator("#meta-doc-type-trigger").click()
         page.locator('#panel-content .prks-doc-type-menu__option[data-value="book"]').click()
+        page.evaluate("() => { document.getElementById('meta-title').dataset.e2eOld = '1';"
+                      " prksRefreshFocusedRightPanel(); }")
+        page.wait_for_function("() => { const el = document.getElementById('meta-title');"
+                               " return !!el && !el.dataset.e2eOld; }")
         self.assertEqual(page.locator("#meta-title").input_value(), "Unsaved Work Title")
         self.assertEqual(page.locator("#meta-status").input_value(), "In Progress")
         self.assertEqual(page.locator("#meta-doc-type").input_value(), "book")
