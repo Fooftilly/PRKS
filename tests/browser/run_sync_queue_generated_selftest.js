@@ -8,8 +8,8 @@
  * Every sequence checks, after each step:
  * - each op_id the server receives was queued by an edit, and a cancelled
  *   (coalesced away) op_id is never sent;
- * - every delivery of an op_id carries the same envelope, so the ledger
- *   replays it and it takes effect at most once;
+ * - every send of an op_id after one that may have executed carries the
+ *   same envelope, so the ledger replays it and it takes effect at most once;
  * - the newest intent of every scope stays queued until its own op_id is
  *   ledgered, and no other row replaces it;
  * - once a live owner has drained, no row stays `syncing`.
@@ -186,6 +186,7 @@ async function createDevice(server) {
         server, store, cache, factory, delivered, reconcilers,
         online: true, fault: 'none', hung: false,
         created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
+        sent: new Map(), drifted: [],
         runtime: null,
         advance(ms) { clock += ms; },
     };
@@ -193,8 +194,21 @@ async function createDevice(server) {
         device.runtime = globalThis.createPrksSyncRuntime({ store, handlers, online: () => device.online,
             request: (path, init) => device.transport(JSON.parse(init.body)) });
     };
+    /* A request may have executed unless the server proves it never did: a 403
+     * admission refusal, or an unsatisfied dependency for an op_id not in the
+     * ledger. Every later send of such an op_id MUST repeat its envelope, even
+     * when no ledger row records it. */
+    function record(op) {
+        const proven = device.fault === 'refused' || (device.fault === 'unsatisfied' && !server.ledger.has(op.op_id));
+        if (proven) return;
+        const digest = JSON.stringify(op);
+        const first = device.sent.get(op.op_id);
+        if (first === undefined) device.sent.set(op.op_id, digest);
+        else if (first !== digest) device.drifted.push(op.op_id);
+    }
     device.transport = async function (op) {
         const respond = ([status, body]) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+        record(op);
         switch (device.fault) {
             case 'lost': server.serve(op); throw new Error('response lost');
             case 'duplicate': server.serve(op); return respond(server.serve(op));
@@ -384,7 +398,8 @@ async function checkSafety(device, live) {
         if (device.cancelled.has(id)) throw new Error('a cancelled op_id was sent: ' + id);
     }
     // The ledger keeps one effect per op_id only while every delivery of it carries the same envelope.
-    if (server.reused.length) throw new Error('an op_id was resent with another envelope: ' + server.reused[0]);
+    const drifted = server.reused.concat(device.drifted);
+    if (drifted.length) throw new Error('an op_id was resent with another envelope: ' + drifted[0]);
     const rows = await device.store.listOperations();
     for (const [scope, owed] of device.owed) {
         const holders = rows.filter(op => unsettled(op) && scopeOf(op) === scope);
@@ -557,6 +572,13 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'reload' },
         { kind: 'read', part: 'detail' },
         { kind: 'drain', fault: 'cache_fails' },
+    ],
+    // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
+    retry_after_unavailable: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'work:T-1', choice: 0 },
+        { kind: 'drain', fault: 'unavailable' },
+        { kind: 'drain', fault: 'none' },
     ],
 };
 
