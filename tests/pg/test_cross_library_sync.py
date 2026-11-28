@@ -31,7 +31,9 @@ from contextlib import contextmanager
 from typing import Any, Union
 
 from backend.domain.entity_ids import generate
+from backend.domain.identity import sessions
 from backend.domain.identity.authorization import AccessRefused, Refusal
+from backend.domain.identity.request_context import RequestContext
 from backend.domain.research import argument_rules
 from backend.sync import protocol
 from backend.sync.families import FamilyHandler
@@ -307,6 +309,19 @@ class CrossLibrarySyncTests(LedgerTestCase):
             facade_context.unbind(token)
             self.actor, self.device = saved
 
+    def same_device_elsewhere(self) -> Actor:
+        """A's user and device, signed in to a second Library where the user is also an owner."""
+        library_id = "LIB-" + uuid.uuid4().hex.upper()
+        self.sql("INSERT INTO prks.libraries (id, name) VALUES (%s, 'Second')", (library_id,))
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                 (library_id, self.actor.user_id))
+        new = self.db.command(lambda tx: sessions.create_session(tx, user_id=self.actor.user_id,
+                                                                  library_id=library_id))
+        valid = sessions.resolve_session(self.db, new.token.reveal())
+        assert valid is not None
+        ctx = RequestContext.for_session(valid, epoch=1, device_id=self.actor.device_id)
+        return Actor(library_id, self.actor.user_id, self.actor.device_id, ctx)
+
     def builders(self, operation: str) -> tuple[Builder, ...]:
         return BUILDERS.get(operation, (BY_OPERATION[operation].change,))
 
@@ -380,6 +395,22 @@ class CrossLibrarySyncTests(LedgerTestCase):
                     status, result = self.send(mine)
                     self.assertEqual((status, result["code"]), (200, "ACKNOWLEDGED"), result)
                     self.assertIs(result.get("changed", True), True, result)
+
+    def test_a_dependency_acknowledged_in_another_library_unlocks_nothing(self) -> None:
+        # One user and one device hold both Libraries: only the Library tells the two ledgers apart.
+        with self.acting(self.same_device_elsewhere()):
+            w = World(self)
+            theirs = w.op("MARK_WORK_OPENED", w.work(), {})
+            w.acked(theirs)
+        w = World(self)
+        work = w.work()
+        self.assertEqual(theirs["device_id"], self.device)
+        answer, effect = self.observe(self.send, w.op("MARK_WORK_OPENED", work, {}, depends_on=[theirs["op_id"]]))
+        self.assertEqual(answer, (400, {"code": "UNSATISFIED_DEPENDENCY"}))
+        self.assertTrue(effect.empty, effect)
+        mine = w.op("MARK_WORK_OPENED", work, {})
+        w.acked(mine)
+        w.acked(w.op("MARK_WORK_OPENED", work, {}, depends_on=[mine["op_id"]]))
 
     def test_every_identifier_input_has_a_case(self) -> None:
         for operation in sorted(protocol.supported_operations()):
