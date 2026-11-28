@@ -556,6 +556,7 @@ class AnswerTests(WorksAnswerTestCase):
             (work_id, {"status": "Someday"}),
             (work_id, {"thumb_page": 0}),
             (work_id, {"thumb_page": "abc"}),
+            (work_id, {"thumb_page": 2147483648}),
             (work_id, {"year": "y" * 51}),
             (work_id, {"title": "x" * (64 * 1024 + 1)}),
             (work_id, {"provider_id": "abc"}),

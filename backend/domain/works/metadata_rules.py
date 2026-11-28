@@ -357,6 +357,14 @@ class _IdentityCodec:
         return _IdentityCodec.is_valid_wire(value)
 
 
+# The column is a PostgreSQL integer.
+MAX_THUMB_PAGE = 2_147_483_647
+
+
+def _in_page_range(page: int) -> bool:
+    return 1 <= page <= MAX_THUMB_PAGE
+
+
 class _ThumbPageCodec:
     """A 1-based page number, or nothing at all.
 
@@ -384,7 +392,7 @@ class _ThumbPageCodec:
         if not stripped.isascii() or not stripped.isdigit():
             return None
         page = int(stripped)
-        return page if page >= 1 else None
+        return page if _in_page_range(page) else None
 
     @classmethod
     def is_valid_wire(cls, wire):
@@ -409,7 +417,7 @@ class _ThumbPageCodec:
         if isinstance(value, bool):
             return False
         if isinstance(value, int):
-            return value >= 1
+            return _in_page_range(value)
         return cls.is_valid_wire(value)
 
     @classmethod
@@ -422,7 +430,7 @@ class _ThumbPageCodec:
         if isinstance(value, bool):
             return ""
         if isinstance(value, int):
-            return str(value) if value >= 1 else ""
+            return str(value) if _in_page_range(value) else ""
         page = cls._parse(value)
         return str(page) if page is not None else ""
 
@@ -432,13 +440,18 @@ class _ThumbPageCodec:
         if isinstance(wire, bool):
             return None
         if isinstance(wire, int):
-            return wire if wire >= 1 else None
+            return wire if _in_page_range(wire) else None
         return cls._parse(wire)
 
 
 FIELD_CODECS = {
     "thumb_page": _ThumbPageCodec,
 }
+
+
+def thumb_page_or_none(value):
+    """A page number from any input, else None: a create or a Processing draft keeps no preferred page."""
+    return _ThumbPageCodec.to_database(value)
 
 
 def codec_for(field):

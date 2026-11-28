@@ -181,7 +181,9 @@ class RegistryTests(unittest.TestCase):
 
 class CodecTests(unittest.TestCase):
     def test_the_input_contract_is_explicit_for_page_and_identity_fields(self) -> None:
-        for value, accepted in ((3, True), ("3", True), (None, True), (0, False), ("1.5", False), (True, False)):
+        for value, accepted in ((3, True), ("3", True), (None, True), (0, False), ("1.5", False), (True, False),
+                                (meta.MAX_THUMB_PAGE, True), (meta.MAX_THUMB_PAGE + 1, False),
+                                (str(meta.MAX_THUMB_PAGE + 1), False)):
             with self.subTest(value=value):
                 self.assertIs(meta.is_valid_field_value("thumb_page", value), accepted)
         identity = meta.codec_for("title")
@@ -198,8 +200,15 @@ class CodecTests(unittest.TestCase):
             with self.subTest(wire=bad):
                 self.assertFalse(codec.is_valid_wire(bad))
                 self.assertIsNone(codec.to_database(bad))
-        self.assertEqual((codec.to_wire(None), codec.to_wire(3), codec.to_wire(0), codec.to_wire(True)),
-                         ("", "3", "", ""))
+        self.assertEqual((codec.to_wire(None), codec.to_wire(3), codec.to_wire(0), codec.to_wire(True),
+                          codec.to_wire(meta.MAX_THUMB_PAGE + 1)), ("", "3", "", "", ""))
+
+    def test_a_create_or_draft_page_outside_the_column_is_no_page(self) -> None:
+        for value, expected in ((3, 3), ("3", 3), (meta.MAX_THUMB_PAGE, meta.MAX_THUMB_PAGE),
+                                (meta.MAX_THUMB_PAGE + 1, None), (10**30, None), (True, None), (0, None),
+                                ("abc", None), (None, None), ("", None), (2.0, None)):
+            with self.subTest(value=value):
+                self.assertEqual(meta.thumb_page_or_none(value), expected)
 
     def test_doc_type_normalizes_to_the_canonical_set(self) -> None:
         self.assertEqual(sorted(meta.DOC_TYPE_SET), sorted(meta.DOC_TYPES))
