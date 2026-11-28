@@ -1,651 +1,647 @@
 {
   "version": 1,
   "kind": "implementation-order-full-plan",
-  "operation": "apply",
+  "operation": "check",
   "batches": [
     [
       {
-        "number": 465,
-        "order": 450,
+        "number": 591,
+        "order": 4780,
         "expected_before": null,
-        "reason": "Revalidate Research Notes failed-save feedback after #466; keep separate from #1491 conflict discard; coordinate #58.",
+        "reason": "Revalidate offline bulk reading-status operation under #58; preserve durable mutation semantics and single-Work parity.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1491,
-        "order": 490,
+        "number": 413,
+        "order": 4800,
         "expected_before": null,
-        "reason": "New reported Research Notes overwrite after conflict discard; sequence immediately after #609 and coordinate #466/#58.",
+        "reason": "Revalidate publisher deletion safeguards under #42/#57; separate destructive correctness from presentation.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 550,
-        "order": 3820,
+        "number": 971,
+        "order": 4820,
         "expected_before": null,
-        "reason": "Revalidate browser-local Library identity boundary after PostgreSQL/Asset migration under #310/#58; coordinate #466 and #1477.",
+        "reason": "Revalidate browser portrait freshness under #43; coordinate #522 and current cache invalidation.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 526,
-        "order": 3840,
+        "number": 879,
+        "order": 4840,
         "expected_before": null,
-        "reason": "Revalidate terminal dependency propagation and retry under durable sync contract #58; coordinate #466.",
+        "reason": "Revalidate cross-Work PDF annotation link navigation under #39/#50; coordinate #382/#594.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 504,
-        "order": 3860,
+        "number": 806,
+        "order": 4860,
         "expected_before": null,
-        "reason": "Verify PostgreSQL Work/Person/Folder detail read snapshots under #310/#38; close if existing coverage proves the retired SQLite finding.",
+        "reason": "Revalidate Person link resolution in Research Notes under #50; coordinate #124 and canonical mention rules.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 546,
-        "order": 3880,
+        "number": 788,
+        "order": 4880,
         "expected_before": null,
-        "reason": "Verify PostgreSQL Research Network projection snapshots under #310/#38; close if current transaction tests prove the old finding.",
+        "reason": "Revalidate Work-to-Argument source projection under #50; coordinate #546 and #615.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 578,
-        "order": 3900,
+        "number": 620,
+        "order": 4900,
         "expected_before": null,
-        "reason": "Verify PostgreSQL Research Graph canonical snapshot under #310/#38; coordinate #546 before adding tests.",
+        "reason": "Revalidate Processing filename-stem Title fallback under #40/#42; coordinate #615.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 493,
-        "order": 3920,
+        "number": 733,
+        "order": 4920,
         "expected_before": null,
-        "reason": "Revalidate missing full-text matches on extraction/index failure under #766; preserve clear incomplete-result semantics.",
+        "reason": "Revalidate post-import acknowledgement and navigation under #40/#58; distinguish local queue and server success.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1041,
-        "order": 3940,
+        "number": 565,
+        "order": 4940,
         "expected_before": null,
-        "reason": "Revalidate exact extraction cap and unread page reporting under #766/#39; coordinate #493 and #100.",
+        "reason": "Revalidate first-key input loss in command palette under #58; coordinate #1059/#439.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 500,
-        "order": 3960,
+        "number": 658,
+        "order": 4960,
         "expected_before": null,
-        "reason": "Revalidate bounded qpdf processing under #39/#57; assess current worker and subprocess path.",
+        "reason": "Revalidate Ctrl+K ownership inside Research Notes under #58; coordinate #1059/#173.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 577,
-        "order": 3980,
+        "number": 373,
+        "order": 4980,
         "expected_before": null,
-        "reason": "Revalidate durable managed-object deletion after #1448/#310; coordinate #57 and current Asset storage contract.",
+        "reason": "Revalidate stale New Folder/Group form state under #58; coordinate #602/#342.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 528,
-        "order": 4000,
+        "number": 602,
+        "order": 5000,
         "expected_before": null,
-        "reason": "Revalidate Research mention-index schema readiness under #310/#766; retire SQLite-specific assumptions.",
+        "reason": "Revalidate empty-title validation and default folder naming under #58; coordinate #373.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 494,
-        "order": 4020,
+        "number": 342,
+        "order": 5020,
         "expected_before": null,
-        "reason": "Revalidate canonical access date export under #41; keep separate from modification timestamps.",
+        "reason": "Revalidate untouched prefilled folder form dirty baseline under #58; coordinate #373.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 495,
-        "order": 4040,
+        "number": 604,
+        "order": 5040,
         "expected_before": null,
-        "reason": "Revalidate distinct citation keys under #41; coordinate #496 export correctness.",
+        "reason": "Revalidate ribbon folder parent defaults under #58; coordinate #827.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 496,
-        "order": 4060,
+        "number": 827,
+        "order": 5060,
         "expected_before": null,
-        "reason": "Revalidate BibLaTeX text escaping under #41; coordinate #494/#495 and export regression coverage.",
+        "reason": "Revalidate post-create navigation and parent context under #58; coordinate #604.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1059,
-        "order": 4080,
+        "number": 659,
+        "order": 5080,
         "expected_before": null,
-        "reason": "Revalidate ribbon and command-palette keyboard ownership under #179/#58; prevent duplicate actions.",
+        "reason": "Revalidate nonempty folder deletion explanation under #57/#58; preserve deletion safety.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 430,
-        "order": 4100,
+        "number": 771,
+        "order": 5100,
         "expected_before": null,
-        "reason": "Revalidate Processing card clipping under #40; coordinate managed-upload redesign rather than duplicate layout work.",
+        "reason": "Revalidate Work title propagation to tabs and browser title under #58; coordinate current shell.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 173,
-        "order": 4120,
+        "number": 782,
+        "order": 5120,
         "expected_before": null,
-        "reason": "Revalidate Research Notes toolbar and contextual actions under #58/#50; follow current editor contract.",
+        "reason": "Revalidate unused Tag management visibility under #58; coordinate #86/#421.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 33,
-        "order": 4140,
+        "number": 605,
+        "order": 5140,
         "expected_before": null,
-        "reason": "Revalidate creation feedback under #58; distinguish durable local acceptance from server acknowledgement.",
+        "reason": "Revalidate folder-tag result projection under #58; coordinate #782 and #421.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 36,
-        "order": 4160,
+        "number": 585,
+        "order": 5160,
         "expected_before": null,
-        "reason": "Revalidate Research Notes discoverability under #50/#58; preserve Work-scoped authoring.",
+        "reason": "Revalidate selection-mode navigation and preservation under #58; coordinate #437.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 34,
-        "order": 4180,
+        "number": 378,
+        "order": 5180,
         "expected_before": null,
-        "reason": "Revalidate Research Graph sparse-state guidance under #50; coordinate current Graph behavior.",
+        "reason": "Revalidate annotation drawer toggle occlusion under #39; coordinate #444/#393.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 31,
-        "order": 4200,
+        "number": 380,
+        "order": 5200,
         "expected_before": null,
-        "reason": "Revalidate empty Folder Library entry actions under #58/#38; coordinate first-run UX.",
+        "reason": "Revalidate annotation popup sizing and save behavior under #39; preserve annotation durability.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 484,
-        "order": 4220,
+        "number": 486,
+        "order": 5220,
         "expected_before": null,
-        "reason": "Revalidate Research response target projection and display under #50; coordinate #546.",
+        "reason": "Revalidate narrow split fallback tab identity and accessible actions under #58; coordinate #444/#445.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 100,
-        "order": 4240,
+        "number": 410,
+        "order": 5240,
         "expected_before": null,
-        "reason": "Revalidate linear PDF extraction bookkeeping under #765/#766; coordinate exact-cap issue #1041.",
+        "reason": "Revalidate editor residue after research navigation under #179/#50.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 120,
-        "order": 4260,
+        "number": 404,
+        "order": 5260,
         "expected_before": null,
-        "reason": "Revalidate PDF coordination registry bounds under #310/#765 after storage changes.",
+        "reason": "Revalidate research edit form control sizing under #50; coordinate #405.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 522,
-        "order": 4280,
+        "number": 567,
+        "order": 5280,
         "expected_before": null,
-        "reason": "Revalidate thumbnail and Person portrait read admission under #310/#765; measure contention before changes.",
+        "reason": "Revalidate graph suggestion dismissal after selection under #50; coordinate #409.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 126,
-        "order": 4300,
+        "number": 828,
+        "order": 5300,
         "expected_before": null,
-        "reason": "Revalidate managed-object reference lookup after #1448/#310; avoid reviving retired path identity.",
+        "reason": "Revalidate Graph filter preservation across navigation under #50/#58; coordinate #409.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 124,
-        "order": 4320,
+        "number": 606,
+        "order": 5320,
         "expected_before": null,
-        "reason": "Revalidate wiki-link batch resolution under #765/#766; preserve exact entity resolution.",
+        "reason": "Revalidate graph focus framing under #50; coordinate #409 and #828.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 128,
-        "order": 4340,
+        "number": 564,
+        "order": 5340,
         "expected_before": null,
-        "reason": "Revalidate normalized Concept lookup under #765/#766 and PostgreSQL identity rules.",
+        "reason": "Revalidate research list filter preservation under #50/#58; coordinate #407/#434.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 130,
-        "order": 4360,
+        "number": 1024,
+        "order": 5360,
         "expected_before": null,
-        "reason": "Revalidate mention reconciliation during research deletion under #765/#766; coordinate #528.",
+        "reason": "Revalidate exact-entity command palette ranking under #766/#58; coordinate #439.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 137,
-        "order": 4380,
+        "number": 830,
+        "order": 5380,
         "expected_before": null,
-        "reason": "Revalidate bounded hierarchy mutation validation under #765/#50; preserve cycle checks.",
+        "reason": "Revalidate skip navigation accessibility under #38/#58; preserve focus semantics.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 125,
-        "order": 4400,
+        "number": 566,
+        "order": 5400,
         "expected_before": null,
-        "reason": "Revalidate Argument catalog relationship query count under #765/#50; coordinate #546.",
+        "reason": "Review keyboard shortcut coverage and reference under #58; coordinate #439 and existing shortcuts.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 141,
-        "order": 4420,
+        "number": 88,
+        "order": 5420,
         "expected_before": null,
-        "reason": "Revalidate Concept catalog aggregates under #765/#50; measure current PostgreSQL query path.",
+        "reason": "Revalidate command palette destination coverage under #58; coordinate #439.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 491,
-        "order": 4440,
+        "number": 83,
+        "order": 5440,
         "expected_before": null,
-        "reason": "Revalidate Research Graph size limits under #765/#50; coordinate #578.",
+        "reason": "Revalidate accessible compact ribbon controls under #58; coordinate #416.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 492,
-        "order": 4460,
+        "number": 398,
+        "order": 5460,
         "expected_before": null,
-        "reason": "Revalidate bounded Research Notes reconciliation under #765/#766; coordinate #528.",
+        "reason": "Revalidate New File split-menu alignment under #58; coordinate #416.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 99,
-        "order": 4480,
+        "number": 351,
+        "order": 5480,
         "expected_before": null,
-        "reason": "Revalidate publisher alias search amplification under #765/#42; coordinate #186.",
+        "reason": "Revalidate sidebar route context after opening Work under #58; coordinate #416.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 186,
-        "order": 4500,
+        "number": 81,
+        "order": 5500,
         "expected_before": null,
-        "reason": "Revalidate Publisher catalog query count under #765/#42; coordinate #99.",
+        "reason": "Revalidate sidebar overflow and important destinations under #38/#58; coordinate #416.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 153,
-        "order": 4520,
+        "number": 121,
+        "order": 5520,
         "expected_before": null,
-        "reason": "Revalidate Person Group catalog aggregate counts under #765/#43; coordinate #278.",
+        "reason": "Revalidate live theme changes without state loss under #179/#58; coordinate #416.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 155,
-        "order": 4540,
+        "number": 411,
+        "order": 5540,
         "expected_before": null,
-        "reason": "Revalidate Folder catalog aggregates under #765/#58; coordinate #277.",
+        "reason": "Revalidate selected and focus states for display toggle under #38/#58.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 156,
-        "order": 4560,
+        "number": 95,
+        "order": 5560,
         "expected_before": null,
-        "reason": "Revalidate Work role projection query shape under #765/#310; coordinate #504.",
+        "reason": "Revalidate contextual help density under #38/#58; preserve necessary instructions.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 157,
-        "order": 4580,
+        "number": 396,
+        "order": 5580,
         "expected_before": null,
-        "reason": "Revalidate Playlist catalog counts under #765/#58; preserve aggregate semantics.",
+        "reason": "Review linked-Person edit workflow under #43/#58; coordinate #433.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 158,
-        "order": 4600,
+        "number": 397,
+        "order": 5600,
         "expected_before": null,
-        "reason": "Revalidate composite sync revision query scalability under #765/#58; preserve ledger contract.",
+        "reason": "Review Work delete action placement under #57; retain destructive-operation safeguards.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 159,
-        "order": 4620,
+        "number": 399,
+        "order": 5620,
         "expected_before": null,
-        "reason": "Revalidate Tag usage aggregate counts under #765/#58; coordinate #1068.",
+        "reason": "Review Playlist delete action placement under #57/#58; coordinate #436.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 277,
-        "order": 4640,
+        "number": 412,
+        "order": 5640,
         "expected_before": null,
-        "reason": "Revalidate Folder detail child-count query amplification under #765/#58; coordinate #155.",
+        "reason": "Review local Person portrait intake under #43/#310; coordinate #971 and Asset rules.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 278,
-        "order": 4660,
+        "number": 414,
+        "order": 5660,
         "expected_before": null,
-        "reason": "Revalidate Person Group child-count query amplification under #765/#43; coordinate #153.",
+        "reason": "Review profile template editing under #43; coordinate #415/#433.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 127,
-        "order": 4680,
+        "number": 415,
+        "order": 5680,
         "expected_before": null,
-        "reason": "Revalidate bounded Playlist reorder persistence under #765/#58; preserve aggregate revision rules.",
+        "reason": "Review Person profile action visibility under #43; coordinate #414/#433.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 511,
-        "order": 4700,
+        "number": 584,
+        "order": 5700,
         "expected_before": null,
-        "reason": "Revalidate IndexedDB sync drain complexity under #765/#58; coordinate #526 and #158.",
+        "reason": "Revalidate Publisher canonical rename under #42; preserve alias and Work relations.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 525,
-        "order": 4720,
+        "number": 563,
+        "order": 5720,
         "expected_before": null,
-        "reason": "Revalidate Folder tree traversal and filter complexity under #765/#58; coordinate #155/#277.",
+        "reason": "Revalidate long Tag labels and action visibility under #58; coordinate #421.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1068,
-        "order": 4740,
+        "number": 86,
+        "order": 5740,
         "expected_before": null,
-        "reason": "Measure PostgreSQL bulk Work–Tag query amplification under #765/#310; preserve per-link revision and transaction rules.",
+        "reason": "Review empty Tags creation affordance under #58; coordinate #782/#421.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 70,
-        "order": 4760,
+        "number": 149,
+        "order": 5760,
         "expected_before": null,
-        "reason": "Revalidate startup/import side effects under #179/#38; coordinate current dependency and packaging contracts.",
+        "reason": "Revalidate long Folder title rendering under #58; coordinate #420.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      }
+    ],
+    [
+      {
+        "number": 225,
+        "order": 5780,
+        "expected_before": null,
+        "reason": "Revalidate empty publication section under #42/#60; preserve applicable metadata.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 82,
+        "order": 5800,
+        "expected_before": null,
+        "reason": "Review quick Person creation scope under #43; coordinate #433.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 587,
+        "order": 5820,
+        "expected_before": null,
+        "reason": "Review Saved View criteria and update workflow under #58; coordinate #421.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 588,
+        "order": 5840,
+        "expected_before": null,
+        "reason": "Review reading status access under #61/#58; coordinate #437.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 730,
+        "order": 5860,
+        "expected_before": null,
+        "reason": "Review cross-device reading progress under #61/#310; preserve account and Work scope.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 416,
+        "order": 5880,
+        "expected_before": null,
+        "reason": "Reconcile candidate global shell redesign with current DESIGN and #179/#58 before any dependent redesign; no implementation authorization.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 445,
+        "order": 5900,
+        "expected_before": null,
+        "reason": "Review split layout redesign after #416 and verified functional split fixes; preserve Main ownership under #58.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 615,
+        "order": 5920,
+        "expected_before": null,
+        "reason": "Perform v0.9 browser feature-completion acceptance after functional work; decide which candidate UX items actually gate release.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 102,
+        "order": 5940,
+        "expected_before": null,
+        "reason": "Refresh README and screenshots under #38/#48 against stable browser workflows; coordinate release documentation.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 616,
+        "order": 5960,
+        "expected_before": null,
+        "reason": "Perform stable v1.0 release acceptance after #615; preserve compatibility and maintainer release gates.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      }
+    ],
+    [
+      {
+        "number": 418,
+        "order": 5980,
+        "expected_before": null,
+        "reason": "Review candidate search redesign under #416/#766 after core search correctness; avoid duplicate search platform work.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 419,
+        "order": 6000,
+        "expected_before": null,
+        "reason": "Review candidate Home route under #416/#61; coordinate first-run experience and #142.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 420,
+        "order": 6020,
+        "expected_before": null,
+        "reason": "Review candidate Folder layout under #416/#58 after functional folder fixes.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 421,
+        "order": 6040,
+        "expected_before": null,
+        "reason": "Review candidate Tags and Saved Views layout under #416/#58 after functional catalog fixes.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 433,
+        "order": 6060,
+        "expected_before": null,
+        "reason": "Review candidate People layout under #416/#43 after functional Person fixes.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 405,
+        "order": 6080,
+        "expected_before": null,
+        "reason": "Review unified research edit model under #50/#179; coordinate #404 and detail redesign.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 407,
+        "order": 6100,
+        "expected_before": null,
+        "reason": "Review research index hierarchy under #50; reconcile overlapping #434 before work.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 408,
+        "order": 6120,
+        "expected_before": null,
+        "reason": "Review research detail hierarchy under #50; reconcile overlapping #434/#435 before work.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 434,
+        "order": 6140,
+        "expected_before": null,
+        "reason": "Review candidate Concept layout under #416/#50 after #405/#407/#408 disposition.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 435,
+        "order": 6160,
+        "expected_before": null,
+        "reason": "Review candidate Position layout under #416/#50 after #405/#408 disposition.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      }
+    ],
+    [
+      {
+        "number": 409,
+        "order": 6180,
+        "expected_before": null,
+        "reason": "Review Graph relationship semantics and layout under #50 after functional graph fixes.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 436,
+        "order": 6200,
+        "expected_before": null,
+        "reason": "Review candidate Playlist layout under #416/#58 after playlist correctness work.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 437,
+        "order": 6220,
+        "expected_before": null,
+        "reason": "Review candidate Progress layout under #416/#61 after #591 and bulk status correctness.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 438,
+        "order": 6240,
+        "expected_before": null,
+        "reason": "Review candidate Recently Opened layout under #416/#61; coordinate #730.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 439,
+        "order": 6260,
+        "expected_before": null,
+        "reason": "Review candidate palette grouping and preview under #416/#58/#766 after keyboard and ranking fixes.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 1477,
+        "order": 6280,
+        "expected_before": null,
+        "reason": "Design offline capture after stable browser foundation #616; coordinate #40/#59/#58/#310 and identity safety.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 618,
+        "order": 6300,
+        "expected_before": null,
+        "reason": "Define and verify Web v2.0 acceptance after stable v1.0 and approved advanced browser slices.",
+        "roadmap_checked": true,
+        "overlap_checked": true
+      },
+      {
+        "number": 617,
+        "order": 6320,
+        "expected_before": null,
+        "reason": "Evaluate native desktop clients only after #618; reuse canonical authenticated API under #310.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ]
-  ],
-  "manifest": {
-    "batches": [
-      {
-        "digest": "0fefdf8068f2e4fb7df6cd30e37cd5d4a04f60b20c4fc21f08ae004d3b9865ef",
-        "items": [
-          [
-            465,
-            450
-          ],
-          [
-            1491,
-            490
-          ],
-          [
-            550,
-            3820
-          ],
-          [
-            526,
-            3840
-          ],
-          [
-            504,
-            3860
-          ],
-          [
-            546,
-            3880
-          ],
-          [
-            578,
-            3900
-          ],
-          [
-            493,
-            3920
-          ],
-          [
-            1041,
-            3940
-          ],
-          [
-            500,
-            3960
-          ]
-        ]
-      },
-      {
-        "digest": "79101eba4f74fccf9bf5632ac8bb1018e2e78d2d98da096fba5a7e4f1c3f2f9b",
-        "items": [
-          [
-            577,
-            3980
-          ],
-          [
-            528,
-            4000
-          ],
-          [
-            494,
-            4020
-          ],
-          [
-            495,
-            4040
-          ],
-          [
-            496,
-            4060
-          ],
-          [
-            1059,
-            4080
-          ],
-          [
-            430,
-            4100
-          ],
-          [
-            173,
-            4120
-          ],
-          [
-            33,
-            4140
-          ],
-          [
-            36,
-            4160
-          ]
-        ]
-      },
-      {
-        "digest": "36d40844072d6ad8d8a1faef01a3b5f2226afc30772ccb277c19b21440117475",
-        "items": [
-          [
-            34,
-            4180
-          ],
-          [
-            31,
-            4200
-          ],
-          [
-            484,
-            4220
-          ],
-          [
-            100,
-            4240
-          ],
-          [
-            120,
-            4260
-          ],
-          [
-            522,
-            4280
-          ],
-          [
-            126,
-            4300
-          ],
-          [
-            124,
-            4320
-          ],
-          [
-            128,
-            4340
-          ],
-          [
-            130,
-            4360
-          ]
-        ]
-      },
-      {
-        "digest": "e32fc34f82faa4e9797a06c6c9a8ae4358bfe5f553b295b514beb1cac5af2a22",
-        "items": [
-          [
-            137,
-            4380
-          ],
-          [
-            125,
-            4400
-          ],
-          [
-            141,
-            4420
-          ],
-          [
-            491,
-            4440
-          ],
-          [
-            492,
-            4460
-          ],
-          [
-            99,
-            4480
-          ],
-          [
-            186,
-            4500
-          ],
-          [
-            153,
-            4520
-          ],
-          [
-            155,
-            4540
-          ],
-          [
-            156,
-            4560
-          ]
-        ]
-      },
-      {
-        "digest": "2fde0456e8613f42f3ce56006b7b29f5686e6bea46dfa72b254471cf7cb96a6b",
-        "items": [
-          [
-            157,
-            4580
-          ],
-          [
-            158,
-            4600
-          ],
-          [
-            159,
-            4620
-          ],
-          [
-            277,
-            4640
-          ],
-          [
-            278,
-            4660
-          ],
-          [
-            127,
-            4680
-          ],
-          [
-            511,
-            4700
-          ],
-          [
-            525,
-            4720
-          ],
-          [
-            1068,
-            4740
-          ],
-          [
-            70,
-            4760
-          ]
-        ]
-      }
-    ],
-    "field": {
-      "id": "PVTF_lAHOAsc2_s4BkAo3zhrqP3o",
-      "name": "Implementation Order"
-    },
-    "schema": "prks-project3-order-manifest/v1"
-  }
+  ]
 }
