@@ -6,7 +6,8 @@ inputs). It reads no store, so equal inputs give byte-identical text.
 
 Metadata is plain text. Each field kind has its own writer: text and list
 items (names, places) show every TeX-special character as a symbol, URLs and
-DOIs stay verbatim, and cite keys keep only safe characters.
+valid DOIs stay verbatim, an invalid DOI goes to ``note`` as text, and cite
+keys keep only safe characters.
 """
 
 from __future__ import annotations
@@ -118,8 +119,13 @@ _TEXT_REPLACEMENTS = {
 }
 _NAME_AND_RE = re.compile(r"(?:^|\s)and(?:\s|$)", re.IGNORECASE)
 # Characters a verbatim field cannot hold as they are: a brace would end the
-# field, and whitespace or a backslash is no part of a URL or DOI.
+# field, and whitespace or a backslash is no part of a URL.
 _VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\s]")
+# "10." registrant "/" suffix. A percent-encoded DOI is another DOI, so a DOI
+# that a verbatim field cannot hold as typed is not written to ``doi``.
+_DOI_RE = re.compile(r"10\.[0-9]+(?:\.[0-9]+)*/[^\s{}\\\x00-\x1f\x7f-\x9f]+")
+_DOI_RESOLVER_RE = re.compile(r"(?:doi:\s*|https?://(?:dx\.)?doi\.org/)", re.IGNORECASE)
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]")
 
 
 def _bibtex_text(value: Any) -> str:
@@ -199,9 +205,27 @@ def _bibtex_access_date(value: Any) -> str:
 
 
 def _bibtex_verbatim(value: Any) -> str:
-    """A URL or DOI for a verbatim field: kept as typed, unsafe characters percent-encoded."""
+    """A URL for a verbatim field: kept as typed, unsafe characters percent-encoded."""
     return _VERBATIM_UNSAFE_RE.sub(lambda m: "".join(f"%{b:02X}" for b in m.group().encode("utf-8")),
                                    str(value or "").strip())
+
+
+def _bibtex_doi(value: Any) -> tuple[str, str]:
+    """``(doi, note)`` for a stored DOI: a valid DOI for ``doi``, else the stored text for ``note``."""
+    text = str(value or "").strip()
+    if not text:
+        return "", ""
+    resolver = _DOI_RESOLVER_RE.match(text)
+    doi = text[resolver.end():] if resolver else text
+    if _DOI_RE.fullmatch(doi):
+        return doi, ""
+    return "", "Invalid DOI: " + text
+
+
+def _bibtex_note(parts: List[str]) -> str:
+    """Note parts as one text field; whitespace runs are one space and control characters U+FFFD."""
+    joined = "; ".join(re.sub(r"\s+", " ", _CONTROL_RE.sub("\ufffd", part)).strip() for part in parts)
+    return _bibtex_text(joined)
 
 
 def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
@@ -318,8 +342,13 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  pages = {{{esc(work['pages'])}}},\n"
     if work.get('isbn') and _export("isbn"):
         bibtex += f"  isbn = {{{esc(work['isbn'])}}},\n"
-    if work.get('doi') and _export("doi"):
-        bibtex += f"  doi = {{{_bibtex_verbatim(work['doi'])}}},\n"
+    notes: List[str] = []
+    if _export("doi"):
+        doi, invalid_doi = _bibtex_doi(work.get("doi"))
+        if doi:
+            bibtex += f"  doi = {{{doi}}},\n"
+        if invalid_doi:
+            notes.append(invalid_doi)
     # BibLaTeX: url + urldate for @online; optional url for other types (e.g. PDF saved from web).
     url = _bibtex_verbatim(work.get("source_url"))
     urldate = _bibtex_access_date(work.get("urldate"))
@@ -328,6 +357,8 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
             bibtex += f"  url = {{{url}}},\n"
         if urldate and (url or entry_type == "online"):
             bibtex += f"  urldate = {{{urldate}}},\n"
+    if notes:
+        bibtex += f"  note = {{{_bibtex_note(notes)}}},\n"
     if work.get('abstract') and _export("abstract"):
         bibtex += f"  abstract = {{{esc(work['abstract'])}}},\n"
     bibtex += "}"

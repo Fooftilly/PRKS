@@ -433,6 +433,38 @@ class AnswerTests(BibtexTestCase):
         self.assertIn("  doi = {10.1000/a_b<c>;d#e%},\n", entry)
         self.assertIn("  url = {https://example.org/a_b%20c?q=1&r=#f%7Bx%7D%5Cy},\n", entry)
 
+    def test_an_invalid_doi_goes_to_note_in_single_and_batch_exports(self) -> None:
+        cases = (
+            ("10.1000/xyz", "  doi = {10.1000/xyz},\n", None),
+            ("10.1000/a b{c}", None, "  note = {Invalid DOI: 10.1000/a b\\{c\\}},\n"),
+            ("10.1000/a\nb", None, "  note = {Invalid DOI: 10.1000/a b},\n"),
+            ("   ", None, None),
+        )
+        works = [self.work(f"DOI {index}", year="2000", doi=doi) for index, (doi, _, _) in enumerate(cases)]
+        stored_before = [self.stored_doi(work) for work in works]
+        batch = work_commands.citations(self.db, self.ctx, {"work_ids": works, "format": "bibtex"})["text"]
+        batch_entries = batch.split("\n\n")
+        self.assertEqual(len(batch_entries), len(cases))
+        for work, batch_entry, (stored, doi_line, note_line) in zip(works, batch_entries, cases):
+            with self.subTest(doi=stored):
+                single = self.bibtex(work)
+                # The batch gives each entry a distinct cite key.
+                self.assertEqual(batch_entry.split("\n", 1)[1], single.split("\n", 1)[1])
+                assert_one_bibtex_entry(self, single)
+                if doi_line:
+                    self.assertIn(doi_line, single)
+                else:
+                    self.assertNotIn("  doi = ", single)
+                if note_line:
+                    self.assertIn(note_line, single)
+                else:
+                    self.assertNotIn("  note = ", single)
+        self.assertEqual([self.stored_doi(work) for work in works], stored_before)
+
+    def stored_doi(self, work: str) -> Any:
+        return self.sql("SELECT m.doi FROM prks.manifestations m WHERE m.library_id = %s AND m.work_id = %s",
+                        (self.actor.library_id, work))
+
     def test_the_access_date_is_the_stored_one(self) -> None:
         work = self.work("Accessed", doc_type="online", year="2001", source_kind="pdf",
                          source_url="https://example.org/a")
@@ -675,7 +707,8 @@ class AnswerTests(BibtexTestCase):
     def test_every_export_field_toggle(self) -> None:
         work = self.work("Everything", doc_type="misc", year="2000", publisher="P", location="L1; L2",
                               edition="3", journal="J", volume="V", issue="N", pages="1-2", isbn="I",
-                              doi="D", abstract="A", source_kind="pdf", source_url="https://example.org/everything")
+                              doi="10.1000/d", abstract="A", source_kind="pdf",
+                              source_url="https://example.org/everything")
         for role in ("Author", "Editor", "Translator", "Introduction", "Foreword", "Afterword"):
             self.credit(work, self.person(role, first_name="F", last_name=role), role)
         self.accessed_on(work, "2001-02-03")

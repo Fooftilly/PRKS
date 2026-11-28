@@ -1,0 +1,121 @@
+"""BibLaTeX entries from a citation record, without a database (``backend.domain.works.bibtex_format``)."""
+
+from __future__ import annotations
+
+import copy
+import unittest
+
+from backend.domain.works import bibtex_format
+from backend.domain.works.bibtex_format import format_bibtex
+from tests.bibtex_entry import assert_one_bibtex_entry
+
+
+def field_lines(text: str, name: str) -> list[str]:
+    return [line for line in text.splitlines() if line.startswith(f"  {name} = ")]
+
+
+class EntryTestCase(unittest.TestCase):
+    def entry(self, work: dict, export_fields: dict | None = None) -> str:
+        record = {"title": "T", "year": "2000", "doc_type": "article", **work}
+        text = format_bibtex(record, [], export_fields or {}, video=False)
+        assert_one_bibtex_entry(self, text)
+        return text
+
+
+class DoiTests(EntryTestCase):
+    def test_a_valid_doi_is_written_unchanged(self) -> None:
+        for stored, doi in (
+            ("10.1000/xyz", "10.1000/xyz"),
+            ("10.1000/a_b<c>;d#e%", "10.1000/a_b<c>;d#e%"),
+            ("10.1000.5/a%20b", "10.1000.5/a%20b"),
+            ("  10.1000/xyz\n", "10.1000/xyz"),
+            ("https://doi.org/10.1000/xyz", "10.1000/xyz"),
+            ("http://dx.doi.org/10.1000/xyz", "10.1000/xyz"),
+            ("doi: 10.1000/xyz", "10.1000/xyz"),
+            ("DOI:10.1000/xyz", "10.1000/xyz"),
+        ):
+            with self.subTest(stored=stored):
+                text = self.entry({"doi": stored})
+                self.assertEqual(field_lines(text, "doi"), [f"  doi = {{{doi}}},"])
+                self.assertEqual(field_lines(text, "note"), [])
+
+    def test_an_invalid_doi_is_kept_as_text_in_note(self) -> None:
+        for stored, note in (
+            ("10.1000/a b", "Invalid DOI: 10.1000/a b"),
+            ("10.1000/a\tb", "Invalid DOI: 10.1000/a b"),
+            ("10.1000/a\nb", "Invalid DOI: 10.1000/a b"),
+            ("10.1000/a\x01b", "Invalid DOI: 10.1000/a�b"),
+            ("10.1000/{x}", "Invalid DOI: 10.1000/\\{x\\}"),
+            ("10.1000/a\\b", "Invalid DOI: 10.1000/a\\textbackslash{}b"),
+            ("10.1000/50% & #1_$", "Invalid DOI: 10.1000/50\\% \\& \\#1\\_\\$"),
+            ("10.1000/", "Invalid DOI: 10.1000/"),
+            ("10./x", "Invalid DOI: 10./x"),
+            ("abc", "Invalid DOI: abc"),
+            ("https://example.org/10.1000/x", "Invalid DOI: https://example.org/10.1000/x"),
+            ("  not a doi  ", "Invalid DOI: not a doi"),
+        ):
+            with self.subTest(stored=stored):
+                text = self.entry({"doi": stored})
+                self.assertEqual(field_lines(text, "doi"), [])
+                self.assertEqual(field_lines(text, "note"), [f"  note = {{{note}}},"])
+                self.assertNotIn("%20", text)
+
+    def test_an_empty_or_blank_doi_writes_nothing(self) -> None:
+        for stored in (None, "", " ", "\t\n "):
+            with self.subTest(stored=repr(stored)):
+                text = self.entry({"doi": stored})
+                self.assertEqual(field_lines(text, "doi"), [])
+                self.assertEqual(field_lines(text, "note"), [])
+
+    def test_the_doi_toggle_also_controls_the_note(self) -> None:
+        for stored in ("10.1000/xyz", "10.1000/a b"):
+            with self.subTest(stored=stored):
+                text = self.entry({"doi": stored}, {"doi": False})
+                self.assertEqual(field_lines(text, "doi") + field_lines(text, "note"), [])
+
+    def test_the_note_comes_before_the_abstract(self) -> None:
+        text = self.entry({"doi": "bad doi", "abstract": "A"})
+        self.assertLess(text.index("  note = "), text.index("  abstract = "))
+
+    def test_the_record_is_not_changed(self) -> None:
+        for stored in ("10.1000/xyz", " https://doi.org/10.1000/a b ", ""):
+            with self.subTest(stored=stored):
+                record = {"title": "T", "doi": stored}
+                before = copy.deepcopy(record)
+                format_bibtex(record, [], {}, video=False)
+                self.assertEqual(record, before)
+
+
+class NoteTests(unittest.TestCase):
+    """PRKS stores no note, so ``note`` holds only parts the export writes; each part is kept."""
+
+    def test_every_part_is_kept_in_order(self) -> None:
+        self.assertEqual(bibtex_format._bibtex_note(["First  part", "Invalid DOI: 10.1/a b"]),
+                         "First part; Invalid DOI: 10.1/a b")
+
+    def test_each_part_is_plain_text(self) -> None:
+        self.assertEqual(bibtex_format._bibtex_note(["a{b}", "50%\n\x02"]), "a\\{b\\}; 50\\% �")
+
+
+class UrlTests(EntryTestCase):
+    def url(self, stored: str) -> list[str]:
+        return field_lines(self.entry({"doc_type": "online", "source_kind": "pdf", "source_url": stored}), "url")
+
+    def test_unsafe_characters_are_percent_encoded(self) -> None:
+        for stored, url in (
+            ("https://e.x/a b", "https://e.x/a%20b"),
+            ("https://e.x/a\tb", "https://e.x/a%09b"),
+            ("https://e.x/a\nb", "https://e.x/a%0Ab"),
+            ("https://e.x/{a}", "https://e.x/%7Ba%7D"),
+            ("https://e.x/a\\b", "https://e.x/a%5Cb"),
+        ):
+            with self.subTest(stored=stored):
+                self.assertEqual(self.url(stored), [f"  url = {{{url}}},"])
+
+    def test_existing_percent_escapes_and_url_syntax_stay(self) -> None:
+        stored = "https://e.x/a%20b_c?q=1&r=%7B#f"
+        self.assertEqual(self.url(f"  {stored} "), [f"  url = {{{stored}}},"])
+
+
+if __name__ == "__main__":
+    unittest.main()
