@@ -36,6 +36,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -87,7 +88,8 @@ class FieldMap:
     identify them (label, component name, ``const`` properties), so that a
     union and a plain schema can be matched across versions. ``incomplete``
     holds each place whose alternatives have no label. Paths use ``.``
-    between all parts (``items.[].title``); ``render_path`` tidies them.
+    between all parts (``items.[].title``), with ``.`` and the other path
+    characters escaped in names; ``render_path`` tidies them.
     """
 
     fields: dict[str, bool]
@@ -97,9 +99,34 @@ class FieldMap:
     def add_slot(self, place: str, prefix: str, names: set[str]) -> None:
         self.slots.setdefault(place, {}).setdefault(prefix, set()).update(names)
 
+    def absorb(self, other: FieldMap, prefix: str) -> None:
+        """Add ``other``, walked at the root, as if it was walked at ``prefix``."""
+        for path, required in other.fields.items():
+            key = f"{prefix}{path}"
+            self.fields[key] = self.fields.get(key, False) or required
+        for place, found in other.slots.items():
+            for inner, names in found.items():
+                self.add_slot(f"{prefix}{place}", f"{prefix}{inner}", names)
+        self.incomplete |= {f"{prefix}{place}" for place in other.incomplete}
+
+
+# A property name or label MUST NOT read as a path separator, an array
+# (``[]``), a map value (``*``) or an alternative (``{...}``).
+_ESCAPES = {"%": "%25", ".": "%2E", "[": "%5B", "*": "%2A", "{": "%7B"}
+
+
+def _key(name: str) -> str:
+    return "".join(_ESCAPES.get(char, char) for char in name)
+
 
 def render_path(path: str) -> str:
-    return path.replace(".[]", "[]").rstrip(".")
+    text = ""
+    for part in path.rstrip(".").split(".") if path else ():
+        if part == "[]":
+            text += part
+        else:
+            text += ("." if text else "") + unquote(part)
+    return text
 
 
 def _is_null(document: Json, node: Any) -> bool:
@@ -109,18 +136,6 @@ def _is_null(document: Json, node: Any) -> bool:
 
 def _is_object(node: Json) -> bool:
     return node.get("type") == "object" or "properties" in node or "required" in node
-
-
-def _object_names(node: Json, parts: list[tuple[Json, tuple[str, ...]]]) -> set[str]:
-    """The ``const`` properties and ``allOf`` components that identify an object."""
-    names: set[str] = set()
-    for part, _ in parts:
-        names |= _const_names(part)
-    for part in node.get("allOf") or ():
-        component = _component_label(part)
-        if component is not None:
-            names.add(component)
-    return names
 
 
 def _const_names(body: Any) -> set[str]:
@@ -197,13 +212,18 @@ def fields(document: Json, schema: Any, chain_required: bool) -> FieldMap:
     With ``chain_required`` a field is required only when every field above
     it is required too (what a request must send). Otherwise it is required
     when its own object requires it (what a response promises). ``allOf``
-    combines its parts. ``oneOf`` and ``anyOf`` keep each alternative apart,
-    except a single alternative beside ``null`` with no discriminator
-    (``X | None``), which stays inline.
+    combines its parts, and so do ``$ref`` and the keywords beside it.
+    ``oneOf`` and ``anyOf`` keep each alternative apart, except a single
+    alternative beside ``null`` with no discriminator (``X | None``), which
+    stays inline. A name that the enclosing object requires but does not
+    declare applies to each alternative.
     """
     out = FieldMap({}, {}, set())
-    _Walker(document, chain_required).walk(schema, "", True, (), out)
+    _Walker(document, chain_required).walk([(schema, ())], "", True, out)
     return out
+
+
+Parts = list[tuple[Any, tuple[str, ...]]]
 
 
 class _Walker:
@@ -213,107 +233,118 @@ class _Walker:
         self.document = document
         self.chain_required = chain_required
 
-    def walk(self, node: Any, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap) -> None:
-        if len(refs) > _MAX_DEPTH or not isinstance(node, dict):
-            return
-        component = _component_label(node)
-        if component is not None:
-            into.add_slot(prefix, prefix, {component})
+    def walk(self, schemas: Parts, prefix: str, parent_required: bool, into: FieldMap) -> None:
+        """Walk the schemas that apply together at ``prefix``.
+
+        Each schema keeps its own ``$ref`` ancestry: a reference stops only
+        when it repeats on its own path.
+        """
+        names: set[str] = set()
+        parts: list[tuple[Json, tuple[str, ...]]] = []
+        for schema, refs in schemas:
+            component = _component_label(schema)
+            if component is not None:
+                into.add_slot(prefix, prefix, {component})
+            parts.extend(self.expand(schema, refs, names))
+        if any(_is_object(part) for part, _ in parts):
+            for part, _ in parts:
+                names |= _const_names(part)
+            into.add_slot(prefix, prefix, names)
+        pending = self.properties(parts, prefix, parent_required, into)
+        split = False
+        for part, part_refs in parts:
+            for key in ("anyOf", "oneOf"):
+                split |= self.alternatives(part, key, prefix, parent_required, part_refs, into, pending)
+        if not split:
+            for name in pending:
+                path = f"{prefix}{_key(name)}"
+                into.fields[path] = into.fields.get(path, False) or self.required(parent_required, True)
+        for key, step in (("items", "[]."), ("additionalProperties", "*.")):
+            inner = [(part[key], refs) for part, refs in parts if isinstance(part.get(key), dict)]
+            if inner:
+                self.walk(inner, f"{prefix}{step}", parent_required, into)
+
+    def required(self, parent_required: bool, own: bool) -> bool:
+        return (parent_required and own) if self.chain_required else own
+
+    def expand(self, node: Any, refs: tuple[str, ...], names: set[str]) -> list[tuple[Json, tuple[str, ...]]]:
+        """``node``, its ``$ref`` target and every ``allOf`` part under it.
+
+        ``names`` collects the components that the expansion enters.
+        """
+        if not isinstance(node, dict) or len(refs) > _MAX_DEPTH:
+            return []
         ref = node.get("$ref")
         if isinstance(ref, str):
             if ref in refs:
-                return
-            self.walk(_resolve(self.document, node), prefix, parent_required, (*refs, ref), into)
-            return
-        # allOf parts constrain one object together: a part may only add
-        # ``required`` to properties that another part declares.
-        parts = self.flatten(node, refs)
-        if any(_is_object(part) for part, _ in parts):
-            into.add_slot(prefix, prefix, _object_names(node, parts))
-        self.properties(parts, prefix, parent_required, into)
-        items: list[tuple[Any, tuple[str, ...]]] = []
-        values: list[tuple[Any, tuple[str, ...]]] = []
-        for part, part_refs in parts:
-            for key in ("anyOf", "oneOf"):
-                self.alternatives(part, key, prefix, parent_required, part_refs, into)
-            if isinstance(part.get("items"), dict):
-                items.append((part["items"], part_refs))
-            if isinstance(part.get("additionalProperties"), dict):
-                values.append((part["additionalProperties"], part_refs))
-        self.walk_together(items, f"{prefix}[].", parent_required, into)
-        self.walk_together(values, f"{prefix}*.", parent_required, into)
+                return []
+            names.add(ref.rsplit("/", 1)[-1])
+            found = self.expand(_resolve(self.document, {"$ref": ref}), (*refs, ref), names)
+            siblings = {key: value for key, value in node.items() if key != "$ref"}
+            return found + (self.expand(siblings, refs, names) if siblings else [])
+        found = [(node, refs)]
+        for part in node.get("allOf") or ():
+            found.extend(self.expand(part, refs, names))
+        return found
 
     def properties(
         self,
         parts: list[tuple[Json, tuple[str, ...]]], prefix: str, parent_required: bool, into: FieldMap
-    ) -> None:
+    ) -> set[str]:
+        """Record the declared properties; return the required names none declares."""
         required: set[str] = set()
-        children: dict[str, list[tuple[Any, tuple[str, ...]]]] = {}
+        children: dict[str, Parts] = {}
         for part, part_refs in parts:
-            required |= set(part.get("required") or ())
+            required |= {name for name in part.get("required") or () if isinstance(name, str)}
             for name, child in (part.get("properties") or {}).items():
                 children.setdefault(name, []).append((child, part_refs))
         for name, schemas in children.items():
-            own = name in required
-            is_required = (parent_required and own) if self.chain_required else own
-            path = f"{prefix}{name}"
+            is_required = self.required(parent_required, name in required)
+            path = f"{prefix}{_key(name)}"
             into.fields[path] = into.fields.get(path, False) or is_required
-            self.walk_together(schemas, f"{path}.", is_required, into)
-
-    def walk_together(
-        self,
-        schemas: list[tuple[Any, tuple[str, ...]]], prefix: str, parent_required: bool, into: FieldMap
-    ) -> None:
-        """Walk the schemas that several allOf parts give one location as one."""
-        if not schemas:
-            return
-        if len(schemas) == 1:
-            self.walk(schemas[0][0], prefix, parent_required, schemas[0][1], into)
-            return
-        refs = tuple(dict.fromkeys(ref for _, part_refs in schemas for ref in part_refs))
-        self.walk({"allOf": [schema for schema, _ in schemas]}, prefix, parent_required, refs, into)
-
-    def flatten(self, node: Json, refs: tuple[str, ...]) -> list[tuple[Json, tuple[str, ...]]]:
-        """``node`` and every ``allOf`` part under it, resolved."""
-        found = [(node, refs)]
-        for part in node.get("allOf") or ():
-            part_refs = refs
-            ref = part.get("$ref") if isinstance(part, dict) else None
-            if isinstance(ref, str):
-                if ref in refs or len(refs) >= _MAX_DEPTH:
-                    continue
-                part_refs = (*refs, ref)
-                part = _resolve(self.document, part)
-            if isinstance(part, dict):
-                found.extend(self.flatten(part, part_refs))
-        return found
+            self.walk(schemas, f"{path}.", is_required, into)
+        return required - children.keys()
 
     def alternatives(
         self,
-        node: Json, key: str, prefix: str, parent_required: bool, refs: tuple[str, ...], into: FieldMap
-    ) -> None:
+        node: Json,
+        key: str,
+        prefix: str,
+        parent_required: bool,
+        refs: tuple[str, ...],
+        into: FieldMap,
+        pending: set[str],
+    ) -> bool:
+        """Walk each alternative under its label; true when any applies here."""
         branches = [b for b in node.get(key) or () if not _is_null(self.document, b)]
+        context: Parts = [({"required": sorted(pending)}, refs)] if pending else []
         if len(branches) == 1 and not node.get("discriminator"):
-            self.walk(branches[0], prefix, parent_required, refs, into)
-            return
-        with_fields = []
+            self.walk([(branches[0], refs), *context], prefix, parent_required, into)
+            return True
+        from_context = {_key(name) for name in pending}
+        kept: list[tuple[Any, FieldMap]] = []
         for branch in branches:
             probe = FieldMap({}, {}, set())
-            self.walk(branch, "", parent_required, refs, probe)
-            if probe.fields or probe.incomplete:
-                with_fields.append(branch)
-        labels = _variant_labels(self.document, node, with_fields)
-        for branch, label in zip(with_fields, labels):
+            self.walk([(branch, refs), *context], "", parent_required, probe)
+            # A component object keeps its identity when it loses its last field.
+            named = _component_label(branch) is not None and any(
+                _is_object(part) for part, _ in self.expand(branch, refs, set())
+            )
+            if named or probe.incomplete or probe.fields.keys() - from_context:
+                kept.append((branch, probe))
+        labels = _variant_labels(self.document, node, [branch for branch, _ in kept])
+        for (branch, probe), label in zip(kept, labels):
             if label is None:
                 into.incomplete.add(prefix)
                 continue
-            variant = f"{prefix}{{{label}}}."
+            variant = f"{prefix}{{{_key(label)}}}."
             names = {label, *_const_names(_resolve(self.document, branch))}
             component = _component_label(branch)
             if component is not None:
                 names.add(component)
             into.add_slot(prefix, variant, names)
-            self.walk(branch, variant, parent_required, refs, into)
+            into.absorb(probe, variant)
+        return bool(kept)
 
 
 def _has_alternatives(found: FieldMap, place: str) -> bool:
@@ -377,15 +408,14 @@ def _enter_alternative(
 ) -> tuple[str | None, str]:
     """The ``target`` prefix of the ``source`` alternative ``mine``."""
     siblings = source.slots.get(here, {})
-    names = set(siblings.get(mine, {mine[len(here) + 1 : -2]}))
-    # A name another alternative shares tells nothing apart.
-    for prefix, known in siblings.items():
-        if prefix != mine:
-            names -= known
-    found = _match(target, there, names)
+    found = _match(target, there, _own_names(siblings, mine))
     if found == AMBIGUOUS:
         return None, UNMATCHED
     if found is not None:
+        # One target alternative MUST NOT stand for two source alternatives.
+        rivals = (prefix for prefix in siblings if prefix not in (here, mine))
+        if any(_match(target, there, _own_names(siblings, prefix)) == found for prefix in rivals):
+            return None, UNMATCHED
         return found, "ok"
     plain = target.slots.get(there, {}).get(there)
     if plain is None or _has_alternatives(target, there):
@@ -393,6 +423,15 @@ def _enter_alternative(
     # The plain schema is another alternative of ``source``.
     others = _match(source, here, plain)
     return None, DROPPED if others not in (None, here, AMBIGUOUS) else UNMATCHED
+
+
+def _own_names(siblings: dict[str, set[str]], mine: str) -> set[str]:
+    """The names of alternative ``mine`` that no sibling shares."""
+    names = set(siblings.get(mine) or {unquote(mine.rsplit(".", 2)[-2][1:-1])})
+    for prefix, known in siblings.items():
+        if prefix != mine:
+            names -= known
+    return names
 
 
 def _operations(document: Json) -> dict[tuple[str, str], Json]:
@@ -529,15 +568,30 @@ def summary(changes: list[Change], base: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _document_at(root: Path, revision: str) -> Json | None:
+def _git(root: Path, *argv: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(  # nosec B603,B607 - fixed git argv, validated commit id
+        ["git", *argv], cwd=root, capture_output=True, check=False
+    )
+
+
+def _commit(root: Path, revision: str) -> str | None:
+    """The full id of commit ``revision``; None when this clone lacks it.
+
+    The id MUST start with ``revision``, so a ref that only looks like an
+    abbreviated id is refused.
+    """
     if not _COMMIT.fullmatch(revision):
         raise ValueError(f"refused revision {revision!r}: it MUST be a hexadecimal commit id")
-    shown = subprocess.run(  # nosec B603,B607 - fixed git argv, validated commit id
-        ["git", "show", "--end-of-options", f"{revision}:{DOCUMENT}"],
-        cwd=root,
-        capture_output=True,
-        check=False,
-    )
+    parsed = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{revision}^{{commit}}")
+    commit = parsed.stdout.decode("ascii", "replace").strip()
+    return commit if not parsed.returncode and commit.startswith(revision) else None
+
+
+def _document_at(root: Path, commit: str) -> Json | None:
+    """The document at ``commit``; None when that commit has none."""
+    if not _COMMIT.fullmatch(commit):
+        raise ValueError(f"refused revision {commit!r}: it MUST be a hexadecimal commit id")
+    shown = _git(root, "show", "--end-of-options", f"{commit}:{DOCUMENT}")
     if shown.returncode:
         return None
     return json.loads(shown.stdout)
@@ -565,7 +619,13 @@ def run(argv: list[str] | None = None) -> str:
         from scripts.ci.docs_only import effective_base
 
         base = effective_base(ROOT, args.base)
-        found = _document_at(ROOT, base)
+        commit = _commit(ROOT, base)
+        if commit is None:
+            return (
+                f"### OpenAPI breaking changes (advisory)\n\nNot compared: commit `{base}` "
+                f"is not in this clone. Fetch it (`git fetch origin {base}`) and run again.\n"
+            )
+        found = _document_at(ROOT, commit)
         if found is None:
             return f"### OpenAPI breaking changes (advisory)\n\nNo `{DOCUMENT}` at `{base}`.\n"
         old = found
@@ -577,15 +637,26 @@ def run(argv: list[str] | None = None) -> str:
 def main(argv: list[str] | None = None) -> int:
     try:
         text = run(argv)
+    except SystemExit as exc:
+        if exc.code in (0, None):
+            raise  # --help
+        text = _not_run("the arguments are not valid (see the usage above)")
     except Exception as exc:  # noqa: BLE001 - advisory: report, never fail
-        text = f"### OpenAPI breaking changes (advisory)\n\nThe comparison did not run: {exc}\n"
-        print(f"::warning::OpenAPI breaking-change report did not run: {exc}")
+        text = _not_run(str(exc))
     print(text, end="")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
-        with open(summary_path, "a", encoding="utf-8") as handle:
-            handle.write(text)
+        try:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(text)
+        except OSError as exc:
+            print(f"::warning::OpenAPI report not added to the job summary: {exc}", file=sys.stderr)
     return 0
+
+
+def _not_run(reason: str) -> str:
+    print(f"::warning::OpenAPI breaking-change report did not run: {reason}")
+    return f"### OpenAPI breaking changes (advisory)\n\nThe comparison did not run: {reason}\n"
 
 
 if __name__ == "__main__":

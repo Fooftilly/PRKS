@@ -6,9 +6,10 @@ import io
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -141,7 +142,9 @@ class BreakingChangeTests(unittest.TestCase):
 
     def test_removed_response_field_through_refs_and_arrays(self):
         def edit(d):
-            del d["components"]["schemas"]["Item"]["properties"]["owner"]["properties"]["name"]
+            owner = d["components"]["schemas"]["Item"]["properties"]["owner"]
+            del owner["properties"]["name"]
+            owner["required"] = []
 
         self.assertEqual(
             _changes(edit),
@@ -644,6 +647,156 @@ class AlternativeTests(unittest.TestCase):
         self.assertFalse(report._has_alternatives(found, ""))
 
 
+def _operation_doc(request: dict, response: dict, schemas: dict) -> dict:
+    """One POST with ``request`` as its body and ``response`` as its 200 body."""
+    return {
+        "openapi": "3.1.0",
+        "paths": {
+            "/api/x": {
+                "post": {
+                    "requestBody": {"content": {"application/json": {"schema": request}}},
+                    "responses": {
+                        "200": {
+                            "description": "ok",
+                            "content": {"application/json": {"schema": response}},
+                        }
+                    },
+                }
+            }
+        },
+        "components": {"schemas": schemas},
+    }
+
+
+def _schema_changes(old: dict, new: dict) -> list[tuple[str, str, str]]:
+    return [(c.kind, c.operation, c.detail) for c in report.breaking_changes(old, new)]
+
+
+class SchemaKeywordTests(unittest.TestCase):
+    """Schema keywords and names the walk MUST honour (review of #1529)."""
+
+    BASE = {"type": "object", "properties": {"note": {"type": "string"}}}
+
+    def test_required_beside_a_ref_applies_to_its_target(self):
+        for wrap in (lambda s: s, lambda s: {"allOf": [s]}):
+            with self.subTest(wrapped=wrap({}) != {}):
+                old = _operation_doc(wrap({"$ref": "#/components/schemas/Base"}), {}, {"Base": self.BASE})
+                new = _operation_doc(
+                    wrap({"$ref": "#/components/schemas/Base", "required": ["note"]}),
+                    {},
+                    {"Base": self.BASE},
+                )
+                self.assertEqual(
+                    _schema_changes(old, new),
+                    [("New required request field", "POST /api/x", "`note`")],
+                )
+
+    def test_required_name_without_a_property_is_a_field(self):
+        old = _operation_doc({"type": "object"}, {}, {})
+        new = _operation_doc({"type": "object", "required": ["note"]}, {}, {})
+        self.assertEqual(
+            _schema_changes(old, new), [("New required request field", "POST /api/x", "`note`")]
+        )
+
+    def test_enclosing_required_applies_to_each_alternative(self):
+        def union(extra: list) -> dict:
+            branch = {
+                kind: {
+                    "type": "object",
+                    "properties": {"kind": {"const": kind}, "token": {"type": "string"}},
+                    "required": ["kind"],
+                }
+                for kind in ("a", "b")
+            }
+            return {"oneOf": [branch["a"], branch["b"]], "allOf": extra}
+
+        old = _operation_doc(union([]), {}, {})
+        new = _operation_doc(union([{"required": ["token"]}]), {}, {})
+        self.assertEqual(
+            _schema_changes(old, new),
+            [
+                ("New required request field", "POST /api/x", "`{kind=a}.token`"),
+                ("New required request field", "POST /api/x", "`{kind=b}.token`"),
+            ],
+        )
+
+    def test_dotted_property_name_is_not_a_nested_path(self):
+        nested = {
+            "type": "object",
+            "properties": {"source": {"type": "string"}},
+            "required": ["source"],
+        }
+        old = {"type": "object", "properties": {"meta": nested}, "required": ["meta"]}
+        new = copy.deepcopy(old)
+        new["properties"]["meta.source"] = {"type": "string"}
+        new["required"].append("meta.source")
+        self.assertEqual(
+            _schema_changes(_operation_doc(old, {}, {}), _operation_doc(new, {}, {})),
+            [("New required request field", "POST /api/x", "`meta.source`")],
+        )
+        self.assertEqual(report.render_path("a%2Eb.[].%2A.c"), "a.b[].*.c")
+
+    def test_each_all_of_part_keeps_its_own_ref_ancestry(self):
+        def schemas(required: list) -> dict:
+            return {
+                "A": {"properties": {"child": {"$ref": "#/components/schemas/B"}}},
+                "B": {
+                    "type": "object",
+                    "properties": {"child": {"type": "object"}, "id": {"type": "string"}},
+                    "required": required,
+                },
+            }
+
+        root = {"allOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}
+        old = _operation_doc({}, root, schemas(["id"]))
+        new = _operation_doc({}, root, schemas([]))
+        self.assertEqual(
+            _schema_changes(old, new),
+            [
+                ("Response field no longer required", "POST /api/x", "200 `child.id`"),
+                ("Response field no longer required", "POST /api/x", "200 `id`"),
+            ],
+        )
+
+    def test_component_alternative_that_loses_its_last_field(self):
+        def schemas(a_properties: dict) -> dict:
+            return {
+                "A": {"type": "object", "properties": a_properties},
+                "B": {"type": "array", "items": {"$ref": "#/components/schemas/C"}},
+                "C": {"type": "object", "properties": {"z": {"type": "string"}}},
+            }
+
+        union = {"anyOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]}
+        old = _operation_doc({}, union, schemas({"x": {"type": "string"}}))
+        new = _operation_doc({}, union, schemas({}))
+        self.assertEqual(
+            _schema_changes(old, new),
+            [("Removed response field", "POST /api/x", "200 `{A}.x`")],
+        )
+
+    def test_one_target_alternative_never_stands_for_two(self):
+        def component(kind: str, field: str) -> dict:
+            return {
+                "type": "object",
+                "properties": {"kind": {"const": kind}, field: {"type": "string"}},
+                "required": ["kind", field],
+            }
+
+        def refs(*names: str) -> dict:
+            return {"oneOf": [{"$ref": f"#/components/schemas/{n}"} for n in names]}
+
+        old = _operation_doc({}, refs("A", "B"), {"A": component("a", "x"), "B": component("b", "y")})
+        # A now carries B's constant: both old alternatives name new A.
+        new = _operation_doc({}, refs("A", "C"), {"A": component("b", "x"), "C": component("c", "z")})
+        self.assertEqual(
+            _schema_changes(old, new),
+            [
+                (report.INCOMPLETE, "POST /api/x", "200 `{kind=a}`"),
+                (report.INCOMPLETE, "POST /api/x", "200 `{kind=b}`"),
+            ],
+        )
+
+
 class SummaryTests(unittest.TestCase):
     def test_summary_lists_changes(self):
         text = report.summary([report.Change("Removed path", "/api/x")], "abc123")
@@ -683,6 +836,61 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("refused revision", out.getvalue())
 
+    def test_base_must_name_a_commit_object(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*argv: str) -> str:
+                return subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *argv],
+                    cwd=repo, check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            head = git("rev-parse", "HEAD")
+            tree = git("rev-parse", "HEAD^{tree}")
+            git("tag", "deadbee")
+            self.assertEqual(report._commit(repo, head[:12]), head)
+            self.assertIsNone(report._commit(repo, tree))
+            if not head.startswith("deadbee"):
+                self.assertIsNone(report._commit(repo, "deadbee"))
+            self.assertIsNone(report._commit(repo, "0" * 40))
+
+    def test_unavailable_base_is_not_a_missing_document(self):
+        out = io.StringIO()
+        with mock.patch("scripts.ci.docs_only.effective_base", lambda root, base: base):
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+                with redirect_stdout(out):
+                    code = report.main(["--base", "0" * 40])
+        self.assertEqual(code, 0)
+        self.assertIn("is not in this clone", out.getvalue())
+        self.assertNotIn("No `docs/api/openapi.json`", out.getvalue())
+
+    def test_invalid_arguments_report_and_exit_zero(self):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                code = report.main([])
+        self.assertEqual(code, 0)
+        self.assertIn("arguments are not valid", out.getvalue())
+        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            report.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+
+    def test_unwritable_job_summary_warns_and_exits_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            document = Path(tmp) / "doc.json"
+            document.write_text(json.dumps(_document()), encoding="utf-8")
+            missing = Path(tmp) / "absent" / "summary.md"
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(missing)}):
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = report.main(["--old", str(document), "--new", str(document)])
+            self.assertEqual(code, 0)
+            self.assertIn("No change found", out.getvalue())
+            self.assertIn("not added to the job summary", err.getvalue())
+
     def test_main_never_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             broken = Path(tmp) / "broken.json"
@@ -706,6 +914,8 @@ class WorkflowStepTests(unittest.TestCase):
             self.fail("test-gate.yml has no OpenAPI breaking-change step")
         body = match.group("body")
         self.assertIn("continue-on-error: true", body)
+        # Without its own limit, a slow step cancels the job.
+        self.assertRegex(body, r"\n {8}timeout-minutes: [1-9]\n")
         self.assertIn('python scripts/ci/openapi_breaking.py --base "$PRKS_PR_BASE_SHA"', body)
 
 

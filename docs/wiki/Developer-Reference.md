@@ -23,7 +23,11 @@ with the one at the pull request's base (`scripts/ci/openapi_breaking.py`). Its
 job summary lists removed paths and operations, removed 2xx responses, 2xx
 response fields that are removed or no longer required, and request fields
 or bodies that are newly required. The list is advisory before 1.0 and never
-fails the pull request. Locally:
+fails the pull request. A docs-only pull request skips the report. The report
+does not cover changed types, enums, formats, parameters or other status
+codes. A `oneOf` / `anyOf` place whose alternatives it cannot match is listed
+under "The comparison is incomplete here"; review those places by hand. No
+report, or an incomplete one, is not proof of compatibility. Locally:
 `python scripts/ci/openapi_breaking.py --base "$(git rev-parse origin/master)"`. `--base` takes a commit id only.
 
 ## UI design
