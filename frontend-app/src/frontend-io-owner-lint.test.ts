@@ -47,6 +47,8 @@ const forbidden: [string, string][] = [
   ["function load({ fetch: f } = globalThis) { return f }", 'fetch'],
   ["(function ({ navigator: nav }) { nav.locks.query() })(window)", 'navigator.locks'],
   ["(function (nav = null) { nav.locks.query() })(navigator)", 'navigator.locks'],
+  ["const host = typeof navigator === 'undefined' ? globalThis : navigator; host.locks?.query()", 'navigator.locks'],
+  ["const { locks } = typeof navigator === 'undefined' ? globalThis : navigator", 'navigator.locks'],
 ]
 
 const allowed = [

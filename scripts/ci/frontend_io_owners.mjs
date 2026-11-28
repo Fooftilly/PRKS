@@ -78,7 +78,7 @@ function aliases(node, sourceCode, isBase, depth = 0) {
         ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
       const kind = baseKind(isBase);
       return targets.some((target) => bindingSources(target).some(([pattern, value]) =>
-        destructuredBase(pattern, target, value, sourceCode, depth + 1) === kind));
+        destructuredKinds(pattern, target, value, sourceCode, depth + 1).has(kind)));
     }
     default:
       return false;
@@ -119,19 +119,27 @@ function patternPath(pattern, target) {
   return null;
 }
 
-// `const { navigator: nav } = window` binds a base only when every key on the
-// path stays on a global object or its navigator.
-function destructuredBase(pattern, target, init, sourceCode, depth) {
+// The base kinds ('global', 'navigator') that `init` can reach. A value can
+// reach both, as in `typeof navigator === 'undefined' ? globalThis : navigator`.
+function baseKinds(init, sourceCode, depth) {
+  const kinds = new Set();
+  if (aliases(init, sourceCode, isGlobalBase, depth)) kinds.add('global');
+  if (aliases(init, sourceCode, isNavigatorBase, depth)) kinds.add('navigator');
+  return kinds;
+}
+
+// `const { navigator: nav } = window` binds a base only when the key path
+// stays on a global object or its navigator. Each reachable kind is followed.
+function destructuredKinds(pattern, target, init, sourceCode, depth) {
   const path = patternPath(pattern, target);
-  if (!path) return null;
-  let kind = aliases(init, sourceCode, isGlobalBase, depth) ? 'global'
-    : aliases(init, sourceCode, isNavigatorBase, depth) ? 'navigator' : null;
-  for (const key of path) {
-    if (kind === 'global' && GLOBAL_NAMES.has(key)) continue;
-    kind = kind === 'global' && key === 'navigator' ? 'navigator' : null;
-    if (!kind) return null;
+  let kinds = path ? baseKinds(init, sourceCode, depth) : new Set();
+  for (const key of path ?? []) {
+    const next = new Set();
+    if (kinds.has('global') && GLOBAL_NAMES.has(key)) next.add('global');
+    if (kinds.has('global') && key === 'navigator') next.add('navigator');
+    kinds = next;
   }
-  return kind;
+  return kinds;
 }
 
 function isFunction(node) {
@@ -214,8 +222,7 @@ export const frontendIoOwnerPlugin = {
         };
         const checkSource = (pattern, value) => {
           if (!value || pattern.type !== 'ObjectPattern') return;
-          if (aliases(value, sourceCode, isGlobalBase)) checkPattern(pattern, 'global', report);
-          else if (aliases(value, sourceCode, isNavigatorBase)) checkPattern(pattern, 'navigator', report);
+          for (const kind of baseKinds(value, sourceCode, 0)) checkPattern(pattern, kind, report);
         };
         return {
           MemberExpression(node) {
