@@ -22,6 +22,13 @@ const forbidden: [string, string][] = [
   ["navigator.locks.request('prks', () => {})", 'navigator.locks'],
   ["window.navigator.locks.request('prks', () => {})", 'navigator.locks'],
   ["const nav = typeof navigator !== 'undefined' ? navigator : null; nav.locks.query()", 'navigator.locks'],
+  ["const { fetch: request } = globalThis; request('/api/works')", 'fetch'],
+  ["const { indexedDB: db } = window; db.open('prks')", 'indexedDB'],
+  ["const { locks } = navigator; locks.request('prks', () => {})", 'navigator.locks'],
+  ["const { navigator: { locks } } = window; locks.query()", 'navigator.locks'],
+  ["const { window: { XMLHttpRequest: Xhr } } = globalThis; new Xhr()", 'XMLHttpRequest'],
+  ["(function (root) { const { fetch: f = null } = root; f('/api/works') })(self)", 'fetch'],
+  ["let f; ({ fetch: f } = globalThis)", 'fetch'],
 ]
 
 const allowed = [
@@ -31,6 +38,10 @@ const allowed = [
   "const options = { indexedDB: null }; options.indexedDB",
   "const lock = { locks: [] }; lock.locks.length",
   "(function (root) { root.fetch('/api/works') })({ fetch() {} })",
+  "const api = { fetch() {}, indexedDB: null, locks: [] }; const { fetch: request, indexedDB, locks } = api",
+  "const nav = { locks: [] }; const { locks } = nav",
+  "const { navigator: { locks } } = { navigator: { locks: [] } }",
+  "const { document } = window; const { fetch } = document",
 ]
 
 async function violations(eslint: ESLint, filePath: string, code: string) {

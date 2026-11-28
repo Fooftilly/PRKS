@@ -72,7 +72,7 @@ function aliases(node, sourceCode, isBase, depth = 0) {
       const variable = findVariable(node.name, sourceCode.getScope(node));
       if (!variable || variable.defs.length === 0) return isBase(node, sourceCode);
       const def = variable.defs[0];
-      if (def.type === 'Variable' && def.node.init) return follow(def.node.init);
+      if (def.type === 'Variable' && def.node.id === def.name && def.node.init) return follow(def.node.init);
       if (def.type === 'Parameter') {
         const fn = def.node;
         const call = fn.parent;
@@ -96,6 +96,27 @@ function isGlobalBase(node, sourceCode) {
 function isNavigatorBase(node, sourceCode) {
   if (node.type === 'Identifier') return node.name === 'navigator';
   return memberKey(node) === 'navigator' && aliases(node.object, sourceCode, isGlobalBase);
+}
+
+function patternKey(property) {
+  if (property.type !== 'Property') return null;
+  if (!property.computed && property.key.type === 'Identifier') return property.key.name;
+  if (property.key.type === 'Literal') return property.key.value;
+  return null;
+}
+
+// Reports `const { fetch } = globalThis`, `const { navigator: { locks } } = window`
+// and the same shapes in an assignment.
+function checkPattern(pattern, base, report) {
+  pattern = pattern && pattern.type === 'AssignmentPattern' ? pattern.left : pattern;
+  if (!pattern || pattern.type !== 'ObjectPattern') return;
+  for (const property of pattern.properties) {
+    const key = patternKey(property);
+    if (base === 'global' && GLOBAL_KEYS.has(key)) report(property, key);
+    else if (base === 'global' && GLOBAL_NAMES.has(key)) checkPattern(property.value, 'global', report);
+    else if (base === 'global' && key === 'navigator') checkPattern(property.value, 'navigator', report);
+    else if (base === 'navigator' && key === 'locks') report(property, 'navigator.locks');
+  }
 }
 
 export const frontendIoOwnerPlugin = {
@@ -127,6 +148,13 @@ export const frontendIoOwnerPlugin = {
             } else if (key === 'locks' && aliases(node.object, sourceCode, isNavigatorBase)) {
               report(node, 'navigator.locks');
             }
+          },
+          'VariableDeclarator, AssignmentExpression'(node) {
+            const pattern = node.type === 'VariableDeclarator' ? node.id : node.left;
+            const value = node.type === 'VariableDeclarator' ? node.init : node.right;
+            if (!value || pattern.type !== 'ObjectPattern') return;
+            if (aliases(value, sourceCode, isGlobalBase)) checkPattern(pattern, 'global', report);
+            else if (aliases(value, sourceCode, isNavigatorBase)) checkPattern(pattern, 'navigator', report);
           },
           'Program:exit'() {
             for (const scope of sourceCode.scopeManager.scopes) {
