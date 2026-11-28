@@ -300,6 +300,13 @@ class ScopeHelperTests(ScopeTestCase):
 
         self.assertIn(LIBRARY_LOCK_KEY_SQL, library_scope._TRY_LOCK_SHARED_SQL)
 
+    def test_a_query_scope_never_locks_or_changes_the_library_row(self) -> None:
+        def lock_library(scope: LibraryScope) -> Any:
+            return scope.execute("SELECT 1 FROM prks.libraries WHERE id = %(library_id)s FOR UPDATE").fetchone()
+
+        with self.assertRaisesRegex(ValueError, "updates_library=True"):
+            library_query(self.db, self.ctx_a, lock_library)
+
     def test_queries_report_the_current_epoch(self) -> None:
         self.restore()
         self.assertEqual(library_query(self.db, self.ctx_a, lambda scope: scope.epoch), 2)

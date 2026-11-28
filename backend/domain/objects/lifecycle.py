@@ -55,11 +55,11 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, Protocol
 
 from backend.db.database import Database, Transaction
 from backend.domain.identity.library_scope import LibraryScope
@@ -284,7 +284,17 @@ def _held_elsewhere_sql(namespace: str) -> LiteralString:
     return held + ") AS held"
 
 
-def held_by_another_library(execute: Callable[[LiteralString, dict[str, Any]], Any], key: StorageKey,
+class _OneRow(Protocol):
+    def fetchone(self) -> tuple[object, ...] | Mapping[str, object] | None: ...
+
+
+def _held_flag(row: tuple[object, ...] | Mapping[str, object] | None) -> bool:
+    if row is None:
+        raise TypeError("the held-elsewhere statement returned no row")
+    return bool(row[0] if isinstance(row, tuple) else row["held"])
+
+
+def held_by_another_library(execute: Callable[[LiteralString, dict[str, Any]], _OneRow], key: StorageKey,
                             library_id: str) -> bool:
     """Whether a Library other than ``library_id`` names ``key``, released it, or is restoring it.
 
@@ -295,7 +305,7 @@ def held_by_another_library(execute: Callable[[LiteralString, dict[str, Any]], A
     connection's or a transaction's ``execute``).
     """
     row = execute(_held_elsewhere_sql(key.namespace), {**_key_params(key), "library_id": library_id}).fetchone()
-    return bool(row[0] if isinstance(row, tuple) else row["held"])
+    return _held_flag(row)
 
 
 # -- in a Library command ------------------------------------------------------------
