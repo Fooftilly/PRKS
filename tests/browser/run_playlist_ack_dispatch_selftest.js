@@ -269,14 +269,15 @@ async function main() {
     });
     /* An ACK older than the held revisions must not pair its value with
      * them: the body is dropped for the next read, the revisions kept. */
-    await seed();
+    readOrder.install();
+    await seed(readOrder.watermark());
     {
         const state = globalThis.prksNewPlaylistState(ID);
         state.fields.description = {revision: 5};
         await cache.putEntity("playlist-state", ID, state, "");
         const ok = await globalThis.prksOfflineReconcilePlaylistField(
             {playlist_id: ID, field: "description", server_revision: 1, changed: true},
-            {payload: {field: "description", value: "Late"}, created_at: new Date().toISOString()});
+            readOrder.operation({payload: {field: "description", value: "Late"}}));
         assert.equal(ok, true, "the stale ACK still retires");
         assert.equal((await cache.getEntity("playlist-state", ID)).value.fields.description.revision, 5,
             "the newer revision stays");
@@ -286,7 +287,8 @@ async function main() {
             "the catalogue row is not given the older value either");
     }
     /* A body write that fails still evicts the member Works: the retry has no body to name them. */
-    await seed();
+    readOrder.install();
+    await seed(readOrder.watermark());
     {
         const put = cache.putEntity;
         cache.putEntity = async (kind, ...rest) => kind === "playlist" ? false : put(kind, ...rest);
@@ -294,7 +296,7 @@ async function main() {
         try {
             ok = await globalThis.prksOfflineReconcilePlaylistField(
                 {playlist_id: ID, field: "title", server_revision: 1, changed: true},
-                {base_revision: 0, payload: {field: "title", value: "Renamed"}, created_at: new Date().toISOString()});
+                readOrder.operation({base_revision: 0, payload: {field: "title", value: "Renamed"}}));
         } finally {
             cache.putEntity = put;
         }
@@ -304,14 +306,15 @@ async function main() {
         assert.equal(await cache.getEntity("work", W2), null);
     }
     /* A Work that could not be evicted keeps the body: the retry needs its member list. */
-    await seed();
+    readOrder.install();
+    await seed(readOrder.watermark());
     {
         const put = cache.putEntity, remove = cache.deleteEntity;
         cache.putEntity = async (kind, ...rest) => kind === "playlist" ? false : put(kind, ...rest);
         cache.deleteEntity = async (kind, id) => kind === "work" && id === W1 ? false : remove(kind, id);
         const ack = () => globalThis.prksOfflineReconcilePlaylistField(
             {playlist_id: ID, field: "title", server_revision: 1, changed: true},
-            {base_revision: 0, payload: {field: "title", value: "Renamed"}, created_at: new Date().toISOString()});
+            readOrder.operation({base_revision: 0, payload: {field: "title", value: "Renamed"}}));
         let first;
         try {
             first = await ack();
@@ -326,7 +329,8 @@ async function main() {
         assert.equal(await cache.getEntity("work", W1), null, "and evicts it");
     }
     /* Behind newer revisions too, the body is dropped only after its Works are evicted. */
-    await seed();
+    readOrder.install();
+    await seed(readOrder.watermark());
     {
         const state = globalThis.prksNewPlaylistState(ID);
         state.fields.title = {revision: 5};
@@ -335,7 +339,7 @@ async function main() {
         cache.deleteEntity = async (kind, id) => kind === "work" && id === W1 ? false : remove(kind, id);
         const ack = () => globalThis.prksOfflineReconcilePlaylistField(
             {playlist_id: ID, field: "title", server_revision: 1, changed: true},
-            {base_revision: 0, payload: {field: "title", value: "Late"}, created_at: new Date().toISOString()});
+            readOrder.operation({base_revision: 0, payload: {field: "title", value: "Late"}}));
         let first;
         try {
             first = await ack();
