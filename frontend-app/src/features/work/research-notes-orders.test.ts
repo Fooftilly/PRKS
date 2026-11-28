@@ -275,18 +275,18 @@ type EventName =
   | 'conflict' | 'retry' | 'read' | 'navigate' | 'owner-replaced' | 'reload' | 'close-tab'
 
 /**
- * Event table. `group` names the issue's column the event exercises; `when`
+ * Event table. `column` names the issue's column the event exercises; `when`
  * says when the event may happen; `run` drives the real editor and returns
  * the user's new intent when the event changes it.
  */
-const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
+const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
   edit: {
-    group: 'dirty',
+    column: 'dirty',
     when: () => liveEditor() !== null,
     run: (w) => type(w, w.typed + ' w' + ++w.words),
   },
   'rapid-edit': {
-    group: 'dirty',
+    column: 'dirty',
     when: () => liveEditor() !== null,
     run: (w) => {
       type(w, w.typed + ' r' + ++w.words)
@@ -294,13 +294,13 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   cancel: {
-    group: 'cancel',
+    column: 'cancel',
     // The user types the acknowledged body back: A -> B -> A.
     when: (w) => liveEditor() !== null && w.typed !== server.text,
     run: (w) => type(w, server.text),
   },
   autosave: {
-    group: 'autosave',
+    column: 'autosave',
     when: () => !!ctx && ctx.timers.has(DEBOUNCE),
     // What the debounce callback does when it fires.
     run: () => {
@@ -308,9 +308,9 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
       void win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
     },
   },
-  settle: { group: 'autosave', when: () => true, run: () => settle() },
+  settle: { column: 'autosave', when: () => true, run: () => settle() },
   'send-fails': {
-    group: 'autosave',
+    column: 'autosave',
     // The sync runtime sent the row and the request failed: attempted, so immutable.
     when: () => !!oldestRow((r) => r.status === 'pending' && r.attempt_count === 0),
     run: () => {
@@ -319,12 +319,12 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   ack: {
-    group: 'acknowledged',
+    column: 'acknowledged',
     when: () => !!oldestRow((r) => r.status === 'pending'),
     run: () => sync.ack(oldestRow((r) => r.status === 'pending')!.op_id, ++revision),
   },
   conflict: {
-    group: 'conflict',
+    column: 'conflict',
     when: () => !!oldestRow((r) => r.status === 'pending'),
     run: (w) => {
       w.conflicted = true
@@ -332,13 +332,13 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   retry: {
-    group: 'autosave',
+    column: 'autosave',
     // A sync wake: the busy retry checks again, as its fallback timer would.
     when: () => true,
     run: () => sync.changed(),
   },
   read: {
-    group: 'acknowledged',
+    column: 'acknowledged',
     when: () => heldReads.length > 0,
     run: async () => {
       const read = heldReads.shift()!
@@ -347,7 +347,7 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   navigate: {
-    group: 'owner replacement',
+    column: 'owner replacement',
     when: () => !!ctx,
     // Leave to another Work through the leave flush, then come back.
     run: async () => {
@@ -357,13 +357,13 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   'owner-replaced': {
-    group: 'owner replacement',
+    column: 'owner replacement',
     when: () => !!ctx,
     // A same-Work refresh: a new route generation and editor, no leave flush.
     run: () => routeTo(ctx!, WORK),
   },
-  reload: { group: 'reload', when: () => !!ctx, run: (w) => unload(w, false) },
-  'close-tab': { group: 'reload', when: () => !!ctx, run: (w) => unload(w, true) },
+  reload: { column: 'reload', when: () => !!ctx, run: (w) => unload(w, false) },
+  'close-tab': { column: 'reload', when: () => !!ctx, run: (w) => unload(w, true) },
 }
 
 function type(w: World, text: string) {
@@ -518,9 +518,9 @@ afterEach(async () => {
 })
 
 describe('Research Notes tables', () => {
-  it('give every event a group from the issue and a weight', () => {
-    const groups = new Set(Object.values(EVENTS).map((event) => event.group))
-    expect([...groups].sort()).toEqual(['acknowledged', 'autosave', 'cancel', 'conflict', 'dirty', 'owner replacement', 'reload'])
+  it('cover every column of the issue with an event, and weigh every event', () => {
+    const columns = new Set(Object.values(EVENTS).map((event) => event.column))
+    expect([...columns].sort()).toEqual(['acknowledged', 'autosave', 'cancel', 'conflict', 'dirty', 'owner replacement', 'reload'])
     expect(new Set(WEIGHTS.map(([name]) => name))).toEqual(new Set(Object.keys(EVENTS)))
   })
 })

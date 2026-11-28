@@ -62,6 +62,14 @@ After every step, each op_id the server receives MUST have been queued and not c
 
 The families here never consume a refusal, so a refused prerequisite whose dependent walk fails is not reachable from these sequences. `tests/browser/run_operation_dependency_selftest.js` covers it with `CREATE_PERSON`.
 
+## Generated editor event orders (#1517)
+
+Four Vitest files drive the real editor code through seeded, bounded event orders: `frontend-app/src/features/work/research-notes-orders.test.ts` (Research Notes), `work/metadata-orders.test.ts` (Work Edit Metadata), `people/profile-orders.test.ts` (Person profile) and `processing-queue/queue-orders.test.ts` (Processing card). Each file holds its family's tables. A status table says what each status text claims and the evidence it needs. An exit table says how each way of leaving (in-app navigation, reload or tab close, panel Done, Import) MUST treat unsaved edits. An event table says when each event may happen and which column of the issue it covers (autosave, dirty, acknowledged, reload, owner replacement, cancel, conflict). A family without a column says why. Every order checks the tables after every step. A generated order picks only events that are possible at that step.
+
+Research Notes orders also mix delayed saves and reads, failed sends, conflicts, leave and return, a same-Work refresh, a reload and a tab close, against the real recovery runtime on the fake IndexedDB. At the end every save completes, and the server MUST hold the newest edit unless the user still has a decision to make.
+
+An open defect is a `gap` on its table row: generated orders accept what master shows, and the defect's own named sequence checks without the gap and is marked `it.fails`. When the fix lands, that sequence passes, Vitest reports it, and the `gap` and `.fails` go.
+
 ## Research markup differential
 
 `tests/test_research_markup_differential.py` fuzzes the two research-markup parsers against each other: `backend/domain/research/research_markup.py` (the research index and graph) and `frontend/js/research-links.js` (the preview), run in one Node process through `tests/browser/research_markup_oracle.js`. Notes drawn from markers, code fences, escapes, percent-encodings and both languages' whitespace must give the same references at the same code-point offsets, with the same names and labels, and the preview's Concept key must group names exactly as `normalize_concept_key` (`prks.identity_key`) does, checked on every assigned code point.

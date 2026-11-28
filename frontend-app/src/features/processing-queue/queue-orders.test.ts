@@ -118,7 +118,7 @@ const STATUS_CLAIMS: Record<string, { claim: string; holds: (o: Observed, w: Wor
   'Saving…': { claim: 'a save is in flight', holds: (_o, w) => w.submitted !== null },
   'Unsaved changes. Save the draft before importing.': { claim: 'the shown draft is not saved', holds: (_o, w) => dirty(w) },
   // The card cannot see a later save from elsewhere; it claims its own save's answer.
-  'Draft saved.': { claim: 'this card\'s last save stored the shown draft', holds: (o, w) => !dirty(w) && !w.failed },
+  'Draft saved.': { claim: 'this card\'s last save stored the shown draft', holds: (o, w) => same(o.shown, w.painted) && !w.failed },
 }
 
 type Exit = {
@@ -164,17 +164,18 @@ const EXITS: Record<string, Exit> = {
 
 type EventName = 'edit' | 'edit-year' | 'cancel' | 'save' | 'save-lands' | 'save-fails' | 'remote' | 'refresh' | 'read'
 
-const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
-  edit: { group: 'dirty', when: () => true, run: (w) => type(w, 'title', w.typed.title + ' w' + ++w.words) },
-  'edit-year': { group: 'dirty', when: () => true, run: (w) => type(w, 'year', String(1900 + ++w.words)) },
+/** Each event names the issue's column it exercises. */
+const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
+  edit: { column: 'dirty', when: () => true, run: (w) => type(w, 'title', w.typed.title + ' w' + ++w.words) },
+  'edit-year': { column: 'dirty', when: () => true, run: (w) => type(w, 'year', String(1900 + ++w.words)) },
   cancel: {
-    group: 'cancel',
+    column: 'cancel',
     // The user types the painted values back.
     when: (w) => dirty(w),
     run: (w) => { for (const field of FIELDS) type(w, field, w.painted[field]) },
   },
   save: {
-    group: 'autosave',
+    column: 'acknowledged',
     // Save draft is enabled only for a dirty, idle card.
     when: (w) => dirty(w) && w.submitted === null,
     run: (w) => {
@@ -185,7 +186,7 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   'save-lands': {
-    group: 'acknowledged',
+    column: 'acknowledged',
     when: () => saves.length > 0,
     run: (w) => {
       const save = saves.shift()!
@@ -205,7 +206,7 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   'save-fails': {
-    group: 'conflict',
+    column: 'acknowledged',
     when: () => saves.length > 0,
     run: (w) => {
       saves.shift()!.reject(new Error('network'))
@@ -215,7 +216,7 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   remote: {
-    group: 'owner replacement',
+    column: 'conflict',
     // Another tab saves this item's title.
     when: () => true,
     run: (w) => {
@@ -224,12 +225,12 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
     },
   },
   refresh: {
-    group: 'reload',
+    column: 'owner replacement',
     when: () => reads.length === 0,
     run: () => { el.querySelector<HTMLButtonElement>('[data-processing-refresh]')!.click() },
   },
   read: {
-    group: 'reload',
+    column: 'owner replacement',
     when: () => reads.length > 0,
     run: (w) => {
       const read = reads.shift()!
@@ -243,6 +244,12 @@ const EVENTS: Record<EventName, { group: string; when: (w: World) => boolean; ru
       }
     },
   },
+}
+
+/** Columns of the issue this family has no event for, and why. */
+const NOT_IN_FAMILY: Record<string, string> = {
+  autosave: 'the card saves only by Save draft',
+  reload: 'covered by the reload exit',
 }
 
 function type(w: World, field: Field, value: string) {
@@ -353,9 +360,9 @@ function setup() {
 }
 
 describe('Processing card tables', () => {
-  it('give every event a group from the issue and a weight', () => {
-    const groups = new Set(Object.values(EVENTS).map((event) => event.group))
-    expect([...groups].sort()).toEqual(['acknowledged', 'autosave', 'cancel', 'conflict', 'dirty', 'owner replacement', 'reload'])
+  it('cover every column of the issue with an event, an exit or a reason', () => {
+    const columns = new Set([...Object.values(EVENTS).map((event) => event.column), ...Object.keys(NOT_IN_FAMILY)])
+    expect([...columns].sort()).toEqual(['acknowledged', 'autosave', 'cancel', 'conflict', 'dirty', 'owner replacement', 'reload'])
     expect(new Set(WEIGHTS.map(([name]) => name))).toEqual(new Set(Object.keys(EVENTS)))
   })
 })
