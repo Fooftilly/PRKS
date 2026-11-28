@@ -516,13 +516,17 @@ async function runSteps(steps) {
     return { trace, sent: server.received.length, applied: server.applied.size };
 }
 
-async function fails(steps) {
+/** The run's result, or the error it failed with. */
+async function attempt(steps) {
     try {
-        await runSteps(steps);
-        return null;
+        return { result: await runSteps(steps) };
     } catch (error) {
-        return error;
+        return { error };
     }
+}
+
+async function fails(steps) {
+    return (await attempt(steps)).error || null;
 }
 
 /** Remove steps while the sequence still fails the same way, then report the smallest. */
@@ -563,7 +567,7 @@ async function main() {
     }
     for (let i = 0; i < runs; i += 1) {
         const steps = generate(seed + i, 30);
-        const error = await fails(steps);
+        const { result, error } = await attempt(steps);
         if (error) {
             const smallest = await shrink(steps, error.message);
             console.error('FAIL seed ' + (seed + i) + ': ' + error.message);
@@ -571,7 +575,6 @@ async function main() {
             try { await runSteps(smallest); } catch (shrunk) { console.error('Shrunk failure: ' + shrunk.message); }
             process.exit(1);
         }
-        const result = await runSteps(steps);
         sent += result.sent;
         applied += result.applied;
     }
