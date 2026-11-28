@@ -333,6 +333,7 @@ function installDurableSave(pending) {
     sandbox.prksWorkNoteObserved = function () {
         return { value: '', revision: 0 };
     };
+    sandbox.prksWorkNoteEditRevision = function (base) { return base.revision; };
     sandbox.prksRefreshPendingWorkNotes = async function () { return []; };
     sandbox.prksWorkNoteOperations = function () { return []; };
     sandbox.prksSaveWorkNoteDurably = function () {
@@ -624,6 +625,7 @@ function runDebounceBookkeeping() {
     sandbox.prksWorkNoteObserved = function () {
         return { value: '', revision: 0 };
     };
+    sandbox.prksWorkNoteEditRevision = function (base) { return base.revision; };
     sandbox.prksRefreshPendingWorkNotes = async function () { return []; };
     sandbox.prksWorkNoteOperations = function () { return []; };
     sandbox.prksSaveWorkNoteDurably = function () {
