@@ -120,6 +120,18 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
     await expectForbidden(eslint, file, sfc('const browser = window', '<p>{{ browser.indexedDB }}</p>'), 'indexedDB')
     await expectForbidden(eslint, file, sfc('const browser = window\nconst items = [1]',
       `<div><i v-for="browser in items" :key="browser" /><button @click="browser.fetch('/x')">x</button></div>`), 'fetch')
+    const nav = 'const nav = navigator'
+    const localNav = 'const nav = { locks: { query() {} } }'
+    for (const expr of [
+      '(({ locks }) => locks.query())(nav)',
+      '(({ locks } = {}) => locks.query())(nav)',
+      '((n) => n.locks.query())(nav)',
+      '(({ locks } = nav) => locks.query())()',
+      '({ locks: picked } = nav)',
+    ]) {
+      await expectForbidden(eslint, file, sfc(nav, `<button @click="${expr}">x</button>`), 'navigator.locks')
+      await expectAllowed(eslint, file, sfc(localNav, `<button @click="${expr}">x</button>`))
+    }
     // Vue templates never reach browser globals such as navigator or fetch.
     await expectAllowed(eslint, file, sfc('', '<button @click="navigator.locks.query()">x</button>'))
     await expectAllowed(eslint, file, sfc('const browser = { fetch() {} }', `<button @click="browser.fetch('/api/works')">x</button>`))

@@ -113,15 +113,47 @@ function templateKinds(node, sourceCode, depth = 0) {
     return new Set([...templateKinds(a, sourceCode, depth + 1), ...templateKinds(b, sourceCode, depth + 1)]);
   }
   if (node.type === 'Identifier') {
+    const local = templateLocalBinding(node);
+    if (local) return templateBindingKinds(local, sourceCode, depth + 1);
     const variable = templateBinding(node, sourceCode);
     for (const kind of ['global', 'navigator']) {
       if (variable && variableHasKind(variable, kind, sourceCode, depth)) kinds.add(kind);
     }
   } else if (node.type === 'MemberExpression') {
-    const inner = templateKinds(node.object, sourceCode, depth + 1);
-    const key = memberKey(node);
-    if (inner.has('global') && GLOBAL_NAMES.has(key)) kinds.add('global');
-    if (inner.has('global') && key === 'navigator') kinds.add('navigator');
+    return pathKinds(templateKinds(node.object, sourceCode, depth + 1), [memberKey(node)]);
+  }
+  return kinds;
+}
+
+/** The binding identifier in `pattern` named `name`, or null. */
+function findBinding(pattern, name) {
+  if (!pattern) return null;
+  if (pattern.type === 'Identifier') return pattern.name === name ? pattern : null;
+  if (pattern.type === 'AssignmentPattern') return findBinding(pattern.left, name);
+  if (pattern.type === 'RestElement') return findBinding(pattern.argument, name);
+  if (pattern.type === 'ArrayPattern') return pattern.elements.reduce((found, el) => found ?? findBinding(el, name), null);
+  if (pattern.type !== 'ObjectPattern') return null;
+  return pattern.properties.reduce((found, property) =>
+    found ?? findBinding(property.type === 'Property' ? property.value : property, name), null);
+}
+
+/** The parameter binding of a function inside the template expression that declares `id`. */
+function templateLocalBinding(id) {
+  for (let node = id.parent; node && node.type !== 'VExpressionContainer'; node = node.parent) {
+    if (!isFunction(node)) continue;
+    for (const param of node.params) {
+      const binding = findBinding(param, id.name);
+      if (binding) return binding;
+    }
+  }
+  return null;
+}
+
+function templateBindingKinds(binding, sourceCode, depth) {
+  const kinds = new Set();
+  for (const [pattern, value] of bindingSources(binding)) {
+    const path = patternPath(pattern, binding);
+    if (path) for (const kind of pathKinds(templateKinds(value, sourceCode, depth), path)) kinds.add(kind);
   }
   return kinds;
 }
@@ -173,8 +205,12 @@ function baseKinds(init, sourceCode, depth) {
 // stays on a global object or its navigator. Each reachable kind is followed.
 function destructuredKinds(pattern, target, init, sourceCode, depth) {
   const path = patternPath(pattern, target);
-  let kinds = path ? baseKinds(init, sourceCode, depth) : new Set();
-  for (const key of path ?? []) {
+  return path ? pathKinds(baseKinds(init, sourceCode, depth), path) : new Set();
+}
+
+/** The base kinds left after reading each key of `path` from a value of `kinds`. */
+function pathKinds(kinds, path) {
+  for (const key of path) {
     const next = new Set();
     if (kinds.has('global') && GLOBAL_NAMES.has(key)) next.add('global');
     if (kinds.has('global') && key === 'navigator') next.add('navigator');
@@ -267,12 +303,23 @@ export const frontendIoOwnerPlugin = {
           if (!value || pattern.type !== 'ObjectPattern') return;
           for (const kind of baseKinds(value, sourceCode, 0)) checkPattern(pattern, kind, report);
         };
+        const checkTemplateSource = (pattern, value) => {
+          if (pattern.type === 'AssignmentPattern') pattern = pattern.left;
+          if (!value || pattern.type !== 'ObjectPattern') return;
+          for (const kind of templateKinds(value, sourceCode)) checkPattern(pattern, kind, report);
+        };
         const templateVisitor = {
           MemberExpression(node) {
             const key = memberKey(node);
             const kinds = templateKinds(node.object, sourceCode);
             if (GLOBAL_KEYS.has(key) && kinds.has('global')) report(node, key);
             else if (key === 'locks' && kinds.has('navigator')) report(node, 'navigator.locks');
+          },
+          'AssignmentExpression, AssignmentPattern'(node) {
+            checkTemplateSource(node.left, node.right);
+          },
+          'FunctionExpression, ArrowFunctionExpression'(fn) {
+            for (const param of fn.params) checkTemplateSource(param, iifeArgument(fn, param));
           },
         };
         const scriptVisitor = {
