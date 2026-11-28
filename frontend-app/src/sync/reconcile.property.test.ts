@@ -54,17 +54,26 @@ function outcome<T>(run: () => T): Outcome<T> {
 const isRev = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const present = (v: unknown) => v !== undefined && v !== null
 
-function time(v: unknown): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null
-  if (typeof v !== 'string' || v === '') return null
-  const t = Date.parse(v)
-  return Number.isFinite(t) ? t : null
+type Order = { scope: string; epoch: string; device: string; sequence: number }
+
+function order(v: unknown): Order | null {
+  if (v === null || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  const text = (x: unknown): x is string => typeof x === 'string' && x !== ''
+  if (!text(o.scope) || !text(o.epoch) || !text(o.device) || !isRev(o.sequence)) return null
+  return { scope: o.scope, epoch: o.epoch, device: o.device, sequence: o.sequence }
 }
 
-function before(read: unknown, created: unknown): boolean {
-  const r = time(read)
-  const c = time(created)
-  return r !== null && c !== null && r < c
+function fenced(read: unknown, op: unknown): [Order, Order] | null {
+  const r = order(read)
+  const o = order(op)
+  if (!r || !o || r.scope !== o.scope || r.epoch !== o.epoch || r.device !== o.device) return null
+  return [r, o]
+}
+
+function before(read: unknown, op: unknown): boolean {
+  const pair = fenced(read, op)
+  return pair !== null && pair[0].sequence < pair[1].sequence
 }
 
 type Labelled<T> = { result: T; branch: string } | { thrown: 'TypeError'; branch: string }
@@ -77,9 +86,10 @@ const spec = {
     }
     if (e.agrees === true) return { result: 'unchanged', branch: isRev(e.ackRevision) ? 'agrees' : 'agrees:invalid-ack' }
     if (!isRev(e.ackRevision)) return { thrown: 'TypeError', branch: 'invalid-ack' }
-    if (before(e.observedAt, e.operationCreatedAt)) return { result: 'apply', branch: 'time:apply' }
-    const equal = time(e.observedAt) !== null && time(e.observedAt) === time(e.operationCreatedAt)
-    return { result: 'unproven', branch: equal ? 'time:equal' : 'time:unproven' }
+    if (before(e.observedOrder, e.operationOrder)) return { result: 'apply', branch: 'order:apply' }
+    const pair = fenced(e.observedOrder, e.operationOrder)
+    if (pair && pair[0].sequence === pair[1].sequence) return { result: 'unproven', branch: 'order:equal' }
+    return { result: 'unproven', branch: pair ? 'order:after' : 'order:unproven' }
   },
 
   decideAck(e: source.AckEvidence): Labelled<source.AckDecision> {
@@ -91,9 +101,9 @@ const spec = {
         : { result: 'apply', branch: 'held:apply' }
     }
     if (e.agrees === true) return { result: 'apply', branch: 'agrees' }
-    return before(e.observedAt, e.operationCreatedAt)
-      ? { result: 'apply', branch: 'time:apply' }
-      : { result: 'unproven', branch: 'time:unproven' }
+    return before(e.observedOrder, e.operationOrder)
+      ? { result: 'apply', branch: 'order:apply' }
+      : { result: 'unproven', branch: 'order:unproven' }
   },
 
   /* Tags: `read` and `max-read` pins are pairs the read held; `max-write` and
@@ -192,24 +202,33 @@ const spec = {
   },
 }
 
-/* ---- Inputs: small domains, so equal values, revisions and times collide ---- */
+/* ---- Inputs: small domains, so equal values, revisions and orders collide ---- */
 
 const MAX = Number.MAX_SAFE_INTEGER
 const validRevision = fc.oneof(fc.nat({ max: 6 }), fc.constantFrom(MAX - 1, MAX))
 const invalidRevision = fc.constantFrom(-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, MAX + 1, '3', null, undefined, {})
 const anyRevision = fc.oneof({ weight: 4, arbitrary: validRevision }, { weight: 1, arbitrary: invalidRevision })
-const instant = fc.integer({ min: 0, max: 4 }).map((n) => Date.UTC(2026, 10, 27, 12, 0, n))
-const anyTime = fc.oneof(
-  { weight: 3, arbitrary: instant },
-  { weight: 2, arbitrary: instant.map((t) => new Date(t).toISOString()) },
-  { weight: 1, arbitrary: fc.constantFrom(undefined, null, '', 'later', Number.NaN, Number.POSITIVE_INFINITY, {}) },
+const fence = (values: string[]) => fc.oneof({ weight: 6, arbitrary: fc.constant(values[0]) },
+  { weight: 1, arbitrary: fc.constantFrom(...values.slice(1)) })
+const validOrder = fc.record({
+  scope: fence(['prks-local-v2:a', 'prks-local-v2:b']),
+  epoch: fence(['1', '2']),
+  device: fence(['D', 'E']),
+  sequence: fc.oneof(fc.nat({ max: 4 }), fc.constantFrom(MAX - 1, MAX)),
+})
+const anyOrder = fc.oneof(
+  { weight: 5, arbitrary: validOrder },
+  { weight: 1, arbitrary: fc.constantFrom<unknown>(undefined, null, '', 3, {}, Date.UTC(2026, 10, 27),
+    { scope: 'prks-local-v2:a', epoch: '1', device: 'D', sequence: -1 },
+    { scope: 'prks-local-v2:a', epoch: '1', device: '', sequence: 1 },
+    { scope: 'prks-local-v2:a', epoch: '1', device: 'D', sequence: 1.5 }) },
 )
 const evidence: fc.Arbitrary<source.AckEvidence> = fc.record(
   {
     ackRevision: anyRevision,
     heldRevision: anyRevision,
-    observedAt: anyTime,
-    operationCreatedAt: anyTime,
+    observedOrder: anyOrder,
+    operationOrder: anyOrder,
     agrees: fc.constantFrom(true, false, undefined),
   },
   { requiredKeys: ['ackRevision'] },
@@ -298,7 +317,7 @@ const PROPERTIES: Property[] = [
   property('A no proof means no apply', (core) => fc.property(evidence, (e) => {
     const plan = outcome(() => core.planAck(e))
     if (!('value' in plan) || plan.value !== 'apply') return true
-    return e.agrees !== true && before(e.observedAt, e.operationCreatedAt) &&
+    return e.agrees !== true && before(e.observedOrder, e.operationOrder) &&
       !(isRev(e.heldRevision) && isRev(e.ackRevision) && e.ackRevision < e.heldRevision)
   }) as never),
   property('B2 pinEditBase follows its table', (core) => fc.property(pinInput, ([shown, read, pending]) => {
@@ -352,7 +371,10 @@ const PROPERTIES: Property[] = [
 
 const MUTANTS: Array<{ name: string; edits: Array<[string, string]> }> = [
   { name: 'constant unproven', edits: [['export function planAck(evidence: AckEvidence): AckPlan {', 'export function planAck(evidence: AckEvidence): AckPlan {\n  return \'unproven\'']] },
-  { name: '<= for <', edits: [['return read !== null && created !== null && read < created', 'return read !== null && created !== null && read <= created']] },
+  { name: '<= for <', edits: [['read.device === op.device && read.sequence < op.sequence', 'read.device === op.device && read.sequence <= op.sequence']] },
+  { name: 'scope fence dropped', edits: [['read.scope === op.scope && read.epoch', 'read.epoch']] },
+  { name: 'epoch fence dropped', edits: [['read.epoch === op.epoch &&', '']] },
+  { name: 'device fence dropped', edits: [['read.device === op.device && read.sequence', 'read.sequence']] },
   { name: 'sibling revision proves apply', edits: [["decideAck({ ackRevision: evidence.ackRevision, heldRevision: evidence.heldRevision }) === 'superseded') {\n    return 'superseded'\n  }",
     "decideAck({ ackRevision: evidence.ackRevision, heldRevision: evidence.heldRevision }) === 'superseded') {\n    return 'superseded'\n  }\n  if (isRevision(evidence.heldRevision)) return 'apply'"]] },
   { name: 'planAck validates nothing', edits: [['export function planAck(evidence: AckEvidence): AckPlan {', 'export function planAck(evidence: AckEvidence): AckPlan {\n  if (!isRevision(evidence.ackRevision)) return \'unproven\'']] },
@@ -389,9 +411,10 @@ describe('reconcile properties (#1472)', () => {
   it('every spec branch is reached', () => {
     const want = [
       'planAck:held:invalid-ack', 'planAck:held:superseded', 'planAck:agrees', 'planAck:agrees:invalid-ack',
-      'planAck:invalid-ack', 'planAck:time:apply', 'planAck:time:equal', 'planAck:time:unproven',
+      'planAck:invalid-ack', 'planAck:order:apply', 'planAck:order:equal', 'planAck:order:after',
+      'planAck:order:unproven',
       'decideAck:invalid-ack', 'decideAck:held:invalid', 'decideAck:held:superseded', 'decideAck:held:apply',
-      'decideAck:agrees', 'decideAck:time:apply', 'decideAck:time:unproven',
+      'decideAck:agrees', 'decideAck:order:apply', 'decideAck:order:unproven',
       'pinEditBase:read', 'pinEditBase:max-read', 'pinEditBase:max-write', 'pinEditBase:write-base',
       'pinEditBase:unknown:no-read', 'pinEditBase:unknown:read-differs', 'pinEditBase:unknown:own-differs',
       'pinEditBase:unknown:other-revision',

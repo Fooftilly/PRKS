@@ -10,6 +10,8 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+const readOrder = require('./lib/read_order.js');
+readOrder.install();
 require('../../frontend/js/work-notes-state.js');
 
 let sequence = 0;
@@ -968,7 +970,7 @@ async function busyRetryIsOwnerScoped() {
 }
 
 async function reconciliation() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     await cache.putEntity('work', 'W-1', {
         id: 'W-1', title: 'Paper', text_content: 'A', private_notes: 'P',
     });
@@ -989,9 +991,8 @@ async function reconciliation() {
     /* The operations were created after the Work was cached: the reconcile
      * core proves the cached body older than each ACK by that order. */
     await new Promise(resolve => setTimeout(resolve, 3));
-    const createdAt = new Date().toISOString();
     const researchOp = { operation: RESEARCH, entity_id: 'W-1', payload: { text: 'B [[concept:New]]' },
-        created_at: createdAt };
+        ...readOrder.operation() };
     const researchAck = { work_id: 'W-1', note_kind: RESEARCH_KIND, code: 'ACKNOWLEDGED',
         changed: true, server_revision: 2, value_omitted: true };
     const conceptsBefore = offline.currentDomainGeneration('concepts');
@@ -1010,7 +1011,7 @@ async function reconciliation() {
     assert.ok(offline.currentDomainGeneration('research-graph-core') > graphBefore);
     assert.ok(offline.currentDomainGeneration('research-graph-people') > peopleGraphBefore);
 
-    const privateOp = { operation: PRIVATE, entity_id: 'W-1', payload: { text: 'Q' }, created_at: createdAt };
+    const privateOp = { operation: PRIVATE, entity_id: 'W-1', payload: { text: 'Q' }, ...readOrder.operation() };
     const privateAck = { work_id: 'W-1', note_kind: PRIVATE_KIND, code: 'ACKNOWLEDGED',
         changed: true, server_revision: 3, value_omitted: true };
     const conceptsMid = offline.currentDomainGeneration('concepts');
@@ -1054,7 +1055,7 @@ async function reconciliation() {
      * changed=false. Only the second must fence, because this device's
      * derived caches may still be from the older body it observed. */
     async function researchAckFence(workId, baseRevision, serverRevision) {
-        const cacheN = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+        const cacheN = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
         await cacheN.putEntity('work', workId, { id: workId, text_content: 'Same' });
         await cacheN.putEntity('work-notes-state', workId, {
             work_id: workId, research_note_revision: serverRevision, private_note_revision: 0,
