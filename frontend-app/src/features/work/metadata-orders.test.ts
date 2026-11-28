@@ -7,7 +7,7 @@
  *
  * EXITS says how each way of leaving must treat unsaved edits; EVENTS says
  * when each event may happen. Every generated order checks both after every
- * step. Saving is outside this family's orders: the per-section Saves go
+ * step; a reload is an event, checked against its exit rule when it happens. Saving is outside this family's orders: the per-section Saves go
  * through the durable Work field queue, which has its own tests.
  */
 import { nextTick } from 'vue'
@@ -91,38 +91,74 @@ type World = {
   strict: Set<string>
 }
 
-const dirty = (w: World) => FIELDS.some((field) => w.typed[field] !== w.baseline[field])
-
-type Exit = { rule: string; expected: (w: World) => boolean; guards: () => Promise<boolean>; gap?: { issue: string } }
+const same = (a: Fields, b: Fields) => FIELDS.every((field) => a[field] === b[field])
+const dirty = (w: World) => !same(w.typed, w.baseline)
 
 /**
- * Exit table. Each way of leaving MUST guard exactly when the form is dirty.
- * A check never leaves: a confirmation answers Keep editing, and an unload
- * is only offered.
+ * What one way of leaving did: the prompts it showed, its answer (null when
+ * the user left) and the form's fields afterwards.
+ */
+type Outcome = { prompts: number; answer: string | null; draft: Fields }
+
+type Exit = {
+  rule: string
+  /** Leaves this way once; a prompt answers Keep editing, or Stay on the page. */
+  probe: () => Promise<Outcome>
+  accepts: (o: Outcome, w: World) => boolean
+  /** An open defect: what master shows instead. Generated orders accept it; its own sequence does not. */
+  gap?: { issue: string; shows: (o: Outcome, w: World) => boolean }
+}
+
+function formFields(): Fields {
+  return { title: input('title').value, year: input('year').value }
+}
+
+/**
+ * Exit table. Each way of leaving MUST protect exactly a dirty form. A check
+ * of in-app leave never leaves: its confirmation answers Keep editing.
  */
 const EXITS: Record<string, Exit> = {
   navigate: {
     rule: 'in-app leave asks before discarding',
-    expected: dirty,
-    guards: async () => {
+    probe: async () => {
       const before = confirms
-      const answer = await win.prksAssessWorkMetadataLeave(ctx)
-      return answer !== null && answer !== undefined && confirms === before + 1
+      const answer = (await win.prksAssessWorkMetadataLeave(ctx)) as { status?: string } | null | undefined
+      const draft = ctx.ui.workMetaDraft!
+      return { prompts: confirms - before, answer: answer == null ? null : String(answer.status), draft: { title: draft.title, year: draft.year } }
     },
-  },
-  reload: {
-    rule: 'reload or tab close warns or keeps a draft',
-    expected: dirty,
-    guards: async () => {
-      const event = new Event('beforeunload', { cancelable: true })
-      window.dispatchEvent(event)
-      return event.defaultPrevented
-    },
-    gap: { issue: '#590' },
+    accepts: (o, w) => dirty(w)
+      ? o.prompts === 1 && o.answer === 'rejected-unsaved-edit' && same(o.draft, w.typed)
+      : o.prompts === 0 && o.answer === null && same(o.draft, w.typed),
   },
 }
 
-type EventName = 'edit' | 'edit-year' | 'cancel' | 'remote' | 'owner-replaced'
+/**
+ * Reload or tab close: a dirty form MUST be warned about (the user stays) or
+ * come back in the reopened form, as #590 accepts either. Checked as an
+ * event, because an unwarned reload replaces the page.
+ */
+const RELOAD: Exit = {
+  rule: 'reload or tab close warns, or the reopened form keeps the draft',
+  probe: async () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    if (event.defaultPrevented) return { prompts: 1, answer: 'stayed', draft: formFields() }
+    window.dispatchEvent(new Event('pagehide'))
+    resetWorkMetadataEditorForTests()
+    win.prksDestroyAllTabContexts()
+    openPage()
+    // The user opens Edit metadata again.
+    win.prksBeginWorkMetaSession(ctx, work())
+    await paint()
+    return { prompts: 0, answer: null, draft: formFields() }
+  },
+  accepts: (o, w) => dirty(w)
+    ? same(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
+    : o.prompts === 0 && o.answer === null && same(o.draft, server),
+  gap: { issue: '#590', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && same(o.draft, server) },
+}
+
+type EventName = 'edit' | 'edit-year' | 'cancel' | 'remote' | 'owner-replaced' | 'reload'
 
 /** Each event names the issue's column it exercises. */
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
@@ -158,13 +194,25 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       await paint()
     },
   },
+  reload: {
+    column: 'reload',
+    when: () => true,
+    run: async (w) => {
+      const outcome = await RELOAD.probe()
+      checkExit('reload', RELOAD, w, outcome)
+      // A new page opens a new session on the Work as the server now has it.
+      if (outcome.answer === null) {
+        w.baseline = { ...server }
+        w.typed = outcome.draft
+      }
+    },
+  },
 }
 
 /** Columns of the issue this family has no event for, and why. */
 const NOT_IN_FAMILY: Record<string, string> = {
   autosave: 'the form saves only by its per-section Save buttons',
   acknowledged: 'saves go through the durable Work field queue, tested on their own',
-  reload: 'covered by the reload exit',
 }
 
 function type(w: World, field: Field, value: string) {
@@ -174,10 +222,10 @@ function type(w: World, field: Field, value: string) {
   w.typed = { ...w.typed, [field]: value }
 }
 
-function checkExit(name: string, exit: Exit, w: World, expected: boolean, guards: boolean) {
-  if (guards === expected) return
-  const known = !!exit.gap && !w.strict.has(exit.gap.issue) && expected && !guards
-  expect(known, `${w.trace.join(' ') || 'open'}: ${name}: ${exit.rule} (expected ${expected}, guards ${guards})`).toBe(true)
+function checkExit(name: string, exit: Exit, w: World, o: Outcome) {
+  if (exit.accepts(o, w)) return
+  const known = !!exit.gap && !w.strict.has(exit.gap.issue) && exit.gap.shows(o, w)
+  expect(known, `${w.trace.join(' ') || 'open'}: ${name}: ${exit.rule}; dirty ${dirty(w)}, showed ${JSON.stringify(o)}`).toBe(true)
 }
 
 async function check(w: World) {
@@ -186,7 +234,7 @@ async function check(w: World) {
   const draft = ctx.ui.workMetaDraft!
   expect({ title: draft.title, year: draft.year }, `${after}: the session draft holds what was typed`).toEqual(w.typed)
   expect({ title: input('title').value, year: input('year').value }, `${after}: the form shows it`).toEqual(w.typed)
-  for (const [name, exit] of Object.entries(EXITS)) checkExit(name, exit, w, exit.expected(w), await exit.guards())
+  for (const [name, exit] of Object.entries(EXITS)) checkExit(name, exit, w, await exit.probe())
 }
 
 async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
@@ -220,7 +268,7 @@ function rng(seed: number) {
   }
 }
 
-const WEIGHTS: Array<[EventName, number]> = [['edit', 4], ['edit-year', 2], ['cancel', 2], ['remote', 1], ['owner-replaced', 2]]
+const WEIGHTS: Array<[EventName, number]> = [['edit', 4], ['edit-year', 2], ['cancel', 2], ['remote', 1], ['owner-replaced', 2], ['reload', 1]]
 
 function generated(seed: number, length: number) {
   const random = rng(seed)
@@ -249,9 +297,8 @@ beforeAll(() => {
   }
 })
 
-beforeEach(() => {
-  server = { title: 'Alpha', year: '1999' }
-  confirms = 0
+/** A new page on the Work's detail panel, in metadata mode. */
+function openPage() {
   document.body.innerHTML = '<div id="host"></div><div id="panel-content" data-prks-owner-tab-id="tab-a"></div>'
   win.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-a', mainTabId: 'tab-a' })
   win.prksMountTabContext('tab-a', document.getElementById('host')!)
@@ -261,6 +308,12 @@ beforeEach(() => {
   ctx.setEntity('work', work())
   ctx.ui.rightPanelTab = 'details'
   ctx.ui.workDetailsMode = 'metadata'
+}
+
+beforeEach(() => {
+  server = { title: 'Alpha', year: '1999' }
+  confirms = 0
+  openPage()
 })
 
 afterEach(() => {
@@ -291,8 +344,11 @@ describe('Work metadata defect sequences', () => {
   // #590: a reload or tab close drops unsaved Edit Metadata changes without a warning.
   // Expected to fail until #590 lands.
   knownDefect('#590 guards unsaved metadata edits on reload and tab close',
-    /^edit: reload: reload or tab close warns or keeps a draft \(expected true, guards false\)/,
-    () => runOrder(fixed(['edit', 'edit-year']), ['#590']))
+    /^edit edit-year reload: reload: reload or tab close warns, or the reopened form keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"title":"Alpha","year":"1999"\}\}/,
+    () => runOrder(fixed(['edit', 'edit-year', 'reload']), ['#590']))
+
+  it('reopens a clean form after a reload with what the server has', () =>
+    runOrder(fixed(['edit', 'cancel', 'remote', 'reload', 'edit'])).then(() => undefined))
 })
 
 describe('Work metadata generated orders', () => {

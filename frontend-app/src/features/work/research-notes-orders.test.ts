@@ -165,10 +165,16 @@ async function routeTo(owner: Ctx, workId: string) {
   }
 }
 
-function liveEditor(): Mde | null {
+type Notes = { workId: string; editor: { record: Mde }; drafting: boolean; pendingSave: boolean }
+
+function liveNotes(): Notes | null {
   if (!ctx || ctx.destroyed) return null
-  const notes = ctx.getResource('workNotes') as { workId: string; editor: { record: Mde } } | null
-  return notes && notes.workId === WORK ? notes.editor.record : null
+  const notes = ctx.getResource('workNotes') as Notes | null
+  return notes && notes.workId === WORK ? notes : null
+}
+
+function liveEditor(): Mde | null {
+  return liveNotes()?.editor.record ?? null
 }
 
 function statusText(): string {
@@ -176,11 +182,10 @@ function statusText(): string {
   return el ? (el.innerText ?? el.textContent ?? '') : ''
 }
 
-/** The page goes away: what it committed or held in localStorage stays. */
 /**
  * How the newest recovery write stands when the page goes: committed, still
- * in flight, or refused by IndexedDB. Only the page's own pagehide may save
- * what did not commit.
+ * in flight, or already refused by IndexedDB. Only the page's own pagehide
+ * may save what did not commit.
  */
 type Commit = 'settled' | 'in-flight' | 'fails'
 
@@ -188,9 +193,14 @@ async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
   if (commit === 'settled') {
     await settle()
   } else {
-    if (commit === 'fails') idb.failCommits = 1000
     const entry = ctx?.ui.workResearchNoteSession as { recovery?: { flush(): Promise<void> } } | null
-    void entry?.recovery?.flush()
+    if (commit === 'fails') {
+      // The refusal has arrived before the page goes.
+      idb.failCommits = 1000
+      await entry?.recovery?.flush()
+    } else {
+      void entry?.recovery?.flush()
+    }
   }
   page!.window.dispatchEvent(new Event('pagehide'))
   page!.rt.dispose()
@@ -214,12 +224,14 @@ async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
   /* Known gap, not yet filed: a route change splits the lineage. When the
    * user then types the saved note back, the old lineage's unsent row is
    * cancelled but its record stays, and a reload restores exactly that row's
-   * body. Only that state and that body are the known failure. */
+   * body. Only that state and that body are the known failure, and only on
+   * the first reload after the cancel: the allowance goes with that reload. */
   noteCancelled(w)
   if (shown !== undefined && shown !== w.typed && w.typed === server.text &&
       w.cancelledAfterSplit.has(shown) && !w.strict.has(STALE_LINEAGE)) {
     w.knownFailure = shown
   }
+  w.cancelledAfterSplit.clear()
 }
 
 /** Rows queued before a route change that left the queue without an ACK were cancelled. */
@@ -278,7 +290,16 @@ type World = {
   words: number
 }
 
-type Observed = { editor: string | null; server: string; rows: NoteRow[]; status: string }
+type Observed = {
+  editor: string | null
+  server: string
+  rows: NoteRow[]
+  status: string
+  /** The editor holds an edit not yet handed to a save. */
+  drafting: boolean
+  /** A save started and has not answered. */
+  saving: boolean
+}
 
 const NOT_SAVED = 'Not saved: this note changed elsewhere. Edit to save it again.'
 
@@ -295,8 +316,8 @@ type Claim = {
  */
 const STATUS_CLAIMS: Record<string, Claim> = {
   '': { claim: 'nothing', holds: () => true },
-  'Drafting...': { claim: 'an edit is not saved yet', holds: () => true },
-  'Saving...': { claim: 'a save has started', holds: () => true },
+  'Drafting...': { claim: 'an edit is not saved yet', holds: (o) => o.drafting },
+  'Saving...': { claim: 'a save has started', holds: (o) => o.saving },
   'Restored unsaved changes': { claim: 'recovered text is shown, not saved', holds: (o) => o.editor !== null },
   'Waiting to sync': {
     claim: 'the shown body is queued and will sync',
@@ -432,8 +453,15 @@ function type(w: World, text: string) {
 }
 
 function observe(): Observed {
-  const editor = liveEditor()
-  return { editor: editor ? editor.text : null, server: server.text, rows: liveRows(), status: statusText() }
+  const notes = liveNotes()
+  return {
+    editor: notes ? notes.editor.record.text : null,
+    server: server.text,
+    rows: liveRows(),
+    status: statusText(),
+    drafting: !!notes?.drafting,
+    saving: !!notes?.pendingSave,
+  }
 }
 
 /** The claims, checked after every step. */

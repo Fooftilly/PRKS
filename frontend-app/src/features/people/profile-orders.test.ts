@@ -69,36 +69,61 @@ type World = {
 const same = (a: Fields, b: Fields) => FIELDS.every((field) => a[field] === b[field])
 const dirty = (w: World) => w.editing && !same(w.typed, w.baseline)
 
-type Exit = { rule: string; expected: (w: World) => boolean; guards: () => Promise<boolean>; gap?: { issue: string } }
+/**
+ * What one way of leaving did: the prompts it showed, its answer (null when
+ * it lets the user go) and the draft it left.
+ */
+type Outcome = { prompts: number; answer: string | null; draft: Fields | null }
+
+type Exit = {
+  rule: string
+  /** Leaves this way once; a prompt answers Keep editing. */
+  probe: () => Promise<Outcome>
+  accepts: (o: Outcome, w: World) => boolean
+  /** An open defect: what master shows instead. Generated orders accept it; its own sequence does not. */
+  gap?: { issue: string; shows: (o: Outcome, w: World) => boolean }
+}
+
+function draftFields(): Fields | null {
+  const draft = ctx.ui.personProfileDraft
+  return draft ? (Object.fromEntries(FIELDS.map((field) => [field, draft[field]])) as Fields) : null
+}
+
+const sameDraft = (a: Fields | null, b: Fields | null) => (a === null || b === null ? a === b : same(a, b))
 
 /**
  * Exit table. Each way of closing the editor MUST ask exactly when the
- * draft is dirty. A check answers Keep editing, so it never closes a dirty
- * editor; it does close a clean one, which the model follows.
+ * draft is dirty, and Keep editing MUST keep the draft unchanged. A check
+ * answers Keep editing, so it never closes a dirty editor; it does close a
+ * clean one, which the model follows.
  */
 const EXITS: Record<string, Exit> = {
   navigate: {
     rule: 'in-app leave asks before discarding',
-    expected: dirty,
-    guards: async () => {
+    probe: async () => {
       const before = confirms
-      const answer = await win.prksAssessPersonProfileLeave(ctx)
-      return answer !== null && answer !== undefined && confirms === before + 1
+      const answer = (await win.prksAssessPersonProfileLeave(ctx)) as { status?: string } | null | undefined
+      return { prompts: confirms - before, answer: answer == null ? null : String(answer.status), draft: draftFields() }
     },
+    accepts: (o, w) => dirty(w)
+      ? o.prompts === 1 && o.answer === 'rejected-unsaved-edit' && sameDraft(o.draft, w.typed)
+      : o.prompts === 0 && o.answer === null && sameDraft(o.draft, w.editing ? w.typed : null),
   },
 }
 
 /** Panel Done: the same rule, checked as an event because a clean Done closes. */
 const DONE: Exit = {
   rule: 'panel Done asks before discarding',
-  expected: dirty,
-  guards: async () => {
+  probe: async () => {
     const before = confirms
     await win.closePersonProfileEdit()
     await settle()
-    return confirms === before + 1 && ctx.ui.personDetailEditing && ctx.ui.personProfileDraft !== null
+    return { prompts: confirms - before, answer: ctx.ui.personDetailEditing ? 'kept editing' : null, draft: draftFields() }
   },
-  gap: { issue: '#403' },
+  accepts: (o, w) => dirty(w)
+    ? o.prompts === 1 && o.answer === 'kept editing' && sameDraft(o.draft, w.typed)
+    : o.prompts === 0 && o.answer === null && o.draft === null,
+  gap: { issue: '#403', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && o.draft === null },
 }
 
 type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced'
@@ -129,11 +154,10 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     column: 'cancel',
     when: (w) => w.editing,
     run: async (w) => {
-      const expected = DONE.expected(w)
-      const guards = await DONE.guards()
-      checkExit('done', DONE, w, expected, guards)
+      const outcome = await DONE.probe()
+      checkExit('done', DONE, w, outcome)
       // Kept editing only when it asked; a clean Done (or the #403 gap) closes.
-      if (!guards) w.editing = false
+      if (outcome.answer === null) w.editing = false
     },
   },
   remote: {
@@ -169,10 +193,10 @@ function type(w: World, field: Field, value: string) {
   w.typed = { ...w.typed, [field]: value }
 }
 
-function checkExit(name: string, exit: Exit, w: World, expected: boolean, guards: boolean) {
-  if (guards === expected) return
-  const known = !!exit.gap && !w.strict.has(exit.gap.issue) && expected && !guards
-  expect(known, `${w.trace.join(' ')}: ${name}: ${exit.rule} (expected ${expected}, guards ${guards})`).toBe(true)
+function checkExit(name: string, exit: Exit, w: World, o: Outcome) {
+  if (exit.accepts(o, w)) return
+  const known = !!exit.gap && !w.strict.has(exit.gap.issue) && exit.gap.shows(o, w)
+  expect(known, `${w.trace.join(' ') || 'open'}: ${name}: ${exit.rule}; dirty ${dirty(w)}, showed ${JSON.stringify(o)}`).toBe(true)
 }
 
 async function check(w: World) {
@@ -182,7 +206,7 @@ async function check(w: World) {
     const draft = ctx.ui.personProfileDraft!
     expect(Object.fromEntries(FIELDS.map((field) => [field, draft[field]])), `${after}: the draft holds what was typed`).toEqual(w.typed)
   }
-  for (const [name, exit] of Object.entries(EXITS)) checkExit(name, exit, w, exit.expected(w), await exit.guards())
+  for (const [name, exit] of Object.entries(EXITS)) checkExit(name, exit, w, await exit.probe())
 }
 
 async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
@@ -285,7 +309,7 @@ describe('Person profile defect sequences', () => {
   // #403: the panel Done discards unsaved profile edits without asking.
   // Expected to fail until #403 lands.
   knownDefect('#403 asks before the panel Done discards unsaved edits',
-    /open edit done: done: panel Done asks before discarding \(expected true, guards false\)/,
+    /^open edit done: done: panel Done asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
     () => runOrder(fixed(['open', 'edit', 'done']), ['#403']))
 
   it('closes a clean editor on Done without asking', async () => {

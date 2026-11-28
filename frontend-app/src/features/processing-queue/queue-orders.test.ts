@@ -6,7 +6,8 @@
  * STATUS_CLAIMS says what each save-status text claims and the evidence it
  * needs; EXITS says how each way of leaving must treat unsaved edits; EVENTS
  * says when each event may happen. Every generated order checks all three
- * after every step. The draft is saved only by Save draft: there is no
+ * after every step; a reload is an event, checked against its exit rule
+ * when it happens. The draft is saved only by Save draft: there is no
  * autosave, so "dirty" means the shown draft differs from the painted item.
  */
 import { nextTick } from 'vue'
@@ -123,48 +124,80 @@ const STATUS_CLAIMS: Record<string, { claim: string; holds: (o: Observed, w: Wor
   'Draft saved.': { claim: 'this card\'s last save stored the shown draft', holds: (o, w) => w.saved !== null && same(o.shown, w.saved) },
 }
 
+/**
+ * What one way of leaving did: the prompts it showed, its answer (null when
+ * the user may go) and the card's fields afterwards.
+ */
+type Outcome = { prompts: number; answer: string | null; draft: Draft }
+
 type Exit = {
   rule: string
-  /** When leaving this way MUST be guarded. */
-  expected: (w: World) => boolean
-  /** True when leaving this way would protect the shown draft. */
-  guards: () => Promise<boolean>
-  gap?: { issue: string }
+  /** Leaves this way once; a prompt answers Keep editing, or Stay on the page. */
+  probe: () => Promise<Outcome>
+  accepts: (o: Outcome, w: World) => boolean
+  /** An open defect: what master shows instead. Generated orders accept it; its own sequence does not. */
+  gap?: { issue: string; shows: (o: Outcome, w: World) => boolean }
 }
 
 /**
- * Exit table: how each way of leaving treats the card. Each MUST guard
- * exactly when `expected` says. Checking an exit never leaves: a
- * confirmation answers Keep editing, and an unload is only offered.
+ * Exit table: how each way of leaving treats the card. Each MUST protect
+ * exactly the drafts its rule names. Checking an exit never leaves: a
+ * confirmation answers Keep editing.
  */
 const EXITS: Record<string, Exit> = {
   navigate: {
     rule: 'in-app leave asks before discarding',
-    expected: dirty,
-    guards: async () => {
+    probe: async () => {
       const before = confirms
-      const answer = await assessProcessingQueueLeave(owner)
-      return answer !== null && confirms === before + 1
+      const answer = (await assessProcessingQueueLeave(owner)) as { status?: string } | null | undefined
+      return { prompts: confirms - before, answer: answer == null ? null : String(answer.status), draft: shown() }
     },
-  },
-  reload: {
-    rule: 'reload or tab close warns or keeps a draft',
-    expected: dirty,
-    guards: async () => {
-      const event = new Event('beforeunload', { cancelable: true })
-      window.dispatchEvent(event)
-      return event.defaultPrevented
-    },
-    gap: { issue: '#621' },
+    accepts: (o, w) => dirty(w)
+      ? o.prompts === 1 && o.answer === 'rejected-unsaved-edit' && same(o.draft, w.typed)
+      : o.prompts === 0 && o.answer === null && same(o.draft, w.typed),
   },
   import: {
     rule: 'Import is unavailable while the draft is unsaved or saving',
-    expected: (w) => dirty(w) || w.submitted !== null,
-    guards: async () => card().querySelector<HTMLButtonElement>('[data-processing-import]')!.disabled,
+    probe: async () => {
+      const disabled = card().querySelector<HTMLButtonElement>('[data-processing-import]')!.disabled
+      return { prompts: 0, answer: disabled ? 'unavailable' : null, draft: shown() }
+    },
+    accepts: (o, w) => (o.answer === 'unavailable') === (dirty(w) || w.submitted !== null),
   },
 }
 
-type EventName = 'edit' | 'edit-year' | 'cancel' | 'save' | 'save-lands' | 'save-fails' | 'remote' | 'refresh' | 'read'
+/**
+ * Reload or tab close: a dirty card MUST be warned about (the user stays) or
+ * come back in the reopened page, as #621 accepts either. Checked as an
+ * event, because an unwarned reload replaces the page.
+ */
+const RELOAD: Exit = {
+  rule: 'reload or tab close warns, or the reopened card keeps the draft',
+  probe: async () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    if (event.defaultPrevented) return { prompts: 1, answer: 'stayed', draft: shown() }
+    window.dispatchEvent(new Event('pagehide'))
+    resetRouteSurfaceForTests()
+    el.remove()
+    reads = []
+    openPage()
+    await openQueue()
+    return { prompts: 0, answer: null, draft: shown() }
+  },
+  accepts: (o, w) => dirty(w)
+    ? same(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
+    : o.prompts === 0 && o.answer === null && same(o.draft, server.draft),
+  gap: { issue: '#621', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && same(o.draft, server.draft) },
+}
+
+function checkExit(name: string, exit: Exit, w: World, o: Outcome, after: string) {
+  if (exit.accepts(o, w)) return
+  const known = !!exit.gap && !w.strict.has(exit.gap.issue) && exit.gap.shows(o, w)
+  expect(known, `${after}: ${name}: ${exit.rule}; dirty ${dirty(w)}, showed ${JSON.stringify(o)}`).toBe(true)
+}
+
+type EventName = 'edit' | 'edit-year' | 'cancel' | 'save' | 'save-lands' | 'save-fails' | 'remote' | 'refresh' | 'read' | 'reload'
 
 /** Each event names the issue's column it exercises. */
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
@@ -251,12 +284,27 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       }
     },
   },
+  reload: {
+    column: 'reload',
+    // Not while a save is in flight: whether it lands is the server's.
+    when: () => saves.length === 0,
+    run: async (w) => {
+      const outcome = await RELOAD.probe()
+      checkExit('reload', RELOAD, w, outcome, w.trace.join(' '))
+      // A new page paints the item as the server now has it.
+      if (outcome.answer === null) {
+        w.painted = { ...server.draft }
+        w.typed = outcome.draft
+        w.failed = false
+        w.saved = null
+      }
+    },
+  },
 }
 
 /** Columns of the issue this family has no event for, and why. */
 const NOT_IN_FAMILY: Record<string, string> = {
   autosave: 'the card saves only by Save draft',
-  reload: 'covered by the reload exit',
 }
 
 /** The save the card sent carries exactly what was typed when Save was pressed. */
@@ -292,20 +340,12 @@ async function check(w: World, after: string) {
   expect(row, `${after}: status "${o.status}" is not in the status table`).toBeDefined()
   expect(row!.holds(o, w), `${after}: "${o.status}" claims ${row!.claim}`).toBe(true)
   expect(o.error, `${after}: a failed save says so`).toBe(w.failed)
-  for (const [name, exit] of Object.entries(EXITS)) {
-    const guards = await exit.guards()
-    const expected = exit.expected(w)
-    if (guards === expected) continue
-    const known = !!exit.gap && !w.strict.has(exit.gap.issue) && expected && !guards
-    expect(known, `${after}: ${name}: ${exit.rule} (expected ${expected}, guards ${guards})`).toBe(true)
-  }
+  for (const [name, exit] of Object.entries(EXITS)) checkExit(name, exit, w, await exit.probe(), after)
 }
 
 async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
   const w: World = { typed: { ...server.draft }, painted: { ...server.draft }, submitted: null, failed: false, saved: null, words: 0, trace: [], strict: new Set(strict) }
-  presentProcessingQueue({ owner, host: el, folders: [], docTypes: [], api: api() })
-  await flush()
-  await EVENTS.read.run(w)
+  await openQueue()
   await check(w, 'open')
   for (let step = 1; ; step++) {
     const name = next(w, step)
@@ -316,6 +356,15 @@ async function runOrder(next: (w: World, step: number) => EventName | null, stri
     await check(w, w.trace.join(' '))
   }
   return w
+}
+
+/** The page mounts the queue and its first read answers. */
+async function openQueue() {
+  presentProcessingQueue({ owner, host: el, folders: [], docTypes: [], api: api() })
+  await flush()
+  const read = reads.shift()!
+  read.resolve({ items: [read.answer], nextCursor: null })
+  await flush()
 }
 
 const fixed = (order: readonly EventName[]) => (_w: World, step: number) => order[step - 1] ?? null
@@ -335,7 +384,7 @@ function rng(seed: number) {
 
 const WEIGHTS: Array<[EventName, number]> = [
   ['edit', 5], ['edit-year', 2], ['cancel', 1], ['save', 4], ['save-lands', 4],
-  ['save-fails', 1], ['remote', 1], ['refresh', 2], ['read', 3],
+  ['save-fails', 1], ['remote', 1], ['refresh', 2], ['read', 3], ['reload', 1],
 ]
 
 function generated(seed: number, length: number) {
@@ -358,15 +407,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** A new page: a new owner and host. */
+function openPage() {
+  owner = { isCurrent: () => true }
+  el = document.createElement('div')
+  document.body.appendChild(el)
+}
+
 function setup() {
   server = { revision: 1, draft: { title: 'paper', year: '' } }
   saves = []
   reads = []
   writes = 0
   confirms = 0
-  owner = { isCurrent: () => true }
-  el = document.createElement('div')
-  document.body.appendChild(el)
+  openPage()
   vi.stubGlobal('prksConfirmUnsavedRouteLeave', async () => {
     confirms += 1
     return false
@@ -395,11 +449,16 @@ describe('Processing card defect sequences', () => {
   // #621: a reload or tab close drops unsaved card edits without a warning.
   // Expected to fail until #621 lands.
   knownDefect('#621 guards unsaved card edits on reload and tab close',
-    /^edit: reload: reload or tab close warns or keeps a draft \(expected true, guards false\)/,
+    /^edit edit-year reload: reload: reload or tab close warns, or the reopened card keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"title":"paper","year":""\}\}/,
     () => {
       setup()
-      return runOrder(fixed(['edit', 'edit-year']), ['#621'])
+      return runOrder(fixed(['edit', 'edit-year', 'reload']), ['#621'])
     })
+
+  it('reopens a clean card after a reload with what the server has', async () => {
+    setup()
+    await runOrder(fixed(['edit', 'cancel', 'remote', 'reload', 'edit']))
+  })
 
   it('claims no save on a pristine card or after an unsaved edit is typed back', async () => {
     setup()
