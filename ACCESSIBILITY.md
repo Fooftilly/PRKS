@@ -39,7 +39,6 @@ These are open, tracked problems. Each fix belongs to its own issue.
 - **Forms that cannot be finished by keyboard:** New Folder, New Group and New Person ([#603](https://github.com/Fooftilly/PRKS/issues/603)), and New Playlist ([#589](https://github.com/Fooftilly/PRKS/issues/589)).
 - **Pickers that ignore ArrowDown and Enter:** parent pickers in New Folder, Move folder and New Group ([#467](https://github.com/Fooftilly/PRKS/issues/467)), and the Person Group member picker ([#709](https://github.com/Fooftilly/PRKS/issues/709)).
 - **Focus lost after dialogs:** closing some prompts drops focus to the page body ([#487](https://github.com/Fooftilly/PRKS/issues/487)).
-- **Missing state cues:** the Cards/List toggle has no visible selected state or focus ring ([#411](https://github.com/Fooftilly/PRKS/issues/411)).
 - **Other keyboard gaps:** there are few keyboard shortcuts beyond Ctrl+K and no shortcut reference ([#566](https://github.com/Fooftilly/PRKS/issues/566)); a PDF reopened on its remembered page ignores keyboard paging for several seconds ([#377](https://github.com/Fooftilly/PRKS/issues/377)).
 - **PDF content:** the reader shows PDFs as they are. PRKS does not add structure, tags or alternative text to a PDF that lacks them, and the accessibility of the PDF viewer with assistive technology is untested.
 

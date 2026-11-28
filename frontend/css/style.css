@@ -1666,6 +1666,7 @@ body.prks-workspace-dragging * {
     gap: var(--space-sm);
     flex-wrap: wrap;
     min-width: 0;
+    overflow-wrap: anywhere;
     font-size: var(--text-xl);
     font-weight: var(--weight-bold);
     line-height: var(--line-compact);
@@ -7692,6 +7693,50 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     outline: none;
 }
 
+/* Normal segmented: one framed group, quiet selected fill, shared focus ring. */
+.prks-segmented--normal {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 0;
+    border: 1px solid var(--border-strong);
+}
+.prks-segmented--normal .prks-segmented__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(var(--control-height-sm) - 2px);
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+}
+.prks-segmented--normal.prks-segmented--icons .prks-segmented__btn {
+    width: var(--control-height-sm);
+    padding: 0;
+    color: var(--text-tertiary);
+}
+.prks-segmented--icons .prks-segmented__btn-icon {
+    display: inline-flex;
+}
+.prks-segmented--normal .prks-segmented__btn:hover,
+.prks-segmented--normal.prks-segmented--icons .prks-segmented__btn:hover {
+    background: var(--hover-overlay);
+    color: var(--text-primary);
+}
+.prks-segmented--normal .prks-segmented__btn--active,
+.prks-segmented--normal .prks-segmented__btn--active:hover,
+.prks-segmented--normal.prks-segmented--icons .prks-segmented__btn--active,
+.prks-segmented--normal.prks-segmented--icons .prks-segmented__btn--active:hover {
+    background: var(--surface-selected);
+    color: var(--text-primary);
+    font-weight: 600;
+}
+.prks-segmented--normal .prks-segmented__btn:focus-visible {
+    position: relative;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
 /* Role pickers: align with form-pane inputs (neutral, no accent fill) */
 .prks-segmented--roles .prks-segmented__btn {
     padding: 8px 12px;
@@ -8934,6 +8979,7 @@ textarea[data-prks-autosize="1"] {
 .card-title {
     font-weight: 600;
     margin-bottom: var(--space-sm);
+    overflow-wrap: anywhere;
 }
 
 .doc-meta-card--editing {
