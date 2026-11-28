@@ -526,6 +526,50 @@ class CIReportTests(unittest.TestCase):
                                                hours=0.2))
         self.assertTrue(self._cost(gh).regressing)
 
+    def test_a_packaged_smoke_pass_neither_excuses_nor_clears_a_full_classic_failure(self):
+        shard = "Packaged classic bundles (3/8)"
+        gh = FakeCI()
+        gh.runs[report.CLASSIC] = [
+            _run(2, "success", branch="master", hours=2),  # packaged_mode=smoke, same SHA
+            _run(1, "failure", branch="master", hours=3),  # the full packaged suite
+        ]
+        gh.run_jobs = {
+            1: [_job(9, "failure", step="Run shard", name=shard), _job(0, "skipped", name="Packaged classic smoke")],
+            2: [_job(0, "skipped", name=shard), _job(4, name="Packaged classic smoke")],
+        }
+        cost = self._cost(gh, report.CLASSIC)
+        self.assertEqual(cost.counts, self._counts(passed=1, regression=1))
+        self.assertTrue(cost.regressing)
+        # A pass whose scope its jobs do not show clears nothing either.
+        gh.runs[report.CLASSIC].insert(0, _run(3, "success", branch="master", hours=1.5))
+        cost = self._cost(gh, report.CLASSIC)
+        self.assertEqual(cost.counts, self._counts(passed=2, regression=1))
+        self.assertTrue(cost.regressing)
+        gh.runs[report.CLASSIC].insert(0, _run(4, "success", branch="master", hours=1))
+        gh.run_jobs[4] = [_job(30, name=shard)]
+        cost = self._cost(gh, report.CLASSIC)
+        self.assertEqual(cost.counts, self._counts(passed=3, flaky=1))
+        self.assertFalse(cost.regressing)
+        # Only classic runs have their jobs read for the scope.
+        gh.calls.clear()
+        gh.runs["sonarcloud.yml"] = [_run(6, "success", branch="master", hours=1),
+                                     _run(5, "failure", branch="master", sha="9" * 40, hours=2)]
+        with mock.patch.object(report, "CI_SAMPLE", 1):
+            self._cost(gh, "sonarcloud.yml")
+        # Run 5 for its failure, run 6 as the sample: no read for a scope.
+        self.assertEqual(sorted(c[1] for c in gh.calls if c[1].endswith("/jobs")),
+                         ["actions/runs/5/jobs", "actions/runs/6/jobs"])
+
+    def test_a_pull_request_pass_never_excuses_a_master_failure(self):
+        gh = FakeCI()
+        gh.runs["e2e-gate.yml"] = [
+            _run(2, "success", branch="pr", hours=1),  # an affected-only plan on the same SHA
+            _run(1, "failure", branch="master", hours=2),
+        ]
+        cost = self._cost(gh, "e2e-gate.yml")
+        self.assertEqual(cost.counts, self._counts(passed=1, regression=1))
+        self.assertTrue(cost.regressing)
+
     def test_an_aggregator_failure_follows_the_failure_it_aggregates(self):
         for workflow, aggregator, shard in (("e2e-gate.yml", "Full E2E gate", "E2E (2/4)"),
                                             ("test-gate.yml", "PostgreSQL helper tests", "PostgreSQL helpers (1/4)")):
@@ -997,11 +1041,26 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("github.event_name != 'schedule'", jobs[job].split("steps:", 1)[0])
         self.assertEqual(report.run_scope("test-gate.yml", {"event": "schedule"}), "nightly-unit")
         for workflow in report.CI_WORKFLOWS:
-            for event in ("pull_request", "workflow_dispatch"):
-                self.assertEqual(report.run_scope(workflow, {"event": event}), "full")
+            self.assertEqual(report.run_scope(workflow, {"event": "pull_request"}), "pull-request")
+        for workflow in set(report.CI_WORKFLOWS) - {report.CLASSIC}:
+            self.assertEqual(report.run_scope(workflow, {"event": "workflow_dispatch"}), "full")
         for workflow in set(report.CI_WORKFLOWS) - {"test-gate.yml"}:
             with self.subTest(workflow=workflow):
                 self.assertNotIn("\n  schedule:", self._text(workflow).split("\njobs:\n", 1)[0])
+
+    def test_the_classic_scope_comes_from_the_job_names_and_the_e2e_gate_dispatch_runs_everything(self):
+        # run_scope() reads these names; the E2E gate forces the full suite outside pull requests.
+        jobs = self._jobs(report.CLASSIC)
+        self.assertIn(f"    name: {report.CLASSIC_SHARD}${{{{ matrix.shard }}}}/${{{{ matrix.total }}}})\n",
+                      jobs["packaged-frontend"])
+        self.assertIn(f"    name: {report.CLASSIC_SMOKE}\n", jobs["packaged-smoke"])
+        self.assertIn("inputs.packaged_mode == 'smoke'", jobs["packaged-smoke"])
+        plan = self._text("e2e-gate.yml").split("\n  e2e-plan:\n", 1)[1].split("\n  e2e:\n", 1)[0]
+        self.assertIn('if [[ "${{ github.event_name }}" == "pull_request" ]]; then', plan)
+        self.assertRegex(plan, r"else\n\s+# workflow_dispatch .* always runs the complete suite\.\n"
+                               r"\s+echo \"ref=\" >> \"\$GITHUB_OUTPUT\"\n\s+echo \"force=1\"")
+        on = self._text("e2e-gate.yml").split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"^  ([a-z_]+):", on, re.MULTILINE), ["pull_request", "workflow_dispatch"])
 
     def test_the_advisory_scans_keep_their_triggers_concurrency_and_job_names(self):
         """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""

@@ -569,15 +569,38 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
     return key
 
 
-def run_scope(workflow: str, run: dict[str, Any]) -> str:
+CLASSIC = "e2e-classic-distribution-gate.yml"
+CLASSIC_SHARD = "Packaged classic bundles ("
+CLASSIC_SMOKE = "Packaged classic smoke"
+
+Jobs = Callable[[dict[str, Any]], list[dict[str, Any]]]
+
+
+def run_scope(workflow: str, run: dict[str, Any], jobs: Jobs | None = None) -> str:
     """What the run tests: a pass proves nothing about a run that tested more.
 
-    The nightly test gate repeats the unit tests and skips the PostgreSQL
-    shards and their aggregator, so it is not a full gate.
+    A pull request runs a plan (docs-only, affected E2E, packaged smoke) that
+    may skip part of the gate. The nightly test gate repeats the unit tests and
+    skips the PostgreSQL shards. A classic distribution dispatch may run only
+    the packaged smoke, and the run API does not show its inputs, so its jobs
+    say: the full packaged shards, or the smoke job alone. A pass whose scope
+    is unknown clears nothing; a failure whose tests never ran counts as full.
     """
+    if run.get("event") == "pull_request":
+        return "pull-request"
     if workflow == "test-gate.yml" and run.get("event") == "schedule":
         return "nightly-unit"
-    return "full"
+    if workflow != CLASSIC:
+        return "full"
+    attempt = int(run.get("run_attempt") or 1)
+    ran = {str(job.get("name", "")) for job in (jobs(run) if jobs else [])
+           if int(job.get("run_attempt") or attempt) == attempt
+           and job.get("conclusion") not in (None, "skipped")}
+    if any(name.startswith(CLASSIC_SHARD) for name in ran):
+        return "full"
+    if CLASSIC_SMOKE in ran:
+        return "smoke"
+    return "unknown" if run.get("conclusion") == "success" else "full"
 
 
 def job_minutes(jobs: list[dict[str, Any]]) -> float:
@@ -637,18 +660,22 @@ def _superseded(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]]) 
                and concurrency_group(workflow, other) == group for other in runs)
 
 
-def _passed_later(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]]) -> bool:
+def _passed_later(workflow: str, run: dict[str, Any], runs: list[dict[str, Any]], jobs: Jobs | None) -> bool:
     """A later run of the same SHA and the same scope passed."""
     created = str(run.get("created_at", ""))
-    scope = run_scope(workflow, run)
+    scope = run_scope(workflow, run, jobs)
     return any(other["id"] != run["id"] and str(other.get("created_at", "")) > created
                and other.get("head_sha") == run.get("head_sha") and other.get("conclusion") == "success"
-               and run_scope(workflow, other) == scope for other in runs)
+               and run_scope(workflow, other, jobs) == scope for other in runs)
 
 
 def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], runs: list[dict[str, Any]],
-                 jobs: Callable[[dict[str, Any]], list[dict[str, Any]]] | None) -> str:
-    """One completed run's class. ``jobs`` is None when the failed-run read budget is spent."""
+                 jobs: Jobs | None, scope_jobs: Jobs | None = None) -> str:
+    """One completed run's class. ``jobs`` is None when the failed-run read budget is spent.
+
+    ``scope_jobs`` reads the jobs that tell a classic run's scope; it is read
+    only for the classic gate, so the job reads stay bounded.
+    """
     conclusion = run.get("conclusion")
     attempt = int(run.get("run_attempt") or 1)
     if conclusion == "success":
@@ -665,7 +692,7 @@ def classify_run(client: Client, workflow: str, repo: str, run: dict[str, Any], 
     aggregators = AGGREGATORS.get(workflow, frozenset())
     if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt, aggregators)):
         return "infrastructure"
-    if _passed_later(workflow, run, runs):
+    if _passed_later(workflow, run, runs, scope_jobs):
         return "flaky"
     if on_master(run, repo):
         return "regression"
@@ -696,7 +723,7 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
         budget = jobs if failed_read < CI_FAILED_READ else None
         if run.get("conclusion") in _FAILED:
             failed_read += 1
-        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget)
+        classes[int(run["id"])] = classify_run(client, workflow, repo, run, runs, budget, jobs)
     counts = {name: 0 for name in CI_CLASSES}
     for name in classes.values():
         counts[name] += 1
@@ -712,7 +739,9 @@ def workflow_cost(client: Client, workflow: str, repo: str, since: datetime) -> 
     newest: dict[str, str] = {}
     for run in completed:
         if on_master(run, repo) and classes[int(run["id"])] not in ("superseded", "cancelled", "other"):
-            newest.setdefault(run_scope(workflow, run), classes[int(run["id"])])
+            scope = run_scope(workflow, run, jobs)
+            if scope != "unknown":
+                newest.setdefault(scope, classes[int(run["id"])])
     regressing = "regression" in newest.values()
     return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing)
 
