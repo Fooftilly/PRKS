@@ -130,13 +130,6 @@ def detail(req: Request) -> Response:
     data = work_commands.detail(database, ctx, w_id)
     if not data:
         return error_response(404, "Work not found")
-    try:
-        from backend.domain.research import index_commands
-
-        data["research_refs"] = index_commands.research_refs(database, ctx, w_id)
-    except Exception as e:  # noqa: BLE001 - the Work still answers without its refs
-        LOGGER.warning("research_index_refs_failed work_id=%s error_type=%s",
-                       safe_log_id(w_id), safe_error_type(e))
     return json_response(req, 200, data)
 
 

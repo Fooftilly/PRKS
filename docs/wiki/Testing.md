@@ -48,6 +48,10 @@ The property tests are `tests/pg/test_tags_properties.py` and `tests/pg/test_wor
 
 `tests/test_sync_envelope_properties.py` fuzzes everything `POST /api/sync/operations` decides before it touches the ledger (`backend.sync.protocol.validate_operation`), with no database. It feeds arbitrary JSON, a deterministic sweep of awkward JSON shapes into every value of every seed, and Hypothesis mutations of real envelopes. The seeds in `tests/fixtures/sync_envelope_seeds.json` were recorded from the `tests/pg` sync suites, one per operation and payload shape; a test fails if any seed stops validating or an operation has none. For every input the answer must be a 400 with a known code (`INVALID_ENVELOPE`, `INVALID_BASE_REVISION`) or an operation PostgreSQL can store (no NUL, lone surrogate, NaN or infinity), and normalizing must be idempotent.
 
+## Sync ledger outcomes
+
+`tests/pg/test_sync_ledger.py` checks the ledger rules for every registered sync operation on PostgreSQL. `tests/pg/sync_ledger_cases.py` holds one case per operation. Each case MUST build an envelope that applies a change. It also builds one that applies no change and one that the family refuses, where the family has them: `MERGE_TAG` has no no-change answer, and `CREATE_PLAYLIST`, `DELETE_PLAYLIST`, `CREATE_PERSON`, `DELETE_PERSON_GROUP` and `CREATE_POSITION` have no refusal. A case declares the tables a change MAY write and the revision scope types the change advances. `REFUSALS` holds the status and code of each refusal. A new operation without a case fails the registry test. The outcome, precedence, device and claim tests snapshot the database around the sends they check and compare the row contents of every `prks` and `derived` table, revision values (a revision-0 row equals no row), ledger rows, and device rows by id and user. Malformed input, access refusals and unsatisfied dependencies change none of these. A refusal or a no-change answer adds one ledger row and changes nothing else. A change alters rows only in declared tables, advances each declared scope type by 1 and adds one ledger row. A replay answers the stored result at any epoch. A reused `op_id` answers `OP_ID_REUSE` for another request, another user or another Library. The test module docstring states the precedence `process_operation` keeps when two checks fail. Each `retry_constraints` race is replayed once, and the loser MUST run exactly twice.
+
 ## Research markup differential
 
 `tests/test_research_markup_differential.py` fuzzes the two research-markup parsers against each other: `backend/domain/research/research_markup.py` (the research index and graph) and `frontend/js/research-links.js` (the preview), run in one Node process through `tests/browser/research_markup_oracle.js`. Notes drawn from markers, code fences, escapes, percent-encodings and both languages' whitespace must give the same references at the same code-point offsets, with the same names and labels, and the preview's Concept key must group names exactly as `normalize_concept_key` (`prks.identity_key`) does, checked on every assigned code point.
@@ -204,6 +208,15 @@ See [docs/e2e-performance.md](https://github.com/Fooftilly/PRKS/blob/master/docs
 Repository workflows include CodeQL and static-analysis checks. Local tooling also covers Python lint/type checks and frontend/static contracts through the project runners/configuration.
 
 The dependency gate verifies dependency declarations/vendor state as part of repository hygiene.
+
+[Import Linter](https://import-linter.readthedocs.io/) checks the backend import layers in [`.importlinter`](https://github.com/Fooftilly/PRKS/blob/master/.importlinter). Domain, database, storage, PDF, media, job and sync code never import the HTTP layer (`backend.api`, `backend.api_contract`, `backend.web`, `backend.server`). Domain, database, storage, PDF, media and job code never import `backend.sync`. `backend.db` imports no domain code. Controllers in `backend.api` and `backend.web` call domain commands. They never import `backend.db.database` or the `backend.db` package re-exports; `backend.db.errors` is allowed. Imports under `TYPE_CHECKING` do not count. The Fast Static Analysis job "Import Linter layer contracts (advisory)" runs it on every pull request. Locally:
+
+```bash
+python scripts/ci/install_pinned_python.py imports
+PYTHONPATH=. lint-imports --no-cache
+```
+
+A broken contract prints the import chain. Move the code to the layer that owns it. Do not add an `ignore_imports` entry to make a new import pass.
 
 ## UX tour and screenshots
 

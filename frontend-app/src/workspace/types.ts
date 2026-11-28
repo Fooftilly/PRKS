@@ -101,9 +101,3 @@ export interface WorkspaceState {
 export interface WorkspacePresentation {
   readonly narrowFallback: boolean
 }
-
-/** Documented non-model. Not a value the workspace store keeps. */
-export interface WorkspaceEphemeralRuntime {
-  readonly narrowFallback: boolean
-  readonly titleRouteGenByTabId: Readonly<Record<string, number | null>>
-}

@@ -96,6 +96,18 @@
       "notes": "Manual/path-scoped read-only Schemathesis CLI for published Publishers OpenAPI (#855); no production runtime."
     },
     {
+      "name": "import-linter",
+      "scope": "test",
+      "authoritative_source": "requirements-dev.txt",
+      "manifest": "requirements-dev.txt",
+      "lockfile": null,
+      "generated_assets": [],
+      "version_metadata": null,
+      "exact_installed_version_check": true,
+      "dependabot_monitored": true,
+      "notes": "Advisory Python import-layer contracts (.importlinter, #651); no production runtime."
+    },
+    {
       "name": "mutmut",
       "scope": "test",
       "authoritative_source": "requirements-dev.txt",
@@ -569,6 +581,18 @@
       "exact_installed_version_check": false,
       "dependabot_monitored": true,
       "notes": "Advisory weekly StrykerJS mutation testing of ts- targets (scripts/ci/mutation_testing.py, #651 B2); never bundled in production."
+    },
+    {
+      "name": "knip",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> devDependencies.knip",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true,
+      "notes": "Advisory unused file, export and dependency check (frontend-app/knip.json, #651); never bundled in production."
     },
     {
       "name": "@vitest/coverage-v8",

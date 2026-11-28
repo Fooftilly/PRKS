@@ -11,6 +11,8 @@ on:
     - cron: "17 3 * * *"
       timezone: Europe/Podgorica
 
+permissions: {}
+
 concurrency:
   # Isolate scheduled runs so a master CI run cannot cancel the scan, nor
   # the scan cancel it.

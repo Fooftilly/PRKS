@@ -167,6 +167,3 @@ export function registerWorkPdfAnnotationPopupBridge(root: Window & typeof globa
   target.prksVueDismissWorkPdfAnnotationPopup = (ctx) => dismissWorkPdfAnnotationPopup(ctx)
 }
 
-export function resetWorkPdfAnnotationPopupForTests(): void {
-  dismissWorkPdfAnnotationPopup()
-}

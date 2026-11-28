@@ -34,7 +34,6 @@ export type WorkMetaField = (typeof WORK_META_FIELDS)[number]
 
 export type WorkMetaDraft = Record<WorkMetaField, string>
 
-export type WorkMetaGroupName = 'identity' | 'status' | 'bib'
 
 const PDF_BIB_FIELDS: readonly WorkMetaField[] = [
   'author_text',

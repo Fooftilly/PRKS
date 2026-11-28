@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import threading
 from typing import Any, BinaryIO
+from unittest import mock
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, replace
@@ -59,6 +60,8 @@ class TextTestCase(SearchTestCase):
             return search_text.extract_pdf(path)
         if isinstance(self.fake, BaseException):
             raise self.fake
+        if isinstance(self.fake, tuple):
+            return self.fake
         return self.fake, False
 
     def run_jobs(self) -> list[Outcome]:
@@ -161,6 +164,10 @@ class ExtractionTests(TextTestCase):
         self.sql("UPDATE derived.asset_text SET extractor_version = %s",
                  (search_text.EXTRACTOR_VERSION + 1,))
         self.assertEqual(self.found("versioned"), [])
+        self.sql("UPDATE derived.asset_text SET extractor_version = 1")
+        self.assertEqual(self.found("versioned"), [work])
+        with mock.patch.object(search_text, "EXTRACTOR_VERSION", 3):
+            self.assertEqual(self.found("versioned"), [])
 
     def test_a_text_too_long_for_a_tsvector_is_cut_and_marked(self) -> None:
         work = self.pdf_work("Long", "")
@@ -170,6 +177,47 @@ class ExtractionTests(TextTestCase):
         self.assertEqual((row["status"], row["truncated"]), ("indexed", True))
         self.assertTrue(self.fake.startswith(row["text"]))
         self.assertEqual(self.found("w0000001"), [work])
+
+    def test_a_blank_start_of_a_longer_pdf_is_empty_and_truncated(self) -> None:
+        work = self.pdf_work("Scanned", "")
+        self.fake = ("   ", True)
+        self.run_jobs()
+        self.assertEqual([(r["status"], r["truncated"]) for r in self.rows(work)], [("empty", True)])
+
+    def test_only_a_version_1_row_that_may_have_lost_its_flag_is_read_again(self) -> None:
+        titles = ("Full", "Empty", "Cut", "Short", "Current")
+        full, empty, cut, short, current = (self.pdf_work(t, "", f"{t}.pdf") for t in titles)
+        with mock.patch.object(search_text, "MAX_CHARS", 8):
+            self.fake = "abcdefgh"
+            self.run_jobs()
+            for work, change in ((empty, "status = 'empty', text = ''"), (cut, "truncated = true"),
+                                 (short, "text = 'abc'")):
+                self.sql(f"UPDATE derived.asset_text t SET {change} FROM prks.assets a"
+                         " WHERE a.id = t.asset_id AND a.work_id = %s", (work,))
+            self.sql("UPDATE derived.asset_text t SET extractor_version = 1 FROM prks.assets a"
+                     " WHERE a.id = t.asset_id AND a.work_id <> %s", (current,))
+            for work in (full, empty, cut, short, current):
+                self.command(lambda scope, work=work: search_text.queue.enqueue_library_job(
+                    scope, search_text.KIND, {"asset_id": self.asset(work)["id"]}))
+            self.extracted.clear()
+            self.fake = ("abcdefgh", True)
+            self.run_jobs()
+        self.assertEqual(len(self.extracted), 2)
+        self.assertEqual([(r["text"], r["truncated"]) for r in self.rows(full)], [("abcdefgh", True)])
+        self.assertEqual([(r["text"], r["truncated"]) for r in self.rows(empty)], [("abcdefgh", True)])
+        self.assertEqual([r["truncated"] for r in self.rows(current)], [False])
+
+    def test_a_version_past_2_reads_every_version_1_row_again(self) -> None:
+        work = self.pdf_work("Short", "short words")
+        self.run_jobs()
+        self.sql("UPDATE derived.asset_text SET extractor_version = 1")
+        with mock.patch.object(search_text, "EXTRACTOR_VERSION", 3):
+            self.command(lambda scope: search_text.queue.enqueue_library_job(
+                scope, search_text.KIND, {"asset_id": self.asset(work)["id"]}))
+            self.extracted.clear()
+            self.run_jobs()
+        self.assertEqual(len(self.extracted), 1)
+        self.assertEqual(self.scalar("SELECT extractor_version FROM derived.asset_text"), 3)
 
     def test_another_librarys_pdf_is_never_found(self) -> None:
         mine = self.pdf_work("Mine", "shared words", "m.pdf")

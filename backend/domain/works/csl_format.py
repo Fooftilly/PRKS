@@ -24,7 +24,8 @@ Field mapping, from the record's names to CSL 1.0.2 variables:
 - ``journal`` is the ``container-title``; ``publisher``, ``location``,
   ``edition``, ``volume``, ``issue``, ``pages``, ``isbn``, ``doi``,
   ``source_url`` and ``abstract`` map one to one. ``accessed`` is the
-  ``updated_at`` date whenever there is a URL, as BibTeX's ``urldate`` is.
+  ``urldate`` (a full ``YYYY-MM-DD`` date) whenever there is a URL, as BibTeX's
+  ``urldate`` is.
 """
 
 from __future__ import annotations
@@ -55,6 +56,8 @@ CSL_TYPES: dict[str, str] = {
 _GENRES = {"mastersthesis": "Master's thesis", "phdthesis": "PhD thesis"}
 _ROLE_VARIABLES = (("Author", "author"), ("Editor", "editor"), ("Translator", "translator"))
 _DATE_RE = re.compile(r"^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?")
+#: The whole access date: ``urldate`` is free text, and a prefix is not the date.
+_FULL_DATE_RE = re.compile(r"^\s*\d{4}-\d{1,2}-\d{1,2}\s*$")
 _ERA = r"(?:\s*(BCE|BC|CE|AD))?"
 #: The whole Year field as a year, ``950`` or ``399 BCE``; anything else (``19th century``) is not a date.
 _YEAR_RE = re.compile(r"^\s*(\d{1,4})" + _ERA + r"\s*$", re.IGNORECASE)
@@ -194,7 +197,8 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
     ):
         if value:
             item[variable] = value
-    accessed = _date(_text(work.get("updated_at"))[:10])
+    urldate = _text(work.get("urldate"))
+    accessed = _date(urldate) if _FULL_DATE_RE.match(urldate) else None
     if "URL" in item and accessed and len(accessed["date-parts"][0]) == 3:
         item["accessed"] = accessed
     return item
