@@ -20,7 +20,11 @@ scope**. `LibraryScope.execute` only checks that the text contains
 
 ## What breaks the requirement
 
-In added or changed SQL that touches a table with a `library_id` column:
+In added or changed SQL that touches a Library-scoped table: a table with a
+`library_id` column, or `prks.libraries` itself, whose key is `id`. A
+statement on `prks.libraries` filters by `id = %(library_id)s` or joins on it.
+`updates_library=True` only lets a command write or lock its own Library row.
+It never allows access to another Library's row.
 
 - A table in the statement (each `FROM`/`JOIN` source, subquery, CTE, and the
   target of `UPDATE`/`DELETE`/`INSERT … SELECT`/`ON CONFLICT … DO UPDATE`) is
@@ -32,7 +36,7 @@ In added or changed SQL that touches a table with a `library_id` column:
 - `scope.execute_unscoped(...)` or a raw `tx.execute(...)` reaches a
   Library-scoped table. `execute_unscoped` is only for statements on tables
   without a Library column (users, devices, instance) or for table-free
-  expressions.
+  expressions. `prks.libraries` is not such a table.
 - A `library_id` comes from the request body, the query string, or a sync
   payload instead of `ctx.library_id`/the scope (`LibraryScope.execute`
   refuses a caller-supplied `library_id`. Don't work around that).
@@ -55,7 +59,8 @@ Exceptions:
   checks), and the instance-wide `claim` and `reap`.
 - Object lifecycle reference checks that have to see every Library
   (`backend/domain/objects/lifecycle.py` `settle`, adoption collision checks),
-  and instance-level maintenance.
+  and instance-level maintenance (for example the search rebuild's walk over
+  every row of `prks.libraries`).
 
 Any other cross-Library statement is a violation unless the PR says why
 next to it, in a comment or the docstring. Ordinary Library domain reads and
@@ -64,7 +69,8 @@ writes have no exception.
 ## What satisfies it
 
 Every Library-scoped table in the statement is filtered by
-`%(library_id)s` or joined on `library_id` to a table that is. The PR also adds
+`%(library_id)s` (`id = %(library_id)s` on `prks.libraries`) or joined on
+`library_id` to a table that is. The PR also adds
 or extends a **cross-Library negative test** for each new or changed command
 or query in `tests/pg/`: a second Library's actor neither sees the rows nor
 changes them (a `not_found`/`None`/empty answer, with the first Library's
