@@ -741,6 +741,56 @@ async function argumentPeopleGraphOptional() {
     'a failed people Graph label does not keep the row');
 }
 
+/* A Playlist field ACK MUST fence the body before it reads it. A GET begun
+ * before the server applied the edit MUST NOT publish its older body once the
+ * ACK retires, and a body published after the ACK's read MUST NOT be
+ * overwritten with the ACK's value. */
+async function playlistBodyOrdering() {
+    const ok = body => ({ ok: true, status: 200, json: async () => body });
+    const body = title => ({ id: 'L', title, description: '', original_url: null, item_count: 0, items: [] });
+    const ack = { playlist_id: 'L', field: 'title', server_revision: 1, changed: true };
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+            indexedDB: createFakeIndexedDBFactory() }));
+        let answer;
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            setTimeout: () => 0, clearTimeout: () => {},
+            prksRequest: () => new Promise(resolve => { answer = resolve; }) });
+        await cache.putEntity('playlist-state', 'L', root.prksNewPlaylistState('L'));
+        const read = offline.readThroughEntity('playlist', 'L', '/api/playlists/L', {});
+        await later();
+        assert.equal(await offline.reconcilePlaylistField(ack,
+            createdNow({ base_revision: 0, payload: { field: 'title', value: 'New' } })), true);
+        answer(ok(body('Old')));
+        await read;
+        await later();
+        assert.equal(await value(cache, 'playlist', 'L'), null,
+            'a GET begun before the ACK does not publish its older body');
+    }
+    {
+        const { cache, offline } = setup();
+        await cache.putEntity('playlist-state', 'L', root.prksNewPlaylistState('L'));
+        await cache.putEntity('playlist', 'L', body('Old'));
+        await cache.putList('playlists:index', [body('Old')], '');
+        await later();
+        const op = createdNow({ base_revision: 0, payload: { field: 'title', value: 'New' } });
+        const putList = cache.putList.bind(cache);
+        cache.putList = async (...args) => {
+            await later();
+            await cache.putEntity('playlist', 'L', body('Newer'));
+            return putList(...args);
+        };
+        try {
+            assert.equal(await offline.reconcilePlaylistField(ack, op), true);
+        } finally {
+            cache.putList = putList;
+        }
+        const held = await value(cache, 'playlist', 'L');
+        assert.ok(!held || held.title === 'Newer',
+            'a body read during the catalogue write is not given the older ACK value');
+    }
+}
+
 /* Can an offline read serve the cached value of kind/id? */
 async function servedOffline(offline, kind, id) {
     offline.noteRequestFailure();
@@ -780,6 +830,7 @@ async function main() {
     for (const spec of REPLAYS) await runReplay(spec);
     await editBaseFence();
     await argumentPeopleGraphOptional();
+    await playlistBodyOrdering();
     console.log('All ' + runs + ' ACK projection write cases and ' + REPLAYS.length +
         ' replays passed (' + checks + ' checks)');
 }

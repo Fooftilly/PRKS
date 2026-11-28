@@ -2470,19 +2470,7 @@
             });
             if (!stateWritten) return false;
             if (!await patchEditBase('playlist-edit-base', id, field, canonical, op, result.server_revision)) return false;
-            /* The held revisions are past this ACK, so its value is older than
-             * them: written into the body, it would be paired with a revision
-             * that vouches for newer text. A body read after this operation
-             * may be newer too (#1425). Either is stale: it is fenced at once
-             * and dropped only after the member Works are evicted. */
-            const held = await store.getEntity('playlist', id).catch(function () { return null; });
             const sameValue = record => (field === 'original_url' ? (record[field] || null) : record[field]) === value;
-            const bodyPlan = held && held.value ? reconcileCore.planAck({
-                ackRevision: result.server_revision, agrees: sameValue(held.value),
-                observedOrder: readOrderOf(held), operationOrder: operationOrderOf(op),
-            }) : 'unchanged';
-            const stale = stateNewer || bodyPlan === 'unproven';
-            if (stale) fenceEntity('playlist', id);
             if (!stateNewer && !await patchProvenList(PLAYLISTS_LIST_KEY, DOMAIN_PLAYLISTS,
                 result.server_revision, op,
                 rows => rows.every(row => !row || row.id !== id || sameValue(row)),
@@ -2495,12 +2483,30 @@
                         return next;
                     });
                 })) return false;
-            const bodyWritten = !stale && (bodyPlan !== 'apply' || await patchEntity('playlist', id, function (playlist) {
-                if (!playlist || playlist.id !== id) return null;
-                const next = Object.assign({}, playlist);
-                next[field] = value;
-                return next;
-            }));
+            /* The body's generation moves before its snapshot is taken, even
+             * when there is no body or it agrees: a GET begun before the
+             * server applied this edit MUST NOT publish its older body once
+             * the ACK retires. The write below uses that snapshot and
+             * generation, so a body published after it is not overwritten.
+             *
+             * The held revisions may be past this ACK, so its value is older
+             * than them: written into the body, it would be paired with a
+             * revision that vouches for newer text. A body read after this
+             * operation may be newer too (#1425). Either is stale: it is
+             * fenced at once and dropped only after the member Works are
+             * evicted. */
+            const bodyToken = currentEntityGeneration('playlist', id) + 1;
+            entityCoherence.set(entityKey('playlist', id), bodyToken);
+            const held = await store.getEntity('playlist', id).catch(function () { return null; });
+            const bodyPlan = held && held.value ? reconcileCore.planAck({
+                ackRevision: result.server_revision, agrees: sameValue(held.value),
+                observedOrder: readOrderOf(held), operationOrder: operationOrderOf(op),
+            }) : 'unchanged';
+            const stale = stateNewer || bodyPlan === 'unproven';
+            if (stale) fenceEntity('playlist', id);
+            const bodyWritten = !stale && (bodyPlan !== 'apply' || held.value.id !== id || (
+                await cacheEntityIfCurrent('playlist', id, Object.assign({}, held.value, { [field]: value }),
+                    bodyToken, readOrderOf(held))));
             if (field === 'title' && result.changed) {
                 /* `get_work()` embeds `playlist_title`, so renaming a playlist
                  * stales the cached Work of every video in it. Unlike the
