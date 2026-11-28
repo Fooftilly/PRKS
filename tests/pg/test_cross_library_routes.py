@@ -1,0 +1,1009 @@
+"""Every route's identifier inputs, sent with another Library's id (#1466).
+
+Two Libraries, A and B, each served by its own PRKS server on one database,
+hold the same entity kinds, made through the same routes. For each route and
+each identifier input of its contract, the sweep sends a request that is
+valid in A as A's owner, with that one input set to B's entity, and checks
+the answer the route defines for an id it cannot see (:data:`EXPECTED`).
+Every Library-scoped row of both Libraries is the same afterwards. Then the
+same request with A's own entity gets the route's success: the request is
+real, and the refusal came from the Library boundary.
+
+The inputs are derived from the route table, not listed: every path
+parameter, every query parameter and every request body key named ``id``,
+``*_id`` or ``*_ids`` (nested in objects, lists and unions) of each route's
+contract (:mod:`backend.api_contract.operation`). A new route, or a contract
+that gains such an input, fails :class:`RegistryTests` until it has a case
+or a reason it names no Library row (:data:`NOT_LIBRARY_INPUTS`).
+
+Each answer is also the one the route gives for an id no Library holds,
+and holds no name or text made in B. Lists take no identifier, so
+:meth:`CrossLibraryRouteTests.test_lists_omit_the_other_librarys_rows` reads
+every collection route as A after B holds one of each kind, linked, and
+finds none of B's ids or names in the answer.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import threading
+import unittest
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any, Optional, Union
+from urllib.parse import quote
+from unittest import mock
+
+from pydantic import BaseModel, TypeAdapter
+
+from backend.api import ROUTES
+from backend.domain.identity.web_start import WebAuth
+from backend.domain.maintenance import jobs as backup_jobs
+from backend.domain.maintenance.format import BACKUP_EXTENSION
+from backend.domain.research import argument_rules
+from backend.web.routing import Route, compile_pattern
+from tests.pg.http_fixtures import HttpAuthTestCase, Response
+from tests.pg.test_http_processing import ProcessingHttpTestCase
+from tests.pg.test_search_text import pdf_bytes
+
+A, B = "A", "B"
+_VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+_HIGHLIGHT: dict[str, Any] = {
+    "type": 9, "pageIndex": 0, "color": "#FFCD45", "opacity": 0.5,
+    "rect": {"origin": {"x": 72, "y": 700}, "size": {"width": 160, "height": 14}},
+}
+
+
+def _is_identifier(key: str) -> bool:
+    return key == "id" or key.endswith("_id") or key.endswith("_ids")
+
+
+def _json_schema(schema: Any) -> dict[str, Any]:
+    if isinstance(schema, dict):
+        return schema
+    if isinstance(schema, type) and issubclass(schema, BaseModel):
+        return schema.model_json_schema()
+    return TypeAdapter(schema).json_schema()
+
+
+def body_inputs(schema: Any) -> set[str]:
+    """``body.<path>`` of each identifier key a request body schema allows, lists as ``[]``."""
+    root = _json_schema(schema)
+    defs = root.get("$defs", {})
+    out: set[str] = set()
+
+    def walk(node: dict[str, Any], prefix: str, seen: frozenset[str]) -> None:
+        if "$ref" in node:
+            name = node["$ref"].rsplit("/", 1)[-1]
+            if name not in seen:
+                walk(defs[name], prefix, seen | {name})
+            return
+        for key in ("anyOf", "oneOf", "allOf"):
+            for sub in node.get(key, ()):
+                walk(sub, prefix, seen)
+        if isinstance(node.get("items"), dict):
+            walk(node["items"], prefix + "[]", seen)
+        for name, sub in node.get("properties", {}).items():
+            path = f"{prefix}.{name}"
+            if _is_identifier(name):
+                out.add(path)
+            walk(sub, path, seen)
+
+    walk(root, "body", frozenset())
+    return out
+
+
+def route_inputs(found: Route) -> set[str]:
+    """The identifier inputs ``found``'s contract declares."""
+    assert found.contract is not None, found
+    names = {f"path.{one.name}" for one in compile_pattern(found.pattern) if one.literal is None}
+    names |= {f"query.{param.name}" for param in found.contract.params if param.where == "query"}
+    if found.contract.request is not None:
+        names |= body_inputs(found.contract.request.schema)
+    return names
+
+
+# The random part of an id (32 hex digits), a token or a name made here (12).
+_TOKEN = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-F]{32}|[0-9a-f]{32}|[0-9a-f]{12})(?![0-9A-Fa-f])")
+
+
+def said(res: Response) -> Optional[str]:
+    """A JSON answer's ``code``, ``error`` or ``status``, or a text answer's message, ids masked; else None."""
+    kind = (res.header("Content-Type") or [""])[0]
+    text: Optional[str] = None
+    if res.raw and kind.startswith("application/json"):
+        body = res.body
+        text = body.get("code") or body.get("error") or body.get("status") if isinstance(body, dict) else None
+    elif res.raw and kind.startswith("text/plain"):
+        text = res.raw.decode().strip().partition(" ")[2]
+    return None if text is None else _TOKEN.sub("<id>", text)
+
+
+def answer(res: Response) -> tuple[int, Optional[str]]:
+    return res.status, said(res)
+
+
+def unknown(value: Any) -> Any:
+    """``value`` with each run of hex digits replaced: an id, name or token no Library holds."""
+    if isinstance(value, list):
+        return [unknown(item) for item in value]
+    if not isinstance(value, str):
+        return value
+
+    def fresh(match: re.Match[str]) -> str:
+        digits = uuid.uuid4().hex * 2
+        text = digits[:len(match[0])]
+        return text.upper() if match[0].isupper() else text
+
+    return _TOKEN.sub(fresh, value)
+
+
+def key(found: Route) -> str:
+    return f"{found.method} {found.pattern}"
+
+
+ROUTE_BY_KEY = {key(one): one for one in ROUTES}
+
+
+# -- the two Libraries -----------------------------------------------------------------
+
+_CSL = ('<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">'
+        '<info><title>{title}</title></info>'
+        '<citation><layout><text variable="title"/></layout></citation>'
+        '<bibliography><layout><text variable="title"/></layout></bibliography></style>')
+_REF = re.compile(r"^@([a-z]+)(\d*)(?:\.([a-z_]+))?$")
+
+
+def _picture() -> Any:
+    from PIL import Image
+
+    from backend.media.person_image import PortraitImage
+
+    data = io.BytesIO()
+    Image.new("RGB", (4, 4), (200, 30, 30)).save(data, format="JPEG")
+    return PortraitImage(data.getvalue(), "jpeg")
+
+
+@dataclass
+class Side:
+    """One Library, its server and its owner's session."""
+
+    library: str
+    port: int
+    cookies: dict[str, str]
+    names: list[str] = field(default_factory=list)
+    """Every unique name and text made in this Library: no answer to the other Library holds one."""
+
+
+class Built:
+    """The entities one request names, made in one Library on first use (``@work``, ``@work2.asset``)."""
+
+    def __init__(self, test: CrossLibraryRouteTests, side: str) -> None:
+        self.test, self.side, self.entities = test, side, {}
+
+    def entity(self, name: str) -> dict[str, Any]:
+        if name not in self.entities:
+            self.entities[name] = self.test.make(self.side, name.rstrip("0123456789"))
+        return self.entities[name]
+
+    def value(self, ref: str) -> Any:
+        match = _REF.fullmatch(ref)
+        assert match is not None, ref
+        return self.entity(match[1] + match[2])[match[3] or "id"]
+
+    def render_path(self, path: str) -> str:
+        return "/".join(str(self.render(part)) for part in path.split("/"))
+
+    def render(self, template: Any) -> Any:
+        if isinstance(template, str):
+            return self.value(template) if _REF.fullmatch(template) else template
+        if isinstance(template, dict):
+            return {k: self.render(v) for k, v in template.items()}
+        if isinstance(template, list):
+            return [self.render(v) for v in template]
+        return template
+
+
+Setup = Callable[["CrossLibraryRouteTests", str, Built], None]
+
+
+@dataclass(frozen=True)
+class Case:
+    """A request valid in one Library: ``@kind`` names an entity made there (``@work2.asset`` its asset).
+
+    ``setup`` links the entities first, in each Library. ``ok`` is the
+    control's status. ``shows`` names a value the control's answer lists
+    and an answer to the other Library's input never holds.
+    """
+
+    path: dict[str, str] = field(default_factory=dict)
+    query: dict[str, str] = field(default_factory=dict)
+    body: Any = None
+    setup: Optional[Setup] = None
+    ok: tuple[int, ...] = (200,)
+    shows: Optional[str] = None
+
+    def bound(self) -> dict[str, list[tuple[str, ...]]]:
+        """``input -> the template locations it fills``; a list item is ``[]``."""
+        out: dict[str, list[tuple[str, ...]]] = {}
+        for name in self.path:
+            out.setdefault(f"path.{name}", []).append(("path", name))
+        for name in self.query:
+            out.setdefault(f"query.{name}", []).append(("query", name))
+
+        def walk(node: Any, label: str, where: tuple[Any, ...]) -> None:
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    walk(v, f"{label}.{k}", (*where, k))
+            elif isinstance(node, list):
+                for index, v in enumerate(node):
+                    # A list of ids is one input; a list of objects holds inputs.
+                    walk(v, f"{label}[]" if isinstance(v, dict) else label, (*where, index))
+            elif isinstance(node, str) and _REF.fullmatch(node):
+                if label in _TYPED:
+                    label += f"({_get(self.body, where[1:-1])['type']})"
+                out.setdefault(label, []).append(where)
+
+        walk(self.body, "body", ("body",))
+        return out
+
+
+class _Unknown:
+    """``built``'s values, each made into one no Library holds."""
+
+    def __init__(self, built: Built) -> None:
+        self.built = built
+
+    def render(self, template: Any) -> Any:
+        return unknown(self.built.render(template))
+
+
+def _get(template: Any, where: tuple[Any, ...]) -> Any:
+    for part in where:
+        template = template[part]
+    return template
+
+
+def _link(method: str, path: str, body: Any = None) -> Setup:
+    """A setup that sends one request in the Library, its refs filled there."""
+
+    def run(test: CrossLibraryRouteTests, side: str, built: Built) -> None:
+        test.ok(side, method, built.render_path(path), built.render(body))
+
+    return run
+
+
+def _alias(kind: str, collection: str) -> Setup:
+    def run(test: CrossLibraryRouteTests, side: str, built: Built) -> None:
+        entity = built.entity(kind)
+        entity["alias"] = f"Xlib alias {uuid.uuid4().hex[:12]}"
+        test.ok(side, "POST", f"/api/{collection}/{entity['id']}/aliases", {"alias": entity["alias"]})
+        test.sides[side].names.append(entity["alias"])
+
+    return run
+
+
+_ROLE = {"person_id": "@person", "role_type": "Author"}
+_LINK_ROLE = _link("POST", "/api/roles", {**_ROLE, "work_id": "@work"})
+_LINK_TAG = _link("POST", "/api/works/@work/tags", {"tag_id": "@tag"})
+_SOURCE = {"work_id": "@work", "manifestation_id": "@work.version", "pages": ""}
+_POSITION_TARGET = {"type": "position", "id": "@position", "verdict_id": "supports"}
+_ARGUMENT_TARGET = {"type": "argument", "id": "@argument2", "verdict_id": "opposes"}
+
+
+def _work_routes(*suffixes: str, ref: str = "@work") -> dict[str, Case]:
+    return {f"GET /api/works/{{work_id}}{suffix}": Case(path={"work_id": ref}) for suffix in suffixes}
+
+
+def _state(collection: str, param: str, kind: str, *suffixes: str) -> dict[str, Case]:
+    return {f"GET /api/{collection}/{{{param}}}{suffix}": Case(path={param: f"@{kind}"}) for suffix in suffixes}
+
+
+# One or more requests per route with an identifier input. Each input is filled
+# with the other Library's entity in turn; everything else stays the caller's.
+CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
+    **_work_routes("", "/metadata-state", "/source-state", "/notes-state", "/people-state", "/folder-state",
+                   "/playlist-state", "/related_folders", "/annotations", "/annotations-state",
+                   "/annotations-snapshot", "/pdf-materialization"),
+    **_work_routes("/thumbnail", ref="@pdfwork"),
+    "GET /api/bibtex/{work_id}": Case(path={"work_id": "@work"}),
+    "DELETE /api/works/{work_id}": Case(path={"work_id": "@work"}),
+    "POST /api/works/{work_id}/opened": Case(path={"work_id": "@work"}, body={}),
+    "POST /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, body={
+        "annotations_json": "[]", "canonical_annotation_set_revision": 1}),
+    "POST /api/works/{work_id}/annotations/adopt": Case(path={"work_id": "@paper"},
+                                                       body={"viewer_annotations": []}),
+    "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body={
+        "file_b64": base64.b64encode(pdf_bytes("Xlib replacement")).decode()}),
+    "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
+    "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
+    "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
+    "POST /api/roles": Case(body={**_ROLE, "work_id": "@work"}),
+    "PATCH /api/works/{work_id}/roles": Case(path={"work_id": "@work"}, setup=_LINK_ROLE,
+                                             body={**_ROLE, "credit_name": "A. Lovelace", "order_index": 0}),
+    "DELETE /api/works/{work_id}/roles": Case(path={"work_id": "@work"}, setup=_LINK_ROLE,
+                                              query={"person_id": "@person", "role_type": "Author"}),
+    "POST /api/tags/merge": Case(body={"source_tag_id": "@tag", "target_tag_id": "@tag2"}),
+    "DELETE /api/tags/{tag_id}": Case(path={"tag_id": "@tag"}),
+    "POST /api/tags/{tag_id}/aliases": Case(path={"tag_id": "@tag"}, body={"alias": "Xlib new alias"}),
+    "DELETE /api/tags/{tag_id}/aliases": Case(path={"tag_id": "@tag"}, setup=_alias("tag", "tags"),
+                                              query={"alias": "@tag.alias"}),
+    "GET /api/works/{owner_id}/tag-options": Case(path={"owner_id": "@work"}),
+    "GET /api/folders/{owner_id}/tag-options": Case(path={"owner_id": "@folder"}),
+    "POST /api/works/{owner_id}/tags": Case(path={"owner_id": "@work"}, body={"tag_id": "@tag"}),
+    "POST /api/folders/{owner_id}/tags": Case(path={"owner_id": "@folder"}, body={"tag_id": "@tag"}),
+    "DELETE /api/works/{owner_id}/tags/{tag_id}": Case(path={"owner_id": "@work", "tag_id": "@tag"},
+                                                       setup=_LINK_TAG),
+    "DELETE /api/folders/{owner_id}/tags/{tag_id}": Case(
+        path={"owner_id": "@folder", "tag_id": "@tag"},
+        setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),
+    "POST /api/folders": Case(body={"title": "Xlib child folder", "parent_id": "@folder"}),
+    **_state("folders", "folder_id", "folder", "", "/sync-state"),
+    "DELETE /api/folders/{folder_id}": Case(path={"folder_id": "@folder"}),
+    "POST /api/folders/{folder_id}/works": Case(path={"folder_id": "@folder"}, body={"work_id": "@work"},
+                                                setup=_link("PATCH", "/api/works/@work", {"folder_id": None})),
+    **_state("playlists", "playlist_id", "playlist", "", "/sync-state"),
+    "PATCH /api/playlists/{playlist_id}": Case(path={"playlist_id": "@playlist"}, body={"description": "Edited"}),
+    "DELETE /api/playlists/{playlist_id}": Case(path={"playlist_id": "@playlist"}),
+    "POST /api/playlists/{playlist_id}/items": Case(path={"playlist_id": "@playlist"}, body={"work_id": "@work"}),
+    "DELETE /api/playlists/{playlist_id}/items/{work_id}": Case(
+        path={"playlist_id": "@playlist", "work_id": "@work"},
+        setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
+    "POST /api/playlists/{playlist_id}/reorder": Case(
+        path={"playlist_id": "@playlist"}, body={"work_ids": ["@work"]},
+        setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
+    **_state("persons", "person_id", "person", "", "/metadata-state", "/group-state"),
+    "DELETE /api/persons/{person_id}": Case(path={"person_id": "@person"}),
+    "POST /api/person-groups": Case(body={"name": "Xlib child group", "parent_id": "@group"}),
+    **_state("person-groups", "group_id", "group", "", "/sync-state"),
+    "DELETE /api/person-groups/{group_id}": Case(path={"group_id": "@group"}),
+    "POST /api/person-groups/{group_id}/members": Case(path={"group_id": "@group"}, body={"person_id": "@person"}),
+    "DELETE /api/person-groups/{group_id}/members/{person_id}": Case(
+        path={"group_id": "@group", "person_id": "@person"},
+        setup=_link("POST", "/api/person-groups/@group/members", {"person_id": "@person"})),
+    "DELETE /api/publishers/{publisher_id}": Case(path={"publisher_id": "@publisher"}),
+    "POST /api/publishers/{publisher_id}/aliases": Case(path={"publisher_id": "@publisher"},
+                                                        body={"alias": "Xlib new alias"}),
+    "DELETE /api/publishers/{publisher_id}/aliases": Case(
+        path={"publisher_id": "@publisher"}, setup=_alias("publisher", "publishers"),
+        query={"alias": "@publisher.alias"}),
+    **_state("concepts", "concept_id", "concept", "", "/sync-state"),
+    "PATCH /api/concepts/{concept_id}": Case(path={"concept_id": "@concept"}, body={"description": "Edited"}),
+    "DELETE /api/concepts/{concept_id}": Case(path={"concept_id": "@concept"}),
+    "PUT /api/concepts/{concept_id}/parents": Case(path={"concept_id": "@concept"},
+                                                   body={"parent_ids": ["@concept2"]}),
+    "PUT /api/concepts/{concept_id}/aliases": Case(path={"concept_id": "@concept"},
+                                                   body={"aliases": ["Xlib concept alias"]}),
+    **_state("arguments", "argument_id", "argument", "", "/sync-state"),
+    "PATCH /api/arguments/{argument_id}": Case(path={"argument_id": "@argument"}, body={"main_text": "Edited"}),
+    "DELETE /api/arguments/{argument_id}": Case(path={"argument_id": "@argument"}),
+    "PUT /api/arguments/{argument_id}/sources": Case(path={"argument_id": "@argument"},
+                                                     body={"sources": [_SOURCE]}),
+    **_state("positions", "position_id", "position", "", "/sync-state"),
+    "PATCH /api/positions/{position_id}": Case(path={"position_id": "@position"}, body={"description": "Edited"}),
+    "DELETE /api/positions/{position_id}": Case(path={"position_id": "@position"}),
+    **_state("saved-views", "view_id", "view", ""),
+    "PATCH /api/saved-views/{view_id}": Case(path={"view_id": "@view"}, body={"base_revision": 0, "name": "Edited"}),
+    "DELETE /api/saved-views/{view_id}": Case(path={"view_id": "@view"}),
+    **_state("citation-styles", "style_id", "style", ""),
+    "DELETE /api/citation-styles/{style_id}": Case(path={"style_id": "@style"}),
+    "POST /api/processing-items/import": Case(body={"item_ids": ["@item"]}),
+    **_state("processing-items", "item_id", "item", "", "/pdf"),
+    "HEAD /api/processing-items/{item_id}/pdf": Case(path={"item_id": "@item"}),
+    "DELETE /api/processing-items/{item_id}": Case(path={"item_id": "@item"}),
+    "POST /api/processing-items/{item_id}/import": Case(path={"item_id": "@item"}, body={}, ok=(201,)),
+}.items()}
+
+# Routes whose inputs one request cannot all fill: one request per shape.
+CASES.update({
+    "GET /api/persons/{person_id}/profile-image": (Case(path={"person_id": "@portrait"}),),
+    "GET /api/remote-images": (Case(query={"url": "@video.thumb"}),),
+    "GET /api/processing-items": (Case(query={"cursor": "@cursor"}, shows="@cursor.next"),),
+    "GET /api/backups/download": (Case(query={"token": "@backup"}),),
+    "POST /api/works": (Case(body={"title": "Xlib filed", "folder_id": "@folder", "playlist_id": "@playlist",
+                                   "roles": [{**_ROLE, "credit_name": ""}]}),),
+    "PATCH /api/works/{work_id}": (Case(path={"work_id": "@work"}, body={"title": "Edited"}),
+                                   Case(path={"work_id": "@work"}, body={"folder_id": "@folder"})),
+    "POST /api/works/bulk": (Case(body={"work_ids": ["@work"], "action": "move_folder", "folder_id": "@folder"}),
+                             Case(body={"work_ids": ["@work"], "action": "add_tags", "tag_ids": ["@tag"]})),
+    "PATCH /api/folders/{folder_id}": (Case(path={"folder_id": "@folder"}, body={"description": "Edited"}),
+                                       Case(path={"folder_id": "@folder"}, body={"parent_id": "@folder2"})),
+    "PATCH /api/persons/{person_id}": (Case(path={"person_id": "@person"}, body={"about": "Edited"}),
+                                       Case(path={"person_id": "@person"}, body={"group_ids": ["@group"]})),
+    "PATCH /api/person-groups/{group_id}": (
+        Case(path={"group_id": "@group"}, body={"description": "Edited"}),
+        Case(path={"group_id": "@group"}, body={"parent_id": "@group2"})),
+    "POST /api/arguments": (
+        Case(body={"name": "Xlib new argument", "kind": "argument", "sources": [_SOURCE],
+                   "targets": [_POSITION_TARGET]}, ok=(201,)),
+        Case(body={"name": "Xlib new argument", "kind": "argument", "targets": [_ARGUMENT_TARGET]}, ok=(201,))),
+    "PUT /api/arguments/{argument_id}/targets": (
+        Case(path={"argument_id": "@argument"}, body={"targets": [_POSITION_TARGET]}),
+        Case(path={"argument_id": "@argument"}, body={"targets": [_ARGUMENT_TARGET]})),
+    "PATCH /api/processing-items/{item_id}": (Case(path={"item_id": "@item"}, body={
+        "revision": 0, "target_folder_id": "@folder",
+        "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
+        "tags": [{"id": "@tag", "name": "@tag.name", "color": None, "created_at": None}]}),
+        Case(path={"item_id": "@item"}, body={"revision": 0, "tags": [{"tag_id": "@tag"}]})),
+    "GET /api/search": (
+        Case(query={"q": "@work.name"}, shows="@work"),
+        Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
+        Case(query={"author": "@person.name"}, setup=_LINK_ROLE, shows="@work"),
+        Case(query={"publisher": "@publisher.name"}, shows="@work",
+             setup=_link("PATCH", "/api/works/@work", {"publisher": "@publisher.name"}))),
+})
+
+
+# What an id names depends on its item's ``type``, from this vocabulary.
+_TYPED = {"body.targets[].id": argument_rules.TARGET_TYPES}
+
+# Inputs that name no row of a Library: for every route, then by route.
+NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
+    "*": {
+        "query.limit": "a page size",
+        "query.v": "a cache-busting version the client sends back",
+        "query.page": "a PDF page number",
+        "query.projection": "the shape of the list",
+        "query.used": "a flag",
+        "query.kind": "the record kind, argument or stance",
+        "query.people": "a flag",
+        "query.any": "a flag",
+        "query.role_type": "the role vocabulary",
+        "query.order_index": "a position in the Work's credits",
+        "body.targets[].verdict_id": "a key of the global seed prks.argument_verdicts",
+    },
+    "POST /api/sync/operations": {
+        name: "an envelope field: tests/pg/test_cross_library_sync.py sends every operation's ids"
+        for name in ("body.op_id", "body.device_id", "body.entity_id")},
+    "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
+    "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
+}
+
+
+@dataclass(frozen=True)
+class Writes:
+    """The route's answer when it skips the other Library's id and does the rest in the caller's."""
+
+    status: int
+    said: Optional[str]
+    tables: frozenset[str]
+
+
+Outcome = Union[tuple[int, Optional[str]], Writes]
+"""``(status, said)``: :func:`said` of the answer, ``None`` for an answer with no body."""
+
+# The other Library's playlist is skipped (``backend/api/works.py``: the link is
+# best-effort, last), and the Work is made and filed in the caller's Library.
+_FILED_WITHOUT_PLAYLIST = Writes(200, None, frozenset({
+    "prks.works", "prks.manifestations", "prks.roles", "prks.folder_files", "prks.entity_revisions",
+    "derived.work_search"}))
+
+# What each route answers when one input names Library B's entity. It is the
+# answer for an id no Library holds, which the sweep also checks.
+EXPECTED: dict[str, dict[str, Outcome]] = {
+    "DELETE /api/arguments/{argument_id}": {"path.argument_id": (404, "not_found")},
+    "DELETE /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
+    "DELETE /api/concepts/{concept_id}": {"path.concept_id": (404, "not_found")},
+    "DELETE /api/folders/{folder_id}": {"path.folder_id": (409, "Folder not found.")},
+    "DELETE /api/folders/{owner_id}/tags/{tag_id}": {
+        "path.owner_id": (200, "removed"),
+        "path.tag_id": (200, "removed"),
+    },
+    "DELETE /api/person-groups/{group_id}": {"path.group_id": (400, "Group not found.")},
+    "DELETE /api/person-groups/{group_id}/members/{person_id}": {
+        "path.group_id": (200, "removed"),
+        "path.person_id": (200, "removed"),
+    },
+    "DELETE /api/persons/{person_id}": {"path.person_id": (404, "Person not found.")},
+    "DELETE /api/playlists/{playlist_id}": {"path.playlist_id": (200, "deleted")},
+    "DELETE /api/playlists/{playlist_id}/items/{work_id}": {
+        "path.playlist_id": (200, "removed"),
+        "path.work_id": (200, "removed"),
+    },
+    "DELETE /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
+    "DELETE /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "DELETE /api/publishers/{publisher_id}": {"path.publisher_id": (200, "deleted")},
+    "DELETE /api/publishers/{publisher_id}/aliases": {
+        "path.publisher_id": (404, "alias not found"),
+        "query.alias": (404, "alias not found"),
+    },
+    "DELETE /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
+    "DELETE /api/tags/{tag_id}": {"path.tag_id": (404, "tag not found")},
+    "DELETE /api/tags/{tag_id}/aliases": {
+        "path.tag_id": (404, "alias not found"),
+        "query.alias": (404, "alias not found"),
+    },
+    "DELETE /api/works/{owner_id}/tags/{tag_id}": {
+        "path.owner_id": (200, "removed"),
+        "path.tag_id": (200, "removed"),
+    },
+    "DELETE /api/works/{work_id}": {"path.work_id": (200, "deleted")},
+    "DELETE /api/works/{work_id}/roles": {
+        "path.work_id": (404, "role link not found"),
+        "query.person_id": (404, "role link not found"),
+    },
+    "GET /api/arguments/{argument_id}": {"path.argument_id": (404, "Argument not found.")},
+    "GET /api/arguments/{argument_id}/sync-state": {"path.argument_id": (404, "Argument not found")},
+    "GET /api/assets/{asset_id}/content": {"path.asset_id": (404, "PDF not found")},
+    "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
+    "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
+    "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
+    "GET /api/concepts/{concept_id}": {"path.concept_id": (404, "Concept not found.")},
+    "GET /api/concepts/{concept_id}/sync-state": {"path.concept_id": (404, "Concept not found")},
+    "GET /api/folders/{folder_id}": {"path.folder_id": (404, "Folder not found")},
+    "GET /api/folders/{folder_id}/sync-state": {"path.folder_id": (404, "Folder not found")},
+    "GET /api/folders/{owner_id}/tag-options": {"path.owner_id": (404, "Folder not found")},
+    "GET /api/person-groups/{group_id}": {"path.group_id": (404, "Group not found")},
+    "GET /api/person-groups/{group_id}/sync-state": {"path.group_id": (404, "Group not found")},
+    "GET /api/persons/{person_id}": {"path.person_id": (404, "Person not found")},
+    "GET /api/persons/{person_id}/group-state": {"path.person_id": (404, "Person not found")},
+    "GET /api/persons/{person_id}/metadata-state": {"path.person_id": (404, "Person not found")},
+    "GET /api/persons/{person_id}/profile-image": {"path.person_id": (404, "Person not found")},
+    "GET /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found")},
+    "GET /api/playlists/{playlist_id}/sync-state": {"path.playlist_id": (404, "Playlist not found")},
+    "GET /api/positions/{position_id}": {"path.position_id": (404, "Position not found.")},
+    "GET /api/positions/{position_id}/sync-state": {"path.position_id": (404, "Position not found")},
+    "GET /api/processing-items": {"query.cursor": (200, None)},
+    "GET /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "GET /api/processing-items/{item_id}/pdf": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
+    "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
+    "GET /api/search": {
+        "query.author": (200, None),
+        "query.publisher": (200, None),
+        "query.q": (200, None),
+        "query.tag": (200, None),
+    },
+    "GET /api/works/{owner_id}/tag-options": {"path.owner_id": (404, "Work not found")},
+    "GET /api/works/{work_id}": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/annotations": {"path.work_id": (200, None)},
+    "GET /api/works/{work_id}/annotations-snapshot": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/annotations-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/folder-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/metadata-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/notes-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/pdf-materialization": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/people-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/playlist-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/related_folders": {"path.work_id": (200, None)},
+    "GET /api/works/{work_id}/source-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/thumbnail": {"path.work_id": (404, "Work not found")},
+    "HEAD /api/assets/{asset_id}/content": {"path.asset_id": (404, None)},
+    "HEAD /api/processing-items/{item_id}/pdf": {"path.item_id": (404, None)},
+    "PATCH /api/arguments/{argument_id}": {"path.argument_id": (404, "not_found")},
+    "PATCH /api/concepts/{concept_id}": {"path.concept_id": (404, "not_found")},
+    "PATCH /api/folders/{folder_id}": {
+        "body.parent_id": (400, "Parent folder not found."),
+        "path.folder_id": (400, "Folder not found."),
+    },
+    "PATCH /api/person-groups/{group_id}": {
+        "body.parent_id": (400, "Parent group not found."),
+        "path.group_id": (400, "Group not found."),
+    },
+    "PATCH /api/persons/{person_id}": {
+        "body.group_ids": (400, "Unknown group id: PG-<id>"),
+        "path.person_id": (200, "updated"),
+    },
+    "PATCH /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found.")},
+    "PATCH /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
+    "PATCH /api/processing-items/{item_id}": {
+        "body.roles[].person_id": (400, "VALIDATION_ERROR"),
+        "body.tags[].id": (400, "VALIDATION_ERROR"),
+        "body.tags[].tag_id": (400, "VALIDATION_ERROR"),
+        "body.target_folder_id": (400, "VALIDATION_ERROR"),
+        "path.item_id": (404, "ENTITY_NOT_FOUND"),
+    },
+    "PATCH /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
+    "PATCH /api/works/{work_id}": {"body.folder_id": (400, "Folder not found."), "path.work_id": (200, "updated")},
+    "PATCH /api/works/{work_id}/roles": {
+        "body.person_id": (404, "role link not found"),
+        "path.work_id": (404, "role link not found"),
+    },
+    "POST /api/arguments": {
+        "body.sources[].manifestation_id": (404, "argument_source_version_not_found"),
+        "body.sources[].work_id": (404, "work_not_found"),
+        "body.targets[].id(argument)": (404, "argument_not_found"),
+        "body.targets[].id(position)": (404, "position_not_found"),
+    },
+    "POST /api/citations": {"body.work_ids": (200, None)},
+    "POST /api/folders": {"body.parent_id": (409, "Parent folder not found.")},
+    "POST /api/folders/{folder_id}/works": {
+        "body.work_id": (404, "Work not found"),
+        "path.folder_id": (404, "Folder not found"),
+    },
+    "POST /api/folders/{owner_id}/tags": {
+        "body.tag_id": (404, "tag not found"),
+        "path.owner_id": (404, "folder not found"),
+    },
+    "POST /api/person-groups": {"body.parent_id": (400, "Parent group not found.")},
+    "POST /api/person-groups/{group_id}/members": {
+        "body.person_id": (400, "Person or group not found."),
+        "path.group_id": (400, "Person or group not found."),
+    },
+    "POST /api/playlists/{playlist_id}/items": {
+        "body.work_id": (400, "Playlist or work not found."),
+        "path.playlist_id": (400, "Playlist or work not found."),
+    },
+    "POST /api/playlists/{playlist_id}/reorder": {
+        "body.work_ids": (200, "reordered"),
+        "path.playlist_id": (400, "Playlist not found."),
+    },
+    "POST /api/processing-items/import": {"body.item_ids": (200, None)},
+    "POST /api/processing-items/{item_id}/import": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "POST /api/publishers/{publisher_id}/aliases": {"path.publisher_id": (400, "publisher not found")},
+    "POST /api/roles": {"body.person_id": (400, "Person not found."), "body.work_id": (400, "Work not found.")},
+    "POST /api/tags/merge": {
+        "body.source_tag_id": (400, "tag not found"),
+        "body.target_tag_id": (400, "tag not found"),
+    },
+    "POST /api/tags/{tag_id}/aliases": {"path.tag_id": (400, "tag not found")},
+    "POST /api/works": {
+        "body.folder_id": (404, "FOLDER_NOT_FOUND"),
+        "body.playlist_id": _FILED_WITHOUT_PLAYLIST,
+        "body.roles[].person_id": (409, "PERSON_NOT_FOUND"),
+    },
+    "POST /api/works/bulk": {
+        "body.folder_id": (404, "Folder not found."),
+        "body.tag_ids": (404, "One or more selected tags no longer exist."),
+        "body.work_ids": (404, "One or more selected files no longer exist."),
+    },
+    "POST /api/works/{owner_id}/tags": {
+        "body.tag_id": (404, "tag not found"),
+        "path.owner_id": (404, "work not found"),
+    },
+    "POST /api/works/{work_id}/annotations": {"path.work_id": (404, "work_not_found")},
+    "POST /api/works/{work_id}/annotations/adopt": {"path.work_id": (404, "work_not_found")},
+    "POST /api/works/{work_id}/pdf": {"path.work_id": (404, "Work not found")},
+    "POST /api/works/{work_id}/opened": {"path.work_id": (404, "Work not found")},
+    "PUT /api/arguments/{argument_id}/sources": {
+        "body.sources[].manifestation_id": (404, "argument_source_version_not_found"),
+        "body.sources[].work_id": (404, "work_not_found"),
+        "path.argument_id": (404, "not_found"),
+    },
+    "PUT /api/arguments/{argument_id}/targets": {
+        "body.targets[].id(argument)": (404, "argument_not_found"),
+        "body.targets[].id(position)": (404, "position_not_found"),
+        "path.argument_id": (404, "not_found"),
+    },
+    "PUT /api/concepts/{concept_id}/aliases": {"path.concept_id": (404, "not_found")},
+    "PUT /api/concepts/{concept_id}/parents": {
+        "body.parent_ids": (404, "parent_not_found"),
+        "path.concept_id": (404, "not_found"),
+    },
+}
+
+
+# The collection routes (GET, no path parameter), each read with these query strings.
+LISTS: dict[str, tuple[str, ...]] = {
+    "/healthz": ("",), "/readyz": ("",), "/api/diagnostics/performance": ("",), "/api/diagnostics/jobs": ("",),
+    "/api/openapi.json": ("",), "/api/docs": ("",), "/api/deployment-settings": ("",),
+    "/api/storage-status": ("",), "/api/settings": ("",), "/api/works": ("", "?projection=browse"),
+    "/api/recent": ("",), "/api/recently-added": ("",), "/api/tags": ("", "?used=1"), "/api/folders": ("",),
+    "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
+    "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
+    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
+    "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
+    "/api/processing-items": ("", "?limit=500"),
+}
+# This test's servers run no job worker and no readiness probe: those routes answer so.
+_UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
+# Collection routes that need an identifier to answer at all; the sweep sends them B's.
+NOT_LISTS = {"/api/remote-images": "query.url", "/api/backups/download": "query.token"}
+
+# The other Library's world for the list check: one of each kind, linked as a user links them.
+_WORLD: tuple[tuple[str, str, Any], ...] = (
+    ("POST", "/api/works/@pdfwork/tags", {"tag_id": "@tag"}),
+    ("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"}),
+    ("POST", "/api/roles", {**_ROLE, "work_id": "@pdfwork"}),
+    ("PATCH", "/api/works/@pdfwork", {"publisher": "@publisher.name", "folder_id": "@folder"}),
+    ("POST", "/api/playlists/@playlist/items", {"work_id": "@pdfwork"}),
+    ("POST", "/api/person-groups/@group/members", {"person_id": "@person"}),
+    ("POST", "/api/works/@pdfwork/opened", {}),
+    ("PUT", "/api/concepts/@concept/parents", {"parent_ids": ["@concept2"]}),
+    ("PUT", "/api/arguments/@argument/sources", {"sources": [_SOURCE | {"work_id": "@pdfwork",
+                                                                         "manifestation_id": None}]}),
+    ("PUT", "/api/arguments/@argument/targets", {"targets": [_POSITION_TARGET]}),
+)
+_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work")
+
+
+class CrossLibraryRouteTests(HttpAuthTestCase):
+    raw_upload = ProcessingHttpTestCase.raw_upload
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.serve()
+        self.sides = {A: Side(self.lib, self.port, self.session_cookie())}
+        other = self.library("Other")
+        self.user("Other", library=other)
+        self.sides[B] = Side(other, self.serve_other(other), {})
+        with self.on(B):
+            self.sides[B].cookies = self.session_cookie("Other")
+        self.cookies = self.sides[A].cookies
+        # Portraits and remote images come from no network: every fetch answers this picture.
+        picture = _picture()
+        for target in ("backend.api.persons.fetch_and_prepare", "backend.api.remote_images.fetch_and_prepare"):
+            patcher = mock.patch(target, lambda *_args, **_kwargs: picture)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self._library_tables = [row["t"] for row in self.run_sql(
+            "SELECT table_schema || '.' || table_name AS t FROM information_schema.columns"
+            " WHERE column_name = 'library_id' AND table_schema IN ('prks', 'derived')"
+            " AND (table_schema, table_name) IN (SELECT table_schema, table_name FROM information_schema.tables"
+            " WHERE table_type = 'BASE TABLE') ORDER BY 1")]
+
+    def serve_other(self, library_id: str) -> int:
+        """A second server, for ``library_id``, on the same database and storage root."""
+        from backend.server import bind_storage, make_server
+
+        app = bind_storage(self._storage, library_database=self.db)
+        auth = WebAuth(self.db, self.settings(), self.instance_id, library_id, hasher=self.hasher)
+        app.bind_host, app.trusted_hosts, app.auth, app.jobs = "127.0.0.1", frozenset(), auth, None
+        app.trust_public_origin(auth.settings.public_origin)
+        httpd = make_server(("127.0.0.1", 0), app)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return httpd.server_address[1]
+
+    @contextmanager
+    def on(self, side: str) -> Iterator[Side]:
+        """Requests go to ``side``'s server, as its owner, at its epoch."""
+        saved = (self.port, self.lib, getattr(self, "cookies", {}))
+        one = self.sides[side]
+        self.port, self.lib, self.cookies = one.port, one.library, one.cookies
+        try:
+            yield one
+        finally:
+            self.port, self.lib, self.cookies = saved
+
+    def send(self, side: str, method: str, path: str, body: Any = None) -> Response:
+        with self.on(side) as one:
+            epoch = None if method in ("GET", "HEAD") else self.library_epoch(one.library)
+            return self.call(method, path, body=body, cookies=one.cookies, epoch=epoch)
+
+    def ok(self, side: str, method: str, path: str, body: Any = None) -> Any:
+        res = self.send(side, method, path, body)
+        self.assertLess(res.status, 300, (method, path, res.raw[:300]))
+        return res.body
+
+    # -- entities --------------------------------------------------------------------
+
+    def make(self, side: str, kind: str) -> dict[str, Any]:
+        """A new ``kind`` in ``side``'s Library, through its routes; its id and what else requests name."""
+        name = f"Xlib {kind} {uuid.uuid4().hex[:12]}"
+        made: dict[str, Any] = {"name": name}
+        if kind in ("work", "pdfwork", "paper"):
+            body: dict[str, Any] = {"title": name}
+            if kind != "work":
+                body.update(file_b64=base64.b64encode(pdf_bytes(name)).decode(), file_name="paper.pdf")
+            made["id"] = self.ok(side, "POST", "/api/works", body)["id"]
+            notes = {"text_content": f"{name} research note", "private_notes": f"{name} private note"}
+            self.ok(side, "PATCH", f"/api/works/{made['id']}", notes)
+            detail = self.ok(side, "GET", f"/api/works/{made['id']}")
+            made["asset"], made["version"] = detail.get("primary_asset_id"), detail["primary_manifestation_id"]
+            if kind == "pdfwork":
+                annotation = {**_HIGHLIGHT, "id": f"ann-{uuid.uuid4().hex[:8]}", "contents": f"{name} comment",
+                              "custom": {"prksComment": f"{name} comment"}}
+                self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
+                    "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
+        elif kind == "video":
+            made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"
+            made["id"] = self.ok(side, "POST", "/api/works", {
+                "title": name, "source_kind": "video", "source_url": _VIDEO, "provider": "youtube",
+                "provider_id": "dQw4w9WgXcQ", "thumb_url": made["thumb"]})["id"]
+        elif kind == "portrait":
+            image = f"https://portraits.invalid/{uuid.uuid4().hex}.jpg"
+            made["id"] = self.ok(side, "POST", "/api/persons", {"first_name": "Ada", "last_name": name,
+                                                                "image_url": image})["id"]
+        elif kind == "tag":
+            made["id"] = self.ok(side, "POST", "/api/tags", {"name": name})["id"]
+        elif kind == "folder":
+            made["id"] = self.ok(side, "POST", "/api/folders", {"title": name})["id"]
+        elif kind == "playlist":
+            made["id"] = self.ok(side, "POST", "/api/playlists", {"title": name})["id"]
+        elif kind == "person":
+            made["id"] = self.ok(side, "POST", "/api/persons", {"first_name": "Ada", "last_name": name})["id"]
+        elif kind == "group":
+            made["id"] = self.ok(side, "POST", "/api/person-groups", {"name": name})["id"]
+        elif kind == "publisher":
+            made["id"] = self.ok(side, "POST", "/api/publishers", {"name": name})["id"]
+        elif kind == "concept":
+            made["id"] = self.ok(side, "POST", "/api/concepts", {"name": name})["id"]
+        elif kind == "position":
+            made["id"] = self.ok(side, "POST", "/api/positions", {"name": name})["id"]
+        elif kind == "argument":
+            made["id"] = self.ok(side, "POST", "/api/arguments", {"name": name, "kind": "argument"})["id"]
+        elif kind == "view":
+            made["id"] = self.ok(side, "POST", "/api/saved-views", {"name": name, "search": {
+                "mode": "all", "q": name, "tag": "", "author": "", "publisher": ""}})["id"]
+        elif kind == "style":
+            made["id"] = self.ok(side, "POST", "/api/citation-styles", {"csl": _CSL.format(title=name)})["id"]
+        elif kind == "item":
+            with self.on(side):
+                uploaded = self.raw_upload(pdf_bytes(name), filename="upload.pdf")
+            self.assertEqual(uploaded.status, 201, uploaded.raw[:300])
+            made["id"] = uploaded.body["item"]["id"]
+        elif kind == "cursor":
+            self.make(side, "item")
+            self.make(side, "item")
+            made["id"] = self.ok(side, "GET", "/api/processing-items?limit=1")["next_cursor"]
+            following = self.ok(side, "GET", f"/api/processing-items?limit=1&cursor={quote(made['id'], safe='')}")
+            made["next"] = following["items"][0]["id"]
+        elif kind == "backup":
+            run = uuid.uuid4()
+            data = name.encode()
+            with open(os.path.join(backup_jobs.archive_dir(self._storage.root), f"{run}{BACKUP_EXTENSION}"),
+                      "wb") as handle:
+                handle.write(data)
+            self.run_sql("INSERT INTO prks.backup_runs (id, library_id, state, finished_at, archive_bytes,"
+                         " archive_sha256) VALUES (%s, %s, 'published', now(), %s, %s)",
+                         (run, self.sides[side].library, len(data), hashlib.sha256(data).hexdigest()))
+            made["id"] = run.hex
+        else:
+            raise AssertionError(f"no maker for {kind}")
+        self.sides[side].names.append(name)
+        return made
+
+    # -- the sweep -------------------------------------------------------------------
+
+    @staticmethod
+    def exempt(name: str) -> dict[str, str]:
+        return {**NOT_LIBRARY_INPUTS["*"], **NOT_LIBRARY_INPUTS.get(name, {})}
+
+    def fingerprint(self) -> dict[tuple[str, str], tuple[int, str]]:
+        """Each Library-scoped table's rows, per Library (sessions record each request, so they are left out)."""
+        out = {}
+        for side in (A, B):
+            library = self.sides[side].library
+            parts = [f"SELECT '{table}' AS t, count(*) AS n, md5(coalesce(string_agg(x::text, ',' ORDER BY x::text),"
+                     f" '')) AS h FROM {table} x WHERE x.library_id = %(library)s"
+                     for table in self._library_tables if table != "prks.sessions"]
+            parts.append("SELECT 'prks.libraries', count(*), md5(string_agg(x::text, ',')) FROM prks.libraries x"
+                         " WHERE x.id = %(library)s")
+            for row in self.run_sql(" UNION ALL ".join(parts), {"library": library}):
+                out[(library, row["t"])] = (row["n"], row["h"])
+        return out
+
+    def changed(self, before: dict[tuple[str, str], tuple[int, str]]) -> set[tuple[str, str]]:
+        """``(side, table)`` of each table whose rows of that Library differ from ``before``."""
+        after = self.fingerprint()
+        names = {one.library: side for side, one in self.sides.items()}
+        return {(names[library], table) for (library, table) in set(before) | set(after)
+                if before.get((library, table)) != after.get((library, table))}
+
+    def request(self, found: Route, case: Case, built: Built, theirs: Optional[Union[Built, _Unknown]] = None,
+                wheres: tuple[tuple[Any, ...], ...] = ()) -> tuple[str, Any]:
+        """``case`` filled from ``built``; the ``wheres`` locations from ``theirs``."""
+
+        def fill(where: tuple[Any, ...]) -> Any:
+            one = theirs if theirs is not None and where in wheres else built
+            template = {"path": case.path, "query": case.query, "body": case.body}
+            return one.render(_get(template, where))
+
+        path = found.pattern
+        for name in case.path:
+            path = path.replace("{" + name + "}", str(fill(("path", name))))
+        if case.query:
+            path += "?" + "&".join(f"{name}={quote(str(fill(('query', name))), safe='')}" for name in case.query)
+
+        def body(node: Any, where: tuple[Any, ...]) -> Any:
+            if isinstance(node, dict):
+                return {k: body(v, (*where, k)) for k, v in node.items()}
+            if isinstance(node, list):
+                return [body(v, (*where, i)) for i, v in enumerate(node)]
+            return fill(where) if isinstance(node, str) else node
+
+        return path, body(case.body, ("body",))
+
+    def prepared(self, case: Case) -> tuple[Built, Built]:
+        mine, theirs = Built(self, A), Built(self, B)
+        for side, built in ((A, mine), (B, theirs)):
+            if case.setup is not None:
+                case.setup(self, side, built)
+        return mine, theirs
+
+    def assert_private(self, res: Response) -> None:
+        """No answer to A holds a name or text made in B."""
+        for secret in self.sides[B].names:
+            self.assertNotIn(secret, res.text)
+
+    def assert_control(self, res: Response, case: Case, mine: Built) -> None:
+        self.assertIn(res.status, case.ok, res.raw[:300])
+        if case.shows is not None:
+            self.assertIn(str(mine.value(case.shows)), res.text)
+
+    def test_another_librarys_id_gets_the_routes_answer_and_changes_neither_library(self) -> None:
+        for name, cases in sorted(CASES.items()):
+            found = ROUTE_BY_KEY[name]
+            declared = route_inputs(found)
+            crossed_once: set[str] = set()
+            for case in cases:
+                for input_name, wheres in sorted(case.bound().items()):
+                    if (input_name.partition("(")[0] not in declared or input_name in self.exempt(name)
+                            or input_name in crossed_once):
+                        continue
+                    crossed_once.add(input_name)
+                    with self.subTest(route=name, input=input_name):
+                        mine, theirs = self.prepared(case)
+                        control = self.request(found, case, mine)
+                        crossed = self.request(found, case, mine, theirs, tuple(wheres))
+                        self.assertNotEqual(control, crossed)
+                        expected = EXPECTED[name][input_name]
+                        before = self.fingerprint()
+                        res = self.send(A, found.method, *crossed)
+                        allowed = {(A, table) for table in expected.tables} if isinstance(expected, Writes) else set()
+                        self.assertLessEqual(self.changed(before), allowed, "the request changed a Library")
+                        got = answer(res)
+                        self.assertEqual(got, (expected.status, expected.said) if isinstance(expected, Writes)
+                                         else expected, res.raw[:300])
+                        self.assert_private(res)
+                        if case.shows is not None:
+                            self.assertNotIn(str(theirs.value(case.shows)), res.text)
+                        # The same answer as for an id no Library holds.
+                        nowhere = self.request(found, case, mine, _Unknown(theirs), tuple(wheres))
+                        self.assertEqual(answer(self.send(A, found.method, *nowhere)), got)
+                        self.assert_control(self.send(A, found.method, *control), case, mine)
+
+    def test_lists_omit_the_other_librarys_rows(self) -> None:
+        worlds = {}
+        for side in (A, B):
+            built = Built(self, side)
+            for method, path, body in _WORLD:
+                self.ok(side, method, built.render_path(path), built.render(body))
+            for kind in _WORLD_KINDS:
+                built.entity(kind)
+            worlds[side] = built
+        theirs = [str(value) for entity in worlds[B].entities.values() for value in entity.values() if value]
+        for path, queries in sorted(LISTS.items()):
+            for query in queries:
+                with self.subTest(path=path + query):
+                    res = self.send(A, "GET", path + query)
+                    if path in _UNSERVED:
+                        self.assertEqual(res.status, _UNSERVED[path], res.raw[:300])
+                    else:
+                        self.assertLess(res.status, 300, res.raw[:300])
+                    self.assert_private(res)
+                    for value in theirs:
+                        self.assertNotIn(value, res.text)
+        # A's own rows are listed: the reads are real.
+        res = self.send(A, "GET", "/api/search?q=Xlib")
+        self.assertIn(worlds[A].value("@pdfwork"), res.text)
+
+
+class RegistryTests(unittest.TestCase):
+    """Every identifier input of every route has a case, derived from the route table."""
+
+    def test_every_identifier_input_has_a_case(self) -> None:
+        for found in ROUTES:
+            name = key(found)
+            exempt = {**NOT_LIBRARY_INPUTS["*"], **NOT_LIBRARY_INPUTS.get(name, {})}
+            declared: set[str] = set()
+            for one in route_inputs(found) - set(exempt):
+                declared |= {f"{one}({kind})" for kind in _TYPED[one]} if one in _TYPED else {one}
+            bound = {label for case in CASES.get(name, ()) for label in case.bound()}
+            with self.subTest(route=name):
+                self.assertEqual(declared - bound, set(), "add a cross-Library case for each identifier input")
+                self.assertEqual(set(EXPECTED.get(name, {})), declared,
+                                 "each identifier input needs exactly one expected cross-Library answer")
+                self.assertEqual(set(NOT_LIBRARY_INPUTS.get(name, {})) - route_inputs(found), set(),
+                                 "an exemption names an input the route no longer has")
+        self.assertEqual(set(CASES) - set(ROUTE_BY_KEY), set(), "a case names a route that no longer exists")
+        self.assertEqual(set(NOT_LIBRARY_INPUTS) - set(ROUTE_BY_KEY) - {"*"}, set())
+
+    def test_every_collection_route_is_read(self) -> None:
+        collections = {one.pattern for one in ROUTES if one.method == "GET"
+                       and all(segment.literal is not None for segment in compile_pattern(one.pattern))}
+        self.assertEqual(collections - set(LISTS) - set(NOT_LISTS), set(), "add each new collection route to LISTS")
+        self.assertEqual((set(LISTS) | set(NOT_LISTS)) - collections, set())
+        for path, input_name in NOT_LISTS.items():
+            self.assertIn(input_name, set(EXPECTED[f"GET {path}"]))
