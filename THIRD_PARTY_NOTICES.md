@@ -39,8 +39,12 @@ Generated JavaScript and WebAssembly are not relicensed by the PRKS root license
 Runtime Python dependencies are pinned in [requirements.txt](requirements.txt):
 PyMuPDF, Pillow, pydantic, psycopg, psycopg-binary, psycopg-pool, argon2-cffi and uvicorn.
 They remain subject to their upstream licenses.
+The reviewed license of every installed package, transitive ones included, is
+in [requirements-licenses.json](requirements-licenses.json).
 **PyMuPDF** is distributed under an AGPL option or commercial license; the
-PRKS root license is not a commercial PyMuPDF license.
+PRKS root license is not a commercial PyMuPDF license. Its wheel also holds the
+PyMuPDF4LLM code and ONNX layout models. No upstream statement names a license
+for these models yet; see `pending` in that file.
 
 PostgreSQL and identity runtime components added for the #630 deployment:
 

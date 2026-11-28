@@ -3,10 +3,140 @@
 from __future__ import annotations
 
 from pathlib import Path
+import ast
+import json
+import re
 import unittest
+
+from scripts.dependency_gate import parse_runtime_lock
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Only the SPDX identifiers reviewed as compatible with distributing PRKS
+# under AGPL-3.0-only. A new identifier needs a human review of its terms,
+# not only an entry here.
+REVIEWED_PYTHON_SPDX_IDS = frozenset({
+    "0BSD",
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "LGPL-3.0-only",
+    "MIT",
+    "MIT-0",
+    "MIT-CMU",
+    "PSF-2.0",
+    "Zlib",
+})
+_SPDX_TOKEN = re.compile(r"\(|\)|[A-Za-z0-9.+-]+")
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", version.split(".dev")[0]))
+
+
+def spdx_license_ids(expression: str) -> list[str]:
+    """License ids of an AND/OR expression; anything else raises ValueError."""
+    tokens = _SPDX_TOKEN.findall(expression)
+    if not tokens or "".join(tokens) != re.sub(r"\s+", "", expression):
+        raise ValueError(f"malformed SPDX expression {expression!r}")
+    ids: list[str] = []
+    depth = 0
+    expect_operand = True
+    for token in tokens:
+        if token == "(" and expect_operand:
+            depth += 1
+        elif token == ")" and not expect_operand and depth:
+            depth -= 1
+        elif token in ("AND", "OR") and not expect_operand:
+            expect_operand = True
+        elif expect_operand and token not in ("(", ")", "AND", "OR", "WITH"):
+            ids.append(token)
+            expect_operand = False
+        else:
+            raise ValueError(f"malformed SPDX expression {expression!r}")
+    if expect_operand or depth:
+        raise ValueError(f"malformed SPDX expression {expression!r}")
+    return ids
+
+
+def _evidence_problem(name: str, version: str, evidence: object) -> str | None:
+    if not isinstance(evidence, str) or not evidence:
+        return f"{name}: evidence is missing"
+    if evidence.startswith("https://"):
+        return None
+    if "://" in evidence or evidence.startswith("/") or ".." in evidence.split("/"):
+        return f"{name}: evidence {evidence!r} is neither https nor a wheel path"
+    # A version bump must also move the evidence to the new wheel's metadata.
+    dist_info = f"{name.replace('-', '_')}-{version}.dist-info/"
+    if ".dist-info/" in evidence and not evidence.startswith(dist_info):
+        return f"{name}: evidence {evidence!r} is not in {dist_info}"
+    return None
+
+
+def python_license_problems(
+    locked: dict[str, str], reviewed: dict, prks_version: str
+) -> list[str]:
+    """Every way the reviewed license table disagrees with the runtime lock."""
+    packages = reviewed["packages"]
+    problems = [
+        f"{name}=={locked[name]}: no reviewed license entry"
+        for name in sorted(set(locked) - set(packages))
+    ]
+    problems += [
+        f"{name}: reviewed entry for a package not in the lock"
+        for name in sorted(set(packages) - set(locked))
+    ]
+    for name in sorted(set(packages) & set(locked)):
+        entry = packages[name]
+        if entry.get("version") != locked[name]:
+            problems.append(
+                f"{name}: reviewed {entry.get('version')}, locked {locked[name]}"
+            )
+            continue
+        try:
+            ids = spdx_license_ids(entry.get("license") or "")
+        except ValueError as exc:
+            problems.append(f"{name}: {exc}")
+        else:
+            problems += [
+                f"{name}: {license_id} is not a reviewed SPDX id"
+                for license_id in ids if license_id not in REVIEWED_PYTHON_SPDX_IDS
+            ]
+        problem = _evidence_problem(name, locked[name], entry.get("evidence"))
+        if problem:
+            problems.append(problem)
+    for item in reviewed.get("pending", []):
+        name = item.get("package")
+        label = f"pending {name}"
+        if packages.get(name, {}).get("version") != item.get("version"):
+            problems.append(f"{label}: not the reviewed version of {name}")
+        if "license" in item:
+            problems.append(f"{label}: an unresolved entry has no license")
+        if not item.get("files") or not item.get("reason"):
+            problems.append(f"{label}: files and reason are required")
+        if not item.get("evidence") or not all(
+            isinstance(url, str) and url.startswith("https://")
+            for url in item["evidence"]
+        ):
+            problems.append(f"{label}: evidence must be https URLs")
+        due = item.get("resolve_before")
+        if not due or _version_tuple(prks_version) >= _version_tuple(due):
+            problems.append(f"{label}: must be resolved before PRKS {due}")
+    return problems
+
+
+def _prks_version() -> str:
+    # Parsed, not imported: the maintenance module loads psycopg.
+    source = (ROOT / "backend" / "domain" / "maintenance" / "format.py").read_text()
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "PRKS_VERSION" for t in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise AssertionError("PRKS_VERSION not found")
 
 
 class LicensingStructureTests(unittest.TestCase):
@@ -196,6 +326,116 @@ assert.throws(() => renderLicenseInventory(source, pkg, future), /Unreviewed SPD
             "    join(outDir, 'LICENSES', 'pdfium-runtime-LICENSE'),\n"
             ");",
             (ROOT / "tools" / "pdf-viewer" / "build.mjs").read_text(),
+        )
+
+
+class PythonRuntimeLicenseTests(unittest.TestCase):
+    def setUp(self):
+        lock = parse_runtime_lock((ROOT / "requirements-lock.txt").read_text())
+        self.locked = {name: value[0] for name, value in lock.items()}
+        self.reviewed = json.loads((ROOT / "requirements-licenses.json").read_text())
+
+    def problems(self, locked=None, reviewed=None, prks_version="0.8.0.dev0"):
+        return python_license_problems(
+            self.locked if locked is None else locked,
+            self.reviewed if reviewed is None else reviewed,
+            prks_version,
+        )
+
+    def edited(self, package, field, value):
+        import copy
+
+        reviewed = copy.deepcopy(self.reviewed)
+        reviewed["packages"][package][field] = value
+        return reviewed
+
+    def test_every_locked_package_has_a_reviewed_license(self):
+        self.assertEqual(
+            python_license_problems(self.locked, self.reviewed, _prks_version()), []
+        )
+
+    def test_allowlist_holds_only_ids_in_use(self):
+        used = {
+            license_id
+            for entry in self.reviewed["packages"].values()
+            for license_id in spdx_license_ids(entry["license"])
+        }
+        self.assertEqual(used, REVIEWED_PYTHON_SPDX_IDS)
+
+    def test_new_package_or_version_fails_until_reviewed(self):
+        self.assertEqual(
+            self.problems(locked={**self.locked, "example-fixture": "1.0"}),
+            ["example-fixture==1.0: no reviewed license entry"],
+        )
+        self.assertEqual(
+            self.problems(locked={**self.locked, "pillow": "99.0.0"}),
+            ["pillow: reviewed 13.0.0, locked 99.0.0"],
+        )
+        removed = dict(self.locked)
+        del removed["tabulate"]
+        self.assertEqual(
+            self.problems(locked=removed),
+            ["tabulate: reviewed entry for a package not in the lock"],
+        )
+
+    def test_license_outside_the_allowlist_fails(self):
+        for expression, expected in (
+            ("GPL-2.0-only", "pillow: GPL-2.0-only is not a reviewed SPDX id"),
+            ("MIT OR GPL-2.0-only", "pillow: GPL-2.0-only is not a reviewed SPDX id"),
+            ("PolyForm-Noncommercial-1.0.0",
+             "pillow: PolyForm-Noncommercial-1.0.0 is not a reviewed SPDX id"),
+            ("SEE LICENSE IN LICENSE",
+             "pillow: malformed SPDX expression 'SEE LICENSE IN LICENSE'"),
+            ("MIT WITH Classpath-exception-2.0",
+             "pillow: malformed SPDX expression 'MIT WITH Classpath-exception-2.0'"),
+            ("(MIT", "pillow: malformed SPDX expression '(MIT'"),
+            ("", "pillow: malformed SPDX expression ''"),
+        ):
+            with self.subTest(expression=expression):
+                reviewed = self.edited("pillow", "license", expression)
+                self.assertEqual(self.problems(reviewed=reviewed), [expected])
+        self.assertEqual(
+            spdx_license_ids("(Apache-2.0 OR BSD-2-Clause) AND MIT"),
+            ["Apache-2.0", "BSD-2-Clause", "MIT"],
+        )
+
+    def test_evidence_must_be_a_wheel_path_of_that_version_or_https(self):
+        for evidence, expected in (
+            ("pillow-12.0.0.dist-info/licenses/LICENSE",
+             "pillow: evidence 'pillow-12.0.0.dist-info/licenses/LICENSE' "
+             "is not in pillow-13.0.0.dist-info/"),
+            ("http://example.invalid/LICENSE",
+             "pillow: evidence 'http://example.invalid/LICENSE' "
+             "is neither https nor a wheel path"),
+            ("", "pillow: evidence is missing"),
+        ):
+            with self.subTest(evidence=evidence):
+                reviewed = self.edited("pillow", "evidence", evidence)
+                self.assertEqual(self.problems(reviewed=reviewed), [expected])
+
+    def test_unresolved_model_license_is_explicit_and_expires(self):
+        self.assertEqual(
+            [(item["package"], item["resolve_before"])
+             for item in self.reviewed["pending"]],
+            [("pymupdf", "1.0")],
+        )
+        self.assertEqual(
+            self.problems(prks_version="1.0.0"),
+            ["pending pymupdf: must be resolved before PRKS 1.0"],
+        )
+        import copy
+
+        reviewed = copy.deepcopy(self.reviewed)
+        reviewed["pending"][0]["license"] = "AGPL-3.0-only"
+        self.assertEqual(
+            self.problems(reviewed=reviewed),
+            ["pending pymupdf: an unresolved entry has no license"],
+        )
+        reviewed = self.edited("pymupdf", "version", "2.2")
+        reviewed["packages"]["pymupdf"]["evidence"] = "pymupdf-2.2.dist-info/COPYING"
+        self.assertEqual(
+            self.problems(reviewed=reviewed, locked={**self.locked, "pymupdf": "2.2"}),
+            ["pending pymupdf: not the reviewed version of pymupdf"],
         )
 
 
