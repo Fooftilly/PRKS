@@ -1,651 +1,417 @@
 {
   "version": 1,
   "kind": "implementation-order-full-plan",
-  "operation": "apply",
+  "operation": "check",
   "batches": [
     [
       {
-        "number": 540,
-        "order": 1800,
+        "number": 501,
+        "order": 2820,
         "expected_before": null,
-        "reason": "Revalidate effective Group member counts against actual membership; coordinate #539 and shared offline projections #58.",
+        "reason": "Revalidate Docker first-run data ownership on current production Compose; coordinate #77/#310 and fresh-install release gate.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 541,
-        "order": 1820,
+        "number": 643,
+        "order": 2840,
         "expected_before": null,
-        "reason": "Revalidate idempotent Tag creation versus color updates on PostgreSQL; coordinate #542 and canonical identity #310.",
+        "reason": "Review remaining docs-only CI cost after #1160/#1161; preserve required check coverage under #651.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 542,
-        "order": 1840,
+        "number": 1365,
+        "order": 2860,
         "expected_before": null,
-        "reason": "Revalidate atomic Tag name/alias identity on PostgreSQL; coordinate #548 and shared domain identity rules #310.",
+        "reason": "Review mutation report survivors under #651/#1461; strengthen existing invariant tests, no duplicate report.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 543,
-        "order": 1860,
+        "number": 861,
+        "order": 2880,
         "expected_before": null,
-        "reason": "Revalidate Settings retry and rejected optimistic values, including annotation author; coordinate #530 and #58.",
+        "reason": "Review remaining real-release SBOM and vulnerability-scan acceptance after #897 under #77/#651.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 545,
-        "order": 1880,
+        "number": 856,
+        "order": 2900,
         "expected_before": null,
-        "reason": "Verify Concept name/alias namespace on PostgreSQL; original SQLite race may be obsolete; coordinate #50/#310.",
+        "reason": "Review remaining axe-core accessibility findings after #898 under #651; coordinate #154 and modal ownership.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 548,
-        "order": 1900,
+        "number": 857,
+        "order": 2920,
         "expected_before": null,
-        "reason": "Verify Unicode identity rules on PostgreSQL for Tags, Folders and Groups; original SQLite limitation is obsolete; coordinate #542/#545.",
+        "reason": "Review visual regression pilot selector and cost after #957 under #651; no parallel screenshot framework.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 505,
-        "order": 1920,
+        "number": 858,
+        "order": 2940,
         "expected_before": null,
-        "reason": "Verify current PostgreSQL Uncategorized identity; original SQLite helpers retired; coordinate #548/#310.",
+        "reason": "Extend measured PostgreSQL profiling acceptance after #892 under #765; coordinate search/graph/paging workloads.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 506,
-        "order": 1940,
+        "number": 736,
+        "order": 2960,
         "expected_before": null,
-        "reason": "Verify atomic composite Work PATCH in current canonical PostgreSQL commands under #310/#179; original handler retired.",
+        "reason": "Assess classic bundling pilot against current Vue packaging #340/#77; avoid obsolete transitional work.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 507,
-        "order": 1960,
+        "number": 536,
+        "order": 2980,
         "expected_before": null,
-        "reason": "Verify Work PATCH missing-target behavior on PostgreSQL; coordinate #1264 and typed API boundary #45.",
+        "reason": "Evaluate testing-only telemetry under #651/#765; preserve explicit opt-in and production isolation.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 508,
-        "order": 1980,
+        "number": 862,
+        "order": 3000,
         "expected_before": null,
-        "reason": "Verify Settings PATCH validation and transaction atomicity on PostgreSQL; coordinate #543 and #45.",
+        "reason": "Evaluate privacy-safe optional error reporting against current diagnostics under #651; no new mandatory service.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 502,
-        "order": 2000,
+        "number": 441,
+        "order": 3020,
         "expected_before": null,
-        "reason": "Verify Playlist membership-changing Work lifecycle commands advance revisions on PostgreSQL; coordinate #58/#60.",
+        "reason": "Review remaining Project automation requirements after #1478 live validation; preserve native metadata and approval boundaries.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 503,
-        "order": 2020,
+        "number": 30,
+        "order": 3040,
         "expected_before": null,
-        "reason": "Verify Work deletion advances affected Argument source revisions on PostgreSQL; coordinate #50/#58.",
+        "reason": "Revalidate Folder edit route and metadata ownership under #58; coordinate current Vue Folder detail.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 516,
-        "order": 2040,
+        "number": 32,
+        "order": 3060,
         "expected_before": null,
-        "reason": "Verify bulk folder moves advance canonical sync revisions; coordinate #538 and #1325, no SQLite compatibility.",
+        "reason": "Revalidate unavailable YouTube source warning under #60; coordinate #524 and distinguish unavailable from invalid.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 538,
-        "order": 2060,
+        "number": 37,
+        "order": 3080,
         "expected_before": null,
-        "reason": "Verify existing-Work folder attach follows revision-aware canonical command; coordinate #516/#58.",
+        "reason": "Revalidate invalid folder picker and fallback filing under #58; coordinate #467 and preserve selected destination.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 517,
-        "order": 2080,
+        "number": 93,
+        "order": 3100,
         "expected_before": null,
-        "reason": "Verify Publisher canonical/alias namespace under PostgreSQL; coordinate #42/#310 and identity invariants.",
+        "reason": "Revalidate Publisher aliases entry route under #42; coordinate #413 and #517.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 518,
-        "order": 2100,
+        "number": 154,
+        "order": 3120,
         "expected_before": null,
-        "reason": "Verify Concept parent-set revision scope versus child projections; coordinate #1486/#50/#58.",
+        "reason": "Revalidate modal focus trap and initial focus under DESIGN; coordinate #842/#603/#487 and #856.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 521,
-        "order": 2120,
+        "number": 603,
+        "order": 3140,
         "expected_before": null,
-        "reason": "Verify Concept identity changes refresh derived note mentions; coordinate #50/#515/#1391.",
+        "reason": "Revalidate keyboard create for Folder/Group/Person under shared dialog ownership; coordinate #154/#589.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 515,
-        "order": 2140,
+        "number": 589,
+        "order": 3160,
         "expected_before": null,
-        "reason": "Verify Python, SQL and frontend Concept reference normalization coherence; coordinate #548/#521 and canonical identity rules.",
+        "reason": "Revalidate keyboard Playlist creation under #58; coordinate #603/#400.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1264,
-        "order": 2160,
+        "number": 467,
+        "order": 3180,
         "expected_before": null,
-        "reason": "Revalidate Person PATCH missing-target status in current PostgreSQL API; coordinate #507/#45.",
+        "reason": "Revalidate keyboard destination/parent picker intent and accidental creation under #58; coordinate #37/#709.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1272,
-        "order": 2180,
+        "number": 709,
+        "order": 3200,
         "expected_before": null,
-        "reason": "Verify non-object PDF POST refusal after common JSON admission changes; coordinate #1421/#45.",
+        "reason": "Revalidate Group member and Work Person picker keyboard selection under #58; coordinate #300/#467.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 1304,
-        "order": 2200,
+        "number": 1356,
+        "order": 3220,
         "expected_before": null,
-        "reason": "Verify nonfinite Processing thumbnail-page input handling in current typed API; coordinate #40/#45.",
+        "reason": "Revalidate Publisher create/alias Enter handling under #42; reuse #608 approach where applicable.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1421,
-        "order": 2220,
+        "number": 468,
+        "order": 3240,
         "expected_before": null,
-        "reason": "Verify Tag/Group non-object POST refusal after common request-boundary changes; coordinate #1272/#45.",
+        "reason": "Revalidate Concept parent picker and refusal feedback under #50; coordinate #1486/#518/#370.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 168,
-        "order": 2240,
+        "number": 485,
+        "order": 3260,
         "expected_before": null,
-        "reason": "Verify PostgreSQL OR search failure reporting under #766; retired SQLite query branches are not implementation targets.",
+        "reason": "Review Position/Argument duplicate-name UX under #50; preserve intentionally distinct entities, coordinate #406.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 198,
-        "order": 2260,
+        "number": 807,
+        "order": 3280,
         "expected_before": null,
-        "reason": "Verify current Work-detail projection error behavior; coordinate #504/#310 and avoid reviving SQLite queries.",
+        "reason": "Review Person duplicate warning and merge design under identity/relationship roadmaps; preserve same-name people.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1107,
-        "order": 2280,
+        "number": 406,
+        "order": 3300,
         "expected_before": null,
-        "reason": "Revalidate failed Search and Saved View requests versus zero matches; coordinate #766/#168.",
+        "reason": "Revalidate missing Position edit/delete actions under #50; coordinate #485/#586 and canonical commands.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 273,
-        "order": 2300,
+        "number": 586,
+        "order": 3320,
         "expected_before": null,
-        "reason": "Verify primary Manifestation search against visible metadata on PostgreSQL; coordinate #60/#766.",
+        "reason": "Revalidate contextual Argument creation from Position under #50; reuse existing relationship ownership.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 529,
-        "order": 2320,
+        "number": 197,
+        "order": 3340,
         "expected_before": null,
-        "reason": "Verify pending Recent timestamps cannot regress canonical newer events; coordinate #58/#1425.",
+        "reason": "Revalidate first-child Folder tree update under #58; coordinate #1103/#372.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 524,
-        "order": 2340,
+        "number": 372,
+        "order": 3360,
         "expected_before": null,
-        "reason": "Revalidate shared YouTube source validation across preview/create under #42/#60; coordinate #32.",
+        "reason": "Revalidate incomplete offline Folder catalogue and stale queued count under #58; coordinate #1388/#644.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 289,
-        "order": 2360,
+        "number": 759,
+        "order": 3380,
         "expected_before": null,
-        "reason": "Revalidate partial Playlist-create attachment outcome under #58; coordinate #370 and canonical Work relationship commands.",
+        "reason": "Revalidate stale Work folder/summary after acknowledged save under #58; coordinate #1065/#516/#1425.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 116,
-        "order": 2380,
+        "number": 829,
+        "order": 3400,
         "expected_before": null,
-        "reason": "Verify reconciliation of PDF-derived Mentioned roles after replacement under #60/#57; preserve manual provenance.",
+        "reason": "Revalidate Group parent projection after acknowledged save under #58; coordinate #539/#1425.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 905,
-        "order": 2400,
+        "number": 300,
+        "order": 3420,
         "expected_before": null,
-        "reason": "Revalidate appearance-only annotation persistence under #39/#60; preserve canonical geometry and PDF materialization.",
+        "reason": "Revalidate dual-mounted Group member combobox ownership under #179/#58; coordinate #360/#709.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1032,
-        "order": 2420,
+        "number": 360,
+        "order": 3440,
         "expected_before": null,
-        "reason": "Revalidate Processing quick-create selection ownership under #40; preserve newer user intent and existing managed queue.",
+        "reason": "Revalidate owner-scoped DOM IDs and focused modal Escape under #58; coordinate #300/#154.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 497,
-        "order": 2440,
+        "number": 428,
+        "order": 3460,
         "expected_before": null,
-        "reason": "Verify current UTC timestamp serialization and rendering on PostgreSQL; coordinate #529, not retired SQLite formats.",
+        "reason": "Revalidate narrow split parked-state leak under #58; coordinate #444/#432/#1371.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1478,
-        "order": 2460,
+        "number": 444,
+        "order": 3480,
         "expected_before": null,
-        "reason": "Disposition and remaining cloud-access/budget acceptance after merged #1480/#1483/#1485 and successful live plans; no duplicate relay.",
+        "reason": "Review split canvas threshold with Work Details panel under #58; coordinate #428 and preserve responsive constraints.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1469,
-        "order": 2500,
+        "number": 432,
+        "order": 3500,
         "expected_before": null,
-        "reason": "Research-only bounded ledger model under #1461/#391; coordinate #1464/#1465 and closed #1472 evidence; no production migration.",
+        "reason": "Revalidate unintended pane focus outline under #58; coordinate #428 and keyboard accessibility.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 740,
-        "order": 2520,
+        "number": 281,
+        "order": 3520,
         "expected_before": null,
-        "reason": "Review remaining E2E tracker work under #651; coordinate current report #1384, do not duplicate bug owners.",
+        "reason": "Revalidate retained Concept route cleanup lifecycle after Vue cutover under #179/#58; coordinate #1467.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1384,
-        "order": 2540,
+        "number": 487,
+        "order": 3540,
         "expected_before": null,
-        "reason": "Review advisory E2E selection accuracy evidence under #651 before changing required coverage; coordinate #740.",
+        "reason": "Revalidate dialog focus restoration under shared modal ownership; coordinate #154/#603.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 854,
-        "order": 2560,
+        "number": 732,
+        "order": 3560,
         "expected_before": null,
-        "reason": "Review remaining property-based testing pilot scope under #391/#1461; reuse existing Hypothesis/fast-check and #1464/#1465.",
+        "reason": "Revalidate PDF find navigation in current EmbedPDF under #39; coordinate viewer focus and keyboard routing.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 855,
-        "order": 2580,
+        "number": 377,
+        "order": 3580,
         "expected_before": null,
-        "reason": "Review remaining Schemathesis pilot decision after successful #903; coordinate #45/#651 and PostgreSQL authorization coverage.",
+        "reason": "Revalidate remembered-page initialization versus new navigation intent under #39/#61.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 180,
-        "order": 2600,
+        "number": 385,
+        "order": 3600,
         "expected_before": null,
-        "reason": "Assess remaining typed API contract coverage under #45/#179 after combined OpenAPI migration; avoid parallel frameworks.",
+        "reason": "Revalidate external annotation adoption after viewer load under #39/#60; prerequisite for #595.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ],
     [
       {
-        "number": 1327,
-        "order": 2620,
+        "number": 386,
+        "order": 3620,
         "expected_before": null,
-        "reason": "Revalidate legacy folder-tag picker observer leak under #179/#233; respect Vue ownership and route cleanup.",
+        "reason": "Revalidate imported sticky-note/reply subtype classification under #39; coordinate #385/#387.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1325,
-        "order": 2640,
+        "number": 387,
+        "order": 3640,
         "expected_before": null,
-        "reason": "Move remaining classic bulk edit sheet to existing Vue ownership under #179; coordinate #516 and #1467.",
+        "reason": "Revalidate false link classification from subject/comment text under #39; coordinate #386/#385.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 232,
-        "order": 2660,
+        "number": 595,
+        "order": 3660,
         "expected_before": null,
-        "reason": "Review remaining TanStack Query adoption in Vue under #179; coordinate #426/#822 and preserve durable sync ownership.",
+        "reason": "External annotation subject/title preservation under #39; native prerequisite #385 at 3600; remains blocked, coordinate #386/#387.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 233,
-        "order": 2680,
+        "number": 382,
+        "order": 3680,
         "expected_before": null,
-        "reason": "Review remaining selective VueUse standardization after merged #263; coordinate #179/#1327 and preserve domain lifecycle.",
+        "reason": "Review annotation title UX under #39 after external import and title model decisions #595/#594.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 1156,
-        "order": 2700,
+        "number": 594,
+        "order": 3700,
         "expected_before": null,
-        "reason": "Audit actual obsolete prerelease compatibility under #310/#616; preserve released-data safety and current refusal paths.",
+        "reason": "Review canonical authored annotation title and round-trip design under #39/#60; coordinate #382/#595.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 75,
-        "order": 2720,
+        "number": 150,
+        "order": 3720,
         "expected_before": null,
-        "reason": "Verify current Python dependency lock and reproducible build gap under #77; coordinate #338/#339.",
+        "reason": "Revalidate annotation action clipping under #39; coordinate #417 and accessible action controls.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 338,
-        "order": 2740,
+        "number": 417,
+        "order": 3740,
         "expected_before": null,
-        "reason": "Review dependency risk classes under #77; coordinate #337/#339/#340 and preserve manual major upgrade review.",
+        "reason": "Revalidate dense PDF/Notes layout under #39/#58; coordinate #395/#394/#150.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 337,
-        "order": 2760,
+        "number": 395,
+        "order": 3760,
         "expected_before": null,
-        "reason": "Review minimal transitional generated-artifact automation under #77; avoid work made obsolete by #340.",
+        "reason": "Revalidate minimum usable Research Notes width and toolbar wrapping under #39/#58; coordinate #1390/#417.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 339,
-        "order": 2780,
+        "number": 394,
+        "order": 3780,
         "expected_before": null,
-        "reason": "Review remaining dependency-aware CI and Docker smoke coverage under #77/#651; coordinate #338/#340, no weaker gates.",
+        "reason": "Revalidate collapsed notes rail clipping and inert resize ownership under #58/#39; coordinate #395.",
         "roadmap_checked": true,
         "overlap_checked": true
       },
       {
-        "number": 340,
-        "order": 2800,
+        "number": 393,
+        "order": 3800,
         "expected_before": null,
-        "reason": "Review packaging migration under #77 after build and validation contracts; keep Node build-time only and preserve release artifacts.",
+        "reason": "Revalidate obsolete Work Annotations tab after drawer migration under #39; coordinate #417.",
         "roadmap_checked": true,
         "overlap_checked": true
       }
     ]
-  ],
-  "manifest": {
-    "batches": [
-      {
-        "digest": "74fd1cf228e69b54a9d9864039b89abe48a2f3babf1d8ea737be8b7b8d6c1ab4",
-        "items": [
-          [
-            540,
-            1800
-          ],
-          [
-            541,
-            1820
-          ],
-          [
-            542,
-            1840
-          ],
-          [
-            543,
-            1860
-          ],
-          [
-            545,
-            1880
-          ],
-          [
-            548,
-            1900
-          ],
-          [
-            505,
-            1920
-          ],
-          [
-            506,
-            1940
-          ],
-          [
-            507,
-            1960
-          ],
-          [
-            508,
-            1980
-          ]
-        ]
-      },
-      {
-        "digest": "34f80a390cdcc9ec5770ec7d652750f95877aaae1e35006808103c962f9253af",
-        "items": [
-          [
-            502,
-            2000
-          ],
-          [
-            503,
-            2020
-          ],
-          [
-            516,
-            2040
-          ],
-          [
-            538,
-            2060
-          ],
-          [
-            517,
-            2080
-          ],
-          [
-            518,
-            2100
-          ],
-          [
-            521,
-            2120
-          ],
-          [
-            515,
-            2140
-          ],
-          [
-            1264,
-            2160
-          ],
-          [
-            1272,
-            2180
-          ]
-        ]
-      },
-      {
-        "digest": "3d585edff60d1742ece21407364d8b5d17f16faa715c03d69f8429bed54b9bcb",
-        "items": [
-          [
-            1304,
-            2200
-          ],
-          [
-            1421,
-            2220
-          ],
-          [
-            168,
-            2240
-          ],
-          [
-            198,
-            2260
-          ],
-          [
-            1107,
-            2280
-          ],
-          [
-            273,
-            2300
-          ],
-          [
-            529,
-            2320
-          ],
-          [
-            524,
-            2340
-          ],
-          [
-            289,
-            2360
-          ],
-          [
-            116,
-            2380
-          ]
-        ]
-      },
-      {
-        "digest": "821cabd751f722b71b4703e7a5291692e606fdf2ca838610ad88f84bf5c64069",
-        "items": [
-          [
-            905,
-            2400
-          ],
-          [
-            1032,
-            2420
-          ],
-          [
-            497,
-            2440
-          ],
-          [
-            1478,
-            2460
-          ],
-          [
-            1469,
-            2500
-          ],
-          [
-            740,
-            2520
-          ],
-          [
-            1384,
-            2540
-          ],
-          [
-            854,
-            2560
-          ],
-          [
-            855,
-            2580
-          ],
-          [
-            180,
-            2600
-          ]
-        ]
-      },
-      {
-        "digest": "5bf2758a4e24185f6aad3fdf3b53bf4d73335aa6412c9f28961643dc8ea90727",
-        "items": [
-          [
-            1327,
-            2620
-          ],
-          [
-            1325,
-            2640
-          ],
-          [
-            232,
-            2660
-          ],
-          [
-            233,
-            2680
-          ],
-          [
-            1156,
-            2700
-          ],
-          [
-            75,
-            2720
-          ],
-          [
-            338,
-            2740
-          ],
-          [
-            337,
-            2760
-          ],
-          [
-            339,
-            2780
-          ],
-          [
-            340,
-            2800
-          ]
-        ]
-      }
-    ],
-    "field": {
-      "id": "PVTF_lAHOAsc2_s4BkAo3zhrqP3o",
-      "name": "Implementation Order"
-    },
-    "schema": "prks-project3-order-manifest/v1"
-  }
+  ]
 }
