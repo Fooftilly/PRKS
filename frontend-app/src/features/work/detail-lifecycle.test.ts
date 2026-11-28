@@ -50,7 +50,7 @@ describe('mountWorkDetail', () => {
     }
     const ctx = {
       generation: 4,
-      ui: { rightPanelTab: 'annotations' },
+      ui: { rightPanelTab: 'details' },
       isCurrent: () => true,
       resourceTicket(generation?: number) {
         order.push('ticket:' + generation)

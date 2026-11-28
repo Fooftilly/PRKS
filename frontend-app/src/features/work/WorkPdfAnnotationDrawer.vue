@@ -312,7 +312,7 @@ onBeforeUnmount(() => {
     </header>
     <div class="annotation-list-status">{{ state.status }}</div>
     <div class="pdf-annotation-drawer__list annotation-fallback-list" role="list">
-      <p v-if="state.items.length === 0" class="annotations-tab__empty">No annotations loaded yet.</p>
+      <p v-if="state.items.length === 0" class="pdf-annotation-drawer__empty">No annotations loaded yet.</p>
       <div
         v-for="item in state.items"
         :key="item.id"

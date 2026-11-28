@@ -584,7 +584,7 @@ Use for right-panel cards, grouped metadata, local editor/tool sections, and sec
 
 These are different concepts. Mixing them will break the later workspace project.
 
-**Local / content tabs** switch content inside a component (example: Details | Annotations). Canonical:
+**Local / content tabs** switch content inside a component (example: the Arguments kind filter). Canonical:
 
 ```text
 .prks-tabs
@@ -699,7 +699,7 @@ Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation onl
 
 Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed space goes to the PDF (or existing research context), never to empty decorative padding.
 
-In the dense tiled desktop shell (and on mobile), the right Details/Annotations panel is a dismissible, fixed-position overlay (`position: fixed`, slides via `transform`), not a layout participant — opening or closing it never changes pane widths, split ratios, or workspace canvas width. It closes via Escape, the Details ribbon toggle, or an explicit Close (`×`, labeled "Close details") in its own header, all routed through the one canonical `prksToggleRightPanelOverlay()` path. Closing the panel is purely a visibility change: it must not clear a Graph node/edge selection or any other owning route's state — reopening the panel restores whatever it was already showing.
+In the dense tiled desktop shell (and on mobile), the right Details panel is a dismissible, fixed-position overlay (`position: fixed`, slides via `transform`), not a layout participant — opening or closing it never changes pane widths, split ratios, or workspace canvas width. It closes via Escape, the Details ribbon toggle, or an explicit Close (`×`, labeled "Close details") in its own header, all routed through the one canonical `prksToggleRightPanelOverlay()` path. Closing the panel is purely a visibility change: it must not clear a Graph node/edge selection or any other owning route's state — reopening the panel restores whatever it was already showing.
 
 Tiling:
 
@@ -955,7 +955,7 @@ The shell is one visual system, not three.
 
 **Top ribbon:** Canonical global command bar. Controls use the same button primitives as elsewhere; “ribbon button” is not a separate semantic button system. Global search (`.prks-palette-launch`) remains visually prominent but restrained. Keyboard hint chips stay square (not pill).
 
-**Right panel:** Contextual auxiliary role. Local Details/Annotations tabs use `.prks-tabs`. Cards, fields, and actions inside it use the same primitives as the main page, at denser sizing where needed. Do not create a separate right-panel design system.
+**Right panel:** Contextual auxiliary role. PDF annotations live in the PDF viewer's Annotations drawer, not in the right panel. Cards, fields, and actions inside it use the same primitives as the main page, at denser sizing where needed. Do not create a separate right-panel design system.
 
 ---
 

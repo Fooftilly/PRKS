@@ -1220,10 +1220,6 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.locator('#panel-content .prks-segmented__btn[data-value="In Progress"]').click()
         page.locator("#meta-doc-type-trigger").click()
         page.locator('#panel-content .prks-doc-type-menu__option[data-value="book"]').click()
-        page.locator('#right-panel .tab-btn[data-target="annotations"]').click()
-        page.locator("#annotation-fallback-list").wait_for(state="attached")
-        page.locator('#right-panel .tab-btn[data-target="details"]').click()
-        page.locator("#meta-title").wait_for()
         self.assertEqual(page.locator("#meta-title").input_value(), "Unsaved Work Title")
         self.assertEqual(page.locator("#meta-status").input_value(), "In Progress")
         self.assertEqual(page.locator("#meta-doc-type").input_value(), "book")
@@ -2548,19 +2544,11 @@ def _open_details_drawer_if_tiled(page):
         page.wait_for_function("() => document.body.classList.contains('prks-right-panel-open')")
 
 
-def _open_annotations_tab(page):
-    _open_details_drawer_if_tiled(page)
-    page.locator(".tab-btn[data-target='annotations']").click()
-    page.wait_for_selector("#annotation-fallback-list", state="attached")
-    _open_focused_pdf_annotation_drawer(page)
-
-
 def _open_focused_pdf_annotation_drawer(page):
     """Open the focused pane's overlay from its PDF toolbar.
 
-    The right-panel Annotations tab no longer paints rows. Persistence tests
-    read `.annotation-row` from this drawer, so losing the focused pane or
-    its PDF toolbar must fail these tests. Show on PDF is a separate entry point.
+    Persistence tests read `.annotation-row` from this drawer, so losing the
+    focused pane or its PDF toolbar must fail these tests.
     """
     tab_id = page.evaluate(
         """() => {
@@ -2775,13 +2763,13 @@ class PdfPersistenceTests(_BrowserE2E):
         collector.reset_handshake()
         since = _sync_success_at(page)
         _commit_pdf_highlight(page)
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         _wait_annotation_list_rendered(page, 1)
         collector.wait_pdf_handshake(page, since_ms=since)
         page.reload(wait_until="domcontentloaded")
         self.assertIn(work_id, page.evaluate("() => location.hash"))
         _wait_pdf_viewer(page)
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         _wait_annotation_list_rendered(page, 1)
         page.locator(".annotation-row__jump").first.click()
         page.wait_for_function(
@@ -2802,7 +2790,7 @@ class PdfPersistenceTests(_BrowserE2E):
         page.reload(wait_until="domcontentloaded")
         self.assertIn(work_id, page.evaluate("() => location.hash"))
         _wait_pdf_viewer(page)
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         # A reload starts this list empty, so asserting zero before the render
         # would also pass if the delete had NOT persisted and the row were
         # still on its way back. Wait for the render that read persisted state.
@@ -2819,7 +2807,7 @@ class PdfPersistenceTests(_BrowserE2E):
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
         _commit_pdf_highlight(page)
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         _wait_annotation_list_rendered(page, 1)
         self.assertEqual(page.locator(".annotation-row").count(), 1)
 
@@ -2838,7 +2826,7 @@ class PdfPersistenceTests(_BrowserE2E):
             "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
             arg=ids["mainTabId"],
         )
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         _wait_annotation_list_rendered(page, 1)
 
         page.locator(".annotation-row__delete").first.click()
@@ -2889,7 +2877,7 @@ class PdfPersistenceTests(_BrowserE2E):
             "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
             arg=ids["mainTabId"],
         )
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         # The overlay belongs to Work A's pane. Work B's drawer stays closed,
         # so the page-wide row count is the same claim as the focused drawer.
         _wait_annotation_list_rendered(page, 0)
@@ -2899,7 +2887,7 @@ class PdfPersistenceTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         _commit_pdf_highlight(page)
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         _wait_annotation_list_rendered(page, 1)
 
         page.locator(".annotation-row__delete").first.click()
@@ -2917,7 +2905,7 @@ class PdfPersistenceTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         _commit_pdf_highlight(page)
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         _wait_annotation_list_rendered(page, 1)
 
         page.evaluate(
@@ -5934,51 +5922,6 @@ class TabContextHostRootTests(_BrowserE2E):
             1,
         )
 
-    def test_right_panel_tab_restored_per_context(self):
-        server, page, _collector = self._start_app()
-        person_id = server.ids["person"]
-        _open_work_from_home(page, WORK_A_TITLE)
-        page.wait_for_selector(".work-detail")
-        page.locator('#right-panel .tab-btn[data-target="annotations"]').click()
-        page.wait_for_selector("#annotation-fallback-list", state="attached")
-        self.assertTrue(
-            page.locator('#right-panel .tab-btn[data-target="annotations"]').evaluate(
-                "el => el.classList.contains('active')"
-            )
-        )
-        page.evaluate(
-            """(pid) => window.prksNavigate('#/people/' + pid, { target: 'new-tab', activate: true })""",
-            arg=person_id,
-        )
-        page.wait_for_function("() => document.querySelectorAll('.prks-workspace-tab').length === 2")
-        page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
-        page.locator(".person-profile__summary").wait_for()
-        page.wait_for_function(
-            """() => {
-                const btn = document.querySelector('#right-panel .tab-btn[data-target="details"]');
-                return !!(btn && btn.classList.contains('active'));
-            }"""
-        )
-        page.locator(".prks-workspace-tab").nth(0).locator(".prks-workspace-tab__activate").click()
-        page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
-        page.wait_for_selector(".work-detail")
-        page.wait_for_function(
-            """() => {
-                const btn = document.querySelector('#right-panel .tab-btn[data-target="annotations"]');
-                return !!(btn && btn.classList.contains('active'));
-            }"""
-        )
-        page.wait_for_selector("#annotation-fallback-list", state="attached")
-        page.locator(".prks-workspace-tab").nth(1).locator(".prks-workspace-tab__activate").click()
-        page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
-        page.locator(".person-profile__summary").wait_for()
-        page.wait_for_function(
-            """() => {
-                const btn = document.querySelector('#right-panel .tab-btn[data-target="details"]');
-                return !!(btn && btn.classList.contains('active'));
-            }"""
-        )
-
     def test_an_acknowledgement_never_publishes_into_another_works_editor(self):
         """One panel is shared by every tab, so an acknowledgement that arrives
         while a DIFFERENT Work owns it must not write into what is on screen.
@@ -6257,12 +6200,13 @@ class TabContextHostRootTests(_BrowserE2E):
         work_b = server.ids["work_b"]
         _open_work_from_home(page, WORK_A_TITLE)
         page.wait_for_selector(".work-detail")
-        page.locator('#right-panel .tab-btn[data-target="annotations"]').click()
-        page.wait_for_selector("#annotation-fallback-list", state="attached")
+        page.locator("#panel-content .card-title").first.wait_for()
         result = page.evaluate(
             """async (workBId) => {
                 const focused = window.prksGetFocusedTabContext();
-                const beforeTab = focused && focused.ui ? focused.ui.rightPanelTab : null;
+                const panel = document.getElementById('panel-content');
+                const beforeOwner = panel.dataset.prksOwnerTabId;
+                const beforeTitle = panel.querySelector('.card-title');
                 const beforeWork = focused && focused.getEntity ? focused.getEntity('work') : null;
                 const host = document.createElement('div');
                 host.id = 'prks-test-secondary-host';
@@ -6274,15 +6218,12 @@ class TabContextHostRootTests(_BrowserE2E):
                 await window.prksMountWorkDetail(ctxB, ctxB.root, workB, { generation: ctxB.generation, workId: workBId });
                 const afterFocused = window.prksGetFocusedTabContext();
                 const afterWork = afterFocused && afterFocused.getEntity ? afterFocused.getEntity('work') : null;
-                const annBtn = document.querySelector('#right-panel .tab-btn[data-target="annotations"]');
                 const out = {
-                    focusedTab: afterFocused && afterFocused.ui ? afterFocused.ui.rightPanelTab : null,
                     focusedWorkId: afterWork && afterWork.id,
-                    beforeTab: beforeTab,
                     beforeWorkId: beforeWork && beforeWork.id,
                     bWorkId: ctxB.getEntity && ctxB.getEntity('work') && ctxB.getEntity('work').id,
-                    annotationsActive: !!(annBtn && annBtn.classList.contains('active')),
-                    annotationList: !!document.getElementById('annotation-fallback-list'),
+                    panelOwnerKept: panel.dataset.prksOwnerTabId === beforeOwner,
+                    panelKept: panel.querySelector('.card-title') === beforeTitle,
                 };
                 if (typeof window.prksDestroyTabContext === 'function') {
                     window.prksDestroyTabContext('prks-test-secondary');
@@ -6292,13 +6233,11 @@ class TabContextHostRootTests(_BrowserE2E):
             }""",
             arg=work_b,
         )
-        self.assertEqual(result["beforeTab"], "annotations")
-        self.assertEqual(result["focusedTab"], "annotations")
         self.assertEqual(result["focusedWorkId"], result["beforeWorkId"])
         self.assertEqual(result["bWorkId"], work_b)
         self.assertNotEqual(result["bWorkId"], result["focusedWorkId"])
-        self.assertTrue(result["annotationsActive"])
-        self.assertTrue(result["annotationList"])
+        self.assertTrue(result["panelOwnerKept"])
+        self.assertTrue(result["panelKept"])
 
     def test_person_group_save_does_not_navigate_other_tab(self):
         _server, page, _collector = self._start_app()
@@ -7475,52 +7414,42 @@ class WorkspaceTilingTests(_BrowserE2E):
             "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
             arg=ids["mainTabId"],
         )
-        page.locator('#right-panel .tab-btn[data-target="annotations"]').click()
-        page.wait_for_selector("#annotation-fallback-list", state="attached")
+        page.locator("#panel-content .card-title").first.wait_for()
         before = page.evaluate(
             """() => {
                 const snap = window.prksWorkspaceSnapshot();
-                const ctx = window.prksGetTabContext(snap.mainTabId);
                 const panel = document.getElementById('panel-content');
-                const marker = document.getElementById('annotation-fallback-list');
+                const marker = panel && panel.querySelector('.card-title');
                 window.__prksPersonSavePanelMarker = marker;
                 return {
                     focusedTabId: snap.focusedTabId,
                     panelOwnerTabId: panel && panel.dataset.prksOwnerTabId,
-                    rightPanelTab: ctx && ctx.ui && ctx.ui.rightPanelTab,
-                    annotationMarker: !!marker,
+                    panelMarker: !!marker,
                 };
             }"""
         )
         self.assertEqual(before["focusedTabId"], ids["mainTabId"])
         self.assertEqual(before["panelOwnerTabId"], ids["mainTabId"])
-        self.assertEqual(before["rightPanelTab"], "annotations")
-        self.assertTrue(before["annotationMarker"])
+        self.assertTrue(before["panelMarker"])
 
         # Give any background ACK / panel refresh a window to misbehave.
         page.wait_for_timeout(400)
         after = page.evaluate(
             """() => {
                 const snap = window.prksWorkspaceSnapshot();
-                const ctx = window.prksGetTabContext(snap.mainTabId);
                 const panel = document.getElementById('panel-content');
-                const marker = document.getElementById('annotation-fallback-list');
-                const annBtn = document.querySelector('#right-panel .tab-btn[data-target="annotations"]');
+                const marker = panel && panel.querySelector('.card-title');
                 return {
                     focusedTabId: snap.focusedTabId,
                     panelOwnerTabId: panel && panel.dataset.prksOwnerTabId,
-                    rightPanelTab: ctx && ctx.ui && ctx.ui.rightPanelTab,
-                    annotationsActive: !!(annBtn && annBtn.classList.contains('active')),
-                    sameAnnotationMarker: marker === window.__prksPersonSavePanelMarker,
+                    samePanelMarker: marker === window.__prksPersonSavePanelMarker,
                     hasPersonPanel: !!(panel && panel.querySelector('.person-sidebar-summary, .person-panel-edit')),
                 };
             }"""
         )
         self.assertEqual(after["focusedTabId"], ids["mainTabId"])
         self.assertEqual(after["panelOwnerTabId"], ids["mainTabId"])
-        self.assertEqual(after["rightPanelTab"], "annotations")
-        self.assertTrue(after["annotationsActive"])
-        self.assertTrue(after["sameAnnotationMarker"])
+        self.assertTrue(after["samePanelMarker"])
         self.assertFalse(after["hasPersonPanel"])
 
     def test_delayed_role_link_refresh_cannot_claim_other_focused_work_panel(self):
@@ -7976,8 +7905,7 @@ class WorkspaceTilingTests(_BrowserE2E):
             "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
             arg=ids["secondaryTabId"],
         )
-        _open_annotations_tab(page)
-        page.wait_for_selector("#annotation-fallback-list", state="attached")
+        _open_focused_pdf_annotation_drawer(page)
         before = page.evaluate(
             """(ids) => {
                 const a = window.prksGetTabContext(ids.a);
@@ -8233,7 +8161,7 @@ class WorkspaceTilingTests(_BrowserE2E):
 
         page.locator(".prks-tile--main").click(position={"x": 24, "y": 80})
         page.wait_for_function("() => window.prksWorkspaceSnapshot().focusedTabId === window.prksWorkspaceSnapshot().mainTabId")
-        _open_annotations_tab(page)
+        _open_focused_pdf_annotation_drawer(page)
         self.assertIn(work_a, page.evaluate("() => location.hash"))
         page.locator(".prks-tile--secondary").click(position={"x": 24, "y": 80})
         page.wait_for_function(

@@ -12,6 +12,7 @@ ADAPTER = (ROOT / "frontend-app" / "src" / "features" / "work" / "pdf-adapter.ts
 DRAWER = (ROOT / "frontend-app" / "src" / "features" / "work" / "pdf-annotation-drawer.ts").read_text(encoding="utf-8")
 VIEW = (ROOT / "frontend-app" / "src" / "features" / "work" / "WorkPdfAnnotationDrawer.vue").read_text(encoding="utf-8")
 UI = (ROOT / "frontend" / "js" / "ui.js").read_text(encoding="utf-8")
+INDEX = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
 MAIN = (ROOT / "frontend-app" / "src" / "main.ts").read_text(encoding="utf-8")
 TOOLBAR = (ROOT / "tools" / "pdf-viewer" / "src" / "toolbar.tsx").read_text(encoding="utf-8")
 CONTROLLER = (ROOT / "tools" / "pdf-viewer" / "src" / "controller.ts").read_text(encoding="utf-8")
@@ -73,10 +74,8 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertIn("data-prks-role=\"pdf-annotation-drawer\"", VIEW)
         self.assertIn("prksFlashButtonLabel", VIEW)
         self.assertIn("data-prks-list-published", VIEW)
-        self.assertIn("Annotations are listed on the PDF.", UI)
-        self.assertIn('data-prks-role="open-pdf-annotation-drawer"', UI)
-        tab = UI[UI.index("function renderWorkAnnotationsTab"):UI.index("// Shared YouTube URL/host contract")]
-        self.assertNotIn("annotation-row__delete", tab)
+        self.assertNotIn('data-target="annotations"', INDEX)
+        self.assertNotIn("renderWorkAnnotationsTab", UI)
         self.assertIn("registerWorkPdfAnnotationDrawerBridge", MAIN)
         self.assertIn('aria-label="Annotations"', TOOLBAR)
         self.assertIn("setAnnotationDrawerOpen", CONTROLLER)
@@ -192,68 +191,6 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertIn("max-width: none;", pinned)
         self.assertIn('data-prks-annotation-drawer="sheet"', css)
         self.assertIn("width: 100%;", css[css.index('data-prks-annotation-drawer="sheet"') : css.index(".pdf-annotation-drawer__header")])
-
-    def test_show_on_pdf_opens_the_panel_owner(self):
-        start = UI.index("function prksOpenAnnotationDrawerForPanel(button) {")
-        end = UI.index("function updatePanelContent(tabId) {", start)
-        source = UI[start:end]
-        click = UI[UI.index('data-prks-role="open-pdf-annotation-drawer"'):UI.index("applyCachedAnnotationListToPanel")]
-        self.assertIn("prksOpenAnnotationDrawerForPanel(openDrawer)", click)
-        self.assertNotIn("prksOpenAnnotationDrawer(focusedCtx)", click)
-        script = r"""
-const vm = require('vm');
-const source = %s;
-const opened = [];
-const panel = {
-  dataset: { prksOwnerTabId: 'side', prksOwnerGeneration: '4' },
-  contains(node) { return node === button; },
-};
-const button = { id: 'show' };
-const owners = {
-  side: { tabId: 'side', generation: 4, mounted: true, destroyed: false, isCurrent() { return true; } },
-};
-const context = {
-  document: { getElementById(id) { return id === 'panel-content' ? panel : null; } },
-  prksGetTabContext(id) { return owners[id] || null; },
-  window: { prksOpenAnnotationDrawer(ctx) { opened.push(ctx); } },
-  opened,
-  button,
-  panel,
-  owners,
-};
-vm.createContext(context);
-vm.runInContext(source + '; this.open = prksOpenAnnotationDrawerForPanel;', context);
-context.open(button);
-if (opened.length !== 1 || opened[0] !== owners.side) {
-  throw new Error('expected the panel owner, got ' + opened.length);
-}
-opened.length = 0;
-owners.side.destroyed = true;
-context.open(button);
-if (opened.length !== 0) throw new Error('destroyed owner opened');
-owners.side.destroyed = false;
-panel.dataset.prksOwnerGeneration = '9';
-context.open(button);
-if (opened.length !== 0) throw new Error('stale panel generation opened');
-panel.dataset.prksOwnerGeneration = '4';
-context.open({ id: 'outside' });
-if (opened.length !== 0) throw new Error('control outside the panel opened');
-panel.dataset.prksOwnerTabId = '';
-context.open(button);
-if (opened.length !== 0) throw new Error('missing owner opened');
-console.log('panel-owner-ok');
-""" % json.dumps(source)
-        result = subprocess.run(
-            ["node", "-e", script],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        if result.returncode != 0:
-            self.fail(result.stdout + "\n" + result.stderr)
-        self.assertIn("panel-owner-ok", result.stdout)
 
     def test_valid_snapshots_publish_an_empty_list(self):
         apply = PDF[

@@ -607,8 +607,6 @@ function prksApplyHintsPreferenceToDocument() {
 
 /** Trusted HTML per hint key (shown inside the shared popover). */
 const PRKS_HINT_HTML = {
-    'ann-pdf':
-        '<p>Highlights and comments from the file. Choose a row to jump. Use Edit/Add comment for notes. To link people to this file, use <strong>Link Person to Work</strong> on the work details tab.</p>',
     'route-new-folder':
         '<p>Use <strong>New Folder</strong> in the top ribbon to add a folder.</p>',
     'route-new-playlist':
@@ -1599,25 +1597,18 @@ function prksSyncRightPanelTabStrip(tabId) {
 function prksRefreshFocusedRightPanel() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     if (!ctx) return;
-    let tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
-    const route = ctx.lastResolvedRoute || ctx.route;
-    const onWorkDetailPage = !!(route && route.name === 'work' && ctx.getEntity && ctx.getEntity('work'));
-    if (!onWorkDetailPage && tab === 'annotations') {
-        tab = 'details';
-        if (ctx.ui) ctx.ui.rightPanelTab = 'details';
-    }
+    const tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
     prksSyncRightPanelTabStrip(tab);
     updatePanelContent(tab);
 }
 
 /**
- * Right column layout: full tabs (work), two tabs (folder, no annotations), or single contextual pane (everything else).
+ * Right column layout: the Details pane (work, folder, person, person group) or a single contextual pane (everything else).
  */
 function setRightPanelRouteContext(hash) {
     const h = hash || '';
     const rp = document.getElementById('right-panel');
     const tabs = rp?.querySelector('.tabs');
-    const annBtn = rp?.querySelector('.tab-btn[data-target="annotations"]');
     if (!rp || !tabs) {
         prksApplyRightPanelVisibility(h);
         return;
@@ -1631,8 +1622,6 @@ function setRightPanelRouteContext(hash) {
         'right-panel--mode-person-group'
     );
     rp.removeAttribute('data-right-panel-mode');
-
-    if (annBtn) annBtn.hidden = false;
 
     function hideTabStripIfAtMostOneVisible() {
         const visibleTabs = [...tabs.querySelectorAll('.tab-btn')].filter((b) => !b.hidden);
@@ -1648,6 +1637,7 @@ function setRightPanelRouteContext(hash) {
         rp.setAttribute('data-right-panel-mode', 'work');
         tabs.hidden = false;
         tabs.removeAttribute('aria-hidden');
+        hideTabStripIfAtMostOneVisible();
         prksApplyRightPanelVisibility(h);
         return;
     }
@@ -1657,9 +1647,6 @@ function setRightPanelRouteContext(hash) {
         rp.setAttribute('data-right-panel-mode', 'folder');
         tabs.hidden = false;
         tabs.removeAttribute('aria-hidden');
-        if (annBtn) annBtn.hidden = true;
-        const activeTarget = rp.querySelector('.tab-btn.active')?.getAttribute('data-target');
-        if (activeTarget === 'annotations') activateRightPanelDetailsTab();
         hideTabStripIfAtMostOneVisible();
         prksApplyRightPanelVisibility(h);
         return;
@@ -1670,9 +1657,6 @@ function setRightPanelRouteContext(hash) {
         rp.setAttribute('data-right-panel-mode', 'person');
         tabs.hidden = false;
         tabs.removeAttribute('aria-hidden');
-        if (annBtn) annBtn.hidden = true;
-        const activeTarget = rp.querySelector('.tab-btn.active')?.getAttribute('data-target');
-        if (activeTarget === 'annotations') activateRightPanelDetailsTab();
         hideTabStripIfAtMostOneVisible();
         prksApplyRightPanelVisibility(h);
         return;
@@ -1683,9 +1667,6 @@ function setRightPanelRouteContext(hash) {
         rp.setAttribute('data-right-panel-mode', 'person-group');
         tabs.hidden = false;
         tabs.removeAttribute('aria-hidden');
-        if (annBtn) annBtn.hidden = true;
-        const activeTarget = rp.querySelector('.tab-btn.active')?.getAttribute('data-target');
-        if (activeTarget === 'annotations') activateRightPanelDetailsTab();
         hideTabStripIfAtMostOneVisible();
         prksApplyRightPanelVisibility(h);
         return;
@@ -4195,29 +4176,6 @@ function prksFolderRightPanelStackHtml(folder) {
     );
 }
 
-function prksOpenAnnotationDrawerForPanel(button) {
-    const panel = document.getElementById('panel-content');
-    if (!panel || typeof prksGetTabContext !== 'function') return;
-    if (button && typeof panel.contains === 'function' && !panel.contains(button)) return;
-    const ownerTabId = panel.dataset.prksOwnerTabId || '';
-    if (!ownerTabId) return;
-    const owner = prksGetTabContext(ownerTabId);
-    if (!owner || owner.destroyed || !owner.mounted) return;
-    if (String(panel.dataset.prksOwnerTabId || '') !== String(owner.tabId)) return;
-    const ownerGeneration = panel.dataset.prksOwnerGeneration || '';
-    if (ownerGeneration && String(owner.generation) !== String(ownerGeneration)) return;
-    if (
-        typeof owner.isCurrent === 'function' &&
-        typeof owner.generation === 'number' &&
-        !owner.isCurrent(owner.generation)
-    ) {
-        return;
-    }
-    if (typeof window.prksOpenAnnotationDrawer === 'function') {
-        window.prksOpenAnnotationDrawer(owner);
-    }
-}
-
 function updatePanelContent(tabId) {
     const panel = document.getElementById('panel-content');
     if (!panel) return;
@@ -4274,20 +4232,6 @@ function updatePanelContent(tabId) {
             }
             if (mode === 'metadata') prksMountWorkMetaEditor(focusedCtx, _cw);
             prksPublishWorkPanelRead(focusedCtx, _cw);
-        } else if (tabId === 'annotations') {
-            prksDismissWorkPanelRead();
-            panel.innerHTML = renderWorkAnnotationsTab(_cw);
-            const openDrawer = panel.querySelector('[data-prks-role="open-pdf-annotation-drawer"]');
-            if (openDrawer) {
-                openDrawer.addEventListener('click', () => {
-                    prksOpenAnnotationDrawerForPanel(openDrawer);
-                });
-            }
-            if (typeof window.applyCachedAnnotationListToPanel === 'function') {
-                window.applyCachedAnnotationListToPanel();
-            }
-        } else {
-            panel.innerHTML = '<p class="panel-empty-message">Use Details or Annotations.</p>';
         }
     } else if (_cpl && routeName === 'playlist-detail') {
         const editing = !!(focusedCtx && focusedCtx.ui && focusedCtx.ui.playlistEditing);
@@ -6029,33 +5973,9 @@ function prksHintBtnHtml(hintType, ariaLabel, extraClass) {
     return `<button type="button" class="prks-hint-btn${xcls}" data-prks-hint-type="${type}" aria-label="${aria}" aria-expanded="false" aria-controls="prks-hint-popover">?</button>`;
 }
 
-function prksAnnotationsTabHintButton(hintType, ariaLabel) {
-    return prksHintBtnHtml(hintType, ariaLabel, 'annotations-tab__hint-btn');
-}
-
 function prksRouteSidebarTitleRow(titleInnerHtml, hintType, ariaLabel) {
     const btn = hintType ? prksHintBtnHtml(hintType, ariaLabel, 'route-sidebar__hint-btn') : '';
     return `<div class="route-sidebar__title-row"><h2 class="prks-page-title route-sidebar__title">${titleInnerHtml}</h2>${btn}</div>`;
-}
-
-function renderWorkAnnotationsTab(work) {
-    const inferredKind = typeof prksInferWorkSourceKind === 'function' ? prksInferWorkSourceKind(work) : '';
-
-    const title =
-        inferredKind === 'pdf' ? 'PDF annotations' : 'Annotations';
-    return `
-        <div class="annotations-tab" role="region" aria-label="PDF annotations">
-            <header class="annotations-tab__header">
-                <div class="annotations-tab__header-row">
-                    <h3 class="annotations-tab__title">${title}</h3>
-                    ${prksAnnotationsTabHintButton('ann-pdf', 'About PDF annotations')}
-                </div>
-            </header>
-            <p class="annotations-tab__empty">Annotations are listed on the PDF.</p>
-            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-prks-role="open-pdf-annotation-drawer">Show on PDF</button>
-            <div id="annotation-fallback-list" class="annotation-fallback-list" hidden></div>
-        </div>
-    `;
 }
 
 // Shared YouTube URL/host contract used by creation validation. Kept in sync
