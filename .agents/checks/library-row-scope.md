@@ -1,0 +1,91 @@
+---
+files:
+  - "backend/domain/**/*.py"
+  - "backend/sync/**/*.py"
+  - "backend/jobs/**/*.py"
+  - "backend/api/**/*.py"
+---
+
+# Library-scoped SQL filters every row by its Library
+
+One PostgreSQL database and one data root serve every Library. Row-level
+security is not enabled (`docs/postgresql-architecture.md` §9.4), so nothing in
+PostgreSQL stops a statement from reading or changing another Library's rows.
+`library_command` / `library_query` (`backend/domain/identity/library_scope.py`)
+check the actor, the capability, maintenance and the epoch, but **not row
+scope**. `LibraryScope.execute` only checks that the text contains
+`%(library_id)s`. The caller owns the predicates.
+
+## What breaks the requirement
+
+In added or changed SQL that touches a table with a `library_id` column:
+
+- A table in the statement (each `FROM`/`JOIN` source, subquery, CTE, and the
+  target of `UPDATE`/`DELETE`/`INSERT … SELECT`/`ON CONFLICT … DO UPDATE`) is
+  not limited to the acting Library. A `JOIN` has to match `library_id` too
+  (`t.library_id = k.library_id`), not just the id.
+- `%(library_id)s` appears but filters nothing useful, for example only in the
+  select list, on one table of a join, in an `OR` branch, or
+  `%(library_id)s = %(library_id)s`.
+- `scope.execute_unscoped(...)` or a raw `tx.execute(...)` reaches a
+  Library-scoped table. `execute_unscoped` is only for statements on tables
+  without a Library column (users, devices, instance) or for table-free
+  expressions.
+- A `library_id` comes from the request body, the query string, or a sync
+  payload instead of `ctx.library_id`/the scope (`LibraryScope.execute`
+  refuses a caller-supplied `library_id`. Don't work around that).
+- A lookup by a globally unique id (Work, Asset, Tag, Concept…) assumes the id
+  belongs to the acting Library and skips the `library_id` predicate.
+
+Exceptions: object lifecycle reference checks that have to see every Library
+(`backend/domain/objects/lifecycle.py` `settle`, adoption collision checks),
+and instance-level jobs and maintenance. These are intentionally
+cross-Library, and the PR has to say so in a comment or the docstring next to
+the statement.
+
+## What satisfies it
+
+Every Library-scoped table in the statement is filtered by
+`%(library_id)s` or joined on `library_id` to a table that is. The PR also adds
+or extends a **cross-Library negative test** for each new or changed command
+or query in `tests/pg/`: a second Library's actor neither sees the rows nor
+changes them (a `not_found`/`None`/empty answer, with the first Library's
+rows unchanged afterwards). Existing tests show the pattern:
+`test_another_librarys_concepts_are_invisible_and_untouchable`
+(`tests/pg/test_concepts.py`) and
+`test_another_librarys_id_is_refused_unledgered` in the `*_sync.py` tests.
+
+## Example
+
+Incorrect: the join and the subquery read every Library's rows.
+
+```python
+_OWNER_SQL: LiteralString = """
+SELECT k.tag_id, t.name
+FROM prks.tag_keys k
+JOIN prks.tags t ON t.id = k.tag_id
+WHERE k.library_id = %(library_id)s
+  AND k.tag_id IN (SELECT tag_id FROM prks.work_tags WHERE work_id = %(work_id)s)
+"""
+```
+
+Correct: every source is limited to the acting Library.
+
+```python
+_OWNER_SQL: LiteralString = """
+SELECT k.tag_id, t.name
+FROM prks.tag_keys k
+JOIN prks.tags t ON t.library_id = k.library_id AND t.id = k.tag_id
+WHERE k.library_id = %(library_id)s
+  AND k.tag_id IN (SELECT tag_id FROM prks.work_tags
+                   WHERE library_id = %(library_id)s AND work_id = %(work_id)s)
+"""
+```
+
+## Why it matters
+
+Library data is private to its members (#310). A missing predicate leaks
+another Library's titles, notes or names, or lets an editor of one Library
+change or delete rows in another. Tests that use only one Library still pass.
+`AGENTS.md` ("Layout", `backend/domain/identity/`) asks for the predicate and
+the negative test on every command and query.
