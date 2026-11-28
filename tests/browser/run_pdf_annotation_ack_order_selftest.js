@@ -11,12 +11,14 @@ const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
-const createdNow = () => ({ created_at: new Date().toISOString() });
+const readOrder = require('./lib/read_order.js');
+const createdNow = readOrder.operation;
+readOrder.install();
 const KIND = 'work-annotations-snapshot';
 const body = (id, text) => ({ id, comment: text });
 
 function setup() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     return { cache, offline };

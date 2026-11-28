@@ -913,6 +913,10 @@
             }
         }
 
+        /* The database this page's operations live in. Ordering evidence
+         * names it, so evidence from another scope never compares. */
+        let orderScope = null;
+
         /**
          * Opens the durable database. Unlike the offline cache this REJECTS
          * when storage is unusable: a caller about to record a user's change
@@ -965,6 +969,7 @@
                         return;
                     }
                     openDbHandle = db;
+                    orderScope = db.name;
                     db.onversionchange = function () {
                         try {
                             db.close();
@@ -1213,6 +1218,41 @@
                     setResult(value);
                 });
             });
+        }
+
+        /**
+         * Ordering evidence for a server read: the durable operation sequence,
+         * read (never advanced) after the response was validated, with what
+         * fences it. An operation whose sequence is higher was created in a
+         * readwrite transaction that started after this one, so after the
+         * response. A reset replaces the device id; a restore moves the
+         * epoch. Resolves null when there is nothing to fence with.
+         */
+        function readWatermark() {
+            return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
+                const [sequence, device, stored] = await Promise.all([
+                    request(STORE_METADATA, s => s.get(META_SEQUENCE)),
+                    request(STORE_METADATA, s => s.get(META_DEVICE_ID)),
+                    storeEpochIn(request),
+                ]);
+                const epoch = epochOf(pageEpoch());
+                const value = sequence && Number.isSafeInteger(sequence.value) ? sequence.value : 0;
+                if (!orderScope || !epoch || (stored && compareEpochs(epoch, stored) !== 0) ||
+                    !device || !isNonBlankString(device.value)) {
+                    setResult(null);
+                    return;
+                }
+                setResult({ scope: orderScope, epoch: epoch, device: device.value, sequence: value });
+            });
+        }
+
+        /** The same evidence for a stored operation; null when it carries none. */
+        function operationOrder(op) {
+            if (!op || !orderScope || !Number.isSafeInteger(op.sequence) || !isNonBlankString(op.device_id)) {
+                return null;
+            }
+            const epoch = epochOf(op.library_epoch);
+            return epoch ? { scope: orderScope, epoch: epoch, device: op.device_id, sequence: op.sequence } : null;
         }
 
         function nowIso() {
@@ -5012,6 +5052,8 @@
 
         return {
             getOrCreateDeviceId: getOrCreateDeviceId,
+            readWatermark: readWatermark,
+            operationOrder: operationOrder,
             enqueueOperation: enqueueOperation,
             createTag: createTag,
             deleteTag: deleteTag,

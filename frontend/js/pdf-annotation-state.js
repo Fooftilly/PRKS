@@ -406,6 +406,9 @@
                 };
             }
             if (snap) {
+                if (typeof root.prksOfflineObserveServerRead === 'function') {
+                    await root.prksOfflineObserveServerRead(snap);
+                }
                 await root.prksOfflineCacheEntity('work-annotations-snapshot', workId, snap);
             }
         } catch (_e) { /* disposable cache best-effort */ }

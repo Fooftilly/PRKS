@@ -11,6 +11,8 @@
     const reconcileCore = root.prksSyncReconcile ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
+    const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
+        ? root.prksOfflineOperationOrder(op) : null;
 
     const unavailable = 'Video source not available offline for this file yet. Connect once and open Edit metadata to prepare it.';
 
@@ -306,7 +308,7 @@
         return reconcileCore.applyOwnerAck({
             ackRevision: ack.server_revision,
             heldRevision,
-            operationCreatedAt: op && op.created_at,
+            operationOrder: operationOrder(op),
         }, {
             get: () => {
                 const work = ctx.getEntity('work');

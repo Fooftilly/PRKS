@@ -432,6 +432,9 @@
     root.createPrksConnectivityGate = createConnectivityGate;
     if (!root.document) return;
     const store = root.createPrksLocalStore();
+    root.prksSyncOrder = { readWatermark: store.readWatermark, operationOrder: store.operationOrder };
+    // Without a device id a read before the first save has no watermark.
+    void store.getOrCreateDeviceId().catch(() => {});
     let runtime = null;
     const online = createConnectivityGate(root.prksOfflineRuntimeSubscribe,
         root.prksOfflineRuntimeState, () => { if (runtime) runtime.changed(); });
