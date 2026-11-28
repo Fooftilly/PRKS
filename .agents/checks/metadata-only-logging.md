@@ -21,6 +21,7 @@ exception message that ends up logged, or performance metric
 - filenames, PDF names, storage keys of user files, archive or manifest
   contents, or absolute paths (including the data root);
 - user URLs, request bodies, query strings, headers, cookies, tokens;
+- SQL parameters or SQL text with values in it, in a log line or a metric;
 - `str(exc)`, `repr(exc)`, `f"{exc}"`, `exc.args`, qpdf/subprocess stderr, or
   raw browser messages and stacks;
 - a dynamic value used as a metric name or label (for example a route with

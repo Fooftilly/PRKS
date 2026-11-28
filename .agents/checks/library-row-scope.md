@@ -9,10 +9,12 @@ files:
 # Library-scoped SQL filters every row by its Library
 
 One PostgreSQL database and one data root serve every Library. Row-level
-security is not enabled (`docs/postgresql-architecture.md` §9.4), so nothing in
+security is not enabled (`docs/postgresql-architecture.md`), so nothing in
 PostgreSQL stops a statement from reading or changing another Library's rows.
-`library_command` / `library_query` (`backend/domain/identity/library_scope.py`)
-check the actor, the capability, maintenance and the epoch, but **not row
+`library_command` (`backend/domain/identity/library_scope.py`) checks the
+actor, the capability, maintenance and the acted-on epoch. `library_query`
+checks the actor and `READ_LIBRARY` and reads the current epoch. It does not
+check maintenance or fence the read by epoch. Neither helper checks **row
 scope**. `LibraryScope.execute` only checks that the text contains
 `%(library_id)s`. The caller owns the predicates.
 
@@ -37,11 +39,27 @@ In added or changed SQL that touches a table with a `library_id` column:
 - A lookup by a globally unique id (Work, Asset, Tag, Concept…) assumes the id
   belongs to the acting Library and skips the `library_id` predicate.
 
-Exceptions: object lifecycle reference checks that have to see every Library
-(`backend/domain/objects/lifecycle.py` `settle`, adoption collision checks),
-and instance-level jobs and maintenance. These are intentionally
-cross-Library, and the PR has to say so in a comment or the docstring next to
-the statement.
+Exceptions:
+
+- Identity code that establishes the actor before a `LibraryScope` exists. It
+  uses raw `tx.execute` with its own verified predicate:
+  `authorization.py` `_browser_capabilities` (session, user and membership
+  for `ctx.library_id`) and `_worker_capabilities` (live job lease),
+  `sessions.resolve_session` (token digest), `RequestContext.for_job` (job
+  and lease ids), and sign-in in `login.py` (`_library_of`: the requested
+  Library only if the user is a member of it). A request-supplied Library is fine here only
+  when a membership, session or lease row for that user proves it. A
+  `library_id` that nothing verifies is still a violation.
+- Job queue operations bound to a job and lease id (`backend/jobs/queue.py`
+  `heartbeat`, `complete`, `fail`, `release`; `backend/jobs/runner.py` lease
+  checks), and the instance-wide `claim` and `reap`.
+- Object lifecycle reference checks that have to see every Library
+  (`backend/domain/objects/lifecycle.py` `settle`, adoption collision checks),
+  and instance-level maintenance.
+
+Any other cross-Library statement is a violation unless the PR says why
+next to it, in a comment or the docstring. Ordinary Library domain reads and
+writes have no exception.
 
 ## What satisfies it
 
