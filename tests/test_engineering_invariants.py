@@ -2628,7 +2628,7 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertEqual(_codes(source, "backend/storage/objects.py"), [])
 
-    def test_allowlisted_portrait_cache_cleanup_passes(self):
+    def test_a_people_dir_listing_removal_is_reported(self):
         source = (
             "import os\n"
             "def prune(people_dir, safe):\n"
@@ -2639,7 +2639,6 @@ class ManagedObjectFilesystemCallTests(unittest.TestCase):
         self.assertEqual(
             _codes(source), ["INV-STORAGE-005", "INV-STORAGE-002"]
         )
-        self.assertEqual(_codes(source, "backend/media/derived_caches.py"), [])
 
     def test_one_finding_per_call_owned_by_another_rule(self):
         """A removal is INV-STORAGE-002, a copy INV-STORAGE-001 and an adapter
@@ -3424,27 +3423,6 @@ class AllowlistEntryTests(unittest.TestCase):
         self.assertEqual(self._check({"backend/publish.py": used}, [entry]), [])
         [finding] = self._check({"backend/publish.py": "def f():\n    pass\n"}, [entry])
         self.assertIn("no longer needs the INV-DURABILITY-001 exemption", finding.message)
-
-    def test_unused_managed_object_path_exemption_fails(self):
-        entries = [
-            e for e in allowlist_entries.boundary_entries()
-            if e.source == "MANAGED_OBJECT_PATH_ALLOWLIST"
-        ]
-        self.assertEqual(
-            sorted(e.exempts for e in entries), ["INV-STORAGE-002", "INV-STORAGE-005"]
-        )
-        relpath = "backend/media/derived_caches.py"
-        used = (
-            "import os\ndef prune(people_dir, name):\n"
-            "    if os.path.isdir(people_dir):\n"
-            "        os.remove(os.path.join(people_dir, name))\n"
-        )
-        self.assertEqual(self._check({relpath: used}, entries), [])
-        findings = self._check({relpath: "def prune():\n    pass\n"}, entries)
-        self.assertEqual(
-            sorted(f.message.split(" exemption")[0].rsplit(" ", 1)[1] for f in findings),
-            ["INV-STORAGE-002", "INV-STORAGE-005"],
-        )
 
     def test_entries_point_at_their_boundaries_line(self):
         lines = (_ROOT / allowlist_entries.BOUNDARIES_RELPATH).read_text(encoding="utf-8").splitlines()

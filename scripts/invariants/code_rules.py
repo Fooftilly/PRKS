@@ -9,7 +9,6 @@ from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
     BANNED_ZIPFILE_METHOD,
-    MANAGED_OBJECT_PATH_ALLOWLIST,
     MANAGED_PATH_FS_CALLS,
     MANAGED_PATH_FS_METHODS,
     MANAGED_PATH_UNBOUND_FS,
@@ -626,8 +625,6 @@ class _InvariantVisitor(ast.NodeVisitor):
             self._check_removal_of(node, primitive, target)
 
     def _check_removal_of(self, node: ast.AST, primitive: str, target: ast.expr | None) -> None:
-        if self.relpath in MANAGED_OBJECT_PATH_ALLOWLIST:
-            return
         if _MANAGED in _expr_facts(target, self.scopes):
             self._managed_lines.add(getattr(node, "lineno", 1))
             self._report(
@@ -645,7 +642,7 @@ class _InvariantVisitor(ast.NodeVisitor):
     # --- managed-object filesystem calls (INV-STORAGE-005) -------------------
 
     def _checks_managed_fs(self) -> bool:
-        return not is_storage_module(self.relpath) and self.relpath not in MANAGED_OBJECT_PATH_ALLOWLIST
+        return not is_storage_module(self.relpath)
 
     def _check_managed_fs_call(self, node: ast.Call) -> None:
         """``os.stat(p)`` / ``open(p)`` / ``Path.stat(p)`` / ``tempfile.mkstemp(dir=p)``

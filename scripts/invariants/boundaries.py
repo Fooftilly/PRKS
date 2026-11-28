@@ -167,15 +167,6 @@ MANAGED_PATH_CONTEXT_FUNCS = frozenset({"backend.storage.objects.readable_path"}
 MANAGED_PATH_CONTEXT_METHODS = frozenset({"local_path"})
 # The reviewed home of the managed-object layout (INV-STORAGE-005).
 STORAGE_PACKAGE = "backend/storage/"
-# Files outside the storage package that may still touch a managed-object path
-# (INV-STORAGE-002 and INV-STORAGE-005).
-MANAGED_OBJECT_PATH_ALLOWLIST = {
-    # ``prks_delete_person_image_cache`` lists ``people_dir`` and removes the
-    # retired per-Person cache names ``<id>.bin`` and ``<id>_*``. Every
-    # portrait key is ``<uuid4 hex>.webp`` or ``<uuid4 hex>.jpg`` (no ``_``,
-    # never ``.bin``), so it never removes a stored portrait.
-    "backend/media/derived_caches.py",
-}
 
 
 def is_storage_module(relpath: str) -> bool:
