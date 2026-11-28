@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import functools
 import io
+import json
 import re
 import unittest
 import uuid
@@ -334,6 +335,10 @@ class OutcomeTests(LedgerTestCase):
                 self.assertTrue(effect.tables)
                 self.assertLessEqual(effect.tables, case.writes)
                 self.assertEqual({scope_type for scope_type, _ in effect.moved}, case.scopes, effect.moved)
+                if "field" in data["payload"]:
+                    (scope_type,) = case.scopes
+                    field = json.dumps([data["entity_id"], data["payload"]["field"]], separators=(",", ":"))
+                    self.assertEqual(set(effect.moved), {(scope_type, field)})
                 for scope, (was, now) in effect.moved.items():
                     self.assertEqual(now, was + 1, scope)
                 self.assert_one_ledger_row(data, answer, effect)
