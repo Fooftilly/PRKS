@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1077,6 +1078,45 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(sent[0].get_header("Authorization"), "Bearer secret")
         self.assertEqual(sent[1].full_url, "https://storage.example/zip?sig=1")
         self.assertIsNone(sent[1].get_header("Authorization"))
+
+    def test_a_get_is_tried_again_after_a_5xx_or_a_network_error_but_never_a_write(self):
+        def opener(*failures: BaseException) -> Callable[..., Any]:
+            queue = list(failures)
+
+            def urlopen(request: urllib.request.Request, timeout: float) -> Any:
+                sent.append(request.get_method())
+                if queue:
+                    raise queue.pop(0)
+                return io.BytesIO(b'{"ok": true}')
+
+            return urlopen
+
+        def bad_gateway() -> urllib.error.HTTPError:
+            return urllib.error.HTTPError("https://api", 502, "Bad Gateway", {}, None)  # type: ignore[arg-type]
+
+        client = report.GitHubClient("secret", REPO)
+        with mock.patch.object(report.time, "sleep") as sleep:
+            sent: list[str] = []
+            with mock.patch.object(urllib.request, "urlopen", opener(bad_gateway(), ConnectionResetError())):
+                self.assertEqual(client.request("GET", "actions/runs/1/jobs"), {"ok": True})
+            self.assertEqual(sent, ["GET"] * 3)
+            sent = []
+            with mock.patch.object(urllib.request, "urlopen", opener(bad_gateway(), bad_gateway(), bad_gateway())), \
+                    self.assertRaisesRegex(ApiError, "HTTP 502"):
+                client.request("GET", "actions/runs/1/jobs")
+            self.assertEqual(len(sent), report.GET_ATTEMPTS)
+            for method in ("POST", "PATCH"):
+                sent = []
+                with self.subTest(method=method), mock.patch.object(urllib.request, "urlopen", opener(bad_gateway())), \
+                        self.assertRaises(ApiError):
+                    client.request(method, "issues/1/comments", {"body": "x"})
+                self.assertEqual(sent, [method])
+            sent = []
+            missing = urllib.error.HTTPError("https://api", 404, "Not Found", {}, None)  # type: ignore[arg-type]
+            with mock.patch.object(urllib.request, "urlopen", opener(missing)), self.assertRaises(ApiError):
+                client.request("GET", "issues/1")
+            self.assertEqual(sent, ["GET"])
+        self.assertEqual(sleep.call_count, 4)
 
     def test_the_schemathesis_scans_write_what_the_report_reads(self):
         from scripts.ci import schemathesis_pilot

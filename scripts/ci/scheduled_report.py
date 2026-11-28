@@ -55,6 +55,7 @@ import math
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -83,9 +84,35 @@ _STATE = re.compile(r"<!-- mutation-report:([a-z0-9-]+) survived=(\d+) -->")
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, method: str, path: str, detail: str = "") -> None:
+    def __init__(self, status: int, method: str, path: str, detail: str = "", *, transient: bool = False) -> None:
         super().__init__(f"{method} {path} returned HTTP {status}{': ' + detail if detail else ''}")
         self.status = status
+        # A 5xx or a network error: an idempotent GET may try again.
+        self.transient = transient
+
+
+GET_ATTEMPTS = 3
+_RETRY_DELAY_S = 2.0
+
+
+def _http_error(error: urllib.error.HTTPError, method: str, path: str, detail: str = "") -> ApiError:
+    return ApiError(error.code, method, path, detail, transient=error.code >= 500)
+
+
+def _network_error(error: Exception, method: str, path: str) -> ApiError:
+    return ApiError(0, method, path, type(error).__name__, transient=True)
+
+
+def _get_with_retries(call: Callable[[], Any]) -> Any:
+    """``call`` (one GET), tried again after a transient failure; never used for POST or PATCH."""
+    for attempt in range(1, GET_ATTEMPTS + 1):
+        try:
+            return call()
+        except ApiError as error:
+            if not error.transient or attempt == GET_ATTEMPTS:
+                raise
+            time.sleep(_RETRY_DELAY_S * attempt)
+    raise AssertionError("unreachable")
 
 
 class Client(Protocol):
@@ -111,6 +138,11 @@ class GitHubClient:
         self._base = f"{api_url.rstrip('/')}/repos/{repo}"
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if method == "GET":
+            return _get_with_retries(lambda: self._request(method, path, body))
+        return self._request(method, path, body)
+
+    def _request(self, method: str, path: str, body: dict[str, Any] | None) -> Any:
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(
             f"{self._base}/{path.lstrip('/')}", data=data, method=method,
@@ -127,13 +159,16 @@ class GitHubClient:
             with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310
                 raw = response.read()
         except urllib.error.HTTPError as error:
-            raise ApiError(error.code, method, path) from None
+            raise _http_error(error, method, path) from None
         except (OSError, http.client.HTTPException) as error:
-            raise ApiError(0, method, path, type(error).__name__) from None
+            raise _network_error(error, method, path) from None
         return json.loads(raw) if raw else None
 
     def download(self, path: str, limit: int) -> bytes:
         """The bytes behind a redirecting endpoint (an artifact zip), at most ``limit``."""
+        return bytes(_get_with_retries(lambda: self._download(path, limit)))
+
+    def _download(self, path: str, limit: int) -> bytes:
         request = urllib.request.Request(
             f"{self._base}/{path.lstrip('/')}", method="GET",
             headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {self._token}",
@@ -147,17 +182,17 @@ class GitHubClient:
         except urllib.error.HTTPError as error:
             location = error.headers.get("Location", "") if error.code in (301, 302, 303, 307, 308) else ""
             if not location.startswith("https://"):
-                raise ApiError(error.code, "GET", path) from None
+                raise _http_error(error, "GET", path) from None
         except (OSError, http.client.HTTPException) as error:
-            raise ApiError(0, "GET", path, type(error).__name__) from None
+            raise _network_error(error, "GET", path) from None
         try:
             storage = urllib.request.Request(location, headers={"User-Agent": "prks-scheduled-report"})
             with urllib.request.urlopen(storage, timeout=60) as response:  # nosec B310
                 return _bounded(response, limit, path)
         except urllib.error.HTTPError as error:
-            raise ApiError(error.code, "GET", path, "artifact storage") from None
+            raise _http_error(error, "GET", path, "artifact storage") from None
         except (OSError, http.client.HTTPException) as error:
-            raise ApiError(0, "GET", path, type(error).__name__) from None
+            raise _network_error(error, "GET", path) from None
 
 
 def _bounded(response: Any, limit: int, path: str) -> bytes:
