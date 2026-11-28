@@ -68,6 +68,7 @@ jobs:
       - name: Scan only the published Publishers GET family
         env:
           PRKS_TESTING: "1"
+          PRKS_SCHEMATHESIS_SUMMARY: ${{ runner.temp }}/prks-schemathesis-summary.json
         run: python scripts/ci/schemathesis_pilot.py
 
       - name: Summarize narrow API pilot scope
@@ -85,3 +86,12 @@ jobs:
           - No raw generated HTTP requests or fuzz payloads are uploaded
           - Manual/path-relevant pilot; no new required CI or general E2E gate
           EOF
+
+      - name: Retain the finding summary for the weekly CI report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: schemathesis-readonly-summary
+          path: ${{ runner.temp }}/prks-schemathesis-summary.json
+          retention-days: 7
+          if-no-files-found: warn

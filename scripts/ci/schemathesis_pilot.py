@@ -136,11 +136,23 @@ def run_schemathesis(server: AppServer, scoped: dict, binary: str):
         )
 
 
-def print_failure_diagnostics(result, server: AppServer) -> None:
+def write_summary(findings: list[tuple[str, str]]) -> None:
+    """The weekly CI report reads this artifact (scripts/ci/scheduled_report.py ``ci``)."""
+    path = os.environ.get("PRKS_SCHEMATHESIS_SUMMARY")
+    if path:
+        Path(path).write_text(json.dumps({
+            "format": "prks-schemathesis-summary-v1",
+            "findings": [{"rule": rule, "location": location} for rule, location in sorted(set(findings))],
+        }) + "\n", encoding="utf-8")
+
+
+def print_failure_diagnostics(result, server: AppServer) -> list[str]:
+    """Print the allowlisted failure categories, and return them."""
     # Print ONLY fixed, allowlisted diagnostic categories in Actions.
     # Never echo scanner stdout/stderr: this may contain fuzz query values,
     # even when the input data and backend are synthetic.
     content = (result.stdout + result.stderr).lower()
+    labels = []
     for label, marker in (
         ("unexpected_method_server_error", "st101 server error"),
         ("cli_option", "no such option"),
@@ -155,6 +167,7 @@ def print_failure_diagnostics(result, server: AppServer) -> None:
     ):
         if marker in content:
             print("[schemathesis] failure_category=" + label)
+            labels.append(label)
 
     # Discard all unsafe query/path values from isolated PRKS diagnostic logs.
     # Keep only explicit exception CLASS names and presence of server errors.
@@ -174,6 +187,7 @@ def print_failure_diagnostics(result, server: AppServer) -> None:
             print("[schemathesis] server_exception_types=" + ",".join(classes[:5]))
         elif "unhandled_api_error" in recent:
             print("[schemathesis] server_unhandled_error_seen=yes")
+    return labels
 
 
 def scan(*, debug_local: bool = False) -> int:
@@ -198,7 +212,8 @@ def scan(*, debug_local: bool = False) -> int:
             f"elapsed={time.monotonic() - started:.2f}s exit={result.returncode}"
         )
         if result.returncode:
-            print_failure_diagnostics(result, server)
+            labels = print_failure_diagnostics(result, server)
+            write_summary([(label, f"{METHOD} {ROUTE}") for label in labels or ["unclassified"]])
             if debug_local:
                 # Explicit private-local diagnostic mode: never on GitHub
                 # Actions, even if a repository contributor sets the option.
@@ -206,6 +221,7 @@ def scan(*, debug_local: bool = False) -> int:
                 print(result.stderr[:3000], file=sys.stderr)
             print("[schemathesis] Reproduce on disposable fixtures with seed=855.")
             return 1
+        write_summary([])
         print("[schemathesis] bounded read-only contract scan completed")
         return 0
     finally:

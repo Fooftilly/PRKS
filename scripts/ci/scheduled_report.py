@@ -21,24 +21,43 @@ Two reports, both stdlib-only and driven by the workflow's ``GITHUB_TOKEN``:
     job (never run for a pull request) updates the issue. On pull requests a
     dry run checks that every target handed over a result.
 
+``ci``
+    Once a week, one comment, edited in place, on the standing issue "CI cost
+    and failure report" (label ``ci-report``): the last seven days of runs of
+    each gate workflow in ``CI_WORKFLOWS``, by class, with job-minutes, and the
+    findings of each advisory job in ``ADVISORIES``, read from the summary
+    artifact of its newest master run. A cancelled run with a newer run on its
+    branch is superseded: the expected cost of fast feedback, never a failure.
+    A finding is (tool, rule, location); the comment keeps the last findings in
+    a hidden state block, so each one is new, persistent or resolved. A new
+    comment, which notifies, is posted only for a new finding or a workflow
+    that newly fails on master.
+
 Usage::
 
     python scripts/ci/scheduled_report.py failure --workflow NAME --run-id ID --conclusion failure
     MUTATION_OUTPUTS='{...}' python scripts/ci/scheduled_report.py mutation --run-id ID [--dry-run]
+    python scripts/ci/scheduled_report.py ci --run-id ID [--dry-run]
 """
 from __future__ import annotations
 
 import argparse
 import http.client
+import io
 import json
+import math
 import os
 import re
 import sys
 import urllib.error
 import urllib.request
+import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import quote
 
 API_VERSION = "2022-11-28"
 FAILURE_LABEL = "scheduled-check"
@@ -46,9 +65,12 @@ MUTATION_LABEL = "mutation-report"
 MUTATION_TITLE = "Mutation testing report"
 # The E2E selection accuracy report (scripts/ci/e2e_selection_accuracy.py).
 ACCURACY_LABEL = "e2e-selection-report"
+CI_LABEL = "ci-report"
+CI_TITLE = "CI cost and failure report"
 # Only the workflow token's own comments are state; anyone else's marker is ignored.
 REPORTER_LOGIN = "github-actions[bot]"
-_LABEL_COLORS = {FAILURE_LABEL: "d73a4a", MUTATION_LABEL: "fbca04", ACCURACY_LABEL: "0e8a16"}
+_LABEL_COLORS = {FAILURE_LABEL: "d73a4a", MUTATION_LABEL: "fbca04", ACCURACY_LABEL: "0e8a16",
+                 CI_LABEL: "5319e7"}
 _FOOTER = "\n\n---\n_Posted by `scripts/ci/scheduled_report.py`._"
 _TARGET = re.compile(r"[a-z0-9-]{1,40}\Z")
 _STATE = re.compile(r"<!-- mutation-report:([a-z0-9-]+) survived=(\d+) -->")
@@ -62,6 +84,15 @@ class ApiError(Exception):
 
 class Client(Protocol):
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any: ...
+
+
+class ArtifactClient(Client, Protocol):
+    def download(self, path: str, limit: int) -> bytes: ...
+
+
+class _KeepRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
 
 
 class GitHubClient:
@@ -94,6 +125,40 @@ class GitHubClient:
         except (OSError, http.client.HTTPException) as error:
             raise ApiError(0, method, path, type(error).__name__) from None
         return json.loads(raw) if raw else None
+
+    def download(self, path: str, limit: int) -> bytes:
+        """The bytes behind a redirecting endpoint (an artifact zip), at most ``limit``."""
+        request = urllib.request.Request(
+            f"{self._base}/{path.lstrip('/')}", method="GET",
+            headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {self._token}",
+                     "X-GitHub-Api-Version": API_VERSION, "User-Agent": "prks-scheduled-report"},
+        )
+        location = ""
+        try:
+            # The token is for the API only: the storage URL it redirects to is signed.
+            with urllib.request.build_opener(_KeepRedirect).open(request, timeout=30) as response:  # nosec B310
+                return _bounded(response, limit, path)
+        except urllib.error.HTTPError as error:
+            location = error.headers.get("Location", "") if error.code in (301, 302, 303, 307, 308) else ""
+            if not location.startswith("https://"):
+                raise ApiError(error.code, "GET", path) from None
+        except (OSError, http.client.HTTPException) as error:
+            raise ApiError(0, "GET", path, type(error).__name__) from None
+        try:
+            storage = urllib.request.Request(location, headers={"User-Agent": "prks-scheduled-report"})
+            with urllib.request.urlopen(storage, timeout=60) as response:  # nosec B310
+                return _bounded(response, limit, path)
+        except urllib.error.HTTPError as error:
+            raise ApiError(error.code, "GET", path, "artifact storage") from None
+        except (OSError, http.client.HTTPException) as error:
+            raise ApiError(0, "GET", path, type(error).__name__) from None
+
+
+def _bounded(response: Any, limit: int, path: str) -> bytes:
+    raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ApiError(0, "GET", path, "the download exceeds its size limit")
+    return bytes(raw)
 
 
 def _find_issue(client: Client, label: str, title: str, state: str = "open") -> dict[str, Any] | None:
@@ -292,6 +357,428 @@ def report_mutation(client: Client, number: int, result: MutationResult, run_url
     return f"{result.target}: {survived} survivors"
 
 
+# --- CI report --------------------------------------------------------------
+
+# The gate workflows a pull request waits for (master CI runs them too).
+CI_WORKFLOWS = (
+    "test-gate.yml",
+    "e2e-gate.yml",
+    "static-analysis.yml",
+    "sonarcloud.yml",
+    "e2e-classic-distribution-gate.yml",
+)
+CI_DAYS = 7
+# A gate runs several hundred times a week: job-minutes come from this many
+# runs per workflow, spread evenly over the week, to stay inside the token's
+# hourly request budget.
+CI_SAMPLE = 60
+# Failed runs per workflow whose jobs are read to find infrastructure failures.
+CI_FAILED_READ = 60
+BRANCH = "master"
+CI_CLASSES = ("passed", "superseded", "cancelled", "infrastructure", "flaky", "regression", "failed")
+_FAILED = frozenset({"failure", "timed_out", "startup_failure"})
+_SETUP_STEP = re.compile(r"(Set up job|Initialize containers|Set ?up\b|Checkout\b|Install\b)", re.IGNORECASE)
+_CI_MARKER = "<!-- ci-report -->"
+_CI_STATE = re.compile(r"<!-- ci-report-state (\{.*?\}) -->", re.DOTALL)
+_UNSAFE = re.compile(r"[^A-Za-z0-9 _.,:;/@#+=()\[\]{}*~'!?$%&^-]")
+# A comment holds at most 65536 characters, the hidden state included.
+MAX_TRACKED = 40
+MAX_ROWS = 40
+MAX_ARTIFACT_BYTES = 40 * 1024 * 1024
+MAX_SUMMARY_BYTES = 24 * 1024 * 1024
+_GRYPE_SEVERITIES = frozenset({"Critical", "High"})
+
+Finding = tuple[str, str]
+
+
+def _text(value: Any, limit: int) -> str:
+    """A rule or location as one safe table cell: no Markdown, HTML or comment end."""
+    return _UNSAFE.sub("?", " ".join(str(value).split()))[:limit] or "-"
+
+
+def _finding(rule: Any, location: Any) -> Finding:
+    return _text(rule, 60), _text(location, 100)
+
+
+def parse_grype(raw: bytes) -> set[Finding]:
+    matches = json.loads(raw)["matches"]
+    return {
+        _finding(match["vulnerability"]["id"], match["artifact"]["name"])
+        for match in matches
+        if match["vulnerability"].get("severity") in _GRYPE_SEVERITIES
+    }
+
+
+def parse_schemathesis(raw: bytes) -> set[Finding]:
+    data = json.loads(raw)
+    if data.get("format") != "prks-schemathesis-summary-v1":
+        raise ValueError("unknown Schemathesis summary format")
+    return {_finding(item["rule"], item["location"]) for item in data["findings"]}
+
+
+def parse_axe(raw: bytes) -> set[Finding]:
+    return {
+        _finding(rule["rule"], surface["surface"])
+        for surface in json.loads(raw)["surfaces"] for rule in surface["violations"]
+    }
+
+
+def parse_visual(raw: bytes) -> set[Finding]:
+    return {_finding("visual-diff", scene) for scene, entry in json.loads(raw).items() if not entry["passed"]}
+
+
+def parse_knip(raw: bytes) -> set[Finding]:
+    found: set[Finding] = set()
+    for row in json.loads(raw)["issues"]:
+        for kind, items in row.items():
+            if kind in ("file", "owners") or not isinstance(items, list):
+                continue
+            for item in items:
+                group = item if isinstance(item, list) else [item]
+                names = ",".join(f"{entry.get('namespace') or ''}{'.' if entry.get('namespace') else ''}"
+                                 f"{entry.get('name') or ''}" for entry in group)
+                found.add(_finding(kind, f"{row['file']}:{names}" if names else row["file"]))
+    return found
+
+
+def parse_import_linter(raw: bytes) -> set[Finding]:
+    text = raw.decode("utf-8", "replace")
+    if not re.search(r"^Contracts: \d+ kept, \d+ broken\.$", text, re.MULTILINE):
+        raise ValueError("the Import Linter output has no contract summary")
+    return {_finding(name, ".importlinter") for name in re.findall(r"^(.+) BROKEN$", text, re.MULTILINE)}
+
+
+@dataclass(frozen=True)
+class Advisory:
+    tool: str
+    workflow: str
+    artifact: str
+    member: str
+    parse: Callable[[bytes], set[Finding]]
+
+
+ADVISORIES = (
+    Advisory("grype", "runtime-sbom-pilot.yml", "prks-runtime-grype-advisory",
+             "prks-runtime.grype.json", parse_grype),
+    Advisory("schemathesis", "schemathesis-readonly-pilot.yml", "schemathesis-readonly-summary",
+             "prks-schemathesis-summary.json", parse_schemathesis),
+    Advisory("schemathesis-mutations", "schemathesis-mutations.yml", "schemathesis-mutations-summary",
+             "prks-schemathesis-summary.json", parse_schemathesis),
+    Advisory("axe", "axe-playwright-advisory.yml", "synthetic-axe-advisory", "prks-axe-advisory.json", parse_axe),
+    Advisory("visual", "visual-regression-pilot.yml", "synthetic-local-visual",
+             "prks-visual-results.json", parse_visual),
+    Advisory("knip", "static-analysis.yml", "knip-advisory", "prks-knip.json", parse_knip),
+    Advisory("import-linter", "static-analysis.yml", "import-linter-advisory",
+             "prks-import-linter.txt", parse_import_linter),
+)
+
+
+@dataclass(frozen=True)
+class AdvisoryRead:
+    tool: str
+    run_url: str | None
+    findings: frozenset[Finding] | None
+    note: str = ""
+
+
+def _time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
+def _paged(client: Client, path: str, key: str, pages: int = 20) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for page in range(1, pages + 1):
+        batch = (client.request("GET", f"{path}&per_page=100&page={page}") or {}).get(key) or []
+        found += batch
+        if len(batch) < 100:
+            break
+    return found
+
+
+def job_minutes(jobs: list[dict[str, Any]]) -> float:
+    total = 0.0
+    for job in jobs:
+        start, end = _time(job.get("started_at")), _time(job.get("completed_at"))
+        if start and end and end > start:
+            total += (end - start).total_seconds() / 60
+    return total
+
+
+def infrastructure_failure(jobs: list[dict[str, Any]], attempt: int) -> bool:
+    """Every failed job of the attempt timed out, lost its runner or failed in a setup step."""
+    failed = [job for job in jobs if job.get("run_attempt", attempt) == attempt
+              and job.get("conclusion") in ("failure", "timed_out")]
+    for job in failed:
+        if job.get("conclusion") == "timed_out":
+            continue
+        steps = [step for step in job.get("steps") or [] if step.get("conclusion") in ("failure", "timed_out")]
+        if steps and not _SETUP_STEP.match(str(steps[0].get("name", ""))):
+            return False
+    return bool(failed)
+
+
+class _Jobs:
+    """Each run's jobs, all attempts, read once."""
+
+    def __init__(self, client: Client) -> None:
+        self._client = client
+        self._cache: dict[int, list[dict[str, Any]]] = {}
+
+    def __call__(self, run: dict[str, Any]) -> list[dict[str, Any]]:
+        run_id = int(run["id"])
+        if run_id not in self._cache:
+            self._cache[run_id] = _paged(self._client, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
+        return self._cache[run_id]
+
+
+def classify_run(client: Client, run: dict[str, Any], runs: list[dict[str, Any]],
+                 jobs: Callable[[dict[str, Any]], list[dict[str, Any]]] | None) -> str:
+    """One completed run's class. ``jobs`` is None when the failed-run read budget is spent."""
+    conclusion = run.get("conclusion")
+    created = str(run.get("created_at", ""))
+    later = [other for other in runs if other["id"] != run["id"] and str(other.get("created_at", "")) > created]
+    attempt = int(run.get("run_attempt") or 1)
+    if conclusion == "success":
+        for previous in range(attempt - 1, 0, -1):
+            earlier = client.request("GET", f"actions/runs/{run['id']}/attempts/{previous}") or {}
+            if earlier.get("conclusion") in _FAILED:
+                return "flaky"
+        return "passed"
+    if conclusion == "cancelled":
+        if any(other.get("head_branch") == run.get("head_branch") for other in later):
+            return "superseded"
+        return "cancelled"
+    if conclusion not in _FAILED:
+        return "cancelled"
+    if conclusion == "startup_failure" or (jobs is not None and infrastructure_failure(jobs(run), attempt)):
+        return "infrastructure"
+    if any(other.get("head_sha") == run.get("head_sha") and other.get("conclusion") == "success"
+           for other in later):
+        return "flaky"
+    if run.get("head_branch") == BRANCH:
+        return "regression"
+    return "failed"
+
+
+@dataclass(frozen=True)
+class WorkflowCost:
+    workflow: str
+    counts: dict[str, int]
+    measured_runs: int
+    measured_minutes: dict[str, float]
+    weekly_minutes: float
+    regressing: bool
+
+
+def workflow_cost(client: Client, workflow: str, since: datetime) -> WorkflowCost:
+    stamp = quote(">=" + since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
+    runs = _paged(client, f"actions/workflows/{workflow}/runs?created={stamp}", "workflow_runs")
+    runs = [run for run in runs if (_time(run.get("created_at")) or since) >= since]
+    completed = sorted((run for run in runs if run.get("status") == "completed"),
+                       key=lambda run: str(run.get("created_at", "")), reverse=True)
+    jobs = _Jobs(client)
+    classes: dict[int, str] = {}
+    failed_read = 0
+    for run in completed:
+        budget = jobs if failed_read < CI_FAILED_READ else None
+        if run.get("conclusion") in _FAILED:
+            failed_read += 1
+        classes[int(run["id"])] = classify_run(client, run, runs, budget)
+    counts = {name: 0 for name in CI_CLASSES}
+    for name in classes.values():
+        counts[name] += 1
+    step = max(1, math.ceil(len(completed) / CI_SAMPLE))
+    sample = completed[::step]
+    minutes = {name: 0.0 for name in CI_CLASSES}
+    for run in sample:
+        minutes[classes[int(run["id"])]] += job_minutes(jobs(run))
+    measured = sum(minutes.values())
+    weekly = measured * len(completed) / len(sample) if sample else 0.0
+    on_master = [run for run in completed if run.get("head_branch") == BRANCH
+                 and classes[int(run["id"])] not in ("superseded", "cancelled")]
+    regressing = bool(on_master) and classes[int(on_master[0]["id"])] == "regression"
+    return WorkflowCost(workflow, counts, len(sample), minutes, weekly, regressing)
+
+
+def read_advisory(client: ArtifactClient, advisory: Advisory, server: str, repo: str) -> AdvisoryRead:
+    """The findings in the summary artifact of the advisory workflow's newest master run."""
+    listed = client.request(
+        "GET", f"actions/workflows/{advisory.workflow}/runs?branch={BRANCH}&status=completed&per_page=20") or {}
+    run = next((run for run in listed.get("workflow_runs") or []
+                if run.get("conclusion") in ("success", "failure", "timed_out")), None)
+    if run is None:
+        return AdvisoryRead(advisory.tool, None, None, "no master run")
+    run_url = f"{server}/{repo}/actions/runs/{int(run['id'])}"
+    artifacts = (client.request("GET", f"actions/runs/{int(run['id'])}/artifacts?name={advisory.artifact}")
+                 or {}).get("artifacts") or []
+    artifact = next((item for item in artifacts if item.get("name") == advisory.artifact), None)
+    if artifact is None:
+        return AdvisoryRead(advisory.tool, run_url, None, f"no `{advisory.artifact}` artifact")
+    if artifact.get("expired"):
+        return AdvisoryRead(advisory.tool, run_url, None, "artifact expired")
+    if int(artifact.get("size_in_bytes") or 0) > MAX_ARTIFACT_BYTES:
+        return AdvisoryRead(advisory.tool, run_url, None, "artifact too large")
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(client.download(f"actions/artifacts/{int(artifact['id'])}/zip",
+                                                             MAX_ARTIFACT_BYTES)))
+        member = next((info for info in archive.infolist()
+                       if info.filename.rsplit("/", 1)[-1] == advisory.member), None)
+        if member is None:
+            return AdvisoryRead(advisory.tool, run_url, None, f"no `{advisory.member}` in the artifact")
+        if member.file_size > MAX_SUMMARY_BYTES:
+            return AdvisoryRead(advisory.tool, run_url, None, "summary too large")
+        findings = advisory.parse(archive.read(member))
+    except ApiError as error:
+        return AdvisoryRead(advisory.tool, run_url, None, f"download failed (HTTP {error.status})")
+    except (zipfile.BadZipFile, ValueError, KeyError, TypeError, AttributeError):
+        return AdvisoryRead(advisory.tool, run_url, None, "unreadable summary")
+    return AdvisoryRead(advisory.tool, run_url, frozenset(findings))
+
+
+def ci_state(body: str) -> dict[str, Any] | None:
+    """The findings and regressions of the last report, from its hidden state block."""
+    match = _CI_STATE.search(body or "")
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(1))
+        findings = {str(tool): {(str(rule), str(location)) for rule, location in items}
+                    for tool, items in data["findings"].items()}
+        regressions = {str(name) for name in data["regressions"]}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"findings": findings, "regressions": regressions}
+
+
+def _minutes(value: float) -> str:
+    return f"{value:,.0f}"
+
+
+def _share(part: float, total: float) -> str:
+    return f"{part / total:.0%}" if total else "-"
+
+
+def ci_comment(costs: list[WorkflowCost], reads: list[AdvisoryRead], previous: dict[str, Any] | None,
+               run_url: str, since: datetime) -> tuple[str, list[str]]:
+    """The standing comment, and the lines of the notifying comment (empty: no notice)."""
+    old: dict[str, set[Finding]] = previous["findings"] if previous else {}
+    state_findings: dict[str, list[list[str]]] = {tool: sorted([list(f) for f in items])
+                                                  for tool, items in old.items()}
+    tool_rows: list[str] = []
+    finding_rows: list[tuple[int, str]] = []
+    notices: list[str] = []
+    for read in reads:
+        before = old.get(read.tool, set())
+        if read.findings is None:
+            kept = f" ({len(before)} kept from the last report)" if before else ""
+            tool_rows.append(f"| {read.tool} | not read: {read.note}{kept} | - | - | - | - |")
+            continue
+        tracked = set(sorted(read.findings)[:MAX_TRACKED])
+        untracked = len(read.findings) - len(tracked)
+        new, persistent, resolved = tracked - before, tracked & before, before - tracked
+        state_findings[read.tool] = sorted([list(f) for f in tracked])
+        extra = f" (+{untracked} not tracked)" if untracked else ""
+        tool_rows.append(f"| {read.tool} | [run]({read.run_url}) | {len(tracked)}{extra} | {len(new)} | "
+                         f"{len(persistent)} | {len(resolved)} |")
+        for rank, status, items in ((0, "new", new), (1, "resolved", resolved), (2, "persistent", persistent)):
+            finding_rows += [(rank, f"| {status} | {read.tool} | `{rule}` | `{location}` |")
+                             for rule, location in sorted(items)]
+        if previous is not None and read.tool in old:
+            notices += [f"| new finding | {read.tool} | `{rule}` | `{location}` |" for rule, location in sorted(new)]
+    regressing = sorted(cost.workflow for cost in costs if cost.regressing)
+    if previous is not None:
+        notices = [f"| fails on {BRANCH} | {name} | - | - |" for name in regressing
+                   if name not in previous["regressions"]] + notices
+
+    lines = [
+        _CI_MARKER,
+        f"### CI report: runs since {since:%Y-%m-%d %H:%M} UTC",
+        "",
+        f"Run: {run_url}",
+        "",
+        "| Workflow | Runs | Passed | Superseded | Cancelled | Infrastructure | Flaky | Regression | Failed |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for cost in costs:
+        cells = " | ".join(str(cost.counts[name]) for name in CI_CLASSES)
+        lines.append(f"| {cost.workflow} | {sum(cost.counts.values())} | {cells} |")
+    lines += [
+        "",
+        "| Workflow | Runs measured | Job-min measured | Job-min per week (est.) | Superseded | Not passed |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for cost in costs:
+        total = sum(cost.measured_minutes.values())
+        superseded = cost.measured_minutes["superseded"]
+        not_passed = sum(cost.measured_minutes[name] for name in ("infrastructure", "flaky", "regression", "failed"))
+        lines.append(f"| {cost.workflow} | {cost.measured_runs} | {_minutes(total)} | "
+                     f"{_minutes(cost.weekly_minutes)} | {_share(superseded, total)} | {_share(not_passed, total)} |")
+    lines += [
+        "",
+        "| Advisory tool | Newest master run | Findings | New | Persistent | Resolved |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+        *tool_rows,
+    ]
+    finding_rows.sort(key=lambda row: row[0])
+    if finding_rows:
+        lines += ["", "| Status | Tool | Rule | Location |", "| --- | --- | --- | --- |"]
+        lines += [row for _, row in finding_rows[:MAX_ROWS]]
+        if len(finding_rows) > MAX_ROWS:
+            lines.append(f"| … {len(finding_rows) - MAX_ROWS} more | | | |")
+    state = json.dumps({"findings": state_findings, "regressions": regressing}, sort_keys=True,
+                       separators=(",", ":"))
+    lines += ["", f"<!-- ci-report-state {state} -->"]
+    return "\n".join(lines) + _FOOTER, notices
+
+
+CI_BODY = (
+    "The weekly **CI report** keeps one comment below, edited in place each week (an edit sends "
+    "no notification): the gate workflows' runs by class, their job-minutes, and the findings of "
+    "the advisory jobs on master.\n\n"
+    "A superseded run (cancelled because a newer run started on its branch) is the expected cost "
+    "of fast feedback, not a failure. A new comment, which does notify, appears only for a new "
+    "advisory finding or a workflow that newly fails on master." + _FOOTER
+)
+
+
+def report_ci(client: ArtifactClient, run_url: str, server: str, repo: str, *, dry_run: bool = False,
+              now: datetime | None = None) -> str:
+    """Build the week's report; edit the standing comment, and notify for what is new."""
+    since = (now or datetime.now(UTC)) - timedelta(days=CI_DAYS)
+    costs = [workflow_cost(client, workflow, since) for workflow in CI_WORKFLOWS]
+    reads = [read_advisory(client, advisory, server, repo) for advisory in ADVISORIES]
+    issue = _open_issue(client, CI_LABEL, CI_TITLE)
+    sticky = None
+    if issue is not None:
+        sticky = next((c for c in _comments(client, int(issue["number"]))
+                       if str(c.get("body", "")).startswith(_CI_MARKER)
+                       and (c.get("user") or {}).get("login") == REPORTER_LOGIN), None)
+    previous = ci_state(sticky["body"]) if sticky else None
+    body, notices = ci_comment(costs, reads, previous, run_url, since)
+    notice = ""
+    if notices:
+        notice = "\n".join([f"**CI report: {len(notices)} new.** Run: {run_url}", "",
+                            "| What | Where | Rule | Location |", "| --- | --- | --- | --- |",
+                            *notices[:MAX_ROWS]]) + _FOOTER
+    if dry_run:
+        return body + ("\n\n" + notice if notice else "")
+    if issue is None:
+        issue = _create_issue(client, CI_LABEL, CI_TITLE, CI_BODY)
+    number = int(issue["number"])
+    if notice:
+        # Notify before the standing comment moves the baseline: if this post
+        # fails, the next run still sees the old state and notifies again.
+        client.request("POST", f"issues/{number}/comments", {"body": notice})
+    if sticky is None:
+        client.request("POST", f"issues/{number}/comments", {"body": body})
+    else:
+        client.request("PATCH", f"issues/comments/{sticky['id']}", {"body": body})
+    return f"#{number}: {len(notices)} new" if notices else f"#{number}: nothing new"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -303,6 +790,9 @@ def main(argv: list[str] | None = None) -> int:
     mutation.add_argument("--run-id", type=int, required=True)
     mutation.add_argument("--dry-run", action="store_true",
                           help="only check that every target handed over a result (pull requests)")
+    ci = sub.add_parser("ci")
+    ci.add_argument("--run-id", type=int, required=True)
+    ci.add_argument("--dry-run", action="store_true", help="print the report; write nothing")
     args = parser.parse_args(argv)
 
     results: list[MutationResult] = []
@@ -326,6 +816,9 @@ def main(argv: list[str] | None = None) -> int:
     run_url = f"{server}/{repo}/actions/runs/{args.run_id}"
     if args.command == "failure":
         print(report_failure(client, args.workflow, args.run_id, run_url, args.conclusion))
+        return 0
+    if args.command == "ci":
+        print(report_ci(client, run_url, server, repo, dry_run=args.dry_run))
         return 0
     number = ensure_mutation_issue(client)
     for result in results:

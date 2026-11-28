@@ -42,7 +42,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.api_contract.openapi import openapi_document  # noqa: E402
-from scripts.ci.schemathesis_pilot import print_failure_diagnostics  # noqa: E402
+from scripts.ci.schemathesis_pilot import print_failure_diagnostics, write_summary  # noqa: E402
 from tests.e2e.harness import AppServer  # noqa: E402
 from tests.ux_tour.fixtures import seed_ux_tour_library  # noqa: E402
 
@@ -176,7 +176,7 @@ def scan(*, debug_local: bool = False) -> int:
     contracts = [(family, checked_contract(family)) for family in FAMILIES]
     server = AppServer(seed_fn=seed_ux_tour_library)
     started = time.monotonic()
-    failed = False
+    findings: list[tuple[str, str]] = []
     try:
         server.start()
         epoch = library_epoch(server.origin)
@@ -191,12 +191,13 @@ def scan(*, debug_local: bool = False) -> int:
             print(f"[schemathesis] family={family.name} operations={len(family.operations)} seed={SEED} "
                   f"examples_cap={MAX_EXAMPLES} elapsed={time.monotonic() - started:.2f}s exit={result.returncode}")
             if result.returncode:
-                failed = True
-                print_failure_diagnostics(result, server)
+                labels = print_failure_diagnostics(result, server)
+                findings += [(label, family.name) for label in labels or ["unclassified"]]
                 if debug_local:
                     print(result.stdout[:20000], file=sys.stderr)
                     print(result.stderr[:3000], file=sys.stderr)
-        if failed:
+        write_summary(findings)
+        if findings:
             print(f"[schemathesis] Reproduce on disposable fixtures with seed={SEED}.")
             return 1
         print("[schemathesis] bounded mutation scan completed")
