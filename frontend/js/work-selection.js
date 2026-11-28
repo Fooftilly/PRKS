@@ -671,7 +671,7 @@
             String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
         );
         let html =
-            '<div class="prks-segmented-wrap prks-segmented-wrap--compact"><div class="prks-segmented" role="radiogroup" aria-label="Tag operation">' +
+            '<div class="prks-segmented-wrap prks-segmented-wrap--compact"><div class="prks-segmented prks-segmented--normal" role="radiogroup" aria-label="Tag operation">' +
             '<button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-tag-op="add" aria-pressed="true">Add selected tags</button>' +
             '<button type="button" class="prks-segmented__btn" data-tag-op="remove" aria-pressed="false">Remove selected tags</button>' +
             '</div></div>';

@@ -482,7 +482,7 @@ Existing `.prks-segmented` is canonical. Keep:
 - status segmented (Progress colors — domain, not generic accent)
 - icon segmented
 
-Selection uses accent / border / background rather than arbitrary per-page patterns.
+Normal segmented (`.prks-segmented--normal`) is one group in a 1px `--border-strong` frame, `--control-height-sm` tall. The selected segment uses the `--surface-selected` fill and `--text-primary`, never an accent border, underline or ring. Keyboard focus uses the shared 2px `--focus-ring` outline. Icon segments (`.prks-segmented--icons`) are square; the label is the accessible name and the tooltip.
 
 ### Page anatomy
 

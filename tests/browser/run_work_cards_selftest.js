@@ -430,6 +430,29 @@ runScript('frontend/js/components/work-cards.js');
 runScript('tests/browser/work_cards_selftest.js');
 
 const result = sandbox.prksRunWorkCardSelfTests();
+
+/** The real segmented generator from ui.js, as the app loads it before work-cards.js. */
+function uiFunction(name) {
+    const ui = require('fs').readFileSync(path.join(__dirname, '..', '..', 'frontend/js/ui.js'), 'utf8');
+    const at = ui.indexOf('function ' + name + '(');
+    const end = ui.indexOf('\n}\n', at);
+    if (at < 0 || end < at) throw new Error('missing ' + name);
+    return ui.slice(at, end + 2);
+}
+vm.runInContext(['escapeHtml', 'prksEscapeAttr', 'prksSegmentedControlHtml'].map(uiFunction).join('\n'), sandbox);
+sandbox.prksIcon = (name) => '<i data-lucide="' + name + '"></i>';
+const iconToggle = sandbox.prksWorkBrowseModeToggleHtml('prks-work-browse-mode-test');
+[
+    ['icon toggle is a normal icon group', iconToggle.indexOf('prks-segmented--normal prks-segmented--icons') !== -1],
+    ['icon toggle names Cards', /data-value="Cards"[^>]*aria-label="Cards" title="Cards"><span[^>]*><i data-lucide="layout-grid">/.test(iconToggle)],
+    ['icon toggle names List', /data-value="List"[^>]*aria-label="List" title="List"><span[^>]*><i data-lucide="list">/.test(iconToggle)],
+    ['icon toggle checks Cards', iconToggle.indexOf('data-value="Cards" aria-checked="true"') !== -1],
+].forEach(([name, ok]) => {
+    result.rows.push({ name, ok });
+    if (ok) result.passed += 1;
+    else result.failed += 1;
+});
+
 result.rows.forEach((r) => {
     const mark = r.ok ? 'PASS' : 'FAIL';
     const extra = r.detail ? ' — ' + r.detail : '';

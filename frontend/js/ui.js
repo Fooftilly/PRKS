@@ -5372,12 +5372,14 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
     const sel = labelsArr.includes(selRaw) ? selRaw : fallback;
     const compact = !!opts.compact;
     const withRoleIcons = !!opts.withRoleIcons && variant === 'roles';
+    const icons = !variant && opts.icons && typeof opts.icons === 'object' ? opts.icons : null;
     const segMod =
         (variant === 'status'
             ? ' prks-segmented--status prks-segmented--single-row'
             : variant === 'roles'
               ? ' prks-segmented--roles' + (withRoleIcons ? ' prks-segmented--roles-icons' : '')
-              : '') + (compact ? ' prks-segmented--compact' : '');
+              : ' prks-segmented--normal' + (icons ? ' prks-segmented--icons' : '')) +
+        (compact ? ' prks-segmented--compact' : '');
     const buttons = labelsArr
         .map((l) => {
             const active = l === sel ? ' prks-segmented__btn--active' : '';
@@ -5402,6 +5404,9 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                     ? `<span class="prks-segmented__btn-icon">${statusIcon}</span>`
                     : '';
                 return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
+            }
+            if (icons && icons[l] && typeof prksIcon === 'function') {
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}" title="${prksEscapeAttr(l)}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span></button>`;
             }
             return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio"${titleAttr}>${escapeHtml(l)}</button>`;
         })

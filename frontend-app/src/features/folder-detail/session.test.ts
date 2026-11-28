@@ -31,10 +31,10 @@ function host(): HTMLElement {
   return el
 }
 
-function owner(current = true) {
+function owner(current = true, tabId = 'tab-1') {
   let cleanup: (() => void) | null = null
   return {
-    tabId: 'tab-1',
+    tabId,
     __prksRetainFolderDetailSurface: false,
     isCurrent: () => current,
     getEntity: () => null as { id?: string } | null,
@@ -86,8 +86,15 @@ describe('Folder detail route bridge', () => {
     expect(secondaryHost.querySelector('.prks-page-title')?.textContent).toContain('Side notes')
     expect(mainHost.querySelector('[data-work-id="overlay"]')).not.toBeNull()
     expect(mainHost.querySelector('[data-work-id="raw"]')).toBeNull()
-    expect(mainHost.querySelector('[data-delete-folder-id]')).toBeNull()
-    expect(secondaryHost.querySelector('[data-delete-folder-id]')).toBeNull()
+    const mainDelete = mainHost.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
+    const sideDelete = secondaryHost.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
+    expect(mainDelete?.disabled).toBe(true)
+    expect(sideDelete?.disabled).toBe(true)
+    const mainReason = mainHost.querySelector(`#${mainDelete?.getAttribute('aria-describedby')}`)
+    const sideReason = secondaryHost.querySelector(`#${sideDelete?.getAttribute('aria-describedby')}`)
+    expect(mainReason?.textContent?.trim()).toBe('To delete this folder, first move or delete its 1 file.')
+    expect(sideReason?.textContent?.trim()).toBe('To delete this folder, first move or delete its 1 subfolder.')
+    expect(mainDelete?.title).toBe(mainReason?.textContent?.trim())
     expect(mainHost.querySelector('[data-prks-folder-detail-tree-host]')).not.toBeNull()
     expect(readRouteSurface(main)).toMatchObject({
       name: 'folder-detail',
@@ -363,11 +370,49 @@ describe('Folder detail route bridge', () => {
       generation: 1,
     })
     el.querySelector<HTMLButtonElement>('[data-prks-role="folder-detail-new-folder"]')?.click()
-    el.querySelector<HTMLButtonElement>('[data-delete-folder-id]')?.click()
+    const remove = el.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
+    expect(remove?.disabled).toBe(false)
+    expect(remove?.hasAttribute('aria-describedby')).toBe(false)
+    remove?.click()
     await nextTick()
     expect(opened).toEqual(['Empty'])
     expect(deleted).toEqual(['f1'])
     expect(el.textContent).toContain('No description provided.')
+  })
+
+  it('gives each pane its own Delete Folder reason for one folder', () => {
+    const folder = { id: 'f1', title: 'Shared', works: [{ id: 'w1' }], children: [] }
+    const left = host()
+    const right = host()
+    presentFolderDetail({ owner: owner(true, 'tab-main'), host: left, folder, generation: 1 })
+    presentFolderDetail({ owner: owner(true, 'tab-side'), host: right, folder, generation: 1 })
+    const leftId = left.querySelector('[data-delete-folder-id]')?.getAttribute('aria-describedby')
+    const rightId = right.querySelector('[data-delete-folder-id]')?.getAttribute('aria-describedby')
+    expect(leftId).toBeTruthy()
+    expect(leftId).not.toBe(rightId)
+    expect(document.querySelectorAll(`#${leftId}`)).toHaveLength(1)
+  })
+
+  it('keeps Delete Folder disabled with counted reasons while the folder holds anything', async () => {
+    const deleted: string[] = []
+    window.prksDeleteFolderFromDetail = async (id) => {
+      deleted.push(id)
+    }
+    const el = host()
+    presentFolderDetail({
+      owner: owner(),
+      host: el,
+      folder: { id: 'f1', title: 'Full', works: [{ id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
+        children: [{ id: 'c1' }, { id: 'c2' }] },
+      generation: 1,
+    })
+    const remove = el.querySelector<HTMLButtonElement>('[data-delete-folder-id]')
+    expect(remove?.disabled).toBe(true)
+    expect(el.querySelector(`#${remove?.getAttribute('aria-describedby')}`)?.textContent?.trim())
+      .toBe('To delete this folder, first move or delete its 2 subfolders and 3 files.')
+    remove?.click()
+    await nextTick()
+    expect(deleted).toEqual([])
   })
 
   it('rebinds hierarchy nav when its projection changes inside the same generation', async () => {
