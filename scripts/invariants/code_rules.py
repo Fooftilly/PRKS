@@ -1059,11 +1059,25 @@ class _InvariantVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _check_dynamic_import(self, node: ast.Call) -> None:
-        func = _unwrap_walrus(node.func)
+        self.findings.extend(sorted(set(self._dynamic_import_findings(node)), key=lambda f: f.message))
+
+    def _dynamic_import_findings(self, call: ast.Call, depth: int = 0) -> list[Finding]:
+        """INV-IMPORT-001 for ``call``; a stored partial is judged as the
+        combined call it makes, with its pre-bound arguments."""
+        partials = self._stored_partials(call.func) if depth <= _MAX_PARTIAL_DEPTH else []
+        if partials:
+            return [
+                finding
+                for p in partials
+                for finding in self._dynamic_import_findings(
+                    self._merged_partial_call(p, call), depth + 1
+                )
+            ]
+        func = _unwrap_walrus(call.func)
         callees = _qualified_names(func, self.scopes)
         if _is_builtin(func, self.scopes, "__import__"):
             callees.add("builtins.__import__")
-        self.findings.extend(dynamic_import_findings(node, callees, self.relpath))
+        return dynamic_import_findings(call, callees, self.relpath)
 
 
 def check_source(source: str, relpath: str) -> list[Finding]:

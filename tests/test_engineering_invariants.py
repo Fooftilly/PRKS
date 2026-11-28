@@ -3716,6 +3716,43 @@ class DynamicImportTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertEqual(self._codes(source), ["INV-IMPORT-001"])
 
+    def test_stored_builtin_dunder_import_keeps_its_identity(self):
+        stored = "load = __import__\nload('backend.web')\n"
+        self.assertEqual(self._codes(stored), ["INV-IMPORT-001"])
+        self.assertEqual(self._codes(stored, self._ALLOWED), ["INV-IMPORT-001"])
+        shadowed = "def f(__import__):\n    load = __import__\n    return load('backend.web')\n"
+        self.assertEqual(self._codes(shadowed), [])
+
+    def test_saved_partials_are_judged_with_their_bound_arguments(self):
+        head = "import importlib\nfrom functools import partial\n"
+        cases = {
+            "bound_stdlib": ("load = partial(importlib.import_module, 'json')\nload()\n", [], []),
+            "bound_backend": (
+                "load = partial(importlib.import_module, 'backend.web')\nload()\n",
+                ["INV-IMPORT-001"],
+                ["INV-IMPORT-001"],
+            ),
+            "name_at_call": (
+                "load = partial(importlib.import_module)\nload('backend.web')\n",
+                ["INV-IMPORT-001"],
+                ["INV-IMPORT-001"],
+            ),
+            "computed_at_call": (
+                "load = partial(importlib.import_module)\ndef f(n):\n    return load(n)\n",
+                ["INV-IMPORT-001"],
+                [],
+            ),
+            "nested": (
+                "a = partial(importlib.import_module)\nb = partial(a, 'backend.web')\nb()\n",
+                ["INV-IMPORT-001"],
+                ["INV-IMPORT-001"],
+            ),
+        }
+        for label, (body, codes, allowed_codes) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._codes(head + body), codes)
+                self.assertEqual(self._codes(head + body, self._ALLOWED), allowed_codes)
+
     def test_allowlist_never_exempts_a_backend_literal(self):
         source = "import importlib\nimportlib.import_module('backend.web')\n"
         self.assertEqual(self._codes(source, self._ALLOWED), ["INV-IMPORT-001"])

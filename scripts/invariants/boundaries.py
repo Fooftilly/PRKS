@@ -346,8 +346,9 @@ DYNAMIC_IMPORT_ALLOWLIST = {
     # exist; it never names a backend module.
     "backend/runtime/dependency_check.py",
 }
-# Builtins whose identity survives a local alias (``o = open``).
-_ALIASED_BUILTINS = frozenset({"open"})
+# Builtins whose identity survives a local alias (``o = open``,
+# ``load = __import__`` for INV-IMPORT-001).
+_ALIASED_BUILTINS = frozenset({"__import__", "open"})
 _OPEN_CALLS = frozenset({"builtins.open", "io.open"})
 # pathlib methods that create or write the receiver's file. ``open`` /
 # ``touch`` are judged at the call (their mode / ``exist_ok`` decides);
