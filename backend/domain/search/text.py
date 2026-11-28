@@ -110,12 +110,18 @@ def drop_assets(scope: LibraryScope, asset_ids: list[str]) -> None:
 
 # -- the job ---------------------------------------------------------------------------
 
+# A full row marked untruncated may have lost its truncated flag (#1041).
+# Only the PDF tells, so a text rebuild reads such a row again.
+CURRENT_ROW: LiteralString = """
+t.content_sha256 = a.content_sha256 AND t.extractor_version = %(version)s
+AND NOT (t.status = 'indexed' AND NOT t.truncated AND char_length(t.text) >= %(max_chars)s)
+"""
+
 _ASSET: LiteralString = """
 SELECT a.storage_locator, a.content_sha256,
        EXISTS (SELECT 1 FROM derived.asset_text t
                WHERE t.library_id = %(library_id)s AND t.asset_id = a.id
-                 AND t.content_sha256 = a.content_sha256
-                 AND t.extractor_version = %(version)s) AS done
+                 AND """ + CURRENT_ROW + """) AS done
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
 """
@@ -177,7 +183,8 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
         LOGGER.info("text_extract_failed reason=%s", exc.reason)
         text, truncated, status = "", False, "failed"
     if status != "indexed":
-        text, truncated = "", False
+        # An empty prefix of a longer document keeps its truncated flag.
+        text, truncated = "", truncated and status == "empty"
     for _ in range(MAX_HALVINGS + 1):
         run.check()
         try:
@@ -195,7 +202,8 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
 
 
 def _read_asset(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:
-    row = scope.execute(_ASSET, {"asset_id": asset_id, "version": EXTRACTOR_VERSION}).fetchone()
+    row = scope.execute(_ASSET, {"asset_id": asset_id, "version": EXTRACTOR_VERSION,
+                                 "max_chars": MAX_CHARS}).fetchone()
     return None if row is None else dict(row)
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import threading
 from typing import Any, BinaryIO
+from unittest import mock
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, replace
@@ -59,6 +60,8 @@ class TextTestCase(SearchTestCase):
             return search_text.extract_pdf(path)
         if isinstance(self.fake, BaseException):
             raise self.fake
+        if isinstance(self.fake, tuple):
+            return self.fake
         return self.fake, False
 
     def run_jobs(self) -> list[Outcome]:
@@ -170,6 +173,30 @@ class ExtractionTests(TextTestCase):
         self.assertEqual((row["status"], row["truncated"]), ("indexed", True))
         self.assertTrue(self.fake.startswith(row["text"]))
         self.assertEqual(self.found("w0000001"), [work])
+
+    def test_a_blank_start_of_a_longer_pdf_is_empty_and_truncated(self) -> None:
+        work = self.pdf_work("Scanned", "")
+        self.fake = ("   ", True)
+        self.run_jobs()
+        self.assertEqual([(r["status"], r["truncated"]) for r in self.rows(work)], [("empty", True)])
+
+    def test_only_a_full_untruncated_row_is_read_again(self) -> None:
+        full, cut, short = (self.pdf_work(title, "", f"{title}.pdf") for title in ("Full", "Cut", "Short"))
+        with mock.patch.object(search_text, "MAX_CHARS", 8):
+            self.fake = "abcdefgh"
+            self.run_jobs()
+            self.sql("UPDATE derived.asset_text t SET truncated = true FROM prks.assets a"
+                     " WHERE a.id = t.asset_id AND a.work_id = %s", (cut,))
+            self.sql("UPDATE derived.asset_text t SET text = 'abc' FROM prks.assets a"
+                     " WHERE a.id = t.asset_id AND a.work_id = %s", (short,))
+            for work in (full, cut, short):
+                self.command(lambda scope, work=work: search_text.queue.enqueue_library_job(
+                    scope, search_text.KIND, {"asset_id": self.asset(work)["id"]}))
+            self.extracted.clear()
+            self.fake = ("abcdefgh", True)
+            self.run_jobs()
+        self.assertEqual(len(self.extracted), 1)
+        self.assertEqual([(r["text"], r["truncated"]) for r in self.rows(full)], [("abcdefgh", True)])
 
     def test_another_librarys_pdf_is_never_found(self) -> None:
         mine = self.pdf_work("Mine", "shared words", "m.pdf")
