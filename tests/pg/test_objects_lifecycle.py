@@ -226,6 +226,15 @@ class ClaimTests(ObjectsTestCase):
         self.command(lambda scope: lifecycle.release(scope, obj.key))
         self.assertTrue(self.claims()[obj.key.name]["hold"])
 
+    def test_a_claim_whose_references_are_unknown_keeps_its_bytes(self) -> None:
+        # A namespace with no reference check settles UNKNOWN: kept, claim kept and stamped.
+        obj = self.put()
+        self.claim(obj.key, self.actor.library_id)
+        with mock.patch.object(lifecycle, "references", return_value=None):
+            self.assertIs(self.settle(obj.key), Settled.UNKNOWN)
+        self.assertTrue(self.stored(obj.key.name))
+        self.assertIsNotNone(self.claims()[obj.key.name]["last_attempt_at"])
+
     def test_a_portrait_no_person_names_is_unreferenced(self) -> None:
         # Persons' portrait_locator is the catalogue (tests/pg/test_objects_portraits.py).
         portrait = key("P-1_abc.jpg", NAMESPACE_PORTRAITS)

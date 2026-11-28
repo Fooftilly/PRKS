@@ -24,11 +24,25 @@ name code, never data. Survivors never fail the run: they need review, and
 some are equivalent mutants. The run fails only when it is incomplete (a
 failing clean test run, a crash, or stats that do not add up).
 
+The third runner, ``pg-planted``, applies the hand-written defects of
+``scripts/ci/planted_defects.py`` one at a time to a temporary copy of the
+checkout (committed in its own git repository), never to the checkout itself,
+and runs each defect's ``tests/pg`` module with fail-fast against the server in
+``PRKS_TEST_DATABASE_URL`` (each run migrates its own template database).
+It first runs each module once unmutated. Before a run it checks that the
+text occurs once and that the changed file still compiles; after the run it
+restores the file and checks that ``git status`` is what it was. Only
+``killed_*`` and ``survived`` are results. A defect that does not apply, a
+module that fails unmutated, an ``infrastructure`` error or a timeout fails
+the run. ``--set high-risk`` (weekly) runs the high-risk subset, ``--set
+all`` (manual dispatch) every defect.
+
 Usage::
 
     python scripts/ci/mutation_testing.py list
     python scripts/ci/mutation_testing.py run docs-only-ci [--max-children N] [--keep DIR] [--json]
     python scripts/ci/mutation_testing.py show docs-only-ci MUTANT --workspace DIR
+    PRKS_TEST_DATABASE_URL=... python scripts/ci/mutation_testing.py run pg-planted [--set all] [--json]
 """
 from __future__ import annotations
 
@@ -38,9 +52,10 @@ import os
 import re
 import shutil
 import signal
-import subprocess  # nosec B404 - fixed git, mutmut and Stryker argv only
+import subprocess  # nosec B404 - fixed git, mutmut, Stryker and unittest argv only
 import sys
 import tempfile
+import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +65,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ci.docs_only import AUDITED_CONFIG_FILES  # noqa: E402
+from scripts.ci.planted_defects import DEFECTS, Defect  # noqa: E402
 
 # The keys of mutmut 3.8.1's ``export-cicd-stats`` JSON.
 STATS_KEYS = (
@@ -312,12 +328,16 @@ def result_json(name: str, stats: dict[str, int], names: list[str]) -> str:
 
 
 def _write_result(name: str, stats: dict[str, int], names: list[str]) -> None:
+    _write_output(name, result_json(name, stats, names))
+
+
+def _write_output(name: str, result: str) -> None:
     """Hand the result to the workflow's report job as the step output ``result-<target>``.
 
     Each matrix leg sets a differently named output, so the job's merged
     outputs hold every target. Outside Actions the JSON is printed instead.
     """
-    line = f"result-{name}={result_json(name, stats, names)}\n"
+    line = f"result-{name}={result}\n"
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
         print(line, end="")
@@ -357,14 +377,15 @@ def _in_own_group(
     argv: list[str], cwd: Path, env: dict[str, str], timeout: float | None,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``argv`` in its own process group, so a timeout also stops its forked workers."""
-    with subprocess.Popen(  # nosec B603 - fixed mutmut and Stryker argv only
+    with subprocess.Popen(  # nosec B603 - fixed mutmut, Stryker and unittest argv only
         argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True,
     ) as process:
         try:
             stdout, stderr = process.communicate(timeout=timeout)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            # Its own session also keeps it from Ctrl+C, so stop the group here.
+        except BaseException:
+            # Its own session keeps the group from the terminal's Ctrl+C, so stop it on any
+            # exception here; run_planted turns SIGTERM into one. SIGKILL cannot be caught.
             os.killpg(process.pid, signal.SIGKILL)
             process.communicate()
             raise
@@ -450,12 +471,265 @@ def run(name: str, workspace: Path, max_children: int, write_json: bool = False)
     return _report(name, target, stats, survivors(results.stdout), write_json)
 
 
+# --- planted PostgreSQL defects (pg-planted) -----------------------------------
+
+PLANTED = "pg-planted"
+PLANTED_SETS = ("high-risk", "all")
+OUTCOMES = (
+    "killed_assertion", "killed_error", "infrastructure", "timeout", "survived",
+    "invalid_not_applied", "invalid_syntax", "baseline_failed",
+)
+RESULT_OUTCOMES = ("killed_assertion", "killed_error", "survived")
+BASELINE_TIMEOUT_S = 600
+_PLANTED_MIN_TIMEOUT_S = 120
+_SUMMARY_RE = re.compile(r"^Ran (\d+) tests? in .*?\n\n(OK|FAILED)(?: \(([^)]*)\))?\s*\Z", re.MULTILINE | re.DOTALL)
+_COUNT_RE = re.compile(r"(failures|errors|skipped|expected failures|unexpected successes)=(\d+)")
+
+
+def reported_targets() -> list[str]:
+    """Every name with a ``result-<name>`` output: the mutmut and Stryker targets and ``pg-planted``."""
+    return sorted([*TARGETS, PLANTED])
+
+
+def planted_defects(selection: str) -> list[Defect]:
+    if selection not in PLANTED_SETS:
+        raise ValueError(f"unknown defect set: {selection}")
+    return [d for d in DEFECTS if selection == "all" or d.high_risk]
+
+
+def apply_defect(source: str, defect: Defect) -> tuple[str | None, str | None]:
+    """``(mutated source, None)``, or ``(None, invalid outcome)`` when the defect cannot apply."""
+    if source.count(defect.original) != 1:
+        return None, "invalid_not_applied"
+    mutated = source.replace(defect.original, defect.replacement)
+    if mutated == source:
+        return None, "invalid_not_applied"
+    try:
+        compile(mutated, defect.path, "exec", dont_inherit=True)
+    except (SyntaxError, ValueError):
+        return None, "invalid_syntax"
+    return mutated, None
+
+
+def unittest_outcome(returncode: int, output: str) -> str:
+    """``passed``, ``failure``, ``error`` or ``infrastructure`` from a ``unittest -f`` run's output.
+
+    A run with no summary (a crash or a kill) or with every test skipped (no
+    database) is ``infrastructure``: it says nothing about the code.
+    """
+    match = _SUMMARY_RE.search(output)
+    if match is None or returncode not in (0, 1):
+        return "infrastructure"
+    ran = int(match.group(1))
+    counts = {key: int(value) for key, value in _COUNT_RE.findall(match.group(3) or "")}
+    if match.group(2) == "OK":
+        return "passed" if returncode == 0 and ran > counts.get("skipped", 0) else "infrastructure"
+    if counts.get("failures") or counts.get("unexpected successes"):
+        return "failure"
+    if counts.get("errors"):
+        return "error"
+    return "infrastructure"
+
+
+def _server_reachable(conninfo: str) -> bool:
+    import psycopg
+
+    try:
+        with psycopg.connect(conninfo, connect_timeout=10, autocommit=True) as conn:
+            conn.execute("SELECT 1")
+    except psycopg.Error:
+        return False
+    return True
+
+
+def _git_status(root: Path) -> str:
+    return subprocess.run(  # nosec B603,B607 - fixed git argv
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=root, capture_output=True, text=True, check=True,
+    ).stdout
+
+
+def prepare_planted_workspace(root: Path, workspace: Path) -> None:
+    """Copy the checkout's tracked and untracked (not ignored) files into ``workspace``, as one commit.
+
+    Defects are planted only in this copy, so a killed run never leaves one
+    in the real source; the commit gives the copy its own ``git status``.
+    """
+    listed = subprocess.run(  # nosec B603,B607 - fixed git argv
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root, capture_output=True, check=True,
+    ).stdout
+    for name in sorted({os.fsdecode(entry) for entry in listed.split(b"\0") if entry}):
+        source = root / name
+        if source.is_file() and not source.is_symlink():
+            dest = workspace / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, dest)
+    git = ["git", "-c", "user.name=pg-planted", "-c", "user.email=pg-planted@localhost",
+           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "pg-planted"]):
+        subprocess.run([*git, *args], cwd=workspace, check=True, capture_output=True)  # nosec B603 - fixed git argv
+
+
+def _run_module(module: str, timeout: float, cache: Path, root: Path) -> tuple[str, float, str]:
+    """Run one test module of the tree at ``root`` with fail-fast: ``(outcome, seconds, output)``."""
+    # A fresh, never-written bytecode cache: a mutant with the source's size and
+    # mtime second must never run from the unmutated file's cached bytecode.
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(cache)}
+    env.pop("PYTHONPATH", None)  # import the workspace copy only
+    started = time.monotonic()
+    try:
+        ran = _in_own_group([sys.executable, "-m", "unittest", "-f", module], root, env, timeout)
+    except subprocess.TimeoutExpired:
+        return "timeout", time.monotonic() - started, ""
+    output = ran.stdout + ran.stderr
+    outcome = unittest_outcome(ran.returncode, output)
+    if outcome == "error" and not _server_reachable(os.environ["PRKS_TEST_DATABASE_URL"]):
+        outcome = "infrastructure"
+    return outcome, time.monotonic() - started, output
+
+
+_KILLS = {"passed": "survived", "failure": "killed_assertion", "error": "killed_error"}
+
+
+def _run_defect(defect: Defect, timeout: float, cache: Path, clean: str, root: Path) -> tuple[str, float]:
+    path = root / defect.path
+    raw = path.read_bytes()
+    stat = path.stat()
+    mutated, invalid = apply_defect(raw.decode("utf-8"), defect)
+    if invalid is not None or mutated is None:
+        return invalid or "invalid_not_applied", 0.0
+    try:
+        path.write_bytes(mutated.encode("utf-8"))
+        outcome, seconds, _ = _run_module(defect.test, timeout, cache, root)
+    finally:
+        path.write_bytes(raw)
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    if _git_status(root) != clean:
+        raise RuntimeError(f"the checkout changed while {defect.name} ran")
+    return _KILLS.get(outcome, outcome), seconds
+
+
+def planted_stats(outcomes: dict[str, str]) -> dict[str, int]:
+    stats = {key: 0 for key in OUTCOMES}
+    for outcome in outcomes.values():
+        stats[outcome] += 1
+    stats["total"] = len(outcomes)
+    stats["killed"] = stats["killed_assertion"] + stats["killed_error"]
+    return stats
+
+
+def planted_result_json(selection: str, outcomes: dict[str, str], seconds: float) -> str:
+    """The ``pg-planted`` result, as scripts/ci/scheduled_report.py reads it."""
+    by_name = {d.name: d for d in DEFECTS}
+    survived = [name for name, outcome in outcomes.items() if outcome == "survived"]
+    return json.dumps({
+        "target": PLANTED,
+        "kind": "planted",
+        "set": selection,
+        "seconds": round(seconds),
+        "stats": planted_stats(outcomes),
+        "survivors_by_function": [[name, 1] for name in survived if not by_name[name].equivalent],
+        "equivalent": [[name, by_name[name].equivalent] for name in survived if by_name[name].equivalent],
+    }, separators=(",", ":"))
+
+
+def planted_summary(selection: str, outcomes: dict[str, str], seconds: dict[str, float], total: float) -> str:
+    by_name = {d.name: d for d in DEFECTS}
+    stats = planted_stats(outcomes)
+    lines = [
+        f"## Planted PostgreSQL defects: `{selection}` set (advisory)",
+        "",
+        f"{stats['total']} defects in {total / 60:.1f} min.",
+        "",
+        "| Outcome | Count |",
+        "| --- | ---: |",
+        *(f"| {key} | {stats[key]} |" for key in OUTCOMES),
+        "",
+        "| Defect | Test module | Outcome | Seconds |",
+        "| --- | --- | --- | ---: |",
+    ]
+    for name, outcome in outcomes.items():
+        note = " (equivalent)" if outcome == "survived" and by_name[name].equivalent else ""
+        lines.append(f"| `{name}` | `{by_name[name].test}` | {outcome}{note} | {seconds.get(name, 0.0):.1f} |")
+    lines += ["", "Only killed_* and survived are results; any other outcome fails the run."]
+    return "\n".join(lines) + "\n"
+
+
+def _stop_on_sigterm(signum: int, frame: object) -> None:
+    raise SystemExit(128 + signum)
+
+
+def run_planted(selection: str, write_json: bool = False) -> int:
+    if not os.environ.get("PRKS_TEST_DATABASE_URL"):
+        print("pg-planted needs PRKS_TEST_DATABASE_URL (a disposable PostgreSQL 18 server)", file=sys.stderr)
+        return 1
+    # SIGTERM (a job timeout or cancellation) unwinds: the test group is
+    # killed and the workspace removed. The real checkout is never changed.
+    previous = signal.signal(signal.SIGTERM, _stop_on_sigterm)
+    try:
+        with tempfile.TemporaryDirectory(prefix="prks-planted-") as folder:
+            workspace = Path(folder) / "tree"
+            prepare_planted_workspace(ROOT, workspace)
+            return _run_planted(selection, write_json, workspace, Path(folder) / "pycache")
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _run_planted(selection: str, write_json: bool, work: Path, cache: Path) -> int:
+    defects = planted_defects(selection)
+    started = time.monotonic()
+    clean = _git_status(work)
+    outcomes: dict[str, str] = {}
+    seconds: dict[str, float] = {}
+    for defect in defects:
+        _, invalid = apply_defect((work / defect.path).read_text(encoding="utf-8"), defect)
+        if invalid is not None:
+            outcomes[defect.name] = invalid
+    baselines: dict[str, tuple[str, float]] = {}
+    for module in sorted({d.test for d in defects if d.name not in outcomes}):
+        outcome, elapsed, output = _run_module(module, BASELINE_TIMEOUT_S, cache, work)
+        baselines[module] = (outcome, elapsed)
+        if outcome != "passed":
+            print(f"Baseline {module}: {outcome}", file=sys.stderr)
+            print("\n".join(output.splitlines()[-40:]), file=sys.stderr)
+    if _git_status(work) != clean:
+        raise RuntimeError("the checkout changed while the baselines ran")
+    for defect in defects:
+        if defect.name in outcomes:
+            continue
+        base, elapsed = baselines[defect.test]
+        if base != "passed":
+            outcomes[defect.name] = "infrastructure" if base == "infrastructure" else "baseline_failed"
+            continue
+        timeout = max(_PLANTED_MIN_TIMEOUT_S, 3 * elapsed + 60)
+        outcomes[defect.name], seconds[defect.name] = _run_defect(defect, timeout, cache, clean, work)
+        print(f"{defect.name}: {outcomes[defect.name]} ({seconds[defect.name]:.1f} s)", flush=True)
+    outcomes = {d.name: outcomes[d.name] for d in defects}
+    total = time.monotonic() - started
+    if write_json:
+        _write_output(PLANTED, planted_result_json(selection, outcomes, total))
+    text = planted_summary(selection, outcomes, seconds, total)
+    print(text)
+    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step_summary:
+        with open(step_summary, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    failed = sorted(name for name, outcome in outcomes.items() if outcome not in RESULT_OUTCOMES)
+    if failed:
+        print(f"Planted defect run incomplete: {', '.join(failed)}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
     run_parser = sub.add_parser("run")
-    run_parser.add_argument("target", choices=sorted(TARGETS))
+    run_parser.add_argument("target", choices=reported_targets())
+    run_parser.add_argument("--set", dest="selection", choices=PLANTED_SETS,
+                            help="pg-planted only: the defects to run (default high-risk)")
     run_parser.add_argument("--max-children", type=int, default=os.cpu_count() or 2)
     run_parser.add_argument("--keep", type=Path, help="keep the workspace here (for show)")
     run_parser.add_argument("--json", action="store_true", help="also hand the counts and survivors to the report job (step output result-<target>)")
@@ -467,6 +741,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         for name, target in sorted(TARGETS.items()):
             print(f"{name}: {', '.join(target.mutate)}")
+        for defect in DEFECTS:
+            risk = "high-risk" if defect.high_risk else "all"
+            print(f"{PLANTED} {defect.name} ({risk}): {defect.path} -> {defect.test}")
         return 0
     if args.command == "show":
         if TARGETS[args.target].stryker:
@@ -476,6 +753,14 @@ def main(argv: list[str] | None = None) -> int:
         shown = _mutmut(args.workspace / args.target, "show", args.mutant)
         print(shown.stdout or shown.stderr)
         return shown.returncode
+    if args.target == PLANTED:
+        if args.keep is not None:
+            print("pg-planted runs in a temporary copy and has no workspace to keep", file=sys.stderr)
+            return 1
+        return run_planted(args.selection or "high-risk", args.json)
+    if args.selection is not None:
+        print("--set applies to pg-planted only", file=sys.stderr)
+        return 1
     if args.keep is not None:
         workspace = args.keep / args.target
         try:

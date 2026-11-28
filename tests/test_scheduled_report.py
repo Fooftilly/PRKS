@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -260,13 +261,15 @@ class MutationReportTests(unittest.TestCase):
         self.assertEqual(found[0], MutationResult("sync-envelope", stats, (("backend.sync.envelope.x_f", 2),)))
 
     def test_the_dry_run_fails_when_a_target_handed_over_nothing(self):
-        from scripts.ci.mutation_testing import TARGETS
+        from scripts.ci.mutation_testing import reported_targets
 
         def outputs(targets: list[str]) -> str:
             return json.dumps({f"result-{name}": json.dumps({
                 "target": name, "stats": {"survived": 0}, "survivors_by_function": []}) for name in targets})
 
-        for targets, code in ((sorted(TARGETS), 0), (sorted(TARGETS)[1:], 1)):
+        self.assertIn("pg-planted", reported_targets())
+        for targets, code in ((reported_targets(), 0), (reported_targets()[1:], 1),
+                              ([t for t in reported_targets() if t != "pg-planted"], 1)):
             with self.subTest(code=code), mock.patch.dict(os.environ, {"MUTATION_OUTPUTS": outputs(targets)}), \
                     redirect_stdout(io.StringIO()):
                 self.assertEqual(report.main(["mutation", "--run-id", "1", "--dry-run"]), code)
@@ -274,7 +277,7 @@ class MutationReportTests(unittest.TestCase):
     def test_a_missing_result_fails_the_report_after_reporting_the_rest(self):
         from scripts.ci.mutation_testing import TARGETS
 
-        names = sorted(TARGETS)
+        names = sorted(TARGETS)  # pg-planted has no result either
         outputs = json.dumps({f"result-{name}": json.dumps({
             "target": name, "stats": {"total": 1, "killed": 1, "survived": 0, "no_tests": 0, "timeout": 0},
             "survivors_by_function": []}) for name in names[1:]})
@@ -285,6 +288,79 @@ class MutationReportTests(unittest.TestCase):
             self.assertEqual(report.main(["mutation", "--run-id", "1"]), 1)
         (issue,) = gh.issues.values()
         self.assertEqual(len(gh.bodies(issue["number"])), len(names) - 1)
+
+    def test_planted_defects_keep_one_comment_per_set_and_count_only_unexplained_survivors(self):
+        def planted(selection: str, survivors: list[str], equivalent: list[str]) -> str:
+            stats = {key: 0 for key in ("killed_assertion", "killed_error", "infrastructure", "timeout",
+                                        "invalid_not_applied", "invalid_syntax", "baseline_failed")}
+            stats.update(total=10, killed=10 - len(survivors) - len(equivalent),
+                         killed_assertion=10 - len(survivors) - len(equivalent),
+                         survived=len(survivors) + len(equivalent))
+            return json.dumps({"target": "pg-planted", "kind": "planted", "set": selection, "seconds": 200,
+                               "stats": stats, "survivors_by_function": [[n, 1] for n in survivors],
+                               "equivalent": [[n, "equivalent: a reason"] for n in equivalent]})
+
+        gh = FakeGitHub()
+        number = report.ensure_mutation_issue(gh)
+        weekly = report.parse_result(planted("high-risk", [], ["iso-a"]))
+        self.assertEqual(report.report_mutation(gh, number, weekly, URL), "pg-planted-high-risk: 0 survivors")
+        full = report.parse_result(planted("all", ["life-b"], ["iso-a"]))
+        self.assertEqual(report.report_mutation(gh, number, full, URL), "pg-planted-all: 1 survivors")
+        # The weekly set's baseline is its own: the full set's survivor never notifies it.
+        self.assertEqual(report.report_mutation(gh, number, weekly, URL), "pg-planted-high-risk: 0 survivors")
+        rose = report.parse_result(planted("high-risk", ["auth-c"], ["iso-a"]))
+        self.assertEqual(report.report_mutation(gh, number, rose, URL), "pg-planted-high-risk: survivors up 0 -> 1")
+        bodies = gh.bodies(number)
+        self.assertEqual(sum(b.startswith("<!-- mutation-report:pg-planted-") for b in bodies), 2)
+        self.assertIn("**`pg-planted-high-risk`: survivors went from 0 to 1.**", "\n".join(bodies))
+        for bad in ({"kind": "other"}, {"set": "some"}, {"equivalent": [["Bad Name", "x"]]}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                report.parse_result(json.dumps({**json.loads(planted("all", [], [])), **bad}))
+
+    def test_an_incomplete_planted_run_keeps_the_baseline_and_never_notifies(self):
+        def planted(survivors: list[str], **missing: int) -> MutationResult:
+            stats = {key: 0 for key in ("killed_assertion", "killed_error", "infrastructure", "timeout",
+                                        "invalid_not_applied", "invalid_syntax", "baseline_failed")}
+            stats.update(missing, total=10, survived=len(survivors))
+            stats["killed"] = stats["killed_assertion"] = 10 - len(survivors) - sum(missing.values())
+            return report.parse_result(json.dumps({
+                "target": "pg-planted", "kind": "planted", "set": "high-risk", "seconds": 60, "stats": stats,
+                "survivors_by_function": [[n, 1] for n in survivors], "equivalent": []}))
+
+        def sticky() -> str:
+            (body,) = [b for b in gh.bodies(number) if b.startswith("<!-- mutation-report:pg-planted-")]
+            return body
+
+        gh = FakeGitHub()
+        number = report.ensure_mutation_issue(gh)
+        self.assertEqual(report.report_mutation(gh, number, planted(["auth-a"]), URL),
+                         "pg-planted-high-risk: 1 survivors")
+        for missing in ({"baseline_failed": 1}, {"infrastructure": 1}, {"timeout": 1}, {"invalid_not_applied": 1},
+                        {"invalid_syntax": 1}):
+            with self.subTest(missing=missing):
+                self.assertEqual(report.report_mutation(gh, number, planted([], **missing), URL),
+                                 "pg-planted-high-risk: incomplete, 0 survivors seen; baseline kept")
+                self.assertTrue(sticky().startswith("<!-- mutation-report:pg-planted-high-risk survived=1 -->"))
+                self.assertIn("**Incomplete run:**", sticky())
+        # The same survivor again is no increase; a later partial run with more survivors notifies nothing.
+        self.assertEqual(report.report_mutation(gh, number, planted(["auth-a"]), URL),
+                         "pg-planted-high-risk: 1 survivors")
+        report.report_mutation(gh, number, planted(["auth-a", "auth-b"], timeout=1), URL)
+        self.assertEqual(sum(b.startswith("**`pg-planted") for b in gh.bodies(number)), 0)
+        # A genuine increase after an incomplete run is still reported.
+        self.assertEqual(report.report_mutation(gh, number, planted(["auth-a", "auth-b"]), URL),
+                         "pg-planted-high-risk: survivors up 1 -> 2")
+        self.assertNotIn("**Incomplete run:**", sticky())
+
+    def test_an_incomplete_first_planted_run_sets_no_baseline(self):
+        result = report.parse_result(json.dumps({
+            "target": "pg-planted", "kind": "planted", "set": "all", "seconds": 60,
+            "stats": {"killed_assertion": 1, "killed_error": 0, "infrastructure": 1, "timeout": 0, "survived": 0,
+                      "invalid_not_applied": 0, "invalid_syntax": 0, "baseline_failed": 0, "total": 2, "killed": 1},
+            "survivors_by_function": [], "equivalent": []}))
+        body = report.mutation_comment(result, URL, None)
+        self.assertTrue(body.startswith("<!-- mutation-report:pg-planted-all incomplete -->"))
+        self.assertIsNone(report.previous_survivors(body, "pg-planted-all"))
 
     def test_previous_survivors_reads_only_that_target(self):
         body = "<!-- mutation-report:a survived=3 -->\n<!-- mutation-report:ab survived=9 -->"
@@ -1048,6 +1124,45 @@ class CIReportTests(unittest.TestCase):
         self.assertEqual(sent[1].full_url, "https://storage.example/zip?sig=1")
         self.assertIsNone(sent[1].get_header("Authorization"))
 
+    def test_a_get_is_tried_again_after_a_5xx_or_a_network_error_but_never_a_write(self):
+        def opener(*failures: BaseException) -> Callable[..., Any]:
+            queue = list(failures)
+
+            def urlopen(request: urllib.request.Request, timeout: float) -> Any:
+                sent.append(request.get_method())
+                if queue:
+                    raise queue.pop(0)
+                return io.BytesIO(b'{"ok": true}')
+
+            return urlopen
+
+        def bad_gateway() -> urllib.error.HTTPError:
+            return urllib.error.HTTPError("https://api", 502, "Bad Gateway", {}, None)  # type: ignore[arg-type]
+
+        client = report.GitHubClient("secret", REPO)
+        with mock.patch.object(report.time, "sleep") as sleep:
+            sent: list[str] = []
+            with mock.patch.object(urllib.request, "urlopen", opener(bad_gateway(), ConnectionResetError())):
+                self.assertEqual(client.request("GET", "actions/runs/1/jobs"), {"ok": True})
+            self.assertEqual(sent, ["GET"] * 3)
+            sent = []
+            with mock.patch.object(urllib.request, "urlopen", opener(bad_gateway(), bad_gateway(), bad_gateway())), \
+                    self.assertRaisesRegex(ApiError, "HTTP 502"):
+                client.request("GET", "actions/runs/1/jobs")
+            self.assertEqual(len(sent), report.GET_ATTEMPTS)
+            for method in ("POST", "PATCH"):
+                sent = []
+                with self.subTest(method=method), mock.patch.object(urllib.request, "urlopen", opener(bad_gateway())), \
+                        self.assertRaises(ApiError):
+                    client.request(method, "issues/1/comments", {"body": "x"})
+                self.assertEqual(sent, [method])
+            sent = []
+            missing = urllib.error.HTTPError("https://api", 404, "Not Found", {}, None)  # type: ignore[arg-type]
+            with mock.patch.object(urllib.request, "urlopen", opener(missing)), self.assertRaises(ApiError):
+                client.request("GET", "issues/1")
+            self.assertEqual(sent, ["GET"])
+        self.assertEqual(sleep.call_count, 4)
+
     def test_the_schemathesis_scans_write_what_the_report_reads(self):
         from scripts.ci import schemathesis_pilot
 
@@ -1083,7 +1198,7 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("pull_request", text.split("jobs:", 1)[0].split("on:", 1)[1].split("permissions:", 1)[0])
 
     def test_only_the_non_pull_request_report_job_holds_an_issue_token(self):
-        from scripts.ci.mutation_testing import TARGETS
+        from scripts.ci.mutation_testing import reported_targets
 
         text = self._text("mutation-testing.yml")
         jobs = dict(re.findall(r"^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)", text.split("\njobs:\n", 1)[1],
@@ -1100,7 +1215,7 @@ class WorkflowWiringTests(unittest.TestCase):
         # One output per target, each set only by its own matrix leg.
         self.assertEqual(
             re.findall(r"result-([a-z-]+): \$\{\{ steps\.run\.outputs\.result-\1 \}\}", jobs["mutation"]),
-            sorted(TARGETS),
+            reported_targets(),
         )
         self.assertIn('mutation_testing.py run "$TARGET" --json', jobs["mutation"])
 
