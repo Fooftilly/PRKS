@@ -3056,7 +3056,11 @@ class AllowlistEntryTests(unittest.TestCase):
         self.assertIn("Owner.publish is not defined in backend/owner.py", finding.message)
 
     def test_removing_code_with_its_entry_passes(self):
-        self.assertEqual(self._check({"backend/other.py": "x = 1\n"}, []), [])
+        kept = allowlist_entries.Entry("FIXTURE", "backend/owner.py", 3, qualname="keep")
+        removed = allowlist_entries.Entry("FIXTURE", "backend/owner.py", 4, qualname="drop")
+        files = {"backend/owner.py": "def keep():\n    pass\n"}
+        self.assertEqual(len(self._check(files, [kept, removed])), 1)
+        self.assertEqual(self._check(files, [kept]), [])
 
     def test_missing_file_fails(self):
         entry = allowlist_entries.Entry("FIXTURE", "backend/gone.py", 3)
