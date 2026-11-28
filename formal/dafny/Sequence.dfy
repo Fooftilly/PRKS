@@ -5,11 +5,11 @@
 // (patchEditBase, pinPlaylistEditBase); Folder keeps no edit base. Playlist's
 // cache path is not modelled. Both handlers use the server decision below.
 //
-// M0 is current behaviour: the wall clock can step back (#1473), a second
-// sender can reconcile a stored ACK late (#1072), and edit bases are stamped
-// with the client payload. M1 is the corrected model: no clock step (O1), one
-// sender per queue (O2) and canonical stamps. Claims about current behaviour
-// use M0 only.
+// M0 adds three hazards: the ordering clock can step back, a second sender
+// can reconcile a stored ACK late (#1072), and edit bases are stamped with the
+// client payload. M1 removes them: no clock step (O1), one sender per queue
+// (O2) and canonical stamps. Production orders ACKs by the durable queue
+// sequence, which never steps back, so it meets O1 (#1473).
 //
 // The server is an oracle: it stores Canonical(value), applies a write only on
 // its current revision, and acknowledges a write whose value it already holds,

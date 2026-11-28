@@ -4,6 +4,8 @@
     const reconcileCore = root.prksSyncReconcile ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
+    const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
+        ? root.prksOfflineOperationOrder(op) : null;
     const unavailable = 'Tag editing not available offline for this Work yet. Connect once and open the Tags panel to prepare it.';
     function live(ctx, state) {
         return ctx && !ctx.destroyed && ctx.generation === state.generation &&
@@ -199,7 +201,7 @@
         return reconcileCore.applyOwnerAck({
             ackRevision: ack.server_revision,
             heldRevision,
-            operationCreatedAt: op && op.created_at,
+            operationOrder: operationOrder(op),
         }, {
             get: () => {
                 const work = ctx.getEntity('work');

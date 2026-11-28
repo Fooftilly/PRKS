@@ -9,6 +9,8 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+const readOrder = require('./lib/read_order.js');
+readOrder.install();
 require('../../frontend/js/work-tag-state.js');
 require('../../frontend/js/sync-runtime.js');
 let sequence = 0;
@@ -18,7 +20,9 @@ const ack = { code: 'ACKNOWLEDGED', work_id: 'W-A', tag_id: tag.id, present: tru
 async function main() {
     const factory = createFakeIndexedDBFactory();
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    readOrder.useQueue(store);
+    await store.getOrCreateDeviceId();
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const opts = { work_id: 'W-A', assigned: [], known_absent: {} };
     await cache.putEntity('work', 'W-A', { id: 'W-A', title: 'Complete base', tags: [] });
     await cache.putEntity('work-tag-options', 'W-A', opts);
@@ -183,7 +187,7 @@ async function connectivity() {
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
     let reachable = false;
     const offline = createPrksOfflineRuntime({
-        store: createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }), window: null,
+        store: readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory })), window: null,
         setTimeout: () => null, clearTimeout: () => {},
         prksRequest: async () => {
             if (!reachable) throw new Error('unreachable');
@@ -367,7 +371,9 @@ async function transport() {
 async function lifecycle() {
     const factory = createFakeIndexedDBFactory();
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    readOrder.useQueue(store);
+    await store.getOrCreateDeviceId();
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     await cache.putEntity('work', 'W-L', { id: 'W-L', title: 'Lifecycle', tags: [] });
     await cache.putEntity('work-tag-options', 'W-L', { work_id: 'W-L', assigned: [], known_absent: {} });
     await readSettles();
@@ -438,8 +444,9 @@ async function lifecycle() {
  * Both cached read models are fenced by the same publication generation, so
  * one race covers the Work detail and the tag-options projection together. */
 async function staleReads() {
+    readOrder.install();
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const stale = { work_id: 'W-S', assigned: [{ tag_id: tag.id, relation_revision: 5 }], known_absent: {} };
     await cache.putEntity('work', 'W-S', { id: 'W-S', title: 'Race', tags: [] });
     await cache.putEntity('work-tag-options', 'W-S', { work_id: 'W-S', assigned: [], known_absent: {} });
@@ -460,7 +467,7 @@ async function staleReads() {
     // ...and an ACK at revision 6, for an operation created after the cached
     // Work was read, reconciles while they are still open.
     await readSettles();
-    const sent = { created_at: new Date().toISOString() };
+    const sent = readOrder.operation();
     assert.equal(await offline.reconcileWorkTag({ ...ack, work_id: 'W-S', server_revision: 6 }, sent), true);
     assert.deepEqual((await cache.getEntity('work-tag-options', 'W-S')).value.assigned,
         [{ tag_id: tag.id, relation_revision: 6 }]);

@@ -14,8 +14,8 @@
  * (browser-scope.js). Without a scope the cache is unavailable.
  *
  * Schema (version 1):
- *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, observedAt, sourceRevision, libraryEpoch }
- *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, observedAt, sourceRevision, libraryEpoch }
+ *   entities  -- keyPath ["kind", "id"]    envelope: { kind, id, value, cachedAt, readOrder, sourceRevision, libraryEpoch }
+ *   lists     -- keyPath "listKey"          envelope: { listKey, value, cachedAt, readOrder, sourceRevision, libraryEpoch }
  *   metadata  -- keyPath "key"               small operational key/value (no private content)
  *
  * Library epoch (#629, docs/postgresql-architecture.md §10.4): every
@@ -663,18 +663,22 @@
             }, true);
         }
 
-        /* `observedAt` is when the server read behind `value` finished. It
-         * defaults to now; a value rewritten from an older read (an ACK
-         * patched into a cached detail) passes that read's time, so the sync
-         * reconcile core can still prove what the rest of the value predates. */
-        function putEntity(kind, id, value, sourceRevision, observedAt) {
+        function orderRecord(order) {
+            if (!order || typeof order !== 'object') return null;
+            return { scope: order.scope, epoch: order.epoch, device: order.device, sequence: order.sequence };
+        }
+
+        /* `readOrder` is the durable-queue watermark taken after the server
+         * read behind `value` (offline-runtime). There is no default: a value
+         * stored without one proves nothing to the sync reconcile core. */
+        function putEntity(kind, id, value, sourceRevision, readOrder) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
                 id: String(id),
                 value: value,
                 cachedAt: cachedAt,
-                observedAt: Number.isFinite(observedAt) && observedAt <= cachedAt ? observedAt : cachedAt,
+                readOrder: orderRecord(readOrder),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
@@ -697,7 +701,7 @@
                         id: String(id),
                         value: next,
                         cachedAt: cachedAt,
-                        observedAt: cachedAt,
+                        readOrder: null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
                     });
@@ -757,14 +761,14 @@
                 });
         }
 
-        /* `observedAt` as for putEntity. */
-        function putList(listKey, value, sourceRevision, observedAt) {
+        /* `readOrder` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder) {
             const cachedAt = now();
             const envelope = {
                 listKey: String(listKey),
                 value: value,
                 cachedAt: cachedAt,
-                observedAt: Number.isFinite(observedAt) && observedAt <= cachedAt ? observedAt : cachedAt,
+                readOrder: orderRecord(readOrder),
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };

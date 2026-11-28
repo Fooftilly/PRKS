@@ -1,12 +1,15 @@
 'use strict';
 /* Bounded sequence differential (#1472): every event sequence of length <= 8,
- * with <= 2 other-device writes, <= 1 reload, <= 1 clock step and <= 1 second
- * sender, run on the compiled Sequence model and on an adapter that composes
+ * with <= 2 other-device writes, <= 1 reload and <= 1 second sender, run on the compiled Sequence model and on an adapter that composes
  * the shipped sync-reconcile.js in the order the Folder and Playlist handlers
  * call it, against a server oracle with the handlers' decision table. After
  * each event the two MUST allow the same events and hold the same observable
  * state. Model-only ghost state (origin, curAtCreate, the pin tag) is not
  * compared.
+ *
+ * The adapter orders reads and operations by the durable queue sequence, as
+ * production does. Without a clock step the sequence and the model's clock
+ * agree; a clock step cannot move the sequence, so none is generated.
  *
  * Usage: node dafny_sequences.cjs <generated model.js> <node_modules prefix> */
 const { loader } = require('./model_loader.cjs');
@@ -18,9 +21,8 @@ const S = loaded.Sequence;
 const Q = S.__default;
 
 const DEPTH = Number.parseInt(process.env.PRKS_SEQ_DEPTH || '', 10) || 8;
-const BUDGET = { other: 2, reload: 1, clock: 1, replay: 1 };
+const BUDGET = { other: 2, reload: 1, replay: 1 };
 const VALUES = ['A', 'B', 'C', ' B '];
-const CLOCK_TO = -60;
 
 /* ---- model values ---- */
 const nat = n => new BigNumber(n);
@@ -80,9 +82,11 @@ function modelView(s) {
 /* ---- implementation adapter ---- */
 const canonical = v => v.trim();
 const opId = id => String(id);
+const FENCE = { scope: 'prks-local-v2:model', epoch: '1', device: 'D' };
+const at = sequence => Object.assign({ sequence }, FENCE);
 
 function initial() {
-    return { history: ['A'], now: 0, cache: null, proj: null, editBase: null, op: null, refused: false, ops: {}, ledger: {}, form: null, nextId: 0 };
+    return { history: ['A'], now: 0, sequence: 0, cache: null, proj: null, editBase: null, op: null, refused: false, ops: {}, ledger: {}, form: null, nextId: 0 };
 }
 const cur = s => s.history.length - 1;
 const inLedger = (s, id) => Object.prototype.hasOwnProperty.call(s.ledger, id);
@@ -123,12 +127,12 @@ function reconcile(mode, s, o, ack, C, stats) {
     }
     if (s.proj !== null) s.proj = ack;
     const value = canonical(o.value);
-    /* patchProvenEntity keeps the entry's read time. */
+    /* patchProvenEntity keeps the entry's read order. */
     if (s.cache !== null) {
         const plan = C.planAck({ ackRevision: ack, agrees: s.cache.value === value,
-            observedAt: s.cache.observedAt, operationCreatedAt: o.created });
+            observedOrder: s.cache.readOrder, operationOrder: at(o.sequence) });
         stats.hit('cache:' + plan);
-        if (plan === 'apply') s.cache = { value, observedAt: s.cache.observedAt, revision: ack };
+        if (plan === 'apply') s.cache = Object.assign({}, s.cache, { value, revision: ack });
         else if (plan !== 'unchanged') s.cache = null;
     }
     /* patchEditBase, stamped with the payload (M0) or the stored value (M1). */
@@ -163,7 +167,7 @@ function implStep(mode, s0, e, C, stats) {
     const s = structuredClone(s0);
     switch (e.kind) {
     case 'Read':
-        if (e.stored) s.cache = { value: s.history[e.r], observedAt: s.now, revision: e.r };
+        if (e.stored) s.cache = { value: s.history[e.r], observedAt: s.now, readOrder: at(s.sequence), revision: e.r };
         break;
     case 'ReadProjection': s.proj = e.r; break;
     case 'ReadEditBase':
@@ -187,7 +191,8 @@ function implStep(mode, s0, e, C, stats) {
         const base = writeRevision(existing, settle(s, existing, f.pin), e.v, stats);
         if (base === null) { stats.hit(existing ? 'save:cancelled' : 'save:nothing'); break; }
         stats.hit('save:queued');
-        s.op = { id: s.nextId, value: e.v, base, created: s.now };
+        s.sequence += 1;
+        s.op = { id: s.nextId, value: e.v, base, created: s.now, sequence: s.sequence };
         s.ops[s.nextId] = s.op;
         s.nextId += 1;
         break;
@@ -254,12 +259,11 @@ function candidates(s, budget) {
     for (const v of VALUES) out.push({ kind: 'Save', v });
     if (budget.other > 0) for (const v of VALUES) out.push({ kind: 'OtherWrite', v });
     if (budget.reload > 0) out.push({ kind: 'Reload' });
-    if (budget.clock > 0) out.push({ kind: 'ClockStep', to: CLOCK_TO });
     if (budget.replay > 0) for (let id = 0; id <= s.nextId; id += 1) out.push({ kind: 'Replay', id });
     return out;
 }
 const spend = (budget, e) => {
-    const key = { OtherWrite: 'other', Reload: 'reload', ClockStep: 'clock', Replay: 'replay' }[e.kind];
+    const key = { OtherWrite: 'other', Reload: 'reload', Replay: 'replay' }[e.kind];
     return key ? Object.assign({}, budget, { [key]: budget[key] - 1 }) : budget;
 };
 const show = e => e.kind + (e.r !== undefined ? '(' + e.r + (e.stored === undefined ? '' : ',' + e.stored) + ')' : '')
@@ -318,7 +322,7 @@ const REQUIRED = [
     'reconcile:superseded', 'cache:apply', 'cache:unchanged', 'cache:unproven',
     'editBase:keep', 'editBase:pair',
 ];
-const REQUIRED_M0 = ['event:Replay', 'event:ClockStep'];
+const REQUIRED_M0 = ['event:Replay'];
 
 let failed = 0;
 for (const mode of ['M0', 'M1']) {
