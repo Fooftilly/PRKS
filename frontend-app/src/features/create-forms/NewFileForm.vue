@@ -156,7 +156,7 @@ function initDocTypeMenu(kind: SourceKind): void {
 function onKindChanged(kind: SourceKind): void {
   initDocTypeMenu(kind)
   if (kind === 'video' && !fieldValue('work-video-urldate').trim()) {
-    setFieldValue('work-video-urldate', 'Auto (last edit)')
+    setFieldValue('work-video-urldate', 'Today (date added)')
   }
   void nextTick(refreshCounts)
 }
@@ -502,7 +502,7 @@ useDialogLifecycle({
           </div>
           <div class="prks-field">
             <label for="work-video-urldate">Accessed date (urldate)</label>
-            <input id="work-video-urldate" type="text" placeholder="Auto (last edit)" disabled aria-describedby="work-video-urldate-hint">
+            <input id="work-video-urldate" type="text" placeholder="Today (date added)" disabled aria-describedby="work-video-urldate-hint">
             <p id="work-video-urldate-hint" class="meta-row meta-row--hint meta-row--compact">BibLaTeX <code>@online</code> expects <code>url</code> + <code>urldate</code>.</p>
           </div>
         </div>

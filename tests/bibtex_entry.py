@@ -34,3 +34,24 @@ def assert_one_bibtex_entry(case: unittest.TestCase, entry: str) -> str:
         index += 2
     case.assertEqual(entry[index:], "}", f"entry does not close at its end: {entry!r}")
     return header.group(2)
+
+
+def _split_top_level(text: str, separator: re.Pattern[str]) -> list[str]:
+    parts, depth, start, index = [], 0, 0, 0
+    while index < len(text):
+        found = separator.match(text, index) if depth == 0 else None
+        if found:
+            parts.append(text[start:index])
+            index = start = found.end()
+            continue
+        depth += {"{": 1, "}": -1}.get(text[index], 0)
+        index += 1
+    parts.append(text[start:])
+    return parts
+
+
+def bibtex_name_parts(value: str) -> list[list[str]]:
+    """The comma parts of each name in a name-list field value, split as BibTeX does:
+    at the word "and" and at commas, both outside braces."""
+    names = _split_top_level(value, re.compile(r"\s+and\s+", re.IGNORECASE))
+    return [[part.strip() for part in _split_top_level(name, re.compile(","))] for name in names]

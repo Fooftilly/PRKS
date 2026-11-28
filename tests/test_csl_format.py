@@ -95,11 +95,14 @@ class CslFormatTests(unittest.TestCase):
             "DOI": "10.1/x", "abstract": "A", "edition": "2", "issue": "7"})
         self.assertNotIn("title", format_csl("W-2", {"title": "  "}, [], video=False))
 
-    def test_accessed_is_the_last_edit_date_only_beside_a_url(self):
-        self.assertEqual(item({"source_url": "https://e.x", "updated_at": "2026-11-21T10:00:00Z"})["accessed"],
-                         {"date-parts": [[2026, 11, 21]]})
-        self.assertNotIn("accessed", item({"updated_at": "2026-11-21T10:00:00Z"}))
-        self.assertNotIn("accessed", item({"source_url": "https://e.x", "updated_at": "2026"}))
+    def test_accessed_is_the_stored_access_date_only_beside_a_url(self):
+        edited = "2026-11-21T10:00:00Z"
+        self.assertEqual(item({"source_url": "https://e.x", "urldate": "2019-05-06", "updated_at": edited})["accessed"],
+                         {"date-parts": [[2019, 5, 6]]})
+        self.assertNotIn("accessed", item({"source_url": "https://e.x", "updated_at": edited}))
+        self.assertNotIn("accessed", item({"urldate": "2019-05-06"}))
+        self.assertNotIn("accessed", item({"source_url": "https://e.x", "urldate": "2019"}))
+        self.assertNotIn("accessed", item({"source_url": "https://e.x", "urldate": "2019-05-060"}))
 
 
 class CitationExportLimitTests(unittest.TestCase):

@@ -19049,7 +19049,7 @@
         "type": "object"
       },
       "ProcessingItemUpdateRequest": {
-        "description": "PATCH /api/processing-items/{id}. ``revision`` is required; omit a field to leave it unchanged.\n\nDraft values are stringified and trimmed. ``thumb_page`` keeps a whole\npage number of at least 1 and clears anything else. An empty\n``target_folder_id`` clears it. ``roles`` and ``tags`` replace the\ndrafted list; ``null`` leaves it unchanged.",
+        "description": "PATCH /api/processing-items/{id}. ``revision`` is required; omit a field to leave it unchanged.\n\nDraft values are stringified and trimmed. ``thumb_page`` keeps a page\nnumber from 1 to 2147483647 and clears anything else. An empty\n``target_folder_id`` clears it. ``roles`` and ``tags`` replace the\ndrafted list; ``null`` leaves it unchanged.",
         "properties": {
           "revision": {
             "description": "The item's revision the edit was made against.",
