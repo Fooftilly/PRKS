@@ -9,6 +9,10 @@ from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
     BANNED_ZIPFILE_METHOD,
+    MANAGED_OBJECT_PATH_ALLOWLIST,
+    MANAGED_PATH_FS_CALLS,
+    MANAGED_PATH_FS_METHODS,
+    MANAGED_PATH_UNBOUND_FS,
     OS_FSYNC_ALLOWLIST,
     OS_REPLACE_ALLOWLIST,
     RAW_REMOVE_CALLS,
@@ -24,6 +28,7 @@ from .boundaries import (
     _PROCESS_MODULES,
     _TEMPFILE_DIR_ARG,
     is_http_adapter_module,
+    is_storage_module,
 )
 from .provenance import (
     _ARCHIVE,
@@ -93,6 +98,9 @@ class _InvariantVisitor(ast.NodeVisitor):
         # Provenance of a partial's pre-bound arguments where it was built, so
         # a later invocation judges them as they were bound (INV-ADAPTER-001).
         self._prebound_facts: dict[int, set[_Binding]] = {}
+        # Lines where a managed-object path finding is already reported, so
+        # one call is not reported again as INV-STORAGE-005.
+        self._managed_lines: set[int] = set()
 
     def _declared_targets(self, nodes: list[ast.AST]) -> dict[str, _Scope]:
         """``global`` / ``nonlocal`` names of the innermost scope -> owning scope."""
@@ -540,6 +548,7 @@ class _InvariantVisitor(ast.NodeVisitor):
         ):
             # ``p.write_bytes(data)`` or a saved ``w = p.write_bytes``.
             self._check_adapter_write(node, f"pathlib.Path.{node.attr}()", node.value)
+        self._check_managed_fs_method(node)
 
     def _is_path_receiver(self, node: ast.expr) -> bool:
         return _PATH in _expr_facts(node, self.scopes) or _is_path_class_expr(node, self.scopes)
@@ -560,7 +569,7 @@ class _InvariantVisitor(ast.NodeVisitor):
             )
         )
 
-    # --- managed-PDF ownership boundary -----------------------------------
+    # --- managed-object removal boundary (INV-STORAGE-002) -------------------
 
     def _report(self, code: str, node: ast.AST, message: str) -> None:
         self.findings.append(Finding(code, self.relpath, getattr(node, "lineno", 1), message))
@@ -617,18 +626,70 @@ class _InvariantVisitor(ast.NodeVisitor):
             self._check_removal_of(node, primitive, target)
 
     def _check_removal_of(self, node: ast.AST, primitive: str, target: ast.expr | None) -> None:
+        if self.relpath in MANAGED_OBJECT_PATH_ALLOWLIST:
+            return
         if _MANAGED in _expr_facts(target, self.scopes):
+            self._managed_lines.add(getattr(node, "lineno", 1))
             self._report(
                 "INV-STORAGE-002",
                 node,
                 (
-                    f"raw {primitive} of a managed-PDF path (derived from pdfs_dir) "
-                    "bypasses the StorageBackend: another Work may still reference those "
-                    "bytes. Remove managed objects through the object lifecycle in "
-                    "backend.domain.objects, which deletes through "
-                    "backend.storage.objects.StorageBackend"
+                    f"raw {primitive} of a managed-object path (derived from pdfs_dir, "
+                    "people_dir, local_path() or readable_path()) bypasses the "
+                    "StorageBackend: a row may still name those bytes. Remove managed "
+                    "objects through the object lifecycle in backend.domain.objects, "
+                    "which deletes through backend.storage.objects.StorageBackend"
                 ),
             )
+
+    # --- managed-object filesystem calls (INV-STORAGE-005) -------------------
+
+    def _checks_managed_fs(self) -> bool:
+        return not is_storage_module(self.relpath) and self.relpath not in MANAGED_OBJECT_PATH_ALLOWLIST
+
+    def _check_managed_fs_call(self, node: ast.Call) -> None:
+        """``os.stat(p)`` / ``open(p)`` / ``Path.stat(p)`` / ``tempfile.mkstemp(dir=p)``
+        on a managed-object path, through any argument."""
+        if not self._checks_managed_fs():
+            return
+        func = _unwrap_walrus(node.func)
+        names = _qualified_names(func, self.scopes)
+        if _is_builtin(func, self.scopes, "open"):
+            names = names | {"builtins.open"}
+        primitives = sorted(names & (MANAGED_PATH_FS_CALLS | MANAGED_PATH_UNBOUND_FS))
+        if not primitives:
+            return
+        values = [*node.args, *(kw.value for kw in node.keywords)]
+        if any(_MANAGED in _expr_facts(value, self.scopes) for value in values):
+            self._report_managed_fs(node, f"{primitives[0]}()")
+
+    def _check_managed_fs_method(self, node: ast.Attribute) -> None:
+        """``p.stat`` / ``p.open`` on a managed-object Path, called now or saved."""
+        if (
+            self._checks_managed_fs()
+            and node.attr in MANAGED_PATH_FS_METHODS
+            and not _is_path_class_expr(node.value, self.scopes)
+        ):
+            facts = _expr_facts(node.value, self.scopes)
+            if _PATH in facts and _MANAGED in facts:
+                self._report_managed_fs(node, f"pathlib.Path.{node.attr}()")
+
+    def _report_managed_fs(self, node: ast.AST, primitive: str) -> None:
+        line = getattr(node, "lineno", 1)
+        if line in self._managed_lines:
+            return
+        self._managed_lines.add(line)
+        self._report(
+            "INV-STORAGE-005",
+            node,
+            (
+                f"{primitive} on a managed-object path (derived from pdfs_dir, people_dir, "
+                "local_path() or readable_path()) outside backend/storage/ depends on the "
+                "local object layout and skips the StorageBackend. Use "
+                "StorageBackend.stat / open_read / put_new / replace, or hand the "
+                "readable_path() path to the reader that needs it"
+            ),
+        )
 
     @staticmethod
     def _call_argument(node: ast.Call, index: int, keyword: str) -> ast.expr | None:
@@ -681,6 +742,7 @@ class _InvariantVisitor(ast.NodeVisitor):
             return
         self._check_http_adapter_boundary(node)
         self._check_managed_pdf_removal(node)
+        self._check_managed_fs_call(node)
 
     # --- HTTP adapter boundary (INV-ADAPTER-001/002) ------------------------
 
@@ -728,7 +790,7 @@ class _InvariantVisitor(ast.NodeVisitor):
 
     def _adapter_call_findings(self, call: ast.Call, depth: int = 0) -> set[tuple[str, str]]:
         """``(kind, primitive)`` the call amounts to: ``process``,
-        ``exclusive`` (create) or ``store`` (managed-PDF write). A stored
+        ``exclusive`` (create) or ``store`` (managed-object write). A stored
         partial is resolved to the combined call it makes."""
         partials = self._stored_partials(call.func) if depth <= _MAX_PARTIAL_DEPTH else []
         if partials:
@@ -864,12 +926,14 @@ class _InvariantVisitor(ast.NodeVisitor):
             self._report_adapter_store(node, primitive)
 
     def _report_adapter_store(self, node: ast.AST, primitive: str) -> None:
+        self._managed_lines.add(getattr(node, "lineno", 1))
         self._report(
             "INV-ADAPTER-001",
             node,
             (
-                f"{primitive} writes into a managed-PDF path (derived from pdfs_dir) "
-                "from the HTTP adapter. The adapter must not store managed-PDF bytes "
+                f"{primitive} writes into a managed-object path (derived from pdfs_dir, "
+                "people_dir, local_path() or readable_path()) from the HTTP adapter. "
+                "The adapter must not store managed-object bytes "
                 "itself: that skips the exclusive name claim and fsync-before-publish. "
                 "Store or replace through backend.storage.objects "
                 "(StorageBackend.put_new / replace)"

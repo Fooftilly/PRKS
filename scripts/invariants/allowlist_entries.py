@@ -71,6 +71,12 @@ def boundary_entries(boundaries_source: str | None = None) -> list[Entry]:
     return [
         *files("OS_REPLACE_ALLOWLIST", boundaries.OS_REPLACE_ALLOWLIST, "INV-DURABILITY-001"),
         *files("OS_FSYNC_ALLOWLIST", boundaries.OS_FSYNC_ALLOWLIST, "INV-DURABILITY-002"),
+        *files(
+            "MANAGED_OBJECT_PATH_ALLOWLIST", boundaries.MANAGED_OBJECT_PATH_ALLOWLIST, "INV-STORAGE-002"
+        ),
+        *files(
+            "MANAGED_OBJECT_PATH_ALLOWLIST", boundaries.MANAGED_OBJECT_PATH_ALLOWLIST, "INV-STORAGE-005"
+        ),
         *files("HTTP_ADAPTER_MODULE", [boundaries.HTTP_ADAPTER_MODULE], None),
         *files("HTTP_ADAPTER_PACKAGES", boundaries.HTTP_ADAPTER_PACKAGES, None),
     ]
