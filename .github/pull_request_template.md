@@ -28,6 +28,8 @@ List the checks you actually ran and their results, e.g. focused unit tests,
 full unit/Test Gate, Ruff, Pyright, invariants, affected or full E2E,
 build/dependency checks. Run what fits the change; say briefly why a relevant
 check was skipped. Do not copy CI status here.
+Name the tested revision and test tier. For a fix, say whether the new test
+fails without it.
 -->
 
 ## UI evidence
