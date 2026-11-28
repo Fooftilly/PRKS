@@ -12,12 +12,14 @@ from typing import Any
 from unittest import mock
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.library import PostgresLibrary
 from backend.domain.organization import folder_commands, tag_commands
 from backend.domain.people import person_commands, role_commands
 from backend.domain.research import argument_commands, concept_commands, index_commands, position_commands
 from backend.domain.works import work_commands
-from tests import people_fixtures, works_fixtures
+from tests import acting_context, people_fixtures, works_fixtures
 from tests.pg.test_research_graph import GraphReadTestCase
+from tests.route_calls import call_route
 
 
 class SnapshotTestCase(GraphReadTestCase):
@@ -90,6 +92,26 @@ class EntityDetailTests(SnapshotTestCase):
             return found["research_refs"]
 
         self.assert_one_snapshot(refs, write)
+
+    def test_work_detail_route(self) -> None:
+        work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Paper")
+        theory = self.concept("Theory")
+        self.research_note(work, "[[concept:Theory]]")
+        self.run_jobs()
+        library = PostgresLibrary(self.db, storage=self.storage)
+        token = acting_context.bind(self.ctx)
+        self.addCleanup(acting_context.unbind, token)
+
+        def write(n: int) -> None:
+            self.sql("UPDATE prks.works SET title = %s WHERE id = %s", (f"Paper {n}", work))
+            concept_commands.update(self.db, self.ctx, theory, name=f"Theory {n}")
+
+        def answer() -> Any:
+            status, body = call_route(library, "GET", f"/api/works/{work}")
+            self.assertEqual(status, 200)
+            return body
+
+        self.assert_one_snapshot(answer, write)
 
     def test_person_detail(self) -> None:
         person = people_fixtures.add_person(self.db, self.ctx, "Ada", "Lovelace")
