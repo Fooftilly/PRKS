@@ -30,6 +30,8 @@ import subprocess
 import sys
 import shutil
 import tempfile
+import threading
+import time
 import uuid
 from typing import Any
 from unittest import mock
@@ -37,11 +39,13 @@ from unittest import mock
 import psycopg
 
 from backend.db.errors import DatabaseUnavailableError
+from backend.db.migrate import MigrationError, load_schema_files, migrate, verify_schema
 from backend.domain.maintenance import backup as backup_module
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.processing import imports
 from backend.domain.works import metadata
 from tests.pg.crash_point_child import KILLED_EXIT
+from tests.pg.test_migrate import EmptyDatabaseTestCase
 from tests.pg.test_processing_queue import QueueTestCase, pdf
 from tests.pg.test_works_sync import SyncTestCase
 from tests import works_fixtures
@@ -292,3 +296,74 @@ class DroppedConnectionTests(SyncTestCase):
         self.assertEqual(self.sql("SELECT title FROM prks.works WHERE id = %s", (work_id,)),
                          [{"title": "After"}])
 
+
+# An advisory key the test holds so the slow schema file waits inside its
+# transaction until the session is terminated.
+_GATE_KEY = 0x50524B5347415445
+
+
+class MigrationConnectionLostTests(EmptyDatabaseTestCase):
+    """The server ends the runner's session while a schema file applies (#1518)."""
+
+    def migrating_pid(self, admin: psycopg.Connection[Any]) -> int:
+        """The runner's backend once it waits on the gate inside the slow file."""
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            row = admin.execute(
+                "SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid"
+                " WHERE a.application_name = 'prks-migrate' AND a.datname = current_database()"
+                " AND l.locktype = 'advisory' AND NOT l.granted"
+                " AND l.classid = %s AND l.objid = %s AND l.objsubid = 1",
+                (_GATE_KEY >> 32, _GATE_KEY & 0xFFFFFFFF)).fetchone()
+            if row is not None:
+                return int(row[0])
+            time.sleep(0.02)
+        self.fail("the runner never reached the gate inside 900_slow.sql")
+
+    def test_a_file_whose_connection_drops_leaves_no_trace_and_the_rerun_applies_each_file_once(self) -> None:
+        directory = self.schema_copy()
+        self.write(directory, "900_slow.sql",
+                   "CREATE TABLE prks.recovery_probe (id integer PRIMARY KEY);\n"
+                   "CREATE INDEX recovery_probe_id ON prks.recovery_probe (id);\n"
+                   "INSERT INTO prks.recovery_probe VALUES (1);\n"
+                   f"SELECT pg_catalog.pg_advisory_xact_lock({_GATE_KEY});\n"
+                   "INSERT INTO prks.recovery_probe VALUES (2);\n")
+        self.write(directory, "910_after.sql", "CREATE TABLE prks.recovery_after (id integer);\n")
+        baseline = load_schema_files()
+        errors: list[BaseException] = []
+
+        def run() -> None:
+            try:
+                migrate(self.conninfo, directory=directory)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        with psycopg.connect(self.conninfo, autocommit=True) as admin:
+            admin.execute("SELECT pg_advisory_lock(%s)", (_GATE_KEY,))
+            runner = threading.Thread(target=run)
+            runner.start()
+            pid = self.migrating_pid(admin)
+            self.assertEqual(admin.execute("SELECT pg_terminate_backend(%s)", (pid,)).fetchone(), (True,))
+            runner.join(30)
+            self.assertFalse(runner.is_alive())
+            admin.execute("SELECT pg_advisory_unlock(%s)", (_GATE_KEY,))
+
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIsInstance(errors[0], MigrationError)
+        assert isinstance(errors[0], MigrationError)
+        self.assertEqual(errors[0].reason, "schema_file_failed", errors[0].message)
+        self.assertIn("900_slow.sql", errors[0].message)
+        # The baseline committed before the kill; nothing of 900 or 910 did.
+        self.assertEqual(self.ledger(), [(f.version, f.name, f.sha256) for f in baseline])
+        self.assertEqual(self.query("SELECT to_regclass('prks.recovery_probe'), to_regclass('prks.recovery_probe_id'),"
+                                    " to_regclass('prks.recovery_after')"), [(None, None, None)])
+        self.assert_refused("pending", verify_schema, self.conninfo, directory=directory)
+
+        result = migrate(self.conninfo, directory=directory)
+        self.assertEqual(result.applied, ("900_slow.sql", "910_after.sql"))
+        self.assertEqual(result.current, len(baseline))
+        files = load_schema_files(directory)
+        self.assertEqual(self.ledger(), [(f.version, f.name, f.sha256) for f in files])
+        self.assertEqual(self.query("SELECT id FROM prks.recovery_probe ORDER BY id"), [(1,), (2,)])
+        verify_schema(self.conninfo, directory=directory)
+        self.assertEqual(migrate(self.conninfo, directory=directory).applied, ())
