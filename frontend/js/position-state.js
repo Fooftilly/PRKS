@@ -16,11 +16,24 @@
  */
 (function (root) {
     'use strict';
+    const reconcileCore = root.prksSyncReconcile ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./sync-reconcile.js') : null);
 
     const FIELDS = root.PRKS_LOCAL_POSITION_FIELDS ||
         Object.freeze(['name', 'description']);
 
     const LABELS = Object.freeze({ name: 'Position name', description: 'Description' });
+
+    const pythonWords = root.prksPythonWords ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./python-text.js').pythonWords : null);
+
+    /* What the server stores for a field value (position_rules.canonical_wire). */
+    function canonicalFieldValue(field, value) {
+        const text = String(value == null ? '' : value);
+        return field === 'name' ? pythonWords(text) : text;
+    }
 
     function isSupportedField(field) {
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
@@ -249,7 +262,8 @@
      * Position whose revisions this device has never read would silently
      * overwrite whatever another device wrote. A Position created here and
      * never sent is the exception -- its construction payload IS the base, at
-     * revision 0, which is known rather than assumed.
+     * revision 0, which is known rather than assumed. A field whose pair is
+     * not known is null.
      */
     async function acknowledgedPositionBase(positionId, operations) {
         if (typeof positionId !== 'string' || !positionId) return null;
@@ -258,19 +272,109 @@
             return observedPositionFields(catalogRowFromOp(creating),
                 newPositionState(positionId));
         }
-        let state = null;
+        const read = await readStateSafely(positionId, undefined);
+        /* Offline, two cached reads are not one snapshot: a revisions read can
+         * reach the server while the record read does not, or refresh without
+         * it, and pair newer revisions with older values. The base offline is
+         * the pair this device last read together. */
+        if (read.source !== 'server') return shownEditBase(positionId);
+        if (!read.value) return null;
+        const base = await serverPair(positionId, read.value);
+        if (base) await cacheEditBase(positionId, base);
+        return base;
+    }
+
+    async function readStateSafely(positionId, options) {
         try {
-            const result = await readPositionState(positionId);
-            state = result && result.value;
-        } catch (_e) { state = null; }
-        if (!state) return null;
+            const result = await readPositionState(positionId, options);
+            return { value: (result && result.value) || null, source: result && result.source };
+        } catch (_e) {
+            return { value: null, source: null };
+        }
+    }
+
+    /* The record and the revisions read from the server as one pair. */
+    async function serverPair(positionId, state) {
+        let position = null;
+        try {
+            const cached = await root.prksOfflineReadEntity('position', positionId,
+                '/api/positions/' + encodeURIComponent(positionId),
+                /* A record read joined to an older flight would predate the
+                 * revisions while still answering from the server. */
+                { requestPolicy: { dedupe: false } });
+            /* Values from the cache may be older than the revisions, so they form no base. */
+            position = cached && cached.source === 'server' ? cached.value : null;
+        } catch (_e) { position = null; }
+        if (!position) return null;
+        /* Revisions unchanged across the record read prove its values are at them. */
+        const after = await readStateSafely(positionId, { requestPolicy: { dedupe: false } });
+        if (after.source !== 'server' || !after.value || !after.value.fields) return null;
+        const base = observedPositionFields(position, state);
+        /* A field whose revision moved during the record read has no known pair. */
+        for (const name of FIELDS) {
+            const a = state.fields[name];
+            const b = after.value.fields[name];
+            if (!a || !b || a.revision !== b.revision) base[name] = null;
+        }
+        return base;
+    }
+
+    /* The kind under which an edit base read as one pair is kept for offline Edit. */
+    const POSITION_EDIT_BASE = 'position-edit-base';
+
+    async function cachedEditBase(positionId) {
+        let held = null;
+        try {
+            held = typeof root.prksOfflinePeekEntity === 'function'
+                ? await root.prksOfflinePeekEntity(POSITION_EDIT_BASE, positionId) : null;
+        } catch (_e) { held = null; }
+        if (!held || held.position_id !== positionId || !held.fields || typeof held.fields !== 'object') return null;
+        const base = {};
+        for (const name of FIELDS) {
+            const entry = held.fields[name];
+            if (entry === null) { base[name] = null; continue; }
+            if (!entry || typeof entry.value !== 'string' || !reconcileCore.isRevision(entry.revision)) return null;
+            base[name] = { value: entry.value, revision: entry.revision };
+        }
+        return base;
+    }
+
+    /* The cached edit base, where the cached detail shows it. A Save offline
+     * has no form of its own to compare: the user saw the cached detail, so a
+     * pair it does not show would decide the edit on a value nobody here saw. */
+    async function shownEditBase(positionId) {
+        const base = await cachedEditBase(positionId);
+        if (!base) return null;
         let position = null;
         try {
             const cached = await root.prksOfflineReadEntity('position', positionId,
                 '/api/positions/' + encodeURIComponent(positionId), {});
             position = cached && cached.value;
         } catch (_e) { position = null; }
-        return position ? observedPositionFields(position, state) : null;
+        if (!position) return null;
+        for (const name of FIELDS) {
+            const shown = position[name] == null ? '' : String(position[name]);
+            if (base[name] && base[name].value !== shown) base[name] = null;
+        }
+        return base;
+    }
+
+    /* Merged in one store transaction, so a newer pair another tab
+     * published or acknowledged meanwhile is kept. */
+    async function cacheEditBase(positionId, base) {
+        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        try {
+            await root.prksOfflineMergeEntity(POSITION_EDIT_BASE, positionId, function (held) {
+                const kept = held && held.position_id === positionId && held.fields &&
+                    typeof held.fields === 'object' ? held.fields : {};
+                const fields = {};
+                for (const name of FIELDS) {
+                    fields[name] = base[name] ? reconcileCore.newerEditBase(kept[name], base[name])
+                        : (kept[name] === undefined ? null : kept[name]);
+                }
+                return { position_id: positionId, fields: fields };
+            });
+        } catch (_e) { /* the next online Save writes it again */ }
     }
 
     /** What this editing session changed, measured against what it was showing. */
@@ -380,6 +484,7 @@
         PRKS_POSITION_FIELDS: FIELDS,
         PRKS_POSITION_FIELD_LABELS: LABELS,
         prksIsSupportedPositionField: isSupportedField,
+        prksCanonicalPositionFieldValue: canonicalFieldValue,
         prksPositionRowFromOp: catalogRowFromOp,
         prksPendingPositionCreates: pendingCreates,
         prksPendingPositionDeletions: pendingDeletions,

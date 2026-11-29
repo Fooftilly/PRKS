@@ -19,7 +19,8 @@ function queryOf(hash: string): URLSearchParams {
 
 describe('search query codec', () => {
   it('rejects an empty search', () => {
-    for (const input of [null, undefined, {}, route({}), route({ q: '  ', tag: '', any: '0' })]) {
+    const notARecord = Object.assign(() => undefined, { q: 'on a function' })
+    for (const input of [null, undefined, {}, 'q', notARecord, route({}), route({ q: '  ', tag: '', any: '0' })]) {
       const parsed = definitionFromRoute(input)
       expect(parsed.ok).toBe(false)
       if (!parsed.ok) {
@@ -37,11 +38,17 @@ describe('search query codec', () => {
       ok: true,
       definition: { mode: 'all', q: 'critical theory', tag: '', author: '', publisher: '' },
     })
-    expect(definitionFromRoute(route({ any: ' TRUE ', q: 'x' })).ok).toBe(true)
-    expect(definitionFromRoute(route({ any: 'yes', q: 'x' })).ok).toBe(true)
+    for (const any of [' TRUE ', ' yes ']) {
+      const spaced = definitionFromRoute(route({ any, q: 'x' }))
+      expect(spaced.ok && spaced.definition.mode).toBe('all')
+    }
     const bare = definitionFromRoute({ q: 'from the route object itself', any: '1' })
     expect(bare.ok && bare.definition.mode).toBe('all')
     expect(bare.ok && bare.definition.q).toBe('from the route object itself')
+    for (const params of [null, 'not params']) {
+      const fallback = definitionFromRoute({ params, q: 'top level' })
+      expect(fallback.ok && fallback.definition.q).toBe('top level')
+    }
   })
 
   it('accepts a tag search and an advanced search', () => {
@@ -116,6 +123,8 @@ describe('search query codec', () => {
       '#/search?' + new URLSearchParams({ any: '1', q: 'spaced' }).toString(),
     )
     expect(hashFromDefinition(null)).toBe('#/search?')
+    expect(hashFromDefinition({ mode: 'all', q: '' })).toBe('#/search?any=1')
+    expect(hashFromDefinition({ mode: 'tag', tag: '', author: 'A', publisher: '' })).toBe('#/search?author=A')
     expect(hashFromDefinition({ mode: 'tag', tag: 'T', author: 'A', publisher: 'P' }).includes('tag=')).toBe(true)
   })
 
@@ -152,7 +161,10 @@ describe('search query codec', () => {
     )
     expect(summaryText(tag.ok ? tag.definition : null)).toBe('Tag: Frankfurt School · Publisher: Verso')
     expect(summaryText({ mode: 'tag', tag: 'T', author: 'A', publisher: '' })).toBe('Tag: T · Author: A')
+    expect(summaryText({ mode: 'advanced', q: 'k', publisher: 'P' })).toBe('Keywords: k · Publisher: P')
     expect(summaryText({ mode: 'all', q: '  x  ' })).toBe('All:   x  ')
+    expect(summaryText({ mode: 'all' })).toBe('All: ')
+    expect(summaryText({ mode: 'tag' })).toBe('Tag: ')
     expect(summaryText({})).toBe('')
     expect(summaryText(null)).toBe('')
   })

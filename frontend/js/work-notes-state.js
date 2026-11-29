@@ -611,6 +611,7 @@
         prksRefreshPendingWorkNotes: refreshPending,
         prksReadPendingWorkNotesSnapshot: readPendingSnapshot,
         prksPendingWorkNoteText: pendingText,
+        prksPendingWorkNoteRows: function (workId, kind) { return noteOperations(pendingRows, workId, kind); },
         prksApplyPendingWorkNotes: function (work) { return effectiveNoteWork(work, pendingRows); },
         prksRememberWorkNotesCanonical: rememberCanonical,
         prksEnsureWorkNotesBase: ensureBase,

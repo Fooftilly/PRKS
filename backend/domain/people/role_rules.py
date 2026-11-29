@@ -32,6 +32,7 @@ acknowledged. A conflict exists only when the server's state and the desired
 state actually differ across a revision the device did not see.
 """
 import json
+from typing import Any
 
 SCOPE_TYPE = "work-person-role"
 
@@ -135,7 +136,7 @@ def credit_promotable_as_alias(credit_name):
 CARRIES_CREDIT = ("ADD_WORK_PERSON_ROLE", "SET_WORK_PERSON_ROLE_CREDIT")
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     payload = op["payload"]
     expected = {"person_id", "role_type"}
     if op["operation"] in CARRIES_CREDIT:

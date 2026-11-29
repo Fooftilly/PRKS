@@ -114,7 +114,7 @@ def normalize_annotation_list(items: Any) -> list[dict]:
     return out
 
 
-def normalize_annotation(item: dict) -> dict:
+def normalize_annotation(item: dict[str, Any]) -> dict[str, Any]:
     """Return first-class columns plus leftover geometry for one annotation."""
     if _holds_non_finite(item):
         # The id, type and colour are kept as text: str() made NaN "nan".
