@@ -112,6 +112,16 @@ export function changedAliasesNotice(name: string, aliases: readonly string[]): 
   )
 }
 
+/** A stale Rename prompt shows the name another tab or device gave. */
+export function changedNameNotice(name: string): string {
+  const label = name.length > NOTICE_PREVIEW_CHARS ? name.slice(0, NOTICE_PREVIEW_CHARS) + '…' : name
+  return (
+    'Not saved: this concept name changed in another tab or on another device after you ' +
+    'started editing. The current name is “' + label + '”. Your name is below. Save renames ' +
+    'the concept to it deliberately; Cancel keeps the current name.'
+  )
+}
+
 /** Fail closed when a required durable Concept API is not on window. */
 function requireDurableApi<T>(fn: T | undefined, label: string): T {
   if (typeof fn !== 'function') {
@@ -145,29 +155,53 @@ export function browserConceptIntents(
     },
 
     async rename(concept) {
-      const next = await promptText({
-        title: 'Rename Concept',
-        defaultValue: concept.name || '',
-        okLabel: 'Save',
-      })
-      if (next == null || !String(next).trim()) return
-      if (!owner || typeof owner.isCurrent !== 'function' || !owner.isCurrent(generation)) return
+      /* The name is pinned when the prompt opens, and the prompt shows it: a
+       * name another device gave since is not silently replaced at Save. */
+      let session: ConceptAliasesEdit | null
       try {
-        const update = requireDurableApi(window.updateConcept, 'updateConcept')
-        await update(concept.id, { name: String(next).trim() })
-        refreshDetail(owner, generation, concept.id)
+        const begin = requireDurableApi(window.prksBeginConceptAliasesEdit, 'prksBeginConceptAliasesEdit')
+        session = await begin(concept.id)
       } catch (err) {
-        if (!owner.isCurrent(generation)) return
-        const alertFn = window.prksAlertDialog
-        if (typeof alertFn === 'function') {
-          await alertFn({
-            title: 'Could not rename',
-            message: (err && typeof err === 'object' && 'message' in err
-              ? String((err as { message?: unknown }).message || '')
-              : '') || '',
-          })
-        }
+        await reportFailure(owner, generation, concept.id, err, 'Could not rename')
+        return
       }
+      if (!session) {
+        await reportFailure(owner, generation, concept.id, new Error(BASE_UNAVAILABLE), 'Could not rename')
+        return
+      }
+      if (!ownsDetail(owner, generation, concept.id)) return
+      let draft = session.name
+      let notice = ''
+      for (;;) {
+        const next = await promptText({
+          title: 'Rename Concept',
+          message: notice || undefined,
+          defaultValue: draft,
+          okLabel: 'Save',
+        })
+        if (next == null || !String(next).trim()) return
+        if (!ownsDetail(owner, generation, concept.id)) return
+        try {
+          const update = requireDurableApi(window.updateConcept, 'updateConcept')
+          await update(concept.id, { name: String(next).trim() }, { identityEdit: session })
+          break
+        } catch (err) {
+          if (errorCode(err) !== 'changed_elsewhere') {
+            await reportFailure(owner, generation, concept.id, err, 'Could not rename')
+            return
+          }
+        }
+        const fresh = await window.prksBeginConceptAliasesEdit?.(concept.id)
+        if (!ownsDetail(owner, generation, concept.id)) return
+        if (!fresh) {
+          await reportFailure(owner, generation, concept.id, new Error(BASE_UNAVAILABLE), 'Could not rename')
+          return
+        }
+        session = fresh
+        draft = next
+        notice = changedNameNotice(fresh.name)
+      }
+      refreshDetail(owner, generation, concept.id)
     },
 
     async remove(concept) {

@@ -1254,15 +1254,21 @@ async function updateConcept(id, payload, options) {
         }
     }
     if (Object.prototype.hasOwnProperty.call(src, 'name')) {
-        const observed = await prksAcknowledgedConceptIdentity(id, ops);
+        /* `options.identityEdit` is the session `prksBeginConceptAliasesEdit`
+         * returned when the Rename prompt opened, with the name it showed. A
+         * base read now could hold a name another device gave that the prompt
+         * never showed, and the rename would replace it. The alias set the
+         * session showed travels unchanged: the server adds the old name to
+         * it when the name moves. */
+        const identityEdit = options && options.identityEdit;
+        if (!identityEdit) throw new Error('A rename needs the identity its prompt opened on.');
+        const observed = await prksConceptAliasesSaveBase(id, identityEdit, ops);
         if (!observed) throw prksConceptBaseUnavailable();
-        /* The alias set travels unchanged: the server adds the old name to it
-         * when the identity actually moves, exactly as the ordinary PATCH
-         * always did. */
         try {
-            await prksSetConceptIdentityDurably(
-                id, String(src.name == null ? '' : src.name), observed.aliases, observed);
+            await prksSetConceptIdentityDurably(id, String(src.name == null ? '' : src.name),
+                identityEdit.value, observed, identityEdit.expected.identity);
         } catch (error) {
+            if (error && error.prksBusyForeign) throw prksConceptChangedElsewhere();
             throw new Error(prksConceptSaveMessage(error, 'rename this concept'));
         }
     }

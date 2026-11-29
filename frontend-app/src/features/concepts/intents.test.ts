@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { browserConceptIntents, changedAliasesNotice, changedElsewhereNotice } from './intents'
+import { browserConceptIntents, changedAliasesNotice, changedElsewhereNotice, changedNameNotice } from './intents'
 import type { ConceptAliasesEdit, ConceptDefinitionEdit, ConceptDetail } from './types'
 
 afterEach(() => {
@@ -145,6 +145,49 @@ describe('browserConceptIntents', () => {
     expect(alerts).toHaveLength(1)
     expect(alerts[0]?.title).toBe('Cannot delete Concept')
     expect(alerts[0]?.message).toContain('deleteConcept is unavailable')
+  })
+
+  describe('rename', () => {
+    it('opens on the pinned name, not stale painted route data, and saves against it', async () => {
+      const session = aliasSession('Current', ['alias-A'], 2)
+      window.prksBeginConceptAliasesEdit = vi.fn(async () => session)
+      const prompts: Array<{ defaultValue?: string }> = []
+      window.prksPromptTextDialog = vi.fn(async opts => {
+        prompts.push(opts)
+        return '  Renamed  '
+      })
+      window.prksTabContextOwnsEntityRoute = () => true
+      window.prksNavigate = vi.fn()
+      const update = vi.fn(async () => ({ id: 'C1' }))
+      window.updateConcept = update
+      await browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 6)
+        .rename(concept({ name: 'stale-painted' }))
+      expect(prompts[0]?.defaultValue).toBe('Current')
+      expect(update).toHaveBeenCalledWith('C1', { name: 'Renamed' }, { identityEdit: session })
+    })
+
+    it('retains the typed name and shows the newer name after another device renamed it', async () => {
+      const old = aliasSession('Original', [], 0)
+      const renamed = aliasSession('Elsewhere', ['Original'], 1)
+      window.prksBeginConceptAliasesEdit = vi.fn()
+        .mockResolvedValueOnce(old).mockResolvedValueOnce(renamed)
+      const prompts: Array<{ defaultValue?: string; message?: string }> = []
+      window.prksPromptTextDialog = vi.fn(async opts => {
+        prompts.push(opts)
+        return 'Mine'
+      })
+      window.prksTabContextOwnsEntityRoute = () => true
+      window.prksNavigate = vi.fn()
+      const update = vi.fn().mockRejectedValueOnce(changedElsewhereError())
+        .mockResolvedValueOnce({ id: 'C1' })
+      window.updateConcept = update
+      await browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 7).rename(concept())
+      expect(prompts).toHaveLength(2)
+      expect(prompts[1]?.defaultValue).toBe('Mine')
+      expect(prompts[1]?.message).toBe(changedNameNotice('Elsewhere'))
+      expect(update).toHaveBeenNthCalledWith(1, 'C1', { name: 'Mine' }, { identityEdit: old })
+      expect(update).toHaveBeenNthCalledWith(2, 'C1', { name: 'Mine' }, { identityEdit: renamed })
+    })
   })
 
   describe('editAliases (#784)', () => {

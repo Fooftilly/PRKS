@@ -491,7 +491,10 @@ interface Window {
   updateConcept?: (
     id: string,
     body: { name?: string; description?: string },
-    options?: { definitionEdit?: import('./src/features/concepts/types').ConceptDefinitionEdit },
+    options?: {
+      definitionEdit?: import('./src/features/concepts/types').ConceptDefinitionEdit
+      identityEdit?: import('./src/features/concepts/types').ConceptAliasesEdit
+    },
   ) => Promise<unknown>
   prksBeginConceptDefinitionEdit?: (
     conceptId: string,

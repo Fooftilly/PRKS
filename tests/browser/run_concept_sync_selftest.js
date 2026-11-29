@@ -17,6 +17,7 @@ const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 const { createPrksOfflineStore } = require("../../frontend/js/offline-store.js");
 const { createPrksOfflineRuntime } = require("../../frontend/js/offline-runtime.js");
+const readOrder = require("./lib/read_order.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/concept-state.js");
 
@@ -571,7 +572,9 @@ async function anEditorWithNoKnownBaseDoesNotOpen() {
  * the cached base would pair the new revision with the old text (#568). */
 async function aFailedTextWriteDoesNotPublishTheRevision() {
     const id = "C-" + "4".repeat(32);
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    /* The cached text was read before the operation, so the ACK proves it stale and writes it. */
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
     const state = globalThis.prksNewConceptState(id, { name: "Systems" });
     state.fields.description = { value: "Old", revision: 2 };
     await cache.putEntity("concept", id, { id: id, name: "Systems", description: "Old" });
@@ -582,11 +585,11 @@ async function aFailedTextWriteDoesNotPublishTheRevision() {
             ? Promise.reject(new Error("quota"))
             : cache.putEntity(kind, entityId, value, token)),
     });
-    const offline = createPrksOfflineRuntime({ store: flaky, window: null,
+    const offline = createPrksOfflineRuntime({ store: flaky, window: null, syncOrder: readOrder.syncOrder,
         prksRequest: async () => { throw new Error("no reads in this scenario"); } });
     const ack = { code: "ACKNOWLEDGED", concept_id: id, field: "description",
         changed: true, server_revision: 3, value_omitted: true };
-    const op = { entity_id: id, payload: { field: "description", value: "New" } };
+    const op = readOrder.operation({ entity_id: id, payload: { field: "description", value: "New" } });
 
     assert.equal(await offline.reconcileConceptField(ack, op), false,
         "the acknowledgement stays unreconciled, so it is retried");

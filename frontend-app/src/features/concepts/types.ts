@@ -50,7 +50,7 @@ export interface ConceptDetail {
 export type ConceptIndexAvailability = 'ready' | 'unavailable'
 export type ConceptDetailAvailability = 'ready' | 'unavailable' | 'not-found'
 
-/** Pinned name/alias aggregate as seen when the Search keys editor opens. */
+/** Pinned name/alias aggregate as seen when the Search keys editor or the Rename prompt opens. */
 export interface ConceptAliasesEdit {
   readonly concept_id: string
   readonly name: string
