@@ -170,9 +170,10 @@ const templateAnalyses = new WeakMap();
  *
  * Vue decodes character references (`&amp;&amp;`, `&quot;`) before it parses
  * a directive value, so the source is decoded the same way, with a map from
- * each decoded character to its source offset. The result is null when the
- * second parse fails or does not match the template AST: the caller then
- * reports the expression instead of guessing.
+ * each decoded character to its source offset. The result is null when a
+ * reference cannot be decoded exactly, the second parse fails, or its
+ * identifiers differ from the template AST in either direction: the caller
+ * then reports the expression instead of guessing.
  */
 function templateLocals(container, sourceCode) {
   if (templateAnalyses.has(container)) return templateAnalyses.get(container);
@@ -188,18 +189,20 @@ function analyzeTemplate(container, sourceCode) {
   if (!expression || (expression.type.startsWith('V') && expression.type !== 'VOnExpression')) return locals;
   if (!parser) return null;
   const decoded = decodeReferences(sourceCode.text, expression.range[0], expression.range[1]);
+  if (!decoded) return null;
   // A plain expression is parenthesized so that `{ ... }` stays an object.
   const statements = expression.type === 'VOnExpression';
   const prefix = statements ? 0 : 1;
+  let ast;
   let scopeManager;
   try {
-    ({ scopeManager } = parser.parseForESLint(statements ? decoded.text : `(${decoded.text})`, {
+    ({ ast, scopeManager } = parser.parseForESLint(statements ? decoded.text : `(${decoded.text})`, {
       ecmaVersion: 'latest', sourceType: 'script', range: true, loc: true, filePath: 'template-expression.ts',
     }));
   } catch {
     return null;
   }
-  if (!scopeManager) return null;
+  if (!ast || !scopeManager) return null;
   const byStart = new Map();
   walk(expression, (node) => {
     if (node.type === 'Identifier') byStart.set(node.range[0], node);
@@ -208,6 +211,17 @@ function analyzeTemplate(container, sourceCode) {
     const id = byStart.get(decoded.at[node.range[0] - prefix]);
     return id && id.name === node.name ? id : null;
   };
+  // Both parses must hold the same identifiers at the same places, both ways.
+  // A shorthand property holds one identifier twice, so places are compared, not nodes.
+  const parsed = new Set();
+  let matched = true;
+  walk(ast, (node) => {
+    if (node.type !== 'Identifier') return;
+    const id = toTemplate(node);
+    if (id) parsed.add(id);
+    else matched = false;
+  });
+  if (!matched || parsed.size !== byStart.size) return null;
   for (const scope of scopeManager.scopes) {
     for (const ref of scope.references) {
       const id = toTemplate(ref.identifier);
@@ -223,30 +237,33 @@ function analyzeTemplate(container, sourceCode) {
   return locals;
 }
 
-const CHARACTER_REFERENCES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+const CHARACTER_REFERENCES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 /**
- * The text of `source` from `start` to `end` with `;`-terminated character
- * references decoded, and `at[i]`, the source offset of decoded character `i`.
- * Anything else stays as written; a mismatch with Vue's decoding then fails
- * the AST check in `analyzeTemplate`.
+ * The text of `source` from `start` to `end` with character references
+ * decoded, and `at[i]`, the source offset of decoded character `i`; or null.
+ * Only references whose meaning is the same in every HTML decoder are
+ * decoded: the named ones above and numeric references to printable ASCII,
+ * each with its `;`. Any other `&` followed by a name or `#` (an unknown
+ * name, `&NewLine;`, a form without `;`) gives null, because Vue may decode
+ * it differently.
  */
 function decodeReferences(source, start, end) {
   let text = '';
   const at = [];
   for (let i = start; i < end;) {
-    const match = source[i] === '&' ? /^&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]*));/.exec(source.slice(i, end)) : null;
-    const value = !match ? null
-      : match[1] ? String.fromCodePoint(Number(match[1]))
-        : match[2] ? String.fromCodePoint(Number.parseInt(match[2], 16))
-          : CHARACTER_REFERENCES[match[3]] ?? null;
-    if (value === null) {
+    if (source[i] !== '&' || !/[#A-Za-z0-9]/.test(source[i + 1] ?? '')) {
       text += source[i];
       at.push(i);
       i += 1;
       continue;
     }
-    for (let k = 0; k < value.length; k += 1) at.push(i);
+    const match = /^&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]*));/.exec(source.slice(i, end));
+    const code = match?.[1] ? Number(match[1]) : match?.[2] ? Number.parseInt(match[2], 16) : null;
+    const value = code !== null ? (code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : null)
+      : match ? CHARACTER_REFERENCES[match[3]] ?? null : null;
+    if (value === null) return null;
+    at.push(i);
     text += value;
     i += match[0].length;
   }

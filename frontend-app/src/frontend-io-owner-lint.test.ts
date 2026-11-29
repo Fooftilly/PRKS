@@ -216,11 +216,22 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
   it('reports a template expression it cannot analyze', async () => {
     const eslint = vue()
     const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
-    const code = '<script setup lang="ts">\nconst loc = { locks: [] }\nconst ok = true\n</script>\n<template>\n' +
-      '<button @click="() => { const n = ok &AMP;&AMP; loc; n.locks.length }">x</button>\n</template>\n'
-    const found = await violations(eslint, file, code)
-    expect(found).toHaveLength(1)
-    expect(found[0]?.message).toContain('cannot analyze this template expression')
+    const sfc = (expr: string) => '<script setup lang="ts">\nconst nav = navigator\nconst loc = { locks: [] }\nconst ok = true\n' +
+      `</script>\n<template>\n<button @click="${expr}">x</button>\n</template>\n`
+    // References this rule does not decode exactly as Vue does fail closed.
+    for (const expr of [
+      '() => { const n = ok &AMP;&AMP; loc; n.locks.length }',
+      // Vue reads `&NewLine;` as a line break, so the declaration is code, not comment text.
+      '() => { // c&NewLine;const n = nav; n.locks.query()\n}',
+      '() => { // c&NewLine;const n = loc; n.locks.length\n}',
+      '() => { const n = ok &amp&amp; nav; n.locks.query() }',
+      "() => { const n = nav; n.locks.request('&lsquo;k') }",
+      "() => { const n = nav; n.locks.request('&#233;') }",
+      '() => { const&Tab;n = nav; n.locks.query() }',
+    ]) {
+      const found = await violations(eslint, file, sfc(expr))
+      expect(found.some((message) => message.message.includes('cannot analyze this template expression')), expr).toBe(true)
+    }
   })
 
   it('rejects the same use in a classic JavaScript component', async () => {
