@@ -449,6 +449,8 @@ _SERVER_NOTE = """async ({id, text}) => {
 def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> None:
     """One offline Research Notes edit: queued, kept across a reload, sent on reconnect."""
     stage = "app_open"
+    # A fixed step label inside a check: Playwright's own error text is never reported.
+    step = ""
     context = None
     probe = None
     failed = False
@@ -459,17 +461,22 @@ def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> No
             allow_webkit_select_style_notices=(engine == "webkit"),
         )
         stage = "offline_edit_reload"
+        step = "service_worker"
         _wait_sw_active(page)
+        step = "open_work"
         page.evaluate("id => window.prksNavigate('#/works/' + id)", work_id)
         page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
             state="visible", timeout=30000
         )
         # A reload offline needs the Work in the offline store first.
+        step = "cache_work"
         _wait_entity_cached(page, "work", work_id)
+        step = "go_offline"
         # The same offline signal as the Chromium offline E2E helpers.
         context.set_offline(True)
         page.evaluate("() => prksOfflineNoteRequestFailure()")
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'", timeout=15000)
+        step = "type"
         note_text = f"PRKS cross-browser offline notes ({engine})"
         page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
         page.keyboard.press("Control+A")
@@ -477,38 +484,48 @@ def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> No
         page.wait_for_function(
             _EDITOR_HOLDS, arg={"id": work_id, "text": note_text}, timeout=15000
         )
+        step = "queue"
         page.evaluate(
             "() => window.prksFlushPendingWorkResearchNotes(window.prksGetFocusedTabContext())"
         )
         wait_for_async(page, _PENDING_NOTES, arg=1, timeout=25000)
+        step = "reload"
         page.reload(wait_until="domcontentloaded")
         page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
             state="visible", timeout=30000
         )
+        step = "reload_editor"
         page.wait_for_function(
             _EDITOR_HOLDS, arg={"id": work_id, "text": note_text}, timeout=30000
         )
+        step = "reload_queue"
         # The reloaded page must know it is offline, or a send could race the probe.
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'", timeout=15000)
         wait_for_async(page, _PENDING_NOTES, arg=1, timeout=25000)
         # Another browser context is not offline: the server must not hold the edit yet.
+        step = "server_held"
         probe = browser.new_context()
         held = probe.request.get(origin + "/api/works/" + work_id)
         if held.status != 200 or held.json().get("text_content") == note_text:
             raise AssertionError("an offline edit reached the server")
 
         stage = "offline_sync_reconnect"
+        step = "go_online"
         context.set_offline(False)
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
         page.wait_for_function("() => prksOfflineRuntimeState() === 'online'", timeout=15000)
+        step = "drain"
         wait_for_async(page, _PENDING_NOTES, arg=0, timeout=30000)
+        step = "server_note"
         wait_for_async(
             page, _SERVER_NOTE, arg={"id": work_id, "text": note_text}, timeout=30000
         )
+        step = "page_errors"
         _assert_no_page_errors(collector)
     except Exception as exc:
         failed = True
-        raise SmokeFailure(engine, stage, type(exc).__name__) from None
+        label = stage + "_" + step if step else stage
+        raise SmokeFailure(engine, label, type(exc).__name__) from None
     finally:
         if probe is not None:
             close_preserving_failure(probe, engine=engine, stage="probe_close", failed=failed)

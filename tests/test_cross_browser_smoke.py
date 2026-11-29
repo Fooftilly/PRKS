@@ -704,7 +704,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
         page_text = "PRKS cross-browser offline notes (firefox)"
         caught, events, _poll = self._offline(held_text=page_text)
         assert caught is not None
-        self.assertEqual((caught.stage, caught.cause_type), ("offline_edit_reload", "AssertionError"))
+        self.assertEqual((caught.stage, caught.cause_type), ("offline_edit_reload_server_held", "AssertionError"))
         self.assertNotIn(page_text, str(caught))
         self.assertNotIn(("set_offline", (False,)),
                          [(name, args) for name, args, _kwargs in events.mock_calls])
@@ -717,7 +717,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
         caught, _events, _poll = self._offline(wait=never_drains)
         assert caught is not None
         self.assertEqual((caught.engine, caught.stage, caught.cause_type),
-                         ("firefox", "offline_sync_reconnect", "TimeoutError"))
+                         ("firefox", "offline_sync_reconnect_drain", "TimeoutError"))
         self.assertNotIn("private-queued-note", str(caught))
 
 
