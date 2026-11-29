@@ -3,13 +3,15 @@
  * (local-store.js), drain (sync-runtime.js) and ACK reconciliation
  * (offline-runtime.js), against a server double that answers as the ledger
  * pinned by tests/pg/test_sync_ledger.py does. Families: Work and Folder Tag
- * links, Folder fields, Playlist fields.
+ * links, Folder fields, Playlist fields, Person Group fields.
  *
  * Playlist edits go through the real caller: an edit session pins its base
  * when it opens (prksPinPlaylistEdit), checks it with pinnedEdits at Save,
  * and saves through updatePlaylist, which settles the pin
- * (prksSettlePinnedPlaylistBase) before savePlaylistFields. Two tabs share
- * the device's queue and cache, and a session may stay open across drains.
+ * (prksSettlePinnedPlaylistBase) before savePlaylistFields. Group edits go
+ * through savePersonGroupEditor the same way, from a base pinned by
+ * prksPinPersonGroupEditBase. Two tabs share the device's queue and cache,
+ * and a session may stay open across drains.
  *
  * Every sequence checks, after each step:
  * - each op_id the server receives was queued by an edit, and a cancelled
@@ -37,8 +39,11 @@ require('../../frontend/js/folder-tag-state.js');
 require('../../frontend/js/folder-state.js');
 require('../../frontend/js/sync-runtime.js');
 require('../../frontend/js/playlist-state.js');
+require('../../frontend/js/person-state.js');
+require('../../frontend/js/person-group-state.js');
 globalThis.window = globalThis;
 const { updatePlaylist } = require('../../frontend/js/components/playlists.js');
+require('../../frontend/js/components/people-groups.js');
 
 const WORK = 'W-1';
 const FOLDER = 'F-1';
@@ -51,7 +56,8 @@ const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'una
  * other write commits, so a reconciler that ignores this one write retires
  * its row while the record keeps the older value (#1509). */
 const CACHE_KINDS = ['work', 'work-tag-options', 'folder', 'folder-tag-options', 'folder-state', 'folders:index',
-    'playlist', 'playlist-state', 'playlist-edit-base', 'playlists:index'];
+    'playlist', 'playlist-state', 'playlist-edit-base', 'playlists:index',
+    'person-group', 'person-group-state', 'person-group-edit-base', 'person-groups:index', 'people:index'];
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
 const PLAYLIST = 'PL-1';
 const PLAYLIST_FIELDS = ['title', 'description'];
@@ -70,12 +76,33 @@ const canonicalPlaylistValue = (field, value) => {
     const text = String(value == null ? '' : value).replace(PY_STRIP, '');
     return field === 'title' ? (text || 'Untitled playlist') : text;
 };
+const GROUP = 'PG-1';
+const GROUP_FIELDS = ['name', 'description'];
+/* group_rules.canonical_wire strips both fields. The editor refuses an
+ * empty name and trims the name with JavaScript `trim()` before it saves. */
+const GROUP_VALUES = { name: ['Alpha', 'Beta', ' Beta ', '\u0085Beta'],
+    description: ['', 'One', ' One', '\ufeffOne'] };
+const canonicalGroupValue = (_field, value) => String(value == null ? '' : value).replace(PY_STRIP, '');
 
 const tagRow = id => ({ id, name: 'Tag ' + id, color: null, aliases: [] });
 const linkScope = (owner, tag) => owner + ':' + tag;
 const fieldScope = field => 'field:' + field;
 const playlistScope = field => 'playlist:' + field;
+const groupScope = field => 'group:' + field;
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+/* The two editors that pin an edit base when they open. */
+const EDITORS = {
+    playlist: { label: 'Playlist', operation: 'SET_PLAYLIST_FIELD', id: PLAYLIST, fields: PLAYLIST_FIELDS,
+        values: PLAYLIST_VALUES, canonical: canonicalPlaylistValue, scope: playlistScope,
+        baseKind: 'playlist-edit-base', history: server => server.playlistHistory,
+        held: server => server.playlist },
+    group: { label: 'Person Group', operation: 'SET_PERSON_GROUP_FIELD', id: GROUP, fields: GROUP_FIELDS,
+        values: GROUP_VALUES, canonical: canonicalGroupValue, scope: groupScope,
+        baseKind: 'person-group-edit-base', history: server => server.groupHistory,
+        held: server => server.group },
+};
+const editorOf = op => Object.values(EDITORS).find(editor => editor.operation === op.operation) || null;
 
 /* The fake IndexedDB settles each request on a zero-delay timer; an
  * immediate keeps the same order without the 1 ms timer floor. */
@@ -105,6 +132,9 @@ function createServer() {
         [f, { value: canonicalPlaylistValue(f, PLAYLIST_VALUES[f][0]), revision: 0 }]));
     /* The value each Playlist field held at each revision. */
     const playlistHistory = new Map(PLAYLIST_FIELDS.map(f => [f, [playlist.get(f).value]]));
+    const group = new Map(GROUP_FIELDS.map(f =>
+        [f, { value: canonicalGroupValue(f, GROUP_VALUES[f][0]), revision: 0 }]));
+    const groupHistory = new Map(GROUP_FIELDS.map(f => [f, [group.get(f).value]]));
     const ledger = new Map();
     const received = [];
     const applied = new Set();
@@ -171,7 +201,28 @@ function createServer() {
             value_omitted: true })];
     }
 
-    const DECIDE = { SET_FOLDER_FIELD: decideField, SET_PLAYLIST_FIELD: decidePlaylistField };
+    /* backend/domain/people/groups.py apply_field_operation. */
+    function decideGroupField(op) {
+        const { field } = op.payload;
+        const desired = canonicalGroupValue(field, op.payload.value);
+        const held = group.get(field);
+        const body = { group_id: op.entity_id, field };
+        if (op.base_revision > held.revision) {
+            return [400, Object.assign(body, { code: 'FUTURE_REVISION', current_revision: held.revision,
+                current_value: held.value, requested_value: desired })];
+        }
+        if (op.base_revision < held.revision && held.value !== desired) {
+            return [409, Object.assign(body, { code: 'REVISION_CONFLICT', current_revision: held.revision,
+                current_value: held.value, requested_value: desired })];
+        }
+        const changed = held.value !== desired;
+        if (changed) { held.value = desired; held.revision += 1; groupHistory.get(field).push(desired); }
+        return [200, Object.assign(body, { code: 'ACKNOWLEDGED', server_revision: held.revision, changed,
+            value_omitted: true })];
+    }
+
+    const DECIDE = { SET_FOLDER_FIELD: decideField, SET_PLAYLIST_FIELD: decidePlaylistField,
+        SET_PERSON_GROUP_FIELD: decideGroupField };
 
     /** One delivery of an envelope: the ledger answers a replay, else the family decides once. */
     function serve(op) {
@@ -193,6 +244,16 @@ function createServer() {
 
     /** Another device changes one scope. */
     function remoteEdit(scope, choose) {
+        if (scope.startsWith('group:')) {
+            const name = scope.slice(6);
+            const held = group.get(name);
+            const others = Array.from(new Set(GROUP_VALUES[name].map(v => canonicalGroupValue(name, v))))
+                .filter(v => v !== held.value);
+            held.value = others[Math.floor(choose() * others.length)];
+            held.revision += 1;
+            groupHistory.get(name).push(held.value);
+            return;
+        }
         if (scope.startsWith('playlist:')) {
             const name = scope.slice(9);
             const held = playlist.get(name);
@@ -215,7 +276,8 @@ function createServer() {
         link.revision += 1;
     }
 
-    return { links, fields, playlist, playlistHistory, ledger, received, applied, reused, serve, remoteEdit };
+    return { links, fields, playlist, playlistHistory, group, groupHistory, ledger, received, applied, reused, serve,
+        remoteEdit };
 }
 
 /* ---- the device: one durable queue, one cache, replaceable owners ---- */
@@ -244,6 +306,7 @@ async function createDevice(server) {
         folder: (data, op) => offline.reconcileFolderTag(data, op),
         field: (data, op) => offline.reconcileFolderField(data, op),
         playlist: (data, op) => offline.reconcilePlaylistField(data, op),
+        group: (data, op) => offline.reconcilePersonGroupField(data, op),
     };
     function family(handler, reconcile) {
         return Object.assign({}, handler, { reconcile: async (data, op) => {
@@ -258,13 +321,14 @@ async function createDevice(server) {
         ADD_FOLDER_TAG: folderTags, REMOVE_FOLDER_TAG: folderTags,
         SET_FOLDER_FIELD: family(globalThis.prksFolderFieldSyncHandler, reconcilers.field),
         SET_PLAYLIST_FIELD: family(globalThis.prksPlaylistFieldSyncHandler, reconcilers.playlist),
+        SET_PERSON_GROUP_FIELD: family(globalThis.prksPersonGroupFieldSyncHandler, reconcilers.group),
     };
     const device = {
         server, store, cache, factory, delivered, reconcilers,
         online: true, fault: 'none', hung: false,
         created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
         sent: new Map(), drifted: [], unavailable: new Set(),
-        runtime: null, tabs: {}, pinSource: 'cache', remoteTouched: new Set(),
+        runtime: null, tabs: {}, groupTabs: {}, pinSource: 'cache', remoteTouched: new Set(),
         advance(ms) { clock += ms; },
     };
     device.newOwner = function () {
@@ -315,6 +379,7 @@ async function createDevice(server) {
         const held = await cache.getEntity(kind, id);
         return { value: held ? held.value : null, source: device.pinSource };
     };
+    globalThis.prksOfflineInvalidateEntity = (kind, id) => cache.deleteEntity(kind, id);
     return device;
 }
 
@@ -349,6 +414,12 @@ async function read(device, part) {
             description: server.playlist.get('description').value, original_url: null };
         await cache.putEntity('playlist', PLAYLIST, Object.assign({ items: [{ id: WORK }] }, row));
         await cache.putList('playlists:index', [row]);
+        const groupRow = { id: GROUP, name: server.group.get('name').value,
+            description: server.group.get('description').value, parent_id: null, member_count: 0 };
+        await cache.putEntity('person-group', GROUP, Object.assign({ parent: null, members: [] }, groupRow));
+        await cache.putList('person-groups:index', [groupRow]);
+        /* A People row embeds a chip with the Group name. */
+        await cache.putList('people:index', [{ id: 'P-1', name: 'Person', groups: [{ id: GROUP, name: groupRow.name }] }]);
     }
     if (wants('projection')) {
         await cache.putEntity('work-tag-options', WORK, options('work', 'work_id', WORK));
@@ -360,6 +431,10 @@ async function read(device, part) {
             title: { revision: server.playlist.get('title').revision },
             description: { revision: server.playlist.get('description').revision },
             original_url: { revision: 0 } }, order_revision: 0 });
+        await cache.putEntity('person-group-state', GROUP, { group_id: GROUP, fields: {
+            name: { revision: server.group.get('name').revision },
+            description: { revision: server.group.get('description').revision },
+            parent_id: { revision: 0 } }, members: [] });
     }
     for (const stale of Array.from(device.remoteSinceRead)) {
         if (wants(stale.split('|')[1])) device.remoteSinceRead.delete(stale);
@@ -370,11 +445,12 @@ async function read(device, part) {
 
 const unsettled = op => op && op.status !== 'acknowledged';
 function scopeOf(op) {
-    if (op.operation === 'SET_PLAYLIST_FIELD') return playlistScope(op.payload.field);
+    const editor = editorOf(op);
+    if (editor) return editor.scope(op.payload.field);
     return op.operation === 'SET_FOLDER_FIELD' ? fieldScope(op.payload.field)
         : linkScope(op.entity_type, op.payload.tag_id);
 }
-const intentOf = op => (op.operation === 'SET_FOLDER_FIELD' || op.operation === 'SET_PLAYLIST_FIELD'
+const intentOf = op => (op.operation === 'SET_FOLDER_FIELD' || editorOf(op)
     ? op.payload.value : op.operation.startsWith('ADD_'));
 
 /* ---- steps ---- */
@@ -414,21 +490,47 @@ async function openPlaylist(device, tab, online) {
         const detail = globalThis.prksEffectivePlaylistDetail(cached.value, await device.store.listOperations());
         const shown = Object.fromEntries(PLAYLIST_FIELDS.map(name => [name, detail[name] == null ? '' : detail[name]]));
         const pin = await globalThis.prksPinPlaylistEdit(PLAYLIST, Object.assign({}, shown));
-        /* Only another writer makes a field's base unknown: a field no other
-         * device changed MUST be pinned once the base is known at all, unless
-         * an unsent edit of it was measured from a revision another tab has
-         * moved past, which the server will refuse. */
         const rows = await device.store.listOperations();
-        for (const name of PLAYLIST_FIELDS) {
-            const held = device.server.playlist.get(name);
-            const conflicted = rows.some(op => unsettled(op) && scopeOf(op) === playlistScope(name) &&
-                op.base_revision < held.revision && canonicalPlaylistValue(name, op.payload.value) !== held.value);
-            if (pin && pin[name] === null && !conflicted && !device.remoteTouched.has(playlistScope(name))) {
-                throw new Error('Edit pinned no base for Playlist ' + name + ' that only this device changed');
-            }
+        assertPinnedOwnFields(device, EDITORS.playlist, pin, rows);
+        device.tabs[tab] = { shown, pin, seen: rows.map(op => op.op_id) };
+        return pin ? 'pinned' : 'no base';
+    } finally {
+        device.pinSource = 'cache';
+    }
+}
+
+/* Only another writer makes a field's base unknown: a field no other device
+ * changed MUST be pinned once the base is known at all, unless an unsent edit
+ * of it was measured from a revision another tab has moved past, which the
+ * server will refuse. */
+function assertPinnedOwnFields(device, editor, pin, rows) {
+    if (!pin) return;
+    if (pin.prksDeleted) throw new Error('Edit read the ' + editor.label + ' as deleted');
+    for (const name of editor.fields) {
+        const held = editor.held(device.server).get(name);
+        const scope = editor.scope(name);
+        const conflicted = rows.some(op => unsettled(op) && scopeOf(op) === scope &&
+            op.base_revision < held.revision && editor.canonical(name, op.payload.value) !== held.value);
+        if (pin[name] === null && !conflicted && !device.remoteTouched.has(scope)) {
+            throw new Error('Edit pinned no base for ' + editor.label + ' ' + name + ' that only this device changed');
         }
-        const seen = rows.map(op => op.op_id);
-        device.tabs[tab] = { shown, pin, seen };
+    }
+}
+
+/** Open a Person Group edit session in `tab`: the form shows the effective detail and pins its base. */
+async function openGroup(device, tab, online) {
+    if (online) await read(device, 'all');
+    device.pinSource = online ? 'server' : 'cache';
+    try {
+        const cached = await device.cache.getEntity('person-group', GROUP);
+        if (!cached) { device.groupTabs[tab] = null; return 'no detail'; }
+        const rows = await device.store.listOperations();
+        const detail = globalThis.prksEffectivePersonGroupDetail(cached.value, rows, [], null);
+        const shown = { name: String(detail.name || ''), description: String(detail.description || ''), parent_id: '' };
+        /* What prksReadPersonGroupEditPin does, without its catch: a throw here is a harness fault. */
+        const pin = await globalThis.prksPinPersonGroupEditBase(GROUP, Object.assign({}, shown), rows);
+        assertPinnedOwnFields(device, EDITORS.group, pin, rows);
+        device.groupTabs[tab] = { shown, pin, seen: rows.map(op => op.op_id) };
         return pin ? 'pinned' : 'no base';
     } finally {
         device.pinSource = 'cache';
@@ -453,29 +555,76 @@ async function trackOwed(device, scope) {
 
 /* The form never showed an unsent edit queued after it opened, unless
  * that edit has the text and base it shows: replacing one would drop it. */
-function assertNoUnseenEditReplaced(session, name, shownValue, rows, after) {
+function assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after) {
     for (const op of rows) {
         if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id)) continue;
         const pinned = session.pin[name];
-        if (canonicalPlaylistValue(name, op.payload.value) !== shownValue || !pinned || op.base_revision !== pinned.revision) {
-            throw new Error('a Playlist save replaced an unsent edit its form never showed');
+        if (editor.canonical(name, op.payload.value) !== shownValue || !pinned || op.base_revision !== pinned.revision) {
+            throw new Error('a ' + editor.label + ' save replaced an unsent edit its form never showed');
         }
     }
 }
 
-/* A write is measured from a revision whose value the form showed or
- * pinned: any other base would overwrite a change nobody here saw. */
-function assertSavedFromShownBase(device, session, name, shownValue, rows, after) {
+/* A write is measured from the revision its form pinned. Only the ACK of
+ * the pinned unsent edit, found by its op id, moves that base on, to the
+ * revision that edit produced: the form showed that edit. A value equal to
+ * the shown one at a later revision proves nothing, since another writer
+ * may have changed the field in between. */
+function assertSavedFromPinnedBase(device, editor, session, name, rows, after) {
+    const pinned = session.pin[name];
+    const allowed = [pinned.revision];
+    const own = typeof pinned.pendingOp === 'string' ? device.server.ledger.get(pinned.pendingOp) : null;
+    if (own && own.body.code === 'ACKNOWLEDGED') allowed.push(own.body.server_revision);
     for (const op of after) {
-        if (rows.some(row => row.op_id === op.op_id) || op.operation !== 'SET_PLAYLIST_FIELD') continue;
-        const atBase = device.server.playlistHistory.get(name)[op.base_revision];
-        const pinned = session.pin[name];
-        const known = [shownValue, pinned && canonicalPlaylistValue(name, pinned.value)];
-        if (!known.includes(atBase)) {
-            throw new Error('a Playlist save was measured from revision ' + op.base_revision +
-                ', whose value its form never showed');
+        if (rows.some(row => row.op_id === op.op_id) || op.operation !== editor.operation) continue;
+        if (!allowed.includes(op.base_revision)) {
+            throw new Error('a ' + editor.label + ' save was measured from revision ' + op.base_revision +
+                ', not its pinned revision ' + pinned.revision);
         }
     }
+}
+
+/* A refused save MUST leave the queue as it found it. */
+async function assertQueueUnchanged(device, editor, before) {
+    if (JSON.stringify(await device.store.listOperations()) !== before) {
+        throw new Error('a refused ' + editor.label + ' save changed the queue');
+    }
+}
+
+/* A save queues exactly the value the step asked for, in the field it
+ * edited, and leaves every other scope as it was. Only two saves may leave
+ * the field with no row: one that returns to the pinned base while the
+ * unsent edit the form was opened on is still queued, which cancels that
+ * edit by its id; and one of the acknowledged pinned value when nothing
+ * of the field is queued or pending. A pinned edit that has since retired
+ * cannot be cancelled, so a revert from it MUST queue. */
+function assertSavedIntent(editor, session, name, expected, rows, after) {
+    const scope = editor.scope(name);
+    const others = list => JSON.stringify(list.filter(op => scopeOf(op) !== scope));
+    if (others(after) !== others(rows)) {
+        throw new Error('a ' + editor.label + ' save of ' + name + ' changed a field it did not edit');
+    }
+    const own = after.find(op => unsettled(op) && scopeOf(op) === scope);
+    const pinned = session.pin[name];
+    const atBase = !!pinned && expected === pinned.value;
+    const opened = atBase && typeof pinned.pendingOp === 'string' &&
+        rows.some(op => op.op_id === pinned.pendingOp && unsettled(op)) &&
+        !after.some(op => op.op_id === pinned.pendingOp);
+    const already = atBase && typeof pinned.pending !== 'string' &&
+        !rows.some(op => unsettled(op) && scopeOf(op) === scope);
+    if (own ? own.payload.value !== expected : !(opened || already)) {
+        throw new Error('a ' + editor.label + ' save of ' + name + ' queued ' +
+            JSON.stringify(own ? own.payload.value : null) + ', not ' + JSON.stringify(expected));
+    }
+}
+
+async function checkSaved(device, editor, session, name, rows, expected) {
+    const after = await device.store.listOperations();
+    assertSavedIntent(editor, session, name, expected, rows, after);
+    const shownValue = editor.canonical(name, session.shown[name]);
+    assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after);
+    assertSavedFromPinnedBase(device, editor, session, name, rows, after);
+    return trackOwed(device, editor.scope(name));
 }
 
 /** Save one field from the session in `tab`, as the Playlist editor does. */
@@ -494,17 +643,55 @@ async function savePlaylist(device, tab, name, choose) {
     } catch (error) {
         const code = error && error.prksLocalStoreCode;
         if (code !== 'pending_elsewhere' && code !== 'scope_busy') throw error;
-        if (JSON.stringify(await device.store.listOperations()) !== before) {
-            throw new Error('a refused Playlist save changed the queue');
-        }
+        await assertQueueUnchanged(device, EDITORS.playlist, before);
         return code === 'scope_busy' ? 'busy' : 'pending elsewhere';
     }
     device.tabs[tab] = null;
-    const after = await device.store.listOperations();
-    const shownValue = canonicalPlaylistValue(name, session.shown[name]);
-    assertNoUnseenEditReplaced(session, name, shownValue, rows, after);
-    assertSavedFromShownBase(device, session, name, shownValue, rows, after);
-    return trackOwed(device, playlistScope(name));
+    return checkSaved(device, EDITORS.playlist, session, name, rows, draft[name]);
+}
+
+/** Save one field from the session in `tab` through savePersonGroupEditor. */
+async function saveGroup(device, tab, name, choose) {
+    const session = device.groupTabs[tab];
+    if (!session) return 'no session';
+    if (!session.pin) return 'no base';
+    const choices = GROUP_VALUES[name].filter(v => v !== session.shown[name]);
+    const draft = Object.assign({}, session.shown, { [name]: choices[Math.floor(choose() * choices.length)] });
+    /* The editor trims the name with `trim()` and saves the description as typed. */
+    const expected = name === 'name' ? draft.name.trim() : draft[name];
+    const ctx = { destroyed: false, lastResolvedRoute: { name: 'person-group-detail', params: { groupId: GROUP } },
+        getEntity: () => ({ id: GROUP }),
+        ui: { personGroupEditing: true, personGroupEditSession: 1,
+            personGroupEditPin: { groupId: GROUP, session: 1, base: Promise.resolve(session.pin) } } };
+    const baseline = Object.assign({ groupId: GROUP, parent_name: '' }, session.shown);
+    const rows = await device.store.listOperations();
+    const before = JSON.stringify(rows);
+    const save = globalThis.prksSavePersonGroupFieldsDurably;
+    let refusal = null;
+    globalThis.prksSavePersonGroupFieldsDurably = (...args) => save(...args).catch(error => {
+        refusal = error;
+        throw error;
+    });
+    globalThis.prksAlertMessage = async () => {};
+    let result;
+    try {
+        result = await globalThis.savePersonGroupEditor(ctx, GROUP, draft, baseline, 1);
+    } finally {
+        globalThis.prksSavePersonGroupFieldsDurably = save;
+    }
+    if (!result.ok) {
+        const code = refusal && refusal.prksLocalStoreCode;
+        if (result.message === 'Could not save' && code !== 'pending_elsewhere' && code !== 'scope_busy') throw refusal;
+        await assertQueueUnchanged(device, EDITORS.group, before);
+        if (result.message === 'Changed elsewhere') return 'changed elsewhere';
+        return code === 'scope_busy' ? 'busy' : 'pending elsewhere';
+    }
+    device.groupTabs[tab] = null;
+    if (expected === session.shown[name]) {
+        await assertQueueUnchanged(device, EDITORS.group, before);
+        return 'unchanged';
+    }
+    return checkSaved(device, EDITORS.group, session, name, rows, expected);
 }
 
 async function edit(device, scope, choose) {
@@ -512,6 +699,11 @@ async function edit(device, scope, choose) {
         const opened = await openPlaylist(device, 'edit', false);
         if (opened !== 'pinned') return opened;
         return savePlaylist(device, 'edit', scope.slice(9), choose);
+    }
+    if (scope.startsWith('group:')) {
+        const opened = await openGroup(device, 'edit', false);
+        if (opened !== 'pinned') return opened;
+        return saveGroup(device, 'edit', scope.slice(6), choose);
     }
     const rows = await device.store.listOperations();
     const queued = rows.find(op => unsettled(op) && scopeOf(op) === scope);
@@ -585,6 +777,7 @@ async function drain(device, fault, cacheKind) {
         runtime.stop();
         device.newOwner();
         device.tabs = {};
+        device.groupTabs = {};
         device.fault = 'none';
         return 'owner replaced';
     }
@@ -605,36 +798,44 @@ async function lateAck(device, choose) {
     const acks = device.delivered.filter(d => d.data.code === 'ACKNOWLEDGED');
     if (!acks.length) return 'none';
     const { data, op } = acks[Math.floor(choose() * acks.length)];
-    const kind = { SET_FOLDER_FIELD: 'field', SET_PLAYLIST_FIELD: 'playlist' }[op.operation] || op.entity_type;
+    const kind = { SET_FOLDER_FIELD: 'field', SET_PLAYLIST_FIELD: 'playlist',
+        SET_PERSON_GROUP_FIELD: 'group' }[op.operation] || op.entity_type;
     await device.reconcilers[kind](data, op);
     return 'redelivered ' + op.op_id;
 }
 
 /* ---- properties ---- */
 
-const editBaseOf = async device => {
-    const held = await device.cache.getEntity('playlist-edit-base', PLAYLIST);
-    return held && held.value && held.value.fields ? held.value.fields : {};
-};
+/** Each editor's cached edit base, by field. */
+async function editBasesOf(device) {
+    const out = {};
+    for (const [key, editor] of Object.entries(EDITORS)) {
+        const held = await device.cache.getEntity(editor.baseKind, editor.id);
+        out[key] = held && held.value && held.value.fields ? held.value.fields : {};
+    }
+    return out;
+}
 
-/* Every pair the edit base holds is one the server held: the canonical
- * text at that revision. An older pair is valid. A stamp MUST name the
+/* Every pair an edit base holds is one the server held: the canonical text
+ * at that revision. An older pair is valid. A stamp MUST name the
  * acknowledged write of this field that produced that revision. */
-async function checkPlaylistEditBase(device) {
-    const fields = await editBaseOf(device);
-    for (const name of PLAYLIST_FIELDS) {
-        const entry = fields[name];
-        if (entry == null) continue;
-        if (device.server.playlistHistory.get(name)[entry.revision] !== entry.value) {
-            throw new Error('the Playlist ' + name + ' edit base pairs ' + JSON.stringify(entry.value) +
-                ' with revision ' + entry.revision + ', which the server never held together');
-        }
-        if (entry.ackOp === undefined) continue;
-        const stamped = device.server.ledger.get(entry.ackOp);
-        if (!stamped || stamped.body.code !== 'ACKNOWLEDGED' || stamped.op.operation !== 'SET_PLAYLIST_FIELD' ||
-            stamped.op.payload.field !== name || stamped.body.server_revision !== entry.revision) {
-            throw new Error('the Playlist ' + name + ' edit base carries the stamp of a write that did not produce revision ' +
-                entry.revision);
+async function checkEditBases(device) {
+    const bases = await editBasesOf(device);
+    for (const [key, editor] of Object.entries(EDITORS)) {
+        for (const name of editor.fields) {
+            const entry = bases[key][name];
+            if (entry == null) continue;
+            const what = 'the ' + editor.label + ' ' + name + ' edit base';
+            if (editor.history(device.server).get(name)[entry.revision] !== entry.value) {
+                throw new Error(what + ' pairs ' + JSON.stringify(entry.value) + ' with revision ' + entry.revision +
+                    ', which the server never held together');
+            }
+            if (entry.ackOp === undefined) continue;
+            const stamped = device.server.ledger.get(entry.ackOp);
+            if (!stamped || stamped.body.code !== 'ACKNOWLEDGED' || stamped.op.operation !== editor.operation ||
+                stamped.op.payload.field !== name || stamped.body.server_revision !== entry.revision) {
+                throw new Error(what + ' carries the stamp of a write that did not produce revision ' + entry.revision);
+            }
         }
     }
 }
@@ -642,19 +843,31 @@ async function checkPlaylistEditBase(device) {
 /* An edit base at the base pair of a write that this drain acknowledged and
  * retired MUST move along it: left behind, the next Edit would conflict
  * with this device's own write. */
-async function checkEditBaseMoved(device, before, queued) {
-    const after = await editBaseOf(device);
+async function checkEditBasesMoved(device, before, queued) {
+    const after = await editBasesOf(device);
     const left = new Set((await device.store.listOperations()).map(op => op.op_id));
     for (const op of queued) {
-        const entry = before[op.payload.field];
+        const editor = editorOf(op);
+        const key = Object.keys(EDITORS).find(name => EDITORS[name] === editor);
+        const entry = before[key][op.payload.field];
         const answer = device.server.ledger.get(op.op_id);
         if (left.has(op.op_id) || !answer || answer.body.code !== 'ACKNOWLEDGED' || !answer.body.changed ||
             !entry || entry.revision !== op.base_revision) continue;
-        const now = after[op.payload.field];
+        const now = after[key][op.payload.field];
         if (!now || now.revision < answer.body.server_revision) {
-            throw new Error('the Playlist ' + op.payload.field + ' edit base stayed behind this device\'s own acknowledged write');
+            throw new Error('the ' + editor.label + ' ' + op.payload.field +
+                ' edit base stayed behind this device\'s own acknowledged write');
         }
     }
+}
+
+/** A drain, then the edit bases checked against the writes it retired. */
+async function drainStep(device, step) {
+    const before = await editBasesOf(device);
+    const queued = (await device.store.listOperations()).filter(editorOf);
+    const outcome = await drain(device, step.fault, step.cache);
+    if (outcome === 'drained') await checkEditBasesMoved(device, before, queued);
+    return outcome;
 }
 
 async function checkSafety(device, live) {
@@ -683,7 +896,7 @@ async function checkSafety(device, live) {
     if (live && rows.some(op => op.status === 'syncing')) {
         throw new Error('a row stayed syncing after its owner drained');
     }
-    await checkPlaylistEditBase(device);
+    await checkEditBases(device);
 }
 
 async function converge(device) {
@@ -693,10 +906,7 @@ async function converge(device) {
             await device.store.resolveConflict(op.op_id, false);
             device.owed.delete(scopeOf(op));
         }
-        const before = await editBaseOf(device);
-        const queued = (await device.store.listOperations()).filter(op => op.operation === 'SET_PLAYLIST_FIELD');
-        await drain(device, 'none');
-        await checkEditBaseMoved(device, before, queued);
+        await drainStep(device, { fault: 'none' });
         await checkSafety(device, true);
         if (!(await device.store.listOperations()).length) break;
     }
@@ -776,17 +986,43 @@ async function checkPlaylist(device) {
     }
 }
 
+async function checkGroup(device) {
+    const { server, cache } = device;
+    const fresh = freshFor(device);
+    const detail = await cache.getEntity('person-group', GROUP);
+    const state = await cache.getEntity('person-group-state', GROUP);
+    const list = await cache.getList('person-groups:index');
+    const people = await cache.getList('people:index');
+    if (fresh(groupScope('name'), 'detail') && people && people.value[0].groups[0].name !== server.group.get('name').value) {
+        throw new Error('a cached People row shows a stale Person Group chip');
+    }
+    for (const name of GROUP_FIELDS) {
+        const scope = groupScope(name);
+        const held = server.group.get(name);
+        if (fresh(scope, 'detail') && detail && detail.value[name] !== held.value) {
+            throw new Error('cached Person Group ' + name + ' is stale');
+        }
+        if (fresh(scope, 'detail') && list && list.value[0][name] !== held.value) {
+            throw new Error('cached Person Group list ' + name + ' is stale');
+        }
+        if (fresh(scope, 'projection') && state && state.value.fields[name].revision !== held.revision) {
+            throw new Error('cached Person Group ' + name + ' revision is stale');
+        }
+    }
+}
+
 async function checkCache(device) {
     await checkLinks(device, 'work');
     await checkLinks(device, 'folder');
     await checkFields(device);
     await checkPlaylist(device);
+    await checkGroup(device);
 }
 
 /* ---- sequences ---- */
 
 const SCOPES = LINKS.map(([owner, tag]) => linkScope(owner, tag)).concat(TEXT_FIELDS.map(fieldScope),
-    PLAYLIST_FIELDS.map(playlistScope));
+    PLAYLIST_FIELDS.map(playlistScope), GROUP_FIELDS.map(groupScope));
 
 function generate(seed, length) {
     const random = rng(seed);
@@ -794,20 +1030,75 @@ function generate(seed, length) {
     const steps = [{ kind: 'read' }];
     for (let i = 0; i < length; i += 1) {
         const roll = random();
-        if (roll < 0.26) steps.push({ kind: 'edit', scope: pick(SCOPES), choice: random() });
-        else if (roll < 0.32) steps.push({ kind: 'pl_open', tab: pick(TABS), online: random() < 0.5 });
-        else if (roll < 0.40) {
+        if (roll < 0.24) steps.push({ kind: 'edit', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.29) steps.push({ kind: 'pl_open', tab: pick(TABS), online: random() < 0.5 });
+        else if (roll < 0.35) {
             steps.push({ kind: 'pl_save', tab: pick(TABS), field: pick(PLAYLIST_FIELDS), choice: random() });
-        } else if (roll < 0.65) {
+        } else if (roll < 0.40) steps.push({ kind: 'pg_open', tab: pick(TABS), online: random() < 0.5 });
+        else if (roll < 0.46) {
+            steps.push({ kind: 'pg_save', tab: pick(TABS), field: pick(GROUP_FIELDS), choice: random() });
+        } else if (roll < 0.68) {
             const fault = pick(FAULTS);
             steps.push(fault === 'cache_kind_fails' ? { kind: 'drain', fault, cache: pick(CACHE_KINDS) } : { kind: 'drain', fault });
         }
-        else if (roll < 0.75) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
-        else if (roll < 0.85) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.77) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
+        else if (roll < 0.86) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
         else if (roll < 0.93) steps.push({ kind: 'late_ack', choice: random() });
         else steps.push({ kind: 'failed_commit', scope: pick(SCOPES), choice: random() });
     }
     return steps;
+}
+
+/* A step's choices: its own value first, then a fixed walk from it. */
+function chooser(step) {
+    let c = step.choice || 0;
+    return () => { const v = c; c = (c * 7.3) % 1; return v; };
+}
+
+function remoteStep(device, step, choose) {
+    device.server.remoteEdit(step.scope, choose);
+    device.remoteTouched.add(step.scope);
+    device.remoteSinceRead.add(step.scope + '|detail');
+    device.remoteSinceRead.add(step.scope + '|projection');
+    return 'remote';
+}
+
+const STEPS = {
+    read: async (device, step) => { await read(device, step.part); return 'read'; },
+    edit: (device, step, choose) => guardedEdit(device, step.scope, choose),
+    drain: drainStep,
+    remote: remoteStep,
+    late_ack: (device, step, choose) => lateAck(device, choose),
+    failed_commit: (device, step, choose) => failedCommitEdit(device, step.scope, choose),
+    pl_open: (device, step) => openPlaylist(device, step.tab, step.online),
+    pl_save: (device, step, choose) => savePlaylist(device, step.tab, step.field, choose),
+    pg_open: (device, step) => openGroup(device, step.tab, step.online),
+    pg_save: (device, step, choose) => saveGroup(device, step.tab, step.field, choose),
+};
+
+/* A named case may pin a step's outcome, how many rows it leaves queued, and
+ * whether a drain ends with a conflict. */
+async function checkPins(device, step, outcome) {
+    if (step.expect && outcome !== step.expect) {
+        throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
+    }
+    const rows = await device.store.listOperations();
+    if (step.queued !== undefined && rows.length !== step.queued) {
+        throw new Error(step.kind + ' left ' + rows.length + ' rows, not ' + step.queued);
+    }
+    if (step.kind === 'drain' && step.clean && rows.some(op => op.status === 'conflict')) {
+        throw new Error('a drain of this device\'s own edits ended in a conflict');
+    }
+    if (step.kind === 'drain' && step.conflict && !rows.some(op => op.status === 'conflict')) {
+        throw new Error('a drain of an edit from a superseded base ended without a conflict');
+    }
+}
+
+function describe(step, outcome) {
+    const fault = step.fault ? '(' + step.fault + (step.cache ? ' ' + step.cache : '') + ')' : '';
+    const part = step.part ? '(' + step.part + ')' : '';
+    const where = ['scope', 'tab', 'field'].filter(key => step[key]).map(key => ' ' + step[key]).join('');
+    return step.kind + fault + part + where + ' -> ' + outcome;
 }
 
 async function runSteps(steps) {
@@ -815,46 +1106,11 @@ async function runSteps(steps) {
     const device = await createDevice(server);
     const trace = [];
     for (const step of steps) {
-        const choose = (() => { let c = step.choice || 0; return () => { const v = c; c = (c * 7.3) % 1; return v; }; })();
-        let outcome;
-        switch (step.kind) {
-            case 'read': await read(device, step.part); outcome = 'read'; break;
-            case 'edit': outcome = await guardedEdit(device, step.scope, choose); break;
-            case 'drain': {
-                const before = await editBaseOf(device);
-                const queued = (await device.store.listOperations()).filter(op => op.operation === 'SET_PLAYLIST_FIELD');
-                outcome = await drain(device, step.fault, step.cache);
-                if (outcome === 'drained') await checkEditBaseMoved(device, before, queued);
-                break;
-            }
-            case 'remote':
-                server.remoteEdit(step.scope, choose);
-                device.remoteTouched.add(step.scope);
-                device.remoteSinceRead.add(step.scope + '|detail');
-                device.remoteSinceRead.add(step.scope + '|projection');
-                outcome = 'remote';
-                break;
-            case 'late_ack': outcome = await lateAck(device, choose); break;
-            case 'failed_commit': outcome = await failedCommitEdit(device, step.scope, choose); break;
-            case 'pl_open': outcome = await openPlaylist(device, step.tab, step.online); break;
-            case 'pl_save': outcome = await savePlaylist(device, step.tab, step.field, choose); break;
-            default: throw new Error('unknown step ' + step.kind);
-        }
-        /* A named case may pin the outcome of a step. */
-        if (step.expect && outcome !== step.expect) {
-            throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
-        }
-        /* A named case may pin how many rows a step leaves queued. */
-        if (step.queued !== undefined && (await device.store.listOperations()).length !== step.queued) {
-            throw new Error(step.kind + ' left ' + (await device.store.listOperations()).length + ' rows, not ' + step.queued);
-        }
-        if (step.kind === 'drain' && step.clean &&
-            (await device.store.listOperations()).some(op => op.status === 'conflict')) {
-            throw new Error('a drain of this device\'s own edits ended in a conflict');
-        }
-        trace.push(step.kind + (step.fault ? '(' + step.fault + (step.cache ? ' ' + step.cache : '') + ')' : '') + (step.part ? '(' + step.part + ')' : '') +
-            (step.scope ? ' ' + step.scope : '') + (step.tab ? ' ' + step.tab : '') + (step.field ? ' ' + step.field : '') +
-            ' -> ' + outcome);
+        const run = STEPS[step.kind];
+        if (!run) throw new Error('unknown step ' + step.kind);
+        const outcome = await run(device, step, chooser(step));
+        await checkPins(device, step, outcome);
+        trace.push(describe(step, outcome));
         await checkSafety(device, step.kind === 'drain' && outcome === 'drained');
     }
     await converge(device);
@@ -1027,6 +1283,89 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'field:title', choice: 0 },
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
         { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1543 review: another device writes 'One' then '' again. A save from the form
+    // that showed '' at revision 0 MUST keep that base and conflict, not rebase to 2.
+    group_recurring_value_keeps_pinned_base: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true, expect: 'pinned' },
+        { kind: 'remote', scope: 'group:description', choice: 0 },
+        { kind: 'remote', scope: 'group:description', choice: 0 },
+        { kind: 'read' },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0, expect: 'queued', queued: 1 },
+        { kind: 'drain', fault: 'none', conflict: true },
+    ],
+    // #1543 review: a second editor opened on an unsent edit cancels it by reverting.
+    group_revert_cancels_unsent: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pg_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'pg_save', tab: 'B', field: 'description', choice: 0, expect: 'withdrawn', queued: 0 },
+    ],
+    // #1543 review: once that edit is acknowledged and retired, the revert MUST queue (#1472).
+    group_revert_after_retired_pending: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pg_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'pg_save', tab: 'B', field: 'description', choice: 0, expect: 'queued', queued: 1 },
+    ],
+    playlist_revert_cancels_unsent: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pl_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'pl_save', tab: 'B', field: 'description', choice: 0, expect: 'withdrawn', queued: 0 },
+    ],
+    playlist_revert_after_retired_pending: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pl_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'pl_save', tab: 'B', field: 'description', choice: 0, expect: 'queued', queued: 1 },
+    ],
+    // #1543 review: a description typed as U+FEFF + 'One' MUST queue with U+FEFF, which Python keeps.
+    group_description_keeps_bom: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0.8, expect: 'queued', queued: 1 },
+    ],
+    // #1509: only the Work detail write of a Tag ACK fails; the row MUST stay queued.
+    tag_detail_write_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'work:T-1', choice: 0.10876627964898944 },
+        { kind: 'edit', scope: 'work:T-1', choice: 0.2535025733523071 },
+        { kind: 'edit', scope: 'work:T-1', choice: 0.057556392857804894 },
+        { kind: 'edit', scope: 'work:T-1', choice: 0.092460707295686 },
+        { kind: 'edit', scope: 'work:T-2', choice: 0.874372667632997 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work' },
+    ],
+    // A Person Group field ACK wrote the payload, not the stored text, into the edit base (#1465).
+    group_canonical_edit_base: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'pg_save', tab: 'A', field: 'name', choice: 0.8114467572886497, expect: 'queued' },
+    ],
+    // A read that holds an unsent Group edit as the server stores it pins that edit (#1465).
+    group_pin_owned_by_read: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'group:description', choice: 0.10268112411722541 },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0.341058277990669, expect: 'queued' },
+        { kind: 'edit', scope: 'group:name', choice: 0.2288147087674588, expect: 'queued' },
+    ],
+    // A Group ACK older than a later read MUST still move the edit base along this device's write (#1465).
+    group_superseded_ack_edit_base: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'group:description', choice: 0.06348498933948576 },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'remote', scope: 'group:description', choice: 0.5325875994749367 },
+        { kind: 'read' },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [

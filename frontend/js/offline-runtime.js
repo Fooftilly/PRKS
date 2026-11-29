@@ -3019,17 +3019,25 @@
             const field = result.field;
             if (!root.prksIsSupportedPersonGroupField ||
                 !root.prksIsSupportedPersonGroupField(field)) return false;
-            const raw = String((op && op.payload && op.payload.value) || '');
-            const value = field === 'parent_id' ? (raw || null) : raw;
+            if (typeof root.prksCanonicalPersonGroupFieldValue !== 'function') return false;
+            /* The server stores the canonical text. An edit base, row or chip
+             * holding the payload would not match what a later read shows. */
+            const canonical = root.prksCanonicalPersonGroupFieldValue(field,
+                String((op && op.payload && op.payload.value) || ''));
+            const value = field === 'parent_id' ? (canonical || null) : canonical;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const ackRevision = result.server_revision;
+            /* The edit base moves along this device's own write even when a
+             * newer read holds the field: left at the write's base, the next
+             * Edit would conflict with this write. */
+            const moveEditBase = () => patchEditBase('person-group-edit-base', id, field, canonical, op, ackRevision);
             /* Shared ordering rule (#1425, #1079): the field revision in
              * person-group-state decides first; an older ACK touches no
              * catalogue row, detail or chip. */
             const stateEnvelope = await store.getEntity('person-group-state', id).catch(function () { return null; });
             const held = stateEnvelope && stateEnvelope.value && stateEnvelope.value.fields &&
                 stateEnvelope.value.fields[field];
-            if (held && superseded(ackRevision, held.revision)) return true;
+            if (held && superseded(ackRevision, held.revision)) return moveEditBase();
             if (!await patchEntity('person-group-state', id, function (state) {
                 if (typeof root.prksIsPersonGroupStateShape === 'function' &&
                     !root.prksIsPersonGroupStateShape(state, id)) return null;
@@ -3040,7 +3048,7 @@
                 next.fields[field] = { revision: ackRevision };
                 return next;
             })) return false;
-            if (!await patchEditBase('person-group-edit-base', id, field, raw, op, ackRevision)) return false;
+            if (!await moveEditBase()) return false;
             const sameValue = row => (field === 'parent_id' ? (row[field] || null) : row[field]) === value;
             if (!await patchProvenList(PERSON_GROUPS_LIST_KEY, DOMAIN_PERSON_GROUPS, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || sameValue(row)),
@@ -3077,13 +3085,13 @@
                  * is staled for those. */
                 if (!await patchProvenList(PEOPLE_LIST_KEY, DOMAIN_PEOPLE, ackRevision, op,
                     rows => rows.every(row => !row || !Array.isArray(row.groups) ||
-                        row.groups.every(g => !g || g.id !== id || g.name === raw)),
+                        row.groups.every(g => !g || g.id !== id || g.name === canonical)),
                     rows => rows.map(function (row) {
                         if (!row || !Array.isArray(row.groups)) return row;
                         if (!row.groups.some(g => g && g.id === id)) return row;
                         return Object.assign({}, row, {
                             groups: row.groups.map(g => (g && g.id === id
-                                ? Object.assign({}, g, { name: raw }) : g)),
+                                ? Object.assign({}, g, { name: canonical }) : g)),
                         });
                     }))) return false;
                 await production.markDomainChanged(DOMAIN_PEOPLE, {

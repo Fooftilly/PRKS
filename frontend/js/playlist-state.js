@@ -17,6 +17,9 @@
     const reconcileCore = root.prksSyncReconcile ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
+    const pythonStrip = root.prksPythonStrip ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./python-text.js').pythonStrip : null);
 
     const FIELDS = root.PRKS_LOCAL_PLAYLIST_FIELDS ||
         Object.freeze(['title', 'description', 'original_url']);
@@ -28,15 +31,10 @@
 
     const DEFAULT_TITLE = 'Untitled playlist';
 
-    /* The characters Python's `str.strip()` drops, as folder-state.js
-     * spells them; JavaScript's `trim()` is a different set. */
-    const PY_SPACE = '\t\n\u000b\u000c\r\u001c-\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
-    const PY_STRIP = new RegExp('^[' + PY_SPACE + ']+|[' + PY_SPACE + ']+$', 'g');
-
     /* What the server stores for a field value (playlist_rules.canonical_wire):
      * the text stripped, and an empty title as the default name. */
     function canonicalFieldValue(field, value) {
-        const text = String(value == null ? '' : value).replace(PY_STRIP, '');
+        const text = pythonStrip(value);
         return field === 'title' ? (text || DEFAULT_TITLE) : text;
     }
 
