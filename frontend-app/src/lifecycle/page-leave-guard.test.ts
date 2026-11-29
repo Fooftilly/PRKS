@@ -48,4 +48,15 @@ describe('page leave guard', () => {
     expect(guard.held()).toEqual([])
     expect(win.listeners.size).toBe(0)
   })
+
+  it('releases every hold of one tab', () => {
+    const win = fakeWindow()
+    const guard = createPageLeaveGuard(win as unknown as Window)
+    guard.hold('work-metadata:tab-a', () => true)
+    guard.hold('person-profile:tab-a', () => true)
+    guard.hold('person-profile:tab-ab', () => true)
+    guard.releaseTab('tab-a')
+    expect(guard.held()).toEqual(['person-profile:tab-ab'])
+    expect(win.listeners.size).toBe(1)
+  })
 })

@@ -18,7 +18,7 @@ import uiSource from '../../../../frontend/js/ui.js?raw'
 import metadataEditorSource from '../../../../frontend/js/work-metadata-editor.js?raw'
 import sourceEditorSource from '../../../../frontend/js/work-source-editor.js?raw'
 import { registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
-import { resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
+import { pageLeaveGuard, registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 
 const FIELDS = ['title', 'year'] as const
 type Field = (typeof FIELDS)[number]
@@ -291,6 +291,7 @@ beforeAll(() => {
   win.eval(metadataEditorSource)
   win.eval(sourceEditorSource)
   registerWorkMetadataEditorBridge(window)
+  registerPageLeaveGuardBridge(window)
   win.prksConfirmUnsavedRouteLeave = async () => {
     confirms += 1
     return false
@@ -335,6 +336,13 @@ describe('Work metadata defect sequences', () => {
   // #590: a reload or tab close dropped unsaved Edit Metadata changes without a warning.
   it('#590 guards unsaved metadata edits on reload and tab close', () =>
     runOrder(fixed(['edit', 'edit-year', 'reload'])).then(() => undefined))
+
+  it('keeps the warning across a same-Work refresh and releases it when the tab closes', async () => {
+    await runOrder(fixed(['edit', 'owner-replaced']))
+    expect(pageLeaveGuard().held()).toEqual(['work-metadata:tab-a'])
+    win.prksDestroyAllTabContexts()
+    expect(pageLeaveGuard().held()).toEqual([])
+  })
 
   it('stops warning once the edits are typed back', () =>
     runOrder(fixed(['edit', 'cancel', 'reload'])).then(() => undefined))

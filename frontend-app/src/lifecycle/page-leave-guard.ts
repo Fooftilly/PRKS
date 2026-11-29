@@ -1,8 +1,9 @@
 /**
  * Browser leave warning for unsaved editor drafts (#590, #1553).
  *
- * An editor holds the guard under its own key while its draft is dirty, and
- * releases it when the draft is clean or the editor closes. The `beforeunload`
+ * An editor holds the guard under its own key, `<editor>:<tab id>`, while its
+ * draft is dirty, and releases it when the draft is clean or the editor
+ * closes. A TabContext teardown releases every hold of its tab. The `beforeunload`
  * listener is on the window only while a hold remains. It asks each hold
  * again, so a hold whose draft went clean or whose owner went away without a
  * release never warns. A warning is all it does: nothing is kept across the
@@ -17,6 +18,8 @@ export interface PageLeaveGuard {
   /** Holds `key` while `stillDirty` answers true; a second hold replaces the first. */
   hold(key: string, stillDirty: StillDirty): void
   release(key: string): void
+  /** Releases every hold of one tab. */
+  releaseTab(tabId: string): void
   /** Holds or releases `key` by `dirty`. */
   sync(key: string, dirty: boolean, stillDirty: StillDirty): void
   held(): string[]
@@ -64,6 +67,11 @@ export function createPageLeaveGuard(win: Pick<Window, 'addEventListener' | 'rem
       holds.delete(key)
       bind()
     },
+    releaseTab(tabId) {
+      const suffix = ':' + tabId
+      for (const key of [...holds.keys()]) if (key.endsWith(suffix)) holds.delete(key)
+      bind()
+    },
     sync(key, dirty, check) {
       if (dirty) this.hold(key, check)
       else this.release(key)
@@ -87,7 +95,9 @@ export function registerPageLeaveGuardBridge(root: Window & typeof globalThis): 
   const target = root as Window & {
     prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: StillDirty) => void
     prksReleasePageLeave?: (key: string) => void
+    prksReleasePageLeaveTab?: (tabId: string) => void
   }
   target.prksSyncPageLeave = (key, dirty, stillDirty) => pageLeaveGuard().sync(key, dirty, stillDirty)
   target.prksReleasePageLeave = (key) => pageLeaveGuard().release(key)
+  target.prksReleasePageLeaveTab = (tabId) => pageLeaveGuard().releaseTab(tabId)
 }
