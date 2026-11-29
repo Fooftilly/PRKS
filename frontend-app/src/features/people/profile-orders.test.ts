@@ -14,6 +14,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import peopleSource from '../../../../frontend/js/components/people.js?raw'
+import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 
 const FIELDS = ['first_name', 'last_name', 'aliases', 'about'] as const
 type Field = (typeof FIELDS)[number]
@@ -147,7 +148,6 @@ const RELOAD: Exit = {
   accepts: (o, w) => dirty(w)
     ? sameDraft(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
     : o.prompts === 0 && o.answer === null && sameDraft(o.draft, server),
-  gap: { issue: '#1553', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && sameDraft(o.draft, server) },
 }
 
 type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced' | 'reload'
@@ -294,6 +294,7 @@ beforeAll(() => {
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(peopleSource)
+  registerPageLeaveGuardBridge(window)
   // The person page paints through Vue; this family checks the draft session only.
   win.renderPersonDetails = () => undefined
   win.updatePanelContent = () => undefined
@@ -328,6 +329,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetPageLeaveGuardForTests()
   win.prksDestroyAllTabContexts()
   document.body.innerHTML = ''
 })
@@ -357,11 +359,12 @@ describe('Person profile defect sequences', () => {
     /^open edit done: done: panel Done asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
     () => runOrder(fixed(['open', 'edit', 'done']), ['#403']))
 
-  // #1553: a reload or tab close drops unsaved profile edits without a warning.
-  // Expected to fail until #1553 lands.
-  knownDefect('#1553 guards unsaved profile edits on reload and tab close',
-    /^open edit reload: reload: reload or tab close warns, or the reopened form keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"first_name":"Hannah","last_name":"Synthetic","aliases":"","about":"Writes on ethics\."\}\}/,
-    () => runOrder(fixed(['open', 'edit', 'reload']), ['#1553']))
+  // #1553: a reload or tab close dropped unsaved profile edits without a warning.
+  it('#1553 guards unsaved profile edits on reload and tab close', () =>
+    runOrder(fixed(['open', 'edit', 'reload'])).then(() => undefined))
+
+  it('stops warning once the editor closes', () =>
+    runOrder(fixed(['open', 'edit', 'cancel', 'done', 'reload'])).then(() => undefined))
 
   it('reopens a clean editor after a reload with what the server has', () =>
     runOrder(fixed(['open', 'edit', 'cancel', 'remote', 'reload'])).then(() => undefined))
