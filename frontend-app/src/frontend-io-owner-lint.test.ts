@@ -51,6 +51,10 @@ const forbidden: [string, string][] = [
   ["const { locks } = typeof navigator === 'undefined' ? globalThis : navigator", 'navigator.locks'],
   ["(function ({ fetch: request } = {}) { request('/api/works') })(window)", 'fetch'],
   ["(({ navigator: { locks } } = {}) => locks.query())(globalThis)", 'navigator.locks'],
+  ["var a = b || window; var b = a; const host = useNavigator ? a.navigator : b; host.fetch?.('/api/works')", 'fetch'],
+  ["var b = a; var a = b || window; const host = useNavigator ? b.navigator : a; host.fetch?.('/api/works')", 'fetch'],
+  ["var a = b; var b = c; var c = a || window; const host = useNavigator ? a.navigator : c; host.fetch('/api/works')", 'fetch'],
+  ["var a = b || window; var b = a; const { navigator: host } = b; host.locks.query()", 'navigator.locks'],
   ["const n0 = window; const n1 = n0; const n2 = n1; const n3 = n2; const n4 = n3; const n5 = n4; const n6 = n5; const n7 = n6; n7.fetch('/a')", 'fetch'],
 ]
 
@@ -76,6 +80,10 @@ const allowed = [
   "let nav = null; nav ||= { locks: [] }; nav.locks.length",
   "(function ({ navigator: nav }) { nav.locks.length })({ navigator: { locks: [] } })",
   "(function ({ fetch: request } = {}) { request('/api/works') })({ fetch() {} })",
+  "var a = b || { fetch() {}, navigator: { fetch() {}, locks: { query() {} } } }; var b = a; const host = useNavigator ? a.navigator : b; host.fetch?.('/api/works')",
+  "var b = a; var a = b || { fetch() {}, navigator: { fetch() {}, locks: { query() {} } } }; const host = useNavigator ? b.navigator : a; host.fetch?.('/api/works')",
+  "var a = b; var b = c; var c = a || { fetch() {}, navigator: { fetch() {}, locks: { query() {} } } }; const host = useNavigator ? a.navigator : c; host.fetch('/api/works')",
+  "var a = b || { fetch() {}, navigator: { fetch() {}, locks: { query() {} } } }; var b = a; const { navigator: host } = b; host.locks.query()",
 ]
 
 async function violations(eslint: ESLint, filePath: string, code: string) {

@@ -60,11 +60,26 @@ function findVariable(name, scope) {
 // the aliases the frontend uses: `const nav = navigator`, `x ? self : globalThis`,
 // destructuring, defaults, later assignments, parameters and IIFE arguments.
 // A value can reach both kinds, as in `cond ? globalThis : navigator`.
-// `memo` expands each binding once per query, which also ends cycles.
-function kindsOf(node, sourceCode, memo = new Map()) {
+//
+// Bindings can depend on each other in cycles, so the result is a fixed
+// point: each round evaluates every reachable binding once, a binding still
+// in progress contributes what is known so far, and rounds repeat until no
+// binding gains a kind. Kinds only grow and there are two, so this ends fast.
+function kindsOf(node, sourceCode) {
+  const state = { known: new Map(), round: new Set(), changed: true };
+  let kinds = new Set();
+  while (state.changed) {
+    state.changed = false;
+    state.round = new Set();
+    kinds = evaluate(node, sourceCode, state);
+  }
+  return kinds;
+}
+
+function evaluate(node, sourceCode, state) {
   node = unwrap(node);
   if (!node) return new Set();
-  const follow = (child) => kindsOf(child, sourceCode, memo);
+  const follow = (child) => evaluate(child, sourceCode, state);
   switch (node.type) {
     case 'ConditionalExpression':
       return new Set([...follow(node.consequent), ...follow(node.alternate)]);
@@ -81,15 +96,22 @@ function kindsOf(node, sourceCode, memo = new Map()) {
       const kinds = new Set();
       // Every binding and write counts: over-reporting is safe, a bypass is not.
       for (const target of binding ?? []) {
-        if (!memo.has(target)) {
-          const found = new Set();
-          memo.set(target, found);
+        if (!state.round.has(target)) {
+          state.round.add(target);
+          const known = state.known.get(target) ?? new Set();
+          state.known.set(target, known);
           for (const [pattern, value] of bindingSources(target)) {
             const path = patternPath(pattern, target);
-            if (path) for (const kind of pathKinds(follow(value), path)) found.add(kind);
+            if (!path) continue;
+            for (const kind of pathKinds(follow(value), path)) {
+              if (!known.has(kind)) {
+                known.add(kind);
+                state.changed = true;
+              }
+            }
           }
         }
-        for (const kind of memo.get(target)) kinds.add(kind);
+        for (const kind of state.known.get(target)) kinds.add(kind);
       }
       return kinds;
     }
