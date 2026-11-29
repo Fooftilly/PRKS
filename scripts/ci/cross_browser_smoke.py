@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Opt-in Firefox/WebKit smoke on PRKS's existing isolated Playwright AppServer.
+"""Advisory Firefox/WebKit smoke on PRKS's existing isolated Playwright AppServer.
 
-This is NOT an authentication/PostgreSQL performance probe and does not run as
-part of the protected Chromium full-E2E gate. No arbitrary origins or storage.
+It runs the shell, first-run setup, password sign-in and sign-out, and one
+offline Research Notes edit on disposable --testing servers only. It is not a
+PostgreSQL performance probe and is not part of the required Chromium full-E2E
+gate. No arbitrary origins or storage.
 """
 from __future__ import annotations
 
@@ -18,12 +20,19 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.e2e.fixtures import seed_library  # noqa: E402
-from tests.e2e.harness import AppServer, open_app_page, wait_for_async  # noqa: E402
+from tests.e2e.harness import AppServer, PageCollector, open_app_page, wait_for_async  # noqa: E402
 from tests.e2e.install_browser import apply_playwright_browser_env  # noqa: E402
 from tests.e2e.pdf_readiness import _wait_pdf_tab, _wait_pdf_viewer  # noqa: E402
+from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD, issue_setup_token  # noqa: E402
+from tests.e2e.test_offline import _wait_entity_cached, _wait_sw_active  # noqa: E402
 
 ENGINES = ("firefox", "webkit")
-CHECKS = ("folders", "work_detail", "notes_editor", "notes_save_reload", "settings_focus", "pdf_render", "split_panes", "split_reload")
+SHELL_CHECKS = ("folders", "work_detail", "notes_editor", "notes_save_reload", "settings_focus", "pdf_render", "split_panes", "split_reload")
+SESSION_CHECKS = ("first_run_setup", "password_sign_in", "sign_out")
+OFFLINE_CHECKS = ("offline_edit_reload", "offline_sync_reconnect")
+CHECKS = SHELL_CHECKS + SESSION_CHECKS + OFFLINE_CHECKS
+SETUP_LOGIN = "first-owner"
+SETUP_PASSWORD = "first run owner passphrase"
 # A live deployment's settings. PRKS_TEST_DATABASE_URL is allowed: the E2E
 # AppServer needs that disposable server and only ever uses databases its own
 # harness created (tests/e2e/postgres_identity.py, tests/pg/harness.py).
@@ -309,6 +318,206 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
             )
 
 
+def _signed_out_page(browser, origin: str, engine: str):
+    """A fresh browser without a session: open_app_page needs a signed-in Library."""
+    context = browser.new_context(
+        viewport={"width": 1400, "height": 900}, service_workers="block"
+    )
+    page = context.new_page()
+    collector = PageCollector(
+        page, origin, allow_webkit_resize_notices=(engine == "webkit"),
+        allow_webkit_select_style_notices=(engine == "webkit"),
+    )
+    return page, context, collector
+
+
+def _assert_no_page_errors(collector) -> None:
+    # Sign-in, setup and offline pages log expected 401s and failed requests,
+    # as in their Chromium E2E tests; script exceptions still fail.
+    if collector.pageerrors:
+        raise AssertionError("page error")
+
+
+def first_run_setup(browser, server, *, engine: str) -> None:
+    """Browser setup on a database with no instance; it signs the new owner in."""
+    stage = "first_run_setup"
+    context = None
+    failed = False
+    try:
+        page, context, collector = _signed_out_page(browser, server.origin, engine)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for(state="visible", timeout=20000)
+        page.fill("#prks-setup-token", issue_setup_token(server.library))
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("heading", name="Owner and Library").wait_for(timeout=15000)
+        page.fill("#prks-setup-login", SETUP_LOGIN)
+        page.fill("#prks-setup-password", SETUP_PASSWORD)
+        page.fill("#prks-setup-password-again", SETUP_PASSWORD)
+        page.fill("#prks-setup-library", "Synthetic setup Library")
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("heading", name="Review").wait_for(timeout=15000)
+        page.get_by_role("button", name="Finish setup").click()
+        page.locator(".prks-folder-library").wait_for(state="visible", timeout=30000)
+        response = context.request.get(server.origin + "/api/setup")
+        if response.status != 200 or response.json().get("state") != "ready":
+            raise AssertionError("setup did not finish on the server")
+        # Setup signed this browser in: a reload opens the Library, not setup.
+        page.reload(wait_until="domcontentloaded")
+        page.locator(".prks-folder-library").wait_for(state="visible", timeout=30000)
+        if page.locator("#prks-setup-heading").count() or page.locator("#prks-sign-in").count():
+            raise AssertionError("setup or sign-in shown after setup")
+        _assert_no_page_errors(collector)
+    except Exception as exc:
+        failed = True
+        raise SmokeFailure(engine, stage, type(exc).__name__) from None
+    finally:
+        if context is not None:
+            close_preserving_failure(
+                context, engine=engine, stage="context_close", failed=failed
+            )
+
+
+_SERVER_SESSION = """async () => {
+    const response = await fetch('/api/works', { cache: 'no-store' });
+    return response.status;
+}"""
+
+
+def password_session(browser, origin: str, *, engine: str) -> None:
+    """Password sign-in in the page's dialog, then an explicit sign-out."""
+    stage = "password_sign_in"
+    context = None
+    failed = False
+    try:
+        page, context, collector = _signed_out_page(browser, origin, engine)
+        page.goto(origin + "/#/folders", wait_until="domcontentloaded")
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
+        page.fill("#prks-sign-in-password", PASSWORD)
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+            page.keyboard.press("Enter")
+        page.locator(".prks-folder-library").wait_for(state="visible", timeout=30000)
+        if page.locator("#prks-sign-in").count():
+            raise AssertionError("sign-in dialog still shown")
+        if page.evaluate(_SERVER_SESSION) != 200:
+            raise AssertionError("server did not accept the session")
+        if not page.evaluate(
+            "async () => { const s = await prksBrowserScope.resolve(); return !!(s && s.userId); }"
+        ):
+            raise AssertionError("page did not bind the signed-in account")
+
+        stage = "sign_out"
+        # PRKS has no sign-out control yet; this is the call that control makes.
+        page.evaluate("() => prksBrowserScope.signOut()")
+        page.wait_for_function("() => prksBrowserScope.isRetired()", timeout=15000)
+        if page.evaluate(_SERVER_SESSION) != 401:
+            raise AssertionError("server session survived sign-out")
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        _assert_no_page_errors(collector)
+    except Exception as exc:
+        failed = True
+        raise SmokeFailure(engine, stage, type(exc).__name__) from None
+    finally:
+        if context is not None:
+            close_preserving_failure(
+                context, engine=engine, stage="context_close", failed=failed
+            )
+
+
+_PENDING_NOTES = """(count) => prksSync.store.listOperations().then(rows => {
+    const notes = rows.filter(r => r.operation === 'SET_WORK_RESEARCH_NOTE');
+    return notes.length === count && !notes.some(r => r.status === 'syncing');
+})"""
+
+_EDITOR_HOLDS = """({id, text}) => {
+    const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
+    const work = ctx && ctx.getEntity && ctx.getEntity('work');
+    const notes = ctx && ctx.getResource && ctx.getResource('workNotes');
+    return !!(work && String(work.id) === String(id) &&
+        notes && notes.editor && notes.editor.value() === text);
+}"""
+
+_SERVER_NOTE = """async ({id, text}) => {
+    const response = await fetch('/api/works/' + encodeURIComponent(id), { cache: 'no-store' });
+    if (!response.ok) return false;
+    const work = await response.json();
+    return !!(work && work.text_content === text);
+}"""
+
+
+def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> None:
+    """One offline Research Notes edit: queued, kept across a reload, sent on reconnect."""
+    stage = "app_open"
+    context = None
+    probe = None
+    failed = False
+    try:
+        page, context, collector = open_app_page(
+            browser, origin, service_workers="allow",
+            allow_webkit_resize_notices=(engine == "webkit"),
+            allow_webkit_select_style_notices=(engine == "webkit"),
+        )
+        stage = "offline_edit_reload"
+        _wait_sw_active(page)
+        page.evaluate("id => window.prksNavigate('#/works/' + id)", work_id)
+        page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
+            state="visible", timeout=30000
+        )
+        # A reload offline needs the Work in the offline store first.
+        _wait_entity_cached(page, "work", work_id)
+        # The same offline signal as the Chromium offline E2E helpers.
+        context.set_offline(True)
+        page.evaluate("() => prksOfflineNoteRequestFailure()")
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'", timeout=15000)
+        note_text = f"PRKS cross-browser offline notes ({engine})"
+        page.locator(".work-notes-editor-wrap .CodeMirror").first.click()
+        page.keyboard.press("Control+A")
+        page.keyboard.insert_text(note_text)
+        page.wait_for_function(
+            _EDITOR_HOLDS, arg={"id": work_id, "text": note_text}, timeout=15000
+        )
+        page.evaluate(
+            "() => window.prksFlushPendingWorkResearchNotes(window.prksGetFocusedTabContext())"
+        )
+        wait_for_async(page, _PENDING_NOTES, arg=1, timeout=25000)
+        page.reload(wait_until="domcontentloaded")
+        page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
+            state="visible", timeout=30000
+        )
+        page.wait_for_function(
+            _EDITOR_HOLDS, arg={"id": work_id, "text": note_text}, timeout=30000
+        )
+        # The reloaded page must know it is offline, or a send could race the probe.
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'", timeout=15000)
+        wait_for_async(page, _PENDING_NOTES, arg=1, timeout=25000)
+        # Another browser context is not offline: the server must not hold the edit yet.
+        probe = browser.new_context()
+        held = probe.request.get(origin + "/api/works/" + work_id)
+        if held.status != 200 or held.json().get("text_content") == note_text:
+            raise AssertionError("an offline edit reached the server")
+
+        stage = "offline_sync_reconnect"
+        context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'", timeout=15000)
+        wait_for_async(page, _PENDING_NOTES, arg=0, timeout=30000)
+        wait_for_async(
+            page, _SERVER_NOTE, arg={"id": work_id, "text": note_text}, timeout=30000
+        )
+        _assert_no_page_errors(collector)
+    except Exception as exc:
+        failed = True
+        raise SmokeFailure(engine, stage, type(exc).__name__) from None
+    finally:
+        if probe is not None:
+            close_preserving_failure(probe, engine=engine, stage="probe_close", failed=failed)
+        if context is not None:
+            close_preserving_failure(
+                context, engine=engine, stage="context_close", failed=failed
+            )
+
+
 def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
     verify_isolation(os.environ)
     if not engines or len(set(engines)) != len(engines) or any(
@@ -320,6 +529,9 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
     from playwright.sync_api import sync_playwright
 
     server = AppServer(seed_fn=seed_library)
+    # Password accounts; E2E elsewhere runs as the loopback owner.
+    session_server = AppServer(seed_fn=seed_library, auth="session")
+    servers = [server, session_server]
     report = {
         "format": "prks-cross-browser-smoke-v1",
         "fixture": "disposable_appserver_disposable_postgres",
@@ -329,9 +541,16 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
     stage = "server_start"
     try:
         server.start()  # only a throwaway --testing process bound to 127.0.0.1
+        stage = "session_server_start"
+        session_server.start()
         stage = "playwright_start"
         with sync_playwright() as playwright:
             for engine in engines:
+                stage = "first_run_server_start"
+                # Setup runs once per database, so each engine gets its own.
+                setup_server = AppServer(first_run=True)
+                servers.append(setup_server)
+                setup_server.start()
                 stage = "browser_launch"
                 browser = getattr(playwright, engine).launch(headless=True)
                 stage = "browser_smoke"
@@ -340,6 +559,11 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
                     smoke(
                         browser, server.origin, server.ids["work_a"],
                         server.ids["work_b"], engine=engine,
+                    )
+                    first_run_setup(browser, setup_server, engine=engine)
+                    password_session(browser, session_server.origin, engine=engine)
+                    offline_round_trip(
+                        browser, server.origin, server.ids["work_a"], engine=engine,
                     )
                     stage = "browser_version"
                     report["browsers"].append({
@@ -367,7 +591,8 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
     except Exception as exc:
         raise SmokeFailure(engine, stage, type(exc).__name__) from None
     finally:
-        server.stop()
+        for started in reversed(servers):
+            started.stop()
 
 
 def main(argv: list[str] | None = None) -> int:
