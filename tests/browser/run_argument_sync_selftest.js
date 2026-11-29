@@ -442,6 +442,40 @@ async function aStaleFormSavesOnlyWhatItChanged() {
     delete globalThis.prksOfflineMergeEntity;
 }
 
+/* A Save that queued one unit and failed another leaves the editor open on
+ * the same session. Its retry sends only the failed unit (#1556 review). */
+async function aRetryAfterAPartialSaveSendsOnlyWhatFailed() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "A-" + "E".repeat(32);
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state : record, source: "server" }
+        : { value: null, source: "unavailable" });
+    const session = await globalThis.prksPrepareArgumentEdit(id, record);
+    const write = store.saveArgumentFields.bind(store);
+    let failName = true;
+    store.saveArgumentFields = async function (argumentId, changes, base) {
+        if (failName && Object.prototype.hasOwnProperty.call(changes, "name")) throw new Error("name failed");
+        return write(argumentId, changes, base);
+    };
+    const draft = Object.assign({}, record, { name: "Renamed", main_text: "New body",
+        sources: [{ work_id: "W-1", pages: "" }] });
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, draft, session), /name failed/);
+    const queued = async () => (await store.listOperations())
+        .map(op => (op.payload.field ? op.payload.field + "=" + op.payload.value : op.operation)).sort();
+    assert.deepEqual(await queued(), ["SET_ARGUMENT_SOURCES", "main_text=New body"],
+        "the body and the sources were queued, the name was not");
+    failName = false;
+    await globalThis.prksCommitArgumentEditorDraft(id, draft, session);
+    assert.deepEqual(await queued(), ["SET_ARGUMENT_SOURCES", "main_text=New body", "name=Renamed"],
+        "the retry sends the failed name and keeps what was queued");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
 function argumentDetailUsesGuardedOfflineRead() {
     // The real Argument detail route is the only new cache-first opt-in.
     // Its normal index and acknowledged-base logic must keep their own
@@ -980,6 +1014,7 @@ async function main() {
     await anOfflineFieldBaseIsThePairReadTogether();
     await anOnlineFieldThatMovedBlocksOnlyItsOwnEdit();
     await aStaleFormSavesOnlyWhatItChanged();
+    await aRetryAfterAPartialSaveSendsOnlyWhatFailed();
     console.log("All " + checks + " argument checks passed");
 }
 

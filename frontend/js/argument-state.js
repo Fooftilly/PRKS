@@ -712,6 +712,8 @@
      * opened. Only the units the draft changes from the form it opened on
      * are written, each measured from the base pinned then. A partial
      * failure still attempts every changed unit, then throws the first error.
+     * The session records each unit it wrote as shown, so a retry from the
+     * same editor sends only the units that failed.
      */
     async function commitArgumentEditorDraft(argumentId, draft, session) {
         if (!session || session.argument_id !== argumentId || !session.base) {
@@ -726,20 +728,26 @@
             ? await root.prksSync.store.listOperations() : [];
         if (unprovedArgumentChanges(argumentId, form, session, operations).length) throw changedElsewhere();
         const failures = [];
+        const shown = session.shown;
         for (const field of FIELDS) {
-            if (form.fields[field] === session.shown.fields[field]) continue;
+            if (form.fields[field] === shown.fields[field]) continue;
             try {
                 await saveArgumentFieldsDurably(argumentId,
                     { [field]: form.fields[field] }, { [field]: base.fields[field] });
+                shown.fields[field] = form.fields[field];
             } catch (error) { failures.push(error); }
         }
-        if (!sameTargetRows(form.targets, session.shown.targets)) {
-            try { await setArgumentTargetsDurably(argumentId, form.targets, base.targets); }
-            catch (error) { failures.push(error); }
+        if (!sameTargetRows(form.targets, shown.targets)) {
+            try {
+                await setArgumentTargetsDurably(argumentId, form.targets, base.targets);
+                shown.targets = form.targets;
+            } catch (error) { failures.push(error); }
         }
-        if (!sameSourceRows(form.sources, session.shown.sources)) {
-            try { await setArgumentSourcesDurably(argumentId, form.sources, base.sources); }
-            catch (error) { failures.push(error); }
+        if (!sameSourceRows(form.sources, shown.sources)) {
+            try {
+                await setArgumentSourcesDurably(argumentId, form.sources, base.sources);
+                shown.sources = form.sources;
+            } catch (error) { failures.push(error); }
         }
         if (failures.length) throw failures[0];
         return { id: argumentId };
