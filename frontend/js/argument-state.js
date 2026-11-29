@@ -17,6 +17,12 @@
  */
 (function (root) {
     'use strict';
+    const reconcileCore = root.prksSyncReconcile ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./sync-reconcile.js') : null);
+    const python = root.prksPythonWords ? { pythonWords: root.prksPythonWords, pythonStrip: root.prksPythonStrip }
+        : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./python-text.js') : null);
 
     const FIELDS = root.PRKS_LOCAL_ARGUMENT_FIELDS ||
         Object.freeze(['name', 'kind', 'main_text']);
@@ -27,6 +33,14 @@
 
     function isSupportedField(field) {
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
+    }
+
+    /* What the server stores for a field value (argument_rules.canonical_wire). */
+    function canonicalFieldValue(field, value) {
+        const text = String(value == null ? '' : value);
+        if (field === 'name') return python.pythonWords(text);
+        if (field === 'kind') return python.pythonStrip(text);
+        return text;
     }
 
     function unsettled(operations, operation, argumentId) {
@@ -421,30 +435,150 @@
                 targets: observedArgumentTargets(row, state),
             };
         }
-        let state = null;
+        const read = await readStateSafely(argumentId, readOptions());
+        /* Offline, two cached reads are not one snapshot: a revisions read can
+         * reach the server while the record read does not, or refresh without
+         * it, and pair newer revisions with older values. The fields offline
+         * are the pairs this device last read together. */
+        if (read.source !== 'server') return offlineBase(argumentId, read.value);
+        if (!read.value) return null;
+        const base = await serverPair(argumentId, read.value);
+        if (base) await cacheEditBase(argumentId, base.fields);
+        return base;
+    }
+
+    function readOptions(extra) {
+        return Object.assign({ preferCacheWhenOffline: true,
+            domain: root.PRKS_OFFLINE_DOMAIN_ARGUMENTS }, extra || {});
+    }
+
+    async function readStateSafely(argumentId, options) {
         try {
-            const result = await readArgumentState(argumentId, {
-                preferCacheWhenOffline: true,
-                domain: root.PRKS_OFFLINE_DOMAIN_ARGUMENTS,
-            });
-            state = result && result.value;
-        } catch (_e) { state = null; }
-        if (!state) return null;
-        let argument = null;
+            const result = await readArgumentState(argumentId, options);
+            return { value: (result && result.value) || null, source: result && result.source };
+        } catch (_e) {
+            return { value: null, source: null };
+        }
+    }
+
+    async function readRecord(argumentId, options) {
         try {
-            const cached = await root.prksOfflineReadEntity('argument', argumentId,
-                '/api/arguments/' + encodeURIComponent(argumentId), {
-                    preferCacheWhenOffline: true,
-                    domain: root.PRKS_OFFLINE_DOMAIN_ARGUMENTS,
-                });
-            argument = cached && cached.value;
-        } catch (_e) { argument = null; }
-        if (!argument) return null;
+            return await root.prksOfflineReadEntity('argument', argumentId,
+                '/api/arguments/' + encodeURIComponent(argumentId), options);
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    function wholeBase(argument, state) {
         return {
             fields: observedArgumentFields(argument, state),
             sources: observedArgumentSources(argument, state),
             targets: observedArgumentTargets(argument, state),
         };
+    }
+
+    /* The record and the revisions read from the server as one pair. A record
+     * read joined to an older flight would predate the revisions while still
+     * answering from the server, so neither read joins one. */
+    async function serverPair(argumentId, state) {
+        const fresh = readOptions({ requestPolicy: { dedupe: false } });
+        const cached = await readRecord(argumentId, fresh);
+        /* Values from the cache may be older than the revisions, so they form no base. */
+        const argument = cached && cached.source === 'server' ? cached.value : null;
+        if (!argument) return null;
+        /* Revisions unchanged across the record read prove its values are at them. */
+        const after = await readStateSafely(argumentId, fresh);
+        if (after.source !== 'server' || !after.value || !after.value.fields) return null;
+        const base = wholeBase(argument, state);
+        /* A field whose revision moved during the record read has no known pair. */
+        for (const name of FIELDS) {
+            const a = state.fields[name];
+            const b = after.value.fields[name];
+            if (!a || !b || a.revision !== b.revision) base.fields[name] = null;
+        }
+        return base;
+    }
+
+    /* Offline, each field is the pair last read together, where the cached
+     * detail shows it: the user saw the cached detail, so a pair it does not
+     * show would decide the edit on a value nobody here saw. A field with no
+     * such pair is null, and `shown` keeps what the detail shows. */
+    async function offlineBase(argumentId, state) {
+        if (!state) return null;
+        const cached = await readRecord(argumentId, readOptions());
+        const argument = cached && cached.value;
+        if (!argument) return null;
+        const base = wholeBase(argument, state);
+        const pairs = await cachedEditBase(argumentId);
+        base.shown = {};
+        for (const name of FIELDS) {
+            const shown = argument[name] == null ? '' : String(argument[name]);
+            const pair = pairs && pairs[name];
+            base.shown[name] = shown;
+            base.fields[name] = pair && pair.value === shown ? pair : null;
+        }
+        return base;
+    }
+
+    /* The kind under which an edit base read as one pair is kept for offline Edit. */
+    const ARGUMENT_EDIT_BASE = 'argument-edit-base';
+
+    async function cachedEditBase(argumentId) {
+        let held = null;
+        try {
+            held = typeof root.prksOfflinePeekEntity === 'function'
+                ? await root.prksOfflinePeekEntity(ARGUMENT_EDIT_BASE, argumentId) : null;
+        } catch (_e) { held = null; }
+        if (!held || held.argument_id !== argumentId || !held.fields || typeof held.fields !== 'object') return null;
+        const base = {};
+        for (const name of FIELDS) {
+            const entry = held.fields[name];
+            if (entry === null) { base[name] = null; continue; }
+            if (!entry || typeof entry.value !== 'string' || !reconcileCore.isRevision(entry.revision)) return null;
+            base[name] = { value: entry.value, revision: entry.revision };
+        }
+        return base;
+    }
+
+    /* Merged in one store transaction, so a newer pair another tab
+     * published or acknowledged meanwhile is kept. */
+    async function cacheEditBase(argumentId, fields) {
+        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        try {
+            await root.prksOfflineMergeEntity(ARGUMENT_EDIT_BASE, argumentId, function (held) {
+                const kept = held && held.argument_id === argumentId && held.fields &&
+                    typeof held.fields === 'object' ? held.fields : {};
+                const out = {};
+                for (const name of FIELDS) {
+                    out[name] = fields[name] ? reconcileCore.newerEditBase(kept[name], fields[name])
+                        : (kept[name] === undefined ? null : kept[name]);
+                }
+                return { argument_id: argumentId, fields: out };
+            });
+        } catch (_e) { /* the next online Save writes it again */ }
+    }
+
+    /**
+     * The fields a draft changes whose acknowledged pair is unknown. They
+     * cannot be measured, so the Save refuses them as changed elsewhere.
+     */
+    function unknownArgumentFields(argumentId, draft, base, operations) {
+        if (!draft || !base || !base.fields) return [];
+        const pending = pendingFieldValues(operations, argumentId);
+        const shown = base.shown || {};
+        return FIELDS.filter(function (field) {
+            if (!Object.prototype.hasOwnProperty.call(draft, field) || base.fields[field]) return false;
+            const showing = pending.has(field) ? pending.get(field) : shown[field];
+            return String(draft[field] == null ? '' : draft[field]) !== showing;
+        });
+    }
+
+    function changedElsewhere() {
+        const error = new Error('This Argument changed elsewhere. Open it while connected to PRKS ' +
+            'to see the current version, then edit it again.');
+        error.prksArgumentUnavailable = true;
+        return error;
     }
 
     /** What this editing session changed, measured against what it was showing. */
@@ -506,7 +640,8 @@
     }
 
     /**
-     * Warm the acknowledged revision before an edit session.
+     * Read the acknowledged base pair before an edit session, so a Save
+     * offline has one.
      *
      * A locally created Argument already has a known revision-0 base and must
      * not ask the server for an entity it cannot know. Failure is swallowed:
@@ -523,7 +658,7 @@
             return op.entity_id === argumentId;
         });
         if (!locallyCreated && argumentId) {
-            try { await readArgumentState(argumentId); }
+            try { await acknowledgedArgumentBase(argumentId, operations); }
             catch (_e) { /* save reports unknown base if warm-up failed */ }
         }
     }
@@ -557,6 +692,7 @@
             unavailable.prksArgumentUnavailable = true;
             throw unavailable;
         }
+        if (unknownArgumentFields(argumentId, fields, base, operations).length) throw changedElsewhere();
         const changes = dirtyArgumentFields(argumentId, fields, base.fields, operations);
         const dirtyTargets = dirtyArgumentTargets(argumentId, targets, base.targets, operations);
         const dirtySources = dirtyArgumentSources(argumentId, sources, base.sources, operations);
@@ -722,6 +858,9 @@
         prksObservedArgumentSources: observedArgumentSources,
         prksObservedArgumentTargets: observedArgumentTargets,
         prksAcknowledgedArgumentBase: acknowledgedArgumentBase,
+        prksUnknownArgumentFields: unknownArgumentFields,
+        prksArgumentChangedElsewhere: changedElsewhere,
+        prksCanonicalArgumentFieldValue: canonicalFieldValue,
         prksDirtyArgumentFields: dirtyArgumentFields,
         prksSameArgumentSources: sameSourceRows,
         prksSameArgumentTargets: sameTargetRows,

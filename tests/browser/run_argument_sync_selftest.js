@@ -9,6 +9,13 @@ require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/position-state.js");
 require("../../frontend/js/argument-state.js");
 require("../../frontend/js/work-lifecycle-state.js");
+globalThis.window = globalThis;
+{
+    const { loadFrontendFunctions } = require("./lib/top_level_function.js");
+    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
+    loadFrontendFunctions("js/api.js", ["prksArgumentSaveMessage", "prksArgumentBaseUnavailable",
+        "updateArgument"]);
+}
 
 let sequence = 0;
 const uuid = () => "00000000-0000-4000-8000-" + (++sequence).toString(16).padStart(12, "0");
@@ -291,6 +298,57 @@ async function commitWritesOnlyDirtyUnits() {
     } catch (error) { unavailable = error; }
     assert.equal(unavailable && unavailable.prksArgumentUnavailable, true);
     assert.match(String(unavailable && unavailable.message), /does not know its revision/);
+}
+
+/* Offline, each field's base is the pair this device last read together:
+ * two cached reads may pair newer revisions with older values. */
+async function anOfflineFieldBaseIsThePairReadTogether() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "B".repeat(32);
+    const held = new Map();
+    const cache = { state: null, argument: null, source: "server" };
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") return { value: cache.state, source: cache.source };
+        return { value: cache.argument, source: cache.source };
+    };
+    const state = rev => ({ argument_id: id, fields: { name: { revision: rev }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } });
+    const record = name => ({ id, name, kind: "argument", main_text: "Body", sources: [], targets: [] });
+
+    cache.state = state(2);
+    cache.argument = record("Read together");
+    await globalThis.prksPrepareArgumentEdit(id);
+    assert.deepEqual(held.get("argument-edit-base:" + id).fields.name, { value: "Read together", revision: 2 },
+        "Edit opened while connected keeps the pair for an offline Save");
+
+    cache.source = "cache";
+    cache.state = state(3);
+    let base = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.deepEqual(base.fields.name, { value: "Read together", revision: 2 },
+        "the revisions read alone do not move the pair");
+
+    cache.argument = record("Read later");
+    base = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.equal(base.fields.name, null, "a pair the cached detail does not show is not a base");
+    assert.deepEqual(base.fields.main_text, { value: "Body", revision: 1 }, "the other field keeps its pair");
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, Object.assign(record("Typed"))),
+        /changed elsewhere/, "a Save of a field with no known pair is refused");
+    await assert.rejects(globalThis.updateArgument(id, { name: "Typed" }), /changed elsewhere/,
+        "updateArgument refuses it too");
+    assert.deepEqual(await globalThis.prksSync.store.listOperations(), []);
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign(record("Read later"), { main_text: "New" }));
+    assert.deepEqual((await globalThis.prksSync.store.listOperations()).map(op => op.payload.field), ["main_text"],
+        "a field the draft leaves as shown does not block another");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
 }
 
 function argumentDetailUsesGuardedOfflineRead() {
@@ -828,6 +886,7 @@ async function main() {
     await validation();
     await failedRootBlocksDescendants();
     await commitWritesOnlyDirtyUnits();
+    await anOfflineFieldBaseIsThePairReadTogether();
     console.log("All " + checks + " argument checks passed");
 }
 

@@ -2500,6 +2500,19 @@ five semantic operations:
 | `SET_ARGUMENT_TARGETS` | ordered aggregate | all Position/Argument targets and verdicts | `argument-targets/[argument]` |
 | `DELETE_ARGUMENT` | destruction | the identity | none |
 
+### A field base is a pair read together
+
+The Argument editor reads its base when it saves. Edit, opened while connected
+(`prksPrepareArgumentEdit`), reads the revisions, the record and the revisions
+again, and keeps each field whose revision did not move as one value/revision
+pair in `argument-edit-base`. Offline, a field's base is that pair, and only
+where the cached detail shows its value. A Save that changes a field with no
+known pair is refused as changed elsewhere. A field acknowledgement writes the
+text the server stores (`argument_rules.canonical_wire`) and moves the pair
+along this device's own write, also when a newer read holds the field. The
+source and target lists still pair the cached detail with the cached
+revisions (#1465).
+
 ### Construction is atomic
 
 `CREATE_ARGUMENT` mints the permanent distributed `A-` id and contains the
