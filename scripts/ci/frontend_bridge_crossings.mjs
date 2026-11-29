@@ -7,7 +7,7 @@
 // both trees and checks every access against those declarations.
 
 import { dirname, resolve } from 'node:path';
-import { kindsOf, memberKey, unwrap, inTypeQuery } from './frontend_io_owners.mjs';
+import { kindsOf, memberKey, unwrap, inTypeQuery, templateContainer, templateLocals, useScriptParser } from './frontend_io_owners.mjs';
 
 export const CLASSIC_DECLARATIONS = 'PrksClassicGlobals';
 export const VUE_DECLARATIONS = 'PrksVueGlobals';
@@ -15,7 +15,20 @@ export const VENDOR_DECLARATIONS = 'PrksVendorGlobals';
 
 const ALIAS_KEYS = new Set(['window', 'globalThis', 'self', 'navigator']);
 
+/**
+ * The variable an identifier names. In a Vue template expression a local of
+ * that expression (`v-for`, slot scope, a parameter) is not followed, and any
+ * other name resolves in `<script setup>`, as in the I/O owner rule.
+ */
 function findVariable(node, sourceCode) {
+  const container = templateContainer(node);
+  if (container) {
+    const locals = templateLocals(container, sourceCode);
+    if (!locals || locals.has(node)) return null;
+    const globalScope = sourceCode.scopeManager.globalScope;
+    const scriptScope = globalScope.childScopes.find((scope) => scope.type === 'module') ?? globalScope;
+    return scriptScope.set.get(node.name) ?? null;
+  }
   for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
     const variable = scope.set.get(node.name);
     if (variable) return variable;
@@ -200,13 +213,19 @@ function exportedFunctions(program) {
 
 /**
  * An ESLint plugin whose `collect` rule pushes one record per window access
- * into `records`: `{ file, line, name, access }`, where `access` is 'read',
- * 'write', 'unresolved' (a computed key whose names the collector cannot
- * tell, with `name` null) or 'accessor' (an exported function that returns
- * the window; pass them back as `accessors`, `file#name`, to a later run).
+ * into `records`: `{ file, line, name, access }`. `access` is one of:
+ *
+ * - 'read' or 'write';
+ * - 'delete', a cleanup such as `delete window.prksX`, which never publishes;
+ * - 'unresolved', a computed key whose names the collector cannot tell or a
+ *   Vue template expression it cannot analyze (`name` is null);
+ * - 'accessor', an exported function that returns the window. Pass these
+ *   back as `accessors` (`file#name`) to a later run.
+ *
  * Window aliases follow `kindsOf`, including parameters typed as `Window` and
- * calls of functions that return the window. A classic script's top-level `var` or
- * function is a write; a name that no scope declares is a bare read or write.
+ * calls of functions that return the window, in scripts and in Vue template
+ * expressions. A classic script's top-level `var` or function is a write; a
+ * name that no scope declares is a bare read or write.
  */
 export function createCrossingCollector(records, { accessors = new Set() } = {}) {
   const rule = {
@@ -259,7 +278,8 @@ export function createCrossingCollector(records, { accessors = new Set() } = {})
           }
         }
       };
-      return {
+      useScriptParser(context);
+      const visitor = {
         MemberExpression(node) {
           if (!isWindow(node.object)) return;
           const key = memberKey(node);
@@ -267,9 +287,9 @@ export function createCrossingCollector(records, { accessors = new Set() } = {})
           let top = node;
           while (top.parent && unwrap(top.parent) !== top.parent && top.parent.expression === top) top = top.parent;
           const parent = top.parent;
-          const write = (parent.type === 'AssignmentExpression' && parent.left === top) ||
-            parent.type === 'UpdateExpression' || (parent.type === 'UnaryExpression' && parent.operator === 'delete');
-          addKeys(names, write ? 'write' : 'read', node);
+          const write = (parent.type === 'AssignmentExpression' && parent.left === top) || parent.type === 'UpdateExpression';
+          const remove = parent.type === 'UnaryExpression' && parent.operator === 'delete';
+          addKeys(names, remove ? 'delete' : write ? 'write' : 'read', node);
         },
         BinaryExpression(node) {
           if (node.operator === 'in' && isWindow(node.right)) addKeys(keyNames(node.left, sourceCode), 'read', node);
@@ -290,6 +310,9 @@ export function createCrossingCollector(records, { accessors = new Set() } = {})
           if (method === 'defineProperty') addKeys(keyNames(node.arguments[1], sourceCode), 'write', node);
           if (method === 'defineProperties') addObjectKeys(node.arguments[1], node);
         },
+      };
+      const scriptVisitor = {
+        ...visitor,
         'Program:exit'(program) {
           const globalScope = sourceCode.scopeManager.globalScope;
           for (const ref of globalScope.through) {
@@ -305,6 +328,15 @@ export function createCrossingCollector(records, { accessors = new Set() } = {})
           }
         },
       };
+      // Template expressions get the same visitors; one the analysis cannot read fails closed.
+      const templateVisitor = {
+        ...visitor,
+        VExpressionContainer(node) {
+          if (templateLocals(node, sourceCode) === null) add(null, 'unresolved', node);
+        },
+      };
+      const vue = sourceCode.parserServices?.defineTemplateBodyVisitor;
+      return vue ? vue(templateVisitor, scriptVisitor) : scriptVisitor;
     },
   };
   return { rules: { collect: rule } };
@@ -334,7 +366,10 @@ export function crossingProblems({ records, classic, vue, vendor, standard, side
 
 /** Reads and writes by world and name, and the Vue keys that cannot be resolved. */
 function crossingUses(records, standard, side) {
-  const uses = { classic: { read: new Map(), write: new Map() }, vue: { read: new Map(), write: new Map() } };
+  const uses = {
+    classic: { read: new Map(), write: new Map(), delete: new Map() },
+    vue: { read: new Map(), write: new Map(), delete: new Map() },
+  };
   const problems = [];
   for (const record of records) {
     const world = side(record.file);
@@ -363,6 +398,11 @@ function undeclaredProblems(uses, { classic, vue, vendor }) {
   for (const [name, list] of uses.vue.write) {
     if (!vue.has(name) && !classic.has(name)) {
       problems.push(`${at(list)} Vue publishes window.${name}, which ${VUE_DECLARATIONS} does not declare`);
+    }
+  }
+  for (const [name, list] of uses.vue.delete) {
+    if (!vue.has(name) && !classic.has(name)) {
+      problems.push(`${at(list)} Vue deletes window.${name}, which env.d.ts does not declare`);
     }
   }
   return problems;

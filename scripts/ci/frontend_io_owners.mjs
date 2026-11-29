@@ -168,7 +168,7 @@ function variableTargets(variable) {
     ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
 }
 
-function templateContainer(node) {
+export function templateContainer(node) {
   for (let current = node.parent; current; current = current.parent) {
     if (current.type === 'VExpressionContainer') return current;
   }
@@ -178,6 +178,12 @@ function templateContainer(node) {
 // The script parser of each linted file (`parserOptions.parser` for a Vue SFC),
 // used to analyze the scopes of template expressions.
 const scriptParsers = new WeakMap();
+
+/** Keeps the script parser of the file that `context` lints, for the template analysis. */
+export function useScriptParser(context) {
+  const scriptParser = context.languageOptions?.parserOptions?.parser;
+  if (scriptParser && typeof scriptParser.parseForESLint === 'function') scriptParsers.set(context.sourceCode, scriptParser);
+}
 const templateAnalyses = new WeakMap();
 
 /**
@@ -194,7 +200,7 @@ const templateAnalyses = new WeakMap();
  * identifiers differ from the template AST in either direction: the caller
  * then reports the expression instead of guessing.
  */
-function templateLocals(container, sourceCode) {
+export function templateLocals(container, sourceCode) {
   if (templateAnalyses.has(container)) return templateAnalyses.get(container);
   let locals;
   try {
@@ -519,8 +525,7 @@ export const frontendIoOwnerPlugin = {
       create(context) {
         const allow = new Set(context.options[0]?.allow ?? []);
         const sourceCode = context.sourceCode;
-        const scriptParser = context.languageOptions?.parserOptions?.parser;
-        if (scriptParser && typeof scriptParser.parseForESLint === 'function') scriptParsers.set(sourceCode, scriptParser);
+        useScriptParser(context);
         const report = (node, api) => {
           if (!allow.has(api)) context.report({ node, messageId: 'owner', data: { api } });
         };

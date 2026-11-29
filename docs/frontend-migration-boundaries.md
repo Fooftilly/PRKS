@@ -53,11 +53,13 @@ The collector follows the window aliases of the I/O owner rule
 (`scripts/ci/frontend_io_owners.mjs`), parameters typed as `Window`,
 functions that return the window (`runtime()` helpers), `Object.assign` and
 `Object.keys(api).forEach` publications, a classic script's top-level `var`
-and functions, and computed keys whose names it can resolve. The test fails
+and functions, and computed keys whose names it can resolve. It reads Vue
+template expressions too, with the template scopes of the I/O owner rule. A
+`delete window.prksX` is a cleanup, not a publication. The test fails
 when:
 
-- Vue reads or writes a window name that no interface declares, or uses a
-  computed window key the collector cannot resolve;
+- Vue reads, writes or deletes a window name that no interface declares, or
+  uses a window key or a template expression the collector cannot resolve;
 - a classic global has no classic publisher or no Vue reader;
 - a Vue global has no Vue publisher or no reader outside its publishers;
 - a vendor global has no Vue reader.

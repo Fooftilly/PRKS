@@ -13,7 +13,7 @@ interface CrossingRecord {
   file: string
   line: number
   name: string | null
-  access: 'read' | 'write' | 'unresolved' | 'accessor'
+  access: 'read' | 'write' | 'delete' | 'unresolved' | 'accessor'
 }
 
 interface CrossingModule {
@@ -204,6 +204,74 @@ describe('classic/Vue window crossings', () => {
       `${CLASSIC_DECLARATIONS}.${classicName} has no Vue reader`,
       `${VUE_DECLARATIONS}.${vueName} has no reader`,
     ])
+  })
+
+  /** One SFC whose `<script setup>` holds a typed window alias and whose template uses it. */
+  const sfc = (template: string) => [
+    '<script setup lang="ts">',
+    'const browser = window as Window & { prksPlantedTemplate?: () => void; prksNavigate?: (hash: string) => void }',
+    '</script>',
+    '<template>',
+    `  ${template}`,
+    '</template>',
+  ].join('\n')
+
+  it('fails an undeclared window read in a Vue template', async () => {
+    const planted = await collect([{
+      file: 'frontend-app/src/features/planted/TemplateRead.vue',
+      text: sfc('<button @click="browser.prksPlantedTemplate?.()">Go</button>'),
+    }])
+    expect(problems([...tree, ...planted])).toEqual([
+      'frontend-app/src/features/planted/TemplateRead.vue:5 Vue reads window.prksPlantedTemplate, which env.d.ts does not declare',
+    ])
+  })
+
+  it('fails an undeclared window write in a Vue template', async () => {
+    const planted = await collect([{
+      file: 'frontend-app/src/features/planted/TemplateWrite.vue',
+      text: sfc('<button @click="browser.prksPlantedTemplate = undefined">Go</button>'),
+    }])
+    expect(problems([...tree, ...planted])).toEqual([
+      'frontend-app/src/features/planted/TemplateWrite.vue:5 Vue publishes window.prksPlantedTemplate, which PrksVueGlobals does not declare',
+    ])
+  })
+
+  it('counts a Vue template as the reader of a declared global', async () => {
+    const withoutReaders = tree.filter((record) => !(side(record.file) === 'vue' && record.name === 'prksNavigate'))
+    expect(problems(withoutReaders)).toEqual([`${CLASSIC_DECLARATIONS}.prksNavigate has no Vue reader`])
+    const planted = await collect([{
+      file: 'frontend-app/src/features/planted/TemplateReader.vue',
+      text: sfc(`<a v-for="hash in ['#/a']" :key="hash" @click="browser.prksNavigate?.(hash)">Go</a>`),
+    }])
+    expect(problems([...withoutReaders, ...planted])).toEqual([])
+  })
+
+  it('reports a Vue template expression the collector cannot analyze', async () => {
+    const planted = await collect([{
+      file: 'frontend-app/src/features/planted/TemplateUnread.vue',
+      text: sfc(`<button @click="browser.prksNavigate?.('&lsquo;')">Go</button>`),
+    }])
+    expect(problems([...tree, ...planted])).toEqual([
+      'frontend-app/src/features/planted/TemplateUnread.vue:5 Vue window key that the check cannot resolve',
+    ])
+  })
+
+  it('never counts a deletion as a publication', async () => {
+    const withoutPublisher = tree.filter((record) =>
+      !(side(record.file) === 'vue' && record.name === 'prksVuePresentRoute' && record.access === 'write'))
+    const planted = await collect([{
+      file: 'frontend-app/src/features/planted/cleanup.ts',
+      text: [
+        'export function disposePlanted(target: Window): void {',
+        '  delete target.prksVuePresentRoute',
+        '  delete (target as Window & { prksPlantedGone?: unknown }).prksPlantedGone',
+        '}',
+      ].join('\n'),
+    }])
+    expect(problems([...withoutPublisher, ...planted])).toEqual([
+      `${VUE_DECLARATIONS}.prksVuePresentRoute has no Vue publisher`,
+      'frontend-app/src/features/planted/cleanup.ts:3 Vue deletes window.prksPlantedGone, which env.d.ts does not declare',
+    ].sort((a, b) => a.localeCompare(b)))
   })
 
   it('follows the aliases and computed keys that publish and read crossings', async () => {
