@@ -1,3 +1,4 @@
+import { frontendIoOwnerConfigs } from './scripts/ci/frontend_io_owners.mjs';
 import { noFakeWindowResizePlugin } from './scripts/ci/no_fake_window_resize.mjs';
 
 const bugRules = {
@@ -73,6 +74,7 @@ export default [
       "prks/no-synthetic-window-resize": "error",
     },
   },
+  ...frontendIoOwnerConfigs({ root: "", scope: "frontend/", files: ["frontend/**/*.js"] }),
   {
     files: [
       "frontend/js/components/works-pdf.js",
