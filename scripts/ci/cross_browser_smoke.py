@@ -525,10 +525,6 @@ def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> No
     except Exception as exc:
         failed = True
         label = stage + "_" + step if step else stage
-        text = str(exc)
-        for token in ("NS_ERROR_OFFLINE", "NS_ERROR_CONNECTION_REFUSED", "NS_ERROR_", "net::ERR_INTERNET_DISCONNECTED", "net::", "Timeout", "interrupted", "Could not connect", "WebKit encountered", "Navigation"):
-            if token in text:
-                label += "__DIAG_" + token.replace(" ", "_").replace(":", "")
         raise SmokeFailure(engine, label, type(exc).__name__) from None
     finally:
         if probe is not None:
