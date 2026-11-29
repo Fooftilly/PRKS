@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -40,7 +41,6 @@ KNOWN_ENGINE_GAPS = {
     "firefox": {"offline_reload": 1549},
 }
 SETUP_LOGIN = "first-owner"
-SETUP_PASSWORD = "first run owner passphrase"
 # A live deployment's settings. PRKS_TEST_DATABASE_URL is allowed: the E2E
 # AppServer needs that disposable server and only ever uses databases its own
 # harness created (tests/e2e/postgres_identity.py, tests/pg/harness.py).
@@ -368,8 +368,10 @@ def first_run_setup(browser, server, *, engine: str) -> None:
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Owner and Library").wait_for(timeout=15000)
         page.fill("#prks-setup-login", SETUP_LOGIN)
-        page.fill("#prks-setup-password", SETUP_PASSWORD)
-        page.fill("#prks-setup-password-again", SETUP_PASSWORD)
+        # A fresh owner password per run; nothing signs in with it later.
+        password = secrets.token_urlsafe(24)
+        page.fill("#prks-setup-password", password)
+        page.fill("#prks-setup-password-again", password)
         page.fill("#prks-setup-library", "Synthetic setup Library")
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Review").wait_for(timeout=15000)
