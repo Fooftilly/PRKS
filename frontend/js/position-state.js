@@ -272,19 +272,29 @@
             return observedPositionFields(catalogRowFromOp(creating),
                 newPositionState(positionId));
         }
-        let state = null;
-        let stateSource = null;
-        try {
-            const result = await readPositionState(positionId);
-            state = result && result.value;
-            stateSource = result && result.source;
-        } catch (_e) { state = null; }
-        if (!state) return stateSource === 'server' ? null : shownEditBase(positionId);
+        const read = await readStateSafely(positionId, undefined);
         /* Offline, two cached reads are not one snapshot: a revisions read can
          * reach the server while the record read does not, or refresh without
          * it, and pair newer revisions with older values. The base offline is
          * the pair this device last read together. */
-        if (stateSource !== 'server') return shownEditBase(positionId);
+        if (read.source !== 'server') return shownEditBase(positionId);
+        if (!read.value) return null;
+        const base = await serverPair(positionId, read.value);
+        if (base) await cacheEditBase(positionId, base);
+        return base;
+    }
+
+    async function readStateSafely(positionId, options) {
+        try {
+            const result = await readPositionState(positionId, options);
+            return { value: (result && result.value) || null, source: result && result.source };
+        } catch (_e) {
+            return { value: null, source: null };
+        }
+    }
+
+    /* The record and the revisions read from the server as one pair. */
+    async function serverPair(positionId, state) {
         let position = null;
         try {
             const cached = await root.prksOfflineReadEntity('position', positionId,
@@ -297,11 +307,8 @@
         } catch (_e) { position = null; }
         if (!position) return null;
         /* Revisions unchanged across the record read prove its values are at them. */
-        let after = null;
-        try {
-            after = await readPositionState(positionId, { requestPolicy: { dedupe: false } });
-        } catch (_e) { after = null; }
-        if (!after || after.source !== 'server' || !after.value || !after.value.fields) return null;
+        const after = await readStateSafely(positionId, { requestPolicy: { dedupe: false } });
+        if (after.source !== 'server' || !after.value || !after.value.fields) return null;
         const base = observedPositionFields(position, state);
         /* A field whose revision moved during the record read has no known pair. */
         for (const name of FIELDS) {
@@ -309,7 +316,6 @@
             const b = after.value.fields[name];
             if (!a || !b || a.revision !== b.revision) base[name] = null;
         }
-        await cacheEditBase(positionId, base);
         return base;
     }
 
