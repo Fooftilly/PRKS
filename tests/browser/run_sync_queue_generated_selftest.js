@@ -596,12 +596,15 @@ async function trackOwed(device, scope) {
 }
 
 /* The form never showed an unsent edit queued after it opened, unless
- * that edit has the text and base it shows: replacing one would drop it. */
-function assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after) {
+ * that edit has the text it shows and the base it saves from: the pinned
+ * revision, or the one the ACK of the pinned edit produced. Replacing any
+ * other would drop it. */
+function assertNoUnseenEditReplaced(device, editor, session, name, shownValue, rows, after) {
+    const pinned = session.pin[name];
+    const bases = pinned ? pinnedBases(device, pinned) : [];
     for (const op of rows) {
         if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id)) continue;
-        const pinned = session.pin[name];
-        if (editor.canonical(name, op.payload.value) !== shownValue || !pinned || op.base_revision !== pinned.revision) {
+        if (editor.canonical(name, op.payload.value) !== shownValue || !bases.includes(op.base_revision)) {
             throw new Error('a ' + editor.label + ' save replaced an unsent edit its form never showed');
         }
     }
@@ -612,11 +615,16 @@ function assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, aft
  * revision that edit produced: the form showed that edit. A value equal to
  * the shown one at a later revision proves nothing, since another writer
  * may have changed the field in between. */
-function assertSavedFromPinnedBase(device, editor, session, name, rows, after) {
-    const pinned = session.pin[name];
+function pinnedBases(device, pinned) {
     const allowed = [pinned.revision];
     const own = typeof pinned.pendingOp === 'string' ? device.server.ledger.get(pinned.pendingOp) : null;
     if (own && own.body.code === 'ACKNOWLEDGED') allowed.push(own.body.server_revision);
+    return allowed;
+}
+
+function assertSavedFromPinnedBase(device, editor, session, name, rows, after) {
+    const pinned = session.pin[name];
+    const allowed = pinnedBases(device, pinned);
     for (const op of after) {
         if (rows.some(row => row.op_id === op.op_id) || op.operation !== editor.operation) continue;
         if (!allowed.includes(op.base_revision)) {
@@ -666,7 +674,7 @@ async function checkSaved(device, editor, session, name, rows, expected) {
     const after = await device.store.listOperations();
     assertSavedIntent(editor, session, name, expected, rows, after);
     const shownValue = editor.canonical(name, session.shown[name]);
-    assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after);
+    assertNoUnseenEditReplaced(device, editor, session, name, shownValue, rows, after);
     assertSavedFromPinnedBase(device, editor, session, name, rows, after);
     return trackOwed(device, editor.scope(name));
 }
@@ -1716,6 +1724,17 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'reload' },
         { kind: 'remote', scope: 'argument:main_text', choice: 0.5 },
         { kind: 'read' },
+    ],
+    // Seed 21552: the pinned edit '' was acknowledged, then another Edit queued '' again at
+    // the revision that ACK produced. The first form showed that text, so its Save MAY replace it.
+    playlist_replace_same_edit_after_ack: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.5088537493720651 },
+        { kind: 'pl_open', tab: 'A', online: false },
+        { kind: 'drain', fault: 'duplicate' },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.6234644062351435 },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.46312885731458664, expect: 'queued' },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [
