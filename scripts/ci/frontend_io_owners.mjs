@@ -185,22 +185,57 @@ function templateLocals(container, sourceCode) {
 }
 
 function analyzeTemplate(container, sourceCode) {
-  const locals = new Map();
   const expression = container.expression;
+  if (!expression) return new Map();
+  if (!scriptParsers.has(sourceCode)) return null;
+  const segments = templateSegments(expression);
+  if (!segments) return null;
+  const locals = new Map();
+  for (const segment of segments) {
+    const found = analyzeSegment(segment, container, sourceCode);
+    if (!found) return null;
+    for (const [id, targets] of found) locals.set(id, targets);
+  }
+  return locals;
+}
+
+/**
+ * The parts of a template expression that are analyzed as scripts, or null
+ * for a form the rule does not know. A `v-for` iterator is an expression. The
+ * `v-for` aliases and the slot-scope parameters are the parameters of an arrow
+ * function, so a default value sees the parameters before it.
+ */
+function templateSegments(expression) {
+  const params = (nodes) => (nodes.length === 0 ? []
+    : [{ form: 'params', nodes, range: [nodes[0].range[0], nodes.at(-1).range[1]] }]);
+  if (expression.type === 'VOnExpression') return [{ form: 'statements', nodes: [expression], range: expression.range }];
+  if (expression.type === 'VForExpression') {
+    return [{ form: 'expression', nodes: [expression.right], range: expression.right.range }, ...params(expression.left)];
+  }
+  if (expression.type === 'VSlotScopeExpression') return params(expression.params);
+  if (expression.type.startsWith('V')) return null;
+  return [{ form: 'expression', nodes: [expression], range: expression.range }];
+}
+
+// A plain expression is parenthesized so that `{ ... }` stays an object.
+const SEGMENT_TEXT = {
+  statements: (text) => text,
+  expression: (text) => `(${text})`,
+  params: (text) => `(${text}) => 0`,
+};
+
+function analyzeSegment(segment, container, sourceCode) {
+  const locals = new Map();
   const parser = scriptParsers.get(sourceCode);
-  if (!expression || (expression.type.startsWith('V') && expression.type !== 'VOnExpression')) return locals;
-  if (!parser) return null;
   const decoded = decodeReferences(
-    sourceCode.text, expression.range[0], expression.range[1], container.parent?.type === 'VAttribute',
+    sourceCode.text, segment.range[0], segment.range[1], container.parent?.type === 'VAttribute',
   );
   if (!decoded) return null;
-  // A plain expression is parenthesized so that `{ ... }` stays an object.
-  const statements = expression.type === 'VOnExpression';
-  const prefix = statements ? 0 : 1;
+  const prefix = segment.form === 'statements' ? 0 : 1;
   let ast;
   let scopeManager;
   try {
-    ({ ast, scopeManager } = parser.parseForESLint(statements ? decoded.text : `(${decoded.text})`, {
+    ({ ast, scopeManager } = parser.parseForESLint(SEGMENT_TEXT[segment.form](decoded.text), {
       ecmaVersion: 'latest', sourceType: 'script', range: true, loc: true, filePath: 'template-expression.ts',
     }));
   } catch {
@@ -208,9 +243,11 @@ function analyzeTemplate(container, sourceCode) {
   }
   if (!ast || !scopeManager) return null;
   const byStart = new Map();
-  walk(expression, (node) => {
-    if (node.type === 'Identifier') byStart.set(node.range[0], node);
-  });
+  for (const root of segment.nodes) {
+    walk(root, (node) => {
+      if (node.type === 'Identifier') byStart.set(node.range[0], node);
+    });
+  }
   const toTemplate = (node) => {
     const id = byStart.get(decoded.at[node.range[0] - prefix]);
     return id && id.name === node.name ? id : null;

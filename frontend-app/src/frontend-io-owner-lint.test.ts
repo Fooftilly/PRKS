@@ -213,6 +213,33 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
       'navigator.locks')
   })
 
+  it('analyzes v-for and slot-scope expressions', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
+    const script = 'const nav = navigator\nconst loc = { locks: { query() {} } }\nconst ok = true\nconst items = [loc]'
+    const sfc = (template: string) => `<script setup lang="ts">\n${script}\n</script>\n<template>\n${template}\n</template>\n`
+    const iterator = (body: string) => `<div v-for="item in (() => { ${body}; return [1] })()" :key="item" />`
+    for (const [positive, negatives] of [
+      [iterator('const n = nav; n.locks.query()'),
+        [iterator('const n = loc; n.locks.query()'), iterator('const nav = loc; nav.locks.query()')]],
+      ['<div v-for="item in ok &amp;&amp; nav.locks" :key="1" />', ['<div v-for="item in ok &amp;&amp; loc.locks" :key="1" />']],
+      ['<div v-for="({ a = nav.locks }) in items" :key="1" />',
+        ['<div v-for="({ a = loc.locks }) in items" :key="1" />', '<div v-for="({ nav, a = nav.locks }) in items" :key="1" />']],
+      ['<div v-for="({ locks } = nav, i) of items" :key="i" />', ['<div v-for="({ locks } = loc, i) of items" :key="i" />']],
+      ['<my-list v-slot="{ a = nav.locks }">x</my-list>',
+        ['<my-list v-slot="{ a = loc.locks }">x</my-list>', '<my-list v-slot="{ nav, a = nav.locks }">x</my-list>']],
+      ['<my-list><template #row="{ item = (() => { const n = nav; return n.locks })() }">x</template></my-list>',
+        ['<my-list><template #row="{ item = (() => { const n = loc; return n.locks })() }">x</template></my-list>']],
+      ['<my-list><div slot-scope="{ a = nav.locks }">x</div></my-list>', ['<my-list><div slot-scope="{ a = loc.locks }">x</div></my-list>']],
+    ] as [string, string[]][]) {
+      await expectForbidden(eslint, file, sfc(positive), 'navigator.locks')
+      for (const negative of negatives) await expectAllowed(eslint, file, sfc(negative))
+    }
+    // A loop variable shadows the script binding in later expressions.
+    await expectAllowed(eslint, file, sfc('<div v-for="nav in items" :key="1" @click="nav.locks.query()">{{ nav.locks }}</div>'))
+    await expectAllowed(eslint, file, sfc('<my-list v-slot="{ nav }">{{ nav.locks }}</my-list>'))
+  })
+
   it('keeps an ampersand literal where Vue does', async () => {
     const eslint = vue()
     const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
