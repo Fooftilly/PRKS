@@ -31,6 +31,14 @@ SHELL_CHECKS = ("folders", "work_detail", "notes_editor", "notes_save_reload", "
 SESSION_CHECKS = ("first_run_setup", "password_sign_in", "sign_out")
 OFFLINE_CHECKS = ("offline_edit_reload", "offline_sync_reconnect")
 CHECKS = SHELL_CHECKS + SESSION_CHECKS + OFFLINE_CHECKS
+# An engine gap stays visible: its check still runs and must still show the
+# gap, its owner issue is in the report, and a fixed gap fails the smoke.
+KNOWN_ENGINE_GAPS = {
+    # Playwright's Firefox offline emulation answers a reload with
+    # NS_ERROR_OFFLINE before the service worker sees it. Firefox reloads
+    # with PRKS unreachable (server stopped) instead.
+    "firefox": {"offline_reload": 1549},
+}
 SETUP_LOGIN = "first-owner"
 SETUP_PASSWORD = "first run owner passphrase"
 # A live deployment's settings. PRKS_TEST_DATABASE_URL is allowed: the E2E
@@ -110,6 +118,13 @@ def verify_isolation(environ: Mapping[str, str]) -> None:
         raise RuntimeError("Cross-browser smoke refuses inherited auth/database settings")
 
 
+def known_gaps(engine: str) -> list[dict]:
+    return [
+        {"gap": gap, "issue": issue}
+        for gap, issue in sorted(KNOWN_ENGINE_GAPS.get(engine, {}).items())
+    ]
+
+
 def verify_report(report: dict, requested: tuple[str, ...]) -> None:
     """Fail closed if a browser or any required interaction went unrecorded."""
     if report.get("format") != "prks-cross-browser-smoke-v1":
@@ -127,6 +142,8 @@ def verify_report(report: dict, requested: tuple[str, ...]) -> None:
         version = item.get("version")
         if not isinstance(version, str) or not version or len(version) > 64:
             raise ValueError("cross-browser report has invalid browser version")
+        if item.get("known_gaps") != known_gaps(item.get("engine", "")):
+            raise ValueError("cross-browser report does not list the known engine gaps")
 
 
 def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: str) -> None:
@@ -446,8 +463,21 @@ _SERVER_NOTE = """async ({id, text}) => {
 }"""
 
 
-def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> None:
+def _expect_offline_reload_gap(page) -> None:
+    """KNOWN_ENGINE_GAPS offline_reload: the offline reload must still fail as recorded."""
+    try:
+        page.reload(wait_until="domcontentloaded")
+    except Exception as exc:
+        if "NS_ERROR_OFFLINE" in str(exc):
+            return
+        raise
+    raise AssertionError("known offline_reload gap no longer occurs: remove it")
+
+
+def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
     """One offline Research Notes edit: queued, kept across a reload, sent on reconnect."""
+    origin = server.origin
+    reload_gap = "offline_reload" in KNOWN_ENGINE_GAPS.get(engine, {})
     stage = "app_open"
     # A fixed step label inside a check: Playwright's own error text is never reported.
     step = ""
@@ -489,6 +519,19 @@ def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> No
             "() => window.prksFlushPendingWorkResearchNotes(window.prksGetFocusedTabContext())"
         )
         wait_for_async(page, _PENDING_NOTES, arg=1, timeout=25000)
+        # Another browser context is not offline: the server must not hold the edit yet.
+        step = "server_held"
+        probe = browser.new_context()
+        held = probe.request.get(origin + "/api/works/" + work_id)
+        if held.status != 200 or held.json().get("text_content") == note_text:
+            raise AssertionError("an offline edit reached the server")
+        if reload_gap:
+            step = "known_gap"
+            _expect_offline_reload_gap(page)
+            step = "server_stop"
+            # The failed reload left no page script that could send the edit.
+            server._release_process()
+            context.set_offline(False)
         step = "reload"
         page.reload(wait_until="domcontentloaded")
         page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
@@ -499,17 +542,17 @@ def offline_round_trip(browser, origin: str, work_id: str, *, engine: str) -> No
             _EDITOR_HOLDS, arg={"id": work_id, "text": note_text}, timeout=30000
         )
         step = "reload_queue"
-        # The reloaded page must know it is offline, or a send could race the probe.
+        # A page that thinks it is online would send the edit before reconnect.
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'", timeout=15000)
         wait_for_async(page, _PENDING_NOTES, arg=1, timeout=25000)
-        # Another browser context is not offline: the server must not hold the edit yet.
-        step = "server_held"
-        probe = browser.new_context()
-        held = probe.request.get(origin + "/api/works/" + work_id)
-        if held.status != 200 or held.json().get("text_content") == note_text:
-            raise AssertionError("an offline edit reached the server")
 
         stage = "offline_sync_reconnect"
+        if reload_gap:
+            step = "server_restart"
+            server._seed_fn = None  # restart the same Library, never reseed it
+            server.start()
+            if server.origin != origin:
+                raise AssertionError("restarted server moved to another port")
         step = "go_online"
         context.set_offline(False)
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
@@ -580,13 +623,14 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
                     first_run_setup(browser, setup_server, engine=engine)
                     password_session(browser, session_server.origin, engine=engine)
                     offline_round_trip(
-                        browser, server.origin, server.ids["work_a"], engine=engine,
+                        browser, server, server.ids["work_a"], engine=engine,
                     )
                     stage = "browser_version"
                     report["browsers"].append({
                         "engine": engine,
                         "version": browser.version,
                         "checks": list(CHECKS),
+                        "known_gaps": known_gaps(engine),
                         "passed": True,
                     })
                 except BaseException:

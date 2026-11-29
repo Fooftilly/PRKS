@@ -9,8 +9,8 @@ from types import ModuleType
 from unittest.mock import MagicMock, Mock, patch
 
 from scripts.ci.cross_browser_smoke import (
-    CHECKS, ENGINES, OFFLINE_CHECKS, SESSION_CHECKS, SHELL_CHECKS, SmokeFailure,
-    close_preserving_failure, collector_failure_categories, first_run_setup, main,
+    CHECKS, ENGINES, KNOWN_ENGINE_GAPS, OFFLINE_CHECKS, SESSION_CHECKS, SHELL_CHECKS, SmokeFailure,
+    close_preserving_failure, collector_failure_categories, first_run_setup, known_gaps, main,
     offline_round_trip, password_session, run, smoke, verify_isolation, verify_report,
 )
 
@@ -20,7 +20,8 @@ def report(engines=("firefox", "webkit")):
         "format": "prks-cross-browser-smoke-v1",
         "fixture": "disposable_appserver_disposable_postgres",
         "browsers": [
-            {"engine": engine, "version": "1.2.3", "passed": True, "checks": list(CHECKS)}
+            {"engine": engine, "version": "1.2.3", "passed": True, "checks": list(CHECKS),
+             "known_gaps": known_gaps(engine)}
             for engine in engines
         ],
     }
@@ -583,7 +584,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
         self.assertEqual([server.kwargs for server in setups], [{"first_run": True}] * 2)
         self.assertEqual([call.args[1] for call in setup.call_args_list], setups)
         self.assertEqual({call.args[1] for call in session.call_args_list}, {accounts.origin})
-        self.assertEqual({call.args[1] for call in offline.call_args_list}, {library.origin})
+        self.assertEqual({call.args[1] for call in offline.call_args_list}, {library})
         self.assertEqual([call.kwargs["engine"] for call in offline.call_args_list], list(ENGINES))
         for server in servers:
             server.start.assert_called_once()
@@ -660,12 +661,17 @@ class SessionAndOfflineContracts(unittest.TestCase):
         self.assertSafeFailure(caught, "webkit", "sign_out", "AssertionError", "private-page-error")
         page.reload.assert_called_once()
 
-    def _offline(self, held_text="older", wait=None):
+    def _offline(self, held_text="older", wait=None, engine="webkit", reload_error=None):
         page, context = Mock(), Mock()
+        if reload_error is not None:
+            page.reload.side_effect = [reload_error, None]
+        server = Mock(origin="http://127.0.0.1:1")
         events = Mock()
         events.attach_mock(context.set_offline, "set_offline")
         events.attach_mock(page.keyboard.insert_text, "insert_text")
         events.attach_mock(page.reload, "reload")
+        events.attach_mock(server._release_process, "server_stop")
+        events.attach_mock(server.start, "server_start")
         browser, probe = Mock(), Mock()
         browser.new_context.return_value = probe
         probe.request.get.return_value = _response(200, {"text_content": held_text})
@@ -677,7 +683,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
             patch("scripts.ci.cross_browser_smoke.wait_for_async", side_effect=wait) as poll,
         ):
             try:
-                offline_round_trip(browser, "http://127.0.0.1:1", "synthetic", engine="firefox")
+                offline_round_trip(browser, server, "synthetic", engine=engine)
                 caught = None
             except SmokeFailure as error:
                 caught = error
@@ -685,15 +691,14 @@ class SessionAndOfflineContracts(unittest.TestCase):
         cached.assert_called_once_with(page, "work", "synthetic")
         probe.close.assert_called_once()
         context.close.assert_called_once()
-        return caught, events, poll
+        return caught, [(name, args) for name, args, _kwargs in events.mock_calls], poll
 
     def test_offline_edit_is_made_offline_kept_across_reload_then_sent(self):
         caught, events, poll = self._offline()
         self.assertIsNone(caught)
-        names = [(name, args) for name, args, _kwargs in events.mock_calls]
-        self.assertEqual(names[0], ("set_offline", (True,)))
-        self.assertEqual(names[1][0], "insert_text")
-        self.assertEqual(names[2:], [("reload", ()), ("set_offline", (False,))])
+        self.assertEqual(events[0], ("set_offline", (True,)))
+        self.assertEqual(events[1][0], "insert_text")
+        self.assertEqual(events[2:], [("reload", ()), ("set_offline", (False,))])
         pending = [call.kwargs["arg"] for call in poll.call_args_list if "listOperations" in call.args[1]]
         self.assertEqual(pending, [1, 1, 0])
         server = [call for call in poll.call_args_list if "text_content === text" in call.args[1]]
@@ -701,13 +706,12 @@ class SessionAndOfflineContracts(unittest.TestCase):
         self.assertIn("offline", server[0].kwargs["arg"]["text"])
 
     def test_an_offline_edit_that_reaches_the_server_fails(self):
-        page_text = "PRKS cross-browser offline notes (firefox)"
+        page_text = "PRKS cross-browser offline notes (webkit)"
         caught, events, _poll = self._offline(held_text=page_text)
         assert caught is not None
         self.assertEqual((caught.stage, caught.cause_type), ("offline_edit_reload_server_held", "AssertionError"))
         self.assertNotIn(page_text, str(caught))
-        self.assertNotIn(("set_offline", (False,)),
-                         [(name, args) for name, args, _kwargs in events.mock_calls])
+        self.assertNotIn(("reload", ()), events)
 
     def test_reconnect_that_never_drains_the_queue_fails_with_its_own_stage(self):
         def never_drains(_page, script, *, arg=None, **_kwargs):
@@ -717,8 +721,45 @@ class SessionAndOfflineContracts(unittest.TestCase):
         caught, _events, _poll = self._offline(wait=never_drains)
         assert caught is not None
         self.assertEqual((caught.engine, caught.stage, caught.cause_type),
-                         ("firefox", "offline_sync_reconnect_drain", "TimeoutError"))
+                         ("webkit", "offline_sync_reconnect_drain", "TimeoutError"))
         self.assertNotIn("private-queued-note", str(caught))
+
+    def test_known_gaps_have_an_owner_issue_and_are_reported(self):
+        self.assertEqual(KNOWN_ENGINE_GAPS, {"firefox": {"offline_reload": 1549}})
+        self.assertEqual(known_gaps("firefox"), [{"gap": "offline_reload", "issue": 1549}])
+        self.assertEqual(known_gaps("webkit"), [])
+        for engine in ENGINES:
+            for mutation in ([], [{"gap": "offline_reload", "issue": 1}], None):
+                data = report()
+                item = data["browsers"][ENGINES.index(engine)]
+                if item["known_gaps"] == mutation:
+                    continue
+                item["known_gaps"] = mutation
+                with self.subTest(engine=engine, mutation=mutation), self.assertRaises(ValueError):
+                    verify_report(data, ENGINES)
+
+    def test_firefox_offline_reload_gap_must_still_occur_then_reloads_with_prks_unreachable(self):
+        caught, events, poll = self._offline(
+            engine="firefox", reload_error=RuntimeError("NS_ERROR_OFFLINE private-url"))
+        self.assertIsNone(caught)
+        self.assertEqual(events[0], ("set_offline", (True,)))
+        self.assertEqual(events[1][0], "insert_text")
+        self.assertEqual(events[2:], [
+            ("reload", ()), ("server_stop", ()), ("set_offline", (False,)),
+            ("reload", ()), ("server_start", ()), ("set_offline", (False,)),
+        ])
+        pending = [call.kwargs["arg"] for call in poll.call_args_list if "listOperations" in call.args[1]]
+        self.assertEqual(pending, [1, 1, 0])
+
+    def test_a_fixed_or_different_firefox_gap_fails_the_smoke(self):
+        for error, cause in ((None, "AssertionError"), (RuntimeError("private other failure"), "RuntimeError")):
+            with self.subTest(cause=cause):
+                caught, events, _poll = self._offline(engine="firefox", reload_error=error)
+                assert caught is not None
+                self.assertEqual((caught.engine, caught.stage, caught.cause_type),
+                                 ("firefox", "offline_edit_reload_known_gap", cause))
+                self.assertNotIn("private", str(caught))
+                self.assertNotIn(("server_stop", ()), events)
 
 
 if __name__ == "__main__":

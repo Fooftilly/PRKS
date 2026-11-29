@@ -96,12 +96,14 @@ jobs:
               result = json.loads(path.read_text(encoding="utf-8"))
               verify_report(result, ENGINES)
               lines += [
-                  "| Browser | Browser version | Completed interactions |",
-                  "| --- | --- | --- |",
+                  "| Browser | Browser version | Completed interactions | Known engine gaps |",
+                  "| --- | --- | --- | --- |",
               ]
               for item in result["browsers"]:
+                  gaps = ", ".join(f"{gap['gap']} (#{gap['issue']})" for gap in item["known_gaps"])
                   lines.append(
-                      f"| {item['engine']} | {item['version']} | {', '.join(item['checks'])} |"
+                      f"| {item['engine']} | {item['version']} | {', '.join(item['checks'])} "
+                      f"| {gaps or 'none'} |"
                   )
           else:
               lines.append("**Incomplete:** no validated result produced; inspect failed job.")
