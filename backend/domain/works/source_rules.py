@@ -23,6 +23,7 @@ so moving between them is a no-op: no revision, no conflict, no write.
 See docs/work-source-identity.md for the audit this design came from.
 """
 import json
+from typing import Any
 import re
 from urllib.parse import parse_qs, urlparse
 
@@ -194,7 +195,7 @@ SOURCE_AGGREGATE_COLUMNS = frozenset(
     {"source_kind", "provider", "provider_id", "thumb_url"})
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"source"}:
         raise ValueError("INVALID_ENVELOPE")
