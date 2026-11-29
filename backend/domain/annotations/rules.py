@@ -48,7 +48,7 @@ def _validate_annotation_id(annotation_id: Any) -> str:
     return text
 
 
-def _payload_annotation(payload: dict, annotation_id: str) -> dict:
+def _payload_annotation(payload: dict[str, Any], annotation_id: str) -> dict[str, Any]:
     """Require `{annotation_id, annotation}`; annotation must carry the same id."""
     if set(payload) != {"annotation_id", "annotation"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -104,7 +104,7 @@ def _fit_conflict(
 
 # ---- CREATE ---------------------------------------------------------------
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     payload = op["payload"]
@@ -116,7 +116,7 @@ def validate_create(op):
 
 # ---- SET ------------------------------------------------------------------
 
-def validate_set(op):
+def validate_set(op: dict[str, Any]) -> None:
     if op["base_revision"] is None:
         raise ValueError("INVALID_BASE_REVISION")
     payload = op["payload"]
@@ -128,7 +128,7 @@ def validate_set(op):
 
 # ---- DELETE ---------------------------------------------------------------
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["base_revision"] is None:
         raise ValueError("INVALID_BASE_REVISION")
     payload = op["payload"]

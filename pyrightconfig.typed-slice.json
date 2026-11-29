@@ -133,7 +133,8 @@
     "backend/domain/objects/lifecycle.py",
     "backend/domain/objects/ingest.py",
     "backend/sync/envelope.py",
-    "backend/sync/protocol.py"
+    "backend/sync/protocol.py",
+    "backend/sync/handlers/pdf_annotation.py"
   ],
   "extraPaths": [
     "scripts"
