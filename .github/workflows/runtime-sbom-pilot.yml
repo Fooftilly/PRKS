@@ -3,8 +3,8 @@ name: Runtime image SBOM and Grype pilot (advisory)
 # Run manually, on actual runtime packaging inputs, and for a published
 # release. Source-only/backend/frontend edits do not trigger expensive
 # container builds. The Grype scan is advisory (SECURITY.md, Vulnerability
-# Triage). A release gets the SPDX SBOM of its image from a separate path
-# that holds no scan, so no advisory step can block or skip the asset.
+# Triage) and also runs for a release. The release SBOM comes from a
+# separate path that holds no scan, so no advisory step can block or skip it.
 on:
   workflow_dispatch:
   release:
@@ -31,7 +31,6 @@ concurrency:
 jobs:
   runtime-sbom:
     name: Built runtime image Syft/Grype
-    if: ${{ github.event_name != 'release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

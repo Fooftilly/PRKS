@@ -308,7 +308,7 @@ class RuntimeSbomSummaryTests(unittest.TestCase):
 
 
 class RuntimeSbomWorkflowTests(unittest.TestCase):
-    """The release SBOM path holds no advisory step; the advisory job is unchanged outside a release."""
+    """The release SBOM path holds no advisory step; the advisory job runs for every event as on master."""
 
     def setUp(self) -> None:
         self.workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -374,9 +374,10 @@ class RuntimeSbomWorkflowTests(unittest.TestCase):
             if name != "release-sbom":
                 self.assertNotIn("permissions", job, name)
 
-    def test_advisory_job_outside_a_release_is_unchanged(self) -> None:
+    def test_advisory_job_runs_for_every_event_with_master_settings(self) -> None:
         job = self.jobs["runtime-sbom"]
-        self.assertEqual(job["if"], "${{ github.event_name != 'release' }}")
+        self.assertNotIn("if", job)
+        self.assertNotIn("needs", job)
         self.assertEqual(job["timeout-minutes"], 25)
         self.assertEqual([step["name"] for step in job["steps"]], [
             "Checkout exact commit",
