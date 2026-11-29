@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { applyWorkspaceCommand, preflightCloseTab, preflightHideLeaf, preflightMakeMain, preflightSetMode } from './commands'
-import { MAX_SECONDARY_LEAVES } from './constants'
+import { DEFAULT_NESTED_SPLIT_RATIO, MAX_SECONDARY_LEAVES } from './constants'
 import { hiddenSecondaryTabIds, logicalTabRole, parkedTabIds, visibleTabIds } from './derive'
 import { validateWorkspace } from './invariants'
 import { workspaceSnapshot } from './snapshot'
 import {
   collectLeafTabIds,
+  collectSplitIds,
+  containsTab,
+  findLeafByTabId,
+  findNodeById,
   findSiblingLeafTabId,
+  isLeaf,
+  isSplit,
   makeLeaf,
   makeSplit,
   moveLeafRelativeToTarget,
@@ -28,6 +34,7 @@ import {
   planMovePane,
   planNestedSplitRatio,
   planReorder,
+  planSetMode,
   planSplitLeaf,
   planTabHistory,
   repairWorkspaceState,
@@ -155,6 +162,130 @@ describe('secondary tree', () => {
     expect(findSiblingLeafTabId(tree, 'tab-2')).toBe('tab-3')
     expect(findSiblingLeafTabId(tree, 'tab-3')).toBe('tab-4')
     expect(findSiblingLeafTabId(makeLeaf('tab-2'), 'tab-2')).toBeNull()
+    const leftNested = makeSplit(
+      'left-right',
+      makeSplit('top-bottom', makeLeaf('tab-3'), makeLeaf('tab-4'), 0.5, next()),
+      makeLeaf('tab-2'),
+      0.5,
+      next(),
+    )
+    expect(findSiblingLeafTabId(leftNested, 'tab-2')).toBe('tab-3')
+    expect(findSiblingLeafTabId(leftNested, 'tab-3')).toBe('tab-4')
+  })
+
+  it('recognizes only complete leaves and splits', () => {
+    const leaf = makeLeaf('tab-2')
+    const fakeLeaf = Object.assign(() => undefined, { type: 'leaf', tabId: 'tab-2' })
+    for (const node of [null, 'leaf', fakeLeaf, { type: 'leaf', tabId: '' }, { type: 'split', tabId: 'tab-2' }]) {
+      expect(isLeaf(node)).toBe(false)
+    }
+    expect(isLeaf(leaf)).toBe(true)
+    const fakeSplit = Object.assign(() => undefined, { type: 'split', id: 's', first: leaf, second: leaf })
+    for (const node of [
+      null,
+      'split',
+      fakeSplit,
+      { type: 'leaf', id: 's', first: leaf, second: leaf },
+      { type: 'split', id: '', first: leaf, second: leaf },
+      { type: 'split', id: 's', first: null, second: leaf },
+      { type: 'split', id: 's', first: leaf, second: null },
+    ]) {
+      expect(isSplit(node)).toBe(false)
+    }
+    expect(isSplit({ type: 'split', id: 's', first: leaf, second: leaf })).toBe(true)
+    expect(collectLeafTabIds({ type: 'split', id: '', first: leaf, second: makeLeaf('tab-3') })).toEqual([])
+    expect(containsTab(leaf, null)).toBe(false)
+    expect(makeSplit('top-bottom', leaf, makeLeaf('tab-3'), null, 'split-1').ratio).toBe(DEFAULT_NESTED_SPLIT_RATIO)
+  })
+
+  it('finds leaves and splits anywhere in the tree', () => {
+    const inner = makeSplit('top-bottom', makeLeaf('tab-3'), makeLeaf('tab-4'), 0.5, asSplitId('inner'))
+    const left = makeSplit('top-bottom', makeLeaf('tab-5'), makeLeaf('tab-6'), 0.5, asSplitId('left'))
+    const tree = makeSplit('left-right', left, inner, 0.5, asSplitId('root'))
+    expect(collectSplitIds(tree)).toEqual(['root', 'left', 'inner'])
+    expect(collectSplitIds(makeLeaf('tab-2'))).toEqual([])
+    expect(collectSplitIds(null)).toEqual([])
+    expect(findLeafByTabId(tree, 'tab-4')).toBe(inner.second)
+    expect(findLeafByTabId(tree, 'tab-5')).toBe(left.first)
+    expect(findLeafByTabId(tree, 'missing')).toBeNull()
+    expect(findLeafByTabId(tree, null)).toBeNull()
+    expect(findLeafByTabId(null, 'tab-4')).toBeNull()
+    expect(findLeafByTabId({ type: 'other', first: inner, second: left }, 'tab-4')).toBeNull()
+    // With a corrupt duplicate leaf, the first leaf in depth-first order wins.
+    const firstTwin = makeLeaf('tab-4')
+    expect(findLeafByTabId(makeSplit('left-right', firstTwin, inner, 0.5, asSplitId('root')), 'tab-4')).toBe(firstTwin)
+    expect(findNodeById(tree, 'inner')).toBe(inner)
+    expect(findNodeById(tree, 'left')).toBe(left)
+    expect(findNodeById({ type: 'other', id: 'inner', first: inner, second: left }, 'inner')).toBeNull()
+    // With a corrupt duplicate id, the first split in depth-first order wins.
+    const twin = { ...left, id: asSplitId('inner') }
+    expect(findNodeById(makeSplit('left-right', twin, inner, 0.5, asSplitId('root')), 'inner')).toBe(twin)
+  })
+
+  it('splits and moves on the requested axis and refuses unknown or duplicate leaves', () => {
+    const next = ids()
+    const pair = makeSplit('left-right', makeLeaf('tab-2'), makeLeaf('tab-3'), 0.5, next())
+    expect(splitLeaf(pair, 'tab-2', { newTabId: 'tab-3' }, next)).toBe(pair)
+    expect(splitLeaf(pair, 'missing', { newTabId: 'tab-4' }, next)).toBe(pair)
+    expect(splitLeaf(pair, 'tab-2', { newTabId: 'tab-4', axis: 'top-bottom' }, next)).toMatchObject({
+      first: { type: 'split', axis: 'top-bottom' },
+    })
+    expect(splitLeaf(pair, 'tab-2', { newTabId: 'tab-4' }, next)).toMatchObject({
+      first: { type: 'split', axis: 'left-right', ratio: DEFAULT_NESTED_SPLIT_RATIO },
+    })
+    const tree = makeSplit('left-right', makeLeaf('tab-2'), makeSplit('left-right', makeLeaf('tab-3'), makeLeaf('tab-4'), 0.5, next()), 0.5, next())
+    expect(moveLeafRelativeToTarget(tree, 'missing', 'tab-2', {}, next)).toBe(tree)
+    expect(moveLeafRelativeToTarget(tree, 'tab-4', 'tab-2', { axis: 'top-bottom' }, next)).toMatchObject({
+      first: { type: 'split', axis: 'top-bottom', first: { tabId: 'tab-2' }, second: { tabId: 'tab-4' } },
+    })
+    expect(moveLeafRelativeToTarget(tree, 'tab-4', 'tab-2', null, next)).toMatchObject({
+      first: { type: 'split', axis: 'left-right', first: { tabId: 'tab-2' }, second: { tabId: 'tab-4' } },
+    })
+  })
+
+  it('removes the last leaf to null and resizes only the named split', () => {
+    expect(removeLeaf(makeLeaf('tab-2'), 'tab-2')).toBeNull()
+    const inner = makeSplit('top-bottom', makeLeaf('tab-3'), makeLeaf('tab-4'), 0.5, asSplitId('inner'))
+    const tree = makeSplit('left-right', makeLeaf('tab-2'), inner, 0.5, asSplitId('root'))
+    const resized = setSplitRatio(tree, 'inner', 0.2)
+    expect(resized).toMatchObject({ id: 'root', ratio: 0.5, second: { id: 'inner', ratio: 0.2 } })
+    expect(resized && resized.type === 'split' ? resized.first : null).toBe(tree.first)
+  })
+
+  it('normalizes away malformed nodes and rebuilds only changed ancestors', () => {
+    const a = makeLeaf('tab-2')
+    const b = makeLeaf('tab-3')
+    const bogus = { type: 'bogus' } as unknown as WorkspacePaneNode
+    const split = (first: WorkspacePaneNode, second: WorkspacePaneNode, id = 'outer') =>
+      ({ type: 'split', id: asSplitId(id), axis: 'top-bottom', ratio: 0.3, first, second }) as const
+    expect(normalizeTree(bogus)).toBeNull()
+    expect(normalizeTree({ ...split(a, b), id: asSplitId('') })).toBeNull()
+    expect(normalizeTree(split(bogus, a))).toBe(a)
+    expect(normalizeTree(split(a, bogus))).toBe(a)
+    expect(normalizeTree(split(bogus, bogus))).toBeNull()
+    const whole = split(a, b)
+    expect(normalizeTree(whole)).toBe(whole)
+    expect(normalizeTree(split(split(bogus, a, 'inner'), b))).toEqual(split(a, b))
+    expect(normalizeTree(split(b, split(bogus, a, 'inner')))).toEqual(split(b, a))
+  })
+
+  it('names each structural error with its path', () => {
+    const a = makeLeaf('tab-2')
+    const node = (fields: Record<string, unknown>) => ({ type: 'split', id: 's', axis: 'left-right', ratio: 0.5, first: a, second: makeLeaf('tab-3'), ...fields })
+    expect(validateTree('x').errors).toEqual(['unknown node type x at root'])
+    expect(validateTree({ type: 'bogus' }).errors).toEqual(['unknown node type bogus at root'])
+    expect(validateTree({ type: 'leaf' }).errors).toEqual(['leaf missing tabId at root'])
+    expect(validateTree(node({ id: '' })).errors).toEqual(['split missing id at root'])
+    expect(validateTree(node({ axis: 'diagonal' })).errors).toEqual(['invalid axis diagonal at root'])
+    expect(validateTree(node({ ratio: -0.1 })).errors).toEqual(['invalid ratio -0.1 at root'])
+    expect(validateTree(node({ ratio: 0 })).ok).toBe(true)
+    expect(validateTree(node({ second: null })).errors).toEqual(['split missing a child at root'])
+    expect(validateTree(node({ first: makeLeaf('tab-3') })).errors).toEqual(['duplicate tabId tab-3 at root.second'])
+    expect(validateTree(node({ first: node({ first: { type: 'leaf' } }) })).errors).toEqual([
+      'duplicate split id s at root.first',
+      'leaf missing tabId at root.first.first',
+      'duplicate tabId tab-3 at root.second',
+    ])
   })
 })
 
@@ -377,6 +508,129 @@ describe('workspace transitions', () => {
     expect(snap.secondaryTree).not.toBe(current.secondaryTree)
     expect(snap.secondaryTree).toEqual(current.secondaryTree)
     expect(validateWorkspace(current).ok).toBe(true)
+  })
+
+  it('reports unchanged results exactly for no-op and refused transitions', () => {
+    const current = tiled()
+    expect(planMakeMain(current, 'missing', true)).toEqual({ ok: false, changed: false, state: current, coldParkTabId: null })
+    expect(planMakeMain(current, 'tab-5', true)).toEqual({ ok: false, changed: false, state: current, coldParkTabId: null })
+    const toMain = planMakeMain(current, 'tab-1', true)
+    expect(toMain).toMatchObject({ ok: true, changed: true, coldParkTabId: null })
+    expect(toMain.state.focusedTabId).toBe('tab-1')
+    expect(toMain.state.secondaryTree).toBe(current.secondaryTree)
+    expect(planMakeMain(toMain.state, 'tab-1', true)).toEqual({ ok: true, changed: false, state: toMain.state, coldParkTabId: null })
+    expect(planFocus(current, 'nope', wide)).toEqual({ ok: false, changed: false, state: current })
+    expect(planFocus(current, 'tab-5', wide)).toEqual({ ok: false, changed: false, state: current })
+    expect(planHideLeaf(current, 'tab-5')).toEqual({ ok: false, state: current })
+    expect(planCloseTab(current, 'missing', null)).toEqual({
+      ok: false, needsHomeTab: false, state: current, successorId: null, promotedLeaf: false,
+    })
+    expect(planCloseTab(current, 'tab-2', null).promotedLeaf).toBe(false)
+    expect(planMainSplitRatio(current, 0.58).state).toBe(current)
+    const splitId = current.secondaryTree && current.secondaryTree.type === 'split' ? current.secondaryTree.id : ''
+    expect(planNestedSplitRatio(current, splitId, 0.1)).toMatchObject({ ok: true, ratio: 0.1 })
+  })
+
+  it('cold-parks nothing when Main is absent and keeps focus when hiding an unfocused leaf', () => {
+    const current = tiled()
+    const noMain = planMakeMain({ ...current, mainTabId: null }, 'tab-2', false)
+    expect(noMain.ok).toBe(true)
+    expect(noMain.coldParkTabId).toBeNull()
+    expect(noMain.state.mainTabId).toBe('tab-2')
+    expect(planHideLeaf({ ...current, focusedTabId: fourth.id }, 'tab-2').state.focusedTabId).toBe('tab-4')
+  })
+
+  it('appends a reordered tab when the anchor tab is unknown', () => {
+    const moved = planReorder(tiled(), 'tab-2', 'missing')
+    expect(moved.ok).toBe(true)
+    expect(moved.state.tabs.map((item) => item.id)).toEqual(['tab-1', 'tab-3', 'tab-4', 'tab-5', 'tab-2'])
+  })
+
+  it('moves a pane on the requested axis and defaults to a left-right split after the target', () => {
+    const current = tiled()
+    const vertical = planMovePane(current, 'tab-4', 'tab-2', 'top-bottom', 'first', wide, ids())
+    expect(vertical.state.secondaryTree).toMatchObject({
+      first: { type: 'split', axis: 'top-bottom', first: { tabId: 'tab-4' }, second: { tabId: 'tab-2' } },
+    })
+    const fallback = planMovePane(current, 'tab-4', 'tab-2', 'diagonal', 'middle', wide, ids())
+    expect(fallback.state.secondaryTree).toMatchObject({
+      first: { type: 'split', axis: 'left-right', first: { tabId: 'tab-2' }, second: { tabId: 'tab-4' } },
+    })
+    expect(planMovePane(current, 'tab-5', 'tab-2', 'left-right', 'second', wide, ids())).toEqual({ ok: false, state: current })
+  })
+
+  it('shows, hides, and refuses split modes', () => {
+    const current = tiled()
+    expect(planSetMode(current, 'grid', wide)).toEqual({ ok: false, state: current })
+    const bare = state({ tabs: [main] })
+    expect(planSetMode(bare, 'tiled', wide)).toEqual({ ok: false, state: bare })
+    const hidden = { ...current, mode: 'stacked' as const, focusedTabId: main.id }
+    expect(planSetMode(hidden, 'stacked', wide)).toEqual({ ok: true, kind: 'noop', state: hidden })
+    const shown = planSetMode(hidden, 'tiled', wide)
+    expect(shown.ok && shown.kind).toBe('show')
+    expect(shown.state).toMatchObject({ mode: 'tiled', focusedTabId: 'tab-1' })
+    const narrowHide = planSetMode(current, 'stacked', narrow)
+    expect(narrowHide).toMatchObject({ ok: true, kind: 'hide', leafIds: ['tab-2', 'tab-3', 'tab-4'] })
+    expect(narrowHide.state).toMatchObject({ mode: 'stacked', focusedTabId: 'tab-1' })
+    expect(narrowHide.state.secondaryTree).toBe(current.secondaryTree)
+  })
+
+  it('updates the current entry when the route is unchanged or matches the kept history', () => {
+    const current = { ...tab('tab-1', '#/folders'), history: ['#/folders', '#/works/W1'], historyIndex: 0 }
+    const same = planTabHistory(current, '#/folders', false, { title: 'Folders', icon: 'folder' })
+    expect(same).toEqual({ ...current, title: 'Folders', icon: 'folder' })
+    const drifted = { ...current, route: '#/works/W1' }
+    const back = planTabHistory(drifted, '#/folders', false, { title: 'Folders', icon: 'folder' })
+    expect(back.route).toBe('#/folders')
+    expect(back.history).toEqual(['#/folders'])
+    expect(back.historyIndex).toBe(0)
+  })
+
+  it('activates Main by focus, a Secondary from popstate by promotion, and refuses unknown tabs', () => {
+    const current = tiled()
+    expect(planActivate(current, 'missing', wide, { oldMainSupportsTile: true })).toEqual({ ok: false, state: current })
+    const mainFocus = planActivate(current, 'tab-1', wide, { oldMainSupportsTile: true })
+    expect(mainFocus).toMatchObject({ ok: true, kind: 'focus-main', changed: true })
+    expect(mainFocus.state.focusedTabId).toBe('tab-1')
+    const reloadMain = planActivate(current, 'tab-1', wide, { fromPopstate: true, oldMainSupportsTile: true })
+    expect(reloadMain).toMatchObject({ ok: true, kind: 'set-main', previousMainId: 'tab-1' })
+    const promoted = planActivate(current, 'tab-3', wide, { fromPopstate: true, oldMainSupportsTile: false })
+    expect(promoted).toMatchObject({ ok: true, kind: 'promote', previousMainId: 'tab-1', coldParkTabId: 'tab-1' })
+    expect(promoted.state.mainTabId).toBe('tab-3')
+    expect(collectLeafTabIds(promoted.state.secondaryTree)).toEqual(['tab-2', 'tab-4'])
+    const hiddenPromote = planActivate(current, 'tab-2', narrow, { oldMainSupportsTile: true })
+    expect(hiddenPromote).toMatchObject({ ok: true, kind: 'promote', coldParkTabId: null })
+    expect(collectLeafTabIds(hiddenPromote.state.secondaryTree)).toEqual(['tab-1', 'tab-3', 'tab-4'])
+  })
+
+  it('closes the last leaf to stacked and moves focus only off the closed leaf', () => {
+    const single = state({
+      mode: 'tiled', tabs: [main, second], mainTabId: main.id, focusedTabId: main.id, secondaryTree: makeLeaf(second.id),
+    })
+    const closed = planCloseTab(single, 'tab-2', null)
+    expect(closed.state).toMatchObject({ mode: 'stacked', secondaryTree: null, focusedTabId: 'tab-1' })
+    const focusedElsewhere = { ...tiled(), focusedTabId: fourth.id }
+    expect(planCloseTab(focusedElsewhere, 'tab-2', null).state.focusedTabId).toBe('tab-4')
+  })
+
+  it('closes Main to the first leaf, or to a neighbour tab when no split exists', () => {
+    const leafOnly = state({
+      mode: 'tiled', tabs: [main, second, third], mainTabId: main.id, focusedTabId: main.id, secondaryTree: makeLeaf(third.id),
+    })
+    const promoted = planCloseTab(leafOnly, 'tab-1', null)
+    expect(promoted).toMatchObject({ ok: true, successorId: 'tab-3', promotedLeaf: true })
+    expect(promoted.state).toMatchObject({ mainTabId: 'tab-3', mode: 'stacked', secondaryTree: null })
+    const kept = planCloseTab(tiled(), 'tab-1', null)
+    expect(kept.state.mode).toBe('tiled')
+    const stacked = state({ tabs: [second, main, third], mainTabId: main.id, focusedTabId: main.id })
+    const nextTab = planCloseTab(stacked, 'tab-1', null)
+    expect(nextTab).toMatchObject({ ok: true, successorId: 'tab-3', promotedLeaf: false })
+    expect(nextTab.state).toMatchObject({ mainTabId: 'tab-3', mode: 'stacked', secondaryTree: null })
+    const lastTab = state({ tabs: [second, main], mainTabId: main.id, focusedTabId: main.id })
+    expect(planCloseTab(lastTab, 'tab-1', null).successorId).toBe('tab-2')
+    const home = tab('tab-9', '#/folders')
+    expect(planCloseTab(state({ tabs: [main] }), 'tab-1', home).promotedLeaf).toBe(false)
+    expect(planCloseTab(state({ tabs: [main] }), 'tab-1', null).promotedLeaf).toBe(false)
   })
 
   it('rejects main inside the tree, a missing focus, and a tiled workspace with no tree', () => {
@@ -780,6 +1034,23 @@ describe('workspace state recovery and snapshot boundaries', () => {
       /workspace secondaryTree invariant violation: invalid ratio NaN/,
     )
     expect(Number.isNaN(current.secondaryTree.ratio)).toBe(true)
+  })
+
+  it('keeps a valid Main that is not the first tab and repairs only the field that is wrong', () => {
+    const notFirst = state({ tabs: [secondary, main], mainTabId: main.id, focusedTabId: main.id })
+    expect(repairWorkspaceState(notFirst)).toBe(notFirst)
+    const missingMain = state({ tabs: [main, secondary], mainTabId: null, focusedTabId: main.id })
+    expect(repairWorkspaceState(missingMain)).toMatchObject({ mainTabId: main.id, focusedTabId: main.id })
+    const emptyTiled = state({ tabs: [main], mode: 'tiled', mainTabId: main.id, focusedTabId: main.id })
+    expect(repairWorkspaceState(emptyTiled)).toMatchObject({ mode: 'stacked', focusedTabId: main.id })
+  })
+
+  it('joins every remaining tree error in the repair failure', () => {
+    const broken = { ...makeSplit('left-right', makeLeaf(secondary.id), makeLeaf(parked.id), 0.5, asSplitId('s')), axis: 'diagonal', ratio: 2 }
+    const current = { ...tiledState(), secondaryTree: broken as unknown as WorkspacePaneNode }
+    expect(() => repairWorkspaceState(current)).toThrow(
+      'workspace secondaryTree invariant violation: invalid axis diagonal at root; invalid ratio 2 at root',
+    )
   })
 
   it('keeps the exact state reference when all structural invariants already hold', () => {
