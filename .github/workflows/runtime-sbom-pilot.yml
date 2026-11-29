@@ -3,7 +3,8 @@ name: Runtime image SBOM and Grype pilot (advisory)
 # Run manually, on actual runtime packaging inputs, and for a published
 # release. Source-only/backend/frontend edits do not trigger expensive
 # container builds. The Grype scan is advisory (SECURITY.md, Vulnerability
-# Triage); a release gets the SPDX SBOM of its image as an asset.
+# Triage). A release gets the SPDX SBOM of its image from a separate path
+# that holds no scan, so no advisory step can block or skip the asset.
 on:
   workflow_dispatch:
   release:
@@ -30,6 +31,7 @@ concurrency:
 jobs:
   runtime-sbom:
     name: Built runtime image Syft/Grype
+    if: ${{ github.event_name != 'release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -60,16 +62,7 @@ jobs:
           upload-release-assets: false
           dependency-snapshot: false
 
-      - name: Check that the SBOM records the APT package versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          python3 "$GITHUB_WORKSPACE/scripts/ci/summarize_runtime_sbom.py" --sbom-only
-
-      # For a release, the advisory scan and its summary never block the SBOM asset.
       - name: Scan the exported SBOM with Grype (advisory vulnerabilities)
-        continue-on-error: ${{ github.event_name == 'release' }}
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
           sbom: ${{ runner.temp }}/prks-runtime.spdx.json
@@ -79,7 +72,6 @@ jobs:
           output-file: ${{ runner.temp }}/prks-runtime.grype.json
 
       - name: Validate and summarize runtime vulnerability signals
-        continue-on-error: ${{ github.event_name == 'release' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -100,19 +92,59 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  release-image-sbom:
+    name: Release image SBOM
+    if: ${{ github.event_name == 'release' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the PRKS runtime image of the release
+        run: docker build --pull --tag prks-release:local --file Dockerfile .
+
+      - name: Export SPDX SBOM from the release image
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: prks-release:local
+          syft-version: v1.42.3
+          format: spdx-json
+          output-file: ${{ runner.temp }}/prks-runtime.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+
+      - name: Check that the SBOM records the APT package versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          python3 "$GITHUB_WORKSPACE/scripts/ci/summarize_runtime_sbom.py" --sbom-only
+
+      - name: Upload the checked SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prks-release-sbom
+          path: ${{ runner.temp }}/prks-runtime.spdx.json
+          retention-days: 7
+          if-no-files-found: error
+
   release-sbom:
     name: Attach the runtime SBOM to the release
-    needs: runtime-sbom
+    needs: release-image-sbom
     if: ${{ github.event_name == 'release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # upload one release asset; the build job stays read-only
+      contents: write # upload one release asset; every other job stays read-only
     steps:
-      - name: Download the SPDX SBOM of the release image
+      - name: Download the checked SBOM of the release image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: prks-runtime-sbom
+          name: prks-release-sbom
           path: ${{ runner.temp }}/sbom
 
       - name: Upload the SBOM as a release asset
@@ -122,12 +154,5 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=("$RUNNER_TEMP"/sbom/*)
-          if [ "${#files[@]}" -ne 1 ]; then
-            echo "expected one SBOM file, found ${#files[@]}" >&2
-            exit 1
-          fi
-          cp "${files[0]}" "$RUNNER_TEMP/prks-runtime.spdx.json"
-          gh release upload "$TAG" "$RUNNER_TEMP/prks-runtime.spdx.json" \
+          gh release upload "$TAG" "$RUNNER_TEMP/sbom/prks-runtime.spdx.json" \
             --repo "$GITHUB_REPOSITORY" --clobber
