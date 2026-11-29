@@ -14,7 +14,7 @@ function intents(filterKind: ArgumentIntents['filterKind']): ArgumentIntents {
     create: async () => {},
     filterKind,
     viewGraph: () => {},
-    enterEdit: async () => false,
+    enterEdit: async () => null,
     cancelEdit: () => {},
     save: async () => false,
     createResponse: async () => {},

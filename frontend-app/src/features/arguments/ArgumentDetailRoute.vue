@@ -17,6 +17,7 @@ import {
   type ArgumentDetailProjection,
 } from './projection'
 import type {
+  ArgumentEditSession,
   ArgumentEditorForm,
   ArgumentEditorSourceRow,
   ArgumentEditorTargetRow,
@@ -33,6 +34,8 @@ const intents = inject(argumentIntentsKey)
 
 const editing = ref(false)
 const draft = ref<ArgumentEditorForm | null>(null)
+/* The base the open editor's form was built on, pinned when Edit opened it. */
+let editSession: ArgumentEditSession | null = null
 const nextRowKey = createEditorRowKeys()
 const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 
@@ -66,6 +69,7 @@ function targetKind(row: { type: string; kind?: string }): string {
 function leaveEdit(): void {
   editing.value = false
   draft.value = null
+  editSession = null
   intents?.cancelEdit()
 }
 
@@ -89,9 +93,13 @@ async function onEdit(): Promise<void> {
   if (!current || !intents) return
   const generation = props.projection.generation
   await withBusy('edit', async () => {
-    const ok = await intents.enterEdit(current.id)
-    if (!ok || props.projection.generation !== generation || argument.value?.id !== current.id) return
-    draft.value = draftFromArgument(current, nextRowKey)
+    /* The session pins the form this editor shows, so a newer record read
+     * while it opens is not mistaken for the user's edit. */
+    const form = draftFromArgument(current, nextRowKey)
+    const session = await intents.enterEdit(current.id, argumentEditorDraftFromForm(form))
+    if (!session || props.projection.generation !== generation || argument.value?.id !== current.id) return
+    editSession = session
+    draft.value = form
     editing.value = true
   })
 }
@@ -103,12 +111,14 @@ function onCancel(): void {
 async function onSave(): Promise<void> {
   const current = argument.value
   const body = draft.value
-  if (!current || !body || !intents) return
+  const session = editSession
+  if (!current || !body || !session || !intents) return
   await withBusy('save', async () => {
-    const ok = await intents.save(current.id, argumentEditorDraftFromForm(body))
+    const ok = await intents.save(current.id, argumentEditorDraftFromForm(body), session)
     if (ok && argument.value?.id === current.id) {
       editing.value = false
       draft.value = null
+      editSession = null
     }
   })
 }

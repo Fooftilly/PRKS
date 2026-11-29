@@ -2,6 +2,7 @@ import type { InjectionKey } from 'vue'
 import { argumentIndexHash } from './match'
 import type {
   ArgumentDetail,
+  ArgumentEditSession,
   ArgumentEditorDraft,
   ArgumentEditorSource,
   ArgumentEditorTarget,
@@ -31,9 +32,9 @@ export interface ArgumentIntents {
   create(kind: ArgumentKind): Promise<void>
   filterKind(kind: 'all' | ArgumentKind): void
   viewGraph(argument: ArgumentDetail): void
-  enterEdit(argumentId: string): Promise<boolean>
+  enterEdit(argumentId: string, shown: ArgumentEditorDraft): Promise<ArgumentEditSession | null>
   cancelEdit(): void
-  save(argumentId: string, draft: ArgumentEditorDraft): Promise<boolean>
+  save(argumentId: string, draft: ArgumentEditorDraft, session: ArgumentEditSession): Promise<boolean>
   createResponse(argument: ArgumentDetail): Promise<void>
   remove(argument: ArgumentDetail): Promise<void>
   pickTarget(
@@ -215,23 +216,24 @@ export function browserArgumentIntents(
       }
     },
 
-    async enterEdit(argumentId) {
+    async enterEdit(argumentId, shown) {
       const prepare = window.prksPrepareArgumentEdit
-      if (typeof prepare === 'function') await prepare(argumentId)
-      if (!ownsDetail(owner, generation, argumentId)) return false
+      if (typeof prepare !== 'function') return null
+      const session = await prepare(argumentId, shown)
+      if (!ownsDetail(owner, generation, argumentId)) return null
       setEditingFlag(owner, true)
-      return true
+      return session
     },
 
     cancelEdit() {
       setEditingFlag(owner, false)
     },
 
-    async save(argumentId, draft) {
+    async save(argumentId, draft, session) {
       try {
         const commit = window.prksCommitArgumentEditorDraft
         if (typeof commit !== 'function') throw new Error('Could not save this Argument.')
-        await commit(argumentId, draft)
+        await commit(argumentId, draft, session)
         if (!ownsDetail(owner, generation, argumentId)) return false
         setEditingFlag(owner, false)
         if (typeof window.prksNavigate === 'function') {

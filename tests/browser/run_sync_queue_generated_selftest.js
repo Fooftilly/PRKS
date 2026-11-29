@@ -855,16 +855,21 @@ async function saveGroup(device, tab, name, choose) {
 
 /* The families whose caller reads its base when it saves: no edit session
  * pins one. `save` is that caller, given the effective detail the form shows. */
+const argumentForm = detail => ({ name: detail.name, kind: detail.kind, main_text: detail.main_text,
+    sources: detail.sources, targets: detail.targets });
+
 const SAVED_AT_SAVE = {
     position: { id: POSITION, entity: 'position', storeMethod: 'savePositionFields',
         effective: (detail, rows) => globalThis.prksEffectivePositionDetail(detail, rows),
         save: (_detail, name, typed) => globalThis.updatePosition(POSITION, { [name]: typed }) },
+    /* The Argument editor builds its form from the detail it shows, then
+     * Edit prepares a session on that form, and Save commits the whole
+     * draft, every field and both lists, against that session. */
     argument: { id: ARGUMENT, entity: 'argument', storeMethod: 'saveArgumentFields',
         effective: (detail, rows) => globalThis.prksEffectiveArgumentDetail(detail, rows),
-        /* The Argument editor saves its whole draft: every field and both lists. */
-        save: (detail, name, typed) => globalThis.prksCommitArgumentEditorDraft(ARGUMENT, Object.assign({
-            name: detail.name, kind: detail.kind, main_text: detail.main_text,
-            sources: detail.sources, targets: detail.targets }, { [name]: typed })) },
+        open: detail => globalThis.prksPrepareArgumentEdit(ARGUMENT, argumentForm(detail)),
+        save: (detail, name, typed, session) => globalThis.prksCommitArgumentEditorDraft(ARGUMENT,
+            Object.assign(argumentForm(detail), { [name]: typed }), session) },
 };
 
 /* A save that reads its base when it saves. The base MUST be a pair the
@@ -909,8 +914,20 @@ function assertSavedAtSave(device, editor, name, typed, shown, base, rows, after
 async function saveAtSave(device, key, name, choose, online) {
     const editor = EDITORS[key];
     const family = SAVED_AT_SAVE[key];
+    /* An editor that opens a session builds its form from what the page
+     * shows before Edit reads the server, and then saves offline. */
+    let form = null;
+    let session;
+    if (family.open) {
+        const cached = await device.cache.getEntity(family.entity, family.id);
+        if (!cached) return 'no detail';
+        form = family.effective(cached.value, await device.store.listOperations());
+    }
     if (online) await read(device, 'all');
     device.pinSource = online ? 'server' : 'cache';
+    if (family.open) {
+        try { session = await family.open(form); } finally { device.pinSource = 'cache'; }
+    }
     const write = device.store[family.storeMethod];
     let base = null;
     let refusal = null;
@@ -921,14 +938,14 @@ async function saveAtSave(device, key, name, choose, online) {
     try {
         const rows = await device.store.listOperations();
         const cached = await device.cache.getEntity(family.entity, family.id);
-        if (!cached) return 'no detail';
-        const detail = family.effective(cached.value, rows);
+        if (!form && !cached) return 'no detail';
+        const detail = form || family.effective(cached.value, rows);
         const shown = String(detail[name] || '');
         const choices = editor.values[name].filter(v => v !== shown);
         const typed = choices[Math.floor(choose() * choices.length)];
         const before = JSON.stringify(rows);
         try {
-            await family.save(detail, name, typed);
+            await family.save(detail, name, typed, session);
         } catch (error) {
             const code = refusal && refusal.prksLocalStoreCode;
             const unknown = error && (error.prksPositionUnavailable || error.prksArgumentUnavailable);
@@ -949,7 +966,10 @@ async function prepareArgument(device) {
     await read(device, 'all');
     device.pinSource = 'server';
     try {
-        await globalThis.prksPrepareArgumentEdit(ARGUMENT);
+        const cached = await device.cache.getEntity('argument', ARGUMENT);
+        const rows = await device.store.listOperations();
+        await globalThis.prksPrepareArgumentEdit(ARGUMENT,
+            cached ? argumentForm(globalThis.prksEffectiveArgumentDetail(cached.value, rows)) : {});
     } finally {
         device.pinSource = 'cache';
     }
@@ -1822,6 +1842,14 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'reload' },
         { kind: 'read', part: 'detail' },
         { kind: 'drain', fault: 'cache_fails', queued: 1 },
+    ],
+    // #1556 review: the form shows a name another device has since changed; Edit reads the
+    // newer record. A Save of the body alone MUST NOT queue the shown name over it.
+    argument_stale_form_body_only: [
+        { kind: 'read' },
+        { kind: 'remote', scope: 'argument:name', choice: 0.5 },
+        { kind: 'as_save', field: 'main_text', online: true, choice: 0.5, expect: 'queued', queued: 1 },
+        { kind: 'drain', fault: 'none', clean: true },
     ],
     // A Folder field ACK retired its row although the folder-state revision write failed (#1509).
     folder_state_write_fails: [
