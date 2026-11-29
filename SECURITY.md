@@ -39,6 +39,33 @@ Please do not publicly disclose an unresolved vulnerability before the maintaine
 
 The public weekly CI report MAY show the state and the aggregate finding counts of the Grype and Schemathesis scans, and a notice when the count of new findings is not zero. It MUST NOT show a CVE id, package name, request, response or payload. The scan runs are public in this repository, so the counts disclose nothing that the runs do not already show.
 
+## Vulnerability Triage
+
+This section applies to the Grype scan of the built runtime image (`runtime-sbom-pilot.yml`), Dependabot alerts and GitHub Dependency Review. The scans are advisory. They do not block a pull request.
+
+A maintainer MUST give each finding at Critical or High severity, and each Dependabot alert, one of these decisions:
+
+- **Not shipped.** The package is not in the runtime image, for example a development-only npm package in `frontend-app/`.
+- **Not reachable.** The package is in the image, but PRKS does not use the affected function, and no input from a PRKS user reaches it. The decision MUST name the reason in one line, for example "QUIC only" or "setuid tool; the container runs unprivileged".
+- **Fixed by an upgrade.** A fixed version exists or is expected in the base image, Debian or Python. The fix arrives with the next base-image digest update or dependency update.
+- **Needs a fix.** PRKS can reach the vulnerable code. Treat it as a private vulnerability report, as above. Do not describe it in a public issue.
+
+A decision other than "needs a fix" is an exemption. Every exemption:
+
+- MUST record the package, the advisory id, the decision and the date of the decision;
+- MUST expire 90 days after that date, or at the next base-image digest update, whichever comes first;
+- MUST be decided again when it expires, when the severity rises, or when the advisory is shown to affect PRKS.
+
+Record exemptions as a comment on the release-security tracking issue (#861) or in the pull request that makes the decision. Public text MUST NOT go further than the package, the advisory id, the decision and its one-line reason. It MUST NOT contain exploit details, vulnerable PRKS code paths or a proof of concept. A finding that is not decided is not exempt: it stays in the weekly report as a new or persistent finding. Do not add a scanner ignore rule to hide a finding.
+
+## Release Images and SBOM
+
+The `Dockerfile` pins each base image by tag and digest (`python:3.14-slim@sha256:…`). The dependency gate fails on a `FROM` line without a digest. Dependabot's `docker` ecosystem updates the digest when the tag gets a new image, so Debian and Python security fixes arrive as a weekly pull request.
+
+The image installs `qpdf` with APT from the Debian release of the base image. APT versions are not pinned: they follow Debian point releases and security updates. Each scan records their exact versions: the SPDX SBOM lists every Debian package with its version, and the job summary lists `qpdf` and each Debian package that it needs. The summary step fails when the SBOM has no version for a package that the `Dockerfile` installs with APT.
+
+When a GitHub release is published, the same workflow builds the image of the release tag and attaches its SPDX SBOM (`prks-runtime.spdx.json`) to the release. The release does not get the Grype results, because the vulnerability database changes after the release. License attribution stays in the image (`LICENSE`, `THIRD_PARTY_NOTICES.md`, `requirements-licenses.json`), and the SBOM carries each package's declared license. Release builds do not freeze APT on `snapshot.debian.org`, and the image is not byte-reproducible.
+
 ## Security Scope
 
 Reports are especially useful when they involve issues such as:

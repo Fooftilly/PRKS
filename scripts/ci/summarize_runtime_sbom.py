@@ -10,7 +10,9 @@ from __future__ import annotations
 import collections
 import json
 import re
+import sys
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -197,7 +199,54 @@ def tally_matches(matches: list[Any]) -> dict[str, Any]:
     }
 
 
-def summarize(sbom: dict[str, Any], scan: dict[str, Any], image_id: str) -> dict[str, Any]:
+def deb_packages(packages: list[dict[str, Any]]) -> dict[str, tuple[str, str]]:
+    """SPDX id to (name, installed version) of every ``pkg:deb`` package."""
+    found: dict[str, tuple[str, str]] = {}
+    for package in packages:
+        refs = package.get("externalRefs")
+        if not isinstance(refs, list) or not isinstance(package.get("SPDXID"), str):
+            continue
+        if any(
+            isinstance(ref, dict) and str(ref.get("referenceLocator", "")).startswith("pkg:deb/")
+            for ref in refs
+        ):
+            found[package["SPDXID"]] = (
+                safe(package.get("name"), PACKAGE), safe(package.get("versionInfo"), VERSION, ""),
+            )
+    return found
+
+
+def apt_records(sbom: dict[str, Any], apt_packages: Sequence[str]) -> list[dict[str, str]]:
+    """Name and exact version of each Dockerfile APT package and of every Debian package it needs.
+
+    Fails when the SBOM records no version for a package that the Dockerfile installs.
+    """
+    debs = deb_packages(sbom["packages"])
+    needs: dict[str, set[str]] = collections.defaultdict(set)
+    relationships = sbom.get("relationships")
+    for rel in relationships if isinstance(relationships, list) else []:
+        if isinstance(rel, dict) and rel.get("relationshipType") == "DEPENDENCY_OF":
+            needs[str(rel.get("relatedSpdxElement"))].add(str(rel.get("spdxElementId")))
+    by_name = {name: spdx_id for spdx_id, (name, _version) in debs.items()}
+    queue = []
+    for name in apt_packages:
+        if name not in by_name or not debs[by_name[name]][1]:
+            raise ValueError(f"SBOM records no installed version of the APT package {name}")
+        queue.append(by_name[name])
+    seen: set[str] = set()
+    while queue:
+        spdx_id = queue.pop()
+        if spdx_id in seen or spdx_id not in debs:
+            continue
+        seen.add(spdx_id)
+        queue.extend(needs.get(spdx_id, ()))
+    return [{"name": name, "version": version or "unknown"}
+            for name, version in sorted(debs[spdx_id] for spdx_id in seen)]
+
+
+def summarize(
+    sbom: dict[str, Any], scan: dict[str, Any], image_id: str, apt_packages: Sequence[str] = (),
+) -> dict[str, Any]:
     if not str(sbom.get("spdxVersion", "")).startswith("SPDX-"):
         raise ValueError("expected a Syft SPDX JSON SBOM")
     packages = sbom.get("packages")
@@ -205,6 +254,7 @@ def summarize(sbom: dict[str, Any], scan: dict[str, Any], image_id: str) -> dict
         raise ValueError("built runtime image SBOM has no packages")
     if any(not isinstance(package, dict) for package in packages):
         raise ValueError("malformed SPDX package entry")
+    apt = apt_records(sbom, apt_packages)
     matches = scan.get("matches")
     if not isinstance(matches, list):
         raise ValueError("missing Grype matches list")
@@ -229,6 +279,8 @@ def summarize(sbom: dict[str, Any], scan: dict[str, Any], image_id: str) -> dict
         "format": "prks-runtime-image-triage-v1",
         "image_id": image_id,
         "spdx_packages": len(packages),
+        "deb_packages": len(deb_packages(packages)),
+        "apt_packages": apt,
         "grype_version": safe(descriptor.get("version"), VERSION, "unknown"),
         "grype_scan_at": scan_time,
         "grype_db_built_at": db_time,
@@ -244,7 +296,9 @@ def markdown(report: dict[str, Any]) -> str:
         "## Advisory built-runtime SBOM triage",
         "",
         f"- Image SHA256: {report['image_id']}",
-        f"- SPDX package entries: {report['spdx_packages']}",
+        f"- SPDX package entries: {report['spdx_packages']}; Debian packages: {report['deb_packages']}",
+        "- Dockerfile APT packages and the Debian packages they need: " + (", ".join(
+            f"{p['name']} {p['version']}" for p in report["apt_packages"]) or "none"),
         f"- Grype version: {report['grype_version']}; scan: {report['grype_scan_at']}",
         f"- Grype database built: {report['grype_db_built_at']}; age (hours): {report['grype_db_age_hours']}",
         f"- Target distro: {report['distro']} {report['distro_version']}",
@@ -281,6 +335,15 @@ def markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def dockerfile_apt_packages() -> list[str]:
+    """``apt-get install`` names of the Dockerfile next to this script, as the dependency gate reads them."""
+    repo = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(repo))
+    from scripts.dependency_gate import dockerfile_apt_packages as parse
+
+    return parse((repo / "Dockerfile").read_text(encoding="utf-8"))
+
+
 def main() -> None:
     # Operate on fixed artifact basenames in the caller's working directory.
     # No user-supplied read/write paths: the workflow runs in RUNNER_TEMP.
@@ -290,6 +353,7 @@ def main() -> None:
         read_json(root / "prks-runtime.spdx.json"),
         read_json(root / "prks-runtime.grype.json"),
         (root / "prks-runtime-image-id.txt").read_text(encoding="utf-8").strip(),
+        dockerfile_apt_packages(),
     )
     (root / "prks-runtime-triage.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"

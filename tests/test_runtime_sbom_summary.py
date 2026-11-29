@@ -242,6 +242,39 @@ class RuntimeSbomSummaryTests(unittest.TestCase):
         self.assertEqual(result["triage_examples"], [])
         self.assertEqual(result["unique_advisory_ids"], 1)
 
+    def test_apt_packages_record_the_installed_closure_with_versions(self) -> None:
+        def deb(spdx_id: str, name: str, version: str) -> dict:
+            purl = f"pkg:deb/debian/{name}@{version}?distro=debian-13"
+            return {"SPDXID": spdx_id, "name": name, "versionInfo": version,
+                    "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}]}
+
+        sbom, scan = fixture()
+        sbom["packages"] = [
+            deb("q", "qpdf", "12.2.0-1"), deb("l", "libqpdf30", "12.2.0-1"),
+            deb("g", "libgnutls30t64", "3.8.9-3+deb13u4"), deb("u", "unrelated", "1.0"),
+            {"SPDXID": "p", "name": "pillow", "versionInfo": "13.0.0",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:pypi/pillow@13.0.0"}]},
+        ]
+        sbom["relationships"] = [
+            {"spdxElementId": "l", "relationshipType": "DEPENDENCY_OF", "relatedSpdxElement": "q"},
+            {"spdxElementId": "g", "relationshipType": "DEPENDENCY_OF", "relatedSpdxElement": "l"},
+            {"spdxElementId": "p", "relationshipType": "DEPENDENCY_OF", "relatedSpdxElement": "q"},
+            {"spdxElementId": "u", "relationshipType": "CONTAINS", "relatedSpdxElement": "q"},
+        ]
+        output = summarize(sbom, scan, IMAGE, ["qpdf"])
+        self.assertEqual(output["deb_packages"], 4)
+        self.assertEqual(output["apt_packages"], [
+            {"name": "libgnutls30t64", "version": "3.8.9-3+deb13u4"},
+            {"name": "libqpdf30", "version": "12.2.0-1"},
+            {"name": "qpdf", "version": "12.2.0-1"},
+        ])
+        self.assertIn("qpdf 12.2.0-1", markdown(output))
+        with self.assertRaisesRegex(ValueError, "APT package curl"):
+            summarize(sbom, scan, IMAGE, ["qpdf", "curl"])
+        sbom["packages"][0]["versionInfo"] = ""
+        with self.assertRaisesRegex(ValueError, "APT package qpdf"):
+            summarize(sbom, scan, IMAGE, ["qpdf"])
+
     def test_bounded_file_reader(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.json"
