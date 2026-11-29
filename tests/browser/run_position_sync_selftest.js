@@ -19,35 +19,13 @@ require("../../frontend/js/position-state.js");
 /* The removed Chromium cases invoked api.js functions, not store methods.
  * Evaluate those exact production wrappers so a broken dirty/base/writer
  * connection fails the fast test even if local-store coalescing still works.
- * This follows run_concept_sync_selftest.js; no reconstructed wrapper logic.
  */
 globalThis.window = globalThis;
-function loadTopLevelFunction(source, name) {
-    const marker = "function " + name + "(";
-    let at = source.indexOf("async " + marker);
-    if (at < 0) at = source.indexOf(marker);
-    if (at < 0) throw new Error("missing production wrapper " + name);
-    const brace = source.indexOf("{", at);
-    let depth = 0;
-    for (let i = brace; i < source.length; i++) {
-        if (source[i] === "{") depth++;
-        if (source[i] === "}" && --depth === 0) {
-            (0, eval)(source.slice(at, i + 1));
-            return;
-        }
-    }
-    throw new Error("unclosed production wrapper " + name);
-}
 {
-    const fs = require("node:fs");
-    const path = require("node:path");
-    const app = fs.readFileSync(path.join(__dirname, "../../frontend/js/app.js"), "utf8");
-    const api = fs.readFileSync(path.join(__dirname, "../../frontend/js/api.js"), "utf8");
-    loadTopLevelFunction(app, "prksDurableOperationsOrNone");
-    for (const name of ["prksPositionSaveMessage", "prksPositionBaseUnavailable",
-                        "createPosition", "updatePosition", "deletePosition"]) {
-        loadTopLevelFunction(api, name);
-    }
+    const { loadFrontendFunctions } = require("./lib/top_level_function.js");
+    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
+    loadFrontendFunctions("js/api.js", ["prksPositionSaveMessage", "prksPositionBaseUnavailable", "prksPositionChangedElsewhere",
+        "createPosition", "updatePosition", "deletePosition"]);
 }
 
 let sequence = 0;
@@ -291,6 +269,59 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
         "guessing a revision would silently overwrite another device");
 }
 
+/* Offline, the base is the pair this device last read together: two cached
+ * reads may pair newer revisions with older values. */
+async function anOfflineBaseIsThePairReadTogether() {
+    const id = "P-" + "B".repeat(32);
+    const held = new Map();
+    const cache = { state: null, position: null, source: "server" };
+    let moveDuringRecordRead = false;
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "position-state") return { value: cache.state, source: cache.source };
+        if (moveDuringRecordRead) cache.state = Object.assign({}, cache.state, { fields:
+            Object.assign({}, cache.state.fields, { name: { revision: 5 } }) });
+        return { value: cache.position, source: cache.source };
+    };
+    const state = rev => ({ position_id: id, fields: { name: { revision: rev }, description: { revision: 1 } } });
+
+    cache.state = state(2);
+    cache.position = { id, name: "Read together", description: "Body" };
+    const online = await globalThis.prksAcknowledgedPositionBase(id, []);
+    assert.deepEqual(online.name, { value: "Read together", revision: 2 });
+
+    /* Offline, a newer revisions read without the record. */
+    cache.source = "cache";
+    cache.state = state(3);
+    let base = await globalThis.prksAcknowledgedPositionBase(id, []);
+    assert.deepEqual(base.name, { value: "Read together", revision: 2 },
+        "the revisions read alone do not move the pair");
+
+    /* Offline, a newer record read without the revisions. */
+    cache.position = { id, name: "Read later", description: "Body" };
+    base = await globalThis.prksAcknowledgedPositionBase(id, []);
+    assert.equal(base.name, null, "a pair the cached detail does not show is not a base");
+    assert.deepEqual(base.description, { value: "Body", revision: 1 }, "the other field keeps its pair");
+    await assert.rejects(globalThis.updatePosition(id, { name: "Typed" }), /changed elsewhere/,
+        "a Save of a field with no known pair is refused");
+
+    /* Online, a revision that moves during the record read leaves no pair. */
+    cache.source = "server";
+    cache.state = state(4);
+    moveDuringRecordRead = true;
+    base = await globalThis.prksAcknowledgedPositionBase(id, []);
+    assert.equal(base.name, null);
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
+}
+
 function positionDetailUsesGuardedOfflineRead() {
     // Keep the explicit opt-in scoped to this route and use the existing
     // validators and invalidation domain; do not silently cache-first
@@ -329,9 +360,9 @@ async function positionApiCancellationAndCreateDeleteContract() {
     state.fields.name.revision = 3;
     globalThis.prksOfflineReadEntity = async (kind, id) => {
         if (id !== existing) return { value: null, source: "unavailable" };
-        if (kind === "position-state") return { value: state, source: "cache" };
+        if (kind === "position-state") return { value: state, source: "server" };
         if (kind === "position") return {
-            value: { id: existing, name: "Original", description: "" }, source: "cache"
+            value: { id: existing, name: "Original", description: "" }, source: "server"
         };
         return { value: null, source: "unavailable" };
     };
@@ -396,6 +427,7 @@ async function main() {
     await deletingAPositionCreatedHereFoldsItAway();
     await aPendingDeletionIsATombstoneUntilItIsRefused();
     await theBaseIsAcknowledgedAndNeverGuessed();
+    await anOfflineBaseIsThePairReadTogether();
     await positionApiCancellationAndCreateDeleteContract();
     console.log("All " + checks + " position checks passed");
 }

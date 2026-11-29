@@ -1940,6 +1940,8 @@
                     held => (seededState(held, position.id, 'prksIsPositionStateShape')
                         ? null : root.prksNewPositionState(position.id)))) return false;
             }
+            if (result.changed && !await seedEditBase('position-edit-base', 'position_id', position,
+                root.PRKS_POSITION_FIELDS)) return false;
             /* A brand-new Position is in NO cached Graph snapshot -- the server
              * computed those before it existed -- and must not be invented into
              * one. The snapshots go stale instead. */
@@ -1954,13 +1956,21 @@
             const field = result.field;
             if (!root.prksIsSupportedPositionField ||
                 !root.prksIsSupportedPositionField(field)) return false;
-            const value = String((op && op.payload && op.payload.value) || '');
+            if (typeof root.prksCanonicalPositionFieldValue !== 'function') return false;
+            /* The server stores the canonical text, so the row, the detail and
+             * the Graph label take it, not the payload. */
+            const value = root.prksCanonicalPositionFieldValue(field,
+                String((op && op.payload && op.payload.value) || ''));
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const ackRevision = result.server_revision;
+            /* The edit base moves along this device's own write even when a
+             * newer read holds the field: left at the write's base, the next
+             * Save would conflict with this write. */
+            const moveEditBase = () => patchEditBase('position-edit-base', id, field, value, op, ackRevision);
             /* Shared ordering rule (#1425): the field's revision in
-             * position-state decides first, and an older ACK touches nothing. */
+             * position-state decides first, and an older ACK touches nothing else. */
             if (superseded(ackRevision, await heldRevision('position-state', id,
-                state => state.fields && state.fields[field]))) return true;
+                state => state.fields && state.fields[field]))) return moveEditBase();
             if (!await patchEntity('position-state', id, function (state) {
                 if (typeof root.prksIsPositionStateShape === 'function' &&
                     !root.prksIsPositionStateShape(state, id)) return null;
@@ -1971,6 +1981,7 @@
                 next.fields[field] = { revision: ackRevision };
                 return next;
             })) return false;
+            if (!await moveEditBase()) return false;
             const holds = row => row[field] === value;
             if (!await patchProvenList(POSITIONS_LIST_KEY, DOMAIN_POSITIONS, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || holds(row)),
@@ -2013,7 +2024,8 @@
                     return false;
                 }
             }
-            const dropped = await dropStaleEntities([['position', id], ['position-state', id]]);
+            const dropped = await dropStaleEntities([['position', id], ['position-state', id],
+                ['position-edit-base', id]]);
             /* The server refuses a Position an Argument targets, so a deletion
              * that got this far was targeted by none -- but a cached Argument
              * list may still have been built when it existed. */
