@@ -961,6 +961,31 @@ describe('Work delete and recovery drafts (#533)', () => {
     }
   })
 
+  for (const unknown of [
+    { name: 'the browser cannot list databases', factory: () => ({}) },
+    { name: 'the database listing fails', factory: () => ({ databases: async () => { throw new Error('refused') } }) },
+    { name: 'there is no IndexedDB', factory: () => undefined },
+  ]) {
+    it(`looks in recovery storage for a confirmed delete when ${unknown.name}`, async () => {
+      win.indexedDB = unknown.factory() as W['indexedDB']
+      const api = win.prksEditorRecovery as { runtime(): unknown }
+      const runtime = api.runtime
+      let built = 0
+      api.runtime = () => {
+        built += 1
+        return runtime()
+      }
+      try {
+        mark()
+        goneOnServer()
+        expect(await win.prksRetryDeletedWorkRecovery()).toEqual(['w1'])
+        expect(built).toBe(1)
+      } finally {
+        api.runtime = runtime
+      }
+    })
+  }
+
   it('keeps the mark while a record of the Work this code cannot read remains', async () => {
     await researchDraft('Written by a newer PRKS')
     const cleanup = page!.rt.cleanupDeletedEntity
