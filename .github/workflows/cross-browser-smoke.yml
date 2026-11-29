@@ -68,6 +68,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python scripts/ci/cross_browser_smoke.py --engines webkit || true
           python scripts/ci/cross_browser_smoke.py --engines firefox webkit \
             --output "$RUNNER_TEMP/prks-cross-browser-smoke.json"
 
