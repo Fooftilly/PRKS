@@ -413,7 +413,10 @@ interface Window {
     entityId: string,
     routeName: string,
   ) => boolean
-  prksPrepareArgumentEdit?: (argumentId: string) => Promise<void>
+  prksPrepareArgumentEdit?: (
+    argumentId: string,
+    shown: import('./src/features/arguments/types').ArgumentEditorDraft,
+  ) => Promise<import('./src/features/arguments/types').ArgumentEditSession>
   prksCommitArgumentEditorDraft?: (
     argumentId: string,
     draft: {
@@ -429,6 +432,7 @@ interface Window {
       }>
       sources: Array<{ work_id: string; work_title: string; pages: string }>
     },
+    session: import('./src/features/arguments/types').ArgumentEditSession,
   ) => Promise<{ id?: string } | null>
   prksDeleteArgumentDurably?: (argumentId: string) => Promise<unknown>
   prksArgumentSaveMessage?: (err: unknown, fallback: string) => string

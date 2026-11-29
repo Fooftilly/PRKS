@@ -2502,16 +2502,22 @@ five semantic operations:
 
 ### A field base is a pair read together
 
-The Argument editor reads its base when it saves. Edit, opened while connected
-(`prksPrepareArgumentEdit`), reads the revisions, the record and the revisions
-again, and keeps each field whose revision did not move as one value/revision
-pair in `argument-edit-base`. Offline, a field's base is that pair, and only
-where the cached detail shows its value. A Save that changes a field with no
-known pair is refused as changed elsewhere. A field acknowledgement writes the
+The Argument editor pins its base when it opens. Edit builds the form from the
+detail the page shows, then `prksPrepareArgumentEdit` returns a session that
+holds that form and the base read then. While connected, the base read takes
+the revisions, the record and the revisions again, and keeps each field whose
+revision did not move as one value/revision pair in `argument-edit-base`.
+Offline, a field's base is that pair, and only where the cached detail shows
+its value. A Save writes only the fields and lists that the draft changes from
+the form the editor opened on, each measured from the pinned base. A changed
+field or list is refused as changed elsewhere unless the base proves what the
+form showed: the pinned value itself, or the unsent edit the form showed. A
+record read while Edit opens can be newer than the form, and a field the user
+left as shown is then not written over it. A field acknowledgement writes the
 text the server stores (`argument_rules.canonical_wire`) and moves the pair
 along this device's own write, also when a newer read holds the field. The
-source and target lists still pair the cached detail with the cached
-revisions (#1465).
+source and target list bases still pair the record with the cached revisions
+(#1465).
 
 ### Construction is atomic
 

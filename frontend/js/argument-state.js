@@ -641,76 +641,104 @@
         return after(await sync().store.deleteArgument(argumentId), true);
     }
 
+    /** A draft as the commit compares it: every scalar field, and the rows that name something. */
+    function editorForm(draft) {
+        const src = draft && typeof draft === 'object' ? draft : {};
+        return {
+            fields: {
+                name: src.name == null ? '' : String(src.name),
+                kind: src.kind === 'stance' ? 'stance' : 'argument',
+                main_text: src.main_text == null ? '' : String(src.main_text),
+            },
+            targets: canonicalTargetRows(src.targets).filter(row => row.id),
+            sources: canonicalSourceRows(src.sources).filter(row => row.work_id),
+        };
+    }
+
     /**
-     * Read the acknowledged base pair before an edit session, so a Save
-     * offline has one.
+     * An editor session: the form the editor opened on, and the base read
+     * when it opened.
      *
-     * A locally created Argument already has a known revision-0 base and must
-     * not ask the server for an entity it cannot know. Failure is swallowed:
-     * save reports an unknown base if the warm-up did not land.
+     * The form is what the editor shows, not what a read made now holds: a
+     * read during Edit can bring a newer server record than the projection
+     * the form was built from, and a field the user left as shown would then
+     * be saved as a change over it. `base` is null when it is not knowable;
+     * the Save then refuses. A locally created Argument has its revision-0
+     * base and asks the server for nothing.
      */
-    async function prepareArgumentEdit(argumentId) {
+    async function prepareArgumentEdit(argumentId, shown) {
         let operations = [];
         try {
             if (root.prksSync && root.prksSync.store) {
                 operations = await root.prksSync.store.listOperations();
             }
         } catch (_e) { operations = []; }
-        const locallyCreated = pendingCreates(operations).some(function (op) {
-            return op.entity_id === argumentId;
+        let base = null;
+        try { base = await acknowledgedArgumentBase(argumentId, operations); }
+        catch (_e) { base = null; }
+        return { argument_id: argumentId, shown: editorForm(shown), base: base };
+    }
+
+    /* A changed unit is measured from the base pinned when the editor opened,
+     * and only when that base proves what the editor showed: the unsent edit
+     * the form showed, or the acknowledged value itself. */
+    function shownValueProved(shown, pending, acknowledged, same) {
+        return pending !== undefined ? same(pending, shown) : same(acknowledged, shown);
+    }
+
+    function unprovedArgumentChanges(argumentId, form, session, operations) {
+        const { shown, base } = session;
+        const pending = pendingFieldValues(operations, argumentId);
+        const sameText = (a, b) => a === b;
+        const out = FIELDS.filter(function (field) {
+            if (form.fields[field] === shown.fields[field]) return false;
+            const pair = base.fields[field];
+            return !pair || !shownValueProved(shown.fields[field],
+                pending.has(field) ? pending.get(field) : undefined, pair.value, sameText);
         });
-        if (!locallyCreated && argumentId) {
-            try { await acknowledgedArgumentBase(argumentId, operations); }
-            catch (_e) { /* save reports unknown base if warm-up failed */ }
+        const lists = [['targets', pendingTargets, sameTargetRows], ['sources', pendingSources, sameSourceRows]];
+        for (const [name, pendingOf, same] of lists) {
+            if (same(form[name], shown[name])) continue;
+            const held = pendingOf(operations, argumentId);
+            if (!base[name] || !shownValueProved(shown[name], held || undefined, base[name][name], same)) out.push(name);
         }
+        return out;
     }
 
     /**
      * Persist one editor draft through the existing durable writers.
      *
-     * Compares against the acknowledged base and pending intent. Only dirty
-     * scalar fields and dirty source/target aggregates are written. A partial
-     * failure still attempts every dirty unit, then throws the first error.
+     * `session` is what prksPrepareArgumentEdit returned when the editor
+     * opened. Only the units the draft changes from the form it opened on
+     * are written, each measured from the base pinned then. A partial
+     * failure still attempts every changed unit, then throws the first error.
      */
-    async function commitArgumentEditorDraft(argumentId, draft) {
-        const src = draft && typeof draft === 'object' ? draft : {};
-        const fields = {
-            name: src.name == null ? '' : String(src.name),
-            kind: src.kind === 'stance' ? 'stance' : 'argument',
-            main_text: src.main_text == null ? '' : String(src.main_text),
-        };
-        const targets = canonicalTargetRows(src.targets).filter(function (row) {
-            return row.id;
-        });
-        const sources = canonicalSourceRows(src.sources).filter(function (row) {
-            return row.work_id;
-        });
-        const operations = root.prksSync && root.prksSync.store
-            ? await root.prksSync.store.listOperations() : [];
-        const base = await acknowledgedArgumentBase(argumentId, operations);
-        if (!base) {
+    async function commitArgumentEditorDraft(argumentId, draft, session) {
+        if (!session || session.argument_id !== argumentId || !session.base) {
             const unavailable = new Error(
                 'This Argument cannot be safely saved because this device does not know its revision. Open it once while connected to PRKS and try again.');
             unavailable.prksArgumentUnavailable = true;
             throw unavailable;
         }
-        if (unknownArgumentFields(argumentId, fields, base, operations).length) throw changedElsewhere();
-        const changes = dirtyArgumentFields(argumentId, fields, base.fields, operations);
-        const dirtyTargets = dirtyArgumentTargets(argumentId, targets, base.targets, operations);
-        const dirtySources = dirtyArgumentSources(argumentId, sources, base.sources, operations);
+        const form = editorForm(draft);
+        const base = session.base;
+        const operations = root.prksSync && root.prksSync.store
+            ? await root.prksSync.store.listOperations() : [];
+        if (unprovedArgumentChanges(argumentId, form, session, operations).length) throw changedElsewhere();
         const failures = [];
-        for (const field of Object.keys(changes)) {
+        for (const field of FIELDS) {
+            if (form.fields[field] === session.shown.fields[field]) continue;
             try {
                 await saveArgumentFieldsDurably(argumentId,
-                    { [field]: changes[field] }, { [field]: base.fields[field] });
+                    { [field]: form.fields[field] }, { [field]: base.fields[field] });
             } catch (error) { failures.push(error); }
         }
-        if (dirtyTargets) {
-            try { await setArgumentTargetsDurably(argumentId, targets, base.targets); }
+        if (!sameTargetRows(form.targets, session.shown.targets)) {
+            try { await setArgumentTargetsDurably(argumentId, form.targets, base.targets); }
             catch (error) { failures.push(error); }
         }
-        if (dirtySources) {
-            try { await setArgumentSourcesDurably(argumentId, sources, base.sources); }
+        if (!sameSourceRows(form.sources, session.shown.sources)) {
+            try { await setArgumentSourcesDurably(argumentId, form.sources, base.sources); }
             catch (error) { failures.push(error); }
         }
         if (failures.length) throw failures[0];
