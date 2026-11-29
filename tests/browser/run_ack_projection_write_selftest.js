@@ -126,7 +126,7 @@ const CASES = [
     /* ---- Positions ---- */
     {
         name: 'reconcileCreatedPosition position-state',
-        targets: [['position-state', 'P', 'write']],
+        targets: [['position-state', 'P', 'write'], ['position-edit-base', 'P', 'write']],
         async seed(cache) {
             await cache.putEntity('position-state', 'P', { position_id: 'P', fields: {} });
         },
@@ -134,37 +134,42 @@ const CASES = [
             changed: true }),
         async after(cache) {
             assert.equal((await value(cache, 'position-state', 'P')).fields.name.revision, 0);
+            assert.deepEqual((await value(cache, 'position-edit-base', 'P')).fields.name, { value: 'N', revision: 0 });
         },
     },
     {
         name: 'reconcilePositionField',
-        targets: [['position-state', 'P', 'write'], ['position', 'P', 'write'],
-            ['research-graph-core', 'snapshot', 'write']],
+        targets: [['position-state', 'P', 'write'], ['position-edit-base', 'P', 'write'],
+            ['position', 'P', 'write'], ['research-graph-core', 'snapshot', 'write']],
         async seed(cache) {
             await cache.putEntity('position-state', 'P', root.prksNewPositionState('P'));
+            await cache.putEntity('position-edit-base', 'P', { position_id: 'P', fields: {
+                name: { value: 'Old', revision: 0 }, description: { value: '', revision: 0 } } });
             await cache.putEntity('position', 'P', { id: 'P', name: 'Old' });
             await cache.putEntity('research-graph-core', 'snapshot', graph('position', 'P'));
         },
         run: (offline, op) => offline.reconcilePositionField({ position_id: 'P', field: 'name',
             server_revision: 1, changed: true }, op),
-        op: () => createdNow({ payload: { value: 'New' } }),
+        op: () => createdNow({ base_revision: 0, payload: { field: 'name', value: ' New ' } }),
         async after(cache) {
             assert.equal((await value(cache, 'position-state', 'P')).fields.name.revision, 1);
+            const base = (await value(cache, 'position-edit-base', 'P')).fields.name;
+            assert.deepEqual([base.value, base.revision], ['New', 1]);
             assert.equal((await value(cache, 'position', 'P')).name, 'New');
             assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'New');
         },
     },
     {
         name: 'reconcileDeletedPosition',
-        targets: [['position', 'P', 'drop'], ['position-state', 'P', 'drop']],
+        targets: [['position', 'P', 'drop'], ['position-state', 'P', 'drop'], ['position-edit-base', 'P', 'drop']],
         async seed(cache) {
             await cache.putEntity('position', 'P', { id: 'P', name: 'N' });
             await cache.putEntity('position-state', 'P', root.prksNewPositionState('P'));
+            await cache.putEntity('position-edit-base', 'P', { position_id: 'P', fields: {} });
         },
         run: offline => offline.reconcileDeletedPosition({ position_id: 'P' }),
         async after(cache) {
-            assert.equal(await value(cache, 'position', 'P'), null);
-            assert.equal(await value(cache, 'position-state', 'P'), null);
+            for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
         },
     },
     /* ---- Arguments ---- */
@@ -705,6 +710,9 @@ async function editBaseFence() {
         ['person-group-edit-base', 'G', 'group_id', ['name', 'description', 'parent_id'],
             offline => offline.reconcileDeletedPersonGroup({ group_id: 'G' }),
             () => root.prksAcknowledgedPersonGroupBase('G', [])],
+        ['position-edit-base', 'P', 'position_id', ['name', 'description'],
+            offline => offline.reconcileDeletedPosition({ position_id: 'P' }),
+            () => root.prksAcknowledgedPositionBase('P', [])],
     ];
     for (const [kind, id, key, names, run, readBase] of cases) {
         const { cache, offline, fail } = setup();
@@ -712,7 +720,9 @@ async function editBaseFence() {
         await cache.putEntity(kind, id, base);
         root.prksOfflinePeekEntity = (k, i) => offline.peekEntity(k, i);
         root.prksOfflineMergeEntity = (k, i, merge) => offline.mergeEntity(k, i, merge);
-        root.prksOfflineReadEntity = async () => ({ value: null, source: 'cache' });
+        /* An offline Position base also needs the cached detail that shows it. */
+        root.prksOfflineReadEntity = async (k, i) => ({ value: k === 'position' ? { id: i, name: 'Old',
+            description: 'Old' } : null, source: 'cache' });
         assert.notEqual(await readBase(), null, kind + ': the populated base is served before the delete');
         fail.add(kind);
         assert.equal(await run(offline), false, kind + ': the failed delete keeps the row');

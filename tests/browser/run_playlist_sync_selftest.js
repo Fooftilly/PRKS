@@ -23,35 +23,14 @@ require("../../frontend/js/playlist-state.js");
  * local-store coalescing. The removed E2Es likewise invoked these wrappers
  * directly, without clicking the playlist editor or drag controls. */
 globalThis.window = globalThis;
-function loadTopLevelFunction(source, name) {
-    const marker = "function " + name + "(";
-    let at = source.indexOf("async " + marker);
-    if (at < 0) at = source.indexOf(marker);
-    if (at < 0) throw new Error("missing production wrapper " + name);
-    const brace = source.indexOf("{", at);
-    let depth = 0;
-    for (let i = brace; i < source.length; i++) {
-        if (source[i] === "{") depth++;
-        if (source[i] === "}" && --depth === 0) {
-            (0, eval)(source.slice(at, i + 1));
-            return;
-        }
-    }
-    throw new Error("unclosed production wrapper " + name);
-}
 {
-    const fs = require("node:fs");
-    const path = require("node:path");
-    const app = fs.readFileSync(path.join(__dirname, "../../frontend/js/app.js"), "utf8");
-    const playlist = fs.readFileSync(path.join(__dirname, "../../frontend/js/components/playlists.js"), "utf8");
-    loadTopLevelFunction(app, "prksDurableOperationsOrNone");
-    for (const name of [
+    const { loadFrontendFunctions } = require("./lib/top_level_function.js");
+    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
+    loadFrontendFunctions("js/components/playlists.js", [
         "prksPlaylistSaveMessage", "prksPlaylistBaseUnavailable",
         "createPlaylist", "updatePlaylist", "prksPinPlaylistEdit", "prksSetWorkPlaylist",
         "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical"
-    ]) {
-        loadTopLevelFunction(playlist, name);
-    }
+    ]);
 }
 
 /* The disposable cache behind prksOfflinePeekEntity / prksOfflineCacheEntity. */

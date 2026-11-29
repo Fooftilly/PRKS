@@ -1377,6 +1377,14 @@ function prksPositionBaseUnavailable() {
     return err;
 }
 
+function prksPositionChangedElsewhere() {
+    const err = new Error(
+        'This position changed elsewhere. Open it while connected to PRKS to see the '
+        + 'current version, then edit it again.');
+    err.prksPositionUnavailable = true;
+    return err;
+}
+
 /**
  * Create a Position durably, under an id this device mints.
  *
@@ -1418,6 +1426,9 @@ async function updatePosition(id, payload) {
         ? await prksDurableOperationsOrNone() : [];
     const base = await prksAcknowledgedPositionBase(id, ops);
     if (!base) throw prksPositionBaseUnavailable();
+    /* A field whose acknowledged value and revision were not read together
+     * cannot be measured. */
+    if (Object.keys(draft).some(field => !base[field])) throw prksPositionChangedElsewhere();
     const changes = prksDirtyPositionFields(id, draft, base, ops);
     if (!Object.keys(changes).length) return { id: id };
     try {
