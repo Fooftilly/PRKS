@@ -309,6 +309,21 @@ var prksEditorRecovery = (function(exports) {
 	function forkedDraftId(draftId, generation) {
 		return draftId + ".e" + generation;
 	}
+	/**
+	* Whether the recovery database `name` exists, read only from the browser's
+	* database list: `null` (unknown) without a factory, where the browser cannot
+	* list databases, or when the listing fails. It never opens, creates or
+	* upgrades a database, so a reader can ask without building the runtime.
+	*/
+	async function recoveryDatabaseExists(options) {
+		const factory = options.indexedDB === void 0 ? globalThis.indexedDB : options.indexedDB;
+		if (!factory || typeof factory.databases !== "function") return null;
+		try {
+			return (await factory.databases()).some((db) => !!db && db.name === options.name);
+		} catch {
+			return null;
+		}
+	}
 	function createRecoveryStore(options) {
 		const factory = options.indexedDB === void 0 ? globalThis.indexedDB : options.indexedDB;
 		const name = options.name;
@@ -3590,6 +3605,7 @@ var prksEditorRecovery = (function(exports) {
 	exports.planEmergency = planEmergency;
 	exports.planResearchNotesRestore = planResearchNotesRestore;
 	exports.readEmergencyKeys = readEmergencyKeys;
+	exports.recoveryDatabaseExists = recoveryDatabaseExists;
 	exports.recoveryNames = recoveryNames;
 	exports.reservationKeyOf = reservationKeyOf;
 	exports.reservationRuntimeOf = reservationRuntimeOf;

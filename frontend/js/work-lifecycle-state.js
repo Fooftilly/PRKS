@@ -321,7 +321,7 @@
         const names = recoveryNames();
         /* Without a scope this page has no recovery storage to look in. */
         if (!api || !names) return false;
-        if (await recoveryStorageExists(names) !== false) return true;
+        if (await recoveryStorageExists(api, names) !== false) return true;
         try {
             return api.readEmergencyKeys(root.localStorage, names).some(function (stored) {
                 /* A key a later read or a newer bundle may still recover could name the Work. */
@@ -385,14 +385,11 @@
         }
     }
 
-    /** Whether the recovery database exists; null where the browser cannot list databases. */
-    async function recoveryStorageExists(names) {
-        const factory = root.indexedDB;
-        if (!factory || typeof factory.databases !== 'function') return null;
+    /** Whether the recovery database exists; null where that is unknown. Opens no database. */
+    async function recoveryStorageExists(api, names) {
+        if (typeof api.recoveryDatabaseExists !== 'function') return null;
         try {
-            return (await factory.databases()).some(function (db) {
-                return db && db.name === names.dbName;
-            });
+            return await api.recoveryDatabaseExists({ name: names.dbName });
         } catch (_e) {
             return null;
         }
