@@ -7,7 +7,7 @@
  *
  * EXITS says how each way of closing the editor must treat unsaved edits;
  * EVENTS says when each event may happen. Every generated order checks both
- * after every step. Saving is outside this family's orders: it goes through
+ * after every step; panel Done and reload are exits checked as events. Saving is outside this family's orders: it goes through
  * the durable Person field queue, which has its own tests.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -126,7 +126,31 @@ const DONE: Exit = {
   gap: { issue: '#403', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && o.draft === null },
 }
 
-type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced'
+/**
+ * Reload or tab close: a dirty draft MUST be warned about (the user stays)
+ * or come back when the user opens Edit profile again. Checked as an event,
+ * because an unwarned reload replaces the page.
+ */
+const RELOAD: Exit = {
+  rule: 'reload or tab close warns, or the reopened form keeps the draft',
+  probe: async () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    if (event.defaultPrevented) return { prompts: 1, answer: 'stayed', draft: draftFields() }
+    window.dispatchEvent(new Event('pagehide'))
+    win.prksDestroyAllTabContexts()
+    document.body.innerHTML = ''
+    openPage()
+    openEditor()
+    return { prompts: 0, answer: null, draft: draftFields() }
+  },
+  accepts: (o, w) => dirty(w)
+    ? sameDraft(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
+    : o.prompts === 0 && o.answer === null && sameDraft(o.draft, server),
+  gap: { issue: '#1553', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && sameDraft(o.draft, server) },
+}
+
+type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced' | 'reload'
 
 /** Each event names the issue's column it exercises. */
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
@@ -134,9 +158,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     column: 'dirty',
     when: (w) => !w.editing,
     run: (w) => {
-      win.openPersonProfileEdit()
-      // The form mounts and binds its baseline, as the Vue Person form does.
-      win.prksBindPersonProfileDraft(ctx, PERSON, { ...server }, [], true)
+      openEditor()
       w.editing = true
       w.typed = { ...server }
       w.baseline = { ...server }
@@ -179,13 +201,25 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       win.prksRetainPersonEditAcrossRefresh(ctx, editing, draft, false)
     },
   },
+  reload: {
+    column: 'reload',
+    when: () => true,
+    run: async (w) => {
+      const outcome = await RELOAD.probe()
+      checkExit('reload', RELOAD, w, outcome)
+      if (outcome.answer === 'stayed') return
+      // A new page, where the user opened Edit profile again.
+      w.editing = true
+      w.typed = outcome.draft!
+      w.baseline = { ...server }
+    },
+  },
 }
 
 /** Columns of the issue this family has no event for, and why. */
 const NOT_IN_FAMILY: Record<string, string> = {
   autosave: 'the form saves only by Save profile',
   acknowledged: 'saves go through the durable Person field queue, tested on their own',
-  reload: 'no reload guard exists yet and no issue tracks it',
 }
 
 function type(w: World, field: Field, value: string) {
@@ -239,7 +273,7 @@ function rng(seed: number) {
 }
 
 const WEIGHTS: Array<[EventName, number]> = [
-  ['open', 3], ['edit', 4], ['edit-name', 2], ['cancel', 2], ['done', 2], ['remote', 1], ['owner-replaced', 2],
+  ['open', 3], ['edit', 4], ['edit-name', 2], ['cancel', 2], ['done', 2], ['remote', 1], ['owner-replaced', 2], ['reload', 1],
 ]
 
 function generated(seed: number, length: number) {
@@ -269,9 +303,8 @@ beforeAll(() => {
   }
 })
 
-beforeEach(() => {
-  server = { first_name: 'Hannah', last_name: 'Synthetic', aliases: '', about: 'Writes on ethics.' }
-  confirms = 0
+/** A page with the Person open in one tab. */
+function openPage() {
   const host = document.createElement('div')
   document.body.appendChild(host)
   win.prksMountTabContext('tab-1', host)
@@ -280,6 +313,18 @@ beforeEach(() => {
   ctx.beginRoute({ name: 'person', params: { personId: PERSON } })
   ctx.lastResolvedRoute = { name: 'person', params: { personId: PERSON } }
   ctx.setEntity('person', person())
+}
+
+/** Edit profile: the form mounts and binds its baseline, as the Vue Person form does. */
+function openEditor() {
+  win.openPersonProfileEdit()
+  win.prksBindPersonProfileDraft(ctx, PERSON, { ...server }, [], true)
+}
+
+beforeEach(() => {
+  server = { first_name: 'Hannah', last_name: 'Synthetic', aliases: '', about: 'Writes on ethics.' }
+  confirms = 0
+  openPage()
 })
 
 afterEach(() => {
@@ -311,6 +356,15 @@ describe('Person profile defect sequences', () => {
   knownDefect('#403 asks before the panel Done discards unsaved edits',
     /^open edit done: done: panel Done asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
     () => runOrder(fixed(['open', 'edit', 'done']), ['#403']))
+
+  // #1553: a reload or tab close drops unsaved profile edits without a warning.
+  // Expected to fail until #1553 lands.
+  knownDefect('#1553 guards unsaved profile edits on reload and tab close',
+    /^open edit reload: reload: reload or tab close warns, or the reopened form keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"first_name":"Hannah","last_name":"Synthetic","aliases":"","about":"Writes on ethics\."\}\}/,
+    () => runOrder(fixed(['open', 'edit', 'reload']), ['#1553']))
+
+  it('reopens a clean editor after a reload with what the server has', () =>
+    runOrder(fixed(['open', 'edit', 'cancel', 'remote', 'reload'])).then(() => undefined))
 
   it('closes a clean editor on Done without asking', async () => {
     const w = await runOrder(fixed(['open', 'edit', 'cancel', 'done']), ['#403'])
