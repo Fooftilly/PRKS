@@ -89,13 +89,27 @@ function prksResearchNotesTextForWork(workId, serverText, ctx) {
     if (!entry || String(entry.ownerTabId) !== String(ctx && ctx.tabId != null ? ctx.tabId : '')) {
         return acknowledged;
     }
-    if (entry.state === 'committed' && !entry.promise && entry.text === acknowledged) {
+    if (entry.state === 'committed' && !entry.promise && entry.text === acknowledged && !prksResearchNotesOwnRowPending(entry)) {
         prksWorkResearchDrafts.delete(entry.key);
         prksResearchRecoveryRelease(entry);
         if (ctx.ui && ctx.ui.workResearchNoteSession === entry) ctx.ui.workResearchNoteSession = null;
         return acknowledged;
     }
     return entry.text;
+}
+
+/**
+ * This session's own queued row is the newest unsettled one for its Work. The
+ * session then keeps its recovery lineage across a remount: the next edit is
+ * typed on that row, and only this lineage records the base it was queued
+ * from (#1535).
+ */
+function prksResearchNotesOwnRowPending(entry) {
+    const queued = entry.recoveryQueued;
+    if (!queued || typeof prksPendingWorkNoteRows !== 'function') return false;
+    const rows = prksPendingWorkNoteRows(entry.workId, 'work-research-note');
+    const last = rows[rows.length - 1];
+    return !!last && last.op_id === queued.opId;
 }
 
 /**
@@ -1429,6 +1443,12 @@ function initEasyMDE(ctx, work, ticket) {
     /* Restored from recovery storage (#466): say so, and send it through the
      * ordinary save path as if it had just been typed. */
     if (transient && transient.recoveryRestored) prksResearchNotesAnnounceRestored(ctx, work.id, transient);
+    /* The old route's debounce went with its timers; an edit no save holds yet gets a new one (#1552). */
+    if (transient && transient.state === 'drafting' && !transient.promise && !(ctx.timers && ctx.timers.has('saveNotesTimeout'))) {
+        const draftingStatus = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
+        if (draftingStatus) draftingStatus.innerText = 'Drafting...';
+        prksScheduleWorkResearchNotesSave(ctx, work.id);
+    }
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     prksPaintEasyMDEToolbarIcons(toolbarHost);
