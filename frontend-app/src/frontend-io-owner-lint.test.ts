@@ -162,6 +162,20 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
     await expectForbidden(eslint, file,
       sfc(nav, '<button @click="() => { let n = { locks: [] }; [1].forEach(() => { n = nav }); n.locks.query() }">x</button>'),
       'navigator.locks')
+    // Loop heads, catch parameters, classes and function declarations scope like script code.
+    await expectForbidden(eslint, file,
+      sfc(nav, '<button @click="() => { for (let n = nav; ;) { n.locks.query(); break } }">x</button>'), 'navigator.locks')
+    await expectAllowed(eslint, file,
+      sfc(nav, '<button @click="() => { for (let n = { locks: [] }; ;) { n.locks.length; break } }">x</button>'))
+    for (const shadow of [
+      'try { void 0 } catch (n) { n.locks.query() }',
+      'for (const n of [{ locks: [] }]) { n.locks.length }',
+      'for (const n in { locks: 1 }) { n.length }',
+      '{ class n { static locks = [] } n.locks.length }',
+      '{ function n() {} n.locks }',
+    ]) {
+      await expectAllowed(eslint, file, sfc(nav, `<button @click="() => { const n = nav; ${shadow} }">x</button>`))
+    }
     // A template local hides a script alias of the same name.
     await expectAllowed(eslint, file, sfc(nav, `<button @click="() => { const nav = { locks: [] }; nav.locks.length }">x</button>`))
     await expectForbidden(eslint, file,

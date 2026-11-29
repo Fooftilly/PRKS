@@ -123,9 +123,10 @@ function evaluate(node, sourceCode, state) {
 /**
  * The binding identifiers and writes `id` refers to, 'global' for a browser
  * global, or null. Script code resolves through ESLint scopes. A Vue template
- * expression resolves lexically: template function locals first, then
- * `v-for` and slot-scope variables, then `<script setup>` bindings. A template
- * never reaches browser globals such as `window` or `fetch`.
+ * expression resolves through a scope analysis of that expression; a name it
+ * leaves free goes to `v-for` and slot-scope variables, then to
+ * `<script setup>` bindings. A template never reaches browser globals such as
+ * `window` or `fetch`.
  */
 function resolve(id, sourceCode) {
   const container = templateContainer(id);
@@ -133,8 +134,8 @@ function resolve(id, sourceCode) {
     const variable = findVariable(id.name, sourceCode.getScope(id));
     return !variable || variable.defs.length === 0 ? 'global' : variableTargets(variable);
   }
-  const local = templateLocal(id, container);
-  if (local) return local;
+  const locals = templateLocals(container, sourceCode);
+  if (locals.has(id)) return locals.get(id);
   const reference = container.references?.find((ref) => ref.id === id);
   if (!reference || reference.variable) return null;
   const globalScope = sourceCode.scopeManager.globalScope;
@@ -155,52 +156,52 @@ function templateContainer(node) {
   return null;
 }
 
+// The script parser of each linted file (`parserOptions.parser` for a Vue SFC),
+// used to analyze the scopes of template expressions.
+const scriptParsers = new WeakMap();
+const templateAnalyses = new WeakMap();
+
 /**
- * The template function or block that declares `id`, or null when the name is
- * free in the expression. `let` and `const` bind in their block; parameters
- * and `var` bind in their function.
+ * Template identifiers that a local of the container's expression binds,
+ * mapped to the binding identifiers and writes of that local. The expression
+ * source is parsed again as a script, so its scopes come from the same scope
+ * manager ESLint uses: function parameters, `var`, block `let`/`const`, loop
+ * heads, `catch` parameters, class and function declarations.
  */
-function templateScope(id, container) {
-  for (let node = id.parent; node && node !== container; node = node.parent) {
-    if (isFunction(node) && (node.params.some((param) => findBinding(param, id.name)) || declaresVar(node.body, id.name))) {
-      return node;
-    }
-    if (node.type === 'BlockStatement' && declaresLexical(node.body, id.name)) return node;
-    // An inline handler with statements (`@click="const n = nav; ..."`) is a function body without a wrapper.
-    if (node.type === 'VOnExpression' &&
-      (declaresLexical(node.body, id.name) || node.body.some((statement) => declaresVar(statement, id.name)))) {
-      return node;
+function templateLocals(container, sourceCode) {
+  if (templateAnalyses.has(container)) return templateAnalyses.get(container);
+  const locals = new Map();
+  templateAnalyses.set(container, locals);
+  const expression = container.expression;
+  const parser = scriptParsers.get(sourceCode);
+  if (!expression || !parser || (expression.type.startsWith('V') && expression.type !== 'VOnExpression')) return locals;
+  const source = sourceCode.text.slice(expression.range[0], expression.range[1]);
+  // A plain expression is parenthesized so that `{ ... }` stays an object.
+  const statements = expression.type === 'VOnExpression';
+  const offset = expression.range[0] - (statements ? 0 : 1);
+  let scopeManager;
+  try {
+    ({ scopeManager } = parser.parseForESLint(statements ? source : `(${source})`, {
+      ecmaVersion: 'latest', sourceType: 'script', range: true, loc: true, filePath: 'template-expression.ts',
+    }));
+  } catch {
+    return locals;
+  }
+  if (!scopeManager) return locals;
+  const byStart = new Map();
+  walk(expression, (node) => {
+    if (node.type === 'Identifier') byStart.set(node.range[0], node);
+  });
+  const toTemplate = (node) => byStart.get(node.range[0] + offset);
+  for (const scope of scopeManager.scopes) {
+    for (const ref of scope.references) {
+      const variable = ref.resolved;
+      const id = toTemplate(ref.identifier);
+      if (!id || !variable || variable.defs.length === 0) continue;
+      locals.set(id, variableTargets(variable).map(toTemplate).filter(Boolean));
     }
   }
-  return null;
-}
-
-/** Whether a `let` or `const` among `statements` binds `name`. */
-function declaresLexical(statements, name) {
-  return statements.some((statement) => statement.type === 'VariableDeclaration' && statement.kind !== 'var' &&
-    statement.declarations.some((declarator) => findBinding(declarator.id, name)));
-}
-
-/** The binding identifiers and writes of the template local `id` refers to, or null. */
-function templateLocal(id, container) {
-  const scope = templateScope(id, container);
-  if (!scope) return null;
-  const targets = [];
-  walk(scope, (child) => {
-    if (child.type === 'Identifier' && child.name === id.name && bindingSources(child).length &&
-      templateScope(child, container) === scope) targets.push(child);
-  });
-  return targets;
-}
-
-/** Whether a `var` under `body`, outside nested functions, binds `name`. */
-function declaresVar(body, name) {
-  let found = false;
-  walk(body, (child) => {
-    if (child.type === 'VariableDeclaration' && child.kind === 'var' &&
-      child.declarations.some((declarator) => findBinding(declarator.id, name))) found = true;
-  }, isFunction);
-  return found;
+  return locals;
 }
 
 /** Calls `visit` on every node under `node`, without entering nodes `stop` accepts. */
@@ -213,18 +214,6 @@ function walk(node, visit, stop = () => false) {
       if (child && typeof child.type === 'string' && !stop(child)) walk(child, visit, stop);
     }
   }
-}
-
-/** The binding identifier in `pattern` named `name`, or null. */
-function findBinding(pattern, name) {
-  if (!pattern) return null;
-  if (pattern.type === 'Identifier') return pattern.name === name ? pattern : null;
-  if (pattern.type === 'AssignmentPattern') return findBinding(pattern.left, name);
-  if (pattern.type === 'RestElement') return findBinding(pattern.argument, name);
-  if (pattern.type === 'ArrayPattern') return pattern.elements.reduce((found, el) => found ?? findBinding(el, name), null);
-  if (pattern.type !== 'ObjectPattern') return null;
-  return pattern.properties.reduce((found, property) =>
-    found ?? findBinding(property.type === 'Property' ? property.value : property, name), null);
 }
 
 // `typeof fetch` in a TypeScript type names the type only; it reads nothing at run time.
@@ -335,6 +324,8 @@ export const frontendIoOwnerPlugin = {
       create(context) {
         const allow = new Set(context.options[0]?.allow ?? []);
         const sourceCode = context.sourceCode;
+        const scriptParser = context.languageOptions?.parserOptions?.parser;
+        if (scriptParser && typeof scriptParser.parseForESLint === 'function') scriptParsers.set(sourceCode, scriptParser);
         const report = (node, api) => {
           if (!allow.has(api)) context.report({ node, messageId: 'owner', data: { api } });
         };
