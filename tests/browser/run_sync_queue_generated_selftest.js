@@ -565,17 +565,21 @@ function assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, aft
     }
 }
 
-/* A write is measured from a revision whose value the form showed or
- * pinned: any other base would overwrite a change nobody here saw. */
-function assertSavedFromShownBase(device, editor, session, name, shownValue, rows, after) {
+/* A write is measured from the revision its form pinned. Only the ACK of
+ * the pinned unsent edit, found by its op id, moves that base on, to the
+ * revision that edit produced: the form showed that edit. A value equal to
+ * the shown one at a later revision proves nothing, since another writer
+ * may have changed the field in between. */
+function assertSavedFromPinnedBase(device, editor, session, name, rows, after) {
+    const pinned = session.pin[name];
+    const allowed = [pinned.revision];
+    const own = typeof pinned.pendingOp === 'string' ? device.server.ledger.get(pinned.pendingOp) : null;
+    if (own && own.body.code === 'ACKNOWLEDGED') allowed.push(own.body.server_revision);
     for (const op of after) {
         if (rows.some(row => row.op_id === op.op_id) || op.operation !== editor.operation) continue;
-        const atBase = editor.history(device.server).get(name)[op.base_revision];
-        const pinned = session.pin[name];
-        const known = [shownValue, pinned && editor.canonical(name, pinned.value)];
-        if (!known.includes(atBase)) {
+        if (!allowed.includes(op.base_revision)) {
             throw new Error('a ' + editor.label + ' save was measured from revision ' + op.base_revision +
-                ', whose value its form never showed');
+                ', not its pinned revision ' + pinned.revision);
         }
     }
 }
@@ -619,7 +623,7 @@ async function checkSaved(device, editor, session, name, rows, expected) {
     assertSavedIntent(editor, session, name, expected, rows, after);
     const shownValue = editor.canonical(name, session.shown[name]);
     assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after);
-    assertSavedFromShownBase(device, editor, session, name, shownValue, rows, after);
+    assertSavedFromPinnedBase(device, editor, session, name, rows, after);
     return trackOwed(device, editor.scope(name));
 }
 
@@ -1073,7 +1077,7 @@ const STEPS = {
 };
 
 /* A named case may pin a step's outcome, how many rows it leaves queued, and
- * that a drain of this device's own edits ends without a conflict. */
+ * whether a drain ends with a conflict. */
 async function checkPins(device, step, outcome) {
     if (step.expect && outcome !== step.expect) {
         throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
@@ -1084,6 +1088,9 @@ async function checkPins(device, step, outcome) {
     }
     if (step.kind === 'drain' && step.clean && rows.some(op => op.status === 'conflict')) {
         throw new Error('a drain of this device\'s own edits ended in a conflict');
+    }
+    if (step.kind === 'drain' && step.conflict && !rows.some(op => op.status === 'conflict')) {
+        throw new Error('a drain of an edit from a superseded base ended without a conflict');
     }
 }
 
@@ -1276,6 +1283,17 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'field:title', choice: 0 },
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
         { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1543 review: another device writes 'One' then '' again. A save from the form
+    // that showed '' at revision 0 MUST keep that base and conflict, not rebase to 2.
+    group_recurring_value_keeps_pinned_base: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true, expect: 'pinned' },
+        { kind: 'remote', scope: 'group:description', choice: 0 },
+        { kind: 'remote', scope: 'group:description', choice: 0 },
+        { kind: 'read' },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0, expect: 'queued', queued: 1 },
+        { kind: 'drain', fault: 'none', conflict: true },
     ],
     // #1543 review: a second editor opened on an unsent edit cancels it by reverting.
     group_revert_cancels_unsent: [
