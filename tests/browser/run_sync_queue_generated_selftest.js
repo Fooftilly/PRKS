@@ -588,8 +588,12 @@ async function assertQueueUnchanged(device, editor, before) {
 }
 
 /* A save queues exactly the value the step asked for, in the field it
- * edited. It may instead withdraw the field's unsent edit only when that
- * value returns to the pinned base. Every other scope stays as it was. */
+ * edited, and leaves every other scope as it was. Only two saves may leave
+ * the field with no row: one that returns to the pinned base while the
+ * unsent edit the form was opened on is still queued, which cancels that
+ * edit by its id; and one of the acknowledged pinned value when nothing
+ * of the field is queued or pending. A pinned edit that has since retired
+ * cannot be cancelled, so a revert from it MUST queue. */
 function assertSavedIntent(editor, session, name, expected, rows, after) {
     const scope = editor.scope(name);
     const others = list => JSON.stringify(list.filter(op => scopeOf(op) !== scope));
@@ -598,8 +602,13 @@ function assertSavedIntent(editor, session, name, expected, rows, after) {
     }
     const own = after.find(op => unsettled(op) && scopeOf(op) === scope);
     const pinned = session.pin[name];
-    const revert = !own && pinned && (expected === pinned.value || expected === pinned.pending);
-    if (own ? own.payload.value !== expected : !revert) {
+    const atBase = !!pinned && expected === pinned.value;
+    const opened = atBase && typeof pinned.pendingOp === 'string' &&
+        rows.some(op => op.op_id === pinned.pendingOp && unsettled(op)) &&
+        !after.some(op => op.op_id === pinned.pendingOp);
+    const already = atBase && typeof pinned.pending !== 'string' &&
+        !rows.some(op => unsettled(op) && scopeOf(op) === scope);
+    if (own ? own.payload.value !== expected : !(opened || already)) {
         throw new Error('a ' + editor.label + ' save of ' + name + ' queued ' +
             JSON.stringify(own ? own.payload.value : null) + ', not ' + JSON.stringify(expected));
     }
@@ -1267,6 +1276,38 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'field:title', choice: 0 },
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
         { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1543 review: a second editor opened on an unsent edit cancels it by reverting.
+    group_revert_cancels_unsent: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pg_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'pg_save', tab: 'B', field: 'description', choice: 0, expect: 'withdrawn', queued: 0 },
+    ],
+    // #1543 review: once that edit is acknowledged and retired, the revert MUST queue (#1472).
+    group_revert_after_retired_pending: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pg_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'pg_save', tab: 'B', field: 'description', choice: 0, expect: 'queued', queued: 1 },
+    ],
+    playlist_revert_cancels_unsent: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pl_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'pl_save', tab: 'B', field: 'description', choice: 0, expect: 'withdrawn', queued: 0 },
+    ],
+    playlist_revert_after_retired_pending: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'description', choice: 0, expect: 'queued' },
+        { kind: 'pl_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'pl_save', tab: 'B', field: 'description', choice: 0, expect: 'queued', queued: 1 },
     ],
     // #1543 review: a description typed as U+FEFF + 'One' MUST queue with U+FEFF, which Python keeps.
     group_description_keeps_bom: [
