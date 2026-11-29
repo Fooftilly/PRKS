@@ -9,8 +9,6 @@
  * and deleting reasons about every intent naming the Concept, including one
  * that gave it to another as a parent.
  */
-const fs = require("fs");
-const path = require("path");
 const strict = require("assert/strict");
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
@@ -26,42 +24,16 @@ require("../../frontend/js/concept-state.js");
  * app.js. Evaluate the real functions here so cancel/same-set coverage cannot
  * drift from a hand-rebuilt composition of helpers. */
 globalThis.window = globalThis;
-function loadTopLevelFunction(source, name) {
-    const markers = ["async function " + name + "(", "function " + name + "("];
-    let at = -1;
-    for (const marker of markers) {
-        at = source.indexOf(marker);
-        if (at !== -1) break;
-    }
-    if (at === -1) throw new Error("missing top-level function: " + name);
-    const brace = source.indexOf("{", at);
-    let depth = 0;
-    for (let i = brace; i < source.length; i++) {
-        const ch = source[i];
-        if (ch === "{") depth += 1;
-        else if (ch === "}") {
-            depth -= 1;
-            if (depth === 0) {
-                (0, eval)(source.slice(at, i + 1));
-                return;
-            }
-        }
-    }
-    throw new Error("unclosed top-level function: " + name);
-}
 {
-    const apiSrc = fs.readFileSync(path.join(__dirname, "../../frontend/js/api.js"), "utf8");
-    const appSrc = fs.readFileSync(path.join(__dirname, "../../frontend/js/app.js"), "utf8");
-    loadTopLevelFunction(appSrc, "prksDurableOperationsOrNone");
-    for (const name of [
+    const { loadFrontendFunctions } = require("./lib/top_level_function.js");
+    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
+    loadFrontendFunctions("js/api.js", [
         "prksConceptSaveMessage",
         "prksConceptBaseUnavailable",
         "updateConcept",
         "putConceptAliases",
         "putConceptParents",
-    ]) {
-        loadTopLevelFunction(apiSrc, name);
-    }
+    ]);
 }
 
 let sequence = 0;

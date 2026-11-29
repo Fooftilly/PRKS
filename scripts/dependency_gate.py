@@ -165,6 +165,9 @@ _INVENTORY_STRUCTURAL_NAMES = frozenset(
 _DOCKER_FROM_PYTHON_RE = re.compile(
     r"(?im)^\s*FROM\s+(?:--\S+\s+)*python:(\d+)\.(\d+)(?:[^\s]*)?"
 )
+# Every `FROM <image> [AS <stage>]` line; group 1 is the image reference.
+_DOCKER_FROM_RE = re.compile(r"(?im)^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?")
+_DOCKER_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}\Z")
 # Collapse Dockerfile line continuations before apt token scans.
 _DOCKER_LINE_CONT_RE = re.compile(r"\\\s*\n")
 _DOCKER_APT_INSTALL_RE = re.compile(
@@ -1150,6 +1153,22 @@ def dockerfile_python_versions(text: str) -> list[tuple[int, int]]:
     ]
 
 
+def dockerfile_unpinned_base_images(text: str) -> list[str]:
+    """Base image references of ``FROM`` lines that carry no ``@sha256:`` digest.
+
+    A ``FROM`` that names an earlier stage, or ``scratch``, is not a base image.
+    """
+    stages: set[str] = set()
+    unpinned: list[str] = []
+    for match in _DOCKER_FROM_RE.finditer(_DOCKER_LINE_CONT_RE.sub(" ", text)):
+        image, stage = match.group(1), match.group(2)
+        if image.lower() not in stages and image != "scratch" and not _DOCKER_DIGEST_RE.search(image):
+            unpinned.append(image)
+        if stage:
+            stages.add(stage.lower())
+    return unpinned
+
+
 def dockerfile_apt_packages(text: str) -> list[str]:
     """Direct ``apt-get install`` package names, in first-seen order."""
     collapsed = _DOCKER_LINE_CONT_RE.sub(" ", text)
@@ -1222,6 +1241,15 @@ def validate_dockerfile(repo_root: Path | None = None) -> GateResult:
             str(path),
         )
         return result
+
+    # A digest fixes the base image of a release build; Dependabot's docker
+    # ecosystem moves the digest when the tag gets a new image.
+    for image in dockerfile_unpinned_base_images(text):
+        result.fail(
+            "dockerfile_base_digest",
+            f"Dockerfile FROM {image} has no @sha256: digest pin",
+            str(path),
+        )
 
     if not inv_path.is_file():
         return result

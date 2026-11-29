@@ -26,6 +26,7 @@ Nothing in this module imports the database layer; the handler is handed the
 `db` it needs, so the ordinary PATCH boundary can share the same helpers.
 """
 import json
+from typing import Any
 
 from backend.media.person_image import PersonImageUrlError, normalize_person_image_url
 from backend.domain.people.person_rules import FIELDS as PERSON_FIELDS
@@ -92,7 +93,7 @@ def disagreement(current, desired):
     return {"current_value": current, "requested_value": desired}
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"field", "value"}:
         raise ValueError("INVALID_ENVELOPE")

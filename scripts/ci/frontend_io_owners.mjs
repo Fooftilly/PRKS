@@ -28,8 +28,6 @@ export const IO_OWNERS = [
   // Approved bypasses.
   { file: 'frontend-app/src/features/citations/engine.ts', allow: ['fetch'] }, // CSL asset load
   { file: 'frontend-app/src/features/create-forms/new-file/NewFileSource.vue', allow: ['fetch'] }, // oEmbed
-  // Temporary: the recovery database probe moves behind the editor-recovery storage interface (#1539).
-  { file: 'frontend/js/work-lifecycle-state.js', allow: ['indexedDB'] },
 ];
 
 const GLOBAL_NAMES = new Set(['window', 'globalThis', 'self']);

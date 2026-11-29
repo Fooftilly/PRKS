@@ -2472,7 +2472,20 @@ projection decides its own structure.
 On acknowledgement, a RENAME fences the Arguments domain, because a cached
 Argument embeds the name of every Position it targets and this device cannot
 know which Arguments point here. A description edit reaches none of that, and is
-patched in place.
+patched in place. The acknowledgement writes the text the server stores
+(`position_rules.canonical_wire`: a name as Python's `" ".join(name.split())`,
+a description as typed), not the payload.
+
+### The base is a pair read together
+
+`updatePosition` has no edit session: it reads its base when it saves.
+Online, `prksAcknowledgedPositionBase` reads the revisions, the record and the
+revisions again, and keeps each field whose revision did not move as one
+value/revision pair in `position-edit-base`. Offline, two cached reads are not
+one snapshot, so the base is that pair, and only where the cached detail shows
+its value. A Save of a field with no known pair is refused as changed
+elsewhere. An acknowledgement of this device's own write moves the pair along
+it, also when a newer read holds the field (#1465).
 
 ## Arguments and Stances (3J)
 

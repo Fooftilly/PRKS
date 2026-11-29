@@ -668,6 +668,34 @@ class ResearchNotesRecoveryTests(_RecoveryPage, unittest.TestCase):
         self.wait_server_text(page, work, 'Body A then B')
         self.wait_no_records(page, work)
 
+    def test_text_typed_after_leave_and_return_behind_a_queued_save_is_restored_in_the_pane(self):
+        """#1535: A is queued, the user leaves the Work and comes back, then
+        types B. After a reload B comes back in the same pane, not in Review,
+        and is sent once A is acknowledged."""
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        page.route('**/api/sync/operations', lambda route: route.abort('connectionrefused'))
+        self.set_notes(page, 'Body A')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        o._open_work_from_home(page, WORK_A_TITLE)
+        page.wait_for_selector('.CodeMirror')
+        self.assertEqual(self.editor_text(page), 'Body A')
+        self.set_notes(page, 'Body A then B')
+        self.wait_recorded(page, work, 'Body A then B')
+        self.assertEqual(self.note_rows(page), ['Body A'])
+
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_selector('.CodeMirror')
+        page.wait_for_function(
+            "() => prksGetFocusedTabContext().getResource('workNotes')?.editor.value() === 'Body A then B'")
+        self.assertIsNone(self.recovery_notice(page))
+        self.assertEqual(len(self.records(page, work)), 1)
+
+        page.unroute('**/api/sync/operations')
+        page.evaluate('() => prksSync.wake()')
+        self.wait_server_text(page, work, 'Body A then B')
+        self.wait_no_records(page, work)
+
     def test_two_tabs_on_one_work_keep_separate_recovery_records(self):
         server, page, context = self.start()
         work = server.ids['work_a']

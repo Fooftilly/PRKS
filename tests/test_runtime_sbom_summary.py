@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from scripts.ci.summarize_runtime_sbom import (
     TOP_LIMIT,
     age_hours,
@@ -18,6 +20,7 @@ from scripts.ci.summarize_runtime_sbom import (
 )
 
 IMAGE = "sha256:" + "b" * 64
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/runtime-sbom-pilot.yml"
 
 
 def row(
@@ -242,6 +245,55 @@ class RuntimeSbomSummaryTests(unittest.TestCase):
         self.assertEqual(result["triage_examples"], [])
         self.assertEqual(result["unique_advisory_ids"], 1)
 
+    def test_apt_packages_record_the_installed_closure_with_versions(self) -> None:
+        def deb(spdx_id: str, name: str, version: str) -> dict:
+            purl = f"pkg:deb/debian/{name}@{version}?distro=debian-13"
+            return {"SPDXID": spdx_id, "name": name, "versionInfo": version,
+                    "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}]}
+
+        sbom, scan = fixture()
+        sbom["packages"] = [
+            deb("q", "qpdf", "12.2.0-1"), deb("l", "libqpdf30", "12.2.0-1"),
+            deb("g", "libgnutls30t64", "3.8.9-3+deb13u4"), deb("u", "unrelated", "1.0"),
+            {"SPDXID": "p", "name": "pillow", "versionInfo": "13.0.0",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:pypi/pillow@13.0.0"}]},
+        ]
+        sbom["relationships"] = [
+            {"spdxElementId": "l", "relationshipType": "DEPENDENCY_OF", "relatedSpdxElement": "q"},
+            {"spdxElementId": "g", "relationshipType": "DEPENDENCY_OF", "relatedSpdxElement": "l"},
+            {"spdxElementId": "p", "relationshipType": "DEPENDENCY_OF", "relatedSpdxElement": "q"},
+            {"spdxElementId": "u", "relationshipType": "CONTAINS", "relatedSpdxElement": "q"},
+        ]
+        output = summarize(sbom, scan, IMAGE, ["qpdf"])
+        self.assertEqual(output["deb_packages"], 4)
+        self.assertEqual(output["apt_packages"], [
+            {"name": "libgnutls30t64", "version": "3.8.9-3+deb13u4"},
+            {"name": "libqpdf30", "version": "12.2.0-1"},
+            {"name": "qpdf", "version": "12.2.0-1"},
+        ])
+        self.assertIn("qpdf 12.2.0-1", markdown(output))
+        with self.assertRaisesRegex(ValueError, "APT package curl"):
+            summarize(sbom, scan, IMAGE, ["qpdf", "curl"])
+        sbom["packages"][0]["versionInfo"] = ""
+        with self.assertRaisesRegex(ValueError, "APT package qpdf"):
+            summarize(sbom, scan, IMAGE, ["qpdf"])
+
+    def test_sbom_only_check_needs_no_scan_and_fails_on_a_missing_apt_version(self) -> None:
+        from scripts.ci import summarize_runtime_sbom as module
+
+        purl = "pkg:deb/debian/qpdf@12.2.0-1?distro=debian-13"
+        sbom = {"spdxVersion": "SPDX-2.3", "packages": [
+            {"SPDXID": "q", "name": "qpdf", "versionInfo": "12.2.0-1",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}]}]}
+        with tempfile.TemporaryDirectory() as folder, patch("os.getcwd", return_value=folder):
+            (Path(folder) / "prks-runtime.spdx.json").write_text(json.dumps(sbom), encoding="utf-8")
+            with patch.object(module, "dockerfile_apt_packages", return_value=["qpdf"]):
+                module.main(["--sbom-only"])
+            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["prks-runtime.spdx.json"])
+            with patch.object(module, "dockerfile_apt_packages", return_value=["qpdf", "curl"]):
+                with self.assertRaisesRegex(ValueError, "APT package curl"):
+                    module.main(["--sbom-only"])
+
     def test_bounded_file_reader(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.json"
@@ -253,6 +305,94 @@ class RuntimeSbomSummaryTests(unittest.TestCase):
             with patch("scripts.ci.summarize_runtime_sbom.MAX_INPUT_BYTES", 2):
                 with self.assertRaisesRegex(ValueError, "bounded size limit"):
                     read_json(path)
+
+
+class RuntimeSbomWorkflowTests(unittest.TestCase):
+    """The release SBOM path holds no advisory step; the advisory job runs for every event as on master."""
+
+    def setUp(self) -> None:
+        self.workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.jobs = self.workflow["jobs"]
+
+    def steps(self, job: str) -> list[dict]:
+        return self.jobs[job]["steps"]
+
+    def index(self, job: str, predicate) -> int:
+        found = [i for i, step in enumerate(self.steps(job)) if predicate(step)]
+        self.assertEqual(len(found), 1, (job, found))
+        return found[0]
+
+    def test_triggers(self) -> None:
+        on = self.workflow.get("on", self.workflow.get(True))
+        self.assertEqual(sorted(on), ["pull_request", "release", "workflow_dispatch"])
+        self.assertEqual(on["release"], {"types": ["published"]})
+
+    def test_release_attachment_needs_only_the_checked_sbom(self) -> None:
+        job = self.jobs["release-sbom"]
+        self.assertEqual(job["needs"], "release-image-sbom")
+        self.assertEqual(job["if"], "${{ github.event_name == 'release' }}")
+        downloads = [step for step in job["steps"] if "download-artifact" in step.get("uses", "")]
+        self.assertEqual([step["with"]["name"] for step in downloads], ["prks-release-sbom"])
+
+    def test_release_image_job_builds_exports_checks_then_uploads(self) -> None:
+        job = "release-image-sbom"
+        self.assertEqual(self.jobs[job]["if"], "${{ github.event_name == 'release' }}")
+        self.assertNotIn("needs", self.jobs[job])
+        build = self.index(job, lambda st: "docker build" in st.get("run", ""))
+        export = self.index(job, lambda st: "anchore/sbom-action" in st.get("uses", ""))
+        check = self.index(job, lambda st: "summarize_runtime_sbom.py\" --sbom-only" in st.get("run", ""))
+        upload = self.index(job, lambda st: "upload-artifact" in st.get("uses", ""))
+        self.assertLess(build, export)
+        self.assertLess(export, check)
+        self.assertLess(check, upload)
+        self.assertEqual(upload, len(self.steps(job)) - 1)
+        self.assertFalse(self.steps(job)[export]["with"]["upload-artifact"])
+        self.assertEqual(self.steps(job)[upload]["with"]["name"], "prks-release-sbom")
+        self.assertEqual(self.steps(job)[upload]["with"]["if-no-files-found"], "error")
+        for step in self.steps(job):
+            self.assertNotIn("continue-on-error", step)
+            self.assertNotIn("if", step)
+            self.assertNotIn("scan-action", step.get("uses", ""))
+            self.assertNotIn("grype", json.dumps(step).lower())
+
+    def test_no_advisory_job_or_artifact_feeds_the_release(self) -> None:
+        needed: set[str] = set()
+        pending = ["release-sbom"]
+        while pending:
+            needs = self.jobs[pending.pop()].get("needs", [])
+            for name in [needs] if isinstance(needs, str) else needs:
+                if name not in needed:
+                    needed.add(name)
+                    pending.append(name)
+        self.assertEqual(needed, {"release-image-sbom"})
+        self.assertNotIn("runtime-sbom", needed)
+
+    def test_only_the_release_attachment_may_write(self) -> None:
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(self.jobs["release-sbom"]["permissions"], {"contents": "write"})
+        for name, job in self.jobs.items():
+            if name != "release-sbom":
+                self.assertNotIn("permissions", job, name)
+
+    def test_advisory_job_runs_for_every_event_with_master_settings(self) -> None:
+        job = self.jobs["runtime-sbom"]
+        self.assertNotIn("if", job)
+        self.assertNotIn("needs", job)
+        self.assertEqual(job["timeout-minutes"], 25)
+        self.assertEqual([step["name"] for step in job["steps"]], [
+            "Checkout exact commit",
+            "Build a disposable local PRKS runtime image",
+            "Record exact built image identity",
+            "Export SPDX SBOM from built image",
+            "Scan the exported SBOM with Grype (advisory vulnerabilities)",
+            "Validate and summarize runtime vulnerability signals",
+            "Upload Grype advisory report",
+        ])
+        for step in job["steps"]:
+            self.assertNotIn("continue-on-error", step)
+        scan = job["steps"][4]["with"]
+        self.assertFalse(scan["fail-build"])
+        self.assertEqual(job["steps"][6]["if"], "${{ !cancelled() }}")
 
 
 if __name__ == "__main__":
