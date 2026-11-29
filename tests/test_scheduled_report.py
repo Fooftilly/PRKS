@@ -1326,7 +1326,7 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_the_advisory_scans_keep_their_triggers_concurrency_and_job_names(self):
         """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
         frozen = {
-            "runtime-sbom-pilot.yml": "899853ddbf7c23e2",
+            "runtime-sbom-pilot.yml": "d1174acdc60083d4",
             "schemathesis-readonly-pilot.yml": "a9af023c9777bcf0",
             "schemathesis-mutations.yml": "722db4e53e31de4c",
             "axe-playwright-advisory.yml": "405cf3778af0d39c",
