@@ -179,7 +179,13 @@ const templateAnalyses = new WeakMap();
  */
 function templateLocals(container, sourceCode) {
   if (templateAnalyses.has(container)) return templateAnalyses.get(container);
-  const locals = analyzeTemplate(container, sourceCode);
+  let locals;
+  try {
+    locals = analyzeTemplate(container, sourceCode);
+  } catch {
+    // An unexpected template AST shape is reported, not a lint crash.
+    locals = null;
+  }
   templateAnalyses.set(container, locals);
   return locals;
 }
@@ -203,18 +209,18 @@ function analyzeTemplate(container, sourceCode) {
  * The parts of a template expression that are analyzed as scripts, or null
  * for a form the rule does not know. A `v-for` iterator is an expression. The
  * `v-for` aliases and the slot-scope parameters are the parameters of an arrow
- * function, so a default value sees the parameters before it.
+ * function, so a default value sees the parameters before it. An omitted
+ * alias (`(, key) in items`) is null in the template AST.
  */
 function templateSegments(expression) {
-  const params = (nodes) => (nodes.length === 0 ? []
-    : [{ form: 'params', nodes, range: [nodes[0].range[0], nodes.at(-1).range[1]] }]);
-  if (expression.type === 'VOnExpression') return [{ form: 'statements', nodes: [expression], range: expression.range }];
+  const params = (nodes) => (nodes.length === 0 ? [] : [{ form: 'params', nodes }]);
+  if (expression.type === 'VOnExpression') return [{ form: 'statements', nodes: [expression] }];
   if (expression.type === 'VForExpression') {
-    return [{ form: 'expression', nodes: [expression.right], range: expression.right.range }, ...params(expression.left)];
+    return [{ form: 'expression', nodes: [expression.right] }, ...params(expression.left)];
   }
   if (expression.type === 'VSlotScopeExpression') return params(expression.params);
   if (expression.type.startsWith('V')) return null;
-  return [{ form: 'expression', nodes: [expression], range: expression.range }];
+  return [{ form: 'expression', nodes: [expression] }];
 }
 
 // A plain expression is parenthesized so that `{ ... }` stays an object.
@@ -224,12 +230,43 @@ const SEGMENT_TEXT = {
   params: (text) => `(${text}) => 0`,
 };
 
+// `at` value of a character that the rule adds and that has no source offset.
+const SYNTHETIC = -1;
+
+/**
+ * The decoded text of the segment's nodes, joined by `, `, with `at` as in
+ * `decodeReferences`, or null. An omitted alias becomes a placeholder
+ * parameter whose name the source does not hold; its characters are synthetic.
+ */
+function segmentText(segment, source, inAttribute) {
+  let text = '';
+  const at = [];
+  const synthetic = (part) => {
+    text += part;
+    at.push(...Array.from(part, () => SYNTHETIC));
+  };
+  let placeholders = 0;
+  for (const [index, node] of segment.nodes.entries()) {
+    if (index > 0) synthetic(', ');
+    if (!node) {
+      let name;
+      do name = `prksOmitted${placeholders++}`; while (source.includes(name));
+      synthetic(name);
+      continue;
+    }
+    const decoded = decodeReferences(source, node.range[0], node.range[1], inAttribute);
+    if (!decoded) return null;
+    text += decoded.text;
+    at.push(...decoded.at.slice(0, -1));
+  }
+  at.push(SYNTHETIC);
+  return { text, at };
+}
+
 function analyzeSegment(segment, container, sourceCode) {
   const locals = new Map();
   const parser = scriptParsers.get(sourceCode);
-  const decoded = decodeReferences(
-    sourceCode.text, segment.range[0], segment.range[1], container.parent?.type === 'VAttribute',
-  );
+  const decoded = segmentText(segment, sourceCode.text, container.parent?.type === 'VAttribute');
   if (!decoded) return null;
   const prefix = segment.form === 'statements' ? 0 : 1;
   let ast;
@@ -244,20 +281,23 @@ function analyzeSegment(segment, container, sourceCode) {
   if (!ast || !scopeManager) return null;
   const byStart = new Map();
   for (const root of segment.nodes) {
+    if (!root) continue;
     walk(root, (node) => {
       if (node.type === 'Identifier') byStart.set(node.range[0], node);
     });
   }
+  const isPlaceholder = (node) => decoded.at[node.range[0] - prefix] === SYNTHETIC;
   const toTemplate = (node) => {
     const id = byStart.get(decoded.at[node.range[0] - prefix]);
     return id && id.name === node.name ? id : null;
   };
   // Both parses must hold the same identifiers at the same places, both ways.
   // A shorthand property holds one identifier twice, so places are compared, not nodes.
+  // A placeholder is only a parameter, so a reference to it or a write to it gives null below.
   const parsed = new Set();
   let matched = true;
   walk(ast, (node) => {
-    if (node.type !== 'Identifier') return;
+    if (node.type !== 'Identifier' || isPlaceholder(node)) return;
     const id = toTemplate(node);
     if (id) parsed.add(id);
     else matched = false;
