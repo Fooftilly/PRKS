@@ -7,6 +7,7 @@
  * the same IndexedDB, sessionStorage and localStorage.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import pythonTextSource from '../../../../frontend/js/python-text.js?raw'
 import folderStateSource from '../../../../frontend/js/folder-state.js?raw'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
@@ -264,6 +265,7 @@ beforeAll(() => {
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(workNotesStateSource)
+  win.eval(pythonTextSource)
   win.eval(folderStateSource)
   win.eval(workNoteRecoverySource)
   win.eval(uiSource)

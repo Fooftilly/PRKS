@@ -17,8 +17,17 @@
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
 
+    const pythonStrip = root.prksPythonStrip ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./python-text.js').pythonStrip : null);
+
     const FIELDS = root.PRKS_LOCAL_PERSON_GROUP_FIELDS ||
         Object.freeze(['name', 'description', 'parent_id']);
+
+    /* What the server stores for a field value (group_rules.canonical_wire). */
+    function canonicalFieldValue(_field, value) {
+        return pythonStrip(value);
+    }
 
     const LABELS = Object.freeze({
         name: 'Group name', description: 'Description', parent_id: 'Parent group',
@@ -575,7 +584,26 @@
                 return pinned;
             }
         }
-        return reconcileCore.pinEditBase(shown, read, pending);
+        const seen = ownedByRead(shown, read, pending);
+        return reconcileCore.pinEditBase(seen.compared, read, seen.owned);
+    }
+
+    /* A read that holds an unsent edit as the server stores it has seen that
+     * edit applied, exactly as a read that holds its text. The form then
+     * shows that edit, so it compares as the stored text. */
+    function ownedByRead(shown, read, pending) {
+        const compared = Object.assign({}, shown);
+        const owned = Object.assign({}, pending);
+        Object.keys(pending).forEach(function (field) {
+            const own = pending[field];
+            const entry = read && read[field];
+            if (!own || !entry || own.value === entry.value ||
+                canonicalFieldValue(field, own.value) !== entry.value) return;
+            if (String(compared[field] == null ? '' : compared[field]) !== own.value) return;
+            owned[field] = Object.assign({}, own, { value: entry.value });
+            compared[field] = entry.value;
+        });
+        return { compared, owned };
     }
 
     /**
@@ -828,6 +856,7 @@
         PRKS_PERSON_GROUP_FIELDS: FIELDS,
         PRKS_PERSON_GROUP_FIELD_LABELS: LABELS,
         prksIsSupportedPersonGroupField: isSupportedField,
+        prksCanonicalPersonGroupFieldValue: canonicalFieldValue,
         prksPersonGroupRowFromOp: catalogRowFromOp,
         prksPendingPersonGroupCreates: pendingCreates,
         prksPendingPersonGroupDeletions: pendingDeletions,

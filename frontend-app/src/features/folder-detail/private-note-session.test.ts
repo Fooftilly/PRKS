@@ -4,6 +4,7 @@
  * over a fake durable queue with the local store's Folder field rules.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import pythonTextSource from '../../../../frontend/js/python-text.js?raw'
 import folderStateSource from '../../../../frontend/js/folder-state.js?raw'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
@@ -179,6 +180,7 @@ const noteRows = () => queue.rows().filter((r) => r.payload.field === 'private_n
 beforeAll(() => {
   w.eval(ownerResourceSource)
   w.eval(tabContextSource)
+  w.eval(pythonTextSource)
   w.eval(folderStateSource)
   w.eval(uiSource)
 })
