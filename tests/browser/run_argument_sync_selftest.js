@@ -351,6 +351,43 @@ async function anOfflineFieldBaseIsThePairReadTogether() {
     delete globalThis.prksOfflineMergeEntity;
 }
 
+/* Online, a field whose revision moves between the two state reads has no
+ * pair. Only a draft that changes it is refused: one that leaves it as the
+ * record shows it saves its other fields (#1556 review). */
+async function anOnlineFieldThatMovedBlocksOnlyItsOwnEdit() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "C".repeat(32);
+    const held = new Map();
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    const state = rev => ({ argument_id: id, fields: { name: { revision: rev }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } });
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    let stateReads = 0;
+    /* Another device renames the Argument while the record is read. */
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") { stateReads += 1; return { value: state(stateReads % 2 ? 2 : 3), source: "server" }; }
+        return { value: record, source: "server" };
+    };
+    const base = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.equal(base.fields.name, null, "a field whose revision moved has no pair");
+    assert.deepEqual(base.fields.main_text, { value: "Body", revision: 1 });
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record, { name: "Typed" })),
+        /changed elsewhere/, "a Save of the moved field is refused");
+    assert.deepEqual(await globalThis.prksSync.store.listOperations(), []);
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record, { main_text: "New" }));
+    assert.deepEqual((await globalThis.prksSync.store.listOperations()).map(op => op.payload.field), ["main_text"],
+        "the moved field left as shown does not block another field");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
+}
+
 function argumentDetailUsesGuardedOfflineRead() {
     // The real Argument detail route is the only new cache-first opt-in.
     // Its normal index and acknowledged-base logic must keep their own
@@ -887,6 +924,7 @@ async function main() {
     await failedRootBlocksDescendants();
     await commitWritesOnlyDirtyUnits();
     await anOfflineFieldBaseIsThePairReadTogether();
+    await anOnlineFieldThatMovedBlocksOnlyItsOwnEdit();
     console.log("All " + checks + " argument checks passed");
 }
 

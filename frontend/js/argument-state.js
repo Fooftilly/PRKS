@@ -470,11 +470,16 @@
         }
     }
 
+    /* `shown` is what the record read shows, so a field with no known pair
+     * still tells a draft that leaves it as shown from one that edits it. */
     function wholeBase(argument, state) {
+        const shown = {};
+        for (const name of FIELDS) shown[name] = argument[name] == null ? '' : String(argument[name]);
         return {
             fields: observedArgumentFields(argument, state),
             sources: observedArgumentSources(argument, state),
             targets: observedArgumentTargets(argument, state),
+            shown: shown,
         };
     }
 
@@ -503,7 +508,7 @@
     /* Offline, each field is the pair last read together, where the cached
      * detail shows it: the user saw the cached detail, so a pair it does not
      * show would decide the edit on a value nobody here saw. A field with no
-     * such pair is null, and `shown` keeps what the detail shows. */
+     * such pair is null. */
     async function offlineBase(argumentId, state) {
         if (!state) return null;
         const cached = await readRecord(argumentId, readOptions());
@@ -511,12 +516,9 @@
         if (!argument) return null;
         const base = wholeBase(argument, state);
         const pairs = await cachedEditBase(argumentId);
-        base.shown = {};
         for (const name of FIELDS) {
-            const shown = argument[name] == null ? '' : String(argument[name]);
             const pair = pairs && pairs[name];
-            base.shown[name] = shown;
-            base.fields[name] = pair && pair.value === shown ? pair : null;
+            base.fields[name] = pair && pair.value === base.shown[name] ? pair : null;
         }
         return base;
     }
