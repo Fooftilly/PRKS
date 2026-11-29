@@ -275,6 +275,22 @@ class RuntimeSbomSummaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "APT package qpdf"):
             summarize(sbom, scan, IMAGE, ["qpdf"])
 
+    def test_sbom_only_check_needs_no_scan_and_fails_on_a_missing_apt_version(self) -> None:
+        from scripts.ci import summarize_runtime_sbom as module
+
+        purl = "pkg:deb/debian/qpdf@12.2.0-1?distro=debian-13"
+        sbom = {"spdxVersion": "SPDX-2.3", "packages": [
+            {"SPDXID": "q", "name": "qpdf", "versionInfo": "12.2.0-1",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}]}]}
+        with tempfile.TemporaryDirectory() as folder, patch("os.getcwd", return_value=folder):
+            (Path(folder) / "prks-runtime.spdx.json").write_text(json.dumps(sbom), encoding="utf-8")
+            with patch.object(module, "dockerfile_apt_packages", return_value=["qpdf"]):
+                module.main(["--sbom-only"])
+            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["prks-runtime.spdx.json"])
+            with patch.object(module, "dockerfile_apt_packages", return_value=["qpdf", "curl"]):
+                with self.assertRaisesRegex(ValueError, "APT package curl"):
+                    module.main(["--sbom-only"])
+
     def test_bounded_file_reader(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.json"

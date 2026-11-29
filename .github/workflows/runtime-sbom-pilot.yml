@@ -60,7 +60,16 @@ jobs:
           upload-release-assets: false
           dependency-snapshot: false
 
+      - name: Check that the SBOM records the APT package versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          python3 "$GITHUB_WORKSPACE/scripts/ci/summarize_runtime_sbom.py" --sbom-only
+
+      # For a release, the advisory scan and its summary never block the SBOM asset.
       - name: Scan the exported SBOM with Grype (advisory vulnerabilities)
+        continue-on-error: ${{ github.event_name == 'release' }}
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
           sbom: ${{ runner.temp }}/prks-runtime.spdx.json
@@ -70,6 +79,7 @@ jobs:
           output-file: ${{ runner.temp }}/prks-runtime.grype.json
 
       - name: Validate and summarize runtime vulnerability signals
+        continue-on-error: ${{ github.event_name == 'release' }}
         shell: bash
         run: |
           set -euo pipefail

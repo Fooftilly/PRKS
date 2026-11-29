@@ -1493,6 +1493,17 @@ class DockerfileConsistencyTests(unittest.TestCase):
                 codes = [i.message for i in validate_dockerfile(root).issues if i.code == "dockerfile_base_digest"]
                 self.assertEqual(codes, [f"Dockerfile FROM {image} has no @sha256: digest pin" for image in unpinned])
 
+    def test_stage_alias_on_a_continuation_line_is_a_stage(self):
+        digest = "@sha256:" + "c" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Dockerfile").write_text(
+                f"FROM python:3.14-slim{digest} \\\n    AS builder\nFROM builder\n", encoding="utf-8",
+            )
+            self.assertEqual(
+                [i.message for i in validate_dockerfile(root).issues if i.code == "dockerfile_base_digest"], [],
+            )
+
     def test_live_dockerfile_matches_inventory(self):
         docker = (_PROJECT / "Dockerfile").read_text(encoding="utf-8")
         self.assertEqual(

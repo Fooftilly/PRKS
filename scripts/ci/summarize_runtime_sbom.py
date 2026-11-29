@@ -247,14 +247,8 @@ def apt_records(sbom: dict[str, Any], apt_packages: Sequence[str]) -> list[dict[
 def summarize(
     sbom: dict[str, Any], scan: dict[str, Any], image_id: str, apt_packages: Sequence[str] = (),
 ) -> dict[str, Any]:
-    if not str(sbom.get("spdxVersion", "")).startswith("SPDX-"):
-        raise ValueError("expected a Syft SPDX JSON SBOM")
-    packages = sbom.get("packages")
-    if not isinstance(packages, list) or not packages:
-        raise ValueError("built runtime image SBOM has no packages")
-    if any(not isinstance(package, dict) for package in packages):
-        raise ValueError("malformed SPDX package entry")
-    apt = apt_records(sbom, apt_packages)
+    apt = check_sbom(sbom, apt_packages)
+    packages = sbom["packages"]
     matches = scan.get("matches")
     if not isinstance(matches, list):
         raise ValueError("missing Grype matches list")
@@ -344,10 +338,30 @@ def dockerfile_apt_packages() -> list[str]:
     return parse((repo / "Dockerfile").read_text(encoding="utf-8"))
 
 
-def main() -> None:
+def check_sbom(sbom: dict[str, Any], apt_packages: Sequence[str]) -> list[dict[str, str]]:
+    """Validate the SBOM alone, without a scan, and return its APT package records."""
+    if not str(sbom.get("spdxVersion", "")).startswith("SPDX-"):
+        raise ValueError("expected a Syft SPDX JSON SBOM")
+    packages = sbom.get("packages")
+    if not isinstance(packages, list) or not packages:
+        raise ValueError("built runtime image SBOM has no packages")
+    if any(not isinstance(package, dict) for package in packages):
+        raise ValueError("malformed SPDX package entry")
+    return apt_records(sbom, apt_packages)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
     # Operate on fixed artifact basenames in the caller's working directory.
     # No user-supplied read/write paths: the workflow runs in RUNNER_TEMP.
+    args = list(sys.argv[1:] if argv is None else argv)
     root = Path.cwd()
+    if args == ["--sbom-only"]:
+        # A release attaches the SBOM on this check alone, so the advisory scan cannot block it.
+        records = check_sbom(read_json(root / "prks-runtime.spdx.json"), dockerfile_apt_packages())
+        print("SBOM APT packages: " + ", ".join(f"{r['name']} {r['version']}" for r in records))
+        return
+    if args:
+        raise SystemExit("usage: summarize_runtime_sbom.py [--sbom-only]")
     start = time.perf_counter()
     report = summarize(
         read_json(root / "prks-runtime.spdx.json"),
