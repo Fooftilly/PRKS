@@ -580,6 +580,19 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
             )
 
 
+def stop_servers(servers, *, failed: bool) -> None:
+    """Stop every server, even after one fails; never replace the primary failure."""
+    error = None
+    for server in reversed(servers):
+        try:
+            server.stop()
+        except Exception as exc:
+            if error is None:
+                error = exc
+    if error is not None and not failed:
+        raise SmokeFailure("setup", "server_stop", type(error).__name__) from None
+
+
 def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
     verify_isolation(os.environ)
     if not engines or len(set(engines)) != len(engines) or any(
@@ -601,6 +614,7 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
     }
     engine = "setup"
     stage = "server_start"
+    run_failed = False
     try:
         server.start()  # only a throwaway --testing process bound to 127.0.0.1
         stage = "session_server_start"
@@ -650,12 +664,16 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
             output.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         return report
     except SmokeFailure:
+        run_failed = True
         raise
     except Exception as exc:
+        run_failed = True
         raise SmokeFailure(engine, stage, type(exc).__name__) from None
+    except BaseException:
+        run_failed = True
+        raise
     finally:
-        for started in reversed(servers):
-            started.stop()
+        stop_servers(servers, failed=run_failed)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -542,7 +542,8 @@ class SessionAndOfflineContracts(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_report(data, ENGINES)
 
-    def test_each_engine_runs_setup_on_its_own_server_and_every_server_stops(self):
+    def _run_engines(self, offline_error=None, stop_errors=()):
+        """run() over both engines with fake browsers; server N's stop raises stop_errors[N]."""
         class Browser:
             version = "1.0"
 
@@ -561,9 +562,12 @@ class SessionAndOfflineContracts(unittest.TestCase):
             server.kwargs = kwargs
             server.origin = "http://127.0.0.1:%d" % (len(servers) + 1)
             server.ids = {"work_a": "synthetic-work", "work_b": "synthetic-related"}
+            if len(servers) < len(stop_errors) and stop_errors[len(servers)] is not None:
+                server.stop.side_effect = stop_errors[len(servers)]
             servers.append(server)
             return server
 
+        calls = {}
         with (
             patch.dict(sys.modules, {
                 "playwright": ModuleType("playwright"), "playwright.sync_api": fake_sync_api,
@@ -572,22 +576,51 @@ class SessionAndOfflineContracts(unittest.TestCase):
             patch("scripts.ci.cross_browser_smoke.apply_playwright_browser_env"),
             patch("scripts.ci.cross_browser_smoke.verify_isolation"),
             patch("scripts.ci.cross_browser_smoke.smoke"),
-            patch("scripts.ci.cross_browser_smoke.first_run_setup") as setup,
-            patch("scripts.ci.cross_browser_smoke.password_session") as session,
-            patch("scripts.ci.cross_browser_smoke.offline_round_trip") as offline,
+            patch("scripts.ci.cross_browser_smoke.first_run_setup") as calls["setup"],
+            patch("scripts.ci.cross_browser_smoke.password_session") as calls["session"],
+            patch("scripts.ci.cross_browser_smoke.offline_round_trip",
+                  side_effect=offline_error) as calls["offline"],
         ):
-            result = run(ENGINES)
+            try:
+                result = run(ENGINES)
+            except SmokeFailure as error:
+                result = error
+        return result, servers, calls
+
+    def test_each_engine_runs_setup_on_its_own_server_and_every_server_stops(self):
+        result, servers, calls = self._run_engines()
+        assert isinstance(result, dict)
         self.assertEqual([item["checks"] for item in result["browsers"]], [list(CHECKS)] * 2)
         library, accounts, *setups = servers
         self.assertNotIn("auth", library.kwargs)
         self.assertEqual(accounts.kwargs.get("auth"), "session")
         self.assertEqual([server.kwargs for server in setups], [{"first_run": True}] * 2)
-        self.assertEqual([call.args[1] for call in setup.call_args_list], setups)
-        self.assertEqual({call.args[1] for call in session.call_args_list}, {accounts.origin})
-        self.assertEqual({call.args[1] for call in offline.call_args_list}, {library})
-        self.assertEqual([call.kwargs["engine"] for call in offline.call_args_list], list(ENGINES))
+        self.assertEqual([call.args[1] for call in calls["setup"].call_args_list], setups)
+        self.assertEqual({call.args[1] for call in calls["session"].call_args_list}, {accounts.origin})
+        self.assertEqual({call.args[1] for call in calls["offline"].call_args_list}, {library})
+        self.assertEqual([call.kwargs["engine"] for call in calls["offline"].call_args_list], list(ENGINES))
         for server in servers:
             server.start.assert_called_once()
+            server.stop.assert_called_once()
+
+    def test_a_failing_server_stop_never_skips_other_stops_or_hides_the_check_failure(self):
+        primary = SmokeFailure("firefox", "offline_edit_reload_reload", "TimeoutError")
+        stop = RuntimeError("private-database-url")
+        result, servers, _calls = self._run_engines(
+            offline_error=primary, stop_errors=(None, stop, stop))
+        self.assertIs(result, primary)
+        self.assertEqual(len(servers), 3)  # webkit never started its setup server
+        for server in servers:
+            server.stop.assert_called_once()
+
+    def test_a_failing_server_stop_after_a_pass_is_a_safe_cleanup_failure(self):
+        stop = RuntimeError("private-database-url")
+        result, servers, _calls = self._run_engines(stop_errors=(stop, None, stop, None))
+        assert isinstance(result, SmokeFailure)
+        self.assertEqual((result.engine, result.stage, result.cause_type),
+                         ("setup", "server_stop", "RuntimeError"))
+        self.assertNotIn("private-database-url", str(result))
+        for server in servers:
             server.stop.assert_called_once()
 
     def test_first_run_setup_failures_are_attributed_without_details(self):
