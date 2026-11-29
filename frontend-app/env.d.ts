@@ -30,26 +30,21 @@ interface PrksNavigateOptions {
   target?: string
 }
 
-interface Window {
-  prksModalHost?: import('./src/modal/types').PrksModalHostApi
-  /**
-   * Teleport adapter for Folder, Person, Group, and Playlist create forms.
-   * Retire when those shells move into ModalHost (#1036).
-   */
-  prksRefreshFolderModalValidation?: () => Promise<void>
-  _personAliasesManual?: boolean
+/**
+ * Globals that classic scripts (`frontend/js/`) publish and Vue reads. Each
+ * one MUST have a classic publisher and a Vue reader
+ * (`src/bridge-crossings.test.ts`). A Vue read of a window name that no
+ * interface here declares fails that test. `unknown` marks a global that its
+ * reader looks up by name and checks at run time.
+ */
+interface PrksClassicGlobals {
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
   prksWorkspaceSnapshot?: () => { focusedTabId?: string | null } | null | undefined
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
   prksReportClientError?: (input: { kind: string; source: string; request_id?: string }) => void
-  prksVueActivatePerformanceDiagnostics?: () => void
-  __prksPerformanceDiagnosticsRequested?: boolean
   __prksSettingsOpenRequested?: boolean
-  prksOpenSettingsToLastCategory?: () => void
-  prksActivateSettingsCategory?: (categoryId: string, options?: { focusTab?: boolean }) => void
-  prksSyncSettingsNavOrientation?: () => void
   PRKS_BIBTEX_EXPORT_FIELD_DEFS?: ReadonlyArray<readonly [string, string]>
   prksGetHintsEnabled?: () => boolean
   prksSetHintsEnabled?: (enabled: boolean) => void
@@ -120,12 +115,6 @@ interface Window {
   prksPrivateNotesTextForEntity?: (entityType: string, entityId: string, serverText: string) => string
   prksResolveWorkMetadataFieldConflict?: (opId: string, apply: boolean, group: string) => void
   prksResolveWorkSourceConflict?: (opId: string, apply: boolean) => void
-  prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown) => boolean
-  prksVuePresentRoute?: (request: unknown) => boolean
-  prksVueDismissRoute?: (owner: object) => void
-  prksVueCloseTagsAliasModal?: (modal?: Element | null) => void
-  prksVueCloseTagsMergeModal?: (modal?: Element | null) => void
-  prksVueReportTagsRefreshFailure?: (owner: object, message: string) => void
   prksReloadTagsVocabulary?: (
     owner: object,
     generation: number,
@@ -141,7 +130,6 @@ interface Window {
   prksTagsMerge?: (sourceId: string, targetId: string) => Promise<TagsMutationOutcome>
   fetchTags?: (options?: { used?: boolean; signal?: AbortSignal }) => Promise<unknown>
   prksTagVocabularyMessage?: (error: unknown, action: string) => string
-  prksVueClosePublishersAliasModal?: () => void
   renderResearchGraph?: (
     container: HTMLElement,
     options?: {
@@ -158,19 +146,7 @@ interface Window {
   prksReleaseResearchGraph?: (owner: object) => void
   prksMarkProcessingImportChanged?: () => void
   prksParsePublishedDateInput?: (raw: string) => string
-  prksSegmentedControlHtml?: (
-    hiddenId: string,
-    ariaLabel: string,
-    labels: string[],
-    selectedValue: string,
-    variant: string,
-    options?: { dataField?: string; compact?: boolean; dataRole?: string; withRoleIcons?: boolean },
-  ) => string
-  prksBindSegmentedHidden?: (hiddenId: string) => void
-  prksDocTypeMenuShellHtml?: (prefix: string, selectedValue: string, disabled?: boolean) => string
-  prksIsoToDdMmYyyy?: (iso: string) => string
   prksShowInlineComboboxResults?: (input: HTMLElement, results: HTMLElement) => void
-  prksHideInlineComboboxResults?: (results: HTMLElement) => void
   prksBindComboboxKeys?: (
     input: HTMLInputElement,
     results: HTMLElement,
@@ -193,14 +169,6 @@ interface Window {
     roleType: string,
   ) => boolean
   prksTagPlusIconHtml?: () => string
-  /** Installed by the Vue Saved View form (`features/saved-views/SavedViewForm.vue`). */
-  prksOpenSavedViewModalFromCurrentSearch?: (hash?: string) => void
-  prksOpenSavedViewModalForCurrentView?: () => void
-  prksOpenSavedViewModal?: (options?: import('./src/features/saved-views/editor').SavedViewOpening) => void
-  /** Saved View records for classic callers (coordinator, modal, palette). Owned by frontend-app. */
-  prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
-  /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
-  prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksOpenCommandPalette?: (options?: {
     scope?: 'all' | 'create'
     navigationTarget?: 'current' | 'new-tab' | 'tile'
@@ -235,10 +203,6 @@ interface Window {
   ) => boolean
   prksWriteNavExpandedPref?: (key: string, on: boolean) => void
   PRKS_NAV_DISCLOSURES?: Record<string, { prefKey: string; listId?: string; show?: string; hide?: string }>
-  prksSyncSidebarActive?: (route: import('./src/app-shell/chrome').ShellChromeRoute | null) => void
-  prksSyncNavDisclosures?: (route?: import('./src/app-shell/chrome').ShellChromeRoute | null) => void
-  prksNoteShellChrome?: (patch: Partial<import('./src/app-shell/chrome').ShellChromeSnapshot>) => void
-  prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void
   __prksShellChrome?: Partial<import('./src/app-shell/chrome').ShellChromeSnapshot>
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
@@ -371,7 +335,6 @@ interface Window {
   prksOfflineDomainGeneration?: (domain: string) => unknown
   prksRefreshPendingWorkMetadata?: () => Promise<void>
   prksPendingWorkMetadataGeneration?: () => unknown
-  prksHideWorkThumbPreview?: () => void
   prksReleaseWorkThumbPreview?: (root: ParentNode | null) => void
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
@@ -430,7 +393,6 @@ interface Window {
       sources: Array<{ work_id: string; work_title: string; pages: string }>
     },
   ) => Promise<{ id?: string } | null>
-  prksDeleteArgumentDurably?: (argumentId: string) => Promise<unknown>
   prksArgumentSaveMessage?: (err: unknown, fallback: string) => string
   deleteArgument?: (id: string) => Promise<{ status?: string } | unknown>
   createArgument?: (body: {
@@ -506,4 +468,296 @@ interface Window {
     options?: { aliasesEdit?: import('./src/features/concepts/types').ConceptAliasesEdit },
   ) => Promise<unknown>
   putConceptParents?: (id: string, parentIds: string[]) => Promise<unknown>
+  PERSON_DATE_HELP?: string
+  __prksPendingPlaylistAttach?: import('./src/features/create-forms/submit').PlaylistPending | null
+  __prksPendingWorkFolderAttach?: import('./src/features/create-forms/folder-effects').PendingAttach | null
+  __prksReturnToWorkModalAfterPlaylist?: boolean
+  allPersons?: import('./src/features/create-forms/new-file/runtime').PersonRow[]
+  closeModals?: () => void
+  closePdfAnnotationEditor?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    options: { annId: string; generation: number; reason: string },
+  ) => void
+  copyPdfAnnotationWikiLink?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => Promise<boolean> | boolean
+  createFolder?: (title: string, description: string, parentId: string | null) => Promise<string>
+  createPlaylist?: (title: string, description: string) => Promise<string | null>
+  deletePdfAnnotationFromEditor?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture) => void
+  deletePdfAnnotationFromList?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    annId: string,
+  ) => Promise<boolean> | boolean
+  fetchConcepts?: unknown
+  fetchFolders?: () => Promise<import('./src/features/create-forms/folder-rules').FolderTitleRow[] | null>
+  fetchPersons?: () => Promise<import('./src/features/create-forms/new-file/runtime').PersonRow[] | null>
+  fetchPlaylists?: () => Promise<import('./src/features/create-forms/new-file/runtime').PlaylistRow[] | null>
+  fetchWorkDetails?: (workId: string) => Promise<unknown>
+  initEasyMDE?: unknown
+  jumpToPdfAnnotationFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
+  openPdfAnnotationEditorFromDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, annId: string) => void
+  parsePersonBirthDeathField?: (text: string) => string | null
+  patchWorkFolder?: (workId: string, folderId: string, still: () => boolean) => Promise<unknown>
+  personDisplayName?: unknown
+  prksApplyOwnedWorkEntity?: unknown
+  prksAutosizeTextarea?: (el: HTMLTextAreaElement) => void
+  prksBindDrawerWidthSeparator?: unknown
+  prksBindRoleCreditPicker?: (prefix: string) => void
+  prksBindWorkNotesSync?: unknown
+  prksBuildWikiAutocompleteWorkList?: unknown
+  prksBuildWorkTitleLowerToIdMap?: unknown
+  prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
+  prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
+  prksConfirmDialog?: (options: { title: string; message: string; confirmLabel: string; cancelLabel?: string; danger: boolean }) => Promise<boolean>
+  prksConfirmUnsavedRouteLeave?: (options: { title: string; message: string }) => Promise<boolean> | boolean
+  prksCopyTextToClipboard?: (text: string) => Promise<void>
+  prksCreatePersonDurably?: unknown
+  prksCreatePersonGroupDurably?: unknown
+  prksCreateTagDurably?: (body: { name: string; color: string }, known: import('./src/features/create-forms/new-file/runtime').TagRow[]) => Promise<{ entity_id: string }>
+  prksCreateWorkDurably?: (
+    fields: import('./src/features/create-forms/new-file/runtime').DurableWorkFields,
+    options: { tags: Array<{ id: string; name: string }> },
+  ) => Promise<{ create?: { entity_id?: string } } | null>
+  prksEditorRecovery?: { diagnostics?: () => import('./src/lifecycle/editor-recovery/diagnostics').RecoveryDiagnostics | null }
+  prksEffectiveWorkDetailRoles?: unknown
+  prksEffectiveWorkSource?: unknown
+  prksEnsureAllGroupsCache?: unknown
+  prksEnsureWorkNotesBase?: unknown
+  prksExtractYoutubeVideoId?: (url: string) => string
+  prksFindPersonInCache?: (personId: string) => import('./src/features/create-forms/new-file/runtime').PersonRow | null
+  prksFlashButtonLabel?: (
+    button: HTMLButtonElement,
+    ok: boolean,
+    options: { successLabel: string; errorLabel: string; restoreMs: number },
+  ) => void
+  prksFlushPendingPrivateNotes?: (ctx: unknown) => void
+  prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
+  prksFocusedEntity?: (type: string) => Partial<Record<import('./src/features/create-forms/person-template/template').PersonTemplateKey, unknown>> | null
+  prksFolderPrivateNotesRecoveryDetails?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['details']
+  prksFolderPrivateNotesRecoveryDiscard?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['discard']
+  prksFolderPrivateNotesRecoveryReplace?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['replace']
+  prksFolderPrivateNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
+  prksFolderPrivateNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
+  prksFolderRowLabel?: (folder: import('./src/features/create-forms/folder-rules').FolderTitleRow, all: import('./src/features/create-forms/folder-rules').FolderTitleRow[]) => string
+  prksGetFocusedTabContext?: () => unknown
+  prksGetMainTabContext?: unknown
+  prksGetTabContext?: unknown
+  prksGroupRowLabel?: unknown
+  prksHasPendingWorkAnnotationSync?: (ctx?: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
+  prksIsAbortError?: unknown
+  prksIsSmallScreen?: unknown
+  prksLayoutAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
+  prksLibraryEpochHeaders?: () => Promise<Record<string, string>>
+  prksLinkPersonFromRoleModal?: (input: {
+    person_id: string
+    work_id: string
+    role_type: string
+    credit_name: string
+  }) => Promise<import('./src/features/create-forms/role-link/save').RoleLinkResult>
+  prksMarkFoldersDomainChanged?: () => void
+  prksMarkPeopleDomainChanged?: () => void
+  prksMarkPersonGroupsDomainChanged?: () => void
+  prksMarkRecentlyAddedChanged?: () => void
+  prksMarkWorksBrowseChanged?: () => void
+  prksMountPdfPreview?: unknown
+  prksNoteLibraryEpoch?: (response: Response) => void
+  prksOfflineCacheEntityIfCurrent?: (
+    kind: string,
+    id: string,
+    entity: unknown,
+    token: unknown,
+  ) => void
+  prksOfflineNoteRequestFailure?: unknown
+  prksOfflineNoteRequestSuccess?: unknown
+  prksOfflinePeopleFetch?: unknown
+  prksOfflineRuntimeGeneration?: unknown
+  prksOfflineWasGuardRefusal?: (error: unknown) => boolean
+  prksOfflineWorksBrowseFetch?: unknown
+  prksPersonCanonicalName?: (person: import('./src/features/create-forms/new-file/runtime').PersonRow) => string
+  prksPersonGroupSaveMessage?: (error: unknown, action: string) => string
+  prksPresentVueRoute?: unknown
+  prksPreviewAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, width: number) => boolean
+  prksQuickCreatePersonForSearchField?: (
+    typedName: string,
+    searchInputId: string,
+    hiddenInputId: string,
+    aboutText: string,
+    options: { stillApplies: () => boolean },
+  ) => Promise<unknown>
+  prksReadRoleCreditName?: (prefix: string) => string
+  prksRefreshFolderPrivateNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
+  prksRefreshPendingWorkNotes?: unknown
+  prksRefreshPendingWorkSources?: unknown
+  prksRefreshResearchNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
+  prksRefreshRoleCreditPicker?: (prefix: string, person: import('./src/features/create-forms/new-file/runtime').PersonRow | null) => void
+  prksRefreshWorkPrivateNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
+  prksRememberWorkNotesCanonical?: unknown
+  prksRequest?: unknown
+  prksResearchNotesRecoveryDetails?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['details']
+  prksResearchNotesRecoveryDiscard?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['discard']
+  prksResearchNotesRecoveryReplace?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['replace']
+  prksResearchNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
+  prksResearchNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
+  prksResearchNotesTextForWork?: unknown
+  prksResolvePersonGroupParent?: (
+    parentId: string,
+    parentName: string,
+    selfId: null,
+    stillOwns?: () => boolean,
+  ) => Promise<string | undefined>
+  prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
+  prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
+  prksRestoreResearchNotesRecovery?: unknown
+  prksRestoreWorkPrivateNoteRecovery?: unknown
+  prksRoleTypeShortLabel?: (role: string) => string
+  prksRouteSupportsTile?: (route: string) => boolean
+  prksSetPersonCatalogue?: (persons: import('./src/features/create-forms/new-file/runtime').PersonRow[]) => void
+  prksSetProcessingAttentionCount?: (count: number | null) => void
+  prksSetRoleCreditPickerValue?: (prefix: string, credit: string) => void
+  prksShowDuplicateRoleLinkAlert?: (roleType: string) => Promise<void> | void
+  prksSyncDenseWorkspaceShell?: (visualTiled: boolean) => void
+  prksSyncRightPanelTabStrip?: unknown
+  prksTabLeave?: { registerProbe?: (probe: import('./src/lifecycle/tab-leave').LeaveProbe) => void }
+  prksTakePersonGroupCreateNavigation?: unknown
+  prksTakePersonIndexCreateTabId?: () => string
+  prksTakePlaylistIndexCreateTabId?: () => string
+  prksWaitForPeopleOnServer?: (personIds: string[]) => Promise<boolean>
+  prksWaitForTagsOnServer?: (tagIds: string[]) => Promise<boolean>
+  prksWorkCreateFailureText?: (errText: string) => string
+  prksWorkPrivateNotesRecoveryDetails?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['details']
+  prksWorkPrivateNotesRecoveryDiscard?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['discard']
+  prksWorkPrivateNotesRecoveryReplace?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['replace']
+  prksWorkPrivateNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
+  prksWorkPrivateNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
+  prksWorkspaceActivateTab?: (tabId: string) => void
+  prksWorkspaceCanAddSecondaryLeaf?: () => boolean
+  prksWorkspaceCloseTab?: (tabId: string) => void
+  prksWorkspaceContentHostIds?: () => string[]
+  prksWorkspaceFocusTab?: (tabId: string) => void
+  prksWorkspaceHideLeaf?: (tabId: string) => boolean | Promise<boolean>
+  prksWorkspaceMovePane?: (
+    sourceTabId: string,
+    targetTabId: string,
+    axis: string,
+    placement: string,
+  ) => boolean
+  prksWorkspaceOnShellCommit?: (projection: import('./src/workspace-shell/types').WorkspaceProjection) => void
+  prksWorkspaceOpenTabMenu?: (tabId: string, event: Event, anchor?: HTMLElement) => void
+  prksWorkspacePlaceContentHost?: (tabId: string, slot: HTMLElement) => HTMLElement | null
+  prksWorkspaceReleaseContentHost?: (tabId: string) => void
+  prksWorkspaceReleaseNestedSeparator?: (container: HTMLElement) => void
+  prksWorkspaceReleaseRootSeparator?: (canvas: HTMLElement) => void
+  prksWorkspaceReorderTab?: (tabId: string, beforeTabId: string | null) => boolean
+  prksWorkspaceSetMainSplitRatio?: (ratio: number, options?: { paint?: boolean }) => void
+  prksWorkspaceSetNestedSplitRatio?: (splitId: string, ratio: number, options?: { paint?: boolean }) => void
+  prksWorkspaceSplitLeaf?: (
+    targetTabId: string,
+    axis: string,
+    options: { tabId: string; placement: string },
+  ) => boolean | Promise<boolean>
+  prksWorkspaceSubscribe?: (listener: (projection: import('./src/workspace-shell/types').WorkspaceProjection) => void) => () => void
+  prksWorkspaceSyncNestedSeparator?: (
+    container: HTMLElement,
+    node: import('./src/workspace-shell/types').ProjectionSplit,
+    firstEl: HTMLElement,
+    secondEl: HTMLElement,
+  ) => void
+  prksWorkspaceSyncSplitSeparator?: (canvas: HTMLElement, visualTiled: boolean, snap: import('./src/workspace-shell/types').ProjectionState) => void
+  prksWorkspaceTabKeydown?: (event: KeyboardEvent) => void
+  prksWorkspaceTileTab?: (tabId: string) => void
+  prksWorkspaceUnwatchNestedSplit?: (splitId: string) => void
+  prksWorkspaceWatchCanvas?: (canvas: HTMLElement) => void
+  prksWorkspaceWatchNestedSplit?: (splitId: string, container: HTMLElement) => void
+  savePdfAnnotationComment?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    text: string,
+    captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
+  ) => void
+  setupWorkNotesCollapseToggle?: unknown
+  setupWorkNotesSplitResize?: unknown
+  syncPersonAliasesFromNames?: () => void
+  toggleWorkMetaEdit?: unknown
 }
+
+/**
+ * Globals that Vue publishes (`register*Bridge`, components) for classic
+ * scripts. Each one MUST have a Vue publisher and a reader in classic code or
+ * in another Vue file. A Vue write of an undeclared window name fails.
+ */
+interface PrksVueGlobals {
+  prksModalHost?: import('./src/modal/types').PrksModalHostApi
+  /**
+   * Teleport adapter for Folder, Person, Group, and Playlist create forms.
+   * Retire when those shells move into ModalHost (#1036).
+   */
+  prksRefreshFolderModalValidation?: () => Promise<void>
+  _personAliasesManual?: boolean
+  __prksPerformanceDiagnosticsRequested?: boolean
+  prksOpenSettingsToLastCategory?: () => void
+  prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown) => boolean
+  prksVuePresentRoute?: (request: unknown) => boolean
+  prksVueDismissRoute?: (owner: object) => void
+  prksVueCloseTagsAliasModal?: (modal?: Element | null) => void
+  prksVueCloseTagsMergeModal?: (modal?: Element | null) => void
+  prksVueReportTagsRefreshFailure?: (owner: object, message: string) => void
+  prksVueClosePublishersAliasModal?: () => void
+  /** Installed by the Vue Saved View form (`features/saved-views/SavedViewForm.vue`). */
+  prksOpenSavedViewModalFromCurrentSearch?: (hash?: string) => void
+  prksOpenSavedViewModalForCurrentView?: () => void
+  prksOpenSavedViewModal?: (options?: import('./src/features/saved-views/editor').SavedViewOpening) => void
+  /** Saved View records for classic callers (coordinator, modal, palette). Owned by frontend-app. */
+  prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
+  /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
+  prksCitations?: import('./src/features/citations/session').CitationsBridge
+  prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void
+  __prksWorkspaceShellOwned?: boolean
+  openPersonProfileTemplateModal?: () => void
+  prksMountWorkDetail?: (
+    ctx: import('./src/features/work/session').WorkDetailPresentOwner,
+    contentDiv: HTMLElement,
+    work: Record<string, unknown> | null,
+    request?: import('./src/features/work/detail-lifecycle').WorkDetailMountRequest,
+  ) => Promise<boolean>
+  prksProcessingQueueCount?: (options?: { signal?: AbortSignal }) => Promise<number>
+  prksVueApplyWorkMetadataChrome?: (
+    ownerTabId: string,
+    workId: string,
+    groups: readonly (import('./src/features/work/metadata-session').WorkMetadataGroupChrome & { name: string })[],
+  ) => boolean
+  prksVueCaptureWorkMetaDraft?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void
+  prksVueCloseRecoveryReview?: (modal?: Element | null) => boolean
+  prksVueDismissWorkMetadataEditor?: () => void
+  prksVueDismissWorkPanelRead?: () => void
+  prksVueDismissWorkPdfAnnotationDrawer?: (ctx?: { tabId?: unknown }) => void
+  prksVueDismissWorkPdfAnnotationPopup?: (ctx?: { tabId?: unknown }) => void
+  prksVueDismissWorkPrivateNotes?: () => void
+  prksVueDismissWorkResearchNotes?: (ctx?: { tabId?: unknown }) => void
+  prksVueForgetFolderPrivateNotesRecovery?: () => void
+  prksVuePresentFolderPrivateNotesRecovery?: (ctx: import('./src/features/editor-recovery/recovery-presenter').RecoveryOwner, folderId: string) => boolean
+  prksVuePresentWorkMetadataEditor?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner, sourceKind: string) => boolean
+  prksVuePresentWorkPanelRead?: (request: import('./src/features/work/panel-session').WorkPanelReadRequest) => boolean
+  prksVuePresentWorkPrivateNotes?: (ctx: import('./src/features/work/private-note-session').WorkPrivateNoteOwner, workId: string) => boolean
+  prksVueRefreshWorkPanelRead?: (patch: import('./src/features/work/panel-session').WorkPanelReadRefresh) => boolean
+  prksVueSetWorkMetadataFieldError?: (field: string, message: string) => void
+  prksVueSyncWorkPdfAnnotationDrawer?: (ctx: import('./src/features/work/pdf-annotation-drawer').AnnotationDrawerOwner) => boolean
+  prksVueSyncWorkPdfAnnotationPopup?: (ctx: import('./src/features/work/pdf-annotation-popup').AnnotationPopupOwner) => boolean
+  prksVueUpdateFolderPrivateNotesRecovery?: (ctx: import('./src/features/editor-recovery/recovery-presenter').RecoveryOwner) => void
+  prksVueUpdateResearchNotesRecovery?: (ctx: import('./src/features/editor-recovery/recovery-presenter').RecoveryOwner) => void
+  prksVueUpdateWorkPrivateNotesRecovery?: (ctx: import('./src/features/editor-recovery/recovery-presenter').RecoveryOwner) => void
+  prksVueWorkMetaDraftIsDirty?: (
+    draft: Partial<Record<string, unknown>> | null | undefined,
+    baseline: Partial<Record<string, unknown>> | null | undefined,
+  ) => boolean
+  prksVueWorkMetaSessionStill?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined, workId: string, session: number) => boolean
+  prksVueWorkMetadataEditorOwns?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => boolean
+  prksWorkMetadataGroupFields?: (group: string, sourceKind: string) => readonly string[]
+  prksWorkPanelReadOwns?: (ctx: object | null | undefined) => boolean
+  prksWorkspaceCancelActiveDrag?: () => void
+  prksWorkspaceInitDrag?: () => void
+}
+
+/** Globals that a vendor script in `frontend/vendor/` defines, read by Vue. */
+interface PrksVendorGlobals {
+  /** citeproc-js, loaded on first use by `features/citations/engine.ts`. */
+  CSL?: unknown
+}
+
+interface Window extends PrksClassicGlobals, PrksVueGlobals, PrksVendorGlobals {}

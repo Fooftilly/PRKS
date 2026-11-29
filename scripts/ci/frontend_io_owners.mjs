@@ -35,14 +35,14 @@ export const IO_OWNERS = [
 const GLOBAL_NAMES = new Set(['window', 'globalThis', 'self']);
 const GLOBAL_KEYS = new Set(['fetch', 'XMLHttpRequest', 'indexedDB']);
 
-function memberKey(node) {
+export function memberKey(node) {
   if (!node || node.type !== 'MemberExpression') return null;
   if (!node.computed && node.property.type === 'Identifier') return node.property.name;
   if (node.computed && node.property.type === 'Literal') return node.property.value;
   return null;
 }
 
-function unwrap(node) {
+export function unwrap(node) {
   while (node && ['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression',
     'TSTypeAssertion', 'ChainExpression'].includes(node.type)) {
     node = node.expression;
@@ -67,8 +67,12 @@ function findVariable(name, scope) {
 // point: each round evaluates every reachable binding once, a binding still
 // in progress contributes what is known so far, and rounds repeat until no
 // binding gains a kind. Kinds only grow and there are two, so this ends fast.
-function kindsOf(node, sourceCode) {
-  const state = { known: new Map(), round: new Set(), changed: true };
+//
+// With `typedWindows`, a binding whose TypeScript annotation names `Window` or
+// `typeof globalThis` is a global too, as in `function register(target: Window)`.
+// `callKinds(call)`, when given, answers the kinds a call returns.
+export function kindsOf(node, sourceCode, { typedWindows = false, callKinds = null } = {}) {
+  const state = { known: new Map(), round: new Set(), changed: true, typedWindows, callKinds };
   let kinds = new Set();
   while (state.changed) {
     state.changed = false;
@@ -89,6 +93,8 @@ function evaluate(node, sourceCode, state) {
       return new Set([...follow(node.left), ...follow(node.right)]);
     case 'MemberExpression':
       return pathKinds(follow(node.object), [memberKey(node)]);
+    case 'CallExpression':
+      return state.callKinds ? state.callKinds(node) : new Set();
     case 'Identifier': {
       const binding = resolve(node, sourceCode);
       if (binding === 'global') {
@@ -102,6 +108,10 @@ function evaluate(node, sourceCode, state) {
           state.round.add(target);
           const known = state.known.get(target) ?? new Set();
           state.known.set(target, known);
+          if (state.typedWindows && !known.has('global') && namesWindowType(target.typeAnnotation?.typeAnnotation)) {
+            known.add('global');
+            state.changed = true;
+          }
           for (const [pattern, value] of bindingSources(target)) {
             const path = patternPath(pattern, target);
             if (!path) continue;
@@ -120,6 +130,14 @@ function evaluate(node, sourceCode, state) {
     default:
       return new Set();
   }
+}
+
+function namesWindowType(type) {
+  if (!type) return false;
+  if (type.type === 'TSIntersectionType' || type.type === 'TSUnionType') return type.types.some(namesWindowType);
+  if (type.type === 'TSTypeReference') return type.typeName.type === 'Identifier' && type.typeName.name === 'Window';
+  if (type.type === 'TSTypeQuery') return type.exprName.type === 'Identifier' && GLOBAL_NAMES.has(type.exprName.name);
+  return false;
 }
 
 /**
@@ -393,7 +411,7 @@ function walk(node, visit, stop = () => false) {
 }
 
 // `typeof fetch` in a TypeScript type names the type only; it reads nothing at run time.
-function inTypeQuery(node) {
+export function inTypeQuery(node) {
   let current = node.parent;
   while (current && current.type === 'TSQualifiedName') current = current.parent;
   return Boolean(current && current.type === 'TSTypeQuery');

@@ -7,6 +7,9 @@ import {
   resetFolderDetailSessionForTests,
 } from './session'
 
+/** The classic thumbnail preview hide, which Vue no longer calls. */
+const classicWindow = window as Window & { prksHideWorkThumbPreview?: () => void }
+
 afterEach(() => {
   resetFolderDetailSessionForTests()
   document.body.innerHTML = ''
@@ -207,7 +210,7 @@ describe('Folder detail route bridge', () => {
         preview.__prksWorkThumbPreviewSource = null
       }
     }
-    window.prksHideWorkThumbPreview = () => {
+    classicWindow.prksHideWorkThumbPreview = () => {
       preview.__prksWorkThumbPreviewSource = null
     }
     window.prksReleaseLazyWorkThumbs = () => {}

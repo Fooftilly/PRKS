@@ -6,7 +6,7 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
 
 ## Ownership
 
-- `docs/frontend-migration-boundaries.md` lists every remaining classic/Vue crossing with its owner on each side. A new crossing goes there, or it is migration debt. Delete compatibility code once its last consumer has crossed.
+- `env.d.ts` declares every classic/Vue window crossing (`PrksClassicGlobals`, `PrksVueGlobals`, `PrksVendorGlobals`); `src/bridge-crossings.test.ts` fails an undeclared Vue read or publication and a declaration without its reader or publisher. `docs/frontend-migration-boundaries.md` gives each family's owner and reason. A new crossing gets its declaration, or it is migration debt. Delete compatibility code once its last consumer has crossed.
 - New UI goes in `frontend-app/src/`. The Folder, Person, Person Group, Playlist, New File, Link Person to Work and Edit Profile Using Template bodies (`src/features/create-forms/`) the Saved View body (`src/features/saved-views/`) and the restore confirmation (`src/features/settings/RestoreConfirmForm.vue`) render inside `ModalHost` as `ModalDialog` shells (`src/modal/`), which own open state; `ui.js` `openModal` / `closeModals` reach them through `window.prksModalHost`. Settings keeps its own classic shell with a Vue body.
 - Never add a second route, workspace, durable-operation, offline or server-state model. No Vue Router, Pinia, second QueryClient or second workspace snapshot.
 - TanStack Query orchestrates disposable server reads where adopted; it never owns durable operations or acts as an offline queue. VueUse is for generic browser lifecycle only.

@@ -29,9 +29,8 @@ its last consumer has crossed.
 
 Classic scripts load first, in `index.html` order. The Vue bundle is an ES
 module that loads after `app.js`. Code in one world reaches the other only
-through `window`. Each name below is one deliberate crossing with one owner on
-each side. Vue reads classic services through typed declarations in
-`frontend-app/env.d.ts`; a declaration with no reader is stale and is removed.
+through `window`. Each crossing is one deliberate name with one owner on each
+side.
 
 Classic files end with an explicit `window.X = X` export list. For top-level
 classic functions that list documents the file's public surface; it is not a
@@ -39,30 +38,38 @@ bridge by itself.
 
 ## How the inventory is checked
 
-A crossing is any name one world publishes and the other reads. The audit
-covers every publication mechanism, not only `window.X =`:
+`frontend-app/env.d.ts` is the list of crossings. It declares each name in
+one interface:
 
-- Vue `register*Bridge(target)` functions called from `src/main.ts`, and any
-  assignment through an alias of `window`, `globalThis`, or `root`
-  (`target.prksX =`, `bridge.prksX =`, `root.prksX =`), plus
-  `Object.assign` / `defineProperty` on those objects;
-- generated classic modules (`scripts/build-*.mjs` IIFE names and their
-  entries);
-- Vue reads through `window.X`, typed aliases (including multi-line
-  `(window as … & { prksX?: … }).prksX` casts), and string lookups such as
-  `classic('prksX')`;
-- properties one world sets on a shared host, TabContext, or error object and
-  the other reads (see "Host and object markers");
-- every `env.d.ts` global declaration against its readers. A declaration kept
-  only so a Vitest can assert Vue does *not* call a classic global
-  (`prksHideWorkThumbPreview`, `prksDeleteArgumentDurably`,
-  `__prksProcessingPeople`) is a test contract, not a crossing.
+- `PrksClassicGlobals`: classic scripts publish it and Vue reads it.
+- `PrksVueGlobals`: Vue publishes it (`register*Bridge(target)` and the
+  components that install a handle) and classic code, or another Vue file,
+  reads it.
+- `PrksVendorGlobals`: a vendor script defines it and Vue reads it.
 
-A Vue publication with no classic reader is dead and is removed. The
-classic-owned table names families with representative globals: every name
-Vue reads from classic code belongs to a row whose classic owner file is
-listed and whose reason covers it. A new crossing gets a row here with its
-owner on each side, or it is migration debt.
+`frontend-app/src/bridge-crossings.test.ts` reads every classic script and
+Vue source file with the collector in `scripts/ci/frontend_bridge_crossings.mjs`.
+The collector follows the window aliases of the I/O owner rule
+(`scripts/ci/frontend_io_owners.mjs`), parameters typed as `Window`,
+functions that return the window (`runtime()` helpers), `Object.assign` and
+`Object.keys(api).forEach` publications, a classic script's top-level `var`
+and functions, and computed keys whose names it can resolve. The test fails
+when:
+
+- Vue reads or writes a window name that no interface declares, or uses a
+  computed window key the collector cannot resolve;
+- a classic global has no classic publisher or no Vue reader;
+- a Vue global has no Vue publisher or no reader outside its publishers;
+- a vendor global has no Vue reader.
+
+Tests, stories and the entries of the generated classic modules are not Vue
+readers; a generated module counts as the classic script it builds. The
+browser's own `window` members are not crossings. Known limits: values passed
+through objects or modules other than an exported window accessor, and keys
+built at run time, as in the I/O owner rule.
+
+The tables below give the owner and the reason for each family. A new
+crossing gets its declaration and, when it starts a new family, a row here.
 
 ## KEEP / MOVE / RETIRE (#1033)
 
@@ -99,8 +106,8 @@ row: the combobox keyboard model never disconnects its observers (#1327).
 | `prksVueSyncWorkPdfAnnotationPopup`, `prksVueDismissWorkPdfAnnotationPopup`, `prksVueSyncWorkPdfAnnotationDrawer`, `prksVueDismissWorkPdfAnnotationDrawer` | `src/features/work/pdf-annotation-*.ts` | `works-pdf.js` | The PDF viewer runtime and annotations own state and lifetime. Vue renders the popup and drawer. |
 | `prksVueCloseTagsAliasModal`, `prksVueCloseTagsMergeModal`, `prksVueClosePublishersAliasModal` | `src/features/tags/session.ts`, `src/features/publishers/session.ts` | Vue modal host, `tags.js` | The Vue modal host routes Escape to these closes. Vue owns those modal bodies. |
 | `prksVueReportTagsRefreshFailure` | `src/features/tags/session.ts` | `app.js` | The coordinator loads the tag vocabulary; Vue shows the failure. |
-| `prksOpenSettingsToLastCategory`, `prksActivateSettingsCategory`, `prksSyncSettingsNavOrientation` | `src/features/settings/navigation.ts` | `ui.js` `openModal('settings-modal')` | Vue owns the Settings category nav, panels, and controls. `#settings-modal` stays the shell: open, close, Escape, and focus return stay on `requestModalClose` and the Vue modal host. Category selection is one in-memory ref, not a TabContext and not stored. Device and library settings still persist through the classic preference and `/api/settings` functions. Backup, restore, reindex, linearize, and offline-cache reads stay those classic operations. A settings open before the surface is installed sets `__prksSettingsOpenRequested` and does not discard. |
-| `prksVueActivatePerformanceDiagnostics`, `__prksPerformanceDiagnosticsRequested` | `src/features/performance-diagnostics/activation.ts` | Vue settings navigation | The first Diagnostics activation enables the read. The flag covers activation before the module loads. |
+| `prksOpenSettingsToLastCategory` | `src/features/settings/navigation.ts` | `ui.js` `openModal('settings-modal')` | Vue owns the Settings category nav, panels, and controls. `#settings-modal` stays the shell: open, close, Escape, and focus return stay on `requestModalClose` and the Vue modal host. Category selection is one in-memory ref, not a TabContext and not stored. Device and library settings still persist through the classic preference and `/api/settings` functions. Backup, restore, reindex, linearize, and offline-cache reads stay those classic operations. A settings open before the surface is installed sets `__prksSettingsOpenRequested` and does not discard. |
+| `__prksPerformanceDiagnosticsRequested` | `src/features/settings/navigation.ts` | `src/features/performance-diagnostics/activation.ts` | The first Diagnostics activation enables the read. The flag covers activation before the module registers. |
 | `prksSavedViewRecords` | `src/features/saved-views/session.ts` (records service in `records.ts`) | `app.js` Saved View detail case, `command-palette.js` | Saved View reads and writes are owned by the typed client and TanStack Query in Vue. The classic route coordinator and the palette use that one service rather than a second client, and so does the Vue Saved View dialog. |
 | `prksProcessingRecords` | `src/features/processing/session.ts` (records service in `records.ts`) | `app.js` Processing case | Processing inbox reads and writes are owned by the typed client in Vue, which also owns file save and import. The coordinator loads the inbox through this service rather than a second client. The classic quick-create helpers in `processing-files.js` call their own durable APIs and do not use it. |
 | `prksProcessingQueueCount` | `src/features/processing-queue/session.ts` (queue reads in `api/processing-items.ts`) | `app.js` `prksRefreshProcessingNavBadge` | On a PostgreSQL Library the Processing page is the upload queue (`/api/processing-items`), whose typed client is in Vue. The classic nav badge refresh reads its count through this one bounded page read rather than a second client; `app.js` picks it or `prksProcessingRecords` by `prksLibraryContentMode()`. |
@@ -112,32 +119,33 @@ row: the combobox keyboard model never disconnects its observers (#1327).
 ## Vue to classic runtime services (classic owns, Vue calls)
 
 These are current product or runtime owners. None is a renderer kept alive
-for a migrated surface.
+for a migrated surface. `PrksClassicGlobals` in `frontend-app/env.d.ts` lists
+the globals of each family.
 
-| Family | Classic owner | Representative globals | Why it stays |
-| --- | --- | --- | --- |
-| Route coordinator | `app.js`, `tab-context.js`, `navigation.js` | `prksPresentVueRoute`, `prksTabContextOwnsEntityRoute`, `prksNavigate` | Owns the host and request envelope for every route feature, and the TabContext generation checks. |
-| App chrome semantics | `navigation.js`, `ui.js`, `command-palette.js`, `app.js` | `prksSyncSidebarActive`, `prksNavDisclosureExpanded`, `prksWriteNavExpandedPref`, `prksToggleSidebarDrawer`, `prksToggleRightPanelOverlay`, `prksOpenCommandPalette`, `openModal`, `prksRenderConnectivityIndicator` | Active href uses canonical origins. Disclosure keys stay `prks.nav.*Expanded`. Drawer body classes, the palette body, connectivity, and the sync-queue count stay classic. Vue calls these; it does not copy them. |
-| People, Person Group, Playlist route families | `people.js`, `people-groups.js`, `playlists.js` | `renderPeopleList`, `renderPersonDetails`, `renderPlaylistDetail`, `prksRefreshPersonGroupMain`, `prksReloadPlaylistDetail` | They resolve the effective/offline/durable record and hand it to `prksPresentVueRoute`, then bind offline state. They paint no HTML. |
-| Durable and offline operations | `api.js`, `local-store.js`, `offline-runtime.js`, `sync-runtime.js`, `tags.js`, feature `*-state.js`, `work-metadata-editor.js`, `work-source-editor.js` | `savePersonProfileDraft`, `updatePlaylist`, `prksPinPlaylistEdit`, `prksTagsMerge`, `prksTagsDelete`, `prksSaveWorkMetadataFields`, `prksSaveWorkSource`, `prksResolveWorkMetadataFieldConflict`, `prksOfflineRuntimeState`, `prksOfflineGuardMutation`, `prksSync` | One durable queue and one effective-state model. Vue never mirrors them. The Playlist edit intent pins its field base through `prksPinPlaylistEdit` when Edit opens and saves through `updatePlaylist` against that pin. |
-| Modals and dialogs | `ui.js` feature shells, `concepts.js`, feature modal openers; presentation in `src/modal/ModalHost.vue`; Settings body in `src/features/settings/`; Folder, Person, Group, Playlist, New File, Link Person to Work, and person template bodies in `src/features/create-forms/`; the Saved View body in `src/features/saved-views/SavedViewForm.vue` | `openModal`, `closeModals`, `requestModalClose`, `prksConfirmDestructive`, `prksPromptTextDialog`, `prksAlertDialog`, `prksOpenNewPersonModalFromPeoplePage`, `prksOpenSavedViewModal`, `prksCreateConceptFlow` | The create-form dialogs (Folder, Person, Person Group, Playlist, New File, Saved View, Link Person to Work, person template) and the restore confirmation are `ModalHost`'s: it renders their shells and owns which is open, and each form runs its own opening, close and Escape steps through its dialog. The remaining classic shells (Settings and the master add chooser; see the dialog inventory) and the shared backdrop and focus restore to the opener stay classic in `openModal` / `closeModals`; Escape routing and dialog focus are the Vue host's. The Settings body is Vue; its shell stays `#settings-modal`. Folder, Person, Person Group, and Playlist bodies are Vue and report their own dirty state. The New File body, footer and submit are Vue. Confirm, alert, prompt, unsaved dismissal, Escape, and focus return are the Vue host, reached through `window.prksModalHost`. The Saved View body and title are Vue (`#saved-view-modal`); that form installs the Saved View openers and saves through `prksSavedViewRecords`. The Link Person to Work and Edit Profile Using Template bodies are Vue too (see the create-form row). |
-| Folder hierarchy refresh and library glance data | `folders.js`, `folder-hierarchy-nav.js` | `prksFillFolderDetailTree`, `prksCommitFolderDetailSurface`, `prksScheduleFolderLibraryGlance`, `prksFolderLibraryCatalogGlanceParts`, `prksPublishFolderDashboardState`, `__prksFolderDashboardState`, `__prksFolderLibraryBrandHomeReset`, `prksFolderNavTriggerHtml`, `prksMountFolderHierarchyNav` | Vue renders Folder Library and Folder detail tree rows, the subfolder list, and glance/summary text from typed state. Expand/collapse and the library filter live on the owning TabContext (`ctx.ui.folderTree`). Session storage restores only the first Folder Library mount in the page; a later pane starts unfiltered. The refresh claim, offline bind, layout observer, catalogue load, and glance extras stay here and publish a snapshot or part list. The hierarchy switcher (`prksFolderNavTriggerHtml`) still owns crumb and nearby markup because its popover paints that DOM. |
-| Folder detail effective works | `folders.js` | `prksEffectiveFolderDetailWorks` | Embedded Work summaries. Vue does not read the durable queue. |
-| Work-card infrastructure | `work-cards.js` | `prksInitLazyWorkThumbs`, `prksRegisterWorkThumbUrl`, `prksShowWorkThumbPreview`, `prksWorkBrowseModeToggleHtml` | Thumbnail lifetime, preview, and browse mode stay classic. `PrksWorkCard` owns card markup and the credit text. |
-| PDF, Research Notes, private notes | `works-pdf.js`, `pdf-work-runtime.js`, `works.js`, `ui.js` | `initPdfViewerForWork`, `prksLayoutAnnotationDrawer`, `prksHasPendingWorkAnnotationSync`, `initEasyMDE`, `prksResearchNotesTextForWork`, `prksRestoreResearchNotesRecovery`, `prksResearchNotesRecoveryView`, `prksResearchNotesRecoveryDetails`, `prksResearchNotesRecoveryRestore`, `prksResearchNotesRecoveryReplace`, `prksResearchNotesRecoveryDiscard`, `prksRefreshResearchNotesRecovery`, `prksRestoreWorkPrivateNoteRecovery`, `prksWorkPrivateNotesRecoveryView`, `prksWorkPrivateNotesRecoveryDetails`, `prksWorkPrivateNotesRecoveryRestore`, `prksWorkPrivateNotesRecoveryReplace`, `prksWorkPrivateNotesRecoveryDiscard`, `prksRefreshWorkPrivateNotesRecovery`, `prksPrivateNotesTextForEntity`, `prksBindPrivateNotesField` | Runtime owners kept out of migration scope. The Work video player is the Vue pane `WorkVideoPane`. |
-| Research Graph, Processing, workspace tabs | `research-graph.js`, `processing-files.js`, `workspace-*.js` | `prksReleaseResearchGraph`, `prksProcessingAttachResources`, `prksWorkspaceSubscribe`, `prksWorkspaceOnShellCommit`, `prksWorkspacePlaceContentHost`, `prksWorkspaceWatchCanvas`, `prksWorkspaceOpenTabMenu` | Runtime owners kept out of migration scope. `workspace-tabs.js` is the live effect coordinator behind the Vue shell's detached projection. |
-| Command palette | `command-palette.js` catalog and dispatch; dialog in `src/palette/CommandPalette.vue` | `prksOpenCommandPalette`, `prksCloseCommandPalette`, `prksCommandPaletteView`, `prksCommandPaletteSubscribe`, `prksCommandPaletteSetQuery`, `prksCommandPaletteHandleKey`, `prksCommandPaletteActivateFromPointer` | One catalog, search, freshness, and allowlisted dispatch. Vue paints the dialog, input, rows, status, and hints, and sends those intents back. The Vue ribbon binds the launch control once (`data-palette-bound`) and calls `prksOpenCommandPalette`; `command-palette.js` does not add a second listener. |
-| Processing queue runtime hooks | `ui.js`, `app.js`, `api.js`, `works-pdf.js`; `tab-leave.js` (generated) | `prksConfirmUnsavedRouteLeave`, `prksSetProcessingAttentionCount`, `prksMarkProcessingImportChanged`, `prksMountPdfPreview`, `prksTabLeave.registerProbe` | The Vue Processing queue (`src/features/processing-queue/`) uses the same owners as the classic Processing page: the shared unsaved-leave confirmation and the leave-probe registry, the nav badge, the offline-cache coherence marks after an import, and the PRKS PDF viewer for the preview. A second copy of any of these would split their rules. |
-| Classic summary primitives | `overview-primitives.js` | `prksPageSummaryHtml`, `prksStateSummaryHtml`, `prksNavAttentionBadgeHtml` | Remaining callers are classic: workspace overview, Details state strip, nav badges. Folder Library glance and Folder detail summary render the same classes from Vue. |
-| Generated typed modules | built from `frontend-app/` by `npm run build` | `route-model.js`, `search-query-codec.js`, `workspace-model.js`, `work-route-projection.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `sync-reconcile.js` | Canonical typed sources compiled for classic callers. Never hand-edited. Vue's Settings → Diagnostics recovery section (`features/editor-recovery/EditorRecoveryDiagnostics.vue`) reads `prksEditorRecovery.diagnostics()`, because the page has one recovery runtime and a second copy in the Vue bundle would be a second owner. |
-| Icons | `icons.js` | `prksIcon`, `prksRefreshIcons`, `prksPageHeaderIconHtml`, `prksTagSearchIconHtml`, `prksTagPlusIconHtml`, `prksProgressStatusIconHtml` | One icon registry for both worlds (classic modals, palette, folder tree, panels, and Vue routes, `PrksWorkCard`, the workspace drag adapter). A second Vue registry would duplicate it. `prksPageHeaderIconHtml` is read only by Vue route headers today; it stays with the registry it belongs to. |
-| Document types | `doc-types.js` | `prksDocTypeBadgeHtml`, `prksDocTypeMenuShellHtml` | The document-type vocabulary and its badge/menu markup have one owner, shared by classic Details and new-file flows and by Vue `PrksWorkCard`, Types, Work detail, and the Processing card. |
-| Help and markup | `ui.js`, `api.js`, `concepts.js` | `prksHintBtnHtml`, `prksEscapeHtml`, `prksResearchMarkdownHtml` | The hint-button markup, HTML escaping, and the research Markdown renderer (wiki links, sanitizing) are single rules used by classic panels and by Vue (`research-index/markdown.ts`, Person Group detail). |
-| Dates | `date-format.js` | `prksIsoToDdMmYyyy`, `prksParsePublishedDateInput` | One parser and formatter for published dates, shared by classic metadata editing and the Vue Processing card and records. |
-| Tag matching and inline comboboxes | `ui.js`, `combobox-keys.js` | `prksTagMatchesQuery`, `prksTagExactMatch`, `prksTagComboboxLabel`, `prksTagVocabularyMessage`, `prksShowInlineComboboxResults`, `prksHideInlineComboboxResults`, `prksBindComboboxKeys`, `prksComboboxRenderEpoch`, `prksComboboxRendered` | Tag alias matching, inline open/close, and the combobox keyboard model (arrows, Enter, Escape, ARIA) are one behavior for New File, Work Tags, Folder Tags, and the Vue Processing card. The card reports a finished result render, including one that reuses the same rows, so Enter is not left stale. |
-| Shared control helpers | `ui.js` | `prksSetButtonBusy`, `prksFlashButtonLabel`, `prksCopyTextToClipboard`, `prksSegmentedControlHtml`, `prksBindSegmentedHidden`, `prksBindAutosizeTextareas`, `prksIsSmallScreen` | Busy/flash button feedback, segmented controls, textarea autosize, and the small-screen breakpoint follow `DESIGN.md` once for both worlds. `prksFlashButtonLabel` is read only by the Vue annotation drawer today. `prksCopyTextToClipboard` is the one clipboard write (Clipboard API, then the textarea fallback) for the classic PDF annotation link and the Vue recovery Review and Settings → Diagnostics copy actions (#532). |
-| Separators and resize | `workspace-split.js` | `prksBindDrawerWidthSeparator`, `prksWorkspaceSyncSplitSeparator`, `prksWorkspaceSyncNestedSeparator`, `prksWorkspaceReleaseRootSeparator`, `prksWorkspaceReleaseNestedSeparator` | One separator implementation owns pointer drag, keyboard resize, and separator ARIA for the Main/Secondary divider, nested Secondary splits, and the PDF annotation drawer width handle (its width mode). Vue renders the separator elements: the workspace canvas and tree, and the PDF annotation drawer, which forwards the resize ticket captured at gesture start and calls the binding's `refresh` when the painted width or min/max changes. A second implementation in Vue would split drag and ARIA behaviour. |
-| Request and error reporting | `request-coordinator.js`, `api.js` | `prksRequest`, `prksIsAbortError`, `prksConsumeApiError`, `prksReportClientError`, `prksRequestCoordinatorSnapshot`, `prksResetRequestCoordinatorDiagnostics`, `prksLibraryEpochHeaders`, `prksNoteLibraryEpoch` | One request coordinator (dedupe, abort, diagnostics) and one client-error reporter. Vue Work detail, Playlist intents, the Query cache, and performance diagnostics use them. The coordinator also owns the page's Library epoch (#629): Vue `http.ts` asks it for the `PRKS-Library-Epoch` header on every mutation and hands it every response to note; Vue keeps no epoch state of its own. |
+| Family | Classic owner | Why it stays |
+| --- | --- | --- |
+| Route coordinator | `app.js`, `tab-context.js`, `navigation.js` | Owns the host and request envelope for every route feature, and the TabContext generation checks. |
+| App chrome semantics | `navigation.js`, `ui.js`, `command-palette.js`, `app.js` | Active href uses canonical origins. Disclosure keys stay `prks.nav.*Expanded`. Drawer body classes, the palette body, connectivity, and the sync-queue count stay classic. Vue calls these; it does not copy them. |
+| People, Person Group, Playlist route families | `people.js`, `people-groups.js`, `playlists.js` | They resolve the effective/offline/durable record and hand it to `prksPresentVueRoute`, then bind offline state. They paint no HTML. |
+| Durable and offline operations | `api.js`, `local-store.js`, `offline-runtime.js`, `sync-runtime.js`, `tags.js`, feature `*-state.js`, `work-metadata-editor.js`, `work-source-editor.js` | One durable queue and one effective-state model. Vue never mirrors them. The Playlist edit intent pins its field base through `prksPinPlaylistEdit` when Edit opens and saves through `updatePlaylist` against that pin. |
+| Modals and dialogs | `ui.js` feature shells, `concepts.js`, feature modal openers; presentation in `src/modal/ModalHost.vue`; Settings body in `src/features/settings/`; Folder, Person, Group, Playlist, New File, Link Person to Work, and person template bodies in `src/features/create-forms/`; the Saved View body in `src/features/saved-views/SavedViewForm.vue` | The create-form dialogs (Folder, Person, Person Group, Playlist, New File, Saved View, Link Person to Work, person template) and the restore confirmation are `ModalHost`'s: it renders their shells and owns which is open, and each form runs its own opening, close and Escape steps through its dialog. The remaining classic shells (Settings and the master add chooser; see the dialog inventory) and the shared backdrop and focus restore to the opener stay classic in `openModal` / `closeModals`; Escape routing and dialog focus are the Vue host's. The Settings body is Vue; its shell stays `#settings-modal`. Folder, Person, Person Group, and Playlist bodies are Vue and report their own dirty state. The New File body, footer and submit are Vue. Confirm, alert, prompt, unsaved dismissal, Escape, and focus return are the Vue host, reached through `window.prksModalHost`. The Saved View body and title are Vue (`#saved-view-modal`); that form installs the Saved View openers and saves through `prksSavedViewRecords`. The Link Person to Work and Edit Profile Using Template bodies are Vue too (see the create-form row). |
+| Folder hierarchy refresh and library glance data | `folders.js`, `folder-hierarchy-nav.js` | Vue renders Folder Library and Folder detail tree rows, the subfolder list, and glance/summary text from typed state. Expand/collapse and the library filter live on the owning TabContext (`ctx.ui.folderTree`). Session storage restores only the first Folder Library mount in the page; a later pane starts unfiltered. The refresh claim, offline bind, layout observer, catalogue load, and glance extras stay here and publish a snapshot or part list. The hierarchy switcher (`prksFolderNavTriggerHtml`) still owns crumb and nearby markup because its popover paints that DOM. |
+| Folder detail effective works | `folders.js` | Embedded Work summaries. Vue does not read the durable queue. |
+| Work-card infrastructure | `work-cards.js` | Thumbnail lifetime, preview, and browse mode stay classic. `PrksWorkCard` owns card markup and the credit text. |
+| PDF, Research Notes, private notes | `works-pdf.js`, `pdf-work-runtime.js`, `works.js`, `ui.js` | Runtime owners kept out of migration scope. The Work video player is the Vue pane `WorkVideoPane`. |
+| Research Graph, Processing, workspace tabs | `research-graph.js`, `processing-files.js`, `workspace-*.js` | Runtime owners kept out of migration scope. `workspace-tabs.js` is the live effect coordinator behind the Vue shell's detached projection. |
+| Command palette | `command-palette.js` catalog and dispatch; dialog in `src/palette/CommandPalette.vue` | One catalog, search, freshness, and allowlisted dispatch. Vue paints the dialog, input, rows, status, and hints, and sends those intents back. The Vue ribbon binds the launch control once (`data-palette-bound`) and calls `prksOpenCommandPalette`; `command-palette.js` does not add a second listener. |
+| Processing queue runtime hooks | `ui.js`, `app.js`, `api.js`, `works-pdf.js`; `tab-leave.js` (generated) | The Vue Processing queue (`src/features/processing-queue/`) uses the same owners as the classic Processing page: the shared unsaved-leave confirmation and the leave-probe registry, the nav badge, the offline-cache coherence marks after an import, and the PRKS PDF viewer for the preview. A second copy of any of these would split their rules. |
+| Classic summary primitives | `overview-primitives.js` | Remaining callers are classic: workspace overview, Details state strip, nav badges. Folder Library glance and Folder detail summary render the same classes from Vue. |
+| Generated typed modules | built from `frontend-app/` by `npm run build` | Canonical typed sources compiled for classic callers. Never hand-edited. Vue's Settings → Diagnostics recovery section (`features/editor-recovery/EditorRecoveryDiagnostics.vue`) reads `prksEditorRecovery.diagnostics()`, because the page has one recovery runtime and a second copy in the Vue bundle would be a second owner. |
+| Icons | `icons.js` | One icon registry for both worlds (classic modals, palette, folder tree, panels, and Vue routes, `PrksWorkCard`, the workspace drag adapter). A second Vue registry would duplicate it. `prksPageHeaderIconHtml` is read only by Vue route headers today; it stays with the registry it belongs to. |
+| Document types | `doc-types.js` | The document-type vocabulary and its badge/menu markup have one owner, shared by classic Details and new-file flows and by Vue `PrksWorkCard`, Types, Work detail, and the Processing card. |
+| Help and markup | `ui.js`, `api.js`, `concepts.js` | The hint-button markup, HTML escaping, and the research Markdown renderer (wiki links, sanitizing) are single rules used by classic panels and by Vue (`research-index/markdown.ts`, Person Group detail). |
+| Dates | `date-format.js` | One parser and formatter for published dates, shared by classic metadata editing and the Vue Processing card and records. |
+| Tag matching and inline comboboxes | `ui.js`, `combobox-keys.js` | Tag alias matching, inline open/close, and the combobox keyboard model (arrows, Enter, Escape, ARIA) are one behavior for New File, Work Tags, Folder Tags, and the Vue Processing card. The card reports a finished result render, including one that reuses the same rows, so Enter is not left stale. |
+| Shared control helpers | `ui.js` | Busy/flash button feedback, segmented controls, textarea autosize, and the small-screen breakpoint follow `DESIGN.md` once for both worlds. `prksFlashButtonLabel` is read only by the Vue annotation drawer today. `prksCopyTextToClipboard` is the one clipboard write (Clipboard API, then the textarea fallback) for the classic PDF annotation link and the Vue recovery Review and Settings → Diagnostics copy actions (#532). |
+| Separators and resize | `workspace-split.js` | One separator implementation owns pointer drag, keyboard resize, and separator ARIA for the Main/Secondary divider, nested Secondary splits, and the PDF annotation drawer width handle (its width mode). Vue renders the separator elements: the workspace canvas and tree, and the PDF annotation drawer, which forwards the resize ticket captured at gesture start and calls the binding's `refresh` when the painted width or min/max changes. A second implementation in Vue would split drag and ARIA behaviour. |
+| Request and error reporting | `request-coordinator.js`, `api.js` | One request coordinator (dedupe, abort, diagnostics) and one client-error reporter. Vue Work detail, Playlist intents, the Query cache, and performance diagnostics use them. The coordinator also owns the page's Library epoch (#629): Vue `http.ts` asks it for the `PRKS-Library-Epoch` header on every mutation and hands it every response to note; Vue keeps no epoch state of its own. |
 
 ## Host and object markers
 
@@ -231,3 +239,11 @@ Every live dialog and dialog-like surface, with its owner and its decision.
 - Selectors with no remaining markup: `.person-profile__role-*` and
   `.prks-workspace-menu__sep`.
 - Stale `env.d.ts` declarations for globals Vue no longer reads.
+- With the crossing test (#1467): the Settings window bridges
+  `prksActivateSettingsCategory` and `prksSyncSettingsNavOrientation` and the
+  `prksVueActivatePerformanceDiagnostics` bridge, which no code read; the Vue
+  Playlist form's calls of `__prksRefreshPlaylistSelects` and
+  `__prksRefreshAllPlaylistSelects`, which no page publishes; and the
+  `env.d.ts` declarations that only tests read (`prksHideWorkThumbPreview`,
+  `prksDeleteArgumentDurably`, `prksNoteShellChrome`, `prksSyncSidebarActive`,
+  `prksSyncNavDisclosures` and others). Those tests type the global locally.
