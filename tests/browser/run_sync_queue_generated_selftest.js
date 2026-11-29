@@ -587,8 +587,27 @@ async function assertQueueUnchanged(device, editor, before) {
     }
 }
 
-async function checkSaved(device, editor, session, name, rows) {
+/* A save queues exactly the value the step asked for, in the field it
+ * edited. It may instead withdraw the field's unsent edit only when that
+ * value returns to the pinned base. Every other scope stays as it was. */
+function assertSavedIntent(editor, session, name, expected, rows, after) {
+    const scope = editor.scope(name);
+    const others = list => JSON.stringify(list.filter(op => scopeOf(op) !== scope));
+    if (others(after) !== others(rows)) {
+        throw new Error('a ' + editor.label + ' save of ' + name + ' changed a field it did not edit');
+    }
+    const own = after.find(op => unsettled(op) && scopeOf(op) === scope);
+    const pinned = session.pin[name];
+    const revert = !own && pinned && (expected === pinned.value || expected === pinned.pending);
+    if (own ? own.payload.value !== expected : !revert) {
+        throw new Error('a ' + editor.label + ' save of ' + name + ' queued ' +
+            JSON.stringify(own ? own.payload.value : null) + ', not ' + JSON.stringify(expected));
+    }
+}
+
+async function checkSaved(device, editor, session, name, rows, expected) {
     const after = await device.store.listOperations();
+    assertSavedIntent(editor, session, name, expected, rows, after);
     const shownValue = editor.canonical(name, session.shown[name]);
     assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after);
     assertSavedFromShownBase(device, editor, session, name, shownValue, rows, after);
@@ -615,7 +634,7 @@ async function savePlaylist(device, tab, name, choose) {
         return code === 'scope_busy' ? 'busy' : 'pending elsewhere';
     }
     device.tabs[tab] = null;
-    return checkSaved(device, EDITORS.playlist, session, name, rows);
+    return checkSaved(device, EDITORS.playlist, session, name, rows, draft[name]);
 }
 
 /** Save one field from the session in `tab` through savePersonGroupEditor. */
@@ -625,6 +644,8 @@ async function saveGroup(device, tab, name, choose) {
     if (!session.pin) return 'no base';
     const choices = GROUP_VALUES[name].filter(v => v !== session.shown[name]);
     const draft = Object.assign({}, session.shown, { [name]: choices[Math.floor(choose() * choices.length)] });
+    /* The editor trims the name with `trim()` and saves the description as typed. */
+    const expected = name === 'name' ? draft.name.trim() : draft[name];
     const ctx = { destroyed: false, lastResolvedRoute: { name: 'person-group-detail', params: { groupId: GROUP } },
         getEntity: () => ({ id: GROUP }),
         ui: { personGroupEditing: true, personGroupEditSession: 1,
@@ -653,7 +674,11 @@ async function saveGroup(device, tab, name, choose) {
         return code === 'scope_busy' ? 'busy' : 'pending elsewhere';
     }
     device.groupTabs[tab] = null;
-    return checkSaved(device, EDITORS.group, session, name, rows);
+    if (expected === session.shown[name]) {
+        await assertQueueUnchanged(device, EDITORS.group, before);
+        return 'unchanged';
+    }
+    return checkSaved(device, EDITORS.group, session, name, rows, expected);
 }
 
 async function edit(device, scope, choose) {
@@ -1242,6 +1267,12 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'field:title', choice: 0 },
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
         { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1543 review: a description typed as U+FEFF + 'One' MUST queue with U+FEFF, which Python keeps.
+    group_description_keeps_bom: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'pg_save', tab: 'A', field: 'description', choice: 0.8, expect: 'queued', queued: 1 },
     ],
     // #1509: only the Work detail write of a Tag ACK fails; the row MUST stay queued.
     tag_detail_write_fails: [
