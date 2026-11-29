@@ -89,7 +89,8 @@ const allowed = [
 async function violations(eslint: ESLint, filePath: string, code: string) {
   const [result] = await eslint.lintText(code, { filePath })
   // A fixture that does not parse tests nothing.
-  expect(result.messages.filter((message) => message.fatal), `${filePath}: ${code}`).toEqual([])
+  expect(result.messages.filter((message) => message.fatal || message.ruleId === 'vue/no-parsing-error'),
+    `${filePath}: ${code}`).toEqual([])
   return result.messages.filter((message) => message.ruleId === ruleId)
 }
 
@@ -144,6 +145,11 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
       '() => { let n; n = nav; n.locks.query() }',
       '() => { const { d: n = nav } = {}; n.locks.query() }',
       '() => { function f(n = nav) { n.locks.query() } f() }',
+      // Inline handler statements: Vue wraps them in no function.
+      'const n = nav; n.locks.query()',
+      'const { locks } = nav; locks.query()',
+      'let n; n = nav; n.locks.query()',
+      'var n = nav; n.locks.query()',
     ]) {
       await expectForbidden(eslint, file, sfc(nav, `<button @click="${expr}">x</button>`), 'navigator.locks')
       await expectAllowed(eslint, file, sfc(localNav, `<button @click="${expr}">x</button>`))

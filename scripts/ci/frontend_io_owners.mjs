@@ -165,12 +165,20 @@ function templateScope(id, container) {
     if (isFunction(node) && (node.params.some((param) => findBinding(param, id.name)) || declaresVar(node.body, id.name))) {
       return node;
     }
-    if (node.type === 'BlockStatement' && node.body.some((statement) => statement.type === 'VariableDeclaration' &&
-      statement.kind !== 'var' && statement.declarations.some((declarator) => findBinding(declarator.id, id.name)))) {
+    if (node.type === 'BlockStatement' && declaresLexical(node.body, id.name)) return node;
+    // An inline handler with statements (`@click="const n = nav; ..."`) is a function body without a wrapper.
+    if (node.type === 'VOnExpression' &&
+      (declaresLexical(node.body, id.name) || node.body.some((statement) => declaresVar(statement, id.name)))) {
       return node;
     }
   }
   return null;
+}
+
+/** Whether a `let` or `const` among `statements` binds `name`. */
+function declaresLexical(statements, name) {
+  return statements.some((statement) => statement.type === 'VariableDeclaration' && statement.kind !== 'var' &&
+    statement.declarations.some((declarator) => findBinding(declarator.id, name)));
 }
 
 /** The binding identifiers and writes of the template local `id` refers to, or null. */
