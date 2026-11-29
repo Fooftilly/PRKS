@@ -54,7 +54,6 @@ function valuesOf(node, sourceCode, seen = new Set()) {
   if (!node || seen.has(node)) return node ? [] : null;
   seen.add(node);
   const follow = (child) => valuesOf(child, sourceCode, seen);
-  const union = (parts) => (parts.includes(null) ? null : parts.flat());
   switch (node.type) {
     case 'Literal':
     case 'ObjectExpression':
@@ -65,37 +64,74 @@ function valuesOf(node, sourceCode, seen = new Set()) {
       return union([follow(node.consequent), follow(node.alternate)]);
     case 'LogicalExpression':
       return node.operator === '&&' ? follow(node.right) : union([follow(node.left), follow(node.right)]);
-    case 'MemberExpression': {
-      const objects = follow(node.object);
-      if (!objects || objects.some((value) => value.type !== 'ObjectExpression')) return null;
-      const key = memberKey(node);
-      const parts = [];
-      for (const object of objects) {
-        for (const property of object.properties) {
-          if (property.type !== 'Property') return null;
-          const name = !property.computed && property.key.type === 'Identifier' ? property.key.name
-            : property.key.type === 'Literal' ? property.key.value : null;
-          if (name === null) return null;
-          if (key === null || key === undefined || key === name) parts.push(follow(property.value));
-        }
-      }
-      return union(parts);
-    }
-    case 'Identifier': {
-      const variable = findVariable(node, sourceCode);
-      if (!variable || variable.defs.length === 0) return null;
-      const parts = [];
-      for (const def of variable.defs) parts.push(definitionValues(def, follow, sourceCode));
-      for (const ref of variable.references) {
-        if (!ref.isWrite() || ref.init) continue;
-        const write = ref.identifier.parent;
-        parts.push(write.type === 'AssignmentExpression' && write.left === ref.identifier ? follow(write.right) : null);
-      }
-      return union(parts);
-    }
+    case 'MemberExpression':
+      return memberValues(node, follow);
+    case 'Identifier':
+      return bindingValues(node, follow, sourceCode);
     default:
       return null;
   }
+}
+
+const union = (parts) => (parts.includes(null) ? null : parts.flat());
+
+/** The object literals among `values`, or null when any value is something else. */
+function objectsOnly(values) {
+  return values && values.every((value) => value.type === 'ObjectExpression') ? values : null;
+}
+
+function memberValues(node, follow) {
+  const objects = objectsOnly(follow(node.object));
+  if (!objects) return null;
+  const key = memberKey(node);
+  const properties = objects.flatMap((object) => object.properties);
+  const names = properties.map(propertyName);
+  if (names.includes(null)) return null;
+  const any = key === null || key === undefined;
+  return union(properties.filter((_, i) => any || names[i] === key).map((property) => follow(property.value)));
+}
+
+function bindingValues(node, follow, sourceCode) {
+  const variable = findVariable(node, sourceCode);
+  if (!variable || variable.defs.length === 0) return null;
+  const parts = variable.defs.map((def) => definitionValues(def, follow, sourceCode));
+  for (const ref of variable.references) {
+    if (!ref.isWrite() || ref.init) continue;
+    const write = ref.identifier.parent;
+    parts.push(write.type === 'AssignmentExpression' && write.left === ref.identifier ? follow(write.right) : null);
+  }
+  return union(parts);
+}
+
+function literalUnion(type) {
+  const members = type && type.type === 'TSUnionType' ? type.types : type ? [type] : [];
+  const strings = members.every((member) => member.type === 'TSLiteralType' && typeof member.literal.value === 'string');
+  return members.length && strings ? members.map((member) => literal(member.literal.value)) : null;
+}
+
+/** For `Object.keys(api).forEach(function (k) { ... })`, each key of `api`; else undefined. */
+function forEachKeys(fn, index, follow) {
+  const call = fn.parent;
+  if (index !== 0 || !call || call.type !== 'CallExpression' || call.arguments[0] !== fn ||
+    call.callee.type !== 'MemberExpression' || memberKey(call.callee) !== 'forEach') return undefined;
+  const source = objectKeysCall(call.callee.object);
+  const objects = source ? objectsOnly(follow(source)) : null;
+  return objects ? objects.flatMap((object) => object.properties.map((property) => literal(propertyName(property)))) : null;
+}
+
+/** The arguments at `index` of every call of `fn`, or null when `fn` is also used another way. */
+function callArguments(fn, index, follow, sourceCode) {
+  const variable = functionVariable(fn, sourceCode);
+  if (!variable) return null;
+  const parts = [];
+  for (const ref of variable.references) {
+    if (ref.init) continue;
+    const site = ref.identifier.parent;
+    if (site.type !== 'CallExpression' || site.callee !== ref.identifier) return null;
+    const argument = site.arguments[index];
+    parts.push(argument ? follow(argument) : [literal(undefined)]);
+  }
+  return parts.length ? union(parts) : null;
 }
 
 function definitionValues(def, follow, sourceCode) {
@@ -107,34 +143,10 @@ function definitionValues(def, follow, sourceCode) {
   const index = fn.params.findIndex((param) => param === def.name ||
     (param.type === 'AssignmentPattern' && param.left === def.name));
   if (index < 0) return null;
-  const type = def.name.typeAnnotation?.typeAnnotation;
-  const members = type && type.type === 'TSUnionType' ? type.types : type ? [type] : [];
-  if (members.length && members.every((member) => member.type === 'TSLiteralType' && typeof member.literal.value === 'string')) {
-    return members.map((member) => literal(member.literal.value));
-  }
-  // `Object.keys(api).forEach(function (k) { ... })`: `k` is each key of `api`.
-  const call = fn.parent;
-  if (index === 0 && call && call.type === 'CallExpression' && call.arguments[0] === fn &&
-    call.callee.type === 'MemberExpression' && memberKey(call.callee) === 'forEach') {
-    const source = objectKeysCall(call.callee.object);
-    const objects = source ? follow(source) : null;
-    if (!objects || objects.some((value) => value.type !== 'ObjectExpression')) return null;
-    return objects.flatMap((object) => object.properties.map((property) =>
-      (property.type === 'Property' && !property.computed && property.key.type === 'Identifier'
-        ? literal(property.key.name) : property.type === 'Property' && property.key.type === 'Literal'
-          ? literal(property.key.value) : literal(null))));
-  }
-  const variable = functionVariable(fn, sourceCode);
-  if (!variable) return null;
-  const parts = [];
-  for (const ref of variable.references) {
-    if (ref.init) continue;
-    const site = ref.identifier.parent;
-    if (site.type !== 'CallExpression' || site.callee !== ref.identifier) return null;
-    const argument = site.arguments[index];
-    parts.push(argument ? follow(argument) : [literal(undefined)]);
-  }
-  return parts.length && !parts.includes(null) ? parts.flat() : null;
+  const typed = literalUnion(def.name.typeAnnotation?.typeAnnotation);
+  if (typed) return typed;
+  const keys = forEachKeys(fn, index, follow);
+  return keys === undefined ? callArguments(fn, index, follow, sourceCode) : keys;
 }
 
 /** The names a computed key can be, or null when the collector cannot tell. */
@@ -168,6 +180,22 @@ function returnValues(fn) {
   };
   visit(fn.body);
   return values;
+}
+
+/** `export function f` and `export const f = () => ...` of a module. */
+function exportedFunctions(program) {
+  const found = [];
+  for (const statement of program.body) {
+    const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : null;
+    if (declaration?.type === 'FunctionDeclaration') found.push({ name: declaration.id.name, fn: declaration, node: declaration });
+    if (declaration?.type !== 'VariableDeclaration') continue;
+    for (const declarator of declaration.declarations) {
+      if (declarator.id.type === 'Identifier' && isFunction(declarator.init)) {
+        found.push({ name: declarator.id.name, fn: declarator.init, node: declarator });
+      }
+    }
+  }
+  return found;
 }
 
 /**
@@ -269,17 +297,7 @@ export function createCrossingCollector(records, { accessors = new Set() } = {})
             if (ALIAS_KEYS.has(ref.identifier.name)) continue;
             add(ref.identifier.name, ref.isWrite() ? 'write' : 'read', ref.identifier);
           }
-          for (const statement of program.body) {
-            const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : null;
-            if (declaration && declaration.type === 'FunctionDeclaration' && returnsWindow(declaration)) {
-              add(declaration.id.name, 'accessor', declaration);
-            }
-            for (const declarator of declaration && declaration.type === 'VariableDeclaration' ? declaration.declarations : []) {
-              if (declarator.id.type === 'Identifier' && isFunction(declarator.init) && returnsWindow(declarator.init)) {
-                add(declarator.id.name, 'accessor', declarator);
-              }
-            }
-          }
+          for (const { name, fn, node } of exportedFunctions(program)) if (returnsWindow(fn)) add(name, 'accessor', node);
           if (program.sourceType !== 'script') return;
           for (const [name, variable] of globalScope.set) {
             const def = variable.defs.find((d) => d.type === 'FunctionName' || (d.type === 'Variable' && d.parent.kind === 'var'));
@@ -305,6 +323,17 @@ export function createCrossingCollector(records, { accessors = new Set() } = {})
  * - A vendor global MUST have a Vue reader.
  */
 export function crossingProblems({ records, classic, vue, vendor, standard, side }) {
+  const { uses, problems } = crossingUses(records, standard, side);
+  return [
+    ...problems,
+    ...undeclaredProblems(uses, { classic, vue, vendor }),
+    ...overlapProblems({ classic, vue, vendor }),
+    ...unusedProblems(uses, { classic, vue, vendor }),
+  ].sort((a, b) => a.localeCompare(b));
+}
+
+/** Reads and writes by world and name, and the Vue keys that cannot be resolved. */
+function crossingUses(records, standard, side) {
   const uses = { classic: { read: new Map(), write: new Map() }, vue: { read: new Map(), write: new Map() } };
   const problems = [];
   for (const record of records) {
@@ -319,7 +348,13 @@ export function crossingProblems({ records, classic, vue, vendor, standard, side
     if (!byName.has(record.name)) byName.set(record.name, []);
     byName.get(record.name).push(record);
   }
-  const at = (list) => `${list[0].file}:${list[0].line}`;
+  return { uses, problems };
+}
+
+const at = (list) => `${list[0].file}:${list[0].line}`;
+
+function undeclaredProblems(uses, { classic, vue, vendor }) {
+  const problems = [];
   for (const [name, list] of uses.vue.read) {
     if (!classic.has(name) && !vue.has(name) && !vendor.has(name)) {
       problems.push(`${at(list)} Vue reads window.${name}, which env.d.ts does not declare`);
@@ -330,15 +365,27 @@ export function crossingProblems({ records, classic, vue, vendor, standard, side
       problems.push(`${at(list)} Vue publishes window.${name}, which ${VUE_DECLARATIONS} does not declare`);
     }
   }
-  const twice = (name, a, b) => problems.push(`${name} is declared in both ${a} and ${b}`);
+  return problems;
+}
+
+function overlapProblems({ classic, vue, vendor }) {
+  const sets = [[CLASSIC_DECLARATIONS, classic], [VUE_DECLARATIONS, vue], [VENDOR_DECLARATIONS, vendor]];
+  const problems = [];
+  for (const [i, [first, names]] of sets.entries()) {
+    for (const [second, other] of sets.slice(i + 1)) {
+      for (const name of names.keys()) if (other.has(name)) problems.push(`${name} is declared in both ${first} and ${second}`);
+    }
+  }
+  return problems;
+}
+
+function unusedProblems(uses, { classic, vue, vendor }) {
+  const problems = [];
   for (const name of classic.keys()) {
-    if (vue.has(name)) twice(name, CLASSIC_DECLARATIONS, VUE_DECLARATIONS);
-    if (vendor.has(name)) twice(name, CLASSIC_DECLARATIONS, VENDOR_DECLARATIONS);
     if (!uses.vue.read.has(name)) problems.push(`${CLASSIC_DECLARATIONS}.${name} has no Vue reader`);
     if (!uses.classic.write.has(name)) problems.push(`${CLASSIC_DECLARATIONS}.${name} has no classic publisher`);
   }
   for (const name of vue.keys()) {
-    if (vendor.has(name)) twice(name, VUE_DECLARATIONS, VENDOR_DECLARATIONS);
     const publishers = new Set((uses.vue.write.get(name) ?? []).map((record) => record.file));
     if (publishers.size === 0) problems.push(`${VUE_DECLARATIONS}.${name} has no Vue publisher`);
     const vueReaders = (uses.vue.read.get(name) ?? []).filter((record) => !publishers.has(record.file));
@@ -347,5 +394,5 @@ export function crossingProblems({ records, classic, vue, vendor, standard, side
   for (const name of vendor.keys()) {
     if (!uses.vue.read.has(name)) problems.push(`${VENDOR_DECLARATIONS}.${name} has no Vue reader`);
   }
-  return problems.sort();
+  return problems;
 }

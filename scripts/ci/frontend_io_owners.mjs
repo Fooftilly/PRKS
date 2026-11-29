@@ -95,41 +95,40 @@ function evaluate(node, sourceCode, state) {
       return pathKinds(follow(node.object), [memberKey(node)]);
     case 'CallExpression':
       return state.callKinds ? state.callKinds(node) : new Set();
-    case 'Identifier': {
-      const binding = resolve(node, sourceCode);
-      if (binding === 'global') {
-        if (GLOBAL_NAMES.has(node.name)) return new Set(['global']);
-        return new Set(node.name === 'navigator' ? ['navigator'] : []);
-      }
-      const kinds = new Set();
-      // Every binding and write counts: over-reporting is safe, a bypass is not.
-      for (const target of binding ?? []) {
-        if (!state.round.has(target)) {
-          state.round.add(target);
-          const known = state.known.get(target) ?? new Set();
-          state.known.set(target, known);
-          if (state.typedWindows && !known.has('global') && namesWindowType(target.typeAnnotation?.typeAnnotation)) {
-            known.add('global');
-            state.changed = true;
-          }
-          for (const [pattern, value] of bindingSources(target)) {
-            const path = patternPath(pattern, target);
-            if (!path) continue;
-            for (const kind of pathKinds(follow(value), path)) {
-              if (!known.has(kind)) {
-                known.add(kind);
-                state.changed = true;
-              }
-            }
-          }
-        }
-        for (const kind of state.known.get(target)) kinds.add(kind);
-      }
-      return kinds;
-    }
+    case 'Identifier':
+      return identifierKinds(node, sourceCode, state, follow);
     default:
       return new Set();
   }
+}
+
+function identifierKinds(node, sourceCode, state, follow) {
+  const binding = resolve(node, sourceCode);
+  if (binding === 'global') {
+    if (GLOBAL_NAMES.has(node.name)) return new Set(['global']);
+    return new Set(node.name === 'navigator' ? ['navigator'] : []);
+  }
+  const kinds = new Set();
+  // Every binding and write counts: over-reporting is safe, a bypass is not.
+  for (const target of binding ?? []) {
+    if (!state.round.has(target)) {
+      state.round.add(target);
+      const known = state.known.get(target) ?? new Set();
+      state.known.set(target, known);
+      const gain = (kind) => {
+        if (known.has(kind)) return;
+        known.add(kind);
+        state.changed = true;
+      };
+      if (state.typedWindows && namesWindowType(target.typeAnnotation?.typeAnnotation)) gain('global');
+      for (const [pattern, value] of bindingSources(target)) {
+        const path = patternPath(pattern, target);
+        if (path) for (const kind of pathKinds(follow(value), path)) gain(kind);
+      }
+    }
+    for (const kind of state.known.get(target)) kinds.add(kind);
+  }
+  return kinds;
 }
 
 function namesWindowType(type) {
