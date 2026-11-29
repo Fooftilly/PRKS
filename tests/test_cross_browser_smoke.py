@@ -6,7 +6,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr
 from types import ModuleType
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 from scripts.ci.cross_browser_smoke import (
     CHECKS, ENGINES, KNOWN_ENGINE_GAPS, OFFLINE_CHECKS, SESSION_CHECKS, SHELL_CHECKS, SmokeFailure,
@@ -637,7 +637,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
             with self.assertRaises(SmokeFailure) as caught:
                 password_session(browser, "http://127.0.0.1:1", engine="firefox")
         self.assertSafeFailure(caught, "firefox", "password_sign_in", "AssertionError", "401")
-        page.fill.assert_any_call("#prks-sign-in-password", unittest.mock.ANY)
+        page.fill.assert_any_call("#prks-sign-in-password", ANY)
         context.close.assert_called_once()
 
     def test_sign_out_must_end_the_server_session(self):
