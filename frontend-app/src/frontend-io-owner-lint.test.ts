@@ -51,6 +51,7 @@ const forbidden: [string, string][] = [
   ["const { locks } = typeof navigator === 'undefined' ? globalThis : navigator", 'navigator.locks'],
   ["(function ({ fetch: request } = {}) { request('/api/works') })(window)", 'fetch'],
   ["(({ navigator: { locks } } = {}) => locks.query())(globalThis)", 'navigator.locks'],
+  ["const n0 = window; const n1 = n0; const n2 = n1; const n3 = n2; const n4 = n3; const n5 = n4; const n6 = n5; const n7 = n6; n7.fetch('/a')", 'fetch'],
 ]
 
 const allowed = [
@@ -79,6 +80,8 @@ const allowed = [
 
 async function violations(eslint: ESLint, filePath: string, code: string) {
   const [result] = await eslint.lintText(code, { filePath })
+  // A fixture that does not parse tests nothing.
+  expect(result.messages.filter((message) => message.fatal), `${filePath}: ${code}`).toEqual([])
   return result.messages.filter((message) => message.ruleId === ruleId)
 }
 
@@ -137,6 +140,14 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
       await expectForbidden(eslint, file, sfc(nav, `<button @click="${expr}">x</button>`), 'navigator.locks')
       await expectAllowed(eslint, file, sfc(localNav, `<button @click="${expr}">x</button>`))
     }
+    // `var` binds in its function; `let` and `const` bind in their block.
+    await expectForbidden(eslint, file,
+      sfc(nav, '<button @click="() => { var n = nav; { var n; n.locks.query() } }">x</button>'), 'navigator.locks')
+    await expectAllowed(eslint, file,
+      sfc(nav, '<button @click="() => { const n = { locks: [] }; { const n = nav; void n } return n.locks.length }">x</button>'))
+    await expectForbidden(eslint, file,
+      sfc(nav, '<button @click="() => { let n = { locks: [] }; [1].forEach(() => { n = nav }); n.locks.query() }">x</button>'),
+      'navigator.locks')
     // A template local hides a script alias of the same name.
     await expectAllowed(eslint, file, sfc(nav, `<button @click="() => { const nav = { locks: [] }; nav.locks.length }">x</button>`))
     await expectForbidden(eslint, file,
@@ -184,6 +195,23 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
     await expectForbidden(eslint, file, "var a = a?.window || window; a.fetch('/api/works')", 'fetch')
     await expectForbidden(classic(), `${repoRoot}/frontend/js/components/io-owner-fixture.js`,
       "var a = a && a.window || window; a.fetch('/api/works')", 'fetch')
+  })
+
+  it('follows IIFE callees through TypeScript wrappers', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/session.ts`
+    await expectForbidden(eslint, file, '((function (n) { n.locks.query() }) as any)(navigator)', 'navigator.locks')
+    await expectForbidden(eslint, file, '((n: any) => n.locks.query())!(navigator)', 'navigator.locks')
+    await expectForbidden(eslint, file, '(((n: any) => n.locks.query()) satisfies unknown as any)(navigator)', 'navigator.locks')
+    await expectAllowed(eslint, file, '((function (n) { n.locks.query() }) as any)({ locks: { query() {} } })')
+  })
+
+  it('ends long and self-referencing alias chains', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/session.ts`
+    const writes = Array.from({ length: 12 }, () => 'x = x || x || x;').join(' ')
+    await expectForbidden(eslint, file, `let x = window; ${writes} x.fetch('/a')`, 'fetch')
+    await expectAllowed(eslint, file, `let x = {}; ${writes} x.fetch('/a')`)
   })
 
   it('does not apply to Vue tests', async () => {

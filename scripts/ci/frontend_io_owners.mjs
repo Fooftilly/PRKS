@@ -60,10 +60,11 @@ function findVariable(name, scope) {
 // the aliases the frontend uses: `const nav = navigator`, `x ? self : globalThis`,
 // destructuring, defaults, later assignments, parameters and IIFE arguments.
 // A value can reach both kinds, as in `cond ? globalThis : navigator`.
-function kindsOf(node, sourceCode, depth = 0) {
+// `memo` expands each binding once per query, which also ends cycles.
+function kindsOf(node, sourceCode, memo = new Map()) {
   node = unwrap(node);
-  if (!node || depth > 6) return new Set();
-  const follow = (child) => kindsOf(child, sourceCode, depth + 1);
+  if (!node) return new Set();
+  const follow = (child) => kindsOf(child, sourceCode, memo);
   switch (node.type) {
     case 'ConditionalExpression':
       return new Set([...follow(node.consequent), ...follow(node.alternate)]);
@@ -80,10 +81,15 @@ function kindsOf(node, sourceCode, depth = 0) {
       const kinds = new Set();
       // Every binding and write counts: over-reporting is safe, a bypass is not.
       for (const target of binding ?? []) {
-        for (const [pattern, value] of bindingSources(target)) {
-          const path = patternPath(pattern, target);
-          if (path) for (const kind of pathKinds(follow(value), path)) kinds.add(kind);
+        if (!memo.has(target)) {
+          const found = new Set();
+          memo.set(target, found);
+          for (const [pattern, value] of bindingSources(target)) {
+            const path = patternPath(pattern, target);
+            if (path) for (const kind of pathKinds(follow(value), path)) found.add(kind);
+          }
         }
+        for (const kind of memo.get(target)) kinds.add(kind);
       }
       return kinds;
     }
@@ -128,39 +134,42 @@ function templateContainer(node) {
 }
 
 /**
- * The bindings and writes of `id` inside the nearest template function or
- * block that declares it, or null when the name is free in the expression.
+ * The template function or block that declares `id`, or null when the name is
+ * free in the expression. `let` and `const` bind in their block; parameters
+ * and `var` bind in their function.
  */
-function templateLocal(id, container) {
+function templateScope(id, container) {
   for (let node = id.parent; node && node !== container; node = node.parent) {
-    const declares = (isFunction(node) && node.params.some((param) => findBinding(param, id.name))) ||
-      ((node.type === 'BlockStatement' || isFunction(node)) && declaresIn(node, id.name, isFunction(node)));
-    if (declares) {
-      const targets = [];
-      walk(node, (child) => {
-        if (child.type === 'Identifier' && child.name === id.name && bindingSources(child).length) targets.push(child);
-      });
-      for (const param of isFunction(node) ? node.params : []) {
-        const binding = findBinding(param, id.name);
-        if (binding) targets.push(binding);
-      }
-      return targets;
+    if (isFunction(node) && (node.params.some((param) => findBinding(param, id.name)) || declaresVar(node.body, id.name))) {
+      return node;
+    }
+    if (node.type === 'BlockStatement' && node.body.some((statement) => statement.type === 'VariableDeclaration' &&
+      statement.kind !== 'var' && statement.declarations.some((declarator) => findBinding(declarator.id, id.name)))) {
+      return node;
     }
   }
   return null;
 }
 
-/** Whether a declaration in `block` binds `name`; `deep` also finds hoisted `var`. */
-function declaresIn(block, name, deep) {
-  const body = block.type === 'BlockStatement' ? block.body : block.body?.type === 'BlockStatement' ? block.body.body : [];
-  let found = body.some((statement) => statement.type === 'VariableDeclaration' &&
-    statement.declarations.some((declarator) => findBinding(declarator.id, name)));
-  if (!found && deep) {
-    walk(block.body, (child) => {
-      if (child.type === 'VariableDeclaration' && child.kind === 'var' &&
-        child.declarations.some((declarator) => findBinding(declarator.id, name))) found = true;
-    }, isFunction);
-  }
+/** The binding identifiers and writes of the template local `id` refers to, or null. */
+function templateLocal(id, container) {
+  const scope = templateScope(id, container);
+  if (!scope) return null;
+  const targets = [];
+  walk(scope, (child) => {
+    if (child.type === 'Identifier' && child.name === id.name && bindingSources(child).length &&
+      templateScope(child, container) === scope) targets.push(child);
+  });
+  return targets;
+}
+
+/** Whether a `var` under `body`, outside nested functions, binds `name`. */
+function declaresVar(body, name) {
+  let found = false;
+  walk(body, (child) => {
+    if (child.type === 'VariableDeclaration' && child.kind === 'var' &&
+      child.declarations.some((declarator) => findBinding(declarator.id, name))) found = true;
+  }, isFunction);
   return found;
 }
 
@@ -225,8 +234,10 @@ function isFunction(node) {
 
 /** The argument an immediately called function receives for `param`. */
 function iifeArgument(fn, param) {
-  const call = fn.parent;
-  if (!call || call.type !== 'CallExpression' || unwrap(call.callee) !== fn) return null;
+  let callee = fn;
+  while (callee.parent && unwrap(callee.parent) !== callee.parent && callee.parent.expression === callee) callee = callee.parent;
+  const call = callee.parent;
+  if (!call || call.type !== 'CallExpression' || call.callee !== callee) return null;
   return call.arguments[fn.params.indexOf(param)] ?? null;
 }
 
