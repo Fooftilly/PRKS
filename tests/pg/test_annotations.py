@@ -187,6 +187,15 @@ class PersistenceTests(AnnotationTestCase):
         self.assertEqual(self.create(work_id, annotation(pageIndex=2**31)), (400, {"code": "INVALID_ENVELOPE"}))
         self.assertEqual((self.count("annotations"), self.ledger()), (0, []))
 
+    def test_an_edit_postgresql_cannot_store_is_refused(self) -> None:
+        work_id = self.add_pdf_work()
+        self.create(work_id, HIGHLIGHT)
+        ledgered = self.ledger()
+        # The envelope check refuses NUL and lone surrogates earlier; only the handler's guard refuses this.
+        self.assertEqual(self.send(self.op("SET_PDF_ANNOTATION", work_id, annotation(pageIndex=2**31), 0)),
+                         (400, {"code": "INVALID_ENVELOPE"}))
+        self.assertEqual((self.listed(work_id)[0]["pageIndex"], self.ledger()), (3, ledgered))
+
 
 class SyncTests(AnnotationTestCase):
     def test_one_op_id_sent_concurrently_applies_once(self) -> None:

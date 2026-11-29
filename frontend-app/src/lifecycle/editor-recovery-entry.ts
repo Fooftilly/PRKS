@@ -12,7 +12,7 @@ import { isScopeKey, recoveryNames, type RecoveryNames } from './editor-recovery
 
 export * from './editor-recovery/schema'
 export { fingerprintText, sameBody, sameBaseIdentity } from './editor-recovery/fingerprint'
-export { createRecoveryStore, RecoveryStoreError, forkedDraftId } from './editor-recovery/store'
+export { createRecoveryStore, RecoveryStoreError, forkedDraftId, recoveryDatabaseExists } from './editor-recovery/store'
 export { createPageIdentity } from './editor-recovery/identity'
 export { classifyLineage, isAdoptable } from './editor-recovery/lineage'
 export { createWriterRegistry } from './editor-recovery/writer'

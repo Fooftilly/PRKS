@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { BODIES_STORE, DRAFTS_STORE, UNKNOWN_BASE, recoveryNames, type DraftOwner, type DraftPipeline, type DraftRecord } from './schema'
-import { createRecoveryStore, forkedDraftId, type CreateLineage, type RecoveryStore } from './store'
+import { createRecoveryStore, forkedDraftId, recoveryDatabaseExists, type CreateLineage, type RecoveryStore } from './store'
 import { createFakeIdb, type FakeIdbControls } from './test-support/fake-idb'
 import { TEST_NAMES } from './test-support/fake-env'
 
@@ -351,5 +351,65 @@ describe('recovery store', () => {
       expect(await store.getBody('d-a')).toMatchObject({ generation: 3, body: 'body one' })
       expect(await store.getBody(forkedDraftId('d-a', 4))).toMatchObject({ body: 'tail' })
     })
+  })
+})
+
+describe('recovery database probe', () => {
+  /** A factory that lists `listed` (or fails, or cannot list) and records every call that could create a database. */
+  function probeFactory(listed: (() => Promise<Array<{ name?: string }>>) | null) {
+    const calls: string[] = []
+    const factory = {
+      open(name: string) {
+        calls.push('open:' + name)
+        throw new Error('the probe must not open a database')
+      },
+      deleteDatabase(name: string) {
+        calls.push('deleteDatabase:' + name)
+        throw new Error('the probe must not delete a database')
+      },
+      ...(listed ? { databases: () => { calls.push('databases'); return listed() } } : {}),
+    } as unknown as IDBFactory
+    return { factory, calls }
+  }
+
+  it('answers true when the scope database is listed, and opens nothing', async () => {
+    const { factory, calls } = probeFactory(async () => [{ name: 'prks-local-v2:IN-test.LIB-test.U-test' }, { name: TEST_NAMES.dbName }])
+    expect(await recoveryDatabaseExists({ indexedDB: factory, name: TEST_NAMES.dbName })).toBe(true)
+    expect(calls).toEqual(['databases'])
+  })
+
+  it('answers false when only other databases are listed, and creates none', async () => {
+    const other = recoveryNames('IN-test.LIB-test.U-other').dbName
+    const { factory, calls } = probeFactory(async () => [{ name: other }, {}])
+    expect(await recoveryDatabaseExists({ indexedDB: factory, name: TEST_NAMES.dbName })).toBe(false)
+    expect(calls).toEqual(['databases'])
+  })
+
+  it('answers null without a factory, without a database list, or when the listing fails', async () => {
+    expect(await recoveryDatabaseExists({ indexedDB: null, name: TEST_NAMES.dbName })).toBeNull()
+    const unlisted = probeFactory(null)
+    expect(await recoveryDatabaseExists({ indexedDB: unlisted.factory, name: TEST_NAMES.dbName })).toBeNull()
+    expect(unlisted.calls).toEqual([])
+    const failing = probeFactory(async () => {
+      throw new Error('listing refused')
+    })
+    expect(await recoveryDatabaseExists({ indexedDB: failing.factory, name: TEST_NAMES.dbName })).toBeNull()
+    expect(failing.calls).toEqual(['databases'])
+  })
+
+  it('reads the page factory when none is given', async () => {
+    const holder = globalThis as { indexedDB?: IDBFactory }
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+    const { factory, calls } = probeFactory(async () => [{ name: TEST_NAMES.dbName }])
+    Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true, writable: true })
+    try {
+      expect(await recoveryDatabaseExists({ name: TEST_NAMES.dbName })).toBe(true)
+      expect(calls).toEqual(['databases'])
+      delete holder.indexedDB
+      expect(await recoveryDatabaseExists({ name: TEST_NAMES.dbName })).toBeNull()
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'indexedDB', original)
+      else delete holder.indexedDB
+    }
   })
 })
