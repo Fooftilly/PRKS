@@ -213,6 +213,39 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
       'navigator.locks')
   })
 
+  it('keeps an ampersand literal where Vue does', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
+    const script = 'const nav = navigator\nconst loc = { locks: { query() {} } }\nconst ok = true'
+    const sfc = (template: string) => `<script setup lang="ts">\n${script}\n</script>\n<template>\n${template}\n</template>\n`
+    // No name matches, or (in an attribute) a name without `;` is followed by an alphanumeric or `=`.
+    for (const text of ["'/search?q=books&page=2'", "'&page=2'", "'&x'", "'& '", "'a&b'", "'?a=1&notify=1'"]) {
+      await expectForbidden(eslint, file, sfc(`<button @click="() => { const n = nav; n.locks.request(${text}) }">x</button>`),
+        'navigator.locks')
+      await expectAllowed(eslint, file, sfc(`<button @click="() => { const n = loc; n.locks.query(${text}) }">x</button>`))
+      await expectAllowed(eslint, file, sfc(`<a :title="ok && ${text}">x</a>`))
+    }
+    for (const text of ["'/search?q=books&page=2'", "'&x'", "'& '", "'a&b'"]) {
+      await expectAllowed(eslint, file, sfc(`<p>{{ loc.locks.query(${text}) }}</p>`))
+      await expectForbidden(eslint, file, sfc(`<p>{{ nav.locks.query(${text}) }}</p>`), 'navigator.locks')
+    }
+  })
+
+  it('uses the named references of the installed Vue template parser', async () => {
+    // The specifiers are variables because this package has no Node types.
+    const load = (specifier: string) => import(/* @vite-ignore */ specifier)
+    const fs = 'node:fs/promises'
+    const { readFile } = await load(fs) as { readFile(path: string, encoding: string): Promise<string> }
+    const { LEGACY_NAMES, SEMICOLON_NAMES } = await load(`${repoRoot}/scripts/ci/html_entity_names.mjs`) as
+      { LEGACY_NAMES: string[], SEMICOLON_NAMES: string[] }
+    const parser = await readFile(`${vueRoot}/node_modules/vue-eslint-parser/dist/index.cjs`, 'utf8')
+    const start = parser.indexOf('const entitySets = [')
+    const table = parser.slice(start, parser.indexOf('\n];', start))
+    const names = [...table.matchAll(/"([A-Za-z0-9]+;?)":\s*\[/g)].map((match) => match[1] ?? '')
+    expect(start).toBeGreaterThan(0)
+    expect([...SEMICOLON_NAMES.map((name) => `${name};`), ...LEGACY_NAMES].sort()).toEqual(names.sort())
+  })
+
   it('reports a template expression it cannot analyze', async () => {
     const eslint = vue()
     const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
@@ -228,7 +261,7 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
       "() => { const n = nav; n.locks.request('&lsquo;k') }",
       "() => { const n = nav; n.locks.request('&#233;') }",
       '() => { const&Tab;n = nav; n.locks.query() }',
-    ]) {
+      "() => { const n = loc; n.locks.length + '&not' }",    ]) {
       const found = await violations(eslint, file, sfc(expr))
       expect(found.some((message) => message.message.includes('cannot analyze this template expression')), expr).toBe(true)
     }
