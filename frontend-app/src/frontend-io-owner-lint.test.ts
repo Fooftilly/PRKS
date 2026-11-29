@@ -189,6 +189,40 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
       `<Comp v-slot="{ browser }"><button @click="browser.fetch('/x')">x</button></Comp>`))
   })
 
+  it('decodes character references in template expressions like Vue does', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
+    const script = 'const nav = navigator\nconst loc = { locks: { query() {} } }\nconst ok = true\nconst items = [loc]'
+    const sfc = (template: string) => `<script setup lang="ts">\n${script}\n</script>\n<template>\n${template}\n</template>\n`
+    const btn = (expr: string) => `<button @click="${expr}">x</button>`
+    for (const [positive, negative] of [
+      ['() => { const n = ok &amp;&amp; nav; n.locks.query() }', '() => { const nav = ok &amp;&amp; loc; nav.locks.query() }'],
+      ['() => { const n = nav; n.locks.request(&quot;k&quot;, () => {}) }', '() => { const nav = loc; nav.locks.request(&quot;k&quot;) }'],
+      ['() => { for (let i = 0, n = nav; i &lt; 1; i++) n.locks.query() }',
+        '() => { for (let i = 0, nav = loc; i &lt; 1; i++) nav.locks.query() }'],
+      ['(({ locks }) => ok &amp;&amp; locks.query())(nav)', '(({ nav }) => ok &amp;&amp; nav.locks.query())({ nav: loc })'],
+      ['const n = nav; ok &amp;&amp; n.locks.query()', 'const nav = loc; ok &amp;&amp; nav.locks.query()'],
+      ['() => { const n = nav; ok &#38;&#x26; n.locks.query() }', '() => { const nav = loc; ok &#38;&#x26; nav.locks.query() }'],
+    ]) {
+      await expectForbidden(eslint, file, sfc(btn(positive)), 'navigator.locks')
+      await expectAllowed(eslint, file, sfc(btn(negative)))
+    }
+    await expectAllowed(eslint, file, sfc('<button v-for="nav in items" :key="1" @click="ok &amp;&amp; nav.locks.query()">x</button>'))
+    await expectForbidden(eslint, file,
+      sfc('<button v-for="item in items" :key="1" @click="() => { const n = ok &amp;&amp; nav; n.locks.query() }">x</button>'),
+      'navigator.locks')
+  })
+
+  it('reports a template expression it cannot analyze', async () => {
+    const eslint = vue()
+    const file = `${vueRoot}/src/features/io-owner-fixture/Fixture.vue`
+    const code = '<script setup lang="ts">\nconst loc = { locks: [] }\nconst ok = true\n</script>\n<template>\n' +
+      '<button @click="() => { const n = ok &AMP;&AMP; loc; n.locks.length }">x</button>\n</template>\n'
+    const found = await violations(eslint, file, code)
+    expect(found).toHaveLength(1)
+    expect(found[0]?.message).toContain('cannot analyze this template expression')
+  })
+
   it('rejects the same use in a classic JavaScript component', async () => {
     const eslint = classic()
     const file = `${repoRoot}/frontend/js/components/io-owner-fixture.js`

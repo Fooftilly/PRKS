@@ -135,7 +135,7 @@ function resolve(id, sourceCode) {
     return !variable || variable.defs.length === 0 ? 'global' : variableTargets(variable);
   }
   const locals = templateLocals(container, sourceCode);
-  if (locals.has(id)) return locals.get(id);
+  if (locals?.has(id)) return locals.get(id);
   const reference = container.references?.find((ref) => ref.id === id);
   if (!reference || reference.variable) return null;
   const globalScope = sourceCode.scopeManager.globalScope;
@@ -164,44 +164,94 @@ const templateAnalyses = new WeakMap();
 /**
  * Template identifiers that a local of the container's expression binds,
  * mapped to the binding identifiers and writes of that local. The expression
- * source is parsed again as a script, so its scopes come from the same scope
+ * is parsed again as a script, so its scopes come from the same scope
  * manager ESLint uses: function parameters, `var`, block `let`/`const`, loop
  * heads, `catch` parameters, class and function declarations.
+ *
+ * Vue decodes character references (`&amp;&amp;`, `&quot;`) before it parses
+ * a directive value, so the source is decoded the same way, with a map from
+ * each decoded character to its source offset. The result is null when the
+ * second parse fails or does not match the template AST: the caller then
+ * reports the expression instead of guessing.
  */
 function templateLocals(container, sourceCode) {
   if (templateAnalyses.has(container)) return templateAnalyses.get(container);
-  const locals = new Map();
+  const locals = analyzeTemplate(container, sourceCode);
   templateAnalyses.set(container, locals);
+  return locals;
+}
+
+function analyzeTemplate(container, sourceCode) {
+  const locals = new Map();
   const expression = container.expression;
   const parser = scriptParsers.get(sourceCode);
-  if (!expression || !parser || (expression.type.startsWith('V') && expression.type !== 'VOnExpression')) return locals;
-  const source = sourceCode.text.slice(expression.range[0], expression.range[1]);
+  if (!expression || (expression.type.startsWith('V') && expression.type !== 'VOnExpression')) return locals;
+  if (!parser) return null;
+  const decoded = decodeReferences(sourceCode.text, expression.range[0], expression.range[1]);
   // A plain expression is parenthesized so that `{ ... }` stays an object.
   const statements = expression.type === 'VOnExpression';
-  const offset = expression.range[0] - (statements ? 0 : 1);
+  const prefix = statements ? 0 : 1;
   let scopeManager;
   try {
-    ({ scopeManager } = parser.parseForESLint(statements ? source : `(${source})`, {
+    ({ scopeManager } = parser.parseForESLint(statements ? decoded.text : `(${decoded.text})`, {
       ecmaVersion: 'latest', sourceType: 'script', range: true, loc: true, filePath: 'template-expression.ts',
     }));
   } catch {
-    return locals;
+    return null;
   }
-  if (!scopeManager) return locals;
+  if (!scopeManager) return null;
   const byStart = new Map();
   walk(expression, (node) => {
     if (node.type === 'Identifier') byStart.set(node.range[0], node);
   });
-  const toTemplate = (node) => byStart.get(node.range[0] + offset);
+  const toTemplate = (node) => {
+    const id = byStart.get(decoded.at[node.range[0] - prefix]);
+    return id && id.name === node.name ? id : null;
+  };
   for (const scope of scopeManager.scopes) {
     for (const ref of scope.references) {
-      const variable = ref.resolved;
       const id = toTemplate(ref.identifier);
-      if (!id || !variable || variable.defs.length === 0) continue;
-      locals.set(id, variableTargets(variable).map(toTemplate).filter(Boolean));
+      // Every reference of the second parse has its twin in the template AST.
+      if (!id) return null;
+      const variable = ref.resolved;
+      if (!variable || variable.defs.length === 0) continue;
+      const targets = variableTargets(variable).map(toTemplate);
+      if (targets.includes(null)) return null;
+      locals.set(id, targets);
     }
   }
   return locals;
+}
+
+const CHARACTER_REFERENCES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+
+/**
+ * The text of `source` from `start` to `end` with `;`-terminated character
+ * references decoded, and `at[i]`, the source offset of decoded character `i`.
+ * Anything else stays as written; a mismatch with Vue's decoding then fails
+ * the AST check in `analyzeTemplate`.
+ */
+function decodeReferences(source, start, end) {
+  let text = '';
+  const at = [];
+  for (let i = start; i < end;) {
+    const match = source[i] === '&' ? /^&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]*));/.exec(source.slice(i, end)) : null;
+    const value = !match ? null
+      : match[1] ? String.fromCodePoint(Number(match[1]))
+        : match[2] ? String.fromCodePoint(Number.parseInt(match[2], 16))
+          : CHARACTER_REFERENCES[match[3]] ?? null;
+    if (value === null) {
+      text += source[i];
+      at.push(i);
+      i += 1;
+      continue;
+    }
+    for (let k = 0; k < value.length; k += 1) at.push(i);
+    text += value;
+    i += match[0].length;
+  }
+  at.push(end);
+  return { text, at };
 }
 
 /** Calls `visit` on every node under `node`, without entering nodes `stop` accepts. */
@@ -319,6 +369,8 @@ export const frontendIoOwnerPlugin = {
         messages: {
           owner: '{{api}} has one owner. Call the owner module (src/api/ in Vue, prksRequest or the store ' +
             'modules in classic JavaScript), or list an approved bypass in scripts/ci/frontend_io_owners.mjs.',
+          unanalyzed: 'The browser I/O owner check cannot analyze this template expression. ' +
+            'Move the handler into <script setup>.',
         },
       },
       create(context) {
@@ -336,6 +388,12 @@ export const frontendIoOwnerPlugin = {
           for (const kind of kindsOf(value, sourceCode)) checkPattern(pattern, kind, report);
         };
         // Script code and Vue template expressions share these visitors; `resolve` tells them apart.
+        // A template expression the rule cannot analyze fails closed.
+        const templateVisitor = {
+          VExpressionContainer(node) {
+            if (templateLocals(node, sourceCode) === null) context.report({ node, messageId: 'unanalyzed' });
+          },
+        };
         const visitor = {
           MemberExpression(node) {
             const key = memberKey(node);
@@ -366,7 +424,7 @@ export const frontendIoOwnerPlugin = {
           },
         };
         const vue = sourceCode.parserServices?.defineTemplateBodyVisitor;
-        return vue ? vue(visitor, scriptVisitor) : scriptVisitor;
+        return vue ? vue({ ...visitor, ...templateVisitor }, scriptVisitor) : scriptVisitor;
       },
     },
   },
