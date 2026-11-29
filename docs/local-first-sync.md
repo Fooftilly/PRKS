@@ -2064,7 +2064,7 @@ Video / YouTube construction under a client-minted `W-` id. Empty
 `base_revision`. Payload carries title/status/doc_type/bibliographic scalars,
 source intent `{kind: "video", url}`, optional `folder_id` / `playlist_id`, and
 initial `roles[]`. Provider columns are derived inside the mutation boundary via
-the same `_canonical_new_source` / `canonical_source` path as ordinary
+the same `canonical_new_source` / `canonical_source` path as ordinary
 `POST /api/works` and `SET_WORK_SOURCE`. PDF / binary construction is refused —
 that stays intentionally online-only until durable Blob storage exists.
 

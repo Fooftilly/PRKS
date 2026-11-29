@@ -36,6 +36,7 @@ Nothing in this module imports the database layer; the handler is handed the
 `db` it needs, so the ordinary PATCH boundary can share the same helpers.
 """
 import json
+from typing import Any
 from backend.domain.works.citation_styles import WORK_CITATION_STYLE_VALUES
 
 
@@ -497,7 +498,7 @@ FIELD_KIND_GUARDS = {
 }
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"field", "value"}:
         raise ValueError("INVALID_ENVELOPE")
