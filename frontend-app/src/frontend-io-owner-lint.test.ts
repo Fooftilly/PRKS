@@ -128,10 +128,19 @@ describe('single browser I/O owner ESLint guard (#1467)', () => {
       '((n) => n.locks.query())(nav)',
       '(({ locks } = nav) => locks.query())()',
       '({ locks: picked } = nav)',
+      '() => { const { locks } = nav; locks.query() }',
+      '() => { const n = nav; n.locks.query() }',
+      '() => { let n; n = nav; n.locks.query() }',
+      '() => { const { d: n = nav } = {}; n.locks.query() }',
+      '() => { function f(n = nav) { n.locks.query() } f() }',
     ]) {
       await expectForbidden(eslint, file, sfc(nav, `<button @click="${expr}">x</button>`), 'navigator.locks')
       await expectAllowed(eslint, file, sfc(localNav, `<button @click="${expr}">x</button>`))
     }
+    // A template local hides a script alias of the same name.
+    await expectAllowed(eslint, file, sfc(nav, `<button @click="() => { const nav = { locks: [] }; nav.locks.length }">x</button>`))
+    await expectForbidden(eslint, file,
+      sfc(nav, `<button @click="() => { { const nav = { locks: [] } } nav.locks.query() }">x</button>`), 'navigator.locks')
     // Vue templates never reach browser globals such as navigator or fetch.
     await expectAllowed(eslint, file, sfc('', '<button @click="navigator.locks.query()">x</button>'))
     await expectAllowed(eslint, file, sfc('const browser = { fetch() {} }', `<button @click="browser.fetch('/api/works')">x</button>`))

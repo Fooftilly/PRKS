@@ -56,73 +56,124 @@ function findVariable(name, scope) {
   return null;
 }
 
-// Follows the aliases the frontend uses for the global object and for
-// navigator: `const nav = navigator`, `x ? self : globalThis`, destructuring,
-// defaults, later assignments and the `(function (root) { ... })(window)` wrapper.
-function aliases(node, sourceCode, isBase, depth = 0) {
+// The base kinds ('global', 'navigator') an expression can reach. It follows
+// the aliases the frontend uses: `const nav = navigator`, `x ? self : globalThis`,
+// destructuring, defaults, later assignments, parameters and IIFE arguments.
+// A value can reach both kinds, as in `cond ? globalThis : navigator`.
+function kindsOf(node, sourceCode, depth = 0) {
   node = unwrap(node);
-  if (!node || depth > 6) return false;
-  const follow = (child) => aliases(child, sourceCode, isBase, depth + 1);
+  if (!node || depth > 6) return new Set();
+  const follow = (child) => kindsOf(child, sourceCode, depth + 1);
   switch (node.type) {
     case 'ConditionalExpression':
-      return follow(node.consequent) || follow(node.alternate);
+      return new Set([...follow(node.consequent), ...follow(node.alternate)]);
     case 'LogicalExpression':
-      return follow(node.left) || follow(node.right);
+      return new Set([...follow(node.left), ...follow(node.right)]);
     case 'MemberExpression':
-      return isBase(node, sourceCode, depth);
+      return pathKinds(follow(node.object), [memberKey(node)]);
     case 'Identifier': {
-      const variable = findVariable(node.name, sourceCode.getScope(node));
-      if (!variable || variable.defs.length === 0) return isBase(node, sourceCode, depth);
-      return variableHasKind(variable, baseKind(isBase), sourceCode, depth);
+      const binding = resolve(node, sourceCode);
+      if (binding === 'global') {
+        if (GLOBAL_NAMES.has(node.name)) return new Set(['global']);
+        return new Set(node.name === 'navigator' ? ['navigator'] : []);
+      }
+      const kinds = new Set();
+      // Every binding and write counts: over-reporting is safe, a bypass is not.
+      for (const target of binding ?? []) {
+        for (const [pattern, value] of bindingSources(target)) {
+          const path = patternPath(pattern, target);
+          if (path) for (const kind of pathKinds(follow(value), path)) kinds.add(kind);
+        }
+      }
+      return kinds;
     }
     default:
-      return false;
+      return new Set();
   }
 }
 
-// Every binding and write counts: over-reporting is safe, a bypass is not.
-function variableHasKind(variable, kind, sourceCode, depth) {
-  const targets = [...variable.defs.map((def) => def.name),
-    ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
-  return targets.some((target) => bindingSources(target).some(([pattern, value]) =>
-    destructuredKinds(pattern, target, value, sourceCode, depth + 1).has(kind)));
-}
-
 /**
- * A Vue template reaches script setup bindings, never browser globals such as
- * `window` or `fetch`. A `v-for` or slot-scope variable shadows a binding.
+ * The binding identifiers and writes `id` refers to, 'global' for a browser
+ * global, or null. Script code resolves through ESLint scopes. A Vue template
+ * expression resolves lexically: template function locals first, then
+ * `v-for` and slot-scope variables, then `<script setup>` bindings. A template
+ * never reaches browser globals such as `window` or `fetch`.
  */
-function templateBinding(id, sourceCode) {
-  let container = id.parent;
-  while (container && container.type !== 'VExpressionContainer') container = container.parent;
-  const reference = container?.references?.find((ref) => ref.id === id);
+function resolve(id, sourceCode) {
+  const container = templateContainer(id);
+  if (!container) {
+    const variable = findVariable(id.name, sourceCode.getScope(id));
+    return !variable || variable.defs.length === 0 ? 'global' : variableTargets(variable);
+  }
+  const local = templateLocal(id, container);
+  if (local) return local;
+  const reference = container.references?.find((ref) => ref.id === id);
   if (!reference || reference.variable) return null;
   const globalScope = sourceCode.scopeManager.globalScope;
   const scriptScope = globalScope.childScopes.find((scope) => scope.type === 'module') ?? globalScope;
   const variable = scriptScope.set.get(id.name);
-  return variable && variable.defs.length > 0 ? variable : null;
+  return variable && variable.defs.length > 0 ? variableTargets(variable) : null;
 }
 
-/** The base kinds a template expression reaches through script setup bindings. */
-function templateKinds(node, sourceCode, depth = 0) {
-  node = unwrap(node);
-  const kinds = new Set();
-  if (!node || depth > 6) return kinds;
-  if (node.type === 'ConditionalExpression' || node.type === 'LogicalExpression') {
-    const [a, b] = node.type === 'LogicalExpression' ? [node.left, node.right] : [node.consequent, node.alternate];
-    return new Set([...templateKinds(a, sourceCode, depth + 1), ...templateKinds(b, sourceCode, depth + 1)]);
+function variableTargets(variable) {
+  return [...variable.defs.map((def) => def.name),
+    ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
+}
+
+function templateContainer(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (current.type === 'VExpressionContainer') return current;
   }
-  if (node.type === 'Identifier') {
-    const local = templateLocalBinding(node);
-    if (local) return templateBindingKinds(local, sourceCode, depth + 1);
-    const variable = templateBinding(node, sourceCode);
-    for (const kind of ['global', 'navigator']) {
-      if (variable && variableHasKind(variable, kind, sourceCode, depth)) kinds.add(kind);
+  return null;
+}
+
+/**
+ * The bindings and writes of `id` inside the nearest template function or
+ * block that declares it, or null when the name is free in the expression.
+ */
+function templateLocal(id, container) {
+  for (let node = id.parent; node && node !== container; node = node.parent) {
+    const declares = (isFunction(node) && node.params.some((param) => findBinding(param, id.name))) ||
+      ((node.type === 'BlockStatement' || isFunction(node)) && declaresIn(node, id.name, isFunction(node)));
+    if (declares) {
+      const targets = [];
+      walk(node, (child) => {
+        if (child.type === 'Identifier' && child.name === id.name && bindingSources(child).length) targets.push(child);
+      });
+      for (const param of isFunction(node) ? node.params : []) {
+        const binding = findBinding(param, id.name);
+        if (binding) targets.push(binding);
+      }
+      return targets;
     }
-  } else if (node.type === 'MemberExpression') {
-    return pathKinds(templateKinds(node.object, sourceCode, depth + 1), [memberKey(node)]);
   }
-  return kinds;
+  return null;
+}
+
+/** Whether a declaration in `block` binds `name`; `deep` also finds hoisted `var`. */
+function declaresIn(block, name, deep) {
+  const body = block.type === 'BlockStatement' ? block.body : block.body?.type === 'BlockStatement' ? block.body.body : [];
+  let found = body.some((statement) => statement.type === 'VariableDeclaration' &&
+    statement.declarations.some((declarator) => findBinding(declarator.id, name)));
+  if (!found && deep) {
+    walk(block.body, (child) => {
+      if (child.type === 'VariableDeclaration' && child.kind === 'var' &&
+        child.declarations.some((declarator) => findBinding(declarator.id, name))) found = true;
+    }, isFunction);
+  }
+  return found;
+}
+
+/** Calls `visit` on every node under `node`, without entering nodes `stop` accepts. */
+function walk(node, visit, stop = () => false) {
+  if (!node || typeof node.type !== 'string') return;
+  visit(node);
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'parent' || key === 'tokens' || key === 'comments' || key === 'loc' || key === 'range') continue;
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (child && typeof child.type === 'string' && !stop(child)) walk(child, visit, stop);
+    }
+  }
 }
 
 /** The binding identifier in `pattern` named `name`, or null. */
@@ -137,46 +188,11 @@ function findBinding(pattern, name) {
     found ?? findBinding(property.type === 'Property' ? property.value : property, name), null);
 }
 
-/** The parameter binding of a function inside the template expression that declares `id`. */
-function templateLocalBinding(id) {
-  for (let node = id.parent; node && node.type !== 'VExpressionContainer'; node = node.parent) {
-    if (!isFunction(node)) continue;
-    for (const param of node.params) {
-      const binding = findBinding(param, id.name);
-      if (binding) return binding;
-    }
-  }
-  return null;
-}
-
-function templateBindingKinds(binding, sourceCode, depth) {
-  const kinds = new Set();
-  for (const [pattern, value] of bindingSources(binding)) {
-    const path = patternPath(pattern, binding);
-    if (path) for (const kind of pathKinds(templateKinds(value, sourceCode, depth), path)) kinds.add(kind);
-  }
-  return kinds;
-}
-
-function isGlobalBase(node, sourceCode, depth = 0) {
-  if (node.type === 'Identifier') return GLOBAL_NAMES.has(node.name);
-  return GLOBAL_NAMES.has(memberKey(node)) && aliases(node.object, sourceCode, isGlobalBase, depth + 1);
-}
-
-function isNavigatorBase(node, sourceCode, depth = 0) {
-  if (node.type === 'Identifier') return node.name === 'navigator';
-  return memberKey(node) === 'navigator' && aliases(node.object, sourceCode, isGlobalBase, depth + 1);
-}
-
 // `typeof fetch` in a TypeScript type names the type only; it reads nothing at run time.
 function inTypeQuery(node) {
   let current = node.parent;
   while (current && current.type === 'TSQualifiedName') current = current.parent;
   return Boolean(current && current.type === 'TSTypeQuery');
-}
-
-function baseKind(isBase) {
-  return isBase === isGlobalBase ? 'global' : 'navigator';
 }
 
 /** The property keys from `pattern` down to the binding `target`, or null. */
@@ -190,22 +206,6 @@ function patternPath(pattern, target) {
     if (rest) return [key, ...rest];
   }
   return null;
-}
-
-// The base kinds ('global', 'navigator') that `init` can reach. A value can
-// reach both, as in `typeof navigator === 'undefined' ? globalThis : navigator`.
-function baseKinds(init, sourceCode, depth) {
-  const kinds = new Set();
-  if (aliases(init, sourceCode, isGlobalBase, depth)) kinds.add('global');
-  if (aliases(init, sourceCode, isNavigatorBase, depth)) kinds.add('navigator');
-  return kinds;
-}
-
-// `const { navigator: nav } = window` binds a base only when the key path
-// stays on a global object or its navigator. Each reachable kind is followed.
-function destructuredKinds(pattern, target, init, sourceCode, depth) {
-  const path = patternPath(pattern, target);
-  return path ? pathKinds(baseKinds(init, sourceCode, depth), path) : new Set();
 }
 
 /** The base kinds left after reading each key of `path` from a value of `kinds`. */
@@ -301,35 +301,15 @@ export const frontendIoOwnerPlugin = {
         const checkSource = (pattern, value) => {
           if (pattern.type === 'AssignmentPattern') pattern = pattern.left;
           if (!value || pattern.type !== 'ObjectPattern') return;
-          for (const kind of baseKinds(value, sourceCode, 0)) checkPattern(pattern, kind, report);
+          for (const kind of kindsOf(value, sourceCode)) checkPattern(pattern, kind, report);
         };
-        const checkTemplateSource = (pattern, value) => {
-          if (pattern.type === 'AssignmentPattern') pattern = pattern.left;
-          if (!value || pattern.type !== 'ObjectPattern') return;
-          for (const kind of templateKinds(value, sourceCode)) checkPattern(pattern, kind, report);
-        };
-        const templateVisitor = {
+        // Script code and Vue template expressions share these visitors; `resolve` tells them apart.
+        const visitor = {
           MemberExpression(node) {
             const key = memberKey(node);
-            const kinds = templateKinds(node.object, sourceCode);
+            const kinds = kindsOf(node.object, sourceCode);
             if (GLOBAL_KEYS.has(key) && kinds.has('global')) report(node, key);
             else if (key === 'locks' && kinds.has('navigator')) report(node, 'navigator.locks');
-          },
-          'AssignmentExpression, AssignmentPattern'(node) {
-            checkTemplateSource(node.left, node.right);
-          },
-          'FunctionExpression, ArrowFunctionExpression'(fn) {
-            for (const param of fn.params) checkTemplateSource(param, iifeArgument(fn, param));
-          },
-        };
-        const scriptVisitor = {
-          MemberExpression(node) {
-            const key = memberKey(node);
-            if (GLOBAL_KEYS.has(key) && aliases(node.object, sourceCode, isGlobalBase)) {
-              report(node, key);
-            } else if (key === 'locks' && aliases(node.object, sourceCode, isNavigatorBase)) {
-              report(node, 'navigator.locks');
-            }
           },
           'VariableDeclarator, AssignmentExpression, AssignmentPattern'(node) {
             const pattern = node.type === 'VariableDeclarator' ? node.id : node.left;
@@ -339,6 +319,9 @@ export const frontendIoOwnerPlugin = {
           'FunctionExpression, ArrowFunctionExpression'(fn) {
             for (const param of fn.params) checkSource(param, iifeArgument(fn, param));
           },
+        };
+        const scriptVisitor = {
+          ...visitor,
           'Program:exit'() {
             for (const scope of sourceCode.scopeManager.scopes) {
               for (const ref of scope.references) {
@@ -351,7 +334,7 @@ export const frontendIoOwnerPlugin = {
           },
         };
         const vue = sourceCode.parserServices?.defineTemplateBodyVisitor;
-        return vue ? vue(templateVisitor, scriptVisitor) : scriptVisitor;
+        return vue ? vue(visitor, scriptVisitor) : scriptVisitor;
       },
     },
   },
