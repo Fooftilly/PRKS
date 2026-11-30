@@ -2550,10 +2550,12 @@
                 const members = await playlistMembers(id, held, ['work']);
                 /* A failed read is not "no Work shows it". */
                 let worksDropped = !!members;
-                /* One that could not be deleted is fenced, so no read serves
-                 * the old title before the retry. */
+                /* Each is fenced before it is deleted: a Work read that
+                 * started before this ACK cannot cache the old title after
+                 * it, and one that could not be deleted is served by no read
+                 * before the retry. */
                 for (const workId of members || []) {
-                    if (!await dropStaleEntity('work', workId)) worksDropped = false;
+                    if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
                 }
                 if (members && members.size) {
                     prksOfflineMarkWorksBrowseChanged();

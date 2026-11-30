@@ -414,7 +414,9 @@ async function reconcilerEdges() {
         answers.clear();
         runtime = offline.createPrksOfflineRuntime({store: cache, window: null, syncOrder: null,
             setTimeout: () => 0, clearTimeout: () => {},
-            prksRequest: path => new Promise(resolve => { answers.set(path, resolve); })});
+            prksRequest: path => new Promise(resolve => {
+                answers.set(path, (answers.get(path) || []).concat([resolve]));
+            })});
         await seed(null);
         await cache.putEntity("work-playlist-state", W1, {work_id: W1, playlist_id: ID, revision: 1}, "");
     };
@@ -458,6 +460,26 @@ async function reconcilerEdges() {
         assert.equal(await runtime.peekEntity("work", W1), null, "but no read serves its old title");
     }
 
+    /* A Work read that started before a rename ACK never caches the old
+     * title after the ACK deleted the Work (#1565 review). */
+    await reset();
+    {
+        const path = "/api/works/" + W1;
+        const read = runtime.readThroughEntity("work", W1, path, {});
+        for (let i = 0; i < 5 && !answers.has(path); i++) await tick();
+        assert(answers.has(path), "the Work read reached the network");
+        const [release] = answers.get(path);
+        assert.equal(await runtime.reconcilePlaylistField(
+            {playlist_id: ID, field: "title", server_revision: 1, changed: true},
+            op(0, {field: "title", value: "Renamed"})), true);
+        assert.equal(await held("work", W1), null, "the rename deleted the member Work");
+        release({ok: true, status: 200, json: async () => ({id: W1, playlist_id: ID,
+            playlist_title: "Original title"})});
+        await read;
+        for (let i = 0; i < 5; i++) await tick();
+        assert.equal(await held("work", W1), null, "the pre-ACK answer is not cached");
+    }
+
     /* A Work found through an older record that has since moved keeps its membership base there. */
     await reset();
     {
@@ -478,9 +500,10 @@ async function reconcilerEdges() {
         const read = runtime.readThroughEntity("playlist-state", ID, path, {});
         for (let i = 0; i < 5 && !answers.has(path); i++) await tick();
         assert(answers.has(path), "the read reached the network");
+        const [release] = answers.get(path);
         assert.equal(await runtime.reconcileWorkPlaylist(Object.assign({server_revision: 2}, move, {changed: true}),
             op(1, {playlist_id: ID})), true);
-        answers.get(path)({ok: true, status: 200, json: async () => globalThis.prksNewPlaylistState(ID)});
+        release({ok: true, status: 200, json: async () => globalThis.prksNewPlaylistState(ID)});
         await read;
         for (let i = 0; i < 5; i++) await tick();
         assert.equal(await held("playlist-state", ID), null, "the pre-sweep answer is not cached");

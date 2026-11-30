@@ -2308,8 +2308,10 @@ of that kind is served until a later sweep of it commits.
 A Playlist rename stales the cached Work of each member. Its acknowledgement
 does not name them: the client drops the Works the cached detail lists and
 every cached Work whose `playlist_id` is that playlist, since the detail may
-be gone or older than a video's move into it (#1465). A Work it cannot drop
-is fenced, so no read shows the old title before the retry.
+be gone or older than a video's move into it (#1465). Each Work is fenced
+before it is dropped: a Work read that started before the acknowledgement
+cannot cache the old title after it, and a Work that could not be dropped is
+served by no read before the retry.
 
 ### A video's title is not a Playlist field
 
