@@ -695,6 +695,41 @@ describe('Folder Reminders sequences', () => {
     expect(seen).toBe(1)
   })
 
+  it('#1582 says a refused row is not saved when it conflicts while a rebound field waits for its save', async () => {
+    ctx = await openFolder()
+    const w: World = { typed: server.text, conflicted: true, review: [], words: 0, trace: [] }
+    type(w, SAVED + ' mine')
+    // The row is refused while its save is still settling, after the field was bound again.
+    const save = sync.store.saveFolderFields
+    sync.store.saveFolderFields = async (...args: Parameters<typeof save>) => {
+      sync.store.saveFolderFields = save
+      const out = await save(...args)
+      sync.conflict(liveRows().at(-1)!.op_id)
+      return out
+    }
+    fireDebounce()
+    ctx!.beginRoute({ name: 'folder', params: { folderId: FOLDER } })
+    ctx!.setEntity('folder', folder(FOLDER))
+    bindField(ctx!, FOLDER)
+    await settle()
+    expect(observe().status).toBe(REFUSED)
+    checkClaims(w, 'rebound field after a refused save')
+  })
+
+  it('#1582 says a refused row is not saved when a remount reads it from a stale overlay', async () => {
+    ctx = await openFolder()
+    // Another tab queued this row and the server refused it; no change event reached this page.
+    const OTHER = SAVED + ' other tab'
+    sync.foreign(FOLDER, 'private_notes', OTHER, 5).status = 'conflict'
+    ctx!.beginRoute({ name: 'folder', params: { folderId: FOLDER } })
+    ctx!.setEntity('folder', folder(FOLDER))
+    bindField(ctx!, FOLDER)
+    await settle()
+    const w: World = { typed: OTHER, conflicted: true, review: [], words: 0, trace: [] }
+    expect(observe().status).toBe(REFUSED)
+    checkClaims(w, 'remount over a stale overlay')
+  })
+
   // #1583: a field bound again on unsaved text arms the ordinary save.
   it('#1583 arms the save of an unsaved edit after a same-Folder refresh', () =>
     runOrder(fixed(['edit', 'owner-replaced'])))

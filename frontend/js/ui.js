@@ -2444,6 +2444,8 @@ function prksReconcileSavedPrivateNote(family, ctx, settledSession, id, content)
     live.dirty = false;
     /* A field bound on the unsaved text said it was drafting (#1583); the save it waited for holds it now. */
     if (live.statusEl && live.statusEl.textContent === 'Drafting…') prksPrivateNotesShowSaved(live);
+    /* The row may have been refused while this field was drafting (#1582). */
+    void prksCheckPrivateNotesRefused(live).catch(function () {});
 }
 
 /* A locally settled Work save can outlive a cold-parked route generation.
@@ -3959,16 +3961,19 @@ function prksBindPrivateNotesField(entityType, entityId, ownerCtx) {
     if (refreshing) {
         void Promise.resolve(refreshing).then(function () {
             if (!ctx.isCurrent(editor.generation)) return;
-            if (editor.dirty) return;
-            if (document.activeElement === ta) return;
             const liveEditor = ctx.getResource && ctx.getResource('privateNotesEditor');
             if (liveEditor !== editor) return;
-            const live = shownEntity();
-            const next = prksPrivateNoteText(family, ctx, entityId, live && live.private_notes);
-            if (ta.value === next) return;
-            ta.value = next;
-            editor.shownText = next;
-        });
+            if (!editor.dirty && document.activeElement !== ta) {
+                const live = shownEntity();
+                const next = prksPrivateNoteText(family, ctx, entityId, live && live.private_notes);
+                if (ta.value !== next) {
+                    ta.value = next;
+                    editor.shownText = next;
+                }
+            }
+            /* The bind-time check read an older overlay; a row refused since then may show now (#1582). */
+            return prksCheckPrivateNotesRefused(editor);
+        }).catch(function () {});
     }
     family.bindSync(ctx);
 }
