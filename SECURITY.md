@@ -64,7 +64,7 @@ The `Dockerfile` pins each base image by tag and digest (`python:3.14-slim@sha25
 
 The image installs `qpdf` with APT from the Debian release of the base image. APT versions are not pinned: they follow Debian point releases and security updates. Each scan records their exact versions: the SPDX SBOM lists every Debian package with its version, and the job summary lists `qpdf` and each Debian package that it needs. The summary step, and the release SBOM check, fail when the SBOM has no version for a package that the `Dockerfile` installs with APT.
 
-When a GitHub release is published, the same workflow builds the image of the release tag and attaches its SPDX SBOM (`prks-runtime.spdx.json`) to the release. A read-only job builds the image, exports the SBOM, checks the APT versions and uploads the checked SBOM; a second job, the only one with `contents: write`, attaches it. Only a failure of the build, the SBOM export, the APT check or the attachment itself stops the asset. The advisory Grype scan also runs for the release, in parallel and as on any other run; it cannot block or skip the asset. The release does not get the Grype results, because the vulnerability database changes after the release. License attribution stays in the image (`LICENSE`, `THIRD_PARTY_NOTICES.md`, `requirements-licenses.json`), and the SBOM carries each package's declared license. Release builds do not freeze APT on `snapshot.debian.org`, and the image is not byte-reproducible.
+When a GitHub release is published, the same workflow builds the image of the release tag and attaches its SPDX SBOM (`prks-runtime.spdx.json`) to the release. A read-only job builds the image, exports the SBOM, checks the APT versions and uploads the checked SBOM; a second job, the only one with `contents: write`, makes a GitHub build provenance attestation for the SBOM and then attaches it. Only a failure of the build, the SBOM export, the APT check, the attestation or the attachment itself stops the asset. The advisory Grype scan also runs for the release, in parallel and as on any other run; it cannot block or skip the asset. The release does not get the Grype results, because the vulnerability database changes after the release. License attribution stays in the image (`LICENSE`, `THIRD_PARTY_NOTICES.md`, `requirements-licenses.json`), and the SBOM carries each package's declared license. Release builds do not freeze APT on `snapshot.debian.org`, and the image is not byte-reproducible.
 
 ## Supply-Chain Coverage
 
@@ -98,8 +98,10 @@ These rules apply to every workflow in `.github/workflows/`. `tests/test_workflo
 - A job with a write permission, and a job that runs for a release, MUST NOT restore a cache. Caches of pull-request runs stay in their pull-request scope, so they cannot reach master or release jobs.
 - Each container image in a workflow or in `docker-compose.yml` MUST be pinned by tag and digest. Every place that runs PostgreSQL uses the same pin.
 - Secrets go only to the step that needs them. A pull request from a fork gets no secrets and a read-only token. A job that uses the project automation token runs in the `project-automation` environment.
+- Grype and Dependency Review MUST stay advisory: they MUST NOT fail a pull request (`fail-build: false`, `warn-only: true`), and they are not required checks in branch protection. The maintainer decided this on 2026-11-30 (#861).
+- Only the release job that attaches the SBOM MAY have `id-token: write` and `attestations: write`. It attests the build provenance of the SBOM before it attaches it.
 
-The release SBOM has no provenance attestation. GitHub artifact attestations would need `id-token: write` and `attestations: write` in the release job; they are not enabled.
+Verify a downloaded release SBOM with `gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS`.
 
 ## Security Scope
 

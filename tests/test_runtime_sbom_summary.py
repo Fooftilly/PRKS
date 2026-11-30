@@ -369,7 +369,10 @@ class RuntimeSbomWorkflowTests(unittest.TestCase):
 
     def test_only_the_release_attachment_may_write(self) -> None:
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
-        self.assertEqual(self.jobs["release-sbom"]["permissions"], {"contents": "write"})
+        self.assertEqual(
+            self.jobs["release-sbom"]["permissions"],
+            {"contents": "write", "id-token": "write", "attestations": "write"},
+        )
         for name, job in self.jobs.items():
             if name != "release-sbom":
                 self.assertNotIn("permissions", job, name)
