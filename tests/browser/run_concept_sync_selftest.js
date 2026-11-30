@@ -1207,6 +1207,46 @@ async function aRenameAndAnAliasEditAreOneRow() {
     assert.deepEqual((await rowsFor(store, "SET_CONCEPT_IDENTITY"))[0].payload.name, "First Rename");
 }
 
+/* The alias limit holds for what is queued, after the name's key and
+ * repeated keys are dropped: renaming a Concept with 64 aliases to one of
+ * them, or to a new name, is not "too many aliases" (#1562 review). */
+async function theAliasLimitCountsWhatIsQueued() {
+    const id = "C-" + "7".repeat(32);
+    const full = Array.from({ length: 64 }, (_, i) => "Alias " + String(i).padStart(2, "0"));
+    const setup = function () {
+        const store = newStore();
+        globalThis.prksSync = { store: store };
+        globalThis.prksOfflineReadEntity = async (kind, entityId) => {
+            if (entityId !== id) return { value: null, source: "unavailable" };
+            if (kind === "concept-state") {
+                return { value: { concept_id: id, fields: { description: { value: "", revision: 0 } },
+                    identity: { name: "Systems", aliases: full.slice() }, identity_revision: 1,
+                    parent_ids: [], parents_revision: 0 }, source: "server" };
+            }
+            return { value: kind === "concept" ? { id, name: "Systems", description: "", aliases: full.slice() } : null,
+                source: kind === "concept" ? "server" : "unavailable" };
+        };
+        globalThis.prksOfflineInvalidateEntity = async () => true;
+        return store;
+    };
+    let store = setup();
+    await globalThis.updateConcept(id, { name: "Alias 05" }, { identityEdit: await globalThis.prksBeginConceptAliasesEdit(id) });
+    let [row] = await rowsFor(store, "SET_CONCEPT_IDENTITY");
+    assert.equal(row.payload.name, "Alias 05");
+    assert.equal(row.payload.aliases.length, 64, "63 aliases and the old name");
+    assert.ok(row.payload.aliases.includes("Systems") && !row.payload.aliases.includes("Alias 05"));
+
+    store = setup();
+    await globalThis.updateConcept(id, { name: "Fresh" }, { identityEdit: await globalThis.prksBeginConceptAliasesEdit(id) });
+    [row] = await rowsFor(store, "SET_CONCEPT_IDENTITY");
+    assert.deepEqual(row.payload, { name: "Fresh", aliases: full },
+        "at the limit the acknowledged old name is left to the server, which keeps it");
+
+    store = setup();
+    await assert.rejects(store.setConceptIdentity(id, "Systems", full.concat(["One more"]),
+        identityBase("Systems", full, 1)), /too many aliases/, "65 distinct aliases are still refused");
+}
+
 async function main() {
     await aConceptIsAValidParentImmediately();
     await aConceptNeedsAName();
@@ -1228,6 +1268,7 @@ async function main() {
     await everyConceptSessionFollowsTheEditItShowed();
     await aVanishedRowNeverLetsAStaleSaveIn();
     await aRenameAndAnAliasEditAreOneRow();
+    await theAliasLimitCountsWhatIsQueued();
     await aPendingRenameReachesEverySurfaceThatNamesIt();
     await anIdentityEditSurvivesAReload();
     await theParentSetIsASet();

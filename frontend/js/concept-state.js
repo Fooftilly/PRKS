@@ -572,11 +572,22 @@
      * does when it applies a rename. Queued with the row, so two unsent
      * renames (A to B, then B to C) keep what the first one kept. */
     function conceptRenameAliases(session, name) {
-        const key = root.prksConceptNameKey ||
-            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
-                ? require('./local-store.js').prksConceptNameKey : null);
+        const store = root.prksConceptNameKey ? root
+            : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./local-store.js') : null);
+        const key = store.prksConceptNameKey;
         const aliases = session.value.slice();
-        if (key(name) !== key(session.name)) aliases.push(session.name);
+        if (key(name) === key(session.name)) return aliases;
+        /* The acknowledged name the server adds itself: at the envelope
+         * limit it is left to the server rather than refused here. A name
+         * the server never held has to travel. */
+        const max = root.PRKS_LOCAL_CONCEPT_MAX_ALIASES || store.PRKS_LOCAL_CONCEPT_MAX_ALIASES;
+        const acknowledged = session.base && session.base.identity &&
+            key(session.base.identity.name) === key(session.name);
+        if (acknowledged && store.prksConceptIdentityRow(name, aliases.concat([session.name])).aliases.length > max) {
+            return aliases;
+        }
+        aliases.push(session.name);
         return aliases;
     }
 

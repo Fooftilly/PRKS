@@ -3166,10 +3166,6 @@
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Invalid concept identity.'));
             }
-            if (aliases.length > CONCEPT_MAX_ALIASES) {
-                return Promise.reject(localStoreError('invalid_envelope',
-                    'That is too many aliases.'));
-            }
             if (aliases.some(alias => typeof alias !== 'string')) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Each alias must be a string.'));
@@ -3178,6 +3174,12 @@
             if (!desired) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'A concept needs a name.'));
+            }
+            /* The envelope limit applies to what is queued: an alias the
+             * name's key or an earlier alias already holds is not sent. */
+            if (desired.aliases.length > CONCEPT_MAX_ALIASES) {
+                return Promise.reject(localStoreError('invalid_envelope',
+                    'That is too many aliases.'));
             }
             const desiredName = desired.name;
             const desiredAliases = desired.aliases;
