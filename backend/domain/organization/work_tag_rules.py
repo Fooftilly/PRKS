@@ -10,6 +10,7 @@ and Tag delete -- a relationship change and its revision always advance
 together.
 """
 import json
+from typing import Any
 
 MAX_TAG_ID_CHARS = 200
 
@@ -19,7 +20,7 @@ def scope_key(work_id, tag_id):
     return json.dumps([work_id, tag_id], ensure_ascii=True, separators=(",", ":"))
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     """Work-Tag payload and concurrency rules.
 
     A Work-Tag edit is optimistic-concurrency controlled, so a null
