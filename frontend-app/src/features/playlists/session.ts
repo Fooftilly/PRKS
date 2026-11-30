@@ -11,6 +11,7 @@ import PlaylistDetailRoute from './PlaylistDetailRoute.vue'
 import PlaylistIntentsProvider from './PlaylistIntentsProvider.vue'
 import PlaylistsIndexRoute from './PlaylistsIndexRoute.vue'
 import type { PlaylistIntentOwner } from './intents'
+import { registerPlaylistEditLeave } from './leave'
 import {
   buildPlaylistDetailProjection,
   buildPlaylistIndexProjection,
@@ -174,6 +175,7 @@ function isDetailEarlyRequest(
 
 export function registerPlaylistsBridge(target: Window = window): void {
   registerRouteWindowBridge(target)
+  registerPlaylistEditLeave(target)
   registerEarlyRoutePresenter(
     PLAYLISTS_FEATURE,
     (request, host) => {

@@ -1,10 +1,12 @@
 import type { InjectionKey } from 'vue'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
+import { syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
 
 /** Owning TabContext fields Playlist intents need. Not a second route model. */
 export interface PlaylistIntentOwner {
   tabId?: string
+  destroyed?: boolean
   generation?: number
   isCurrent?: (generation: number) => boolean
   lastResolvedRoute?: { name?: string; params?: { playlistId?: string } } | null
@@ -49,6 +51,10 @@ export interface PlaylistIntents {
   /** Current edit session. A later session means an older save must not settle it. */
   editSession(): number
   invalidateEditSession(): void
+  /** The form this owner shows; `changed` answers whether its draft differs from what Edit opened on. Returns its release. */
+  trackForm(changed: () => boolean): () => void
+  /** The form's draft changed: hold or release the browser leave warning. */
+  formChanged(): void
   /** Pin the field revisions the current edit session saves against. Call when Edit opens. */
   pinEditBase(playlistId: string, shown: PlaylistFieldDraft): void
   saveFields(
@@ -190,6 +196,14 @@ export function browserPlaylistIntents(
     invalidateEditSession() {
       bumpEditSession(owner)
       if (owner?.ui) owner.ui.playlistEditPin = null
+    },
+
+    trackForm(changed) {
+      return trackPlaylistEditForm(owner, changed)
+    },
+
+    formChanged() {
+      syncPlaylistEditLeaveGuard(owner)
     },
 
     pinEditBase(playlistId, shown) {

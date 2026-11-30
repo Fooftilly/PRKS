@@ -1,8 +1,8 @@
 /**
- * Generated event orders for the Playlist edit form (#1517, #400). The real
- * Playlist detail route, its intents, the TabContext, the canonical leave
- * preflight (`tab-leave.js`) and the right-panel Edit / Done handler
- * (`ui.js`) run against a Playlist double whose saves and reads answer only
+ * Generated event orders for the Playlist edit form (#1517, #400, #1584). The
+ * real Playlist detail route, its intents and leave guard, the TabContext, the
+ * canonical leave preflight (`tab-leave.js`) and the right-panel Edit / Done
+ * handler (`ui.js`) run against a Playlist double whose saves and reads answer only
  * when an event lets them.
  *
  * STATUS_CLAIMS says what each form status text claims and the evidence it
@@ -18,8 +18,9 @@ import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import tabLeaveSource from '../../../../frontend/js/tab-leave.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
+import { resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import { resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
-import { presentPlaylistDetail } from './session'
+import { registerPlaylistsBridge, presentPlaylistDetail } from './session'
 
 const FIELDS = ['title', 'description'] as const
 type Field = (typeof FIELDS)[number]
@@ -68,6 +69,8 @@ function serverPlaylist(): Playlist {
 
 let ctx: Ctx
 let confirms: number
+/** The answer of the unsaved-changes confirmation: Discard changes when true, else Keep editing. */
+let discard: boolean
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 4; i += 1) {
@@ -140,8 +143,6 @@ type World = {
   pressed: Draft | null
   words: number
   trace: EventName[]
-  /** Open defects this order checks without their gap allowance. */
-  strict: Set<string>
 }
 
 const same = (a: Draft, b: Draft) => FIELDS.every((field) => a[field] === b[field])
@@ -173,13 +174,8 @@ type Exit = {
   /** Leaves this way once; a prompt answers Keep editing, or Stay on the page. */
   probe: () => Promise<Outcome>
   accepts: (o: Outcome, w: World) => boolean
-  /** An open defect: what master shows instead. Generated orders accept it; its own sequence does not. */
-  gap?: { issue: string; shows: (o: Outcome, w: World) => boolean }
 }
 
-const UNGUARDED = '#1584'
-/** The same defect on reload and tab close, checked on its own. */
-const UNGUARDED_RELOAD = UNGUARDED + ' reload'
 const kept = (o: Outcome, w: World) => o.draft !== null && same(o.draft, w.typed)
 
 /**
@@ -198,8 +194,6 @@ const EXITS: Record<string, Exit> = {
     accepts: (o, w) => dirty(w)
       ? o.prompts === 1 && o.answer === 'rejected-unsaved-edit' && kept(o, w)
       : o.prompts === 0 && o.answer === null,
-    // No leave probe knows the Playlist form.
-    gap: { issue: UNGUARDED, shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null },
   },
 }
 
@@ -215,7 +209,6 @@ const DONE: Exit = {
   accepts: (o, w) => dirty(w)
     ? o.prompts === 1 && o.answer === 'stayed' && kept(o, w)
     : o.prompts === 0 && o.answer === null,
-  gap: { issue: '#400', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null },
 }
 
 /**
@@ -236,13 +229,10 @@ const RELOAD: Exit = {
   accepts: (o, w) => dirty(w)
     ? kept(o, w) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
     : o.prompts === 0 && o.answer === null,
-  gap: { issue: UNGUARDED_RELOAD, shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && o.draft === null },
 }
 
 function checkExit(name: string, exit: Exit, w: World, o: Outcome, after: string) {
-  if (exit.accepts(o, w)) return
-  const known = !!exit.gap && !w.strict.has(exit.gap.issue) && exit.gap.shows(o, w)
-  expect(known, `${after}: ${name}: ${exit.rule}; dirty ${dirty(w)}, showed ${JSON.stringify(o)}`).toBe(true)
+  expect(exit.accepts(o, w), `${after}: ${name}: ${exit.rule}; dirty ${dirty(w)}, showed ${JSON.stringify(o)}`).toBe(true)
 }
 
 type EventName =
@@ -445,9 +435,9 @@ async function check(w: World, after: string) {
   for (const [name, exit] of Object.entries(EXITS)) checkExit(name, exit, w, await exit.probe(), after)
 }
 
-async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
+async function runOrder(next: (w: World, step: number) => EventName | null): Promise<World> {
   const painted = { ...server.draft }
-  const w: World = { painted, editing: false, baseline: { ...painted }, pin: {}, typed: { ...painted }, submitted: null, pressed: null, words: 0, trace: [], strict: new Set(strict) }
+  const w: World = { painted, editing: false, baseline: { ...painted }, pin: {}, typed: { ...painted }, submitted: null, pressed: null, words: 0, trace: [] }
   await openPage()
   await check(w, 'open')
   for (let step = 1; ; step++) {
@@ -518,6 +508,7 @@ beforeAll(() => {
   win.eval(tabContextSource)
   win.eval(tabLeaveSource)
   win.eval(uiSource)
+  registerPlaylistsBridge(window)
   // The right panel itself is not under test; the page repaints through the classic painter.
   win.updatePanelContent = () => undefined
   win.prksRefreshPlaylistDetailMain = (owner: Ctx) => renderPlaylistDetail(owner, owner.getEntity('playlist'), owner.root)
@@ -525,7 +516,7 @@ beforeAll(() => {
   win.prksReloadPlaylistDetail = reloadPlaylistDetail
   win.prksConfirmUnsavedRouteLeave = async () => {
     confirms += 1
-    return false
+    return discard
   }
   /* Edit pins each shown field the server still holds, at its revision. */
   win.prksPinPlaylistEdit = async (_id: string, shownFields: Record<string, string>) => {
@@ -545,23 +536,15 @@ beforeEach(() => {
   saves = []
   reads = []
   confirms = 0
+  discard = false
 })
 
 afterEach(() => {
+  resetPageLeaveGuardForTests()
   resetRouteSurfaceForTests()
   win.prksDestroyAllTabContexts()
   document.body.innerHTML = ''
 })
-
-/**
- * An open defect's sequence. It MUST fail with exactly `failure` until the
- * fix lands; a pass, or any other error, fails the test.
- */
-function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
-  it(name, async () => {
-    await expect(run()).rejects.toThrow(failure)
-  })
-}
 
 describe('Playlist form tables', () => {
   it('cover every column of the issue with an event, an exit or a reason', () => {
@@ -571,21 +554,41 @@ describe('Playlist form tables', () => {
   })
 })
 
-describe('Playlist form defect sequences', () => {
-  // #400: the right panel's Done ends editing and drops a dirty form without asking.
-  // Expected to fail until #400 lands.
-  knownDefect('#400 asks before panel Done discards an unsaved edit',
-    /^open-edit edit done: done: panel Done asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
-    () => runOrder(fixed(['open-edit', 'edit', 'done']), ['#400']))
+describe('Playlist form sequences', () => {
+  // #400: the right panel's Done asks before it ends a dirty session; Keep editing keeps the form.
+  it('asks before panel Done discards an unsaved edit', () => runOrder(fixed(['open-edit', 'edit', 'done'])))
 
-  // #1584: no leave probe and no reload guard know the form. Expected to fail until #1584 lands.
-  knownDefect('#1584 asks before in-app leave discards an unsaved edit',
-    /^open-edit edit: navigate: in-app leave asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"title":"Course w1","description":"Lectures"\}\}/,
-    () => runOrder(fixed(['open-edit', 'edit']), [UNGUARDED]))
+  it('closes a dirty form on panel Done after Discard changes', async () => {
+    await runOrder(fixed(['open-edit', 'edit']))
+    discard = true
+    const before = confirms
+    ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+    await flush()
+    expect(confirms - before).toBe(1)
+    expect(formOpen()).toBe(false)
+    expect(ctx.ui.playlistEditing).toBe(false)
+    expect(server.draft.title).toBe('Course')
+  })
 
-  knownDefect('#1584 guards an unsaved edit on reload and tab close',
-    /^open-edit edit-description reload: reload: reload or tab close warns, or the reopened form keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
-    () => runOrder(fixed(['open-edit', 'edit-description', 'reload']), [UNGUARDED_RELOAD]))
+  // #1584: in-app leave asks through the canonical preflight; reload and tab close warn.
+  it('asks before in-app leave discards an unsaved edit', () => runOrder(fixed(['open-edit', 'edit'])))
+
+  it('approves in-app leave of a dirty form after Discard changes', async () => {
+    await runOrder(fixed(['open-edit', 'edit-description']))
+    discard = true
+    const before = confirms
+    expect(await win.prksTabLeave.assessOwner(ctx, '#/folders')).toBeNull()
+    expect(confirms - before).toBe(1)
+  })
+
+  it('guards an unsaved edit on reload and tab close', () => runOrder(fixed(['open-edit', 'edit-description', 'reload'])))
+
+  // Every step checks that a clean form leaves, reloads and closes without a prompt.
+  it('lets a clean form leave, reload and close without asking', () =>
+    runOrder(fixed(['open-edit', 'edit', 'type-back', 'reload'])))
+
+  it('releases the reload warning once the form is saved', () =>
+    runOrder(fixed(['open-edit', 'edit', 'save', 'save-lands', 'read', 'reload'])))
 
   it('closes a clean form on panel Done without asking', () => runOrder(fixed(['open-edit', 'edit', 'type-back', 'done'])))
 

@@ -3118,6 +3118,28 @@ const REGRESSIONS = {
         { kind: 'pl_open', tab: 'B', online: true },
         { kind: 'pl_save', tab: 'A', field: 'title', choice: 0, expect: 'queued' },
     ],
+    // #1566: tab B opens offline on tab A's unsent title, which then drains; a remote title
+    // follows. B's Save MUST be measured from its pin and MUST NOT replace an unsent edit B
+    // never showed. The issue's shrunk sequence, with its tabs and choices made explicit.
+    playlist_save_after_drained_shown_edit: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.5, expect: 'queued' },
+        { kind: 'pl_open', tab: 'B', online: false, expect: 'pinned' },
+        { kind: 'drain', fault: 'duplicate' },
+        { kind: 'remote', scope: 'playlist:title', choice: 0.5 },
+        { kind: 'pl_save', tab: 'B', field: 'title', choice: 0.5, expect: 'queued' },
+    ],
+    // #1566: the same sequence in one tab.
+    playlist_save_after_drained_own_edit: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.5, expect: 'queued' },
+        { kind: 'pl_open', tab: 'A', online: false, expect: 'pinned' },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'remote', scope: 'playlist:title', choice: 0.5 },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.5, expect: 'queued' },
+    ],
     // #1509: only the person-group-state write of a Group field ACK fails; the row MUST stay queued.
     group_state_kind_fails: [
         { kind: 'read' },

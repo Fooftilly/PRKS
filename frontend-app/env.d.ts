@@ -773,6 +773,8 @@ interface PrksVueGlobals {
   prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: () => boolean) => void
   prksReleasePageLeave?: (key: string) => void
   prksReleasePageLeaveTab?: (tabId: string) => void
+  /** The Playlist edit form's leave answer (`src/features/playlists/leave.ts`), asked by the right-panel Done. */
+  prksAssessPlaylistEditLeave?: (ctx: unknown) => Promise<import('./src/lifecycle/tab-leave').LeaveAssessResult>
   prksVueSyncWorkMetadataLeaveGuard?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void
 }
 

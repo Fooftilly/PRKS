@@ -95,6 +95,17 @@ watch(
   { immediate: true },
 )
 
+const FORM_FIELDS = ['title', 'description', 'original_url'] as const
+
+function formChanged(): boolean {
+  if (!editing.value) return false
+  return FORM_FIELDS.some((field) => draft.value[field] !== fieldBaseline.value[field])
+}
+
+const releaseForm = intents?.trackForm(formChanged)
+watch([draft, fieldBaseline, editing], () => intents?.formChanged(), { deep: true, flush: 'sync' })
+onBeforeUnmount(() => releaseForm?.())
+
 watch(
   () => playlist.value?.id || '',
   (id, previous) => {
