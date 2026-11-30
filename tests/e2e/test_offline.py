@@ -4712,6 +4712,10 @@ class OfflineArgumentTests(unittest.TestCase):
             "() => (typeof prksOfflineRuntimeState === 'function' ? prksOfflineRuntimeState() : null) === 'offline'",
             timeout=20000,
         )
+        # The pair read together survived the teardown: an offline Edit measures from it.
+        self.assertTrue(page.evaluate(
+            "id => window.createPrksOfflineStore().getEntity('argument-edit-base', id).then(v => !!v)",
+            argument_a), "the argument edit base did not survive the reload")
 
         mutations = []
 
