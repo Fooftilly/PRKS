@@ -33,14 +33,14 @@ export const IO_OWNERS = [
 const GLOBAL_NAMES = new Set(['window', 'globalThis', 'self']);
 const GLOBAL_KEYS = new Set(['fetch', 'XMLHttpRequest', 'indexedDB']);
 
-function memberKey(node) {
+export function memberKey(node) {
   if (!node || node.type !== 'MemberExpression') return null;
   if (!node.computed && node.property.type === 'Identifier') return node.property.name;
   if (node.computed && node.property.type === 'Literal') return node.property.value;
   return null;
 }
 
-function unwrap(node) {
+export function unwrap(node) {
   while (node && ['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression',
     'TSTypeAssertion', 'ChainExpression'].includes(node.type)) {
     node = node.expression;
@@ -65,8 +65,12 @@ function findVariable(name, scope) {
 // point: each round evaluates every reachable binding once, a binding still
 // in progress contributes what is known so far, and rounds repeat until no
 // binding gains a kind. Kinds only grow and there are two, so this ends fast.
-function kindsOf(node, sourceCode) {
-  const state = { known: new Map(), round: new Set(), changed: true };
+//
+// With `typedWindows`, a binding whose TypeScript annotation names `Window` or
+// `typeof globalThis` is a global too, as in `function register(target: Window)`.
+// `callKinds(call)`, when given, answers the kinds a call returns.
+export function kindsOf(node, sourceCode, { typedWindows = false, callKinds = null } = {}) {
+  const state = { known: new Map(), round: new Set(), changed: true, typedWindows, callKinds };
   let kinds = new Set();
   while (state.changed) {
     state.changed = false;
@@ -87,37 +91,50 @@ function evaluate(node, sourceCode, state) {
       return new Set([...follow(node.left), ...follow(node.right)]);
     case 'MemberExpression':
       return pathKinds(follow(node.object), [memberKey(node)]);
-    case 'Identifier': {
-      const binding = resolve(node, sourceCode);
-      if (binding === 'global') {
-        if (GLOBAL_NAMES.has(node.name)) return new Set(['global']);
-        return new Set(node.name === 'navigator' ? ['navigator'] : []);
-      }
-      const kinds = new Set();
-      // Every binding and write counts: over-reporting is safe, a bypass is not.
-      for (const target of binding ?? []) {
-        if (!state.round.has(target)) {
-          state.round.add(target);
-          const known = state.known.get(target) ?? new Set();
-          state.known.set(target, known);
-          for (const [pattern, value] of bindingSources(target)) {
-            const path = patternPath(pattern, target);
-            if (!path) continue;
-            for (const kind of pathKinds(follow(value), path)) {
-              if (!known.has(kind)) {
-                known.add(kind);
-                state.changed = true;
-              }
-            }
-          }
-        }
-        for (const kind of state.known.get(target)) kinds.add(kind);
-      }
-      return kinds;
-    }
+    case 'CallExpression':
+      return state.callKinds ? state.callKinds(node) : new Set();
+    case 'Identifier':
+      return identifierKinds(node, sourceCode, state, follow);
     default:
       return new Set();
   }
+}
+
+function identifierKinds(node, sourceCode, state, follow) {
+  const binding = resolve(node, sourceCode);
+  if (binding === 'global') {
+    if (GLOBAL_NAMES.has(node.name)) return new Set(['global']);
+    return new Set(node.name === 'navigator' ? ['navigator'] : []);
+  }
+  const kinds = new Set();
+  // Every binding and write counts: over-reporting is safe, a bypass is not.
+  for (const target of binding ?? []) {
+    if (!state.round.has(target)) {
+      state.round.add(target);
+      const known = state.known.get(target) ?? new Set();
+      state.known.set(target, known);
+      const gain = (kind) => {
+        if (known.has(kind)) return;
+        known.add(kind);
+        state.changed = true;
+      };
+      if (state.typedWindows && namesWindowType(target.typeAnnotation?.typeAnnotation)) gain('global');
+      for (const [pattern, value] of bindingSources(target)) {
+        const path = patternPath(pattern, target);
+        if (path) for (const kind of pathKinds(follow(value), path)) gain(kind);
+      }
+    }
+    for (const kind of state.known.get(target)) kinds.add(kind);
+  }
+  return kinds;
+}
+
+function namesWindowType(type) {
+  if (!type) return false;
+  if (type.type === 'TSIntersectionType' || type.type === 'TSUnionType') return type.types.some(namesWindowType);
+  if (type.type === 'TSTypeReference') return type.typeName.type === 'Identifier' && type.typeName.name === 'Window';
+  if (type.type === 'TSTypeQuery') return type.exprName.type === 'Identifier' && GLOBAL_NAMES.has(type.exprName.name);
+  return false;
 }
 
 /**
@@ -149,7 +166,7 @@ function variableTargets(variable) {
     ...variable.references.filter((ref) => ref.isWrite()).map((ref) => ref.identifier)];
 }
 
-function templateContainer(node) {
+export function templateContainer(node) {
   for (let current = node.parent; current; current = current.parent) {
     if (current.type === 'VExpressionContainer') return current;
   }
@@ -159,6 +176,12 @@ function templateContainer(node) {
 // The script parser of each linted file (`parserOptions.parser` for a Vue SFC),
 // used to analyze the scopes of template expressions.
 const scriptParsers = new WeakMap();
+
+/** Keeps the script parser of the file that `context` lints, for the template analysis. */
+export function useScriptParser(context) {
+  const scriptParser = context.languageOptions?.parserOptions?.parser;
+  if (scriptParser && typeof scriptParser.parseForESLint === 'function') scriptParsers.set(context.sourceCode, scriptParser);
+}
 const templateAnalyses = new WeakMap();
 
 /**
@@ -175,7 +198,7 @@ const templateAnalyses = new WeakMap();
  * identifiers differ from the template AST in either direction: the caller
  * then reports the expression instead of guessing.
  */
-function templateLocals(container, sourceCode) {
+export function templateLocals(container, sourceCode) {
   if (templateAnalyses.has(container)) return templateAnalyses.get(container);
   let locals;
   try {
@@ -391,7 +414,7 @@ function walk(node, visit, stop = () => false) {
 }
 
 // `typeof fetch` in a TypeScript type names the type only; it reads nothing at run time.
-function inTypeQuery(node) {
+export function inTypeQuery(node) {
   let current = node.parent;
   while (current && current.type === 'TSQualifiedName') current = current.parent;
   return Boolean(current && current.type === 'TSTypeQuery');
@@ -500,8 +523,7 @@ export const frontendIoOwnerPlugin = {
       create(context) {
         const allow = new Set(context.options[0]?.allow ?? []);
         const sourceCode = context.sourceCode;
-        const scriptParser = context.languageOptions?.parserOptions?.parser;
-        if (scriptParser && typeof scriptParser.parseForESLint === 'function') scriptParsers.set(sourceCode, scriptParser);
+        useScriptParser(context);
         const report = (node, api) => {
           if (!allow.has(api)) context.report({ node, messageId: 'owner', data: { api } });
         };

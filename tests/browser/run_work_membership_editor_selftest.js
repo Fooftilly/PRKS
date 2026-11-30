@@ -106,7 +106,6 @@ let playlistReads = 0;
 let folderGate = null;
 let playlistGate = null;
 let paints = 0;
-let refreshes = 0;
 
 global.fetchFolders = async function () { return []; };
 global.fetchWorkDetails = async function (id) {
@@ -139,8 +138,6 @@ global.createPlaylist = async function (title) {
 global.updatePanelContent = function () { paints += 1; };
 global.prksNavigate = function () { paints += 1; };
 global.prksAlertMessage = async function () {};
-global.__prksRefreshPlaylistSelects = async function () { refreshes += 1; };
-global.__prksRefreshAllPlaylistSelects = async function () { refreshes += 1; };
 global.prksEffectiveWorkTags = function (work) { return (work && work.tags) || []; };
 global.renderWorkTagsChips = function () { return '<span id="legacy-tags">Alpha</span>'; };
 const tagBase = { present: false, revision: 1 };
@@ -242,7 +239,6 @@ function resetCounts() {
     playlistWrites.length = 0;
     created.length = 0;
     paints = 0;
-    refreshes = 0;
 }
 
 async function mountFolder(ctx, work) {
@@ -334,8 +330,8 @@ async function newFolderDuringRead(geometry) {
     assert('new folder ' + geometry + ' does not write membership for stale Work A',
         folderWrites.length === 0, 'writes=' + folderWrites.length);
     assert('new folder ' + geometry + ' does not mutate or repaint Work B',
-        paints === 0 && refreshes === 0 && JSON.stringify(settled.victim.getEntity('work')) === settled.snapshot,
-        'paints=' + paints + ' refreshes=' + refreshes);
+        paints === 0 && JSON.stringify(settled.victim.getEntity('work')) === settled.snapshot,
+        'paints=' + paints);
     prksDestroyAllTabContexts();
 }
 
@@ -364,8 +360,8 @@ async function newPlaylistDuringRead(geometry) {
     assert('new playlist ' + geometry + ' does not write membership for stale Work A',
         playlistWrites.length === 0, 'writes=' + playlistWrites.length);
     assert('new playlist ' + geometry + ' does not mutate or repaint Work B',
-        paints === 0 && refreshes === 0 && JSON.stringify(settled.victim.getEntity('work')) === settled.snapshot,
-        'paints=' + paints + ' refreshes=' + refreshes);
+        paints === 0 && JSON.stringify(settled.victim.getEntity('work')) === settled.snapshot,
+        'paints=' + paints);
     prksDestroyAllTabContexts();
 }
 

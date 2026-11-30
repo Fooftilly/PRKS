@@ -16,8 +16,6 @@ export interface PlaylistSaveDeps {
     workId: string,
     still: () => boolean,
   ) => Promise<unknown>
-  refreshSelects: (playlistId: string) => Promise<void>
-  refreshAllSelects: (playlistId: string) => Promise<void>
   takeIndexCreateTabId: () => string
   returnToWorkModal: () => boolean
   closeModals: () => void
@@ -85,10 +83,6 @@ export function createPlaylistSaveGate() {
         }
       }
       deps.clearPendingIfSame(pending)
-      if (attachedWork) {
-        await deps.refreshSelects(newId)
-        await deps.refreshAllSelects(newId)
-      }
       // After the intentional close the shell is hidden; generation-only checks
       // still refuse a newer Create Playlist opening.
       if (!wasLive || !matchesOpening()) return
