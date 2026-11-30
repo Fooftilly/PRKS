@@ -137,6 +137,7 @@ PYRIGHT_TYPED_SLICE_STRICT = (
     "backend/storage/distribution.py",
     "backend/storage/errors.py",
     "backend/storage/file_lock.py",
+    "backend/storage/objects.py",
     "backend/storage/paths.py",
     "backend/storage/preflight.py",
     "backend/storage/resolver.py",
