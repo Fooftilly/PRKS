@@ -637,13 +637,17 @@
 
         /* A fenced value is stale: the merge starts from nothing, and once
          * it commits the entity is servable again. */
-        function mergeEntity(kind, id, merge) {
+        /* `since`, when given, is the generation the caller read at: a value
+         * an ACK or a sweep superseded after those reads began is not written. */
+        function mergeEntity(kind, id, merge, since) {
             const key = entityKey(kind, id);
+            const token = currentEntityGeneration(kind, id);
+            if (since !== undefined && since !== token) return Promise.resolve(false);
             if (!isEntityIneligible(kind, id)) {
-                return mergeEntityIfCurrent(kind, id, merge, currentEntityGeneration(kind, id));
+                return mergeEntityIfCurrent(kind, id, merge, token);
             }
             return mergeEntityIfCurrent(kind, id, function () { return merge(null); },
-                currentEntityGeneration(kind, id)).then(function (ok) {
+                token).then(function (ok) {
                 if (ok) ineligibleEntities.delete(key);
                 return ok;
             });
@@ -2629,6 +2633,17 @@
             return dropStaleKinds(['playlist', 'playlist-state', 'playlist-order-base']);
         }
 
+        /* Whether the kept order pair is older than `revision`, so an ACK
+         * with no order proves it stale. A pair read at or after it stays. A
+         * failed read is not "no older pair". */
+        async function orderPairOlderThan(id, revision) {
+            const held = await store.getEntity('playlist-order-base', id)
+                .then(function (row) { return row; }, function () { return undefined; });
+            if (held === undefined) return true;
+            const value = held && held.value;
+            return !!value && !(reconcileCore.isRevision(value.revision) && value.revision >= revision);
+        }
+
         /** A Playlist's order, as the server now has it. */
         async function reconcilePlaylistOrder(result, op) {
             if (!store || !await store.isAvailable()) return false;
@@ -2654,7 +2669,8 @@
                         !(held.revision < ackRevision)) return null;
                     return { playlist_id: id, work_ids: order.map(String), revision: ackRevision };
                 }, token)) return false;
-            } else if (moved && !await dropStaleEntity('playlist-order-base', id)) {
+            } else if (moved && await orderPairOlderThan(id, ackRevision) &&
+                !await dropStaleEntity('playlist-order-base', id)) {
                 return false;
             }
             /* Shared ordering rule (#1425): an older ACK touches nothing else. */
@@ -3900,6 +3916,7 @@
             operationOrder: operationOrderOf,
             cacheEntityIfCurrent: cacheEntityIfCurrent,
             mergeEntity: mergeEntity,
+            currentEntityGeneration: currentEntityGeneration,
             peekEntity: peekEntity,
             invalidateEntity: invalidateEntity,
             invalidateList: invalidateList,
@@ -3961,8 +3978,12 @@
     function prksOfflineCacheServerEntity(kind, id, value) {
         return production.cacheServerEntity(kind, id, value);
     }
-    function prksOfflineMergeEntity(kind, id, merge) {
-        return production.mergeEntity(kind, id, merge);
+    function prksOfflineMergeEntity(kind, id, merge, since) {
+        return production.mergeEntity(kind, id, merge, since);
+    }
+    /* The coherence generation of a cached entity, for a later `since` merge. */
+    function prksOfflineEntityGeneration(kind, id) {
+        return production.currentEntityGeneration(kind, id);
     }
     function prksOfflinePeekEntity(kind, id) {
         return production.peekEntity(kind, id);
@@ -4120,6 +4141,7 @@
         prksOfflineCacheServerEntity: prksOfflineCacheServerEntity,
         prksOfflineOperationOrder: op => production.operationOrder(op),
         prksOfflineMergeEntity: prksOfflineMergeEntity,
+        prksOfflineEntityGeneration: prksOfflineEntityGeneration,
         prksOfflinePeekEntity: prksOfflinePeekEntity,
         prksOfflineReconcileWorkTag: (result, op) => production.reconcileWorkTag(result, op),
         prksOfflineReconcileFolderTag: (result, op) => production.reconcileFolderTag(result, op),

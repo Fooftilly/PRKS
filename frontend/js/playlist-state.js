@@ -615,15 +615,25 @@
 
     /* Merged in one store transaction, so a newer pair another tab
      * published or acknowledged meanwhile is kept. */
-    async function cacheOrderBase(playlistId, base) {
+    /* `since` is the coherence generation captured before the reads began:
+     * a pair a reorder ACK or a membership sweep superseded meanwhile is not
+     * written. */
+    async function cacheOrderBase(playlistId, base, since) {
         if (typeof root.prksOfflineMergeEntity !== 'function') return;
         try {
             await root.prksOfflineMergeEntity(PLAYLIST_ORDER_BASE, playlistId, function (held) {
                 if (held && held.playlist_id === playlistId && reconcileCore.isRevision(held.revision) &&
                     held.revision > base.revision) return held;
                 return { playlist_id: playlistId, work_ids: base.work_ids.slice(), revision: base.revision };
-            });
+            }, since);
         } catch (_e) { /* the next online reorder writes it again */ }
+    }
+
+    function orderBaseGeneration(playlistId) {
+        try {
+            return typeof root.prksOfflineEntityGeneration === 'function'
+                ? root.prksOfflineEntityGeneration(PLAYLIST_ORDER_BASE, playlistId) : undefined;
+        } catch (_e) { return undefined; }
     }
 
     /**
@@ -649,6 +659,8 @@
         if (typeof playlistId !== 'string' || !playlistId) return null;
         const creating = pendingCreates(operations).find(op => op.entity_id === playlistId);
         if (creating) return { work_ids: [], revision: 0 };
+        /* Before any read: a pair superseded while they run is not kept. */
+        const since = orderBaseGeneration(playlistId);
         let state = null;
         let stateSource = null;
         try {
@@ -680,7 +692,7 @@
             after.value.order_revision !== state.order_revision) return null;
         const base = { work_ids: itemIds(playlist), revision: state.order_revision };
         if (Array.isArray(shown) && !sameIds(shown.map(String), base.work_ids)) return null;
-        await cacheOrderBase(playlistId, base);
+        await cacheOrderBase(playlistId, base, since);
         return base;
     }
 

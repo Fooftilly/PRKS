@@ -1219,6 +1219,13 @@ async function dragItem(device, choose) {
         throw new Error('a reorder paired ' + JSON.stringify(observed.work_ids) + ' with revision ' + observed.revision +
             ', which the server never held together');
     }
+    /* `shown` is the cached detail with the pending reorder and memberships
+     * over it: the base MUST be the acknowledged order under them. */
+    const acknowledged = cached.value.items.map(item => item.id);
+    if (!sameList(observed.work_ids, acknowledged)) {
+        throw new Error('a reorder was measured from ' + JSON.stringify(observed.work_ids) + ', not the order ' +
+            JSON.stringify(acknowledged) + ' the page rendered');
+    }
     const own = (await device.store.listOperations()).find(op => unsettled(op) && scopeOf(op) === ORDER);
     if (own ? !sameList(own.payload.work_ids, dragged) : !sameList(dragged, observed.work_ids)) {
         throw new Error('a reorder queued ' + JSON.stringify(own ? own.payload.work_ids : null) + ', not ' +
@@ -1277,9 +1284,15 @@ async function deleteRecord(device, what, choose) {
     const naming = op => op.entity_id === id || (op.payload && op.payload[key] === id);
     const unsent = op => op.status === 'pending' && !op.attempt_count;
     const mine = rows.filter(naming);
-    if (mine.some(op => op.operation === (folder ? 'CREATE_FOLDER' : 'CREATE_PLAYLIST')) && mine.every(unsent) &&
-        after.some(naming)) {
+    const neverSent = mine.some(op => op.operation === (folder ? 'CREATE_FOLDER' : 'CREATE_PLAYLIST')) &&
+        mine.every(unsent);
+    if (neverSent && after.some(naming)) {
         throw new Error('a ' + what + ' delete of a never-sent create left ' + after.find(naming).operation + ' queued');
+    }
+    /* Any other record may exist on the server: its delete MUST be queued. */
+    const deletion = folder ? 'DELETE_FOLDER' : 'DELETE_PLAYLIST';
+    if (!neverSent && !after.some(op => op.operation === deletion && op.entity_id === id)) {
+        throw new Error('a ' + what + ' delete of a record the server may hold queued no ' + deletion);
     }
     return trackOwed(device, 'delete:' + id);
 }
@@ -1857,9 +1870,13 @@ function chooser(step) {
 }
 
 function remoteStep(device, step, choose) {
+    const membership = device.server.memberships.get(WORK);
+    const left = membership.playlist;
     device.server.remoteEdit(step.scope, choose);
-    /* Moving W-1 changes the order of the Playlists it leaves and joins too. */
-    for (const scope of step.scope === WORK_PLAYLIST ? [step.scope, ORDER, 'order:*'] : [step.scope]) {
+    /* Moving W-1 changes the order of the Playlists it leaves and joins too:
+     * PL-1's only when the move left or joined it. */
+    const moved = [step.scope, 'order:*'].concat([left, membership.playlist].includes(PLAYLIST) ? [ORDER] : []);
+    for (const scope of step.scope === WORK_PLAYLIST ? moved : [step.scope]) {
         device.remoteTouched.add(scope);
         device.remoteSinceRead.add(scope + '|detail');
         device.remoteSinceRead.add(scope + '|projection');
