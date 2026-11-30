@@ -111,6 +111,8 @@ async function seed(order) {
         description: {value: "Old description", revision: 0},
         original_url: {value: "", revision: 0},
     }});
+    // The order and its revision an online read held together, which an offline drag measures from.
+    await putEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W1, W2], revision: 0});
     for (const id of [W1, W2, OTHER]) {
         await putEntity("work", id, {id, playlist_id: id === OTHER ? null : ID});
     }
@@ -261,6 +263,8 @@ async function main() {
         assert.deepEqual(envelope.payload.work_ids, [W2, W1]);
         assert.deepEqual(detail.items.map(x => x.id), [W2, W1]);
         assert.equal(state.order_revision, 1);
+        assert.deepEqual((await cache.getEntity("playlist-order-base", ID)).value,
+            {playlist_id: ID, work_ids: [W2, W1], revision: 1}, "the order base moves along its own ACK");
         assert.equal(await cache.getList("playlists:index"), null,
             "reorder fences stale index, not detail");
         assert(await cache.getEntity("work", W1), "reorder keeps member Work");

@@ -2252,6 +2252,20 @@ not hold is ignored, and one it holds that the order omitted keeps its relative
 place at the end. That is the rule `reorder_playlist` has always applied, and a
 second one would make the same drag mean two different things.
 
+### A drag is measured from one order pair
+
+The order and its revision come from two reads (the detail and
+`/api/playlists/{id}/sync-state`), so they are a base only when this device
+read them as one pair. Online, `prksAcknowledgedPlaylistOrder` reads the
+revision, the detail and the revision again; the pair counts only when the
+revision did not move, and it is kept as `playlist-order-base`. Offline, the
+base is that kept pair, and only while the cached detail the page shows holds
+the same order. Two separate cached reads could put a newer order beside an
+older revision, and the drag would conflict with an order the user already
+saw. The reverse could overwrite a reorder the user never saw. The ACK of
+this device's own reorder moves the pair along it, also when a newer read
+holds the revision (#1465).
+
 ### Which playlist a video is in is a field on the WORK
 
 A video is in at most one playlist -- `add_work_to_playlist` has always deleted
@@ -2268,7 +2282,14 @@ would still look current.
 
 Its acknowledgement carries the playlist's TITLE, because a cached Work detail
 renders it and a client whose playlist catalogue does not hold that playlist
-could not build the row without it.
+could not build the row without it. It names only the playlist the video
+joined, and neither order revision, so the client drops every cached
+playlist detail, order revision and order pair before the row retires.
+
+A Playlist rename stales the cached Work of each member. Its acknowledgement
+does not name them: the client drops the Works the cached detail lists and
+every cached Work whose `playlist_id` is that playlist, since the detail may
+be gone or older than a video's move into it (#1465).
 
 ### A video's title is not a Playlist field
 
@@ -2287,6 +2308,11 @@ playlist" can discover it was overtaken.
 Deleting cancels every unsynchronized operation naming the playlist that was
 never attempted -- including a video added TO it, which is work the deletion
 would only undo.
+
+The client finds the released members the same way as for a rename: the
+cached detail, and every cached Work or membership revision that names the
+playlist. It clears each Work's playlist and drops its membership revision
+(#1465).
 
 ### `DELETE_PLAYLIST` is offered from Playlist detail
 

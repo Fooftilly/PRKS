@@ -10,7 +10,13 @@ function loadTopLevelFunction(source, name) {
     let at = source.indexOf('async ' + marker);
     if (at < 0) at = source.indexOf(marker);
     if (at < 0) throw new Error('missing production wrapper ' + name);
-    const brace = source.indexOf('{', at);
+    /* The body starts after the parameter list, which may hold `= {}` defaults. */
+    let close = source.indexOf('(', at);
+    for (let parens = 0; close < source.length; close++) {
+        if (source[close] === '(') parens++;
+        if (source[close] === ')' && --parens === 0) break;
+    }
+    const brace = source.indexOf('{', close);
     let depth = 0;
     for (let i = brace; i < source.length; i++) {
         if (source[i] === '{') depth++;

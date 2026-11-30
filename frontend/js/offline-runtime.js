@@ -2522,17 +2522,17 @@
             if (field === 'title' && result.changed) {
                 /* `get_work()` embeds `playlist_title`, so renaming a playlist
                  * stales the cached Work of every video in it. Unlike the
-                 * Folder family the acknowledgement does not name the members
-                 * -- the detail this device holds does, and when it holds none
-                 * there is nothing cached to be wrong. */
-                const items = held && held.value && Array.isArray(held.value.items)
-                    ? held.value.items : [];
-                let worksDropped = true;
-                for (let i = 0; i < items.length; i += 1) {
-                    const workId = items[i] && items[i].id;
-                    if (workId && !await invalidateEntity('work', workId)) worksDropped = false;
+                 * Folder family the acknowledgement does not name the members.
+                 * The detail this device holds names some, and every cached
+                 * Work that shows this playlist names itself: the detail may
+                 * be gone or older than a video's move into it. */
+                const members = await playlistMembers(id, held, ['work']);
+                /* A failed read is not "no Work shows it". */
+                let worksDropped = !!members;
+                for (const workId of members || []) {
+                    if (!await invalidateEntity('work', workId)) worksDropped = false;
                 }
-                if (items.length) {
+                if (members && members.size) {
                     prksOfflineMarkWorksBrowseChanged();
                     prksOfflineMarkRecentChanged();
                     prksOfflineMarkRecentlyAddedChanged();
@@ -2579,12 +2579,16 @@
                     return Object.assign({}, work, { playlist_id: playlistId, playlist_title: playlistTitle });
                 })) return false;
             if (!result.changed) return true;
-            /* Both playlists' contents and order changed, and this device does
-             * not know which playlist the video left -- the answer names only
-             * where it landed. Their cached details and the index go stale
-             * together, which is what the Playlists domain covers. */
+            /* Both playlists' contents and order changed, and the answer names
+             * only where the video landed. Their cached details and the index
+             * go stale together, which is what the Playlists domain covers. */
             prksOfflineMarkPlaylistsChanged();
-            return true;
+            /* Each order revision moved too, by an amount this device cannot
+             * state, so every cached order pair MUST be gone before the row
+             * retires: kept, the next reorder would be measured from it. The
+             * sweep above is not waited for, and a projection that names the
+             * playlist the video left may itself be gone. */
+            return dropStaleKinds(['playlist', 'playlist-state', 'playlist-order-base']);
         }
 
         /** A Playlist's order, as the server now has it. */
@@ -2593,7 +2597,24 @@
             const id = result.playlist_id;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const ackRevision = result.server_revision;
-            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            const order = Array.isArray(result.work_ids) ? result.work_ids : null;
+            /* The pair this write was measured from moves along it, even when
+             * a later read holds a newer revision: left behind, the next
+             * reorder would conflict with this one. The answer is a pair the
+             * server held. Without the order it names no pair, and the base
+             * the write left behind goes. */
+            if (order) {
+                const token = currentEntityGeneration('playlist-order-base', id) + 1;
+                entityCoherence.set(entityKey('playlist-order-base', id), token);
+                if (!await mergeEntityIfCurrent('playlist-order-base', id, function (held) {
+                    if (!held || held.playlist_id !== id || held.revision !== op.base_revision ||
+                        !(held.revision < ackRevision)) return null;
+                    return { playlist_id: id, work_ids: order.map(String), revision: ackRevision };
+                }, token)) return false;
+            } else if (result.changed && !await dropStaleEntity('playlist-order-base', id)) {
+                return false;
+            }
+            /* Shared ordering rule (#1425): an older ACK touches nothing else. */
             if (superseded(ackRevision, await heldRevision('playlist-state', id,
                 state => state.order_revision))) return true;
             if (!await patchEntity('playlist-state', id, function (state) {
@@ -2606,7 +2627,6 @@
              * against what it actually holds -- so the cached detail is patched
              * into that order rather than dropped, and an offline device keeps
              * its playlist page. */
-            const order = Array.isArray(result.work_ids) ? result.work_ids : null;
             if (order && typeof root.prksApplyPlaylistOrder === 'function') {
                 const ordered = playlist => root.prksApplyPlaylistOrder(playlist.items, order);
                 const ids = items => JSON.stringify(items.map(item => item && item.id));
@@ -2631,24 +2651,39 @@
             return true;
         }
 
+        /* The videos a Playlist holds, as far as this device's cache knows:
+         * those its cached detail lists, and every cached record of `kinds`
+         * that names the Playlist itself. The detail may be gone, or older
+         * than a video's move into it. Null when a cache read failed. */
+        async function playlistMembers(id, held, kinds) {
+            const items = held && held.value && Array.isArray(held.value.items) ? held.value.items : [];
+            const members = new Set(items.map(item => item && item.id).filter(Boolean));
+            if (typeof store.getEntitiesByKind !== 'function') return members;
+            for (let i = 0; i < kinds.length; i += 1) {
+                const rows = await store.getEntitiesByKind(kinds[i]).catch(function () { return null; });
+                if (!Array.isArray(rows)) return null;
+                rows.forEach(function (row) {
+                    if (row && row.value && row.value.playlist_id === id) members.add(row.id);
+                });
+            }
+            return members;
+        }
+
         /**
          * A Playlist the server has removed.
          *
          * Its memberships went with it, so every video it held loses its
-         * `playlist_title` -- and this device knows exactly which ones from the
-         * detail it cached.
+         * `playlist_title`, found as `playlistMembers` finds them.
          */
         async function reconcileDeletedPlaylist(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
             const cached = await store.getEntity('playlist', id)
                 .catch(function () { return null; });
-            const items = cached && cached.value && Array.isArray(cached.value.items)
-                ? cached.value.items : [];
-            for (let i = 0; i < items.length; i += 1) {
-                const workId = items[i] && items[i].id;
-                if (!workId) continue;
-                /* The detail is the only list of members, so it stays for the retry. */
+            /* The detail is dropped last, so a retry still finds its members. */
+            const members = await playlistMembers(id, cached, ['work', 'work-playlist-state']);
+            if (!members) return false;
+            for (const workId of members) {
                 if (!await patchEntity('work', workId, function (work) {
                     if (!work || work.id !== workId || work.playlist_id !== id) return null;
                     return Object.assign({}, work,
@@ -2662,7 +2697,8 @@
                     return false;
                 }
             }
-            return dropStaleEntities([['playlist', id], ['playlist-state', id], ['playlist-edit-base', id]]);
+            return dropStaleEntities([['playlist', id], ['playlist-state', id], ['playlist-edit-base', id],
+                ['playlist-order-base', id]]);
         }
 
         /* ---- the Tag vocabulary ------------------------------------------ */
@@ -3358,6 +3394,17 @@
                 fenceEntity(kind, id);
                 return false;
             });
+        }
+
+        /* Every cached record of `kinds`, for a change that stales records
+         * this device cannot name. True only when every sweep committed. */
+        async function dropStaleKinds(kinds) {
+            let dropped = true;
+            for (let i = 0; i < kinds.length; i += 1) {
+                if (!await Promise.resolve(store.deleteEntitiesByKind(kinds[i]))
+                    .catch(function () { return false; })) dropped = false;
+            }
+            return dropped;
         }
 
         /* dropStaleEntity for every pair; true only when all of them went. */

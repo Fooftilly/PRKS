@@ -183,7 +183,11 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
         at = self.state.index('async function acknowledgedPlaylistOrder(')
         order = self.state[at: self.state.index('\n    }', at)]
         self.assertIn("return { work_ids: [], revision: 0 }", order)
-        self.assertIn('if (!state) return null', order)
+        # The order and its revision are one pair: read together online, or
+        # the pair kept from such a read while the page shows that order.
+        self.assertIn("if (!state || playlistSource !== 'server') return null", order)
+        self.assertIn('after.value.order_revision !== state.order_revision) return null', order)
+        self.assertIn('return held && sameIds(held.work_ids, itemIds(playlist)) ? held : null', order)
 
     def test_a_pending_deletion_is_a_tombstone(self):
         at = self.state.index('function effectivePlaylists(')

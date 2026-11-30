@@ -459,6 +459,11 @@
             if (!a || !b || a.revision !== b.revision) base[name] = null;
         }
         await cacheEditBase(playlistId, base);
+        /* The same reads hold the order as one pair when its revision held too,
+         * so an offline drag after an online Edit has a base. */
+        if (Array.isArray(playlist.items) && after.value.order_revision === state.order_revision) {
+            await cacheOrderBase(playlistId, { work_ids: itemIds(playlist), revision: state.order_revision });
+        }
         return base;
     }
 
@@ -592,34 +597,87 @@
         return out;
     }
 
+    /* The kind under which an order read as one pair is kept for offline reordering. */
+    const PLAYLIST_ORDER_BASE = 'playlist-order-base';
+
+    const itemIds = playlist => playlist.items.map(item => String(item && item.id));
+    const sameIds = (a, b) => a.length === b.length && a.every((id, index) => id === b[index]);
+
+    async function cachedOrderBase(playlistId) {
+        let held = null;
+        try {
+            held = typeof root.prksOfflinePeekEntity === 'function'
+                ? await root.prksOfflinePeekEntity(PLAYLIST_ORDER_BASE, playlistId) : null;
+        } catch (_e) { held = null; }
+        if (!held || held.playlist_id !== playlistId || !Array.isArray(held.work_ids) ||
+            !reconcileCore.isRevision(held.revision)) return null;
+        return { work_ids: held.work_ids.map(String), revision: held.revision };
+    }
+
+    /* Merged in one store transaction, so a newer pair another tab
+     * published or acknowledged meanwhile is kept. */
+    async function cacheOrderBase(playlistId, base) {
+        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        try {
+            await root.prksOfflineMergeEntity(PLAYLIST_ORDER_BASE, playlistId, function (held) {
+                if (held && held.playlist_id === playlistId && reconcileCore.isRevision(held.revision) &&
+                    held.revision > base.revision) return held;
+                return { playlist_id: playlistId, work_ids: base.work_ids.slice(), revision: base.revision };
+            });
+        } catch (_e) { /* the next online reorder writes it again */ }
+    }
+
     /**
      * The ACKNOWLEDGED order an edit is measured against: `{work_ids, revision}`.
      *
      * A playlist created here and never sent has an empty order at revision 0,
      * which is genuinely known rather than guessed -- nothing else can have
      * written to an id no other device has seen.
+     *
+     * The order and its revision come from two reads, so they are a base
+     * only when this device read them as one pair: online, the order revision
+     * did not move across the record read. Offline it is the pair last read
+     * that way, and only while the cached detail the page shows holds that
+     * same order. A pair of separate cached reads could put a newer order
+     * beside an older revision, or the reverse, and the drag would overwrite
+     * an order the user never saw.
      */
     async function acknowledgedPlaylistOrder(playlistId, operations) {
         if (typeof playlistId !== 'string' || !playlistId) return null;
         const creating = pendingCreates(operations).find(op => op.entity_id === playlistId);
         if (creating) return { work_ids: [], revision: 0 };
         let state = null;
+        let stateSource = null;
         try {
             const result = await readPlaylistState(playlistId);
             state = result && result.value;
+            stateSource = result && result.source;
         } catch (_e) { state = null; }
-        if (!state) return null;
         let playlist = null;
+        let playlistSource = null;
         try {
             const cached = await root.prksOfflineReadEntity('playlist', playlistId,
-                '/api/playlists/' + encodeURIComponent(playlistId), {});
+                '/api/playlists/' + encodeURIComponent(playlistId),
+                /* A record read joined to an older flight would predate the revision. */
+                stateSource === 'server' ? { requestPolicy: { dedupe: false } } : {});
             playlist = cached && cached.value;
+            playlistSource = cached && cached.source;
         } catch (_e) { playlist = null; }
         if (!playlist || !Array.isArray(playlist.items)) return null;
-        return {
-            work_ids: playlist.items.map(item => String(item && item.id)),
-            revision: state.order_revision,
-        };
+        if (stateSource !== 'server') {
+            const held = await cachedOrderBase(playlistId);
+            return held && sameIds(held.work_ids, itemIds(playlist)) ? held : null;
+        }
+        if (!state || playlistSource !== 'server') return null;
+        let after = null;
+        try {
+            after = await readPlaylistState(playlistId, { requestPolicy: { dedupe: false } });
+        } catch (_e) { after = null; }
+        if (!after || after.source !== 'server' || !after.value ||
+            after.value.order_revision !== state.order_revision) return null;
+        const base = { work_ids: itemIds(playlist), revision: state.order_revision };
+        await cacheOrderBase(playlistId, base);
+        return base;
     }
 
     /** The acknowledged playlist a Work is in: `{playlist_id, revision}` or null. */
