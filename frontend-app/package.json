@@ -31,7 +31,7 @@
     "@atlaskit/pragmatic-drag-and-drop": "4.0.0",
     "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.2.1",
     "@floating-ui/dom": "1.8.0",
-    "@tanstack/vue-query": "5.108.2",
+    "@tanstack/vue-query": "5.108.3",
     "@vueuse/core": "15.1.0",
     "vue": "3.5.46"
   },
@@ -47,7 +47,7 @@
     "axe-core": "4.14.1",
     "eslint": "10.15.0",
     "eslint-plugin-vue": "10.12.1",
-    "fast-check": "4.10.3",
+    "fast-check": "4.11.0",
     "jsdom": "31.0.1",
     "knip": "6.49.0",
     "openapi-typescript": "7.13.0",
