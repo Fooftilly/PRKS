@@ -924,6 +924,11 @@ async function aRenameSavesFromItsPromptSession() {
         "the rename keeps the unsent aliases, and the name it showed as an alias");
     assert.equal(rows[0].base_revision, 0);
     await assert.rejects(globalThis.updateConcept(id, { name: "No session" }), /needs the identity its prompt opened on/);
+    /* Refused before any write: a definition sent with it is not queued. */
+    const queued = await store.listOperations();
+    await assert.rejects(globalThis.updateConcept(id, { description: "Sent with a rename", name: "No session" }),
+        /needs the identity its prompt opened on/);
+    assert.deepEqual(await store.listOperations(), queued, "a rename without its session writes nothing");
 
     const stale = await globalThis.prksBeginConceptAliasesEdit(id);
     const other = await globalThis.prksBeginConceptAliasesEdit(id);

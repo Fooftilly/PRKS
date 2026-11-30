@@ -1201,6 +1201,8 @@ async function checkConcept(device) {
     const state = await cache.getEntity('concept-state', CONCEPT);
     const list = await cache.getList('concepts:index');
     const row = list && list.value.find(r => r && r.id === CONCEPT);
+    /* Only the whole catalogue may be evicted: a kept one MUST list C-1. */
+    if (list && !row) throw new Error('a cached Concept catalogue lost its Concept');
     const graph = await cache.getEntity('research-graph-core', 'snapshot');
     /* A retained Graph snapshot MUST keep the seeded node; only the whole
      * snapshot may be evicted. */

@@ -1226,6 +1226,15 @@ async function createConcept(payload) {
 async function updateConcept(id, payload, options) {
     const src = payload && typeof payload === 'object' ? payload : {};
     const session = options && options.definitionEdit;
+    /* `options.identityEdit` is the session `prksBeginConceptAliasesEdit`
+     * returned when the Rename prompt opened, with the name it showed. A
+     * base read now could hold a name another device gave that the prompt
+     * never showed, and the rename would replace it. Without it nothing is
+     * written, not even a definition sent with the name. */
+    const identityEdit = options && options.identityEdit;
+    if (Object.prototype.hasOwnProperty.call(src, 'name') && !identityEdit) {
+        throw new Error('A rename needs the identity its prompt opened on.');
+    }
     const ops = typeof prksDurableOperationsOrNone === 'function'
         ? await prksDurableOperationsOrNone() : [];
     if (Object.prototype.hasOwnProperty.call(src, 'description')) {
@@ -1254,14 +1263,9 @@ async function updateConcept(id, payload, options) {
         }
     }
     if (Object.prototype.hasOwnProperty.call(src, 'name')) {
-        /* `options.identityEdit` is the session `prksBeginConceptAliasesEdit`
-         * returned when the Rename prompt opened, with the name it showed. A
-         * base read now could hold a name another device gave that the prompt
-         * never showed, and the rename would replace it. The alias set the
-         * session showed travels with the name it showed added, as the server
-         * adds the old name when the name moves (prksConceptRenameAliases). */
-        const identityEdit = options && options.identityEdit;
-        if (!identityEdit) throw new Error('A rename needs the identity its prompt opened on.');
+        /* The alias set the session showed travels with the name it showed
+         * added, as the server adds the old name when the name moves
+         * (prksConceptRenameAliases). */
         const observed = await prksConceptAliasesSaveBase(id, identityEdit, ops);
         if (!observed) throw prksConceptBaseUnavailable();
         try {

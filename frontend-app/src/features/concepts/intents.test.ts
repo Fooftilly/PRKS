@@ -490,6 +490,42 @@ describe('browserConceptIntents', () => {
         })
       }
     }
+    it('a route the pane navigated to is not held up by the read of the route it left', async () => {
+      installHost()
+      let answer: (value: ConceptAliasesEdit) => void = () => {}
+      window.prksBeginConceptAliasesEdit = vi.fn(() => new Promise<ConceptAliasesEdit>(resolve => { answer = resolve }))
+      window.putConceptParents = vi.fn(async () => ({}))
+      window.prksNavigate = vi.fn()
+      let generation = 1
+      const owner = { tabId: 'a', isCurrent: (g: number) => g === generation }
+      const rename = browserConceptIntents(owner, 1).rename(concept({ id: 'A' }))
+      await flush()
+      generation = 2
+      const parents = browserConceptIntents(owner, 2).editParents(concept({ id: 'B' }))
+      await vi.waitFor(() => expect(shown()).toBe('Parent concepts'))
+      await type('P2')
+      answer(aliasSession('One', [], 0))
+      await rename
+      await nextTick()
+      /* The left route's Rename opens nothing over it. */
+      expect(shown()).toBe('Parent concepts')
+      ok()
+      await parents
+      expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+    })
+    it("Create opens nothing over another pane's dialog", async () => {
+      installHost()
+      window.prksCreateConceptFlow = vi.fn(async () => null)
+      window.putConceptParents = vi.fn(async () => ({}))
+      const parents = browserConceptIntents(pane('b'), 1).editParents(concept({ id: 'B' }))
+      await type('P2')
+      await browserConceptIntents(pane('a'), 1).create()
+      expect(window.prksCreateConceptFlow).not.toHaveBeenCalled()
+      expect(shown()).toBe('Parent concepts')
+      ok()
+      await parents
+      expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+    })
     it("a Delete error in pane A opens nothing once A is no longer current", async () => {
       installHost()
       let reject: (err: Error) => void = () => {}
@@ -515,6 +551,20 @@ describe('browserConceptIntents', () => {
       expect(window.prksAlertDialog).not.toHaveBeenCalled()
       await remove
     })
+  })
+
+  it('types a rename and an alias save so each needs its session', () => {
+    /* vue-tsc checks this file: each call below MUST stay a type error. */
+    const calls = [
+      // @ts-expect-error a rename without the session its prompt opened on
+      () => window.updateConcept?.('C1', { name: 'X' }),
+      // @ts-expect-error a definition sent with a rename still needs the session
+      () => window.updateConcept?.('C1', { description: 'D', name: 'X' }, {}),
+      // @ts-expect-error an alias save without its session
+      () => window.putConceptAliases?.('C1', ['A']),
+      () => window.updateConcept?.('C1', { description: 'D' }),
+    ]
+    expect(calls).toHaveLength(4)
   })
 
   describe('the Rename notice names what changed', () => {

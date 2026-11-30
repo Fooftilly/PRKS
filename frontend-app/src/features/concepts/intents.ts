@@ -176,21 +176,29 @@ function requireDurableApi<T>(fn: T | undefined, label: string): T {
 /* Rename, Definition and Aliases open their prompt only after a read, so a
  * click during that read could open a second dialog, and the delayed prompt
  * would then displace it (ModalHost keeps one) and discard its draft. One
- * Concept mutation dialog of any kind runs per route owner until it settles;
- * a click on another meanwhile is ignored. */
-const busyOwners = new WeakSet<object>()
+ * Concept mutation dialog of any kind runs per route owner and generation
+ * until it settles; a click on another meanwhile is ignored. A route the pane
+ * has since navigated to is a new generation and is not held up: the older
+ * intent checks its ownership before it opens or writes anything. */
+const busyOwners = new WeakMap<object, Set<number>>()
 
 async function oneDialogPerOwner(
   owner: ConceptIntentOwner | null | undefined,
+  generation: number,
   run: () => Promise<void>,
 ): Promise<void> {
   if (!owner) return run()
-  if (busyOwners.has(owner)) return
-  busyOwners.add(owner)
+  let held = busyOwners.get(owner)
+  if (!held) {
+    held = new Set()
+    busyOwners.set(owner, held)
+  }
+  if (held.has(generation)) return
+  held.add(generation)
   try {
     await run()
   } finally {
-    busyOwners.delete(owner)
+    held.delete(generation)
   }
 }
 
@@ -201,7 +209,8 @@ export function browserConceptIntents(
   const intents: ConceptIntents = {
     async create(initialName) {
       const flow = window.prksCreateConceptFlow
-      if (typeof flow !== 'function') return
+      /* Its name prompt opens at once: never over another pane's dialog. */
+      if (typeof flow !== 'function' || anotherDialogOpen()) return
       await flow(initialName, {
         tabId: owner?.tabId,
         generation,
@@ -490,11 +499,11 @@ export function browserConceptIntents(
   }
   const { create, rename, remove, editDefinition, editAliases, editParents } = intents
   return Object.assign(intents, {
-    create: (initialName?: string) => oneDialogPerOwner(owner, () => create(initialName)),
-    rename: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => rename(concept)),
-    remove: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => remove(concept)),
-    editDefinition: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => editDefinition(concept)),
-    editAliases: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => editAliases(concept)),
-    editParents: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => editParents(concept)),
+    create: (initialName?: string) => oneDialogPerOwner(owner, generation, () => create(initialName)),
+    rename: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => rename(concept)),
+    remove: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => remove(concept)),
+    editDefinition: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editDefinition(concept)),
+    editAliases: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editAliases(concept)),
+    editParents: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editParents(concept)),
   })
 }

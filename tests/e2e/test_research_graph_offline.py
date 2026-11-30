@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import unittest
+import urllib.request
 from urllib.parse import urlsplit
 
 from tests.e2e import test_offline as o
@@ -683,6 +684,9 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         page.evaluate('async ids => putConceptAliases(ids.concept_child, ["Alias only"],'
                       ' { aliasesEdit: await prksBeginConceptAliasesEdit(ids.concept_child) })', ids)
         self.drained(page)
+        # The edit was applied, so an unchanged Graph is not an empty queue's.
+        with urllib.request.urlopen(server.origin + '/api/concepts/' + ids['concept_child'], timeout=10) as response:
+            self.assertIn('Alias only', json.loads(response.read().decode('utf-8'))['aliases'])
         self.changed(page, before, (False, False))
 
         before = self.generations(page)
