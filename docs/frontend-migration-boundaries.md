@@ -83,6 +83,45 @@ Every crossing in this file has one of these decisions:
 Known debt inside a KEEP row is tracked in its own issue, not left in the
 row: the combobox keyboard model never disconnects its observers (#1327).
 
+## Type checking the durable runtime (#1468)
+
+`local-store.js`, `sync-runtime.js` and `offline-runtime.js` stay classic
+scripts and are type-checked as JavaScript with JSDoc: TypeScript `checkJs`,
+not a port to TypeScript behind the bridge. `frontend-app/tsconfig.classic-sync.json`
+checks them as part of `npm run typecheck`. They MUST stay at 0 errors.
+
+Measured with TypeScript 5.9.3 on master `42622aa7` (errors in the three
+files; `noResolve`, so the generated `sync-reconcile.js` is not checked here):
+
+| Option | `local-store` | `sync-runtime` | `offline-runtime` | Total |
+|---|---|---|---|---|
+| `checkJs`, not strict | 5 | 0 | 20 | 25 |
+| `checkJs`, strict | 738 | 106 | 685 | 1529 |
+| TypeScript port, not strict | 61 | 8 | 34 | 103 |
+| TypeScript port, strict | 781 | 114 | 699 | 1594 |
+
+Why `checkJs`:
+
+- It finds the same defects without moving about 9,800 lines of the durable queue
+  owner. A port adds 55 errors in the non-strict mode alone (TS2554): a
+  TypeScript parameter is required, where a JavaScript one is optional.
+- The files keep their loaders. The browser loads them as classic scripts,
+  and the Node self-tests in `tests/browser/` load them as CommonJS modules. A
+  port would need a bundle and a committed build output for each, as
+  `sync-reconcile.js` has.
+- The strict count is almost all implicit `any` (TS7006 1226, TS7017 179). In
+  both options this is the same work: one parameter type at a time.
+
+The 25 non-strict errors were 16 reads of globals that other scripts or Node
+define, each guarded with `typeof` (now declared in
+`frontend-app/classic-sync-globals.d.ts`), and 9 properties set on an `Error`
+(now JSDoc types `LocalStoreError` and `PrksDomainError`).
+
+Next: turn on `strict` one file at a time, starting with `sync-runtime.js`
+(106 errors), with JSDoc parameter and return types. A new global goes in
+`classic-sync-globals.d.ts` with the type its guard proves. Never use
+`@ts-ignore`, `@ts-nocheck`, an `any` that hides an error, or a weaker config.
+
 ## Classic to Vue (Vue registers, classic calls)
 
 | Global | Registered by | Called by | Why it stays |
