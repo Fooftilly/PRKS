@@ -5,7 +5,7 @@ import { workspaceIntentsKey } from './intents'
 import { vOwnedClass } from './owned-class'
 import { workspaceProjectionKey } from './projection'
 import type { ProjectionTab } from './types'
-import { collectLeafTabIds } from './walk'
+import { collectLeafTabIds, tabActivateDomId } from './walk'
 
 const props = defineProps<{
   tab: ProjectionTab
@@ -90,6 +90,7 @@ const statusLabel = computed(() => {
     @contextmenu="onContextMenu"
   >
     <button
+      :id="tabActivateDomId(tab.id)"
       type="button"
       class="prks-workspace-tab__activate"
       role="tab"
@@ -102,6 +103,7 @@ const statusLabel = computed(() => {
     >
       <WorkspaceIcon class="prks-workspace-tab__icon" :name="tab.icon || 'file-text'" svg-class="prks-workspace-tab__icon-svg" />
       <span class="prks-workspace-tab__title">{{ tab.title }}</span>
+      <span v-if="statusLabel" class="prks-sr-only">, {{ statusLabel }}</span>
     </button>
     <span
       v-if="flags.isTiled"
@@ -126,7 +128,7 @@ const statusLabel = computed(() => {
       class="prks-workspace-tab__status"
       :class="'prks-workspace-tab__status--' + status"
       :title="statusLabel"
-      :aria-label="statusLabel"
+      aria-hidden="true"
     ></span>
     <button
       type="button"

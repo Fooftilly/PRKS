@@ -468,7 +468,13 @@ function ViewerTree({
                                 return (
                                     <GlobalPointerProvider documentId={activeDocumentId}>
                                         <div className="prks-pdf-viewport-host">
-                                            <Viewport documentId={activeDocumentId} className="prks-pdf-viewport">
+                                            <Viewport
+                                                documentId={activeDocumentId}
+                                                className="prks-pdf-viewport"
+                                                role="region"
+                                                aria-label="PDF pages"
+                                                tabIndex={0}
+                                            >
                                                 <ZoomGestureWrapper
                                                     documentId={activeDocumentId}
                                                     enableWheel={false}

@@ -268,6 +268,34 @@ describe('app chrome presentation', () => {
     expect(window.prksVueApplyShellChrome).toBeUndefined()
   })
 
+  it('keeps the visible text inside the accessible name of every labeled link and button', async () => {
+    await nextTick()
+    // WCAG 2.5.3: axe needs layout for this rule, so compare text directly.
+    const words = (text: string) =>
+      text
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}⌘]+/gu, ' ')
+        .trim()
+    const visibleText = (node: Node): string => {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent || ''
+      if (!(node instanceof Element)) return ''
+      if (node.getAttribute('aria-hidden') === 'true' || node.classList.contains('prks-sr-only')) return ''
+      return Array.from(node.childNodes, visibleText).join(' ')
+    }
+    const labeled = Array.from(document.querySelectorAll<HTMLElement>('a[aria-label], button[aria-label]'))
+    expect(labeled.map((el) => el.id || el.className)).toEqual(
+      expect.arrayContaining(['prks-command-palette-launch']),
+    )
+    const mismatches = labeled
+      .filter((el) => !words(el.getAttribute('aria-label') || '').includes(words(visibleText(el))))
+      .map((el) => el.id || el.className)
+    expect(mismatches).toEqual([])
+    const brand = document.querySelector('.sidebar-brand')!
+    expect(brand.hasAttribute('aria-label')).toBe(false)
+    expect(words(visibleText(brand))).toBe('prks personal research knowledge system')
+    expect(brand.querySelector('.prks-sr-only')?.textContent).toBe('Home, Folder Library')
+  })
+
   it('keeps palette, drawer, connectivity, and attention cues on the classic owners', async () => {
     const scopes: Array<{ scope?: string } | undefined> = []
     window.prksOpenCommandPalette = (options) => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import hostSource from '../../../frontend/js/workspace-hosts.js?raw'
 import splitSource from '../../../frontend/js/workspace-split.js?raw'
+import { axeViolations } from '../axe-test'
 import WorkspaceShell from './WorkspaceShell.vue'
 import type { ProjectionNode, ProjectionTab, WorkspaceIntents, WorkspaceProjection } from './types'
 
@@ -129,6 +130,45 @@ describe('Vue workspace shell', () => {
     expect(document.querySelectorAll('#prks-workspace-tabs .prks-workspace-tab').length).toBe(3)
     expect(document.querySelector('[data-tab-id="C"]')?.classList.contains('is-parked')).toBe(true)
     expect(value.state.secondaryTree).toBe(tree)
+  })
+
+  it('gives the tablist only tabs and keeps Split, Close and the state marker outside it', async () => {
+    vi.stubGlobal('prksRouteSupportsTile', () => true)
+    const value = projection({
+      tabStatus: { B: 'saving' },
+      state: {
+        version: 1,
+        mode: 'stacked',
+        mainTabId: 'A',
+        focusedTabId: 'A',
+        secondaryTree: null,
+        tabs: [tab('A', 'Main'), tab('B', 'Parked')],
+        mainSplitRatio: 0.58,
+      },
+    })
+    const { tabs } = mountShell(value)
+    await nextTick()
+    try {
+      expect(tabs.querySelector('.prks-workspace-tab__split')).not.toBeNull()
+      expect(tabs.querySelector('.prks-workspace-tab__status')).not.toBeNull()
+      expect(
+        await axeViolations(tabs, [
+          'aria-required-children',
+          'aria-required-parent',
+          'aria-prohibited-attr',
+          'aria-valid-attr-value',
+          'nested-interactive',
+        ]),
+      ).toEqual([])
+      const tablist = tabs.querySelector('[role="tablist"]')
+      expect(tablist?.getAttribute('aria-label')).toBe('Workspace tabs')
+      expect(tablist?.children.length).toBe(0)
+      const owned = (tablist?.getAttribute('aria-owns') || '').split(' ')
+      expect(owned.map((id) => document.getElementById(id)?.getAttribute('role'))).toEqual(['tab', 'tab'])
+      expect(document.getElementById(owned[1]!)?.textContent).toContain('Saving')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('renders a tiled recursive Secondary tree and Main versus focused Secondary', async () => {

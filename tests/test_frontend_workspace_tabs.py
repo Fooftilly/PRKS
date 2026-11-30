@@ -132,7 +132,8 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         html = _read(_INDEX)
         self.assertIn('id="prks-workspace-tabs"', html)
         self.assertIn('class="prks-workspace-tabs"', html)
-        self.assertIn('role="tablist"', html)
+        strip = html[html.find('id="prks-workspace-tabs"') :]
+        self.assertNotIn('role="tablist"', strip[: strip.find(">")])
         self.assertIn('id="prks-workspace-tab-overflow"', html)
         self.assertIn('id="prks-workspace-new-tab"', html)
         self.assertIn('id="prks-workspace-tile-layout"', html)
@@ -144,6 +145,11 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("prks-workspace-tab__activate", src)
         self.assertIn("prks-workspace-tab__close", src)
         self.assertIn('role="tab"', src)
+        tab_strip = _read(
+            os.path.join(_PROJECT_DIR, "frontend-app", "src", "workspace-shell", "WorkspaceTabStrip.vue")
+        )
+        self.assertIn('role="tablist"', tab_strip)
+        self.assertIn(':aria-owns="ownedTabIds', tab_strip)
         self.assertIn("NARROW_SPLIT_MESSAGE", src)
         self.assertIn("showWorkspaceStatus", src)
         self.assertIn("wider workspace", src)

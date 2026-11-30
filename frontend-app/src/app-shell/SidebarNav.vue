@@ -90,13 +90,14 @@ function toggleSidebar(forceOpen?: boolean): void {
 
 <template>
   <div class="sidebar-header sidebar-header--split">
-    <a href="#/folders" class="sidebar-brand" aria-label="Home — Folder Library">
+    <a href="#/folders" class="sidebar-brand">
       <img class="logo sidebar-logo" :src="'/logo.svg'" alt="" width="32" height="32" fetchpriority="high" decoding="async">
       <div>
         <h2>PRKS</h2>
         <p>Personal Research</p>
         <p class="sidebar-caption-sm">Knowledge System</p>
       </div>
+      <span class="prks-sr-only">Home, Folder Library</span>
     </a>
     <div class="sidebar-header__actions">
       <PrksIconButton

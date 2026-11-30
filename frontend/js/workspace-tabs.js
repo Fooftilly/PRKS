@@ -2413,7 +2413,7 @@
         el.className = 'prks-workspace-tab__status prks-workspace-tab__status--' + kind;
         const label = statusLabel(kind);
         el.title = label;
-        el.setAttribute('aria-label', label);
+        el.setAttribute('aria-hidden', 'true');
         if (activate) {
             if (kind === 'saving') activate.setAttribute('aria-busy', 'true');
             else activate.removeAttribute('aria-busy');

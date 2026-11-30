@@ -17,3 +17,8 @@ export function visiblePaneTabIds(projection: WorkspaceProjection | null | undef
   if (projection.visualTiled) ids.push(...collectLeafTabIds(projection.state.secondaryTree))
   return ids
 }
+
+/** The workspace tablist owns each tab through `aria-owns` by this id. */
+export function tabActivateDomId(tabId: string): string {
+  return 'prks-workspace-tab-activate-' + tabId
+}
