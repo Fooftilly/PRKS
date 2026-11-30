@@ -35,10 +35,20 @@ function ownsDetail(
 /* The modal host shows one confirm or prompt for every mounted pane, and a
  * new one displaces the open one, resolving it as cancelled and dropping its
  * draft. A Concept dialog opens after a read or a save, while another pane may
- * have opened its own, so it never opens over one: it acts as cancelled. */
+ * have opened its own, so it never opens over one. A prompt the user has not
+ * yet typed in acts as cancelled. What follows a submitted edit (its failure,
+ * or its draft again after a conflict) waits until that dialog closes. */
 function anotherDialogOpen(): boolean {
   const fn = window.prksIsModalConfirmOpen
   return typeof fn === 'function' && fn() === true
+}
+
+const DIALOG_POLL_MS = 100
+
+/* Opens in the same turn as the check that no dialog is open. */
+async function openWhenFree<T>(open: () => Promise<T>): Promise<T> {
+  while (anotherDialogOpen()) await new Promise(resolve => setTimeout(resolve, DIALOG_POLL_MS))
+  return open()
 }
 
 async function promptText(opts: {
@@ -47,10 +57,11 @@ async function promptText(opts: {
   defaultValue?: string
   multiline?: boolean
   okLabel?: string
-}): Promise<string | null> {
+}, submitted = false): Promise<string | null> {
   const fn = window.prksPromptTextDialog
-  if (typeof fn !== 'function' || anotherDialogOpen()) return null
-  return fn(opts)
+  if (typeof fn !== 'function') return null
+  if (submitted) return openWhenFree(() => fn(opts))
+  return anotherDialogOpen() ? null : fn(opts)
 }
 
 async function reportFailure(
@@ -62,12 +73,15 @@ async function reportFailure(
 ): Promise<void> {
   if (!ownsDetail(owner, generation, conceptId)) return
   const alertFn = window.prksAlertDialog
-  if (typeof alertFn !== 'function' || anotherDialogOpen()) return
-  await alertFn({
-    title: fallback,
-    message: (err && typeof err === 'object' && 'message' in err
-      ? String((err as { message?: unknown }).message || fallback)
-      : fallback) || fallback,
+  if (typeof alertFn !== 'function') return
+  await openWhenFree(async () => {
+    if (!ownsDetail(owner, generation, conceptId)) return
+    await alertFn({
+      title: fallback,
+      message: (err && typeof err === 'object' && 'message' in err
+        ? String((err as { message?: unknown }).message || fallback)
+        : fallback) || fallback,
+    })
   })
 }
 
@@ -215,13 +229,14 @@ export function browserConceptIntents(
       if (!ownsDetail(owner, generation, concept.id)) return
       let draft = session.name
       let notice = ''
+      let submitted = false
       for (;;) {
         const next = await promptText({
           title: 'Rename Concept',
           message: notice || undefined,
           defaultValue: draft,
           okLabel: 'Save',
-        })
+        }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (next == null || !String(next).trim()) {
           // The page may still show a name from before the prompt opened.
@@ -238,6 +253,7 @@ export function browserConceptIntents(
             return
           }
         }
+        submitted = true
         const fresh = await window.prksBeginConceptAliasesEdit?.(concept.id)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {
@@ -284,8 +300,8 @@ export function browserConceptIntents(
                 ? String((err as { message?: unknown }).message || 'Could not delete Concept.')
                 : 'Could not delete Concept.')
         const alertFn = window.prksAlertDialog
-        if (typeof alertFn === 'function' && !anotherDialogOpen()) {
-          await alertFn({ title: 'Cannot delete Concept', message: msg })
+        if (typeof alertFn === 'function') {
+          await openWhenFree(() => alertFn({ title: 'Cannot delete Concept', message: msg }))
         }
       }
     },
@@ -318,6 +334,7 @@ export function browserConceptIntents(
       if (!ownsDetail(owner, generation, concept.id)) return
       let draft = session.value
       let notice = ''
+      let submitted = false
       for (;;) {
         const next = await promptText({
           title: 'Definition',
@@ -325,7 +342,7 @@ export function browserConceptIntents(
           defaultValue: draft,
           multiline: true,
           okLabel: 'Save',
-        })
+        }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (next == null) {
           // The page may still show text from before the editor opened.
@@ -347,6 +364,7 @@ export function browserConceptIntents(
         /* Changed in another tab or device since this editor opened. Keep the
          * draft, show what PRKS has now, and let the user decide: Save again
          * replaces that text deliberately, Cancel keeps it. */
+        submitted = true
         const fresh = await window.prksBeginConceptDefinitionEdit?.(concept.id)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {
@@ -388,6 +406,7 @@ export function browserConceptIntents(
       if (!ownsDetail(owner, generation, concept.id)) return
       let draft = session.value.join('\n')
       let notice = ''
+      let submitted = false
       for (;;) {
         const next = await promptText({
           title: 'Search keys / aliases',
@@ -395,7 +414,7 @@ export function browserConceptIntents(
           defaultValue: draft,
           multiline: true,
           okLabel: 'Save',
-        })
+        }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (next == null) {
           if (notice || session.value.join('\n') !== (concept.aliases || []).join('\n')) {
@@ -414,6 +433,7 @@ export function browserConceptIntents(
             return
           }
         }
+        submitted = true
         const fresh = await window.prksBeginConceptAliasesEdit?.(concept.id)
         if (!ownsDetail(owner, generation, concept.id)) return
         if (!fresh) {

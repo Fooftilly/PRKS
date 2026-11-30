@@ -358,7 +358,70 @@ describe('browserConceptIntents', () => {
           ok()
           await parents
           expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+          if (outcome === 'alert') {
+            /* The failure is not lost: it shows once B's dialog closed. */
+            await vi.waitFor(() => expect(shown()).toMatch(/^Could not/))
+            ok()
+          }
           await delayed
+        })
+      }
+    }
+
+    /* A submitted edit whose write fails while pane B has a dialog open keeps
+     * its outcome: the failure, or the draft again after a conflict, shows
+     * once B's dialog closed, and B's draft is saved. */
+    const editors: Record<Delayed, {
+      write: 'updateConcept' | 'putConceptAliases'
+      title: string
+      failure: string
+      session: () => unknown
+    }> = {
+      rename: { write: 'updateConcept', title: 'Rename Concept', failure: 'Could not rename',
+        session: () => aliasSession('One', [], 0) },
+      editDefinition: { write: 'updateConcept', title: 'Definition', failure: 'Could not save the definition',
+        session: () => editSession('', 0) },
+      editAliases: { write: 'putConceptAliases', title: 'Search keys / aliases',
+        failure: 'Could not save these aliases', session: () => aliasSession('One', [], 0) },
+    }
+    const field = () =>
+      (document.querySelector('#prks-modal-confirm input, #prks-modal-confirm textarea') as HTMLInputElement).value
+    for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
+      for (const failure of ['fails', 'changed elsewhere'] as const) {
+        it(`${kind} in pane A whose submitted write ${failure} while pane B's Parents is open keeps both`, async () => {
+          installHost()
+          const editor = editors[kind]
+          window[reads[kind]] = vi.fn(async () => editor.session()) as never
+          let reject: (err: Error) => void = () => {}
+          window[editor.write] = vi.fn(() => new Promise((_, no) => { reject = no })) as never
+          window.prksTabContextOwnsEntityRoute = () => true
+          window.putConceptParents = vi.fn(async () => ({}))
+          window.prksNavigate = vi.fn()
+          const edit = browserConceptIntents({ tabId: 'a', isCurrent: () => true }, 1)[kind](concept({ id: 'A' }))
+          await vi.waitFor(() => expect(shown()).toBe(editor.title))
+          await type('Typed in A')
+          ok()
+          await flush()
+          const parents = browserConceptIntents({ tabId: 'b', isCurrent: () => true }, 1)
+            .editParents(concept({ id: 'B' }))
+          await type('P2')
+          reject(failure === 'fails' ? new Error('boom') : changedElsewhereError())
+          await new Promise(resolve => setTimeout(resolve, 250))
+          await nextTick()
+          expect(shown()).toBe('Parent concepts')
+          expect(field()).toBe('P2')
+          ok()
+          await parents
+          expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+          if (failure === 'fails') {
+            await vi.waitFor(() => expect(shown()).toBe(editor.failure))
+            ok()
+          } else {
+            await vi.waitFor(() => expect(shown()).toBe(editor.title))
+            expect(field()).toBe('Typed in A')
+            ;(document.getElementById('prks-modal-confirm-cancel') as HTMLElement).click()
+          }
+          await edit
         })
       }
     }
