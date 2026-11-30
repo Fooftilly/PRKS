@@ -376,7 +376,10 @@ interface PrksClassicGlobals {
     entityId: string,
     routeName: string,
   ) => boolean
-  prksPrepareArgumentEdit?: (argumentId: string) => Promise<void>
+  prksPrepareArgumentEdit?: (
+    argumentId: string,
+    shown: import('./src/features/arguments/types').ArgumentEditorDraft,
+  ) => Promise<import('./src/features/arguments/types').ArgumentEditSession>
   prksCommitArgumentEditorDraft?: (
     argumentId: string,
     draft: {
@@ -392,6 +395,7 @@ interface PrksClassicGlobals {
       }>
       sources: Array<{ work_id: string; work_title: string; pages: string }>
     },
+    session: import('./src/features/arguments/types').ArgumentEditSession,
   ) => Promise<{ id?: string } | null>
   prksArgumentSaveMessage?: (err: unknown, fallback: string) => string
   deleteArgument?: (id: string) => Promise<{ status?: string } | unknown>

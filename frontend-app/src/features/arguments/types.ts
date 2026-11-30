@@ -119,6 +119,15 @@ export interface ArgumentEditorForm {
 }
 
 /** Durable edit draft. Not the Vue form, and not a second store. */
+/**
+ * An Argument editor's session, from `prksPrepareArgumentEdit` when the editor
+ * opens: the form it opened on and the base read then. Opaque to Vue; the
+ * commit measures the Save against it.
+ */
+export interface ArgumentEditSession {
+  readonly argument_id: string
+}
+
 export interface ArgumentEditorDraft {
   name: string
   kind: ArgumentKind

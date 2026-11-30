@@ -136,12 +136,13 @@ describe('Argument intents', () => {
     window.prksNavigate = vi.fn()
     window.prksTabContextOwnsEntityRoute = () => true
     const owner = detailOwner()
+    const session = { argument_id: 'A1' }
     const saved = await browserArgumentIntents(owner, 2).save('A1', {
       ...draft,
       name: 'Renamed',
-    })
+    }, session)
     expect(saved).toBe(true)
-    expect(commit).toHaveBeenCalledWith('A1', expect.objectContaining({ name: 'Renamed' }))
+    expect(commit).toHaveBeenCalledWith('A1', expect.objectContaining({ name: 'Renamed' }), session)
     expect(owner.ui?.argumentEditing).toBe(false)
     expect(window.prksNavigate).toHaveBeenCalledWith('#/arguments/A1', {
       replace: true,
@@ -159,6 +160,7 @@ describe('Argument intents', () => {
     const stale = await browserArgumentIntents(detailOwner({ isCurrent: () => current }), 3).save(
       'A1',
       draft,
+      { argument_id: 'A1' },
     )
     expect(stale).toBe(false)
     expect(navigate).not.toHaveBeenCalled()
@@ -172,7 +174,7 @@ describe('Argument intents', () => {
     const alertFn = vi.fn(async () => {})
     window.prksAlertDialog = alertFn
     window.prksTabContextOwnsEntityRoute = () => true
-    const failed = await browserArgumentIntents(detailOwner(), 1).save('A1', draft)
+    const failed = await browserArgumentIntents(detailOwner(), 1).save('A1', draft, { argument_id: 'A1' })
     expect(failed).toBe(false)
     expect(alertFn).toHaveBeenCalledWith({ title: 'Could not save', message: 'mapped save this Argument' })
 
@@ -180,7 +182,7 @@ describe('Argument intents', () => {
     window.prksCommitArgumentEditorDraft = vi.fn(async () => {
       throw new Error('late')
     })
-    await browserArgumentIntents(detailOwner({ isCurrent: () => false }), 9).save('A1', draft)
+    await browserArgumentIntents(detailOwner({ isCurrent: () => false }), 9).save('A1', draft, { argument_id: 'A1' })
     expect(alertFn).not.toHaveBeenCalled()
 
     window.prksTabContextOwnsEntityRoute = () => true
@@ -333,15 +335,16 @@ describe('Argument intents', () => {
     expect(onSource).not.toHaveBeenCalled()
   })
 
-  it('does not read the server when entering edit of a caller-owned draft flag', async () => {
-    const prepare = vi.fn(async () => {})
+  it('enters edit with the session prepared on the form it shows', async () => {
+    const session = { argument_id: 'A1' }
+    const prepare = vi.fn(async () => session)
     window.prksPrepareArgumentEdit = prepare
     window.prksTabContextOwnsEntityRoute = () => true
     const owner = detailOwner()
-    const entered = await browserArgumentIntents(owner, 1).enterEdit('A1')
-    expect(entered).toBe(true)
+    const entered = await browserArgumentIntents(owner, 1).enterEdit('A1', draft)
+    expect(entered).toBe(session)
     expect(owner.ui?.argumentEditing).toBe(true)
-    expect(prepare).toHaveBeenCalledWith('A1')
+    expect(prepare).toHaveBeenCalledWith('A1', draft)
     browserArgumentIntents(owner, 1).cancelEdit()
     expect(owner.ui?.argumentEditing).toBe(false)
   })

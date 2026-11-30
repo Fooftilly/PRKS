@@ -9,6 +9,13 @@ require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/position-state.js");
 require("../../frontend/js/argument-state.js");
 require("../../frontend/js/work-lifecycle-state.js");
+globalThis.window = globalThis;
+{
+    const { loadFrontendFunctions } = require("./lib/top_level_function.js");
+    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
+    loadFrontendFunctions("js/api.js", ["prksArgumentSaveMessage", "prksArgumentBaseUnavailable",
+        "updateArgument"]);
+}
 
 let sequence = 0;
 const uuid = () => "00000000-0000-4000-8000-" + (++sequence).toString(16).padStart(12, "0");
@@ -210,28 +217,35 @@ async function commitWritesOnlyDirtyUnits() {
         sources: [{ work_id: "W-1", work_title: "Work", pages: "1" }],
         targets: [{ type: "position", id: "P-1", name: "Position", verdict_id: "supports" }],
     };
-    await globalThis.prksCommitArgumentEditorDraft(id, shown);
+    /* Each Save is from an editor opened on the form the last one left. */
+    let form = shown;
+    const save = async function (draft) {
+        const session = await globalThis.prksPrepareArgumentEdit(id, form);
+        form = draft;
+        return globalThis.prksCommitArgumentEditorDraft(id, draft, session);
+    };
+    await save(shown);
     assert.deepEqual(calls, [], "an unchanged draft writes nothing");
 
-    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, shown, { name: "Renamed" }));
+    await save(Object.assign({}, shown, { name: "Renamed" }));
     assert.deepEqual(calls.map(row => row[0]), ["field"]);
     assert.deepEqual(calls[0][1], { name: "Renamed" });
 
     calls.length = 0;
-    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, shown, {
+    await save(Object.assign({}, shown, {
         name: "Renamed", kind: "stance",
     }));
     assert.deepEqual(calls.map(row => row[0]), ["field"]);
     assert.deepEqual(calls[0][1], { kind: "stance" });
 
     calls.length = 0;
-    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, shown, {
+    await save(Object.assign({}, shown, {
         name: "Renamed", kind: "stance", main_text: "Later",
     }));
     assert.deepEqual(calls[0][1], { main_text: "Later" });
 
     calls.length = 0;
-    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, shown, {
+    await save(Object.assign({}, shown, {
         name: "Renamed", kind: "stance", main_text: "Later",
         targets: [
             { type: "position", id: "", verdict_id: "supports" },
@@ -243,7 +257,7 @@ async function commitWritesOnlyDirtyUnits() {
     assert.equal(calls[0][1][0].id, "P-2");
 
     calls.length = 0;
-    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, shown, {
+    await save(Object.assign({}, shown, {
         name: "Renamed", kind: "stance", main_text: "Later",
         targets: [{ type: "position", id: "P-2", verdict_id: "opposes" }],
         sources: [{ work_id: "W-2", pages: "9", work_title: "Next" }],
@@ -251,7 +265,7 @@ async function commitWritesOnlyDirtyUnits() {
     assert.deepEqual(calls.map(row => row[0]), ["sources"]);
 
     calls.length = 0;
-    await globalThis.prksCommitArgumentEditorDraft(id, {
+    await save({
         name: "Both", kind: "argument", main_text: "Both text",
         sources: [{ work_id: "W-3", pages: "" }],
         targets: [{ type: "argument", id: "A-OTHER", verdict_id: "supports" }],
@@ -265,7 +279,7 @@ async function commitWritesOnlyDirtyUnits() {
     calls.length = 0;
     let partial = null;
     try {
-        await globalThis.prksCommitArgumentEditorDraft(id, {
+        await save({
             name: "Again", kind: "argument", main_text: "Both text",
             sources: [{ work_id: "W-4", pages: "1" }],
             targets: [{ type: "argument", id: "A-OTHER", verdict_id: "supports" }],
@@ -280,17 +294,548 @@ async function commitWritesOnlyDirtyUnits() {
         return { value: null, source: "unavailable", cachedAt: null };
     };
     reads.length = 0;
-    await globalThis.prksPrepareArgumentEdit(id);
+    await globalThis.prksPrepareArgumentEdit(id, shown);
     assert.deepEqual(reads, [], "a locally created Argument does not read the server to enter edit");
-    await globalThis.prksPrepareArgumentEdit("A-NOBASE");
+    await globalThis.prksPrepareArgumentEdit("A-NOBASE", shown);
     assert.ok(reads.some(row => row.indexOf("argument-state:A-NOBASE") === 0));
 
     let unavailable = null;
     try {
-        await globalThis.prksCommitArgumentEditorDraft("A-NOBASE", shown);
+        const session = await globalThis.prksPrepareArgumentEdit("A-NOBASE", shown);
+        assert.equal(session.base, null, "an Argument this device never read has no base");
+        await globalThis.prksCommitArgumentEditorDraft("A-NOBASE", Object.assign({}, shown, { name: "New" }), session);
     } catch (error) { unavailable = error; }
     assert.equal(unavailable && unavailable.prksArgumentUnavailable, true);
     assert.match(String(unavailable && unavailable.message), /does not know its revision/);
+}
+
+/* The read at Edit failed, so the session has no base. The user types,
+ * reconnects and saves again from the same editor: each changed unit is
+ * measured from a pair read at Save, and a unit that pair cannot prove is
+ * still refused (#1556 review). */
+async function aSaveRecoversABaseMissingAtEdit() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "A-" + "J".repeat(32);
+    const shown = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const server = { online: false, name: "Shown", nameRevision: 2 };
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id || !server.online) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") {
+            return { value: { argument_id: id, fields: { name: { revision: server.nameRevision },
+                kind: { revision: 0 }, main_text: { revision: 1 } },
+            sources: { revision: 0 }, targets: { revision: 0 } }, source: "server" };
+        }
+        return { value: Object.assign({}, shown, { name: server.name }), source: "server" };
+    };
+    const session = await globalThis.prksPrepareArgumentEdit(id, shown);
+    assert.equal(session.base, null, "the read at Edit failed");
+    const draft = Object.assign({}, shown, { name: "Typed", sources: [{ work_id: "W-1", pages: "" }] });
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, draft, session),
+        error => error.prksArgumentUnavailable === true, "still offline, the Save is refused");
+    assert.deepEqual(await store.listOperations(), []);
+
+    server.online = true;
+    server.name = "Renamed elsewhere";
+    server.nameRevision = 3;
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, draft, session),
+        error => error.prksArgumentUnavailable === true,
+        "a name the pair read at Save does not hold is refused");
+    assert.deepEqual(await store.listOperations(), [], "and nothing is queued");
+
+    server.name = "Shown";
+    await globalThis.prksCommitArgumentEditorDraft(id, draft, session);
+    const rows = (await store.listOperations()).map(op => [op.operation, op.payload.field || "",
+        op.payload.value || "", op.base_revision]).sort();
+    assert.deepEqual(rows, [["SET_ARGUMENT_FIELD", "name", "Typed", 3], ["SET_ARGUMENT_SOURCES", "", "", 0]],
+        "after reconnect the retry queues each changed unit from the pair read at Save");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* Offline, each field's base is the pair this device last read together:
+ * two cached reads may pair newer revisions with older values. */
+async function anOfflineFieldBaseIsThePairReadTogether() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "B".repeat(32);
+    const held = new Map();
+    const cache = { state: null, argument: null, source: "server" };
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") return { value: cache.state, source: cache.source };
+        return { value: cache.argument, source: cache.source };
+    };
+    const state = rev => ({ argument_id: id, fields: { name: { revision: rev }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } });
+    const record = name => ({ id, name, kind: "argument", main_text: "Body", sources: [], targets: [] });
+
+    cache.state = state(2);
+    cache.argument = record("Read together");
+    await globalThis.prksPrepareArgumentEdit(id, record("Read together"));
+    assert.deepEqual(held.get("argument-edit-base:" + id).fields.name, { value: "Read together", revision: 2 },
+        "Edit opened while connected keeps the pair for an offline Save");
+
+    cache.source = "cache";
+    cache.state = state(3);
+    let base = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.deepEqual(base.fields.name, { value: "Read together", revision: 2 },
+        "the revisions read alone do not move the pair");
+
+    cache.argument = record("Read later");
+    base = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.equal(base.fields.name, null, "a pair the cached detail does not show is not a base");
+    assert.deepEqual(base.fields.main_text, { value: "Body", revision: 1 }, "the other field keeps its pair");
+    const offline = await globalThis.prksPrepareArgumentEdit(id, record("Read later"));
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, record("Typed"), offline),
+        /changed elsewhere/, "a Save of a field with no known pair is refused");
+    await assert.rejects(globalThis.updateArgument(id, { name: "Typed" }), /changed elsewhere/,
+        "updateArgument refuses it too");
+    assert.deepEqual(await globalThis.prksSync.store.listOperations(), []);
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign(record("Read later"), { main_text: "New" }), offline);
+    assert.deepEqual((await globalThis.prksSync.store.listOperations()).map(op => op.payload.field), ["main_text"],
+        "a field the draft leaves as shown does not block another");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* Online, a field whose revision moves between the two state reads has no
+ * pair. Only a draft that changes it is refused: one that leaves it as the
+ * record shows it saves its other fields (#1556 review). */
+async function anOnlineFieldThatMovedBlocksOnlyItsOwnEdit() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "C".repeat(32);
+    const held = new Map();
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    const state = rev => ({ argument_id: id, fields: { name: { revision: rev }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } });
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    let stateReads = 0;
+    /* Another device renames the Argument while the record is read. */
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") { stateReads += 1; return { value: state(stateReads % 2 ? 2 : 3), source: "server" }; }
+        return { value: record, source: "server" };
+    };
+    const base = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.equal(base.fields.name, null, "a field whose revision moved has no pair");
+    assert.deepEqual(base.fields.main_text, { value: "Body", revision: 1 });
+    const session = await globalThis.prksPrepareArgumentEdit(id, record);
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record, { name: "Typed" }), session),
+        /changed elsewhere/, "a Save of the moved field is refused");
+    assert.deepEqual(await globalThis.prksSync.store.listOperations(), []);
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record, { main_text: "New" }), session);
+    assert.deepEqual((await globalThis.prksSync.store.listOperations()).map(op => op.payload.field), ["main_text"],
+        "the moved field left as shown does not block another field");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* The form shows the projection the page painted; Edit then reads a newer
+ * record another device wrote. A Save offline of the body alone MUST NOT
+ * write the shown name or lists over the newer ones, and a Save that edits
+ * the name or a list MUST be refused: the base cannot prove what the form
+ * showed (#1556 review). */
+async function aStaleFormSavesOnlyWhatItChanged() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "D".repeat(32);
+    const held = new Map();
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    const newer = { id, name: "Renamed elsewhere", kind: "argument", main_text: "Body",
+        sources: [{ work_id: "W-9", pages: "" }], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 3 }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 2 }, targets: { revision: 0 } };
+    let source = "server";
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        return { value: kind === "argument-state" ? state : newer, source };
+    };
+    const painted = { name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const session = await globalThis.prksPrepareArgumentEdit(id, painted);
+    source = "cache";
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, painted, { main_text: "New body" }), session);
+    const rows = await globalThis.prksSync.store.listOperations();
+    assert.deepEqual(rows.map(op => op.operation + ":" + (op.payload.field || "")), ["SET_ARGUMENT_FIELD:main_text"],
+        "only the body is queued: no name and no source list");
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id,
+        Object.assign({}, painted, { name: "Typed" }), session), /changed elsewhere/,
+        "a name edit from a name the base does not hold is refused");
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id,
+        Object.assign({}, painted, { sources: [{ work_id: "W-1", pages: "" }] }), session), /changed elsewhere/,
+        "a source edit from a list the base does not hold is refused");
+    assert.equal((await globalThis.prksSync.store.listOperations()).length, 1);
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* A Save that queued one unit and failed another leaves the editor open on
+ * the same session. Its retry sends only the failed unit (#1556 review). */
+async function aRetryAfterAPartialSaveSendsOnlyWhatFailed() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "A-" + "E".repeat(32);
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state : record, source: "server" }
+        : { value: null, source: "unavailable" });
+    const session = await globalThis.prksPrepareArgumentEdit(id, record);
+    const write = store.saveArgumentFields.bind(store);
+    const writeSources = store.setArgumentSources.bind(store);
+    let failName = true;
+    const calls = [];
+    store.saveArgumentFields = async function (argumentId, changes, ...rest) {
+        calls.push(Object.keys(changes).join(","));
+        if (failName && Object.prototype.hasOwnProperty.call(changes, "name")) throw new Error("name failed");
+        return write(argumentId, changes, ...rest);
+    };
+    store.setArgumentSources = async function (...args) {
+        calls.push("sources");
+        return writeSources(...args);
+    };
+    const draft = Object.assign({}, record, { name: "Renamed", main_text: "New body",
+        sources: [{ work_id: "W-1", pages: "" }] });
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, draft, session), /name failed/);
+    assert.deepEqual(calls.sort(), ["main_text", "name", "sources"], "the first Save tries every changed unit");
+    calls.length = 0;
+    const queued = async () => (await store.listOperations())
+        .map(op => (op.payload.field ? op.payload.field + "=" + op.payload.value : op.operation)).sort();
+    assert.deepEqual(await queued(), ["SET_ARGUMENT_SOURCES", "main_text=New body"],
+        "the body and the sources were queued, the name was not");
+    failName = false;
+    await globalThis.prksCommitArgumentEditorDraft(id, draft, session);
+    assert.deepEqual(calls, ["name"], "the retry calls only the writer that failed");
+    assert.deepEqual(await queued(), ["SET_ARGUMENT_SOURCES", "main_text=New body", "name=Renamed"],
+        "the retry sends the failed name and keeps what was queued");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* The form showed the acknowledged name B. Another device renames it X,
+ * and another tab, which read X, types B back: its row holds the shown text
+ * by coincidence, at a revision whose value the form never showed. A Save
+ * from the first form is refused rather than measured from X, and the other
+ * tab's row stays (#1556 review). */
+async function aCoincidentRowProvesNothing() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "A-" + "K".repeat(32);
+    const server = { name: "B", revision: 2 };
+    const state = () => ({ argument_id: id, fields: { name: { revision: server.revision }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } });
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state()
+            : { id, name: server.name, kind: "argument", main_text: "Body", sources: [], targets: [] }, source: "server" }
+        : { value: null, source: "unavailable" });
+    const shown = { id, name: "B", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const session = await globalThis.prksPrepareArgumentEdit(id, shown);
+    server.name = "X";
+    server.revision = 3;
+    const other = await store.saveArgumentFields(id, { name: "B" }, { name: { value: "X", revision: 3 } });
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, shown, { name: "C" }), session),
+        /changed elsewhere/, "a row the form did not open on proves nothing");
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(op => [op.op_id, op.payload.value, op.base_revision]), [[other[0].op_id, "B", 3]],
+        "the other tab's row stays");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* A write that committed is saved, whatever the page refresh after it does:
+ * the session records it, and the next Save is measured from its row. */
+async function aRefreshFailureAfterAWriteKeepsItSaved() {
+    const store = newStore();
+    let refreshes = 0;
+    globalThis.prksSync = { store: store, changed: () => { refreshes += 1; throw new Error("refresh failed"); } };
+    const id = "A-" + "L".repeat(32);
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state : record, source: "server" }
+        : { value: null, source: "unavailable" });
+    const session = await globalThis.prksPrepareArgumentEdit(id, record);
+    const first = Object.assign({}, record, { sources: [{ work_id: "W-1", pages: "" }] });
+    await globalThis.prksCommitArgumentEditorDraft(id, first, session);
+    assert.ok(refreshes > 0, "the refresh ran and failed");
+    assert.deepEqual(session.shown.sources, [{ work_id: "W-1", pages: "" }], "the session shows the committed list");
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, first,
+        { sources: [{ work_id: "W-2", pages: "" }] }), session);
+    const rows = (await store.listOperations()).map(op => op.payload.sources);
+    assert.deepEqual(rows, [[{ work_id: "W-2", pages: "" }]], "the next Save replaced its own row");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* The detail read behind a base names the detail contract, and a cached
+ * body that fails it forms no base (#1556 review). */
+async function aMalformedDetailFormsNoBase() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "M".repeat(32);
+    const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    const good = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    let detail = good;
+    const validators = [];
+    globalThis.prksIsArgumentShape = (value, argumentId) => !!value && value.id === argumentId &&
+        Array.isArray(value.sources);
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key, _path, options) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") return { value: state, source: "server" };
+        validators.push(options && options.validate);
+        return { value: detail, source: "server" };
+    };
+    try {
+        assert(await globalThis.prksAcknowledgedArgumentBase(id, []), "a good detail forms a base");
+        assert.equal(typeof validators[0], "function", "the detail read names a validator");
+        assert.equal(validators[0](good), true);
+        assert.equal(validators[0](Object.assign({}, good, { sources: "bad" })), false,
+            "which rejects a malformed body before it is cached");
+        detail = Object.assign({}, good, { sources: "bad" });
+        assert.equal(await globalThis.prksAcknowledgedArgumentBase(id, []), null, "a malformed body forms no base");
+    } finally {
+        delete globalThis.prksIsArgumentShape;
+        delete globalThis.prksOfflineMergeEntity;
+    }
+}
+
+/* The store writer canonicalizes what it queues: list ids and pages are
+ * stripped. The session compares lists through the writer's own row rules,
+ * so after a partial Save the queued row still proves what the editor
+ * showed and a further edit is measured from it. A name the writer keeps as
+ * typed is proved canonically (#1556 review). */
+/* Another tab can queue a row between the queue read a Save is measured on
+ * and its write. The writer checks the row the session measured from inside
+ * its own transaction, so that row is never replaced (#1562 review). */
+async function anotherTabsRowQueuedMidSaveIsNeverReplaced() {
+    const id = "A-" + "H".repeat(32);
+    const record = { id, name: "Base", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 4 }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    const cases = [
+        { method: "saveArgumentFields", draft: { name: "Mine" },
+            other: store => store.saveArgumentFields(id, { name: "Other" }, { name: { value: "Base", revision: 4 } }),
+            held: op => op.payload.value },
+        { method: "setArgumentSources", draft: { sources: [{ work_id: "W-1", pages: "" }] },
+            other: store => store.setArgumentSources(id, [{ work_id: "W-2", pages: "" }], { sources: [], revision: 0 }),
+            held: op => op.payload.sources[0].work_id },
+        { method: "setArgumentTargets", draft: { targets: [{ type: "position", id: "P-1", verdict_id: "supports" }] },
+            other: store => store.setArgumentTargets(id, [{ type: "position", id: "P-2", verdict_id: "supports" }],
+                { targets: [], revision: 0 }),
+            held: op => op.payload.targets[0].id },
+    ];
+    for (const one of cases) {
+        const store = newStore();
+        globalThis.prksSync = { store: store };
+        globalThis.prksOfflineMergeEntity = async () => true;
+        globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+            ? { value: kind === "argument-state" ? state : record, source: "server" }
+            : { value: null, source: "unavailable" });
+        const session = await globalThis.prksPrepareArgumentEdit(id, record);
+        const write = store[one.method].bind(store);
+        let raced = false;
+        store[one.method] = async function (...args) {
+            if (!raced) { raced = true; await one.other({ [one.method]: write }); }
+            return write(...args);
+        };
+        await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record, one.draft), session),
+            /changed elsewhere/, one.method + ": another tab's row is not replaced");
+        const rows = await store.listOperations();
+        assert.equal(rows.length, 1);
+        assert.notEqual(one.held(rows[0]), undefined);
+        assert.ok(["Other", "W-2", "P-2"].indexOf(one.held(rows[0])) !== -1, one.method + ": the other tab's row stays");
+    }
+
+    /* A source row a pending Work deletion waits on is coalesced IN PLACE:
+     * it keeps its op_id. Another tab changes its pages between the queue
+     * read the Save is measured on and its write (#1556 review). */
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    globalThis.prksOfflineMergeEntity = async () => true;
+    const kept = await store.setArgumentSources(id, [{ work_id: "W-1", pages: "1" }, { work_id: "W-GONE", pages: "" }],
+        { sources: [], revision: 0 });
+    const deletion = await store.deleteWork("W-GONE");
+    assert.equal(deletion.operation, "DELETE_WORK");
+    const pinned = (await store.listOperations()).find(op => op.op_id === kept.op_id);
+    assert.ok(pinned, "the pending Work deletion keeps the source row");
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state : record, source: "server" }
+        : { value: null, source: "unavailable" });
+    const shown = Object.assign({}, record, { sources: pinned.payload.sources });
+    const session = await globalThis.prksPrepareArgumentEdit(id, shown);
+    const write = store.setArgumentSources.bind(store);
+    let raced = false;
+    store.setArgumentSources = async function (...args) {
+        if (!raced) {
+            raced = true;
+            await write(id, [{ work_id: "W-1", pages: "99" }], { sources: [], revision: 0 });
+        }
+        return write(...args);
+    };
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id,
+        Object.assign({}, shown, { sources: [{ work_id: "W-1", pages: "7" }] }), session),
+    /changed elsewhere/, "a row coalesced in place since the Save read the queue is not replaced");
+    const after = (await store.listOperations()).filter(op => op.operation === "SET_ARGUMENT_SOURCES");
+    assert.equal(after.length, 1);
+    assert.equal(after[0].op_id, kept.op_id, "the row kept its op_id across the other tab's coalesce");
+    assert.deepEqual(after[0].payload.sources, [{ work_id: "W-1", pages: "99" }], "the other tab's pages stay");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+async function aRetryComparesRowsAsTheWriterStoresThem() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "A-" + "G".repeat(32);
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+        main_text: { revision: 1 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state : record, source: "server" }
+        : { value: null, source: "unavailable" });
+    const session = await globalThis.prksPrepareArgumentEdit(id, record);
+    const write = store.saveArgumentFields.bind(store);
+    let failBody = true;
+    store.saveArgumentFields = async function (argumentId, changes, base) {
+        if (failBody && Object.prototype.hasOwnProperty.call(changes, "main_text")) throw new Error("body failed");
+        return write(argumentId, changes, base);
+    };
+    const first = Object.assign({}, record, { name: "  Renamed  ", main_text: "New body",
+        sources: [{ work_id: " W-1 ", pages: " 10 " }],
+        targets: [{ type: "position", id: " P-1 ", verdict_id: " supports " }] });
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, first, session), /body failed/);
+    const listRows = async () => {
+        const ops = await store.listOperations();
+        const one = name => ops.filter(op => op.operation === name).map(op => op.payload);
+        return { sources: one("SET_ARGUMENT_SOURCES").map(p => p.sources),
+            targets: one("SET_ARGUMENT_TARGETS").map(p => p.targets) };
+    };
+    assert.deepEqual(await listRows(), { sources: [[{ work_id: "W-1", pages: "10" }]],
+        targets: [[{ type: "position", id: "P-1", verdict_id: "supports" }]] },
+    "the writer queued the stripped rows");
+    failBody = false;
+    const second = Object.assign({}, first, { name: "Renamed again",
+        sources: [{ work_id: "W-1", pages: "12" }],
+        targets: [{ type: "position", id: "P-1", verdict_id: "refutes" }] });
+    await globalThis.prksCommitArgumentEditorDraft(id, second, session);
+    assert.deepEqual(await listRows(), { sources: [[{ work_id: "W-1", pages: "12" }]],
+        targets: [[{ type: "position", id: "P-1", verdict_id: "refutes" }]] },
+    "the further edits replaced the rows the first Save queued");
+    const fields = (await store.listOperations()).filter(op => op.payload.field)
+        .map(op => op.payload.field + "=" + op.payload.value).sort();
+    assert.deepEqual(fields, ["main_text=New body", "name=Renamed again"]);
+    /* A list that differs from what the form showed only as the writer stores
+     * it is not a change: nothing more is queued. */
+    const snapshot = async () => JSON.stringify((await store.listOperations())
+        .map(op => [op.op_id, op.payload]));
+    const before = await snapshot();
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, second, {
+        sources: [{ work_id: "W-1 ", pages: " 12" }] }), session);
+    assert.equal(await snapshot(), before, "a whitespace-only difference queues nothing");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* What the editor showed can change under it before Save: the unsent edit it
+ * opened on is acknowledged, refused, discarded or replaced, or the
+ * acknowledged value moves. A Save MUST be measured from a pair that holds
+ * what the editor showed, and MUST be refused when none does (#1556 review). */
+async function theSessionFollowsTheEditItShowed() {
+    const id = "A-" + "F".repeat(32);
+    const setup = function () {
+        const store = newStore();
+        globalThis.prksSync = { store: store };
+        const server = { name: "A", revision: 1 };
+        globalThis.prksOfflineMergeEntity = async () => true;
+        globalThis.prksOfflineReadEntity = async (kind, key) => {
+            if (key !== id) return { value: null, source: "unavailable" };
+            if (kind === "argument-state") {
+                return { value: { argument_id: id, fields: { name: { revision: server.revision },
+                    kind: { revision: 0 }, main_text: { revision: 0 } },
+                sources: { revision: 0 }, targets: { revision: 0 } }, source: "server" };
+            }
+            return { value: { id, name: server.name, kind: "argument", main_text: "Body",
+                sources: [], targets: [] }, source: "server" };
+        };
+        const form = name => ({ name, kind: "argument", main_text: "Body", sources: [], targets: [] });
+        const names = async () => (await store.listOperations())
+            .filter(op => op.payload.field === "name").map(op => op.payload.value + "@" + op.base_revision);
+        return { store, server, form, names };
+    };
+    const queue = (store, value, revision) => store.saveArgumentFields(id, { name: value },
+        { name: { value: "A", revision: revision } });
+    const settle = async (store, opId, status) => {
+        await store.updateOperationSyncState(opId, { status: status });
+        if (status === "acknowledged") await store.deleteAcknowledgedOperation(opId);
+    };
+
+    /* Acknowledged before Save: its acknowledged pair holds what was shown. */
+    let t = setup();
+    let [row] = await queue(t.store, "B", 1);
+    let session = await globalThis.prksPrepareArgumentEdit(id, t.form("B"));
+    await settle(t.store, row.op_id, "acknowledged");
+    Object.assign(t.server, { name: "B", revision: 2 });
+    await globalThis.prksCommitArgumentEditorDraft(id, t.form("C"), session);
+    assert.deepEqual(await t.names(), ["C@2"], "the next Save is measured from the shown edit's acknowledgement");
+
+    /* Refused before Save: the row needs a decision first. */
+    t = setup();
+    [row] = await queue(t.store, "B", 1);
+    session = await globalThis.prksPrepareArgumentEdit(id, t.form("B"));
+    await settle(t.store, row.op_id, "conflict");
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, t.form("C"), session),
+        error => error.prksLocalStoreCode === "scope_busy", "a refused edit is not replaced");
+    assert.deepEqual(await t.names(), ["B@1"]);
+
+    /* Discarded after the refusal: the editor showed text PRKS no longer holds. */
+    await t.store.resolveConflict(row.op_id, false);
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, t.form("C"), session), /changed elsewhere/);
+    assert.deepEqual(await t.names(), []);
+
+    /* Replaced by another tab: that tab's text was never shown here. */
+    t = setup();
+    await queue(t.store, "B", 1);
+    session = await globalThis.prksPrepareArgumentEdit(id, t.form("B"));
+    await queue(t.store, "D", 1);
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, t.form("C"), session), /changed elsewhere/);
+    assert.deepEqual(await t.names(), ["D@1"]);
+
+    /* The acknowledged value moved under the unsent edit before Edit opened:
+     * the editor showed the edit, never the newer value, so no pair proves it. */
+    t = setup();
+    await queue(t.store, "B", 1);
+    Object.assign(t.server, { name: "X", revision: 2 });
+    session = await globalThis.prksPrepareArgumentEdit(id, t.form("B"));
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, t.form("C"), session), /changed elsewhere/);
+    assert.deepEqual(await t.names(), ["B@1"]);
+
+    /* A refresh during Edit brings a newer value: the Save keeps the base the
+     * editor opened on, so the server decides the conflict. */
+    t = setup();
+    session = await globalThis.prksPrepareArgumentEdit(id, t.form("A"));
+    Object.assign(t.server, { name: "Z", revision: 2 });
+    await globalThis.prksCommitArgumentEditorDraft(id, t.form("C"), session);
+    assert.deepEqual(await t.names(), ["C@1"]);
+    delete globalThis.prksOfflineMergeEntity;
 }
 
 function argumentDetailUsesGuardedOfflineRead() {
@@ -828,6 +1373,17 @@ async function main() {
     await validation();
     await failedRootBlocksDescendants();
     await commitWritesOnlyDirtyUnits();
+    await aSaveRecoversABaseMissingAtEdit();
+    await anOfflineFieldBaseIsThePairReadTogether();
+    await anOnlineFieldThatMovedBlocksOnlyItsOwnEdit();
+    await aStaleFormSavesOnlyWhatItChanged();
+    await aRetryAfterAPartialSaveSendsOnlyWhatFailed();
+    await aCoincidentRowProvesNothing();
+    await aRefreshFailureAfterAWriteKeepsItSaved();
+    await aMalformedDetailFormsNoBase();
+    await aRetryComparesRowsAsTheWriterStoresThem();
+    await anotherTabsRowQueuedMidSaveIsNeverReplaced();
+    await theSessionFollowsTheEditItShowed();
     console.log("All " + checks + " argument checks passed");
 }
 

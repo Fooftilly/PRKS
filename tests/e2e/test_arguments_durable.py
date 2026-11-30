@@ -143,10 +143,12 @@ class DurableArgumentTests(unittest.TestCase):
         page.evaluate("id => prksNavigate('#/arguments/' + id)", argument_id)
 
     def prepare(self, page, argument_id):
+        """Read the Argument's base once while connected: an offline Save
+        measures each field against the value and revision read together."""
         self.detail(page, argument_id)
         o._wait_entity_cached(page, "argument", argument_id)
-        page.evaluate("id => prksReadArgumentState(id)", argument_id)
-        o._wait_entity_cached(page, "argument-state", argument_id)
+        page.evaluate("id => prksAcknowledgedArgumentBase(id, [])", argument_id)
+        o._wait_entity_cached(page, "argument-edit-base", argument_id)
 
     def offline(self, page, context):
         context.set_offline(True)

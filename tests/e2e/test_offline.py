@@ -4178,8 +4178,8 @@ class OfflinePositionTests(unittest.TestCase):
         _wait_entity_cached(page, "position", position_a)
         _open_argument(page, argument_id)
         _wait_entity_cached(page, "argument", argument_id)
-        page.evaluate("id => prksReadArgumentState(id)", argument_id)
-        _wait_entity_cached(page, "argument-state", argument_id)
+        page.evaluate("id => prksAcknowledgedArgumentBase(id, [])", argument_id)
+        _wait_entity_cached(page, "argument-edit-base", argument_id)
         _open_position(page, position_a)
         _wait_content_contains(page, POSITION_A_NAME)
         generation_before = _domain_generation(page, "positions")
@@ -4701,8 +4701,8 @@ class OfflineArgumentTests(unittest.TestCase):
         _wait_list_cached(page, "arguments:index")
         _open_argument(page, argument_a)
         _wait_entity_cached(page, "argument", argument_a)
-        page.evaluate("id => prksReadArgumentState(id)", argument_a)
-        _wait_entity_cached(page, "argument-state", argument_a)
+        page.evaluate("id => prksAcknowledgedArgumentBase(id, [])", argument_a)
+        _wait_entity_cached(page, "argument-edit-base", argument_a)
 
         context.set_offline(True)
         page.reload(wait_until="domcontentloaded")
@@ -4712,6 +4712,10 @@ class OfflineArgumentTests(unittest.TestCase):
             "() => (typeof prksOfflineRuntimeState === 'function' ? prksOfflineRuntimeState() : null) === 'offline'",
             timeout=20000,
         )
+        # The pair read together survived the teardown: an offline Edit measures from it.
+        self.assertTrue(page.evaluate(
+            "id => window.createPrksOfflineStore().getEntity('argument-edit-base', id).then(v => !!v)",
+            argument_a), "the argument edit base did not survive the reload")
 
         mutations = []
 
