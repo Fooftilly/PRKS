@@ -367,7 +367,7 @@
      * revision paired with it. A save in between can only pair a newer body
      * with an older revision, which conflicts; the reverse order could pair an
      * older body with a newer revision and overwrite a save never shown. */
-    function rereadNoteBody(ctx, workId, field, fence, expectedShown) {
+    function rereadNoteBody(ctx, workId, field, fence, expectedShown, applied) {
         if (typeof root.prksOfflineReadEntity !== 'function') return;
         /* A refresh or reopen of the same Work starts a new route generation
          * with its own note and base; this read belongs to the old one. */
@@ -418,18 +418,19 @@
                 }
                 /* Last, so its preview renders with the references above. */
                 if (editor !== true) root.prksResearchNotesApplyText(editor, body);
+                if (typeof applied === 'function') applied();
             });
     }
 
     /**
      * A discarded save leaves the editor on text the server never stored.
      * The editor takes the server's body and revision only while it still
-     * shows `shown`.
+     * shows `shown`. `applied` runs once the body and revision are taken.
      */
-    function adoptServerNote(ctx, workId, kind, shown) {
+    function adoptServerNote(ctx, workId, kind, shown, applied) {
         if (!ctx || ctx.destroyed) return;
         const field = kind === PRIVATE_KIND ? 'private_notes' : 'text_content';
-        rereadNoteBody(ctx, workId, field, advanceNoteFence(ctx, workId, field), shown);
+        rereadNoteBody(ctx, workId, field, advanceNoteFence(ctx, workId, field), shown, applied);
     }
 
     /**

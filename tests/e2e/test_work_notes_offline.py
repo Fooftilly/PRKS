@@ -338,6 +338,38 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
                          'Other device wrote C, then this device')
 
+    def test_discarding_a_reminders_conflict_shows_the_newer_note_in_the_open_field(self):
+        """#466: Discard left the refused Reminders text in the open field."""
+        from backend.domain.works import notes, work_commands
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        field = page.locator('#prks-private-notes-work-' + work)
+        field.wait_for()
+        self.offline(page, context)
+        field.fill('This device wrote B')
+        field.blur()
+        self.pending(page, 'SET_WORK_PRIVATE_NOTE', 1)
+        self.db_for(server).command(
+            lambda scope: notes.set_note(scope, work, notes.PRIVATE, 'Other device wrote C'))
+        self.reconnect(page, context)
+        self.conflicts(page, 'SET_WORK_PRIVATE_NOTE', 1)
+
+        page.locator('button.settings-btn').click()
+        page.locator('#prks-settings-tab-diagnostics').click()
+        panel = page.locator('#prks-settings-panel-diagnostics')
+        panel.get_by_role('button', name='Discard local change', exact=True).click()
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.keyboard.press('Escape')
+        page.wait_for_function(
+            "sel => (document.querySelector(sel) || {}).value === 'Other device wrote C'",
+            arg='#prks-private-notes-work-' + work, timeout=10000)
+
+        field.fill('Other device wrote C, then this device')
+        field.blur()
+        self.pending(page, 'SET_WORK_PRIVATE_NOTE', 0)
+        self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['private_notes'],
+                         'Other device wrote C, then this device')
+
 
 _WITHOUT_WEB_LOCKS = """
     Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get() { return undefined; } });

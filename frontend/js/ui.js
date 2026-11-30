@@ -2724,6 +2724,39 @@ function prksRepaintCleanPrivateNotes(family, ctx, id) {
     editor.shownText = next;
 }
 
+/**
+ * Diagnostics discarded a refused Work Reminders save (#466). A clean
+ * session that still holds that text gives way, and the field takes the
+ * server's body and revision. A session with newer typing keeps its old
+ * base, so its next save conflicts instead of overwriting the newer note.
+ */
+function prksWorkPrivateNoteConflictDiscarded(op) {
+    const text = op && op.payload ? op.payload.text : null;
+    if (!op || op.operation !== 'SET_WORK_PRIVATE_NOTE' || typeof text !== 'string') return;
+    if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function') return;
+    const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
+    const id = String(op.entity_id || '');
+    prksForEachLiveTabContext(function (ctx) {
+        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        if (!work || String(work.id) !== id || !ctx.ui) return;
+        const session = ctx.ui[family.sessionSlot];
+        if (session && String(session.entityId) === id && !session.retired) {
+            if (prksPrivateNoteUnsaved(session) || session.draftText !== text) return;
+            session.retired = true;
+            /* The discarded save proves no base for the next edit. */
+            session.settledBase = null;
+            session.settledOpId = null;
+            session.handoffBase = null;
+            session.handoffText = null;
+            const drop = prksPrivateNoteRecoveryHook(family, 'drop');
+            if (drop) drop(session);
+        }
+        prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, function () {
+            prksRepaintCleanPrivateNotes(family, ctx, id);
+        });
+    });
+}
+
 /*
  * Browser-local recovery of Reminders text, Work (#474) and Folder (#534), on
  * the shared note adapter (`work-note-recovery.js`) and the
@@ -3781,6 +3814,7 @@ function initPrksPrivateNotesEditor(entityType, entityId, ownerCtx) {
 window.prksBindPrivateNotesField = prksBindPrivateNotesField;
 window.prksEnsureWorkPrivateNoteSession = prksEnsureWorkPrivateNoteSession;
 window.prksFlushPendingPrivateNotes = prksFlushPendingPrivateNotes;
+window.prksWorkPrivateNoteConflictDiscarded = prksWorkPrivateNoteConflictDiscarded;
 window.prksPrivateNotesTextForEntity = prksPrivateNotesTextForEntity;
 window.prksResetPrivateNoteDraftsForTest = function () {
     Object.keys(prksPrivateRecoveryState).forEach(function (name) {
