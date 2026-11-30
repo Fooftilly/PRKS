@@ -20,9 +20,11 @@ const createdNow = readOrder.operation;
 readOrder.install();
 
 const FAMILIES = [
-    { name: 'Work', kind: 'work', options: 'work-tag-options', idKey: 'work_id',
+    { name: 'Work', kind: 'work', options: 'work-tag-options', idKey: 'work_id', add: 'ADD_WORK_TAG',
+        handler: () => globalThis.prksWorkTagSyncHandler,
         reconcile: (offline, ack, op) => offline.reconcileWorkTag(ack, op) },
-    { name: 'Folder', kind: 'folder', options: 'folder-tag-options', idKey: 'folder_id',
+    { name: 'Folder', kind: 'folder', options: 'folder-tag-options', idKey: 'folder_id', add: 'ADD_FOLDER_TAG',
+        handler: () => globalThis.prksFolderTagSyncHandler,
         reconcile: (offline, ack, op) => offline.reconcileFolderTag(ack, op) },
 ];
 
@@ -250,8 +252,30 @@ async function droppedWorkIsRefilled() {
     assert.ok(await cache2.getEntity('work', 'X'), 'and the Work is cached');
 }
 
+/* #1472 C3: an ACK revision is validated before the editor's
+ * `applyOwnerAck` sees it. The sync handler refuses the answer, and the
+ * offline reconciler, which runs before the ACK is emitted, refuses it too. */
+async function invalidRevisionStops(family) {
+    const label = family.name + ': ';
+    const op = { operation: family.add, entity_id: 'X', payload: { tag_id: tag.id } };
+    assert.equal(family.handler().isResult(ackFor(family, 'X', 1, true), op), true, label + 'a valid ACK is a result');
+    for (const revision of ['1', -1, 1.5, null, undefined]) {
+        const at = ' at revision ' + (revision === undefined ? 'undefined' : JSON.stringify(revision));
+        assert.equal(family.handler().isResult(ackFor(family, 'X', revision, true), op), false,
+            label + 'an ACK' + at + ' is no result');
+        const { cache, offline } = setup();
+        await cache.putEntity(family.options, 'X', options(family, 'X', []));
+        await cache.putEntity(family.kind, 'X', { id: 'X', tags: [] });
+        assert.equal(await family.reconcile(offline, ackFor(family, 'X', revision, true), createdNow()), false,
+            label + 'an ACK' + at + ' is not reconciled');
+        assert.deepEqual(await tagsOf(cache, family, 'X'), [], label + 'the detail is untouched');
+        assert.deepEqual((await cache.getEntity(family.options, 'X')).value.assigned, [], label + 'the options are untouched');
+    }
+}
+
 async function main() {
     for (const family of FAMILIES) await cacheOrdering(family);
+    for (const family of FAMILIES) await invalidRevisionStops(family);
     await droppedWorkIsRefilled();
     await parkedWorkOwner();
     console.log('All ' + checks + ' Tag link ACK ordering checks passed');

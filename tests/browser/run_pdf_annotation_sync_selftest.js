@@ -372,6 +372,14 @@ function handlerShapes() {
         current_revision: 3,
     }, createOp));
     assert.equal(h.isResult({ code: 'ACKNOWLEDGED', work_id: 'W-1' }, createOp), false);
+    // #1472 C3: the revision is validated before any ACK ordering decision.
+    for (const revision of ['1', -1, 1.5, null, undefined]) {
+        assert.equal(h.isResult({
+            code: 'ACKNOWLEDGED', work_id: 'W-1', annotation_id: 'ann-1',
+            changed: true, server_revision: revision, annotation: highlight('ann-1', 'x'),
+            canonical_annotation_set_revision: 1,
+        }, createOp), false, 'an ACK at revision ' + (revision === undefined ? 'undefined' : JSON.stringify(revision)) + ' is no result');
+    }
     const termConflict = h.terminal({
         code: 'REVISION_CONFLICT', current_revision: 3,
         current_state: true, requested_state: true,
