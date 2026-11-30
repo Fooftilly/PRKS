@@ -636,6 +636,31 @@ describe('Research Notes defect sequences', () => {
   it('keeps the save debounce of an unsaved edit across a same-Work refresh', () =>
     runOrder(fixed(['edit', 'owner-replaced', 'autosave', 'settle', 'ack'])))
 
+  // #1576: the lineage lost its own queued save at a page boundary. The next
+  // edit then went to Review, an undone edit came back, or an A -> B -> A
+  // body read as changed elsewhere and was not saved.
+  for (const order of [
+    ['edit', 'autosave', 'close-tab', 'edit', 'reload'],
+    ['edit', 'autosave', 'close-tab', 'edit', 'ack', 'reload'],
+    ['edit', 'autosave', 'edit', 'close-tab-commit-fails'],
+    ['edit', 'autosave', 'ack', 'edit', 'autosave', 'edit', 'reload'],
+  ] as const) {
+    it(`#1576 restores in the same pane: ${order.join(' ')}`, async () => {
+      expect((await runOrder(fixed(order))).review).toEqual([])
+    })
+  }
+  it('#1576 never brings back an undone edit after a tab close', () =>
+    runOrder(fixed(['edit', 'autosave', 'close-tab', 'cancel', 'navigate', 'close-tab'])))
+  for (const leave of ['reload', 'close-tab'] as const) {
+    it(`#1576 saves A -> B -> A behind an attempted save after a ${leave}`, async () => {
+      await runOrder(fixed(['edit', 'autosave', 'send-fails', leave, 'cancel']))
+      expect(observe().status).not.toBe(NOT_SAVED)
+    })
+  }
+  for (const seed of [1574, 1958, 2021]) {
+    it(`#1576 seed ${seed}`, () => runOrder(generated(seed, LENGTH)))
+  }
+
   // #466: text typed in the last seconds before a reload or tab close was lost.
   // The saved note did not change, so the text comes back in the same pane without Review.
   // The page's own pagehide saves what IndexedDB has not committed, in flight or refused.

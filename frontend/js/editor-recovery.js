@@ -302,7 +302,8 @@ var prksEditorRecovery = (function(exports) {
 			ownQueued: pipeline.ownQueued ? {
 				...pipeline.ownQueued,
 				base: { ...pipeline.ownQueued.base }
-			} : null
+			} : null,
+			...pipeline.saving !== void 0 ? { saving: pipeline.saving ? { ...pipeline.saving } : null } : {}
 		};
 	}
 	/** Lineage id for an emergency tail forked away from a lineage adopted since. Deterministic, so merges are idempotent. */
@@ -717,6 +718,7 @@ var prksEditorRecovery = (function(exports) {
 							};
 							const created = newRecord(entry.draftId, lineage, entry.generation, entry.body.length);
 							created.createdAt = entry.lineage.createdAt;
+							created.pipeline = clonePipeline(entry.lineage.pipeline ?? null);
 							created.emergencySource = payload.pageInstanceId;
 							putPair(tx, created, entry.body);
 							return done("created");
@@ -745,7 +747,8 @@ var prksEditorRecovery = (function(exports) {
 									...record.owner,
 									paneId: entry.lineage.owner.paneId
 								}
-							} : {}
+							} : {},
+							...entry.lineage && entry.lineage.pipeline !== void 0 ? { pipeline: clonePipeline(entry.lineage.pipeline) } : {}
 						}, entry.body);
 						return done("written");
 					}
@@ -2825,7 +2828,8 @@ var prksEditorRecovery = (function(exports) {
 						pageInstanceId: identity.pageInstanceId,
 						paneId: this.paneId
 					},
-					base: { ...this.base }
+					base: { ...this.base },
+					pipeline: this.pipelineState
 				};
 				return entry;
 			}
@@ -3357,10 +3361,11 @@ var prksEditorRecovery = (function(exports) {
 			}
 			const queuedOpId = c.record.pipeline ? c.record.pipeline.queuedOpId : null;
 			const last = queue ? queue[queue.length - 1] : void 0;
-			if (inactive && queuedOpId && last && last.opId === queuedOpId && last.text === c.body) {
+			const queuedHere = !!last && (queuedOpId ? last.opId === queuedOpId : savingIs(c.record.pipeline, last.text, print));
+			if (inactive && last && queuedHere && last.text === c.body) {
 				plan.represented.push({
 					draftId: c.record.draftId,
-					opId: queuedOpId,
+					opId: last.opId,
 					generation: c.record.generation,
 					text: c.body,
 					pageInstanceId: c.record.owner.pageInstanceId
@@ -3404,7 +3409,7 @@ var prksEditorRecovery = (function(exports) {
 		const queue = input.queue;
 		const record = c.record;
 		const pipeline = record.pipeline;
-		const own = pipeline ? pipeline.ownQueued : null;
+		let own = pipeline ? pipeline.ownQueued : null;
 		const k = K ? {
 			revision: K.revision,
 			length: K.value.length,
@@ -3412,6 +3417,12 @@ var prksEditorRecovery = (function(exports) {
 		} : null;
 		let predecessor = null;
 		if (!queue) return { reason: "queue-unknown" };
+		if (!own && queue.length === 1 && savingIs(pipeline, queue[0].text, print) && sameBaseIdentity(record.base, k)) own = {
+			opId: queue[0].opId,
+			textLength: queue[0].text.length,
+			textFingerprint: print(queue[0].text),
+			base: record.base
+		};
 		if (queue.length) {
 			const row = queue.length === 1 ? queue[0] : null;
 			if (!own || !row || row.opId !== own.opId || row.text.length !== own.textLength || print(row.text) !== own.textFingerprint) return { reason: "foreign-queue" };
@@ -3431,6 +3442,11 @@ var prksEditorRecovery = (function(exports) {
 			state: predecessor && pipeline && pipeline.state === "blocked" ? "blocked" : "drafting",
 			predecessor
 		};
+	}
+	/** The save this lineage started was of exactly `text`. */
+	function savingIs(pipeline, text, print) {
+		const saving = pipeline ? pipeline.saving : null;
+		return !!saving && saving.textLength === text.length && saving.textFingerprint === print(text);
 	}
 	/** Reasons a reviewer can still act on by comparing with the current note first. */
 	var RECONCILABLE = /* @__PURE__ */ new Set([

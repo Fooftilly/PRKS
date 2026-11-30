@@ -271,7 +271,14 @@ The coordinator names no family: adding one is a registration.
   unknown and is review-only. A tab that is already open re-scans when
   another tab's final-pagehide record appears; that record also lets it
   merge a close-time emergency entry written before the closing tab's
-  runtime claim settled. Everything else appears in the Notes pane's
+  runtime claim settled. A draft that is already the exact body of its own
+  queued row, from this pane before a reload or from a closed tab, is
+  adopted by the mounting pane, so the next edit continues the lineage
+  that queued the row (#1576). A lineage knows a row as its own by the op
+  id it recorded, or, when the page went before that, by the exact body
+  its save started with; an emergency entry carries the pipeline as well
+  as the base. An acknowledgement that arrives before its save call
+  settles still advances the lineage's base. Everything else appears in the Notes pane's
   recovery notice and Review dialog, where restoring adopts by
   compare-and-set and reconciling is an explicit confirmed replace; nothing
   is enqueued until the user chooses. Review's Restore and Replace pass the

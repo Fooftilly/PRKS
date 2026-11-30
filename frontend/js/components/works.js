@@ -263,6 +263,12 @@ function prksResearchNotesRecovery() {
         target: prksResearchNotesBusyRetryTarget,
         shown: function (notes) { return notes.editor.value(); },
         install: prksResearchRecoveryInstall,
+        /* The session continues a lineage whose row is still queued: that row is its own predecessor. */
+        adoptQueued: function (entry, text, base) {
+            entry.ownQueuedToken = 0;
+            entry.ownQueuedText = text;
+            entry.ownQueuedBase = base;
+        },
         takeOver: prksResearchNotesRecoveryTakeOver,
         replace: prksResearchNotesRecoveryReplaceText,
         publish: prksResearchNotesRecoveryPublish,
@@ -299,6 +305,11 @@ function prksResearchRecoveryFlush(entry) {
 function prksResearchRecoveryPipeline(entry, patch) {
     const adapter = prksResearchNotesRecovery();
     if (adapter) adapter.pipeline(entry, patch);
+}
+
+function prksResearchRecoverySaving(entry, text) {
+    const adapter = prksResearchNotesRecovery();
+    if (adapter) adapter.saving(entry, text);
 }
 
 function prksResearchRecoveryQueued(entry, opId, generation, text, base) {
@@ -1834,9 +1845,10 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         transient.saveError = false;
         transient.updatedAt = Date.now();
         prksSyncResearchNotesState(notes, transient);
-        /* The queue never holds a body newer than recovery storage. */
+        /* The queue never holds a body newer than recovery storage, nor one
+         * whose save the lineage did not record. */
+        prksResearchRecoverySaving(transient, content);
         prksResearchRecoveryFlush(transient);
-        prksResearchRecoveryPipeline(transient, { state: 'saving' });
     }
     const savedGeneration = transient ? transient.latestSaveEditGeneration : 0;
     if (statusEl) statusEl.innerText = 'Saving...';
