@@ -463,10 +463,19 @@
         }
     }
 
+    /* The detail contract the page checks (`prksIsArgumentShape`), so a
+     * malformed body neither replaces the cached detail nor forms a base. */
+    function isArgumentDetail(value, argumentId) {
+        if (typeof root.prksIsArgumentShape === 'function') return !!root.prksIsArgumentShape(value, argumentId);
+        return !!value && typeof value === 'object' && value.id === argumentId;
+    }
+
     async function readRecord(argumentId, options) {
         try {
-            return await root.prksOfflineReadEntity('argument', argumentId,
-                '/api/arguments/' + encodeURIComponent(argumentId), options);
+            const read = await root.prksOfflineReadEntity('argument', argumentId,
+                '/api/arguments/' + encodeURIComponent(argumentId),
+                Object.assign({}, options, { validate: value => isArgumentDetail(value, argumentId) }));
+            return read && read.value && !isArgumentDetail(read.value, argumentId) ? null : read;
         } catch (_e) {
             return null;
         }
@@ -609,17 +618,21 @@
         return runtime;
     }
 
+    /* The write has committed: what follows only refreshes what the page
+     * shows, and its failure MUST NOT report the committed write as failed. */
     async function after(op, graphStructureChanged) {
-        await refreshPendingArgumentNames();
-        if (graphStructureChanged &&
-            typeof root.prksOfflineMarkResearchGraphCoreChanged === 'function') {
-            root.prksOfflineMarkResearchGraphCoreChanged();
-            if (typeof root.prksOfflineMarkResearchGraphPeopleChanged === 'function') {
-                root.prksOfflineMarkResearchGraphPeopleChanged();
+        try {
+            await refreshPendingArgumentNames();
+            if (graphStructureChanged &&
+                typeof root.prksOfflineMarkResearchGraphCoreChanged === 'function') {
+                root.prksOfflineMarkResearchGraphCoreChanged();
+                if (typeof root.prksOfflineMarkResearchGraphPeopleChanged === 'function') {
+                    root.prksOfflineMarkResearchGraphPeopleChanged();
+                }
             }
-        }
-        const runtime = root.prksSync;
-        if (runtime && typeof runtime.changed === 'function') runtime.changed();
+            const runtime = root.prksSync;
+            if (runtime && typeof runtime.changed === 'function') runtime.changed();
+        } catch (_e) { /* the next change or reload refreshes it */ }
         return op;
     }
 
@@ -679,7 +692,25 @@
         let base = null;
         try { base = await acknowledgedArgumentBase(argumentId, operations); }
         catch (_e) { base = null; }
-        return { argument_id: argumentId, shown: editorForm(shown), base: base };
+        return { argument_id: argumentId, shown: editorForm(shown), base: base,
+            rows: shownRows(argumentId, operations) };
+    }
+
+    /* The unsent row of each unit the form opened on, by op_id, or null.
+     * Only that row, or one this session wrote, produced what the form
+     * shows: another row holding the same value is a coincidence. */
+    function shownRows(argumentId, operations) {
+        const rows = {};
+        for (const field of FIELDS) {
+            const row = newestUnsettled(operations, 'SET_ARGUMENT_FIELD', argumentId,
+                op => op.payload && op.payload.field === field);
+            rows[field] = row ? row.op_id : null;
+        }
+        for (const unit of LIST_UNITS) {
+            const row = newestUnsettled(operations, unit.operation, argumentId, () => true);
+            rows[unit.name] = row ? row.op_id : null;
+        }
+        return rows;
     }
 
     /* The units an editor saves: each field, and each list with the store
@@ -713,14 +744,21 @@
      * it is one the editor never showed. With none queued, the edit the editor
      * showed has been acknowledged, refused or replaced since it opened, or
      * there was none: the pinned pair or the pair read now MUST hold what the
-     * editor showed.
+     * editor showed. A row the form did not open on (`rowShown` false) holds
+     * the shown value by coincidence: it proves nothing, and the pair at its
+     * base revision MUST itself hold the shown value.
      */
-    function provenBase(shown, row, rowValue, candidates, valueOf, same) {
+    function provenBase(shown, row, rowValue, candidates, valueOf, same, rowShown) {
         if (row) {
             if (!same(rowValue, shown)) return null;
-            return candidates.find(pair => pair && pair.revision === row.base_revision) || null;
+            return candidates.find(pair => pair && pair.revision === row.base_revision &&
+                (rowShown || same(valueOf(pair), shown))) || null;
         }
         return candidates.find(pair => pair && same(valueOf(pair), shown)) || null;
+    }
+
+    function rowOpened(session, key, row) {
+        return !!session.rows && session.rows[key] === row.op_id;
     }
 
     /* No base at Edit: every changed unit is measured from a pair read at Save. */
@@ -744,7 +782,7 @@
                 op => op.payload && op.payload.field === field);
             const same = (a, b) => canonicalFieldValue(field, a) === canonicalFieldValue(field, b);
             const pick = candidates => provenBase(shown.fields[field], row, row && row.payload.value,
-                candidates, pair => pair.value, same);
+                candidates, pair => pair.value, same, !!row && rowOpened(session, field, row));
             let measured = pick([base.fields[field]]);
             if (!measured) {
                 const read = await now();
@@ -756,7 +794,7 @@
             if (unit.same(form[unit.name], shown[unit.name])) continue;
             const row = newestUnsettled(operations, unit.operation, argumentId, () => true);
             const pick = candidates => provenBase(shown[unit.name], row, row && row.payload[unit.name],
-                candidates, pair => pair[unit.name], unit.same);
+                candidates, pair => pair[unit.name], unit.same, !!row && rowOpened(session, unit.name, row));
             let measured = pick([base[unit.name]]);
             if (!measured) {
                 const read = await now();
@@ -777,6 +815,12 @@
      * throws the first error. The session records each unit it wrote as
      * shown, so a retry from the same editor sends only the units that failed.
      */
+    /* What this session wrote is what the form now shows. */
+    function pinRow(session, key, row) {
+        if (!session.rows) session.rows = {};
+        session.rows[key] = row && row.op_id ? row.op_id : null;
+    }
+
     async function commitArgumentEditorDraft(argumentId, draft, session) {
         const unavailable = function () {
             const error = new Error(
@@ -797,13 +841,16 @@
         for (const unit of units) {
             try {
                 if (unit.field) {
-                    await saveArgumentFieldsDurably(argumentId,
+                    const written = await saveArgumentFieldsDurably(argumentId,
                         { [unit.field]: form.fields[unit.field] }, { [unit.field]: unit.measured },
                         { [unit.field]: unit.expected });
                     shown.fields[unit.field] = form.fields[unit.field];
+                    const row = (written || []).find(op => op && op.payload && op.payload.field === unit.field);
+                    pinRow(session, unit.field, row);
                 } else {
-                    await unit.list.write(argumentId, form[unit.list.name], unit.measured, unit.expected);
+                    const row = await unit.list.write(argumentId, form[unit.list.name], unit.measured, unit.expected);
                     shown[unit.list.name] = form[unit.list.name];
+                    pinRow(session, unit.list.name, row);
                 }
             } catch (error) {
                 /* The queue moved between the read the unit was measured on

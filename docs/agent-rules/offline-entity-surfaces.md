@@ -259,7 +259,8 @@ and refuses a changed field or list whose shown value the base cannot prove as
 changed elsewhere. A pending edit the form showed is measured from its own
 base revision while unsent, and from its acknowledged pair once acknowledged
 before Save; a retry after a partial Save sends only the units that failed.
-With no base at all, saving is refused as an unknown-base
+With no base when Edit opened, a Save measures each changed unit from a pair
+read at Save; with no base then either, saving is refused as an unknown-base
 condition rather than guessing revision zero. A pending local construction needs
 no server read. Pending/syncing deletes tombstone the
 record; a canonical refusal restores it while Diagnostics retains the conflict.

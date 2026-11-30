@@ -824,9 +824,14 @@ async function saveAtSave(device, key, name, choose, online) {
     const write = device.store[family.storeMethod];
     let base = null;
     let refusal = null;
-    device.store[family.storeMethod] = (id, changes, measured) => {
+    /* Transparent: the editor's expected-row stamp reaches the writer too. */
+    device.store[family.storeMethod] = (id, changes, measured, ...rest) => {
+        /* An editor session names the unsent row each unit was measured from. */
+        if (family.open && family.entity === 'argument' && rest[0] === undefined) {
+            throw new Error('an Argument editor Save did not name the row it was measured from');
+        }
         base = measured;
-        return write(id, changes, measured).catch(error => { refusal = error; throw error; });
+        return write(id, changes, measured, ...rest).catch(error => { refusal = error; throw error; });
     };
     try {
         const rows = await device.store.listOperations();
