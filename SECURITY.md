@@ -74,7 +74,7 @@ This table shows which check covers each third-party component. "Image SBOM" is 
 | --- | --- | --- | --- | --- |
 | Python runtime packages | `requirements-lock.txt` (hashes; dependency gate) | Dependabot `pip` | Dependabot alerts, Dependency Review, Grype | Yes |
 | Python interpreter and Debian packages of the base image | `Dockerfile` digest | Dependabot `docker` | Grype | Yes |
-| `qpdf` and the Debian packages it needs | Debian release of the base image | Base-image digest update | Grype | Yes, with exact versions |
+| `qpdf` and the Debian packages it needs | Debian release of the base image (APT, no version pin) | Each rebuild that does not reuse a cached APT layer installs the current Debian versions, with or without a digest update | Grype | Yes, with exact versions |
 | Native libraries inside Python wheels (for example MuPDF in PyMuPDF) | Wheel version | With the wheel | Only advisories filed against the Python package | Only as the Python package |
 | Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (dependency gate checks the committed output) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
 | `idb` (`frontend/vendor/idb`) | `VERSION` file with sha256 | None | None | No |
