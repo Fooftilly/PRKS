@@ -2265,9 +2265,11 @@ older revision, and the drag would conflict with an order the user already
 saw. The reverse could overwrite a reorder the user never saw. The ACK of
 this device's own reorder moves the pair along it, also when a newer read
 holds the revision (#1465). An answer with no order (a playlist longer than
-the server echoes) names no pair: the pair goes, and a later verified
-online read prepares the next. So does a no-change answer at a revision
-above the operation's base, which another device's identical reorder made. The ACK of any video's move between playlists
+the server echoes) names no pair. The pair and the cached detail go when
+that answer changed the order or its revision is above the operation's base
+(another device's identical reorder made it first), and a later verified
+online read prepares the next pair. A no-change answer with no order at the
+operation's base keeps them. The ACK of any video's move between playlists
 drops every kept pair, because each order revision moved by an amount the
 device cannot state. Each time the playlist page opens from the server it
 reads the pair again (`prksPreparePlaylistOrderBase`) and does not wait for it,
@@ -2360,8 +2362,10 @@ is genuinely zero, because nothing the server holds can be in a playlist it has
 never heard of.
 
 On acknowledgement the catalogue is PATCHED rather than dropped. A reorder's
-answer names the order the server ended with, so the cached detail is reordered
-in place; a rename stales the member Works, found as the membership section
+answer names the order the server ended with, when the playlist is short
+enough for the server to echo it, and the cached detail is reordered in place.
+An answer with no order that moved the order drops the detail instead, as
+the order pair section above says. A rename stales the member Works, found as the membership section
 above says. A deleted playlist releases the Works found the same way and the
 membership state of each Work whose state still names it; a Work whose state
 names another playlist keeps that base.
