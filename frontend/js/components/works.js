@@ -290,6 +290,9 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
         if (generationMoved && !notes) return;
         const status = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
         if (status) status.innerText = prksLiveResearchDraftStatus(entry, result);
+        /* A refusal that arrived while this save settled wins over its result,
+         * also in an editor a same-Work refresh mounted meanwhile. */
+        if (notes && notes.workId === String(workId)) prksPaintResearchNotesRefused(ctx, notes);
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }

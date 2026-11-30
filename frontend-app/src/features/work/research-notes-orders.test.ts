@@ -598,6 +598,31 @@ describe('Research Notes defect sequences', () => {
     await runOrder(fixed(['edit', 'autosave', 'conflict']))
     expect(observe().status).toBe(REFUSED)
   })
+  // The same, with a same-Work remount while the save settles: the new editor must not keep the save's status.
+  it('#609 says a body refused before its save settled is not saved after a remount', async () => {
+    const w = await runOrder(fixed([]))
+    const save = win.prksSaveWorkNoteDurably as (...args: unknown[]) => Promise<unknown>
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    win.prksSaveWorkNoteDurably = async (...args: unknown[]) => {
+      const saved = await save(...args)
+      await gate
+      return saved
+    }
+    try {
+      await EVENTS.edit.run(w)
+      await EVENTS.autosave.run(w)
+      await settle()
+      await EVENTS['owner-replaced'].run(w)
+      sync.conflict(oldestRow((r) => r.status === 'pending')!.op_id)
+      await settle()
+      release()
+      await settle()
+    } finally {
+      win.prksSaveWorkNoteDurably = save
+    }
+    expect(observe().status).toBe(REFUSED)
+  })
   // A refusal that is not a revision conflict, such as a Work deleted on the server.
   it('#609 names a refusal that is not a conflict, live and after a reload', async () => {
     const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
