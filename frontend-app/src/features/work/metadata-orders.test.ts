@@ -18,6 +18,7 @@ import uiSource from '../../../../frontend/js/ui.js?raw'
 import metadataEditorSource from '../../../../frontend/js/work-metadata-editor.js?raw'
 import sourceEditorSource from '../../../../frontend/js/work-source-editor.js?raw'
 import { registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
+import { pageLeaveGuard, registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 
 const FIELDS = ['title', 'year'] as const
 type Field = (typeof FIELDS)[number]
@@ -134,7 +135,7 @@ const EXITS: Record<string, Exit> = {
 
 /**
  * Reload or tab close: a dirty form MUST be warned about (the user stays) or
- * come back in the reopened form, as #590 accepts either. Checked as an
+ * come back in the reopened form; #590 chose the warning. Checked as an
  * event, because an unwarned reload replaces the page.
  */
 const RELOAD: Exit = {
@@ -155,7 +156,6 @@ const RELOAD: Exit = {
   accepts: (o, w) => dirty(w)
     ? same(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
     : o.prompts === 0 && o.answer === null && same(o.draft, server),
-  gap: { issue: '#590', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && same(o.draft, server) },
 }
 
 type EventName = 'edit' | 'edit-year' | 'cancel' | 'remote' | 'owner-replaced' | 'reload'
@@ -291,6 +291,7 @@ beforeAll(() => {
   win.eval(metadataEditorSource)
   win.eval(sourceEditorSource)
   registerWorkMetadataEditorBridge(window)
+  registerPageLeaveGuardBridge(window)
   win.prksConfirmUnsavedRouteLeave = async () => {
     confirms += 1
     return false
@@ -318,19 +319,10 @@ beforeEach(() => {
 
 afterEach(() => {
   resetWorkMetadataEditorForTests()
+  resetPageLeaveGuardForTests()
   win.prksDestroyAllTabContexts()
   document.body.innerHTML = ''
 })
-
-/**
- * An open defect's sequence. It MUST fail with exactly `failure` until the
- * fix lands; a pass, or any other error, fails the test.
- */
-function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
-  it(name, async () => {
-    await expect(run()).rejects.toThrow(failure)
-  })
-}
 
 describe('Work metadata tables', () => {
   it('cover every column of the issue with an event, an exit or a reason', () => {
@@ -341,11 +333,19 @@ describe('Work metadata tables', () => {
 })
 
 describe('Work metadata defect sequences', () => {
-  // #590: a reload or tab close drops unsaved Edit Metadata changes without a warning.
-  // Expected to fail until #590 lands.
-  knownDefect('#590 guards unsaved metadata edits on reload and tab close',
-    /^edit edit-year reload: reload: reload or tab close warns, or the reopened form keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"title":"Alpha","year":"1999"\}\}/,
-    () => runOrder(fixed(['edit', 'edit-year', 'reload']), ['#590']))
+  // #590: a reload or tab close dropped unsaved Edit Metadata changes without a warning.
+  it('#590 guards unsaved metadata edits on reload and tab close', () =>
+    runOrder(fixed(['edit', 'edit-year', 'reload'])).then(() => undefined))
+
+  it('keeps the warning across a same-Work refresh and releases it when the tab closes', async () => {
+    await runOrder(fixed(['edit', 'owner-replaced']))
+    expect(pageLeaveGuard().held()).toEqual(['work-metadata:tab-a'])
+    win.prksDestroyAllTabContexts()
+    expect(pageLeaveGuard().held()).toEqual([])
+  })
+
+  it('stops warning once the edits are typed back', () =>
+    runOrder(fixed(['edit', 'cancel', 'reload'])).then(() => undefined))
 
   it('reopens a clean form after a reload with what the server has', () =>
     runOrder(fixed(['edit', 'cancel', 'remote', 'reload', 'edit'])).then(() => undefined))

@@ -7,13 +7,15 @@
  *
  * EXITS says how each way of closing the editor must treat unsaved edits;
  * EVENTS says when each event may happen. Every generated order checks both
- * after every step. Saving is outside this family's orders: it goes through
+ * after every step; panel Done and reload are exits checked as events. Saving is outside this family's orders: it goes through
  * the durable Person field queue, which has its own tests.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import peopleSource from '../../../../frontend/js/components/people.js?raw'
+import peopleGroupsSource from '../../../../frontend/js/components/people-groups.js?raw'
+import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 
 const FIELDS = ['first_name', 'last_name', 'aliases', 'about'] as const
 type Field = (typeof FIELDS)[number]
@@ -22,7 +24,7 @@ type Fields = Record<Field, string>
 type Ctx = {
   tabId: string
   generation: number
-  ui: { personDetailEditing: boolean; personProfileDraft: (Fields & { personId: string }) | null }
+  ui: { personDetailEditing: boolean; personProfileDraft: (Fields & { personId: string; groups?: unknown[] }) | null }
   lastResolvedRoute: { name: string; params: { personId: string } } | null
   setEntity: (type: string, value: unknown) => void
   getEntity: (type: string) => unknown
@@ -39,6 +41,7 @@ type W = Record<string, unknown> & {
   prksBindPersonProfileDraft: (ctx: Ctx, personId: string, fields: Partial<Fields>, groups: unknown[] | null, replace: boolean) => unknown
   prksAssessPersonProfileLeave: (ctx: Ctx) => unknown
   prksRetainPersonEditAcrossRefresh: (ctx: Ctx, keep: boolean, draft: unknown, keepWorks: boolean) => void
+  prksMountPersonProfileGroupPicker: (ctx: Ctx, person: unknown, editor: HTMLElement) => Promise<void>
 }
 const win = window as unknown as W
 
@@ -126,7 +129,30 @@ const DONE: Exit = {
   gap: { issue: '#403', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && o.draft === null },
 }
 
-type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced'
+/**
+ * Reload or tab close: a dirty draft MUST be warned about (the user stays)
+ * or come back when the user opens Edit profile again. Checked as an event,
+ * because an unwarned reload replaces the page.
+ */
+const RELOAD: Exit = {
+  rule: 'reload or tab close warns, or the reopened form keeps the draft',
+  probe: async () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    if (event.defaultPrevented) return { prompts: 1, answer: 'stayed', draft: draftFields() }
+    window.dispatchEvent(new Event('pagehide'))
+    win.prksDestroyAllTabContexts()
+    document.body.innerHTML = ''
+    openPage()
+    openEditor()
+    return { prompts: 0, answer: null, draft: draftFields() }
+  },
+  accepts: (o, w) => dirty(w)
+    ? sameDraft(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
+    : o.prompts === 0 && o.answer === null && sameDraft(o.draft, server),
+}
+
+type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced' | 'reload'
 
 /** Each event names the issue's column it exercises. */
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
@@ -134,9 +160,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     column: 'dirty',
     when: (w) => !w.editing,
     run: (w) => {
-      win.openPersonProfileEdit()
-      // The form mounts and binds its baseline, as the Vue Person form does.
-      win.prksBindPersonProfileDraft(ctx, PERSON, { ...server }, [], true)
+      openEditor()
       w.editing = true
       w.typed = { ...server }
       w.baseline = { ...server }
@@ -179,13 +203,25 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       win.prksRetainPersonEditAcrossRefresh(ctx, editing, draft, false)
     },
   },
+  reload: {
+    column: 'reload',
+    when: () => true,
+    run: async (w) => {
+      const outcome = await RELOAD.probe()
+      checkExit('reload', RELOAD, w, outcome)
+      if (outcome.answer === 'stayed') return
+      // A new page, where the user opened Edit profile again.
+      w.editing = true
+      w.typed = outcome.draft!
+      w.baseline = { ...server }
+    },
+  },
 }
 
 /** Columns of the issue this family has no event for, and why. */
 const NOT_IN_FAMILY: Record<string, string> = {
   autosave: 'the form saves only by Save profile',
   acknowledged: 'saves go through the durable Person field queue, tested on their own',
-  reload: 'no reload guard exists yet and no issue tracks it',
 }
 
 function type(w: World, field: Field, value: string) {
@@ -239,7 +275,7 @@ function rng(seed: number) {
 }
 
 const WEIGHTS: Array<[EventName, number]> = [
-  ['open', 3], ['edit', 4], ['edit-name', 2], ['cancel', 2], ['done', 2], ['remote', 1], ['owner-replaced', 2],
+  ['open', 3], ['edit', 4], ['edit-name', 2], ['cancel', 2], ['done', 2], ['remote', 1], ['owner-replaced', 2], ['reload', 1],
 ]
 
 function generated(seed: number, length: number) {
@@ -260,6 +296,9 @@ beforeAll(() => {
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(peopleSource)
+  win.eval(peopleGroupsSource)
+  win.prksEffectivePersonGroupCatalogue = async () => [{ id: 'G1', name: 'Ethicists' }]
+  registerPageLeaveGuardBridge(window)
   // The person page paints through Vue; this family checks the draft session only.
   win.renderPersonDetails = () => undefined
   win.updatePanelContent = () => undefined
@@ -269,9 +308,8 @@ beforeAll(() => {
   }
 })
 
-beforeEach(() => {
-  server = { first_name: 'Hannah', last_name: 'Synthetic', aliases: '', about: 'Writes on ethics.' }
-  confirms = 0
+/** A page with the Person open in one tab. */
+function openPage() {
   const host = document.createElement('div')
   document.body.appendChild(host)
   win.prksMountTabContext('tab-1', host)
@@ -280,9 +318,22 @@ beforeEach(() => {
   ctx.beginRoute({ name: 'person', params: { personId: PERSON } })
   ctx.lastResolvedRoute = { name: 'person', params: { personId: PERSON } }
   ctx.setEntity('person', person())
+}
+
+/** Edit profile: the form mounts and binds its baseline, as the Vue Person form does. */
+function openEditor() {
+  win.openPersonProfileEdit()
+  win.prksBindPersonProfileDraft(ctx, PERSON, { ...server }, [], true)
+}
+
+beforeEach(() => {
+  server = { first_name: 'Hannah', last_name: 'Synthetic', aliases: '', about: 'Writes on ethics.' }
+  confirms = 0
+  openPage()
 })
 
 afterEach(() => {
+  resetPageLeaveGuardForTests()
   win.prksDestroyAllTabContexts()
   document.body.innerHTML = ''
 })
@@ -311,6 +362,39 @@ describe('Person profile defect sequences', () => {
   knownDefect('#403 asks before the panel Done discards unsaved edits',
     /^open edit done: done: panel Done asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
     () => runOrder(fixed(['open', 'edit', 'done']), ['#403']))
+
+  // #1553: a reload or tab close dropped unsaved profile edits without a warning.
+  it('#1553 guards unsaved profile edits on reload and tab close', () =>
+    runOrder(fixed(['open', 'edit', 'reload'])).then(() => undefined))
+
+  it('stops warning once the editor closes', () =>
+    runOrder(fixed(['open', 'edit', 'cancel', 'done', 'reload'])).then(() => undefined))
+
+  it('reopens a clean editor after a reload with what the server has', () =>
+    runOrder(fixed(['open', 'edit', 'cancel', 'remote', 'reload'])).then(() => undefined))
+
+  // A Group-only change sets the draft's groups through the Group picker, not the form binding.
+  it('#1553 guards a Group-only profile edit on reload, and not once it is undone', async () => {
+    await runOrder(fixed(['open']))
+    const root = (ctx as unknown as { root: HTMLElement }).root
+    root.innerHTML = `<div class="person-panel-edit" data-person-edit-id="${PERSON}"><div id="pd-group-chips"></div>` +
+      '<input id="pd-group-search"><div id="pd-group-results"></div><input id="pd-group-pick-id"><button id="pd-group-add-btn"></button></div>'
+    await win.prksMountPersonProfileGroupPicker(ctx, person(), root.querySelector('.person-panel-edit') as HTMLElement)
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    ;(root.querySelector('#pd-group-pick-id') as HTMLInputElement).value = 'G1'
+    ;(root.querySelector('#pd-group-add-btn') as HTMLButtonElement).click()
+    await settle()
+    expect(ctx.ui.personProfileDraft!.groups).toEqual([{ id: 'G1', name: 'Ethicists' }])
+    expect(unload(), 'a Group-only edit warns').toBe(true)
+    ;(root.querySelector('.pd-group-chip-remove') as HTMLButtonElement).click()
+    await settle()
+    expect(ctx.ui.personProfileDraft!.groups).toEqual([])
+    expect(unload(), 'the undone Group edit does not warn').toBe(false)
+  })
 
   it('closes a clean editor on Done without asking', async () => {
     const w = await runOrder(fixed(['open', 'edit', 'cancel', 'done']), ['#403'])

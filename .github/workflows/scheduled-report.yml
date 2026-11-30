@@ -28,6 +28,7 @@ on:
       - E2E coverage map (advisory)
       - E2E selection accuracy (advisory)
       - Advisory Dafny pilot
+      - Advisory Firefox and WebKit browser smoke
     types: [completed]
 
 permissions:

@@ -24,6 +24,13 @@
         : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./python-text.js') : null);
 
+    const rowRules = root.prksArgumentSourceRow
+        ? { source: root.prksArgumentSourceRow, target: root.prksArgumentTargetRow }
+        : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? (store => ({ source: store.prksArgumentSourceRow, target: store.prksArgumentTargetRow }))(
+                require('./local-store.js'))
+            : null);
+
     const FIELDS = root.PRKS_LOCAL_ARGUMENT_FIELDS ||
         Object.freeze(['name', 'kind', 'main_text']);
 
@@ -346,19 +353,14 @@
         return base;
     }
 
+    /* The rows as the store writer stores them (local-store's row rules),
+     * so a list the session showed and the list a row holds compare alike. */
     function canonicalSourceRows(rows) {
-        return (Array.isArray(rows) ? rows : []).map(row => ({
-            work_id: String((row && row.work_id) || ''),
-            pages: row && row.pages != null ? String(row.pages) : '',
-        }));
+        return (Array.isArray(rows) ? rows : []).map(row => rowRules.source(row));
     }
 
     function canonicalTargetRows(rows) {
-        return (Array.isArray(rows) ? rows : []).map(row => ({
-            type: String((row && row.type) || ''),
-            id: String((row && row.id) || ''),
-            verdict_id: String((row && row.verdict_id) || ''),
-        }));
+        return (Array.isArray(rows) ? rows : []).map(row => rowRules.target(row));
     }
 
     function sameSourceRows(left, right) {
@@ -679,30 +681,78 @@
         return { argument_id: argumentId, shown: editorForm(shown), base: base };
     }
 
-    /* A changed unit is measured from the base pinned when the editor opened,
-     * and only when that base proves what the editor showed: the unsent edit
-     * the form showed, or the acknowledged value itself. */
-    function shownValueProved(shown, pending, acknowledged, same) {
-        return pending !== undefined ? same(pending, shown) : same(acknowledged, shown);
+    /* The units an editor saves: each field, and each list with the store
+     * writer and the unsent operation that hold it. */
+    const LIST_UNITS = Object.freeze([
+        { name: 'targets', operation: 'SET_ARGUMENT_TARGETS', same: (a, b) => sameTargetRows(a, b),
+            write: (id, rows, base) => setArgumentTargetsDurably(id, rows, base) },
+        { name: 'sources', operation: 'SET_ARGUMENT_SOURCES', same: (a, b) => sameSourceRows(a, b),
+            write: (id, rows, base) => setArgumentSourcesDurably(id, rows, base) },
+    ]);
+
+    function newestUnsettled(operations, operation, argumentId, matches) {
+        const rows = ordered(unsettled(operations, operation, argumentId)).filter(matches);
+        return rows.length ? rows[rows.length - 1] : null;
     }
 
-    function unprovedArgumentChanges(argumentId, form, session, operations) {
-        const { shown, base } = session;
-        const pending = pendingFieldValues(operations, argumentId);
-        const sameText = (a, b) => a === b;
-        const out = FIELDS.filter(function (field) {
-            if (form.fields[field] === shown.fields[field]) return false;
-            const pair = base.fields[field];
-            return !pair || !shownValueProved(shown.fields[field],
-                pending.has(field) ? pending.get(field) : undefined, pair.value, sameText);
-        });
-        const lists = [['targets', pendingTargets, sameTargetRows], ['sources', pendingSources, sameSourceRows]];
-        for (const [name, pendingOf, same] of lists) {
-            if (same(form[name], shown[name])) continue;
-            const held = pendingOf(operations, argumentId);
-            if (!base[name] || !shownValueProved(shown[name], held || undefined, base[name][name], same)) out.push(name);
+    /*
+     * The base a changed unit is measured from, or null when nothing proves
+     * what the editor showed.
+     *
+     * With an unsent edit of the unit queued now, the editor MUST have shown
+     * that edit's value, and the Save is measured from the acknowledged pair
+     * at the revision that edit was typed on: a newer acknowledged value under
+     * it is one the editor never showed. With none queued, the edit the editor
+     * showed has been acknowledged, refused or replaced since it opened, or
+     * there was none: the pinned pair or the pair read now MUST hold what the
+     * editor showed.
+     */
+    function provenBase(shown, row, rowValue, candidates, valueOf, same) {
+        if (row) {
+            if (!same(rowValue, shown)) return null;
+            return candidates.find(pair => pair && pair.revision === row.base_revision) || null;
         }
-        return out;
+        return candidates.find(pair => pair && same(valueOf(pair), shown)) || null;
+    }
+
+    async function measuredUnits(argumentId, form, session, operations) {
+        const { shown, base } = session;
+        let current;
+        const now = async function () {
+            if (current === undefined) {
+                try { current = await acknowledgedArgumentBase(argumentId, operations); }
+                catch (_e) { current = null; }
+            }
+            return current;
+        };
+        const units = [];
+        for (const field of FIELDS) {
+            if (form.fields[field] === shown.fields[field]) continue;
+            const row = newestUnsettled(operations, 'SET_ARGUMENT_FIELD', argumentId,
+                op => op.payload && op.payload.field === field);
+            const same = (a, b) => canonicalFieldValue(field, a) === canonicalFieldValue(field, b);
+            const pick = candidates => provenBase(shown.fields[field], row, row && row.payload.value,
+                candidates, pair => pair.value, same);
+            let measured = pick([base.fields[field]]);
+            if (!measured) {
+                const read = await now();
+                measured = pick([base.fields[field], read && read.fields[field]]);
+            }
+            units.push({ field, measured });
+        }
+        for (const unit of LIST_UNITS) {
+            if (unit.same(form[unit.name], shown[unit.name])) continue;
+            const row = newestUnsettled(operations, unit.operation, argumentId, () => true);
+            const pick = candidates => provenBase(shown[unit.name], row, row && row.payload[unit.name],
+                candidates, pair => pair[unit.name], unit.same);
+            let measured = pick([base[unit.name]]);
+            if (!measured) {
+                const read = await now();
+                measured = pick([base[unit.name], read && read[unit.name]]);
+            }
+            units.push({ list: unit, measured });
+        }
+        return units;
     }
 
     /**
@@ -710,10 +760,10 @@
      *
      * `session` is what prksPrepareArgumentEdit returned when the editor
      * opened. Only the units the draft changes from the form it opened on
-     * are written, each measured from the base pinned then. A partial
-     * failure still attempts every changed unit, then throws the first error.
-     * The session records each unit it wrote as shown, so a retry from the
-     * same editor sends only the units that failed.
+     * are written, each from a base that proves what the editor showed (see
+     * provenBase). A partial failure still attempts every changed unit, then
+     * throws the first error. The session records each unit it wrote as
+     * shown, so a retry from the same editor sends only the units that failed.
      */
     async function commitArgumentEditorDraft(argumentId, draft, session) {
         if (!session || session.argument_id !== argumentId || !session.base) {
@@ -723,30 +773,22 @@
             throw unavailable;
         }
         const form = editorForm(draft);
-        const base = session.base;
         const operations = root.prksSync && root.prksSync.store
             ? await root.prksSync.store.listOperations() : [];
-        if (unprovedArgumentChanges(argumentId, form, session, operations).length) throw changedElsewhere();
+        const units = await measuredUnits(argumentId, form, session, operations);
+        if (units.some(unit => !unit.measured)) throw changedElsewhere();
+        const { shown } = session;
         const failures = [];
-        const shown = session.shown;
-        for (const field of FIELDS) {
-            if (form.fields[field] === shown.fields[field]) continue;
+        for (const unit of units) {
             try {
-                await saveArgumentFieldsDurably(argumentId,
-                    { [field]: form.fields[field] }, { [field]: base.fields[field] });
-                shown.fields[field] = form.fields[field];
-            } catch (error) { failures.push(error); }
-        }
-        if (!sameTargetRows(form.targets, shown.targets)) {
-            try {
-                await setArgumentTargetsDurably(argumentId, form.targets, base.targets);
-                shown.targets = form.targets;
-            } catch (error) { failures.push(error); }
-        }
-        if (!sameSourceRows(form.sources, shown.sources)) {
-            try {
-                await setArgumentSourcesDurably(argumentId, form.sources, base.sources);
-                shown.sources = form.sources;
+                if (unit.field) {
+                    await saveArgumentFieldsDurably(argumentId,
+                        { [unit.field]: form.fields[unit.field] }, { [unit.field]: unit.measured });
+                    shown.fields[unit.field] = form.fields[unit.field];
+                } else {
+                    await unit.list.write(argumentId, form[unit.list.name], unit.measured);
+                    shown[unit.list.name] = form[unit.list.name];
+                }
             } catch (error) { failures.push(error); }
         }
         if (failures.length) throw failures[0];

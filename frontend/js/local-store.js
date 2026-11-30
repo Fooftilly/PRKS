@@ -329,6 +329,27 @@
     const ARGUMENT_FIELDS = Object.freeze(['name', 'kind', 'main_text']);
     const ARGUMENT_KINDS = Object.freeze(['argument', 'stance']);
 
+    /* What the server stores for one source or target row
+     * (`argument_rules`: ids and pages stripped). The store writer and the
+     * editor session both measure a list through these, so a row the store
+     * canonicalized still proves the form that showed it. */
+    function argumentSourceRow(raw) {
+        const row = raw && typeof raw === 'object' ? raw : {};
+        return {
+            work_id: String(row.work_id == null ? '' : row.work_id).trim(),
+            pages: String(row.pages == null ? '' : row.pages).trim(),
+        };
+    }
+
+    function argumentTargetRow(raw) {
+        const row = raw && typeof raw === 'object' ? raw : {};
+        return {
+            type: String(row.type == null ? '' : row.type),
+            id: String(row.id == null ? '' : row.id).trim(),
+            verdict_id: String(row.verdict_id == null ? '' : row.verdict_id).trim(),
+        };
+    }
+
     /* Mirrors `backend/domain/research/argument_rules.MAX_SOURCES` / `MAX_TARGETS`. Each list
      * travels as ONE payload -- that is what makes it an aggregate -- so what
      * it can name is bounded by what an envelope may carry. */
@@ -3300,13 +3321,13 @@
                     (raw.type !== 'position' && raw.type !== 'argument')) {
                     throw localStoreError('invalid_envelope', 'Invalid argument target.');
                 }
-                const key = raw.type + ':' + raw.id.trim();
+                const row = argumentTargetRow(raw);
+                const key = row.type + ':' + row.id;
                 if (seen.indexOf(key) !== -1) {
                     throw localStoreError('invalid_envelope', 'Duplicate argument target.');
                 }
                 seen.push(key);
-                out.push({ type: raw.type, id: raw.id.trim(),
-                           verdict_id: raw.verdict_id.trim() });
+                out.push(row);
             }
             return out;
         }
@@ -3322,13 +3343,12 @@
                 if (!isPlainObject(raw) || !isNonBlankString(raw.work_id)) {
                     throw localStoreError('invalid_envelope', 'Invalid argument source.');
                 }
-                const wid = raw.work_id.trim();
-                if (seen.indexOf(wid) !== -1) {
+                const row = argumentSourceRow(raw);
+                if (seen.indexOf(row.work_id) !== -1) {
                     throw localStoreError('invalid_envelope', 'Duplicate source Work.');
                 }
-                seen.push(wid);
-                const pages = raw.pages == null ? '' : String(raw.pages).trim();
-                out.push({ work_id: wid, pages: pages });
+                seen.push(row.work_id);
+                out.push(row);
             }
             return out;
         }
@@ -5131,6 +5151,8 @@
         PRKS_LOCAL_POSITION_FIELDS: POSITION_FIELDS,
         PRKS_LOCAL_ARGUMENT_FIELDS: ARGUMENT_FIELDS,
         PRKS_LOCAL_ARGUMENT_KINDS: ARGUMENT_KINDS,
+        prksArgumentSourceRow: argumentSourceRow,
+        prksArgumentTargetRow: argumentTargetRow,
         PRKS_LOCAL_ARGUMENT_MAX_SOURCES: ARGUMENT_MAX_SOURCES,
         PRKS_LOCAL_ARGUMENT_MAX_TARGETS: ARGUMENT_MAX_TARGETS,
         PRKS_LOCAL_CONCEPT_FIELDS: CONCEPT_FIELDS,

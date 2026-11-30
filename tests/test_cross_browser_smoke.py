@@ -6,12 +6,12 @@ import sys
 import unittest
 from contextlib import redirect_stderr
 from types import ModuleType
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 from scripts.ci.cross_browser_smoke import (
-    CHECKS, ENGINES, SmokeFailure, close_preserving_failure, collector_failure_categories,
-    main, run, smoke,
-    verify_isolation, verify_report,
+    CHECKS, ENGINES, KNOWN_ENGINE_GAPS, OFFLINE_CHECKS, SESSION_CHECKS, SHELL_CHECKS, SmokeFailure,
+    close_preserving_failure, collector_failure_categories, first_run_setup, known_gaps, main,
+    offline_round_trip, password_session, run, smoke, verify_isolation, verify_report,
 )
 
 
@@ -20,7 +20,8 @@ def report(engines=("firefox", "webkit")):
         "format": "prks-cross-browser-smoke-v1",
         "fixture": "disposable_appserver_disposable_postgres",
         "browsers": [
-            {"engine": engine, "version": "1.2.3", "passed": True, "checks": list(CHECKS)}
+            {"engine": engine, "version": "1.2.3", "passed": True, "checks": list(CHECKS),
+             "known_gaps": known_gaps(engine)}
             for engine in engines
         ],
     }
@@ -296,7 +297,7 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
     def test_pdf_and_secondary_pane_checks_are_required(self):
         # These checks run through the same two-engine smoke and are not
         # implied by seeing the Work wrapper.
-        self.assertEqual(CHECKS[-3:-1], ("pdf_render", "split_panes"))
+        self.assertEqual(SHELL_CHECKS[-3:-1], ("pdf_render", "split_panes"))
         data = report()
         data["browsers"][0]["checks"].remove("pdf_render")
         with self.assertRaises(ValueError):
@@ -341,7 +342,7 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
         context.close.assert_called_once()
 
     def test_split_reload_must_be_recorded_in_every_browser(self):
-        self.assertEqual(CHECKS[-1], "split_reload")
+        self.assertEqual(SHELL_CHECKS[-1], "split_reload")
         missing = report()
         missing["browsers"][1]["checks"].remove("split_reload")
         with self.assertRaises(ValueError):
@@ -444,17 +445,26 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
         fake_playwright = ModuleType("playwright")
         fake_sync_api = ModuleType("playwright.sync_api")
         setattr(fake_sync_api, "sync_playwright", Mock(return_value=fake_session))
-        server = Mock()
-        server.ids = {"work_a": "synthetic-work", "work_b": "synthetic-related"}
+        servers = []
+
+        def app_server(**_kwargs):
+            server = Mock()
+            server.ids = {"work_a": "synthetic-work", "work_b": "synthetic-related"}
+            servers.append(server)
+            return server
+
         with (
             patch.dict(sys.modules, {
                 "playwright": fake_playwright,
                 "playwright.sync_api": fake_sync_api,
             }),
-            patch("scripts.ci.cross_browser_smoke.AppServer", return_value=server),
+            patch("scripts.ci.cross_browser_smoke.AppServer", side_effect=app_server),
             patch("scripts.ci.cross_browser_smoke.apply_playwright_browser_env"),
             patch("scripts.ci.cross_browser_smoke.verify_isolation"),
             patch("scripts.ci.cross_browser_smoke.smoke"),
+            patch("scripts.ci.cross_browser_smoke.first_run_setup"),
+            patch("scripts.ci.cross_browser_smoke.password_session"),
+            patch("scripts.ci.cross_browser_smoke.offline_round_trip"),
         ):
             with self.assertRaises(SmokeFailure) as caught:
                 run(("firefox",))
@@ -464,7 +474,9 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
         )
         self.assertNotIn("sensitive-version-diagnostic", str(caught.exception))
         self.assertNotIn("sensitive-close-diagnostic", str(caught.exception))
-        server.stop.assert_called_once()
+        self.assertEqual(len(servers), 3)
+        for server in servers:
+            server.stop.assert_called_once()
 
     def test_entrypoint_prints_only_safe_engine_and_check(self):
         output = io.StringIO()
@@ -489,6 +501,298 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
             output.getvalue(),
             "Cross-browser smoke failed at setup/preflight (RuntimeError)\n",
         )
+
+
+def _response(status, body=None):
+    response = Mock()
+    response.status = status
+    response.json.return_value = body or {}
+    return response
+
+
+def _signed_out_browser(page):
+    browser, context = Mock(), Mock()
+    browser.new_context.return_value = context
+    context.new_page.return_value = page
+    return browser, context
+
+
+def _collector():
+    collector = Mock()
+    collector.pageerrors = []
+    return collector
+
+
+class SessionAndOfflineContracts(unittest.TestCase):
+    """First-run setup, password sign-in/sign-out and the offline round trip (#1516)."""
+
+    def assertSafeFailure(self, caught, engine, stage, cause, secret):
+        error = caught.exception
+        self.assertEqual((error.engine, error.stage, error.cause_type), (engine, stage, cause))
+        self.assertNotIn(secret, str(error))
+
+    def test_session_and_offline_checks_are_required(self):
+        self.assertEqual(CHECKS, SHELL_CHECKS + SESSION_CHECKS + OFFLINE_CHECKS)
+        self.assertEqual(SESSION_CHECKS, ("first_run_setup", "password_sign_in", "sign_out"))
+        self.assertEqual(OFFLINE_CHECKS, ("offline_edit_reload", "offline_sync_reconnect"))
+        for check in SESSION_CHECKS + OFFLINE_CHECKS:
+            with self.subTest(check=check):
+                data = report()
+                data["browsers"][1]["checks"].remove(check)
+                with self.assertRaises(ValueError):
+                    verify_report(data, ENGINES)
+
+    def _run_engines(self, offline_error=None, stop_errors=()):
+        """run() over both engines with fake browsers; server N's stop raises stop_errors[N]."""
+        class Browser:
+            version = "1.0"
+
+            def close(self):
+                pass
+
+        fake_session = MagicMock()
+        fake_session.__enter__.return_value.firefox.launch.return_value = Browser()
+        fake_session.__enter__.return_value.webkit.launch.return_value = Browser()
+        fake_sync_api = ModuleType("playwright.sync_api")
+        setattr(fake_sync_api, "sync_playwright", Mock(return_value=fake_session))
+        servers = []
+
+        def app_server(**kwargs):
+            server = Mock()
+            server.kwargs = kwargs
+            server.origin = "http://127.0.0.1:%d" % (len(servers) + 1)
+            server.ids = {"work_a": "synthetic-work", "work_b": "synthetic-related"}
+            if len(servers) < len(stop_errors) and stop_errors[len(servers)] is not None:
+                server.stop.side_effect = stop_errors[len(servers)]
+            servers.append(server)
+            return server
+
+        calls = {}
+        with (
+            patch.dict(sys.modules, {
+                "playwright": ModuleType("playwright"), "playwright.sync_api": fake_sync_api,
+            }),
+            patch("scripts.ci.cross_browser_smoke.AppServer", side_effect=app_server),
+            patch("scripts.ci.cross_browser_smoke.apply_playwright_browser_env"),
+            patch("scripts.ci.cross_browser_smoke.verify_isolation"),
+            patch("scripts.ci.cross_browser_smoke.smoke"),
+            patch("scripts.ci.cross_browser_smoke.first_run_setup") as calls["setup"],
+            patch("scripts.ci.cross_browser_smoke.password_session") as calls["session"],
+            patch("scripts.ci.cross_browser_smoke.offline_round_trip",
+                  side_effect=offline_error) as calls["offline"],
+        ):
+            try:
+                result = run(ENGINES)
+            except SmokeFailure as error:
+                result = error
+        return result, servers, calls
+
+    def test_each_engine_runs_setup_on_its_own_server_and_every_server_stops(self):
+        result, servers, calls = self._run_engines()
+        assert isinstance(result, dict)
+        self.assertEqual([item["checks"] for item in result["browsers"]], [list(CHECKS)] * 2)
+        library, accounts, *setups = servers
+        self.assertNotIn("auth", library.kwargs)
+        self.assertEqual(accounts.kwargs.get("auth"), "session")
+        self.assertEqual([server.kwargs for server in setups], [{"first_run": True}] * 2)
+        self.assertEqual([call.args[1] for call in calls["setup"].call_args_list], setups)
+        self.assertEqual({call.args[1] for call in calls["session"].call_args_list}, {accounts.origin})
+        self.assertEqual({call.args[1] for call in calls["offline"].call_args_list}, {library})
+        self.assertEqual([call.kwargs["engine"] for call in calls["offline"].call_args_list], list(ENGINES))
+        for server in servers:
+            server.start.assert_called_once()
+            server.stop.assert_called_once()
+
+    def test_a_failing_server_stop_never_skips_other_stops_or_hides_the_check_failure(self):
+        primary = SmokeFailure("firefox", "offline_edit_reload_reload", "TimeoutError")
+        stop = RuntimeError("private-database-url")
+        result, servers, _calls = self._run_engines(
+            offline_error=primary, stop_errors=(None, stop, stop))
+        self.assertIs(result, primary)
+        self.assertEqual(len(servers), 3)  # webkit never started its setup server
+        for server in servers:
+            server.stop.assert_called_once()
+
+    def test_a_failing_server_stop_after_a_pass_is_a_safe_cleanup_failure(self):
+        stop = RuntimeError("private-database-url")
+        result, servers, _calls = self._run_engines(stop_errors=(stop, None, stop, None))
+        assert isinstance(result, SmokeFailure)
+        self.assertEqual((result.engine, result.stage, result.cause_type),
+                         ("setup", "server_stop", "RuntimeError"))
+        self.assertNotIn("private-database-url", str(result))
+        for server in servers:
+            server.stop.assert_called_once()
+
+    def test_first_run_setup_failures_are_attributed_without_details(self):
+        page = Mock()
+        page.locator.side_effect = TimeoutError("private-setup-token")
+        browser, context = _signed_out_browser(page)
+        server = Mock(origin="http://127.0.0.1:1")
+        with (
+            patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=_collector()),
+            patch("scripts.ci.cross_browser_smoke.issue_setup_token", return_value="token"),
+        ):
+            with self.assertRaises(SmokeFailure) as caught:
+                first_run_setup(browser, server, engine="webkit")
+        self.assertSafeFailure(caught, "webkit", "first_run_setup", "TimeoutError", "private-setup-token")
+        context.close.assert_called_once()
+
+    def test_first_run_setup_requires_the_server_to_be_ready(self):
+        page = Mock()
+        page.locator.return_value.count.return_value = 0
+        browser, context = _signed_out_browser(page)
+        context.request.get.return_value = _response(200, {"state": "unconfigured"})
+        with (
+            patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=_collector()),
+            patch("scripts.ci.cross_browser_smoke.issue_setup_token", return_value="token"),
+        ):
+            with self.assertRaises(SmokeFailure) as caught:
+                first_run_setup(browser, Mock(origin="http://127.0.0.1:1"), engine="firefox")
+        self.assertSafeFailure(caught, "firefox", "first_run_setup", "AssertionError", "unconfigured")
+        page.reload.assert_not_called()
+
+    def _session_page(self, server_status):
+        page = MagicMock()  # expect_navigation() is a context manager
+        page.locator.return_value.count.return_value = 0
+
+        def evaluate(script, *_args):
+            if "/api/works" in script:
+                return server_status.pop(0)
+            return True
+
+        page.evaluate.side_effect = evaluate
+        return page
+
+    def test_password_sign_in_must_reach_the_server(self):
+        page = self._session_page([401])
+        browser, context = _signed_out_browser(page)
+        with patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=_collector()):
+            with self.assertRaises(SmokeFailure) as caught:
+                password_session(browser, "http://127.0.0.1:1", engine="firefox")
+        self.assertSafeFailure(caught, "firefox", "password_sign_in", "AssertionError", "401")
+        page.fill.assert_any_call("#prks-sign-in-password", ANY)
+        context.close.assert_called_once()
+
+    def test_sign_out_must_end_the_server_session(self):
+        page = self._session_page([200, 200])
+        browser, _context = _signed_out_browser(page)
+        with patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=_collector()):
+            with self.assertRaises(SmokeFailure) as caught:
+                password_session(browser, "http://127.0.0.1:1", engine="webkit")
+        self.assertSafeFailure(caught, "webkit", "sign_out", "AssertionError", "200")
+        page.evaluate.assert_any_call("() => prksBrowserScope.signOut()")
+        page.reload.assert_not_called()
+
+    def test_a_page_error_fails_the_session_check(self):
+        page = self._session_page([200, 401])
+        browser, _context = _signed_out_browser(page)
+        collector = _collector()
+        collector.pageerrors = ["private-page-error"]
+        with patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=collector):
+            with self.assertRaises(SmokeFailure) as caught:
+                password_session(browser, "http://127.0.0.1:1", engine="webkit")
+        self.assertSafeFailure(caught, "webkit", "sign_out", "AssertionError", "private-page-error")
+        page.reload.assert_called_once()
+
+    def _offline(self, held_text="older", wait=None, engine="webkit", reload_error=None):
+        page, context = Mock(), Mock()
+        if reload_error is not None:
+            page.reload.side_effect = [reload_error, None]
+        server = Mock(origin="http://127.0.0.1:1")
+        events = Mock()
+        events.attach_mock(context.set_offline, "set_offline")
+        events.attach_mock(page.keyboard.insert_text, "insert_text")
+        events.attach_mock(page.reload, "reload")
+        events.attach_mock(server._release_process, "server_stop")
+        events.attach_mock(server.start, "server_start")
+        browser, probe = Mock(), Mock()
+        browser.new_context.return_value = probe
+        probe.request.get.return_value = _response(200, {"text_content": held_text})
+        with (
+            patch("scripts.ci.cross_browser_smoke.open_app_page",
+                  return_value=(page, context, _collector())) as opened,
+            patch("scripts.ci.cross_browser_smoke._wait_sw_active"),
+            patch("scripts.ci.cross_browser_smoke._wait_entity_cached") as cached,
+            patch("scripts.ci.cross_browser_smoke.wait_for_async", side_effect=wait) as poll,
+        ):
+            try:
+                offline_round_trip(browser, server, "synthetic", engine=engine)
+                caught = None
+            except SmokeFailure as error:
+                caught = error
+        self.assertEqual(opened.call_args.kwargs["service_workers"], "allow")
+        cached.assert_called_once_with(page, "work", "synthetic")
+        probe.close.assert_called_once()
+        context.close.assert_called_once()
+        return caught, [(name, args) for name, args, _kwargs in events.mock_calls], poll
+
+    def test_offline_edit_is_made_offline_kept_across_reload_then_sent(self):
+        caught, events, poll = self._offline()
+        self.assertIsNone(caught)
+        self.assertEqual(events[0], ("set_offline", (True,)))
+        self.assertEqual(events[1][0], "insert_text")
+        self.assertEqual(events[2:], [("reload", ()), ("set_offline", (False,))])
+        pending = [call.kwargs["arg"] for call in poll.call_args_list if "listOperations" in call.args[1]]
+        self.assertEqual(pending, [1, 1, 0])
+        server = [call for call in poll.call_args_list if "text_content === text" in call.args[1]]
+        self.assertEqual(len(server), 1)
+        self.assertIn("offline", server[0].kwargs["arg"]["text"])
+
+    def test_an_offline_edit_that_reaches_the_server_fails(self):
+        page_text = "PRKS cross-browser offline notes (webkit)"
+        caught, events, _poll = self._offline(held_text=page_text)
+        assert caught is not None
+        self.assertEqual((caught.stage, caught.cause_type), ("offline_edit_reload_server_held", "AssertionError"))
+        self.assertNotIn(page_text, str(caught))
+        self.assertNotIn(("reload", ()), events)
+
+    def test_reconnect_that_never_drains_the_queue_fails_with_its_own_stage(self):
+        def never_drains(_page, script, *, arg=None, **_kwargs):
+            if arg == 0:
+                raise TimeoutError("private-queued-note")
+
+        caught, _events, _poll = self._offline(wait=never_drains)
+        assert caught is not None
+        self.assertEqual((caught.engine, caught.stage, caught.cause_type),
+                         ("webkit", "offline_sync_reconnect_drain", "TimeoutError"))
+        self.assertNotIn("private-queued-note", str(caught))
+
+    def test_known_gaps_have_an_owner_issue_and_are_reported(self):
+        self.assertEqual(KNOWN_ENGINE_GAPS, {"firefox": {"offline_reload": 1549}})
+        self.assertEqual(known_gaps("firefox"), [{"gap": "offline_reload", "issue": 1549}])
+        self.assertEqual(known_gaps("webkit"), [])
+        for engine in ENGINES:
+            for mutation in ([], [{"gap": "offline_reload", "issue": 1}], None):
+                data = report()
+                item = data["browsers"][ENGINES.index(engine)]
+                if item["known_gaps"] == mutation:
+                    continue
+                item["known_gaps"] = mutation
+                with self.subTest(engine=engine, mutation=mutation), self.assertRaises(ValueError):
+                    verify_report(data, ENGINES)
+
+    def test_firefox_offline_reload_gap_must_still_occur_then_reloads_with_prks_unreachable(self):
+        caught, events, poll = self._offline(
+            engine="firefox", reload_error=RuntimeError("NS_ERROR_OFFLINE private-url"))
+        self.assertIsNone(caught)
+        self.assertEqual(events[0], ("set_offline", (True,)))
+        self.assertEqual(events[1][0], "insert_text")
+        self.assertEqual(events[2:], [
+            ("reload", ()), ("server_stop", ()), ("set_offline", (False,)),
+            ("reload", ()), ("server_start", ()), ("set_offline", (False,)),
+        ])
+        pending = [call.kwargs["arg"] for call in poll.call_args_list if "listOperations" in call.args[1]]
+        self.assertEqual(pending, [1, 1, 0])
+
+    def test_a_fixed_or_different_firefox_gap_fails_the_smoke(self):
+        for error, cause in ((None, "AssertionError"), (RuntimeError("private other failure"), "RuntimeError")):
+            with self.subTest(cause=cause):
+                caught, events, _poll = self._offline(engine="firefox", reload_error=error)
+                assert caught is not None
+                self.assertEqual((caught.engine, caught.stage, caught.cause_type),
+                                 ("firefox", "offline_edit_reload_known_gap", cause))
+                self.assertNotIn("private", str(caught))
+                self.assertNotIn(("server_stop", ()), events)
 
 
 if __name__ == "__main__":

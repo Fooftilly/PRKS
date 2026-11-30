@@ -10,6 +10,8 @@ markup validation. Private Notes deliberately do not participate in research
 markup processing.
 """
 
+from typing import Any
+
 from backend.domain.research import rules as research_rules
 
 RESEARCH_OPERATION = "SET_WORK_RESEARCH_NOTE"
@@ -41,7 +43,7 @@ def validate_text(operation, value):
     return value
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     if op["operation"] not in (RESEARCH_OPERATION, PRIVATE_OPERATION):
         raise ValueError("INVALID_ENVELOPE")
     if op["base_revision"] is None:

@@ -6,6 +6,8 @@ envelope for an id that already exists acknowledges the stored row without
 overwriting it -- creation is not an update.
 """
 
+from typing import Any
+
 from backend.domain.entity_ids import is_distributed
 from backend.media.person_image import PersonImageUrlError, normalize_person_image_url
 
@@ -24,10 +26,10 @@ FIELDS = (
 )
 
 
-def canonical_fields(payload):
+def canonical_fields(payload: dict[str, Any]) -> dict[str, str]:
     if set(payload) != set(FIELDS):
         raise ValueError("INVALID_ENVELOPE")
-    out = {}
+    out: dict[str, str] = {}
     for name in FIELDS:
         value = payload[name]
         if value is None:
@@ -42,7 +44,7 @@ def canonical_fields(payload):
     return out
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "P"):
@@ -63,7 +65,7 @@ def validate(op):
 # server cascading something the ordinary path would have refused.
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     if op["base_revision"] is not None:

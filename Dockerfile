@@ -1,6 +1,6 @@
 # Produce an offline-ready frontend distribution in the builder stage.
 # Runtime images still require only Python; no Node/npm is installed.
-FROM python:3.14-slim AS frontend-builder
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS frontend-builder
 WORKDIR /build
 COPY frontend ./frontend
 COPY scripts/classic_script_bundle.py scripts/build_classic_distribution.py ./scripts/
@@ -14,7 +14,7 @@ RUN mkdir -p dist \
          echo "PRKS_CLASSIC_BUNDLES must be 0 or 1" >&2; exit 1; \
        fi
 
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 WORKDIR /app
 
