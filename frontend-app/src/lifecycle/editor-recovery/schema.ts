@@ -171,6 +171,11 @@ export interface DraftPipeline {
     storedFingerprint?: string
     base: { revision: number | null; length: number | null; fingerprint: string | null }
   } | null
+  /**
+   * The body a save started to queue, until its op id is recorded. The row
+   * can commit after the page went and before `ownQueued` did (#1576).
+   */
+  saving?: { textLength: number; textFingerprint: string } | null
 }
 
 export interface DraftRecord {
@@ -207,6 +212,11 @@ export interface EmergencyLineage {
   createdAt: number
   owner: { runtimeId: string | null; pageInstanceId: string; paneId: string }
   base: DraftBase
+  /**
+   * The writer's pipeline when the page went, which a lineage update may not
+   * have committed: the queued row it names is this lineage's own (#1576).
+   */
+  pipeline?: DraftPipeline | null
 }
 
 export interface EmergencyEntry {

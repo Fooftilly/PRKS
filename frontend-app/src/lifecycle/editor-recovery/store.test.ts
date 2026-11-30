@@ -316,6 +316,23 @@ describe('recovery store', () => {
       expect(record?.owner).toMatchObject({ pageInstanceId: 'p-dead', paneId: 'tab-9' })
     })
 
+    // #1576: a lineage update the page could not commit names this lineage's queued row.
+    it('takes the pipeline from the entry, for a tail and for a first generation', async () => {
+      const { store } = setup()
+      await seed(store, 'd-a', 'p-dead', 3)
+      const pipeline = {
+        state: 'queued' as const, queuedOpId: 'op-1', queuedGeneration: 4, blockedBase: null,
+        ownQueued: { opId: 'op-1', textLength: 4, textFingerprint: 'a'.repeat(32), base: { revision: 5, length: 11, fingerprint: 'b'.repeat(32) } },
+      }
+      const lineage = { createdAt: 1, owner: { runtimeId: 'r-dead', pageInstanceId: 'p-dead', paneId: 'tab-1' }, base: { ...UNKNOWN_BASE }, pipeline }
+      const tail = { draftId: 'd-a', kind: 'work-research-note' as const, entityType: 'work' as const, entityId: 'w1', generation: 4, committedGeneration: 3, body: 'tail', lineage }
+      expect(await store.applyEmergencyEntry(payload('p-dead'), tail)).toBe('written')
+      expect((await store.get('d-a'))?.pipeline).toEqual(pipeline)
+      const first = { ...tail, draftId: 'd-first', generation: 1, committedGeneration: 0 }
+      expect(await store.applyEmergencyEntry(payload('p-dead'), first)).toBe('created')
+      expect((await store.get('d-first'))?.pipeline).toEqual(pipeline)
+    })
+
     it('marks tail-missing when the body could not be held', async () => {
       const { store } = setup()
       await seed(store, 'd-a', 'p-dead', 3)

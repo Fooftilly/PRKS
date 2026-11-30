@@ -198,6 +198,12 @@ describe('emergency entry', () => {
     expect(next.entries[0]).toMatchObject({ generation: 2, committedGeneration: 1 })
     // A committed lineage still carries its base, for a fork after adoption.
     expect(next.entries[0]!.lineage).toMatchObject({ base: BASE })
+    // And its pipeline, which a lineage update may not have committed (#1576).
+    const pipeline: DraftPipeline = { state: 'saving', queuedOpId: null, queuedGeneration: 0, blockedBase: null, ownQueued: null }
+    w.setPipeline(pipeline)
+    t.win.fire('pagehide')
+    const last = JSON.parse(t.storage.map.get(emergencyKeyOf(TEST_NAMES, 'p-me')) as string) as EmergencyPayload
+    expect(last.entries[0]!.lineage).toMatchObject({ pipeline })
   })
 
   it('guards writers that the page budget cannot hold', () => {

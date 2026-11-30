@@ -42,6 +42,8 @@
  * - target(ctx, id): the live editor Review acts on (holds `recoveryToken`),
  *   shown(target): its text;
  * - install(api, ctx, id, writer, restore, base): a restore on mount;
+ * - adoptQueued(entry, text, base) (optional): the session continues a
+ *   lineage whose row `text`, queued from `base`, is still unsettled;
  * - takeOver(api, ctx, id, target, writer, restore, base): a restore from Review;
  * - replace(ctx, id, target, text): put chosen text in as an edit and save it,
  *   returning the session entry that now holds it;
@@ -71,6 +73,7 @@
      * as it would without recovery; nothing it reads later is applied. */
     const RESTORE_MS = 5000;
     const CLOSED_RESCAN_MS = [1000, 4000];
+    const RECENT_ACKS = 16;
     /* A note body is fingerprinted once per base or own save, never per keystroke. */
     const prints = [];
     let tokenSeq = 0;
@@ -206,6 +209,8 @@
          * adopted (`writer`, `key`): the pane's next edit continues that lineage, so
          * a later save that replaces the row still ends in an exact clear. */
         const ackWatch = new Map();
+        /* The newest acknowledgements of this kind, op id -> `K.ack(event)`. */
+        const recentAcks = new Map();
         let restoreMs = RESTORE_MS;
         let stopSync = null;
         let stopWriterEvents = null;
@@ -308,8 +313,30 @@
                 entry.recoveryQueued = { opId: opId, generation: item.generation, text: item.text };
                 entry.recoveryPipeline = item.pipeline;
                 entry.recoveryPipelineStored = true;
+                /* The #475 provenance of the queued row, when it was queued from the base seen now. */
+                const r = recovery();
+                const from = r ? queuedFrom(r, item, opId) : null;
+                const seen = from ? identity(r.api, item.base) : null;
+                if (K.adoptQueued && seen && seen.revision === from.revision &&
+                    seen.length === from.length && seen.fingerprint === from.fingerprint) {
+                    K.adoptQueued(entry, item.text, { value: item.base.value, revision: item.base.revision });
+                }
             });
             return taken;
+        }
+
+        /**
+         * The base the represented row `opId` was queued from: the recorded one,
+         * or, for a save whose op id the page never recorded, the base its
+         * lineage was typed on.
+         */
+        function queuedFrom(r, item, opId) {
+            const p = item.pipeline;
+            if (!p) return null;
+            if (p.ownQueued && p.ownQueued.opId === opId) return p.ownQueued.base;
+            const saving = p.saving;
+            if (!saving || saving.textLength !== item.text.length || saving.textFingerprint !== print(r.api, item.text)) return null;
+            return item.recordBase || null;
         }
 
         /** The session entry is dropped: finish the last write; the lineage stays for recovery. */
@@ -358,6 +385,20 @@
             return Promise.all(done).then(function () { return shown.size; });
         }
 
+        function savingIs(r, entry, text) {
+            const s = entry.recoveryPipeline && entry.recoveryPipeline.saving;
+            return !!s && s.textLength === text.length && s.textFingerprint === print(r.api, text);
+        }
+
+        /** A save of `text` starts: recorded before the queue can hold it. */
+        function saving(entry, text) {
+            const r = recovery();
+            if (!r || !entry || !entry.recovery) return;
+            try {
+                pipeline(entry, { state: 'saving', saving: { textLength: text.length, textFingerprint: print(r.api, text) } });
+            } catch (_e) { /* recovery is best-effort beside the save path */ }
+        }
+
         /** Starts the recovery write before an ordinary save is queued. */
         function flush(entry) {
             const writer = entry && entry.recovery;
@@ -386,7 +427,13 @@
                     own.storedLength = kept.length;
                     own.storedFingerprint = print(r.api, kept);
                 }
-                pipeline(entry, { queuedOpId: opId, queuedGeneration: generation, ownQueued: own });
+                const patch = { queuedOpId: opId, queuedGeneration: generation, ownQueued: own };
+                /* A newer save that overlapped this one keeps its own record. */
+                if (savingIs(r, entry, text)) patch.saving = null;
+                pipeline(entry, patch);
+                /* The row can be acknowledged before its save call settles (#1576). */
+                const ack = recentAcks.get(opId);
+                if (ack) ownAcknowledged(r, entry, ack);
             } catch (_e) { /* recovery is best-effort beside the save path */ }
         }
 
@@ -396,7 +443,8 @@
             if (!r || !entry || !entry.recovery) return;
             try {
                 const code = result && result.code;
-                const patch = { state: stateOf(entry) };
+                /* Only the session's newest save settles, so the record is its own. */
+                const patch = { state: stateOf(entry), saving: null };
                 if (entry.state === 'blocked') {
                     patch.blockedBase = identity(r.api, entry.blockedBase);
                 }
@@ -461,6 +509,28 @@
             stopSync = root.prksSync.subscribe(onSync);
         }
 
+        /**
+         * `ack` is of this session's own queued row: what the server stores for it
+         * is now the base the session's newer text was typed on.
+         */
+        function ownAcknowledged(r, entry, ack) {
+            const q = entry.recoveryQueued;
+            if (!entry.recovery || String(K.idOf(entry)) !== String(ack.entityId) || !q) return;
+            if (q.opId !== ack.opId || q.text !== ack.text) return;
+            entry.recoveryQueued = null;
+            entry.recoveryBase = { value: ack.stored, revision: ack.revision, source: 'server' };
+            try {
+                entry.recovery.setBase(draftBase(r.api, entry.recoveryBase));
+                pipeline(entry, { state: stateOf(entry), queuedOpId: null, queuedGeneration: 0 });
+                const writer = entry.recovery;
+                void writer.acknowledged(q.generation, ack.text).catch(function () {}).then(function () {
+                    /* A copy storage refused is now saved: the warning ends. */
+                    publishFor(entry);
+                    if (K.acknowledged) K.acknowledged(entry, writer);
+                });
+            } catch (_e) { /* best-effort */ }
+        }
+
         /** One page-level subscription: acknowledgements and conflicts of this kind's queued rows. */
         function onSync(event) {
             const r = recovery();
@@ -468,7 +538,6 @@
             const ack = K.ack(event);
             if (ack) {
                 const text = ack.text;
-                const rev = ack.revision;
                 const watches = ackWatch.get(ack.opId) || [];
                 ackWatch.delete(ack.opId);
                 watches.forEach(function (watched) {
@@ -487,25 +556,9 @@
                         });
                     }).catch(function () {});
                 });
-                entriesArray().forEach(function (entry) {
-                    const q = entry.recoveryQueued;
-                    if (!entry.recovery || String(K.idOf(entry)) !== String(ack.entityId) || !q) return;
-                    if (q.opId !== ack.opId || q.text !== text) return;
-                    /* This session's own operation: what the server stores for it is
-                     * now the base the session's newer text was typed on. */
-                    entry.recoveryQueued = null;
-                    entry.recoveryBase = { value: ack.stored, revision: rev, source: 'server' };
-                    try {
-                        entry.recovery.setBase(draftBase(r.api, entry.recoveryBase));
-                        pipeline(entry, { state: stateOf(entry), queuedOpId: null, queuedGeneration: 0 });
-                        const writer = entry.recovery;
-                        void writer.acknowledged(q.generation, text).catch(function () {}).then(function () {
-                            /* A copy storage refused is now saved: the warning ends. */
-                            publishFor(entry);
-                            if (K.acknowledged) K.acknowledged(entry, writer);
-                        });
-                    } catch (_e) { /* best-effort */ }
-                });
+                recentAcks.set(ack.opId, ack);
+                if (recentAcks.size > RECENT_ACKS) recentAcks.delete(recentAcks.keys().next().value);
+                entriesArray().forEach(function (entry) { ownAcknowledged(r, entry, ack); });
                 return;
             }
             if (!entriesArray().some(function (entry) { return entry.recovery && entry.recoveryQueued; })) return;
@@ -617,6 +670,22 @@
             return { record: record, body: body, lineage: lineage };
         }
 
+        /**
+         * A represented lineage this pane continues: its own from before a
+         * reload, or one a closed tab left (#1576). The pane's next edit then
+         * extends the lineage that queued the row, so the row stays its own.
+         * One per pane: a second one would split the pane's text.
+         */
+        function adoptsRepresented(candidate, paneId, key) {
+            const own = candidate.lineage === 'same-runtime-orphan' && candidate.record.owner.paneId === paneId;
+            if (!own && candidate.lineage !== 'dead-runtime') return false;
+            let taken = false;
+            ackWatch.forEach(function (watches) {
+                if (watches.some(function (w) { return w.key === key && w.writer; })) taken = true;
+            });
+            return !taken;
+        }
+
         async function restoreNow(ctx, work, attempt, options) {
             const r = recovery();
             if (!r || !ctx || !work || work.id == null) return null;
@@ -694,14 +763,15 @@
                 if (watches.some(function (w) { return w.draftId === item.draftId; })) continue;
                 const watch = Object.assign({
                     writer: null, adopting: null, acknowledged: false, key: key, base: base,
-                    pipeline: candidate.record.pipeline, workId: String(id), tabId: String(ctx.tabId),
+                    pipeline: candidate.record.pipeline, recordBase: candidate.record.base,
+                    workId: String(id), tabId: String(ctx.tabId),
                 }, item);
                 /* Every lineage the row represents is cleared by its acknowledgement,
                  * so it is watched before adopting: an acknowledgement that lands
                  * while the adoption is pending still finds it. */
                 watches.push(watch);
                 ackWatch.set(item.opId, watches);
-                if (!reviewOnly && candidate.lineage === 'same-runtime-orphan' && candidate.record.owner.paneId === paneId) {
+                if (!reviewOnly && adoptsRepresented(candidate, paneId, key)) {
                     /* Assigned before the adoption starts, so no acknowledgement can miss it. */
                     watch.adopting = Promise.resolve().then(function () {
                         return rt.writers.adopt(candidate.record, { paneId: paneId });
@@ -1146,6 +1216,7 @@
             release: release,
             forgetDeleted: forgetDeleted,
             flush: flush,
+            saving: saving,
             queued: queued,
             settled: settled,
             publishFor: publishFor,
@@ -1177,7 +1248,7 @@
             setRestoreMsForTest: function (ms) {
                 restoreMs = Number.isFinite(ms) && ms > 0 ? ms : RESTORE_MS;
             },
-            /* Test reset: every adopted watch and page-level listener goes. */
+            /* Test reset: every adopted watch, remembered acknowledgement and page-level listener goes. */
             resetForTest: function () {
                 ackWatch.forEach(function (watches) {
                     watches.forEach(function (item) {
@@ -1185,6 +1256,7 @@
                     });
                 });
                 ackWatch.clear();
+                recentAcks.clear();
                 if (stopSync) stopSync();
                 stopSync = null;
                 if (stopWriterEvents) stopWriterEvents();

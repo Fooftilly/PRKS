@@ -76,6 +76,40 @@ describe('Research Notes same-pane restore plan', () => {
     expect(p.review).toEqual([])
   })
 
+  // #1576: the row committed after the page went, before the lineage recorded its op id.
+  describe('a save whose op id the page never recorded', () => {
+    const saving = (text: string): DraftPipeline => ({
+      state: 'saving', queuedOpId: null, queuedGeneration: 0, blockedBase: null, ownQueued: null,
+      saving: { textLength: text.length, textFingerprint: fingerprintText(text) },
+    })
+
+    it('leaves a draft equal to the row it was saving for that row\'s acknowledgement', () => {
+      const p = plan([candidate(OWN_A, { pipeline: saving(OWN_A) })], { queue: [{ opId: 'op-9', text: OWN_A }] })
+      expect(p.represented).toEqual([{ draftId: 'd-1', opId: 'op-9', generation: 4, text: OWN_A, pageInstanceId: 'p-old' }])
+      expect(p.review).toEqual([])
+    })
+
+    it('restores newer text typed on the row it was saving, from the unchanged note', () => {
+      const p = plan([candidate(OWN_A + ' B', { pipeline: saving(OWN_A) })], { queue: [{ opId: 'op-9', text: OWN_A }] })
+      expect(p.restore).toMatchObject({ body: OWN_A + ' B', predecessor: { opId: 'op-9', text: OWN_A } })
+    })
+
+    it('knows that row although an older own row, acknowledged since, is still recorded', () => {
+      const stale: DraftPipeline = { ...saving(OWN_A), queuedOpId: 'op-1', ownQueued: ownQueued('op-1', 'Saved note.') }
+      const queue = [{ opId: 'op-9', text: OWN_A }]
+      expect(plan([candidate(OWN_A, { pipeline: stale })], { queue }).represented).toMatchObject([{ opId: 'op-9' }])
+      const p = plan([candidate(OWN_A + ' B', { pipeline: stale })], { queue })
+      expect(p.restore).toMatchObject({ body: OWN_A + ' B', predecessor: { opId: 'op-9', text: OWN_A } })
+    })
+
+    it('treats a row holding other text, or a lineage typed on an older note, as foreign', () => {
+      const other = plan([candidate(OWN_A + ' B', { pipeline: saving(OWN_A) })], { queue: [{ opId: 'op-9', text: 'Other' }] })
+      expect(other.review.map((r) => r.reason)).toEqual(['foreign-queue'])
+      const older = plan([candidate(OWN_A + ' B', { pipeline: saving(OWN_A), base: baseOf('Older', 3) })], { queue: [{ opId: 'op-9', text: OWN_A }] })
+      expect(older.restore).toBeNull()
+    })
+  })
+
   it('never leaves an uncertain owner\'s queued body for the acknowledgement to clear', () => {
     const pipeline: DraftPipeline = { state: 'queued', queuedOpId: 'op-1', queuedGeneration: 4, blockedBase: null, ownQueued: null }
     const p = plan([candidate('Queued body', { pipeline }, 'unknown')], { queue: [{ opId: 'op-1', text: 'Queued body' }] })
