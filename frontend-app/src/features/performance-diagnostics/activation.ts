@@ -16,7 +16,6 @@ export function resetPerformanceDiagnosticsActivationForTests(): void {
 }
 
 export function registerPerformanceDiagnosticsBridge(target: Window = window): void {
-  target.prksVueActivatePerformanceDiagnostics = activatePerformanceDiagnostics
   if (target.__prksPerformanceDiagnosticsRequested === true) {
     activatePerformanceDiagnostics()
   }

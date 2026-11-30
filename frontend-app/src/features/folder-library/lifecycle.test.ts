@@ -6,6 +6,9 @@ import { folderLibraryIntentsKey } from './intents'
 import { resetFolderLibrarySessionForTests } from './session'
 import { releaseWorkThumbResources } from './work-thumb-lifecycle'
 
+/** The classic thumbnail preview hide, which Vue no longer calls. */
+const classicWindow = window as Window & { prksHideWorkThumbPreview?: () => void }
+
 afterEach(() => {
   resetFolderLibrarySessionForTests()
   document.body.innerHTML = ''
@@ -38,7 +41,7 @@ describe('Folder Library preview lifecycle (#170)', () => {
     const releasePreview = vi.fn()
     const releaseLazy = vi.fn()
     const initLazy = vi.fn()
-    window.prksHideWorkThumbPreview = hide
+    classicWindow.prksHideWorkThumbPreview = hide
     window.prksReleaseWorkThumbPreview = releasePreview
     window.prksReleaseLazyWorkThumbs = releaseLazy
     window.prksInitLazyWorkThumbs = initLazy
@@ -84,7 +87,7 @@ describe('Folder Library preview lifecycle (#170)', () => {
     const hide = vi.fn()
     const releasePreview = vi.fn()
     const releaseLazy = vi.fn()
-    window.prksHideWorkThumbPreview = hide
+    classicWindow.prksHideWorkThumbPreview = hide
     window.prksReleaseWorkThumbPreview = releasePreview
     window.prksReleaseLazyWorkThumbs = releaseLazy
     const root = document.createElement('div')
@@ -99,7 +102,7 @@ describe('Folder Library preview lifecycle (#170)', () => {
     const releaseLazy = vi.fn()
     window.prksReleaseWorkThumbPreview = releasePreview
     window.prksReleaseLazyWorkThumbs = releaseLazy
-    window.prksHideWorkThumbPreview = () => {}
+    classicWindow.prksHideWorkThumbPreview = () => {}
     window.prksWorkBrowseCollectionClass = () => 'card-grid'
 
     const wrapper = mount(RecentlyAddedPane, {
@@ -127,7 +130,7 @@ describe('Folder Library preview lifecycle (#170)', () => {
 
   it('re-inits lazy thumbs after cached paint so observer prune runs (#170)', async () => {
     const initLazy = vi.fn()
-    window.prksHideWorkThumbPreview = () => {}
+    classicWindow.prksHideWorkThumbPreview = () => {}
     window.prksReleaseWorkThumbPreview = () => {}
     window.prksReleaseLazyWorkThumbs = () => {}
     window.prksInitLazyWorkThumbs = initLazy

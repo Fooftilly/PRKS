@@ -14,17 +14,16 @@ describe('performance diagnostics activation', () => {
       __prksPerformanceDiagnosticsRequested: true,
     } as Window
     registerPerformanceDiagnosticsBridge(target)
-    expect(target.prksVueActivatePerformanceDiagnostics).toBeTypeOf('function')
     expect(performanceDiagnosticsEnabled().value).toBe(true)
     resetPerformanceDiagnosticsActivationForTests()
   })
 
-  it('activates when the bridge is called later', () => {
+  it('activates when Settings asks later', () => {
     resetPerformanceDiagnosticsActivationForTests()
     const target = {} as Window
     registerPerformanceDiagnosticsBridge(target)
     expect(performanceDiagnosticsEnabled().value).toBe(false)
-    target.prksVueActivatePerformanceDiagnostics?.()
+    activatePerformanceDiagnostics()
     expect(performanceDiagnosticsEnabled().value).toBe(true)
     activatePerformanceDiagnostics()
     expect(performanceDiagnosticsEnabled().value).toBe(true)

@@ -7,6 +7,9 @@ import {
 } from './intents'
 import type { ArgumentDetail, ArgumentEditorDraft } from './types'
 
+/** The classic durable delete that the Vue intents MUST NOT call. */
+const classicWindow = window as Window & { prksDeleteArgumentDurably?: (argumentId: string) => Promise<unknown> }
+
 afterEach(() => {
   vi.unstubAllGlobals()
   delete window.prksPromptTextDialog
@@ -15,7 +18,7 @@ afterEach(() => {
   delete window.prksConfirmDestructive
   delete window.prksPrepareArgumentEdit
   delete window.prksCommitArgumentEditorDraft
-  delete window.prksDeleteArgumentDurably
+  delete classicWindow.prksDeleteArgumentDurably
   delete window.deleteArgument
   delete window.prksArgumentSaveMessage
   delete window.prksTabContextOwnsEntityRoute
@@ -185,13 +188,13 @@ describe('Argument intents', () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksConfirmDestructive = vi.fn(async () => false)
     window.deleteArgument = vi.fn()
-    window.prksDeleteArgumentDurably = vi.fn()
+    classicWindow.prksDeleteArgumentDurably = vi.fn()
     await browserArgumentIntents(detailOwner(), 1).remove(argument())
     expect(window.prksConfirmDestructive).toHaveBeenCalledWith(
       expect.objectContaining({ confirmLabel: 'Delete Argument', title: 'Delete Argument?' }),
     )
     expect(window.deleteArgument).not.toHaveBeenCalled()
-    expect(window.prksDeleteArgumentDurably).not.toHaveBeenCalled()
+    expect(classicWindow.prksDeleteArgumentDurably).not.toHaveBeenCalled()
 
     await browserArgumentIntents(detailOwner(), 1).remove(argument({ kind: 'stance' }))
     expect(window.prksConfirmDestructive).toHaveBeenLastCalledWith(
@@ -206,7 +209,7 @@ describe('Argument intents', () => {
     window.prksArgumentSaveMessage = () => 'Could not delete this Argument locally. Please retry.'
     await browserArgumentIntents(detailOwner(), 1).remove(argument())
     expect(window.deleteArgument).toHaveBeenCalledWith('A1')
-    expect(window.prksDeleteArgumentDurably).not.toHaveBeenCalled()
+    expect(classicWindow.prksDeleteArgumentDurably).not.toHaveBeenCalled()
     expect(alertFn).toHaveBeenCalledWith({ title: 'Cannot delete', message: useful })
 
     window.prksNavigate = vi.fn()
