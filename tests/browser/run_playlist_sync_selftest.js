@@ -843,6 +843,14 @@ async function anOnlineOpenKeepsTheOrderPair() {
         source = "cache";
         assert.equal(await globalThis.prksAcknowledgedPlaylistOrder(id, []), null,
             "so a drag offline from the rendered order is refused, not measured from the unseen reorder");
+
+        /* Opening Edit reads the record too, but does not repaint the
+         * pane's order: the newer order it reads is kept by no one. */
+        runtime = "online";
+        source = "server";
+        assert(await globalThis.prksAcknowledgedPlaylistBase(id, []), "Edit has a field base");
+        assert.equal(heldEntities.get("playlist-order-base:" + id), undefined,
+            "an Edit open keeps no order pair (#1565 review)");
     } finally {
         delete globalThis.prksOfflineRuntimeState;
         heldEntities.delete("playlist-order-base:" + id);
@@ -902,26 +910,16 @@ async function theOrderBaseIsOnePair() {
         "an order read across its revision change forms no base");
     assert.equal(heldEntities.get("playlist-order-base:" + id), undefined, "and the raced pair is not kept");
 
-    /* An online Edit reads the same pair, so an offline drag after it has a base. */
+    /* An online Edit reads the record too, but the pane does not repaint its
+     * order from it: Edit leaves a held pair as it was and keeps none of its
+     * own (#1565 review). */
     globalThis.prksOfflineReadEntity = async kind => (kind === "playlist-state"
-        ? { value: stateAt(6), source: "server" }
+        ? { value: stateAt(8), source: "server" }
         : { value: { id, title: "T", description: "", original_url: "", items: items(["W-2", "W-1"]) }, source: "server" });
-    heldEntities.delete("playlist-order-base:" + id);
+    heldEntities.set("playlist-order-base:" + id, { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 6 });
     await globalThis.prksAcknowledgedPlaylistBase(id, []);
-    assert.deepEqual(heldEntities.get("playlist-order-base:" + id), { playlist_id: id, work_ids: ["W-2", "W-1"], revision: 6 },
-        "the field pin keeps the order pair it read");
-    racedRevision = 0;
-    globalThis.prksOfflineReadEntity = async kind => {
-        if (kind !== "playlist-state") {
-            racedRevision += 1;
-            return { value: { id, title: "T", description: "", original_url: "", items: items(["W-1", "W-2"]) },
-                source: "server" };
-        }
-        return { value: stateAt(20 + racedRevision), source: "server" };
-    };
-    await globalThis.prksAcknowledgedPlaylistBase(id, []);
-    assert.equal(heldEntities.get("playlist-order-base:" + id).revision, 6,
-        "an order read across its revision change is not kept by the field pin");
+    assert.deepEqual(heldEntities.get("playlist-order-base:" + id), { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 6 },
+        "the field pin leaves the order pair the page showed");
     heldEntities.delete("playlist-edit-base:" + id);
 
     /* An ACK that lands while an online read is in flight is newer than it. */

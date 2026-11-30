@@ -86,6 +86,9 @@ class DurablePlaylistTests(unittest.TestCase):
         self.assertTrue(page.evaluate("id => prksAcknowledgedPlaylistBase(id, []).then(b => !!b)",
                                       playlist_id))
         o._wait_entity_cached(page, 'playlist-state', playlist_id)
+        # And the order pair the route keeps for the order it rendered, which
+        # an offline drag measures from.
+        o._wait_entity_cached(page, 'playlist-order-base', playlist_id)
 
     def prepare_work(self, page, work_id):
         o._open_work_from_home(page, VIDEO_A_TITLE)

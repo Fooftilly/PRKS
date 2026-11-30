@@ -2274,7 +2274,9 @@ reads the pair again (`prksPreparePlaylistOrderBase`) and does not wait for it,
 so a drag made after the device goes offline still has a base. The pair is
 kept only when it holds the order of the detail the page rendered: another
 device's reorder read after the render is not the page's, and a drag from
-the rendered order MUST NOT be measured from it.
+the rendered order MUST NOT be measured from it. Opening Edit reads the record as
+well but keeps no order pair: Edit does not repaint the page's order, so the
+order it reads may be one the page never showed.
 
 ### Which playlist a video is in is a field on the WORK
 

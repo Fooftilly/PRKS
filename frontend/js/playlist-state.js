@@ -459,11 +459,10 @@
             if (!a || !b || a.revision !== b.revision) base[name] = null;
         }
         await cacheEditBase(playlistId, base);
-        /* The same reads hold the order as one pair when its revision held too,
-         * so an offline drag after an online Edit has a base. */
-        if (Array.isArray(playlist.items) && after.value.order_revision === state.order_revision) {
-            await cacheOrderBase(playlistId, { work_ids: itemIds(playlist), revision: state.order_revision });
-        }
+        /* No order pair is kept here: Edit does not repaint the pane's order,
+         * and a pair read now may hold another device's reorder the pane
+         * never showed. The route keeps the pair it rendered
+         * (`prksPreparePlaylistOrderBase`). */
         return base;
     }
 
