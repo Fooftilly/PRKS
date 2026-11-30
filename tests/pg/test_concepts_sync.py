@@ -20,7 +20,7 @@ from backend.sync import envelope
 from backend.domain.research.concept_rules import MAX_PARENTS, scope_key
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.research import concepts
-from backend.domain.research.rules import CONCEPT_NAME_MAX, ResearchError
+from backend.domain.research.rules import CONCEPT_DEFINITION_MAX, CONCEPT_NAME_MAX, ResearchError
 from backend.domain.entity_ids import generate, is_distributed, is_generated
 from backend.domain.research.research_markup import CONCEPT_REF_MAX
 from backend.sync.families import FamilyHandler
@@ -229,6 +229,7 @@ class RetiredSqliteCoverageTests(ConceptSyncTestCase):
                   for bad in ("   ", "x" * (CONCEPT_NAME_MAX + 1), "Bell\x07 Curve")),
                 ("INVALID_ENVELOPE", self.identity_op(emergence, "Emergence", ["Bell\x07 Curve"], 0)),
                 *(("INVALID_ENVELOPE", self.field_op(emergence, "x", 0, bad)) for bad in ("name", "aliases", "parents", "id")),
+                ("INVALID_ENVELOPE", self.field_op(emergence, "x" * (CONCEPT_DEFINITION_MAX + 1), 0)),
                 ("INVALID_ENVELOPE", self.parents_op(emergence, [generate("C") for _ in range(MAX_PARENTS + 1)], 0)),
                 ("INVALID_BASE_REVISION", self.identity_op(emergence, "Other", [], 0) | {"base_revision": None}),
                 ("INVALID_BASE_REVISION", self.envelope("DELETE_CONCEPT", emergence, {}, 0)),

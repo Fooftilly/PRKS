@@ -23,7 +23,7 @@ ARGUMENT_KINDS = frozenset({"argument", "stance"})
 # Characters of note text shown on each side of a mention in a backlink.
 _SNIPPET_RADIUS = 80
 
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class ResearchError(ValueError):
@@ -49,7 +49,7 @@ def _clean_text(raw, *, field: str, required: bool, max_len: int) -> str:
         return ""
     if not isinstance(raw, str):
         raise ResearchError("invalid_%s" % field, "%s must be a string." % field.capitalize())
-    if _CONTROL_RE.search(raw):
+    if CONTROL_RE.search(raw):
         raise ResearchError("invalid_%s" % field, "%s contains invalid characters." % field.capitalize())
     text = raw.strip() if field in ("name", "alias", "pages") else raw
     if field in ("name", "alias"):
@@ -64,7 +64,7 @@ def _clean_text(raw, *, field: str, required: bool, max_len: int) -> str:
 def _concept_name(raw) -> str:
     if not isinstance(raw, str):
         raise ResearchError("invalid_name", "Name must be a string.")
-    if _CONTROL_RE.search(raw):
+    if CONTROL_RE.search(raw):
         raise ResearchError("invalid_name", "Name contains invalid characters.")
     name = canonical_concept_name(raw)
     if not name:
@@ -77,7 +77,7 @@ def _concept_name(raw) -> str:
 def _plain_name(raw, *, max_len: int) -> str:
     if not isinstance(raw, str):
         raise ResearchError("invalid_name", "Name must be a string.")
-    if _CONTROL_RE.search(raw):
+    if CONTROL_RE.search(raw):
         raise ResearchError("invalid_name", "Name contains invalid characters.")
     name = " ".join(raw.split())
     if not name:
@@ -92,19 +92,19 @@ def _optional_markdown(raw, *, max_len: int) -> str:
         return ""
     if not isinstance(raw, str):
         raise ResearchError("invalid_text", "Text must be a string.")
-    if _CONTROL_RE.search(raw):
+    if CONTROL_RE.search(raw):
         raise ResearchError("invalid_text", "Text contains invalid characters.")
     if len(raw) > max_len:
         raise ResearchError("invalid_text", "Text is too long.")
     return raw
 
 
-def _pages(raw) -> str:
+def canonical_pages(raw: object) -> str:
     if raw is None:
         return ""
     if not isinstance(raw, str):
         raise ResearchError("invalid_pages", "Pages must be a string.")
-    if _CONTROL_RE.search(raw):
+    if CONTROL_RE.search(raw):
         raise ResearchError("invalid_pages", "Pages contain invalid characters.")
     text = raw.strip()
     if len(text) > ARGUMENT_PAGES_MAX:
@@ -120,7 +120,7 @@ def research_note_refusal(text_content) -> ResearchError:
     """
     if not isinstance(text_content, str):
         return ResearchError("invalid_text", "Research notes must be a string.")
-    if _CONTROL_RE.search(text_content):
+    if CONTROL_RE.search(text_content):
         return ResearchError("invalid_text", "Research notes contain invalid characters.")
     return ResearchError("invalid_text", "Research notes are too long.")
 
