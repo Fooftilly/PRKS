@@ -45,13 +45,18 @@ function anotherDialogOpen(): boolean {
 
 const DIALOG_POLL_MS = 100
 
-/* Opens in the same turn as the check that no dialog is open. */
-async function openWhenFree<T>(open: () => Promise<T>): Promise<T> {
-  while (anotherDialogOpen()) await new Promise(resolve => setTimeout(resolve, DIALOG_POLL_MS))
-  return open()
+/* Opens in the same turn as the checks that the route owner is still current
+ * and no dialog is open. An owner that stops being current while it waits
+ * opens nothing, and the wait ends, releasing its single-flight hold. */
+async function openWhenFree<T>(current: () => boolean, open: () => Promise<T>): Promise<T | null> {
+  for (;;) {
+    if (!current()) return null
+    if (!anotherDialogOpen()) return open()
+    await new Promise(resolve => setTimeout(resolve, DIALOG_POLL_MS))
+  }
 }
 
-async function promptText(opts: {
+async function promptText(current: () => boolean, opts: {
   title: string
   message?: string
   defaultValue?: string
@@ -60,8 +65,8 @@ async function promptText(opts: {
 }, submitted = false): Promise<string | null> {
   const fn = window.prksPromptTextDialog
   if (typeof fn !== 'function') return null
-  if (submitted) return openWhenFree(() => fn(opts))
-  return anotherDialogOpen() ? null : fn(opts)
+  if (submitted) return openWhenFree(current, () => fn(opts))
+  return !current() || anotherDialogOpen() ? null : fn(opts)
 }
 
 async function reportFailure(
@@ -71,18 +76,14 @@ async function reportFailure(
   err: unknown,
   fallback: string,
 ): Promise<void> {
-  if (!ownsDetail(owner, generation, conceptId)) return
   const alertFn = window.prksAlertDialog
   if (typeof alertFn !== 'function') return
-  await openWhenFree(async () => {
-    if (!ownsDetail(owner, generation, conceptId)) return
-    await alertFn({
-      title: fallback,
-      message: (err && typeof err === 'object' && 'message' in err
-        ? String((err as { message?: unknown }).message || fallback)
-        : fallback) || fallback,
-    })
-  })
+  await openWhenFree(() => ownsDetail(owner, generation, conceptId), () => alertFn({
+    title: fallback,
+    message: (err && typeof err === 'object' && 'message' in err
+      ? String((err as { message?: unknown }).message || fallback)
+      : fallback) || fallback,
+  }))
 }
 
 function refreshDetail(owner: ConceptIntentOwner | null | undefined, generation: number, conceptId: string): void {
@@ -212,6 +213,7 @@ export function browserConceptIntents(
     },
 
     async rename(concept) {
+      const current = () => ownsDetail(owner, generation, concept.id)
       /* The name is pinned when the prompt opens, and the prompt shows it: a
        * name another device gave since is not silently replaced at Save. */
       let session: ConceptAliasesEdit | null
@@ -231,7 +233,7 @@ export function browserConceptIntents(
       let notice = ''
       let submitted = false
       for (;;) {
-        const next = await promptText({
+        const next = await promptText(current, {
           title: 'Rename Concept',
           message: notice || undefined,
           defaultValue: draft,
@@ -301,12 +303,14 @@ export function browserConceptIntents(
                 : 'Could not delete Concept.')
         const alertFn = window.prksAlertDialog
         if (typeof alertFn === 'function') {
-          await openWhenFree(() => alertFn({ title: 'Cannot delete Concept', message: msg }))
+          await openWhenFree(() => owner.isCurrent?.(generation) === true,
+            () => alertFn({ title: 'Cannot delete Concept', message: msg }))
         }
       }
     },
 
     async editDefinition(concept) {
+      const current = () => ownsDetail(owner, generation, concept.id)
       /* The base is read when the editor opens, with the text it shows, so a
        * Save measures this draft against what it was typed on rather than
        * against whatever another tab stored meanwhile (#568). */
@@ -336,7 +340,7 @@ export function browserConceptIntents(
       let notice = ''
       let submitted = false
       for (;;) {
-        const next = await promptText({
+        const next = await promptText(current, {
           title: 'Definition',
           message: notice || 'Markdown',
           defaultValue: draft,
@@ -385,6 +389,7 @@ export function browserConceptIntents(
     },
 
     async editAliases(concept) {
+      const current = () => ownsDetail(owner, generation, concept.id)
       /* Pin the identity revision when this editor opens. A newer alias list
        * (or Rename's old-name alias) is not silently replaced at Save (#784). */
       let session: ConceptAliasesEdit | null
@@ -408,7 +413,7 @@ export function browserConceptIntents(
       let notice = ''
       let submitted = false
       for (;;) {
-        const next = await promptText({
+        const next = await promptText(current, {
           title: 'Search keys / aliases',
           message: notice || 'One alias per line',
           defaultValue: draft,
@@ -449,7 +454,8 @@ export function browserConceptIntents(
     },
 
     async editParents(concept) {
-      const next = await promptText({
+      const current = () => ownsDetail(owner, generation, concept.id)
+      const next = await promptText(current, {
         title: 'Parent concepts',
         message: 'Parent Concept IDs, comma-separated',
         defaultValue: (concept.parents || []).map((p) => p.id).join(', '),

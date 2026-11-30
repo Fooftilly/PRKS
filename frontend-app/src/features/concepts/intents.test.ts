@@ -325,6 +325,13 @@ describe('browserConceptIntents', () => {
     const shown = () => document.getElementById('prks-modal-confirm-title')?.textContent
     const ok = () => (document.getElementById('prks-modal-confirm-ok') as HTMLElement).click()
     const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+    /* Ownership is each pane's own: no route stub, so ownsDetail asks the
+     * owner whether its generation is current. */
+    const live = new Set<string>()
+    const pane = (tabId: string) => {
+      live.add(tabId)
+      return { tabId, isCurrent: () => live.has(tabId) }
+    }
 
     type Delayed = 'rename' | 'editDefinition' | 'editAliases'
     const reads: Record<Delayed, 'prksBeginConceptAliasesEdit' | 'prksBeginConceptDefinitionEdit'> = {
@@ -342,11 +349,10 @@ describe('browserConceptIntents', () => {
           installHost()
           let answer: (value: unknown) => void = () => {}
           window[reads[kind]] = vi.fn(() => new Promise(resolve => { answer = resolve })) as never
-          window.prksTabContextOwnsEntityRoute = () => true
           window.putConceptParents = vi.fn(async () => ({}))
           window.prksNavigate = vi.fn()
-          const paneA = { tabId: 'a', isCurrent: () => true }
-          const paneB = { tabId: 'b', isCurrent: () => true }
+          const paneA = pane('a')
+          const paneB = pane('b')
           const delayed = browserConceptIntents(paneA, 1)[kind](concept({ id: 'A' }))
           const parents = browserConceptIntents(paneB, 1).editParents(concept({ id: 'B' }))
           await type('P2')
@@ -394,15 +400,14 @@ describe('browserConceptIntents', () => {
           window[reads[kind]] = vi.fn(async () => editor.session()) as never
           let reject: (err: Error) => void = () => {}
           window[editor.write] = vi.fn(() => new Promise((_, no) => { reject = no })) as never
-          window.prksTabContextOwnsEntityRoute = () => true
           window.putConceptParents = vi.fn(async () => ({}))
           window.prksNavigate = vi.fn()
-          const edit = browserConceptIntents({ tabId: 'a', isCurrent: () => true }, 1)[kind](concept({ id: 'A' }))
+          const edit = browserConceptIntents(pane('a'), 1)[kind](concept({ id: 'A' }))
           await vi.waitFor(() => expect(shown()).toBe(editor.title))
           await type('Typed in A')
           ok()
           await flush()
-          const parents = browserConceptIntents({ tabId: 'b', isCurrent: () => true }, 1)
+          const parents = browserConceptIntents(pane('b'), 1)
             .editParents(concept({ id: 'B' }))
           await type('P2')
           reject(failure === 'fails' ? new Error('boom') : changedElsewhereError())
@@ -429,11 +434,10 @@ describe('browserConceptIntents', () => {
       installHost()
       let answer: (value: ConceptAliasesEdit) => void = () => {}
       window.prksBeginConceptAliasesEdit = vi.fn(() => new Promise<ConceptAliasesEdit>(resolve => { answer = resolve }))
-      window.prksTabContextOwnsEntityRoute = () => true
       window.deleteConcept = vi.fn(async () => ({}))
       window.prksNavigate = vi.fn()
-      const rename = browserConceptIntents({ tabId: 'a', isCurrent: () => true }, 1).rename(concept({ id: 'A' }))
-      const remove = browserConceptIntents({ tabId: 'b', isCurrent: () => true }, 1).remove(concept({ id: 'B' }))
+      const rename = browserConceptIntents(pane('a'), 1).rename(concept({ id: 'A' }))
+      const remove = browserConceptIntents(pane('b'), 1).remove(concept({ id: 'B' }))
       await flush()
       answer(aliasSession('One', [], 0))
       await flush()
@@ -443,6 +447,73 @@ describe('browserConceptIntents', () => {
       await remove
       expect(window.deleteConcept).toHaveBeenCalledWith('B')
       await rename
+    })
+
+    /* Pane A's outcome waits behind B's dialog, and A's route goes away
+     * meanwhile: when B closes, nothing opens for A, and A's hold is released. */
+    for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
+      for (const failure of ['fails', 'changed elsewhere'] as const) {
+        it(`${kind} in pane A whose write ${failure} opens nothing once A is no longer current`, async () => {
+          installHost()
+          const editor = editors[kind]
+          window[reads[kind]] = vi.fn(async () => editor.session()) as never
+          let reject: (err: Error) => void = () => {}
+          window[editor.write] = vi.fn(() => new Promise((_, no) => { reject = no })) as never
+          window.putConceptParents = vi.fn(async () => ({}))
+          window.prksNavigate = vi.fn()
+          const paneA = pane('a')
+          const edit = browserConceptIntents(paneA, 1)[kind](concept({ id: 'A' }))
+          await vi.waitFor(() => expect(shown()).toBe(editor.title))
+          await type('Typed in A')
+          ok()
+          await flush()
+          const parents = browserConceptIntents(pane('b'), 1).editParents(concept({ id: 'B' }))
+          await type('P2')
+          reject(failure === 'fails' ? new Error('boom') : changedElsewhereError())
+          await new Promise(resolve => setTimeout(resolve, 250))
+          live.delete('a')
+          ok()
+          await parents
+          expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+          await new Promise(resolve => setTimeout(resolve, 250))
+          expect(shown()).not.toBe(editor.title)
+          expect(window.prksModalHost!.isConfirmOpen()).toBe(false)
+          expect(window.prksAlertDialog).not.toHaveBeenCalled()
+          expect(window.prksPromptTextDialog).toHaveBeenCalledTimes(2)
+          await edit
+          /* The hold is released: once current again, A opens a dialog. */
+          live.add('a')
+          const again = browserConceptIntents(paneA, 1).editParents(concept({ id: 'A' }))
+          await vi.waitFor(() => expect(shown()).toBe('Parent concepts'))
+          ;(document.getElementById('prks-modal-confirm-cancel') as HTMLElement).click()
+          await again
+        })
+      }
+    }
+    it("a Delete error in pane A opens nothing once A is no longer current", async () => {
+      installHost()
+      let reject: (err: Error) => void = () => {}
+      window.deleteConcept = vi.fn(() => new Promise((_, no) => { reject = no })) as never
+      window.putConceptParents = vi.fn(async () => ({}))
+      window.prksNavigate = vi.fn()
+      const remove = browserConceptIntents(pane('a'), 1).remove(concept({ id: 'A' }))
+      await vi.waitFor(() => expect(shown()).toBe('Delete Concept?'))
+      ok()
+      await flush()
+      const parents = browserConceptIntents(pane('b'), 1).editParents(concept({ id: 'B' }))
+      await type('P2')
+      const inUse = new Error('in use') as Error & { code?: string }
+      inUse.code = 'concept_in_use'
+      reject(inUse)
+      await new Promise(resolve => setTimeout(resolve, 250))
+      expect(shown()).toBe('Parent concepts')
+      live.delete('a')
+      ok()
+      await parents
+      await new Promise(resolve => setTimeout(resolve, 250))
+      expect(window.prksModalHost!.isConfirmOpen()).toBe(false)
+      expect(window.prksAlertDialog).not.toHaveBeenCalled()
+      await remove
     })
   })
 
