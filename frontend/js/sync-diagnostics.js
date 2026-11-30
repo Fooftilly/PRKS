@@ -678,6 +678,9 @@
                         if (typeof root.prksResearchNotesConflictDiscarded === 'function') {
                             root.prksResearchNotesConflictDiscarded(op);
                         }
+                        if (typeof root.prksWorkPrivateNoteConflictDiscarded === 'function') {
+                            root.prksWorkPrivateNoteConflictDiscarded(op);
+                        }
                         root.prksSync.changed();
                         await root.prksRenderSyncDiagnostics(host);
                     } catch (_) {

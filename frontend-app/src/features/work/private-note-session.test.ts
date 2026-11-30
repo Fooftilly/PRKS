@@ -766,3 +766,59 @@ describe('work private notes owner lifetime', () => {
   })
 })
 
+
+type AdoptGate = { accept: () => boolean; applied: () => void }
+type DiscardWindow = {
+  prksAdoptServerWorkNote?: (ctx: WorkCtx, id: string, kind: string, text: string, gate: AdoptGate) => void
+  prksPendingWorkNoteRows?: (id: string, kind: string) => unknown[]
+  prksWorkPrivateNoteConflictDiscarded: (op: unknown) => void
+}
+
+describe('work private notes after a discarded conflict', () => {
+  it('retries each pane whose field did not take the server note (#466)', async () => {
+    const discardWindow = window as unknown as DiscardWindow & PanelWindow
+    const adopt = discardWindow.prksAdoptServerWorkNote
+    const rows = discardWindow.prksPendingWorkNoteRows
+    try {
+      installShell()
+      const { ownerA, ownerB } = mountPair()
+      ownerA.setEntity('work', work('work-a', 'C'))
+      ownerB.setEntity('work', work('work-a', 'C'))
+      let queueChanged: () => void = () => {}
+      let watching = false
+      discardWindow.prksSync = {
+        subscribe: (listener) => {
+          queueChanged = listener
+          watching = true
+          return () => { watching = false }
+        },
+      }
+      discardWindow.prksRefreshPendingWorkNotes = () => Promise.resolve()
+      discardWindow.prksPendingWorkNoteRows = () => []
+      /* Pane A reads the server note at once; pane B's first read fails. */
+      const reads: string[] = []
+      discardWindow.prksAdoptServerWorkNote = (ctx, _id, _kind, _text, gate) => {
+        reads.push(ctx.tabId)
+        if (ctx.tabId === 'tab-a' || reads.filter((tab) => tab === 'tab-b').length > 1) {
+          if (gate.accept()) gate.applied()
+        }
+      }
+
+      discardWindow.prksWorkPrivateNoteConflictDiscarded({
+        operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'work-a', payload: { text: 'B' },
+      })
+      await flushMicrotasks()
+      expect(reads.sort()).toEqual(['tab-a', 'tab-b'])
+      expect(watching).toBe(true)
+
+      queueChanged()
+      await flushMicrotasks()
+      expect(reads.filter((tab) => tab === 'tab-b')).toHaveLength(2)
+      expect(reads.filter((tab) => tab === 'tab-a')).toHaveLength(1)
+      expect(watching).toBe(false)
+    } finally {
+      discardWindow.prksAdoptServerWorkNote = adopt
+      discardWindow.prksPendingWorkNoteRows = rows
+    }
+  })
+})

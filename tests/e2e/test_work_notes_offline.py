@@ -338,6 +338,102 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
                          'Other device wrote C, then this device')
 
+    def reminders_conflict(self):
+        """Reminders typed offline on the open Work, refused once another device saved C."""
+        from backend.domain.works import notes
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        field = page.locator('#prks-private-notes-work-' + work)
+        field.wait_for()
+        self.offline(page, context)
+        field.fill('This device wrote B')
+        field.blur()
+        self.pending(page, 'SET_WORK_PRIVATE_NOTE', 1)
+        self.db_for(server).command(
+            lambda scope: notes.set_note(scope, work, notes.PRIVATE, 'Other device wrote C'))
+        self.reconnect(page, context)
+        self.conflicts(page, 'SET_WORK_PRIVATE_NOTE', 1)
+        return server, page, context, work, field
+
+    def discard_button(self, page):
+        page.locator('button.settings-btn').click()
+        page.locator('#prks-settings-tab-diagnostics').click()
+        button = page.locator('#prks-settings-panel-diagnostics').get_by_role(
+            'button', name='Discard local change', exact=True)
+        button.wait_for()
+        return button
+
+    def discard_in_diagnostics(self, page):
+        self.discard_button(page).click()
+
+    def saved_reminders(self, page, server, work, before):
+        """The stored Reminders once the server serves other text than `before`: the edit's save landed."""
+        from backend.domain.works import work_commands
+        wait_for_async(
+            page,
+            """([id, before]) => fetch('/api/works/' + encodeURIComponent(id), { cache: 'no-store' })
+                .then(r => r.json()).then(w => w.private_notes !== before)""",
+            arg=[work, before], timeout=25000, message='the Reminders edit was never saved')
+        return require(self.db_for(server).run(work_commands.detail, work))['private_notes']
+
+    def edit_reminders_after_discard(self, page, server, work, field):
+        """The field shows C; an edit of it saves on C's revision."""
+        page.wait_for_function(
+            "sel => (document.querySelector(sel) || {}).value === 'Other device wrote C'",
+            arg='#prks-private-notes-work-' + work, timeout=10000)
+        field.fill('Other device wrote C, then this device')
+        field.blur()
+        self.assertEqual(self.saved_reminders(page, server, work, 'Other device wrote C'),
+                         'Other device wrote C, then this device')
+
+    def test_discarding_a_reminders_conflict_shows_the_newer_note_in_the_open_field(self):
+        """#466: Discard left the refused Reminders text in the open field."""
+        server, page, context, work, field = self.reminders_conflict()
+        self.discard_in_diagnostics(page)
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.keyboard.press('Escape')
+        self.edit_reminders_after_discard(page, server, work, field)
+
+    def test_a_reminders_discard_never_pairs_a_stale_overlay_with_the_newer_revision(self):
+        """#466: a queue read taken before Discard left B on C's revision."""
+        server, page, context, work, field = self.reminders_conflict()
+        discard = self.discard_button(page)
+        # Until the Work has been read from the server again, queue reads answer
+        # with the rows from before Discard: an overlay refresh slower than the server.
+        page.evaluate("""async (id) => {
+            const store = prksSync.store;
+            const read = store.listOperations.bind(store);
+            const before = await read();
+            window.__staleQueue = true;
+            store.listOperations = (...args) => window.__staleQueue ? Promise.resolve(before) : read(...args);
+            const fetchOriginal = window.fetch.bind(window);
+            window.fetch = async (input, init) => {
+                const response = await fetchOriginal(input, init);
+                const url = typeof input === 'string' ? input : input.url;
+                if (new URL(url, location.href).pathname === '/api/works/' + encodeURIComponent(id)) {
+                    window.__staleQueue = false;
+                }
+                return response;
+            };
+        }""", work)
+        discard.click()
+        page.wait_for_function('() => window.__staleQueue === false', timeout=10000)
+        # The queue changes again after the Work read.
+        page.evaluate('() => prksSync.changed()')
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.keyboard.press('Escape')
+        # The server note and its revision become the field's base.
+        page.wait_for_function(
+            """(id) => {
+                const slot = (prksGetFocusedTabContext().getResource('workNotesObserved') || {}).private;
+                return !!slot && slot.value === 'Other device wrote C' && slot.source === 'server'
+                    && !prksPendingWorkNoteRows(id, 'work-private-note').length;
+            }""",
+            arg=work, timeout=10000)
+        field.fill(field.input_value() + ', then this device')
+        field.blur()
+        self.assertEqual(self.saved_reminders(page, server, work, 'Other device wrote C'),
+                         'Other device wrote C, then this device')
 
 _WITHOUT_WEB_LOCKS = """
     Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get() { return undefined; } });
