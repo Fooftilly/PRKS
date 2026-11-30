@@ -231,7 +231,7 @@ function openSyncDiagnostics(): void {
       id="prks-command-palette-launch"
       class="prks-palette-launch"
       title="Search or jump"
-      aria-label="Search or jump"
+      :aria-label="'Search or jump ' + shortcutHint"
       aria-haspopup="dialog"
       data-palette-bound="1"
       @click="openPalette"

@@ -500,7 +500,7 @@ console.log('ok');
         self.assertIn("prks-pdf-toolbar__more", css)
         self.assertNotIn("overflow-x: auto", css)
         toolbar = _read(os.path.join(_TOOLS, "src", "toolbar.tsx"))
-        self.assertIn('aria-label="Zoom level"', toolbar)
+        self.assertIn('title="Zoom level"', toolbar)
         self.assertIn("Fit width", toolbar)
         self.assertIn("Fit page", toolbar)
         self.assertIn("annotation?.setActiveTool(null)", toolbar)
@@ -516,6 +516,28 @@ console.log('ok');
                 continue
             text = _read(os.path.join(src_dir, name))
             self.assertNotIn(".setSelection(", text, name)
+
+    def test_viewer_names_pages_zoom_and_scroll_region(self):
+        # WCAG 1.1.1, 2.5.3 and 2.1.1 (axe image-alt, label-content-name-mismatch,
+        # scrollable-region-focusable).
+        page_view = _read(_PAGE_VIEW_SRC)
+        self.assertIn("alt: `Page ${layout.pageIndex + 1}`", page_view)
+        toolbar = _read(os.path.join(_TOOLS, "src", "toolbar.tsx"))
+        zoom = toolbar[toolbar.find('className="prks-pdf-toolbar__zoom"') :]
+        zoom = zoom[: zoom.find("</button>")]
+        self.assertIn('<span className="prks-pdf-toolbar__zoom-pct">{pct}%</span>', zoom)
+        self.assertRegex(zoom, r"aria-label=\{`\$\{pct\}%[^`]*`\}")
+        viewer = _read(_VIEWER_SRC)
+        viewport = viewer[viewer.find("<Viewport") :]
+        viewport = viewport[: viewport.find(">")]
+        self.assertIn('className="prks-pdf-viewport"', viewport)
+        self.assertIn('role="region"', viewport)
+        self.assertIn('aria-label="PDF pages"', viewport)
+        self.assertIn("tabIndex={0}", viewport)
+        self.assertIn(".prks-pdf-viewport:focus-visible", _read(os.path.join(_TOOLS, "src", "styles.css")))
+        bundle = _read(os.path.join(_VENDOR, "prks-pdf-viewer.js"))
+        for shipped in ('"PDF pages"', "% zoom`", "alt:`Page "):
+            self.assertIn(shipped, bundle, "rebuild frontend/vendor/prks-pdf-viewer")
 
     def test_annotation_action_locks(self):
         src = _read(os.path.join(_TOOLS, "src", "annotation-actions.ts"))

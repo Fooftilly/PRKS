@@ -47,6 +47,7 @@ export function PageView({
                     pageIndex={layout.pageIndex}
                     draggable={false}
                     className="prks-pdf-render-image"
+                    {...{ alt: `Page ${layout.pageIndex + 1}` }}
                 />
                 <AnnotationLayer
                     documentId={documentId}

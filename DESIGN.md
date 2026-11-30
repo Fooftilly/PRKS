@@ -212,6 +212,7 @@ Do not use opacity hacks to manufacture a fourth hierarchy.
 | --- | --- |
 | `--accent` | Primary interaction |
 | `--accent-hover` | Hover of accent |
+| `--accent-strong` / `--accent-strong-hover` | Primary action fill under `--text-inverse`; it MUST keep 4.5:1 text contrast in both themes |
 | `--accent-soft` | Soft accent fill |
 | `--danger` / `--danger-soft` | Destructive |
 | `--success` / `--success-soft` | Success |
@@ -607,7 +608,7 @@ These are different concepts. Mixing them will break the later workspace project
 .prks-splitter
 ```
 
-The component gallery shows the accessible tab-strip structure (activation control, optional Split action, close control). Main is permanently the single root pane and never recursively splits. Secondary is a recursive tree of `left-right`/`top-bottom` split nodes, up to a visible-pane cap (1 Main + 3 Secondary, i.e. 4 mounted TabContexts at once). Every split node owns its own local ratio (default 0.5), independent of the root Main/Secondary ratio and of every other split node.
+The component gallery shows the accessible tab-strip structure (activation control, optional Split action, close control). A tablist MUST own only tabs: the strip container has no role, and an empty `role="tablist"` element owns the activation controls through `aria-owns`. Split, Close and the state marker stay in the strip, outside the tablist, so layout and Tab order do not change. The state marker is `aria-hidden`; a visually hidden suffix in the tab name carries its text. Main is permanently the single root pane and never recursively splits. Secondary is a recursive tree of `left-right`/`top-bottom` split nodes, up to a visible-pane cap (1 Main + 3 Secondary, i.e. 4 mounted TabContexts at once). Every split node owns its own local ratio (default 0.5), independent of the root Main/Secondary ratio and of every other split node.
 
 User-facing copy uses **Split view**, **Split right**, **Split down**, **Make main**, **Hide from split**, and **Close**. Internal architecture still says tile / Secondary / `secondaryTree`; internal identifiers like split-node IDs and tree paths are never user-facing.
 

@@ -367,7 +367,7 @@ export function Toolbar({
                         type="button"
                         className="prks-pdf-toolbar__zoom"
                         title="Zoom level"
-                        aria-label="Zoom level"
+                        aria-label={`${pct}% zoom`}
                         aria-haspopup="menu"
                         aria-expanded={zoomOpen}
                         onClick={() => {

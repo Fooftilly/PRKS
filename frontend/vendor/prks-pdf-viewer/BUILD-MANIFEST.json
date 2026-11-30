@@ -17,8 +17,8 @@
     "node_modules/react/jsx-runtime.js"
   ],
   "outputSha256": {
-    "js": "d17d97716c61e1679f10d79d5c92fd5ae17590e633591213d37a35b499b199c5",
-    "css": "2aa01915857d9d12a3753860e8c3f5ad2c26eab0b5ce6ca7e8be28110dff0253",
+    "js": "654778f0f9d5696347bf4f2a6831bb3140c508736683db9a712f4dbadc9ba63e",
+    "css": "3d395c587778d5e82960cc0317c08769757171df9be009b5ebd855eeb39ca418",
     "wasm": "5e4cd023c3dad4a895b3571ca573d3fc51bac6de48360d95283134385b954eaa"
   },
   "embedpdfPatches": [

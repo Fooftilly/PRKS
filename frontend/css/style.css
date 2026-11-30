@@ -73,6 +73,8 @@
     --text-warning: #713f12;
     --accent: #6d6cf7;
     --accent-hover: #5756e5;
+    --accent-strong: #5756e5;
+    --accent-strong-hover: #4544c4;
     --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
     --border: #e2e8f0;
     --border-strong: #cbd5e1;
@@ -370,15 +372,15 @@ body {
 }
 
 .prks-btn--primary {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
     color: var(--text-inverse);
     font-weight: var(--weight-semibold);
 }
 
 .prks-btn--primary:hover {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background: var(--accent-strong-hover);
+    border-color: var(--accent-strong-hover);
     color: var(--text-inverse);
 }
 
@@ -11679,6 +11681,13 @@ button.prks-research-row {
     flex: 1 !important;
     min-height: 0 !important;
     height: auto !important;
+}
+
+/* EasyMDE's link, URL and quote grays are 3.5:1 or less on its white editor. */
+.document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-link,
+.document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-url,
+.document-view--work .work-notes-editor-wrap .cm-s-easymde .cm-quote {
+    color: var(--text-secondary);
 }
 
 .document-view--work .work-notes-editor-wrap .CodeMirror-wrap {
