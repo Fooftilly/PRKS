@@ -609,6 +609,27 @@ describe('Research Notes defect sequences', () => {
     await EVENTS.reload.run(w)
     expect(observe().status).toBe(REFUSED_OTHER)
   })
+  // An unreadable queue proves nothing: the warning stays until a read succeeds.
+  it('#609 keeps the warning while the queue cannot be read', async () => {
+    const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
+    const listOperations = sync.store.listOperations
+    sync.store.listOperations = () => Promise.reject(new Error('unreadable'))
+    try {
+      sync.changed()
+      await settle()
+      expect(observe().status).toBe(REFUSED)
+    } finally {
+      sync.store.listOperations = listOperations
+    }
+    const rows = sync.rows()
+    const refused = rows.find((r) => r.status === 'conflict')!
+    rows.splice(rows.indexOf(refused), 1)
+    ;(win.prksResearchNotesConflictDiscarded as (op: NoteRow) => void)(refused)
+    sync.changed()
+    await settle()
+    while (heldReads.length) await EVENTS.read.run(w)
+    expect(observe().status).toBe('')
+  })
   // Diagnostics "Discard local change": the row goes and the editor rereads the note.
   it('#609 drops the warning once Diagnostics discards the refused row', async () => {
     const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))

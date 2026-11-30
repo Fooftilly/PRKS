@@ -207,12 +207,16 @@ const PRKS_RESEARCH_NOTES_REFUSED_STATUS = 'Not saved: the server refused this n
  * newer is drafting or saving. Reads the RAM copy of the queue; returns null
  * when no refused row holds the shown body.
  */
-function prksResearchNotesRefusedStatus(notes) {
-    if (!notes || notes.drafting || notes.pendingSave || typeof prksPendingWorkNoteRows !== 'function') return null;
+function prksResearchNotesRefusedStatus(notes, rows) {
+    if (!notes || notes.drafting || notes.pendingSave) return null;
+    if (!rows) {
+        if (typeof prksPendingWorkNoteRows !== 'function') return null;
+        rows = prksPendingWorkNoteRows(notes.workId, 'work-research-note');
+    }
     const editor = notes.editor;
     if (!editor || typeof editor.value !== 'function') return null;
     const shown = editor.value();
-    const refused = prksPendingWorkNoteRows(notes.workId, 'work-research-note').find(function (row) {
+    const refused = rows.find(function (row) {
         return row && row.status === 'conflict' && row.payload && row.payload.text === shown;
     });
     if (!refused) return null;
@@ -222,8 +226,9 @@ function prksResearchNotesRefusedStatus(notes) {
         : PRKS_RESEARCH_NOTES_REFUSED_STATUS;
 }
 
-function prksPaintResearchNotesRefused(ctx, notes) {
-    const text = prksResearchNotesRefusedStatus(notes);
+/* `rows`: this Work's Research Notes rows; the RAM copy of the queue when omitted. */
+function prksPaintResearchNotesRefused(ctx, notes, rows) {
+    const text = prksResearchNotesRefusedStatus(notes, rows);
     if (!text) return false;
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
     if (!statusEl) return false;
@@ -240,11 +245,13 @@ function prksPaintResearchNotesRefused(ctx, notes) {
  * read can have one refused, so other events cost no queue read.
  */
 async function prksCheckResearchNotesRefused(ctx, notes, generation) {
-    if (typeof prksPendingWorkNoteRows !== 'function' || typeof prksRefreshPendingWorkNotes !== 'function') return;
+    if (typeof prksPendingWorkNoteRows !== 'function' || typeof prksReadPendingWorkNotesSnapshot !== 'function' ||
+        typeof prksWorkNoteOperations !== 'function') return;
     if (!prksPendingWorkNoteRows(notes.workId, 'work-research-note').length && !prksResearchNotesShowsRefusal(ctx)) return;
-    await prksRefreshPendingWorkNotes();
-    if (!prksWorkNotesSessionLive(ctx, notes, generation)) return;
-    if (prksPaintResearchNotesRefused(ctx, notes)) return;
+    /* Fail-closed: an unreadable queue proves nothing, so the status stays as it is. */
+    const all = await prksReadPendingWorkNotesSnapshot();
+    if (!all || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
+    if (prksPaintResearchNotesRefused(ctx, notes, prksWorkNoteOperations(all, notes.workId, 'work-research-note'))) return;
     /* The refused row is gone (Diagnostics discarded it): its warning goes too. */
     if (!prksResearchNotesShowsRefusal(ctx)) return;
     ctx.query('[data-prks-role="editor-status"]').innerText = '';
