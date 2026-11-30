@@ -67,11 +67,44 @@ def _restores_cache(job: dict) -> bool:
     return False
 
 
-def _image_refs(value: str) -> list[str]:
-    if "${{" in value:
-        # Only quoted literals with a tag are images; others are matrix values.
-        return [ref for ref in re.findall(r"'([^']*)'", value) if ":" in ref]
-    return [value]
+_EXPRESSION_OPERAND = re.compile(r"'([^']*)'|\bmatrix\.([\w-]+)")
+_COMPARISON = re.compile(r"^\s*[!=]=|[!=]=\s*$")
+
+
+def _matrix_values(job: dict, key: str) -> list:
+    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    if not isinstance(matrix, dict):
+        return []
+    values = matrix.get(key)
+    found = list(values) if isinstance(values, list) else []
+    found += [entry[key] for entry in matrix.get("include") or [] if key in entry]
+    return found
+
+
+def _image_refs(value: str, job: dict) -> list[str]:
+    """Every image an image value can take; the raw value if none resolves.
+
+    In an expression, an operand of == or != is a condition, not an image,
+    and an empty literal starts no container. Returning the raw value for an
+    expression with no resolvable image makes the digest check fail closed.
+    """
+    if "${{" not in value:
+        return [value]
+    refs: list[str] = []
+    for match in _EXPRESSION_OPERAND.finditer(value):
+        before, after = value[: match.start()], value[match.end():]
+        if _COMPARISON.search(before) or _COMPARISON.search(after):
+            continue
+        literal, key = match.groups()
+        if key is None:
+            if literal:
+                refs.append(literal)
+            continue
+        values = _matrix_values(job, key)
+        if not values:
+            return [value]
+        refs += [str(item) for item in values]
+    return refs or [value]
 
 
 class WorkflowSupplyChainTests(unittest.TestCase):
@@ -166,7 +199,7 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                     containers.append(job["container"])
                 for container in containers:
                     value = container if isinstance(container, str) else container["image"]
-                    images += [(name, ref) for ref in _image_refs(value)]
+                    images += [(name, ref) for ref in _image_refs(value, job)]
         compose = _load(ROOT / "docker-compose.yml")
         for service, spec in compose["services"].items():
             if "image" in spec and "build" not in spec:
