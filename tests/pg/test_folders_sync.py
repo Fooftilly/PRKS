@@ -149,6 +149,8 @@ class EnvelopeTests(FolderSyncTestCase):
                          (400, {"code": "INVALID_BASE_REVISION"}))
         self.assertEqual(self.send(self.envelope("DELETE_FOLDER", folder_id, {}, 0)),
                          (400, {"code": "INVALID_BASE_REVISION"}))
+        work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
+        self.assertEqual(self.send(self.file(work_id, " " + folder_id, 0)), (400, {"code": "INVALID_ENVELOPE"}))
         self.assertEqual((self.ledger(), self.count("folders")), (before, 1))
 
     def test_an_empty_title_becomes_the_placeholder_on_both_paths(self) -> None:

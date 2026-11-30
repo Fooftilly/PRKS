@@ -21,6 +21,7 @@ order revision as well -- without that, a reorder made before the add would
 still look current.
 """
 import json
+from typing import Any
 
 from backend.domain.entity_ids import is_distributed
 
@@ -102,7 +103,7 @@ def resolve_order(present, desired):
 # ---- handlers -------------------------------------------------------------
 
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "PL"):
@@ -117,7 +118,7 @@ def validate_create(op):
             raise ValueError("INVALID_ENVELOPE") from None
 
 
-def validate_field(op):
+def validate_field(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"field", "value"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -132,7 +133,7 @@ def validate_field(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_work_playlist(op):
+def validate_work_playlist(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"playlist_id"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -145,7 +146,7 @@ def validate_work_playlist(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_order(op):
+def validate_order(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"work_ids"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -159,7 +160,7 @@ def validate_order(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     if op["base_revision"] is not None:

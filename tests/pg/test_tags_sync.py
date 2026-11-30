@@ -19,7 +19,7 @@ from unittest import mock
 from backend.sync import envelope
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.organization import links, tags
+from backend.domain.organization import links, tag_rules, tags
 from backend.domain.entity_ids import generate
 from tests import acting_context as facade_context
 from backend.sync import protocol
@@ -461,7 +461,7 @@ class AnswerTests(TagSyncTestCase):
 
     def test_refused_creates(self) -> None:
         ethics = self.create_tag("Ethics")
-        for data in (self.create("Ethics", "T-1"), self.create("  "),
+        for data in (self.create("Ethics", "T-1"), self.create("  "), self.create("x" * (tag_rules.MAX_NAME_BYTES + 1)),
                      self.envelope("CREATE_TAG", generate("T"), {"name": "Base", "color": "#6d6cf7"}, 0)):
             with self.subTest(data=data["payload"], entity_id=data["entity_id"]):
                 expected = "INVALID_BASE_REVISION" if data["base_revision"] == 0 else "INVALID_ENVELOPE"
@@ -487,6 +487,7 @@ class AnswerTests(TagSyncTestCase):
                 self.assertEqual(self.send(self.envelope(add, owner, {"tag_id": tag}, None)),
                                  (400, {"code": "INVALID_BASE_REVISION"}))
                 self.assertEqual(self.send(self.link(add, owner, " x", 0)), (400, {"code": "INVALID_ENVELOPE"}))
+                self.assertEqual(self.send(self.link(add, owner, "T" * 201, 0)), (400, {"code": "INVALID_ENVELOPE"}))
 
     def test_delete_and_merge_answers(self) -> None:
         work, folder = works_fixtures.add_work(self.db, self.ctx, self.storage, "W"), self.folder()

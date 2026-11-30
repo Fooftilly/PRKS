@@ -168,6 +168,10 @@ PYRIGHT_TYPED_SLICE_STRICT = (
     "backend/sync/envelope.py",
     "backend/sync/protocol.py",
     "backend/sync/handlers/pdf_annotation.py",
+    "backend/sync/handlers/folder.py",
+    "backend/sync/handlers/playlist.py",
+    "backend/sync/handlers/tag.py",
+    "backend/sync/handlers/tag_link.py",
 )
 # "basic" is no longer accepted: the slice was raised to "standard" in #69
 # slice 6, and a lower mode would silently drop the checks that added.
