@@ -86,7 +86,7 @@ def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
     filename = str(row["original_filename"] or "")
     title = str(draft["title"] or "").strip() or os.path.splitext(filename)[0].strip() or "Untitled"
     # A PDF's source URL is provenance, kept as given, never a video identity
-    # (``_canonical_new_source`` for a "pdf" kind); the edit normalized the doc type.
+    # (``canonical_new_source`` for a "pdf" kind); the edit normalized the doc type.
     url = str(draft["source_url"] or "").strip()
     bibliographic: dict[str, Optional[str]] = {name: draft[name] or "" for name in _BIBLIOGRAPHIC}
     bibliographic["doc_type"] = str(draft["doc_type"])

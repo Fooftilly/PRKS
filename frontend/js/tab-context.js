@@ -452,6 +452,10 @@
             ctx.entity = null;
             ctx.routeSidebar = {};
             resetEditUi(ctx.ui);
+            /* The drafts went with the edit state; a retained refresh holds its warning again. */
+            if (typeof root.prksReleasePageLeaveTab === 'function') {
+                safeCall(() => root.prksReleasePageLeaveTab(String(id)), 'pageLeave');
+            }
         }
 
         ctx.beginRoute = function (route) {

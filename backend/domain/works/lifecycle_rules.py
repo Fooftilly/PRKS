@@ -2,7 +2,7 @@
 
 Construction is video / YouTube only. PDF binary ingestion stays intentionally
 online-only until a durable Blob design exists. Creation shares
-`_canonical_new_source` / `canonical_source` with ordinary `POST /api/works` and
+`canonical_new_source` / `canonical_source` with ordinary `POST /api/works` and
 `SET_WORK_SOURCE`, so identity cannot diverge across paths.
 
 Deletion is a null-base destruction operation: cascade like the ordinary
@@ -11,6 +11,7 @@ post-commit best-effort via `backend.work_deletion`.
 """
 from __future__ import annotations
 
+from typing import Any
 
 from backend.domain.works.rules import normalize_doc_type
 from backend.domain.entity_ids import is_distributed
@@ -56,7 +57,7 @@ _STRING_FIELDS = (
 )
 
 
-def _string_field(value):
+def _string_field(value: object) -> str:
     if value is None:
         return ""
     if not isinstance(value, str):
@@ -64,11 +65,11 @@ def _string_field(value):
     return value
 
 
-def canonical_create_payload(payload):
+def canonical_create_payload(payload: object) -> dict[str, Any]:
     """Validate and normalize a CREATE_WORK payload, or raise INVALID_ENVELOPE."""
     if not isinstance(payload, dict) or set(payload) != CREATE_FIELD_SET:
         raise ValueError("INVALID_ENVELOPE")
-    out = {}
+    out: dict[str, Any] = {}
     for name in _STRING_FIELDS:
         out[name] = _string_field(payload[name])
     source = source_rules.canonical_source(payload["source"])
@@ -130,7 +131,7 @@ def canonical_create_payload(payload):
     return out
 
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "W"):
@@ -138,7 +139,7 @@ def validate_create(op):
     canonical_create_payload(op["payload"])
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     if op["base_revision"] is not None:

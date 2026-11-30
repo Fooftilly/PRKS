@@ -293,7 +293,7 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     """Create a Work; its id.
 
     ``fields`` are :func:`new_work_fields`. The source is decided by SQLite's
-    rules (``_canonical_new_source``): a contradictory or unsupported source
+    rules (``canonical_new_source``): a contradictory or unsupported source
     raises ``ValueError``. Then:
 
     - a ``stored_key`` is the name of an existing object in ``objects``
@@ -314,7 +314,7 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     """
     from backend.domain.objects import ingest
     from backend.domain.works import commands
-    from backend.domain.works.rules import _canonical_new_source, normalize_doc_type
+    from backend.domain.works.rules import canonical_new_source, normalize_doc_type
     from backend.domain.entity_ids import generate
 
     stored_key = fields["stored_key"]
@@ -322,7 +322,7 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
         raise TypeError("the uploaded PDF is the Work's file")
     _authorize_edit(db, ctx)
     # An upload has a file before it has a key: classified as one.
-    kind, url, provider, provider_id = _canonical_new_source(
+    kind, url, provider, provider_id = canonical_new_source(
         fields["source_kind"], fields["source_url"], fields["provider"], fields["provider_id"],
         upload[0] if upload is not None else stored_key)
     managed: Optional[commands.ManagedFile] = None

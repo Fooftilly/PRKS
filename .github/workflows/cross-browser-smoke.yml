@@ -1,9 +1,12 @@
 name: Advisory Firefox and WebKit browser smoke
 
-# PRKS still uses Chromium for its required full-E2E gate. This pilot
-# runs only on demand or when its own implementation changes.
+# PRKS still uses Chromium for its required full-E2E gate. This advisory
+# smoke runs weekly, on demand, and when its own implementation changes.
+# scheduled-report.yml opens an issue when a scheduled run fails.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 2"
   pull_request:
     paths:
       - ".github/workflows/cross-browser-smoke.yml"
@@ -20,7 +23,7 @@ concurrency:
 
 jobs:
   browser-portability:
-    name: Isolated Firefox/WebKit route and keyboard smoke
+    name: Isolated Firefox/WebKit shell, sign-in and offline smoke
     runs-on: ubuntu-24.04
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
@@ -37,7 +40,7 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
@@ -61,7 +64,7 @@ jobs:
       - name: Install pinned Playwright Firefox and WebKit (pilot only)
         run: python -m playwright install --with-deps firefox webkit
 
-      - name: Exercise isolated PRKS shell, Work and dialog in both engines
+      - name: Exercise isolated PRKS shell, setup, sign-in and offline edit in both engines
         shell: bash
         run: |
           set -euo pipefail
@@ -81,9 +84,10 @@ jobs:
           lines = [
               "## Firefox / WebKit portability smoke",
               "",
-              "Advisory, fixture-only, isolated loopback app. PDF page render and "
-              "dual-pane mounts are checked; PostgreSQL auth and annotation "
-              "durability are not. Chromium full E2E remains authoritative.",
+              "Advisory, fixture-only, isolated --testing apps. PDF page render, "
+              "dual-pane mounts, first-run setup, password sign-in and sign-out, "
+              "and one offline Research Notes round trip are checked; annotation "
+              "durability is not. Chromium full E2E remains authoritative.",
               "",
           ]
           if path.is_file():
@@ -92,12 +96,14 @@ jobs:
               result = json.loads(path.read_text(encoding="utf-8"))
               verify_report(result, ENGINES)
               lines += [
-                  "| Browser | Browser version | Completed interactions |",
-                  "| --- | --- | --- |",
+                  "| Browser | Browser version | Completed interactions | Known engine gaps |",
+                  "| --- | --- | --- | --- |",
               ]
               for item in result["browsers"]:
+                  gaps = ", ".join(f"{gap['gap']} (#{gap['issue']})" for gap in item["known_gaps"])
                   lines.append(
-                      f"| {item['engine']} | {item['version']} | {', '.join(item['checks'])} |"
+                      f"| {item['engine']} | {item['version']} | {', '.join(item['checks'])} "
+                      f"| {gaps or 'none'} |"
                   )
           else:
               lines.append("**Incomplete:** no validated result produced; inspect failed job.")

@@ -2,7 +2,7 @@
 
 The family's rules (``backend/domain/works/lifecycle_rules.py``), imported:
 construction is a video only, its payload is validated and canonicalized by
-``canonical_create_payload``, and its source by ``_canonical_new_source``,
+``canonical_create_payload``, and its source by ``canonical_new_source``,
 the boundary ``add_work`` and ``SET_WORK_SOURCE`` share. A create of an id
 that already exists is a convergent acknowledgement (``changed: false``);
 the id is client-minted, so a retry with a new ``op_id`` cannot make a
@@ -71,12 +71,12 @@ def new_work(work_id: str, fields: dict[str, Any], identity: dict[str, Any]) -> 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
                  env: Environment) -> Result:
-    from backend.domain.works.rules import _canonical_new_source
+    from backend.domain.works.rules import canonical_new_source
 
     del received_at
     work_id = op["entity_id"]
     fields = rules.canonical_create_payload(op["payload"])
-    kind, url, provider, provider_id = _canonical_new_source(
+    kind, url, provider, provider_id = canonical_new_source(
         "video", fields["_identity"]["source_url"], "", "", "")
     identity = {"source_kind": kind, "source_url": url, "provider": provider,
                 "provider_id": provider_id}

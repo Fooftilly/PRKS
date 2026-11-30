@@ -752,6 +752,11 @@ interface PrksVueGlobals {
   prksWorkPanelReadOwns?: (ctx: object | null | undefined) => boolean
   prksWorkspaceCancelActiveDrag?: () => void
   prksWorkspaceInitDrag?: () => void
+  /** The page-leave guard (`src/lifecycle/page-leave-guard.ts`) for classic drafts such as the Person profile. */
+  prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: () => boolean) => void
+  prksReleasePageLeave?: (key: string) => void
+  prksReleasePageLeaveTab?: (tabId: string) => void
+  prksVueSyncWorkMetadataLeaveGuard?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void
 }
 
 /** Globals that a vendor script in `frontend/vendor/` defines, read by Vue. */

@@ -195,7 +195,8 @@ def render_wiki_links(
 NEW_WORK_SOURCE_KINDS = ("pdf", "video")
 
 
-def effective_source_kind(source_kind, source_url, file_path):
+def effective_source_kind(source_kind: Optional[str], source_url: Optional[str],
+                          file_path: Optional[str]) -> str:
     """What a Work IS, by the same rule the runtime uses.
 
     Mirrors `prksInferWorkSourceKind()` in frontend/js/api.js. An explicit kind
@@ -216,7 +217,10 @@ def effective_source_kind(source_kind, source_url, file_path):
     return kind
 
 
-def _canonical_new_source(source_kind, source_url, provider, provider_id, file_path):
+def canonical_new_source(
+        source_kind: Optional[str], source_url: Optional[str], provider: Optional[str],
+        provider_id: Optional[str], file_path: Optional[str],
+) -> tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
     """The source columns a NEW Work may be created with, or a refusal.
 
     Creation is the other point where a source identity comes into existence.
