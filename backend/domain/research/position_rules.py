@@ -20,6 +20,7 @@ Ids are permanent and distributed, so a Position created offline can be the
 target of an Argument before any server has heard of either.
 """
 import json
+from typing import Any
 
 from backend.domain.research import rules as research_rules
 from backend.domain.entity_ids import is_distributed
@@ -49,7 +50,7 @@ def canonical_wire(field, value):
 # ---- handlers -------------------------------------------------------------
 
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "P"):
@@ -66,22 +67,11 @@ def validate_create(op):
         raise ValueError("INVALID_ENVELOPE") from None
 
 
-def validate_field(op):
-    payload = op["payload"]
-    if set(payload) != {"field", "value"}:
-        raise ValueError("INVALID_ENVELOPE")
-    field, value = payload["field"], payload["value"]
-    if not isinstance(field, str) or field not in FIELD_SET or not isinstance(value, str):
-        raise ValueError("INVALID_ENVELOPE")
-    try:
-        canonical_wire(field, value)
-    except ResearchError:
-        raise ValueError("INVALID_ENVELOPE") from None
-    if op["base_revision"] is None:
-        raise ValueError("INVALID_BASE_REVISION")
+def validate_field(op: dict[str, Any]) -> None:
+    research_rules.validate_field_op(op, FIELD_SET, canonical_wire)
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     if op["base_revision"] is not None:

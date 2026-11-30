@@ -41,6 +41,7 @@ both. Order and verdict are part of the value, not decoration, so the whole
 list is one judgement.
 """
 import json
+from typing import Any
 
 from backend.domain.research import rules as research_rules
 from backend.domain.entity_ids import is_distributed
@@ -135,7 +136,7 @@ def _check_sources_shape(sources):
         if not isinstance(pages, str):
             raise ValueError("INVALID_ENVELOPE")
         try:
-            research_rules._pages(pages)
+            research_rules.canonical_pages(pages)
         except ResearchError:
             raise ValueError("INVALID_ENVELOPE") from None
 
@@ -167,7 +168,7 @@ def _check_targets_shape(targets):
 # ---- handlers --------------------------------------------------------------
 
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "A"):
@@ -186,22 +187,11 @@ def validate_create(op):
     _check_targets_shape(payload["targets"])
 
 
-def validate_field(op):
-    payload = op["payload"]
-    if set(payload) != {"field", "value"}:
-        raise ValueError("INVALID_ENVELOPE")
-    field, value = payload["field"], payload["value"]
-    if not isinstance(field, str) or field not in FIELD_SET or not isinstance(value, str):
-        raise ValueError("INVALID_ENVELOPE")
-    try:
-        canonical_wire(field, value)
-    except ResearchError:
-        raise ValueError("INVALID_ENVELOPE") from None
-    if op["base_revision"] is None:
-        raise ValueError("INVALID_BASE_REVISION")
+def validate_field(op: dict[str, Any]) -> None:
+    research_rules.validate_field_op(op, FIELD_SET, canonical_wire)
 
 
-def validate_sources(op):
+def validate_sources(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"sources"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -210,7 +200,7 @@ def validate_sources(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_targets(op):
+def validate_targets(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"targets"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -219,7 +209,7 @@ def validate_targets(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     if op["base_revision"] is not None:

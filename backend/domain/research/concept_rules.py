@@ -24,6 +24,7 @@ gave one Concept two different names have made two claims about what it IS, and
 picking one silently would lose a decision.
 """
 import json
+from typing import Any
 
 from backend.domain.research import rules as research_rules
 from backend.domain.entity_ids import is_distributed
@@ -65,7 +66,7 @@ _RULE_CODES = {
 }
 
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "C"):
@@ -87,7 +88,7 @@ def validate_create(op):
         raise ValueError("INVALID_ENVELOPE") from None
 
 
-def validate_field(op):
+def validate_field(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"field", "value"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -100,7 +101,7 @@ def validate_field(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_identity(op):
+def validate_identity(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"name", "aliases"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -121,7 +122,7 @@ def validate_identity(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_parents(op):
+def validate_parents(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"parent_ids"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -135,7 +136,7 @@ def validate_parents(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     if op["base_revision"] is not None:
