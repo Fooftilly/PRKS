@@ -20,6 +20,16 @@ PRIVILEGED_TRIGGERS = {
     "issue_comment",
     "pull_request_review_comment",
 }
+# Jobs in a privileged-trigger workflow that read the Actions API. Only the
+# weekly report downloads artifacts, through scripts/ci/scheduled_report.py;
+# it reads only master runs of this repository (``on_master``, covered in
+# tests/test_scheduled_report.py).
+ACTIONS_READERS = {
+    ("project3-assignment-request-processor.yml", "assignment"): "reads the signal run and dispatches",
+    ("scheduled-report.yml", "report"): "lists the failed jobs of the run",
+    ("scheduled-report.yml", "ci-report"): "downloads advisory artifacts of master runs",
+}
+ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
 # (workflow, job) pairs that push with the job-scoped GITHUB_TOKEN.
 PERSISTED_CREDENTIALS = {("project3-agent-queue.yml", "publish")}
 
@@ -32,7 +42,9 @@ def _triggers(workflow: dict) -> set[str]:
     on = workflow.get(True, workflow.get("on"))
     if isinstance(on, str):
         return {on}
-    return set(on)
+    if isinstance(on, (dict, list)):
+        return {str(trigger) for trigger in on}
+    return set()
 
 
 def _steps(job: dict) -> list[dict]:
@@ -108,6 +120,24 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                             ref = (step.get("with") or {}).get("ref")
                             self.assertIn(ref, (None, "master"))
 
+    def test_privileged_triggers_read_artifacts_only_in_the_master_report(self):
+        readers = set()
+        for name, workflow in self.workflows.items():
+            if not _triggers(workflow) & PRIVILEGED_TRIGGERS:
+                continue
+            for job_name, job in workflow["jobs"].items():
+                permissions = job.get("permissions", workflow.get("permissions"))
+                if isinstance(permissions, dict) and permissions.get("actions") in ("read", "write"):
+                    readers.add((name, job_name))
+        self.assertEqual(readers, set(ACTIONS_READERS))
+        for name, job_name in ARTIFACT_READERS:
+            condition = self.workflows[name]["jobs"][job_name]["if"]
+            with self.subTest(workflow=name, job=job_name):
+                self.assertNotIn("workflow_run", condition)
+                self.assertIn("github.ref == 'refs/heads/master'", condition)
+                for event in re.findall(r"github\.event_name == '([a-z_]+)'", condition):
+                    self.assertIn(event, ("schedule", "workflow_dispatch"))
+
     def test_jobs_that_write_or_release_restore_no_cache(self):
         for name, workflow in self.workflows.items():
             release = "release" in _triggers(workflow)
@@ -147,17 +177,18 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                 self.assertRegex(ref, PINNED_IMAGE)
 
     def test_postgresql_image_pin_is_the_same_everywhere(self):
-        sources = list(WORKFLOWS) + [
-            ROOT / "docker-compose.yml",
-            ROOT / "scripts/test-postgres",
-            ROOT / "scripts/dev-postgres",
-        ]
+        canonical = _load(ROOT / "docker-compose.yml")["services"]["db"]["image"]
+        self.assertRegex(canonical, PINNED_IMAGE)
+        for helper in ("scripts/test-postgres", "scripts/dev-postgres"):
+            text = (ROOT / helper).read_text(encoding="utf-8")
+            with self.subTest(helper=helper):
+                self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', text), [canonical])
         pins = {
             pin
-            for path in sources
+            for path in WORKFLOWS
             for pin in re.findall(r"postgres:[\w.-]+@sha256:[0-9a-f]{64}", path.read_text(encoding="utf-8"))
         }
-        self.assertEqual(len(pins), 1, sorted(pins))
+        self.assertEqual(pins, {canonical})
 
 
 if __name__ == "__main__":

@@ -94,7 +94,7 @@ These rules apply to every workflow in `.github/workflows/`. `tests/test_workflo
 - Each workflow MUST declare top-level `permissions` with no write scope. A job that writes MUST declare only the write scopes that it needs.
 - Each action MUST be pinned to a full commit SHA, with the version in a comment. Dependabot updates the pins.
 - Each `actions/checkout` MUST set `persist-credentials`. Only a job that pushes with the job-scoped `GITHUB_TOKEN` MAY set it to `true`.
-- A workflow that runs on `pull_request_target`, `workflow_run`, `issue_comment` or `pull_request_review_comment` MUST NOT check out pull-request code or download artifacts from another run. It checks out the default branch only.
+- A workflow that runs on `pull_request_target`, `workflow_run`, `issue_comment` or `pull_request_review_comment` MUST NOT check out pull-request code or use `actions/download-artifact`. It checks out the default branch only. Only one job in such a workflow MAY download artifacts of another run: the weekly CI report in `scheduled-report.yml`. It runs only on schedule or manual dispatch on master, never for a `workflow_run` event, and reads only artifacts of master runs of this repository.
 - A job with a write permission, and a job that runs for a release, MUST NOT restore a cache. Caches of pull-request runs stay in their pull-request scope, so they cannot reach master or release jobs.
 - Each container image in a workflow or in `docker-compose.yml` MUST be pinned by tag and digest. Every place that runs PostgreSQL uses the same pin.
 - Secrets go only to the step that needs them. A pull request from a fork gets no secrets and a read-only token. A job that uses the project automation token runs in the `project-automation` environment.
