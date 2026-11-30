@@ -381,6 +381,56 @@
     const CONCEPT_MAX_ALIASES = 64;
     const CONCEPT_MAX_PARENTS = 64;
 
+    /* The name and alias set as the server stores them
+     * (`concepts.set_identity`): each name canonical, an alias whose key the
+     * name or an earlier alias holds dropped, and the aliases in the server's
+     * order (`concepts._ALIAS_ORDER`: ASCII-lowercased, then by code point,
+     * as COLLATE "C" compares). The one thing it leaves to the
+     * server is the old name a rename keeps as an alias. The store writer and
+     * every identity editor session compare through this, so an unsent row
+     * and its acknowledgement compare alike. Null when a name is blank. */
+    function conceptNameRules() {
+        if (typeof root.prksCanonicalConceptName === 'function' &&
+            typeof root.prksNormalizeConceptKey === 'function') {
+            return { name: root.prksCanonicalConceptName, key: root.prksNormalizeConceptKey };
+        }
+        const links = typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./research-links.js') : null;
+        if (!links) throw new Error('Concept name rules are not loaded.');
+        return { name: links.prksCanonicalConceptName, key: links.prksNormalizeConceptKey };
+    }
+
+    function conceptIdentityRow(name, aliases) {
+        const rules = conceptNameRules();
+        const canonical = rules.name(String(name == null ? '' : name));
+        if (!canonical) return null;
+        const seen = [rules.key(canonical)];
+        const kept = [];
+        for (const alias of Array.isArray(aliases) ? aliases : []) {
+            const text = rules.name(String(alias == null ? '' : alias));
+            const key = rules.key(text);
+            if (!text || seen.indexOf(key) !== -1) continue;
+            seen.push(key);
+            kept.push(text);
+        }
+        kept.sort((a, b) => codePointCompare(asciiLower(a), asciiLower(b)) || codePointCompare(a, b));
+        return { name: canonical, aliases: kept };
+    }
+
+    function asciiLower(text) {
+        return text.replace(/[A-Z]/g, c => c.toLowerCase());
+    }
+
+    function codePointCompare(a, b) {
+        const x = Array.from(a);
+        const y = Array.from(b);
+        for (let i = 0; i < x.length && i < y.length; i += 1) {
+            const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+            if (d) return d;
+        }
+        return x.length - y.length;
+    }
+
     /* Every unsynchronized operation that names one Concept, whatever it does
      * to it -- including another Concept that has been given it as a PARENT,
      * which a deletion has to know about because the server would refuse a
@@ -3064,6 +3114,12 @@
                         const existing = rows.find(r => r.operation === 'SET_CONCEPT_FIELD' &&
                             r.entity_type === 'concept' && r.entity_id === conceptId &&
                             r.payload.field === field && r.status !== STATUS_ACKNOWLEDGED);
+                        /* The session's own row has left the queue since it was
+                         * read: the save was measured on a row that is gone. */
+                        if (!existing && typeof owns[field] === 'string') {
+                            throw Object.assign(localStoreError('scope_busy',
+                                'This field changed since the editor read it.'), { prksBusyForeign: true });
+                        }
                         if (existing) {
                             const foreign = Object.prototype.hasOwnProperty.call(owns, field) &&
                                 owns[field] !== existing.op_id;
@@ -3116,25 +3172,23 @@
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Invalid concept identity.'));
             }
-            const desiredName = String(name == null ? '' : name).trim();
-            if (!desiredName) {
+            if (aliases.some(alias => typeof alias !== 'string')) {
+                return Promise.reject(localStoreError('invalid_envelope',
+                    'Each alias must be a string.'));
+            }
+            const desired = conceptIdentityRow(name, aliases);
+            if (!desired) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'A concept needs a name.'));
             }
-            if (aliases.length > CONCEPT_MAX_ALIASES) {
+            /* The envelope limit applies to what is queued: an alias the
+             * name's key or an earlier alias already holds is not sent. */
+            if (desired.aliases.length > CONCEPT_MAX_ALIASES) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'That is too many aliases.'));
             }
-            const desiredAliases = [];
-            for (const alias of aliases) {
-                if (typeof alias !== 'string') {
-                    return Promise.reject(localStoreError('invalid_envelope',
-                        'Each alias must be a string.'));
-                }
-                const trimmed = alias.trim();
-                if (!trimmed || desiredAliases.indexOf(trimmed) !== -1) continue;
-                desiredAliases.push(trimmed);
-            }
+            const desiredName = desired.name;
+            const desiredAliases = desired.aliases;
             const sameAs = (otherName, otherAliases) =>
                 otherName === desiredName &&
                 otherAliases.length === desiredAliases.length &&
@@ -3148,6 +3202,11 @@
                     const existing = rows.find(r => r.operation === 'SET_CONCEPT_IDENTITY' &&
                         r.entity_type === 'concept' && r.entity_id === conceptId &&
                         r.status !== STATUS_ACKNOWLEDGED);
+                    if (!existing && typeof expectedOpId === 'string') {
+                        throw Object.assign(localStoreError('scope_busy',
+                            'This concept’s identity changed since the editor read it.'),
+                        { prksBusyForeign: true });
+                    }
                     if (existing) {
                         const foreign = expectedOpId !== undefined &&
                             expectedOpId !== existing.op_id;
@@ -5192,6 +5251,8 @@
         PRKS_LOCAL_ARGUMENT_MAX_TARGETS: ARGUMENT_MAX_TARGETS,
         PRKS_LOCAL_CONCEPT_FIELDS: CONCEPT_FIELDS,
         PRKS_LOCAL_CONCEPT_MAX_ALIASES: CONCEPT_MAX_ALIASES,
+        prksConceptIdentityRow: conceptIdentityRow,
+        prksConceptNameKey: text => conceptNameRules().key(conceptNameRules().name(String(text == null ? '' : text))),
         PRKS_LOCAL_CONCEPT_MAX_PARENTS: CONCEPT_MAX_PARENTS,
         PRKS_LOCAL_PLAYLIST_FIELDS: PLAYLIST_FIELDS,
         PRKS_LOCAL_PLAYLIST_MAX_ITEMS: PLAYLIST_MAX_ITEMS,

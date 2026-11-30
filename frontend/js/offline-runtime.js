@@ -2274,25 +2274,25 @@
                 held.value.fields[field];
             if (heldEntry && Number.isSafeInteger(heldEntry.revision) &&
                 heldEntry.revision > result.server_revision) return true;
-            const rows = await cachedConceptRows();
-            if (rows && rows.some(row => row && row.id === id)) {
-                const patched = rows.map(function (row) {
-                    if (!row || row.id !== id) return row;
-                    const next = Object.assign({}, row);
-                    next[field] = value;
-                    return next;
-                });
-                if (!await writeConceptRows(patched, rows)) return false;
-            }
+            /* A catalogue or detail read after this operation may hold newer
+             * text (#1425), so each is patched only where the ACK proves it
+             * current, and an unproven one is dropped. */
+            const holds = record => record[field] === value;
+            if (!await patchProvenList(CONCEPTS_LIST_KEY, DOMAIN_CONCEPTS, result.server_revision, op,
+                rows => rows.every(row => !row || row.id !== id || holds(row)),
+                function (rows) {
+                    if (!rows.some(row => row && row.id === id)) return null;
+                    return reconcileCore.observe(rows.map(row => (row && row.id === id
+                        ? Object.assign({}, row, { [field]: value }) : row)), reconcileCore.observedOrder(rows));
+                })) return false;
             /* The base moves only once the shown text has: a failed text
              * write leaves the acknowledgement unreconciled, to be retried. */
-            const textCached = await patchEntity('concept', id, function (concept) {
-                if (!concept || concept.id !== id) return null;
-                const next = Object.assign({}, concept);
-                next[field] = value;
-                return next;
-            });
-            if (!textCached) return false;
+            if (!await patchProvenEntity('concept', id, result.server_revision, op,
+                concept => concept.id === id && holds(concept),
+                function (concept) {
+                    if (!concept || concept.id !== id) return null;
+                    return Object.assign({}, concept, { [field]: value });
+                })) return false;
             /* A definition is not a Graph label and not a note reference, so no
              * projection outside the Concept domain shows it. */
             return patchEntity('concept-state', id, function (state) {

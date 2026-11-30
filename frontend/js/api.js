@@ -1226,6 +1226,15 @@ async function createConcept(payload) {
 async function updateConcept(id, payload, options) {
     const src = payload && typeof payload === 'object' ? payload : {};
     const session = options && options.definitionEdit;
+    /* `options.identityEdit` is the session `prksBeginConceptAliasesEdit`
+     * returned when the Rename prompt opened, with the name it showed. A
+     * base read now could hold a name another device gave that the prompt
+     * never showed, and the rename would replace it. Without it nothing is
+     * written, not even a definition sent with the name. */
+    const identityEdit = options && options.identityEdit;
+    if (Object.prototype.hasOwnProperty.call(src, 'name') && !identityEdit) {
+        throw new Error('A rename needs the identity its prompt opened on.');
+    }
     const ops = typeof prksDurableOperationsOrNone === 'function'
         ? await prksDurableOperationsOrNone() : [];
     if (Object.prototype.hasOwnProperty.call(src, 'description')) {
@@ -1244,7 +1253,7 @@ async function updateConcept(id, payload, options) {
         if (Object.keys(changes).length) {
             try {
                 await prksSaveConceptFieldsDurably(id, changes, base,
-                    session ? session.expected : undefined);
+                    session ? prksConceptSaveExpected(id, session, ops) : undefined);
             } catch (error) {
                 /* Another tab's unsettled row holds the definition: replacing
                  * it would drop text this editor never showed. */
@@ -1254,15 +1263,17 @@ async function updateConcept(id, payload, options) {
         }
     }
     if (Object.prototype.hasOwnProperty.call(src, 'name')) {
-        const observed = await prksAcknowledgedConceptIdentity(id, ops);
+        /* The alias set the session showed travels with the name it showed
+         * added, as the server adds the old name when the name moves
+         * (prksConceptRenameAliases). */
+        const observed = await prksConceptAliasesSaveBase(id, identityEdit, ops);
         if (!observed) throw prksConceptBaseUnavailable();
-        /* The alias set travels unchanged: the server adds the old name to it
-         * when the identity actually moves, exactly as the ordinary PATCH
-         * always did. */
         try {
-            await prksSetConceptIdentityDurably(
-                id, String(src.name == null ? '' : src.name), observed.aliases, observed);
+            await prksSetConceptIdentityDurably(id, String(src.name == null ? '' : src.name),
+                prksConceptRenameAliases(identityEdit, src.name),
+                observed, prksConceptSaveExpected(id, identityEdit, ops).identity);
         } catch (error) {
+            if (error && error.prksBusyForeign) throw prksConceptChangedElsewhere();
             throw new Error(prksConceptSaveMessage(error, 'rename this concept'));
         }
     }
@@ -1298,16 +1309,21 @@ async function putConceptParents(id, parentIds) {
  *
  * The name travels unchanged, so an alias edit and a rename are the same
  * operation seen from two ends and cannot overwrite each other's half.
+ * `options.aliasesEdit` is the session `prksBeginConceptAliasesEdit` returned
+ * when the alias editor opened: it carries the name it showed, which may be
+ * an unsent rename. Without it the acknowledged name would replace that
+ * rename, so an alias save needs one.
  */
 async function putConceptAliases(id, aliases, options) {
     const session = options && options.aliasesEdit;
+    if (!session) throw new Error('An alias save needs the identity its editor opened on.');
     const desired = aliases || [];
     const ops = typeof prksDurableOperationsOrNone === 'function'
         ? await prksDurableOperationsOrNone() : [];
     /* An unchanged draft does not need a new base or a mutation. But never
      * report a conflicted or in-flight identity as saved merely because its
      * aliases are unchanged: the user must resolve that operation first. */
-    if (session && desired.length === session.value.length &&
+    if (desired.length === session.value.length &&
         desired.every((value, index) => value === session.value[index])) {
         const ownId = session.expected && session.expected.identity;
         const own = ownId && ops.find(op =>
@@ -1320,17 +1336,15 @@ async function putConceptAliases(id, aliases, options) {
         }
         return { id: id };
     }
-    const observed = session
-        ? await prksConceptAliasesSaveBase(id, session, ops)
-        : await prksAcknowledgedConceptIdentity(id, ops);
+    const observed = await prksConceptAliasesSaveBase(id, session, ops);
     if (!observed) throw prksConceptBaseUnavailable();
     try {
         /* A session opened on a pending offline rename must keep the name it
          * showed, not the acknowledged name held in its original base. */
-        await prksSetConceptIdentityDurably(id, session ? session.name : observed.name,
-            desired, observed, session ? session.expected.identity : undefined);
+        await prksSetConceptIdentityDurably(id, session.name,
+            desired, observed, prksConceptSaveExpected(id, session, ops).identity);
     } catch (error) {
-        if (session && error && error.prksBusyForeign) throw prksConceptChangedElsewhere();
+        if (error && error.prksBusyForeign) throw prksConceptChangedElsewhere();
         throw new Error(prksConceptSaveMessage(error, 'save these aliases'));
     }
     return { id: id };

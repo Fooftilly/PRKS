@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import unittest
+import urllib.request
 from urllib.parse import urlsplit
 
 from tests.e2e import test_offline as o
@@ -680,12 +681,17 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         o._wait_entity_cached(page, 'concept-state', ids['concept_child'])
 
         before = self.generations(page)
-        page.evaluate('ids => putConceptAliases(ids.concept_child, ["Alias only"])', ids)
+        page.evaluate('async ids => putConceptAliases(ids.concept_child, ["Alias only"],'
+                      ' { aliasesEdit: await prksBeginConceptAliasesEdit(ids.concept_child) })', ids)
         self.drained(page)
+        # The edit was applied, so an unchanged Graph is not an empty queue's.
+        with urllib.request.urlopen(server.origin + '/api/concepts/' + ids['concept_child'], timeout=10) as response:
+            self.assertIn('Alias only', json.loads(response.read().decode('utf-8'))['aliases'])
         self.changed(page, before, (False, False))
 
         before = self.generations(page)
-        page.evaluate('ids => updateConcept(ids.concept_child, {name:"Renamed concept"})', ids)
+        page.evaluate('async ids => updateConcept(ids.concept_child, {name:"Renamed concept"},'
+                      ' {identityEdit: await prksBeginConceptAliasesEdit(ids.concept_child)})', ids)
         self.drained(page)
         # The snapshot SURVIVES, carrying the new label.
         self.changed(page, before, (False, False))

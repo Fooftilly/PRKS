@@ -3094,7 +3094,8 @@ class OfflineConceptTests(unittest.TestCase):
         # old name as a parent or subconcept. A definition edit does not -- no
         # other Concept renders it -- so this test now uses the mutation whose
         # consequence it is actually describing.
-        page.evaluate("id => window.updateConcept(id, { name: 'Domain coherence rename' })",
+        page.evaluate("async id => window.updateConcept(id, { name: 'Domain coherence rename' },"
+                      " { identityEdit: await window.prksBeginConceptAliasesEdit(id) })",
                       parent)
         _drain_durable(page)
         self.assertGreater(_concept_domain_generation(page), generation_before)
@@ -3201,7 +3202,8 @@ class OfflineConceptTests(unittest.TestCase):
             # flight. A rename, because that is the change whose consequence
             # reaches siblings -- and the fence is what stops this pre-rename
             # body from publishing afterwards.
-            page.evaluate("id => window.updateConcept(id, { name: 'Stale read rename' })",
+            page.evaluate("async id => window.updateConcept(id, { name: 'Stale read rename' },"
+                          " { identityEdit: await window.prksBeginConceptAliasesEdit(id) })",
                           parent)
             _drain_durable(page)
             self.assertGreater(_concept_domain_generation(page), generation_before)
@@ -4354,7 +4356,8 @@ class OfflinePositionTests(unittest.TestCase):
 
         concepts_before = _domain_generation(page, "concepts")
         page.evaluate(
-            "id => window.updateConcept(id, { name: 'Domain independence rename' })", concept_child
+            "async id => window.updateConcept(id, { name: 'Domain independence rename' },"
+            " { identityEdit: await window.prksBeginConceptAliasesEdit(id) })", concept_child
         )
         _drain_durable(page)
         # The Concept domain moved -- a rename reaches every sibling that may
@@ -5229,7 +5232,8 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
         positions_before = _domain_generation(page, "positions")
 
         concepts_before = _domain_generation(page, "concepts")
-        page.evaluate("id => window.updateConcept(id, { name: 'Domain isolation rename' })",
+        page.evaluate("async id => window.updateConcept(id, { name: 'Domain isolation rename' },"
+                      " { identityEdit: await window.prksBeginConceptAliasesEdit(id) })",
                       concept_child)
         _drain_durable(page)
         self.assertGreater(_domain_generation(page, "concepts"), concepts_before)

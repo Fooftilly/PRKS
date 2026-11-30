@@ -4,8 +4,9 @@
  * (offline-runtime.js), against a server double that answers as the ledger
  * pinned by tests/pg/test_sync_ledger.py does. Families: Work and Folder Tag
  * links, Folder fields, Playlist fields, Person Group fields, Position fields,
- * Argument fields, the Work's Folder and Playlist, the Playlist order, and
- * creating and deleting Folders and Playlists.
+ * Argument fields, the Work's Folder and Playlist, the Playlist order,
+ * creating and deleting Folders and Playlists, and a Concept's definition
+ * and identity.
  *
  * Playlist edits go through the real caller: an edit session pins its base
  * when it opens (prksPinPlaylistEdit), checks it with pinnedEdits at Save,
@@ -14,9 +15,14 @@
  * through savePersonGroupEditor the same way, from a base pinned by
  * prksPinPersonGroupEditBase. Two tabs share the device's queue and cache,
  * and a session may stay open across drains. Position edits go through the
- * api.js wrapper updatePosition, and Argument edits through the editor's
- * prksCommitArgumentEditorDraft. Both read their base when they save. Filings,
- * drags, creations and deletions go through their page callers
+ * api.js wrapper updatePosition, which reads its base when it saves.
+ * Argument edits go through the editor's prksCommitArgumentEditorDraft,
+ * from the session prksPrepareArgumentEdit pinned when Edit opened. A
+ * Concept's definition, alias set and name are edited in sessions that pin
+ * their base when they open (prksBeginConceptDefinitionEdit, and
+ * prksBeginConceptAliasesEdit for both the alias editor and Rename), and
+ * save through updateConcept and putConceptAliases.
+ * Filings, drags, creations and deletions go through their page callers
  * (prksFileWorkInFolder, prksSetWorkPlaylist, reorderPlaylist, createFolder,
  * deleteFolderCanonical, createPlaylist, deletePlaylistCanonical).
  *
@@ -58,13 +64,15 @@ require('../../frontend/js/person-state.js');
 require('../../frontend/js/person-group-state.js');
 require('../../frontend/js/position-state.js');
 require('../../frontend/js/argument-state.js');
+require('../../frontend/js/concept-state.js');
 globalThis.window = globalThis;
 const { updatePlaylist, reorderPlaylist } = require('../../frontend/js/components/playlists.js');
 require('../../frontend/js/components/people-groups.js');
 const { loadFrontendFunctions } = require('./lib/top_level_function.js');
 loadFrontendFunctions('js/api.js',
     ['prksPositionSaveMessage', 'prksPositionBaseUnavailable', 'prksPositionChangedElsewhere', 'updatePosition',
-        'prksFolderSaveMessage', 'prksFileWorkInFolder', 'createFolder', 'deleteFolderCanonical']);
+        'prksFolderSaveMessage', 'prksFileWorkInFolder', 'createFolder', 'deleteFolderCanonical',
+        'prksConceptSaveMessage', 'prksConceptBaseUnavailable', 'updateConcept', 'putConceptAliases']);
 loadFrontendFunctions('js/components/playlists.js',
     ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'createPlaylist',
         'deletePlaylistCanonical']);
@@ -84,7 +92,7 @@ const CACHE_KINDS = ['work', 'work-tag-options', 'folder', 'folder-tag-options',
     'person-group', 'person-group-state', 'person-group-edit-base', 'person-groups:index', 'people:index',
     'position', 'position-state', 'position-edit-base', 'positions:index', 'research-graph-core',
     'work-folder-state', 'work-playlist-state', 'playlist-order-base',
-    'argument', 'argument-state', 'argument-edit-base'];
+    'argument', 'argument-state', 'argument-edit-base', 'concept', 'concept-state', 'concepts:index'];
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
 const PLAYLIST = 'PL-1';
 const PLAYLIST_FIELDS = ['title', 'description'];
@@ -132,6 +140,19 @@ const canonicalArgumentValue = (field, value) => {
     if (field === 'kind') return text.replace(PY_STRIP, '');
     return canonicalPositionValue(field === 'name' ? 'name' : 'description', text);
 };
+const CONCEPT = 'C-1';
+/* Another Concept, whose cached detail names CONCEPT as its parent. */
+const CHILD = 'C-2';
+const CONCEPT_FIELDS = ['description'];
+/* concept_rules stores a definition as typed. */
+const CONCEPT_VALUES = { description: POSITION_VALUES.description };
+const canonicalConceptValue = (_field, value) => String(value == null ? '' : value);
+/* research_markup.canonical_concept_name: NFC, then Python's `" ".join(name.split())`. */
+const canonicalConceptName = value => String(value).normalize('NFC').replace(PY_STRIP, '').replace(PY_RUNS, ' ');
+/* What a rename may type, and the alias sets an alias edit may save. */
+const CONCEPT_NAMES = ['Alpha', 'Beta', ' Beta ', 'Beta \u3000Gamma', 'alpha'];
+const ALIAS_SETS = [[], ['Alt'], ['Alt', 'Other'], ['alt'], ['Other', ' Alt ']];
+const IDENTITY_SCOPE = 'concept:identity';
 
 /* Where Work W-1 is filed, which Playlist holds it, and Playlist PL-1's order.
  * W-2 and W-3 are other members of PL-1, so an order has something to move. */
@@ -157,6 +178,7 @@ const playlistScope = field => 'playlist:' + field;
 const groupScope = field => 'group:' + field;
 const positionScope = field => 'position:' + field;
 const argumentScope = field => 'argument:' + field;
+const conceptScope = field => 'concept:' + field;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 /* The text field families whose server stores canonical text. */
@@ -177,6 +199,11 @@ const EDITORS = {
         values: ARGUMENT_VALUES, canonical: canonicalArgumentValue, scope: argumentScope,
         baseKind: 'argument-edit-base', history: server => server.argumentHistory,
         held: server => server.argument },
+    /* The sync-state entry holds each definition with its revision, so it is the edit base. */
+    concept: { label: 'Concept', operation: 'SET_CONCEPT_FIELD', id: CONCEPT, fields: CONCEPT_FIELDS,
+        values: CONCEPT_VALUES, canonical: canonicalConceptValue, scope: conceptScope,
+        baseKind: 'concept-state', history: server => server.conceptHistory,
+        held: server => server.concept },
 };
 const editorOf = op => Object.values(EDITORS).find(editor => editor.operation === op.operation) || null;
 
@@ -210,6 +237,9 @@ function createServer() {
         const held = new Map(editor.fields.map(f => [f, { value: editor.canonical(f, editor.values[f][0]), revision: 0 }]));
         texts[key] = { held, history: new Map(editor.fields.map(f => [f, [held.get(f).value]])) };
     }
+    /* The name and the alias set, one aggregate; `history[revision]` is what it held then. */
+    const identity = { name: 'Alpha', aliases: [], revision: 0 };
+    const identityHistory = [{ name: 'Alpha', aliases: [] }];
     /* Folders other than F-1, whose fields are `fields`, and Playlists other
      * than PL-1, whose fields are the playlist text family. */
     const folders = new Map([[FOLDER_2, { title: 'Folder ' + FOLDER_2, description: '' }]]);
@@ -424,6 +454,39 @@ function createServer() {
             value_omitted: true })];
     }
 
+    /* concepts.set_identity: a rename keeps the old name as an alias unless
+     * the request already places its key; an alias with the key of the name
+     * or of an earlier alias is dropped. */
+    function nextIdentity(name, aliases) {
+        const stored = storedIdentity(name, aliases);
+        const key = conceptKey;
+        if (key(stored.name) !== key(identity.name) && !stored.aliases.some(alias => key(alias) === key(identity.name))) {
+            return storedIdentity(stored.name, stored.aliases.concat([identity.name]));
+        }
+        return stored;
+    }
+    const sameIdentity = (a, b) => a.name === b.name && JSON.stringify(a.aliases) === JSON.stringify(b.aliases);
+
+    function setIdentity(name, aliases) {
+        const next = nextIdentity(name, aliases);
+        if (sameIdentity(next, identity)) return false;
+        Object.assign(identity, next, { revision: identity.revision + 1 });
+        identityHistory.push({ name: next.name, aliases: next.aliases.slice() });
+        return true;
+    }
+
+    /* concepts.apply_identity_operation: a stale base always conflicts. */
+    function decideIdentity(op) {
+        const body = { concept_id: op.entity_id };
+        const stale = { current_revision: identity.revision, current_value: identity.name,
+            requested_value: op.payload.name };
+        if (op.base_revision > identity.revision) return [400, Object.assign(body, { code: 'FUTURE_REVISION' }, stale)];
+        if (op.base_revision < identity.revision) return [409, Object.assign(body, { code: 'REVISION_CONFLICT' }, stale)];
+        const changed = setIdentity(op.payload.name, op.payload.aliases);
+        return [200, Object.assign(body, { code: 'ACKNOWLEDGED', changed, server_revision: identity.revision,
+            name: identity.name, aliases: identity.aliases.slice() })];
+    }
+
     const DECIDE = { SET_FOLDER_FIELD: decideField,
         SET_PLAYLIST_FIELD: op => decideText('playlist', 'playlist_id', op),
         SET_PERSON_GROUP_FIELD: op => decideText('group', 'group_id', op),
@@ -431,7 +494,9 @@ function createServer() {
         SET_WORK_FOLDER: decideWorkFolder, SET_WORK_PLAYLIST: decideWorkPlaylist, REORDER_PLAYLIST_ITEMS: decideOrder,
         CREATE_FOLDER: decideCreateFolder, DELETE_FOLDER: decideDeleteFolder,
         CREATE_PLAYLIST: decideCreatePlaylist, DELETE_PLAYLIST: decideDeletePlaylist,
-        SET_ARGUMENT_FIELD: op => decideText('argument', 'argument_id', op) };
+        SET_ARGUMENT_FIELD: op => decideText('argument', 'argument_id', op),
+        SET_CONCEPT_FIELD: op => decideText('concept', 'concept_id', op),
+        SET_CONCEPT_IDENTITY: decideIdentity };
 
     /** One delivery of an envelope: the ledger answers a replay, else the family decides once. */
     function serve(op) {
@@ -453,6 +518,18 @@ function createServer() {
 
     /** Another device changes one scope. */
     function remoteEdit(scope, choose) {
+        if (scope === IDENTITY_SCOPE) {
+            /* Another device renames the Concept or replaces its aliases. */
+            if (choose() < 0.5) {
+                const names = Array.from(new Set(CONCEPT_NAMES.map(canonicalConceptName)))
+                    .filter(name => name !== identity.name);
+                setIdentity(names[Math.floor(choose() * names.length)], identity.aliases);
+            } else {
+                const sets = ALIAS_SETS.filter(set => !sameIdentity(nextIdentity(identity.name, set), identity));
+                setIdentity(identity.name, sets[Math.floor(choose() * sets.length)]);
+            }
+            return;
+        }
         const other = list => list[Math.floor(choose() * list.length)];
         if (scope === WORK_FOLDER) {
             const targets = ['', FOLDER, ...folders.keys()].filter(id => id !== workFolder.folder);
@@ -503,6 +580,7 @@ function createServer() {
         position: texts.position.held, positionHistory: texts.position.history,
         folders, playlists, folderTitle, playlistTitle, workFolder, memberships, orders,
         argument: texts.argument.held, argumentHistory: texts.argument.history,
+        concept: texts.concept.held, conceptHistory: texts.concept.history, identity, identityHistory,
         ledger, received, applied, reused, serve, remoteEdit };
 }
 
@@ -543,6 +621,8 @@ async function createDevice(server) {
         CREATE_PLAYLIST: (data, op) => offline.reconcileCreatedPlaylist(data, op),
         DELETE_PLAYLIST: data => offline.reconcileDeletedPlaylist(data),
         argument: (data, op) => offline.reconcileArgumentField(data, op),
+        concept: (data, op) => offline.reconcileConceptField(data, op),
+        identity: (data, op) => offline.reconcileConceptIdentity(data, op),
     };
     function family(handler, reconcile) {
         return Object.assign({}, handler, { reconcile: async (data, op) => {
@@ -567,13 +647,15 @@ async function createDevice(server) {
         CREATE_PLAYLIST: family(globalThis.prksPlaylistCreateSyncHandler, reconcilers.CREATE_PLAYLIST),
         DELETE_PLAYLIST: family(globalThis.prksPlaylistDeleteSyncHandler, reconcilers.DELETE_PLAYLIST),
         SET_ARGUMENT_FIELD: family(globalThis.prksArgumentFieldSyncHandler, reconcilers.argument),
+        SET_CONCEPT_FIELD: family(globalThis.prksConceptFieldSyncHandler, reconcilers.concept),
+        SET_CONCEPT_IDENTITY: family(globalThis.prksConceptIdentitySyncHandler, reconcilers.identity),
     };
     const device = {
         server, store, cache, factory, delivered, reconcilers,
         online: true, fault: 'none', hung: false,
         created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
         sent: new Map(), drifted: [], unavailable: new Set(),
-        runtime: null, tabs: {}, groupTabs: {}, pinSource: 'cache', remoteTouched: new Set(),
+        runtime: null, tabs: {}, groupTabs: {}, conceptTabs: {}, aliasTabs: {}, pinSource: 'cache', remoteTouched: new Set(),
         createdFolders: [], createdPlaylists: [],
         advance(ms) { clock += ms; },
     };
@@ -679,10 +761,19 @@ async function read(device, part) {
         const argument = { id: ARGUMENT, name: server.argument.get('name').value,
             kind: server.argument.get('kind').value, main_text: server.argument.get('main_text').value };
         await cache.putEntity('argument', ARGUMENT, Object.assign({ sources: [], targets: [], responses: [] }, argument));
-        /* A Graph node carries the Position or Argument name as its label. */
+        const concept = { id: CONCEPT, name: server.identity.name, aliases: server.identity.aliases.slice(),
+            description: server.concept.get('description').value };
+        const child = { id: CHILD, name: 'Child', aliases: [], description: '' };
+        await cache.putEntity('concept', CONCEPT, Object.assign({ parents: [], children: [{ id: CHILD, name: 'Child' }] }, concept));
+        await cache.putEntity('concept', CHILD, Object.assign({ parents: [{ id: CONCEPT, name: concept.name }],
+            children: [] }, child));
+        await cache.putList('concepts:index', [concept, child]
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })));
+        /* A Graph node carries the Position, Argument or Concept name as its label. */
         await cache.putEntity('research-graph-core', 'snapshot', { nodes: [
             { id: 'position:' + POSITION, type: 'position', record_id: POSITION, label: position.name },
-            { id: 'argument:' + ARGUMENT, type: 'argument', record_id: ARGUMENT, label: argument.name }],
+            { id: 'argument:' + ARGUMENT, type: 'argument', record_id: ARGUMENT, label: argument.name },
+            { id: 'concept:' + CONCEPT, type: 'concept', record_id: CONCEPT, label: concept.name }],
         edges: [] });
     }
     if (wants('projection')) {
@@ -719,6 +810,11 @@ async function read(device, part) {
         await cache.putEntity('argument-state', ARGUMENT, { argument_id: ARGUMENT,
             fields: Object.fromEntries(ARGUMENT_FIELDS.map(name => [name, { revision: server.argument.get(name).revision }])),
             sources: { revision: 0 }, targets: { revision: 0 } });
+        /* One sync-state read holds each value with its revision. */
+        await cache.putEntity('concept-state', CONCEPT, { concept_id: CONCEPT,
+            fields: { description: Object.assign({}, server.concept.get('description')) },
+            identity: { name: server.identity.name, aliases: server.identity.aliases.slice() },
+            identity_revision: server.identity.revision, parent_ids: [], parents_revision: 0 });
     }
     for (const stale of Array.from(device.remoteSinceRead)) {
         if (wants(stale.split('|')[1])) device.remoteSinceRead.delete(stale);
@@ -740,14 +836,18 @@ const RECORD_SCOPES = {
     DELETE_PLAYLIST: op => ['delete:' + op.entity_id, 'delete'],
 };
 function scopeOf(op) {
+    if (op.operation === 'SET_CONCEPT_IDENTITY') return IDENTITY_SCOPE;
     const editor = editorOf(op);
     if (editor) return editor.scope(op.payload.field);
     if (RECORD_SCOPES[op.operation]) return RECORD_SCOPES[op.operation](op)[0];
     return op.operation === 'SET_FOLDER_FIELD' ? fieldScope(op.payload.field)
         : linkScope(op.entity_type, op.payload.tag_id);
 }
-const intentOf = op => (RECORD_SCOPES[op.operation] ? RECORD_SCOPES[op.operation](op)[1]
-    : op.operation === 'SET_FOLDER_FIELD' || editorOf(op) ? op.payload.value : op.operation.startsWith('ADD_'));
+const intentOf = op => {
+    if (RECORD_SCOPES[op.operation]) return RECORD_SCOPES[op.operation](op)[1];
+    if (op.operation === 'SET_CONCEPT_IDENTITY') return JSON.stringify(op.payload);
+    return op.operation === 'SET_FOLDER_FIELD' || editorOf(op) ? op.payload.value : op.operation.startsWith('ADD_');
+};
 
 /* ---- steps ---- */
 
@@ -1312,7 +1412,280 @@ async function prepareArgument(device) {
     return 'prepared';
 }
 
+/* ---- Concepts ---- */
+
+/* What the store queues for an alias set: each alias trimmed, blanks and repeats dropped. */
+const conceptKey = text => canonicalConceptName(text).toLowerCase();
+/* What the server stores for a name and alias set, before a rename adds the
+ * old name: canonical names, an alias with the key of the name or of an
+ * earlier alias dropped, and concepts._ALIAS_ORDER (ASCII-lowercased, then
+ * by code unit). */
+function storedIdentity(name, aliases) {
+    const next = canonicalConceptName(name);
+    const seen = new Set([conceptKey(next)]);
+    const wanted = [];
+    for (const alias of aliases.map(canonicalConceptName)) {
+        if (!alias || seen.has(conceptKey(alias))) continue;
+        seen.add(conceptKey(alias));
+        wanted.push(alias);
+    }
+    const order = text => text.replace(/[A-Z]/g, c => c.toLowerCase());
+    const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    wanted.sort((a, b) => compare(order(a), order(b)) || compare(a, b));
+    return { name: next, aliases: wanted };
+}
+
+/* Each session keeps what its editor showed, and the rows it saw. */
+async function openConceptSession(device, tabs, tab, online, begin) {
+    if (online) await read(device, 'all');
+    device.pinSource = online ? 'server' : 'cache';
+    try {
+        const rows = await device.store.listOperations();
+        const session = await begin(CONCEPT, rows);
+        tabs[tab] = session ? { session, seen: rows.map(op => op.op_id) } : null;
+        return session ? 'opened' : 'no base';
+    } finally {
+        device.pinSource = 'cache';
+    }
+}
+
+/* Calls `save` with the store method `method` watched: the base it was
+ * given, and the refusal it threw. A refusal leaves the queue unchanged. */
+async function watchedSave(device, method, label, save) {
+    const write = device.store[method];
+    const seen = { base: undefined, refusal: null, called: false };
+    device.store[method] = (...args) => {
+        seen.called = true;
+        seen.base = args[method === 'saveConceptFields' ? 2 : 3];
+        return write(...args).catch(error => { seen.refusal = error; throw error; });
+    };
+    const before = JSON.stringify(await device.store.listOperations());
+    try {
+        await save();
+        return Object.assign(seen, { outcome: null });
+    } catch (error) {
+        const code = seen.refusal && seen.refusal.prksLocalStoreCode;
+        let outcome = null;
+        if (error && error.code === 'changed_elsewhere') outcome = 'changed elsewhere';
+        else if (error && error.prksConceptUnavailable) outcome = 'no base';
+        else if (code === 'scope_busy' || /is syncing or needs a conflict decision/.test(String(error && error.message))) {
+            outcome = 'busy';
+        }
+        if (!outcome) throw seen.refusal || error;
+        if (JSON.stringify(await device.store.listOperations()) !== before) {
+            throw new Error('a refused ' + label + ' save changed the queue');
+        }
+        return Object.assign(seen, { outcome });
+    } finally {
+        device.store[method] = write;
+    }
+}
+
+/* A session's Save MUST leave every other scope as it was, and MUST NOT
+ * replace an unsent edit its editor never showed. */
+function assertConceptRowsKept(label, scope, session, rows, after) {
+    const others = list => JSON.stringify(list.filter(op => scopeOf(op) !== scope));
+    if (others(after) !== others(rows)) throw new Error('a ' + label + ' save changed a scope it did not edit');
+    for (const op of rows) {
+        if (!unsettled(op) || scopeOf(op) !== scope || session.seen.includes(op.op_id)) continue;
+        /* An unsent edit the editor never showed MUST survive unchanged:
+         * neither removed nor rewritten in place under its own op_id. */
+        const kept = after.find(row => row.op_id === op.op_id);
+        if (!kept) throw new Error('a ' + label + ' save replaced an unsent edit its editor never showed');
+        if (JSON.stringify(kept) !== JSON.stringify(op)) {
+            throw new Error('a ' + label + ' save rewrote an unsent edit its editor never showed');
+        }
+    }
+}
+
+/* A Definition Save is measured from the base its editor opened on, or
+ * from a newer acknowledged revision whose text is the text the editor
+ * showed. It MUST queue the typed text, unless that text is the base it
+ * was measured from. */
+function assertDefinitionSaved(device, tab, typed, base, rows, after) {
+    const { session } = tab;
+    const scope = conceptScope('description');
+    assertConceptRowsKept('Concept definition', scope, tab, rows, after);
+    const entry = base && base.description;
+    if (!entry) throw new Error('a Concept definition save had no base');
+    const pinned = session.base.description;
+    const history = device.server.conceptHistory.get('description');
+    const samePin = entry.revision === pinned.revision && entry.value === pinned.value;
+    /* Only the pin or a NEWER acknowledged revision: an older revision that
+     * happens to hold the same text is not what the editor opened on. */
+    if (!samePin && entry.revision < pinned.revision) {
+        throw new Error('a Concept definition save was measured from revision ' + entry.revision +
+            ', older than the pin ' + pinned.revision);
+    }
+    if (!samePin && (entry.value !== session.value || history[entry.revision] !== entry.value)) {
+        throw new Error('a Concept definition save was measured from ' + JSON.stringify(entry.value) + ' at revision ' +
+            entry.revision + ', which its editor neither opened on nor showed');
+    }
+    const own = after.find(op => unsettled(op) && scopeOf(op) === scope);
+    if (!own) {
+        if (typed === entry.value) return;
+        throw new Error('a Concept definition save queued null, not ' + JSON.stringify(typed));
+    }
+    if (own.payload.value !== typed) {
+        throw new Error('a Concept definition save queued ' + JSON.stringify(own.payload.value) + ', not ' + JSON.stringify(typed));
+    }
+    if (!rows.some(op => op.op_id === own.op_id) && own.base_revision !== entry.revision) {
+        throw new Error('a Concept definition save was measured from revision ' + own.base_revision + ', not its base ' + entry.revision);
+    }
+}
+
+/** Save the Definition editor open in `tab` through updateConcept. */
+async function saveDefinition(device, tab, choose) {
+    const open = device.conceptTabs[tab];
+    if (!open) return 'no session';
+    const { session } = open;
+    const choices = CONCEPT_VALUES.description.filter(v => v !== session.value);
+    const typed = choices[Math.floor(choose() * choices.length)];
+    const rows = await device.store.listOperations();
+    const seen = await watchedSave(device, 'saveConceptFields', 'Concept definition',
+        () => globalThis.updateConcept(CONCEPT, { description: typed }, { definitionEdit: session }));
+    if (seen.outcome) return seen.outcome;
+    device.conceptTabs[tab] = null;
+    const after = await device.store.listOperations();
+    if (!seen.called) throw new Error('a changed Concept definition was not saved');
+    assertDefinitionSaved(device, open, typed, seen.base, rows, after);
+    return trackOwed(device, conceptScope('description'));
+}
+
+/* An identity base MUST be a name and alias set the server held together
+ * at its revision. */
+function assertHeldIdentity(device, what, observed) {
+    const held = device.server.identityHistory[observed.revision];
+    if (!held || held.name !== observed.name || !sameList(held.aliases, observed.aliases)) {
+        throw new Error(what + ' was measured from ' + JSON.stringify({ name: observed.name, aliases: observed.aliases }) +
+            ' at revision ' + observed.revision + ', which the server never held together');
+    }
+}
+
+/* An identity Save MUST queue the name and alias set its editor shows,
+ * with the typed half changed, unless that is the base it was measured from. */
+function assertIdentityQueued(what, name, aliases, observed, rows, after) {
+    const own = after.find(op => unsettled(op) && scopeOf(op) === IDENTITY_SCOPE);
+    const wanted = storedIdentity(name, aliases);
+    if (!own) {
+        if (wanted.name === observed.name && sameList(wanted.aliases, observed.aliases)) return;
+        throw new Error(what + ' queued null, not ' + JSON.stringify(wanted));
+    }
+    if (own.payload.name !== wanted.name || !sameList(own.payload.aliases, wanted.aliases)) {
+        throw new Error(what + ' queued ' + JSON.stringify(own.payload) + ', not ' + JSON.stringify(wanted));
+    }
+    if (!rows.some(op => op.op_id === own.op_id) && own.base_revision !== observed.revision) {
+        throw new Error(what + ' was measured from revision ' + own.base_revision + ', not its base ' + observed.revision);
+    }
+}
+
+/* An identity Save from a session is measured from the identity its editor
+ * opened on, or from a newer acknowledged one that holds what the editor
+ * showed. A Rename keeps the alias set the session showed, and an alias
+ * Save keeps its name. */
+async function saveIdentity(device, tab, choose, rename) {
+    const open = device.aliasTabs[tab];
+    if (!open) return 'no session';
+    const { session } = open;
+    const label = rename ? 'Concept rename' : 'Concept alias';
+    const what = 'a ' + label + ' save';
+    let typed;
+    let save;
+    if (rename) {
+        const choices = CONCEPT_NAMES.filter(name => name !== session.name);
+        /* The Rename intent trims the prompt's text before it saves. */
+        typed = choices[Math.floor(choose() * choices.length)].trim();
+        save = () => globalThis.updateConcept(CONCEPT, { name: typed }, { identityEdit: session });
+    } else {
+        const choices = ALIAS_SETS.filter(set => !sameList(set, session.value));
+        typed = choices[Math.floor(choose() * choices.length)];
+        save = () => globalThis.putConceptAliases(CONCEPT, typed.slice(), { aliasesEdit: session });
+    }
+    const rows = await device.store.listOperations();
+    const seen = await watchedSave(device, 'setConceptIdentity', label, save);
+    if (seen.outcome) return seen.outcome;
+    device.aliasTabs[tab] = null;
+    const after = await device.store.listOperations();
+    assertConceptRowsKept(label, IDENTITY_SCOPE, open, rows, after);
+    if (!seen.called) {
+        if (!rename && sameList(storedIdentity(session.name, typed).aliases, session.value)) return 'unchanged';
+        throw new Error('a changed Concept identity was not saved');
+    }
+    const pinned = session.base.identity;
+    const observed = seen.base;
+    const samePin = observed.revision === pinned.revision && observed.name === pinned.name &&
+        sameList(observed.aliases, pinned.aliases);
+    if (!samePin && observed.revision < pinned.revision) {
+        throw new Error(what + ' was measured from revision ' + observed.revision + ', older than the pin ' + pinned.revision);
+    }
+    if (!samePin) {
+        assertHeldIdentity(device, what, observed);
+        if (observed.name !== session.name || !sameList(observed.aliases, session.value)) {
+            throw new Error(what + ' was measured from an identity its editor neither opened on nor showed');
+        }
+    }
+    /* A Rename carries the name its prompt showed as an alias, as the server
+     * keeps the old name (prksConceptRenameAliases). */
+    const renamedAliases = conceptKey(typed) === conceptKey(session.name)
+        ? session.value : session.value.concat([session.name]);
+    assertIdentityQueued(what, rename ? typed : session.name, rename ? renamedAliases : typed, observed, rows, after);
+    return trackOwed(device, IDENTITY_SCOPE);
+}
+
+async function checkConcept(device) {
+    const { server, cache } = device;
+    const fresh = freshFor(device);
+    const detail = await cache.getEntity('concept', CONCEPT);
+    const child = await cache.getEntity('concept', CHILD);
+    const state = await cache.getEntity('concept-state', CONCEPT);
+    const list = await cache.getList('concepts:index');
+    const row = list && list.value.find(r => r && r.id === CONCEPT);
+    /* Only the whole catalogue may be evicted: a kept one MUST list C-1. */
+    if (list && !row) throw new Error('a cached Concept catalogue lost its Concept');
+    const graph = await cache.getEntity('research-graph-core', 'snapshot');
+    /* A retained Graph snapshot MUST keep the seeded node; only the whole
+     * snapshot may be evicted. */
+    const node = graph && graph.value.nodes.find(n => n.type === 'concept' && n.record_id === CONCEPT);
+    if (graph && !node) throw new Error('a cached Graph snapshot lost its concept node');
+    const held = server.concept.get('description');
+    const descriptionScope = conceptScope('description');
+    if (fresh(descriptionScope, 'detail')) {
+        if (detail && detail.value.description !== held.value) throw new Error('cached Concept description is stale');
+        if (row && row.description !== held.value) throw new Error('cached Concept list description is stale');
+    }
+    if (fresh(descriptionScope, 'projection') && state &&
+        (state.value.fields.description.revision !== held.revision || state.value.fields.description.value !== held.value)) {
+        throw new Error('cached Concept description state is stale');
+    }
+    const identity = server.identity;
+    const shows = record => record.name === identity.name && sameList(record.aliases || [], identity.aliases);
+    if (fresh(IDENTITY_SCOPE, 'detail')) {
+        if (detail && !shows(detail.value)) throw new Error('cached Concept shows a stale identity');
+        if (row && !shows(row)) throw new Error('cached Concept list row shows a stale identity');
+        if (node && node.label !== identity.name) throw new Error('a cached Graph node shows a stale Concept name');
+        if (child && child.value.parents[0].name !== identity.name) {
+            throw new Error('a cached child Concept names its parent by a stale name');
+        }
+    }
+    if (fresh(IDENTITY_SCOPE, 'projection') && state &&
+        (state.value.identity_revision !== identity.revision || !shows(state.value.identity))) {
+        throw new Error('cached Concept identity state is stale');
+    }
+}
+
 async function edit(device, scope, choose) {
+    if (scope === IDENTITY_SCOPE) {
+        const opened = await openConceptSession(device, device.aliasTabs, 'edit', false,
+            globalThis.prksBeginConceptAliasesEdit);
+        if (opened !== 'opened') return opened;
+        return saveIdentity(device, 'edit', choose, true);
+    }
+    if (scope === conceptScope('description')) {
+        const opened = await openConceptSession(device, device.conceptTabs, 'edit', false,
+            globalThis.prksBeginConceptDefinitionEdit);
+        if (opened !== 'opened') return opened;
+        return saveDefinition(device, 'edit', choose);
+    }
     if (scope === WORK_FOLDER) return fileWork(device, 'folder', choose);
     if (scope === WORK_PLAYLIST) return fileWork(device, 'playlist', choose);
     if (scope === ORDER) return editOrder(device, choose, false);
@@ -1401,6 +1774,8 @@ async function drain(device, fault, cacheKind) {
         device.newOwner();
         device.tabs = {};
         device.groupTabs = {};
+        device.conceptTabs = {};
+        device.aliasTabs = {};
         device.fault = 'none';
         return 'owner replaced';
     }
@@ -1429,7 +1804,8 @@ async function lateAck(device, choose) {
     const { data, op } = acks[Math.floor(choose() * acks.length)];
     const kind = { SET_FOLDER_FIELD: 'field', SET_PLAYLIST_FIELD: 'playlist',
         SET_PERSON_GROUP_FIELD: 'group', SET_POSITION_FIELD: 'position',
-        SET_ARGUMENT_FIELD: 'argument' }[op.operation] ||
+        SET_ARGUMENT_FIELD: 'argument', SET_CONCEPT_FIELD: 'concept',
+        SET_CONCEPT_IDENTITY: 'identity' }[op.operation] ||
         (device.reconcilers[op.operation] ? op.operation : op.entity_type);
     await device.reconcilers[kind](data, op);
     return 'redelivered ' + op.op_id;
@@ -1690,7 +2066,10 @@ async function checkPosition(device) {
     const state = await cache.getEntity('position-state', POSITION);
     const list = await cache.getList('positions:index');
     const graph = await cache.getEntity('research-graph-core', 'snapshot');
-    const node = graph && graph.value.nodes.find(n => n.type === 'position');
+    /* A retained Graph snapshot MUST keep the seeded node; only the whole
+     * snapshot may be evicted. */
+    const node = graph && graph.value.nodes.find(n => n.type === 'position' && n.record_id === POSITION);
+    if (graph && !node) throw new Error('a cached Graph snapshot lost its position node');
     if (fresh(positionScope('name'), 'detail') && node && node.label !== server.position.get('name').value) {
         throw new Error('a cached Graph node shows a stale Position name');
     }
@@ -1799,6 +2178,7 @@ async function checkCache(device) {
     await checkWorkFiling(device);
     await checkOrderAndRecords(device);
     await checkArgument(device);
+    await checkConcept(device);
 }
 
 async function checkArgument(device) {
@@ -1807,7 +2187,10 @@ async function checkArgument(device) {
     const detail = await cache.getEntity('argument', ARGUMENT);
     const state = await cache.getEntity('argument-state', ARGUMENT);
     const graph = await cache.getEntity('research-graph-core', 'snapshot');
-    const node = graph && graph.value.nodes.find(n => n.type === 'argument');
+    /* A retained Graph snapshot MUST keep the seeded node; only the whole
+     * snapshot may be evicted. */
+    const node = graph && graph.value.nodes.find(n => n.type === 'argument' && n.record_id === ARGUMENT);
+    if (graph && !node) throw new Error('a cached Graph snapshot lost its argument node');
     if (fresh(argumentScope('name'), 'detail') && node && node.label !== server.argument.get('name').value) {
         throw new Error('a cached Graph node shows a stale Argument name');
     }
@@ -1827,7 +2210,7 @@ async function checkArgument(device) {
 
 const SCOPES = LINKS.map(([owner, tag]) => linkScope(owner, tag)).concat(TEXT_FIELDS.map(fieldScope),
     PLAYLIST_FIELDS.map(playlistScope), GROUP_FIELDS.map(groupScope), POSITION_FIELDS.map(positionScope),
-    [WORK_FOLDER, WORK_PLAYLIST, ORDER], ARGUMENT_FIELDS.map(argumentScope));
+    [WORK_FOLDER, WORK_PLAYLIST, ORDER], ARGUMENT_FIELDS.map(argumentScope), CONCEPT_FIELDS.map(conceptScope), [IDENTITY_SCOPE]);
 
 function generate(seed, length) {
     const random = rng(seed);
@@ -1849,15 +2232,20 @@ function generate(seed, length) {
         } else if (roll < 0.55) {
             steps.push({ kind: 'as_save', field: pick(ARGUMENT_FIELDS), online: random() < 0.5, choice: random() });
         } else if (roll < 0.56) steps.push({ kind: 'as_prepare' });
-        else if (roll < 0.72) {
+        else if (roll < 0.58) steps.push({ kind: 'cd_open', tab: pick(TABS), online: random() < 0.5 });
+        else if (roll < 0.60) steps.push({ kind: 'cd_save', tab: pick(TABS), choice: random() });
+        else if (roll < 0.62) steps.push({ kind: 'ca_open', tab: pick(TABS), online: random() < 0.5 });
+        else if (roll < 0.64) steps.push({ kind: 'ca_save', tab: pick(TABS), choice: random() });
+        else if (roll < 0.66) steps.push({ kind: 'cn_save', tab: pick(TABS), choice: random() });
+        else if (roll < 0.80) {
             const fault = pick(FAULTS);
             steps.push(fault === 'cache_kind_fails' ? { kind: 'drain', fault, cache: pick(CACHE_KINDS) } : { kind: 'drain', fault });
         }
-        else if (roll < 0.79) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
-        else if (roll < 0.86) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
-        else if (roll < 0.91) steps.push({ kind: 'late_ack', choice: random() });
-        else if (roll < 0.95) steps.push({ kind: 'failed_commit', scope: pick(SCOPES), choice: random() });
-        else if (roll < 0.98) steps.push({ kind: 'create', what: pick(['folder', 'playlist']) });
+        else if (roll < 0.85) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
+        else if (roll < 0.90) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.94) steps.push({ kind: 'late_ack', choice: random() });
+        else if (roll < 0.97) steps.push({ kind: 'failed_commit', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.985) steps.push({ kind: 'create', what: pick(['folder', 'playlist']) });
         else steps.push({ kind: 'delete', what: pick(['folder', 'playlist']), choice: random() });
     }
     return steps;
@@ -1898,6 +2286,13 @@ const STEPS = {
     ps_save: (device, step, choose) => saveAtSave(device, 'position', step.field, choose, step.online),
     as_save: (device, step, choose) => saveAtSave(device, 'argument', step.field, choose, step.online),
     as_prepare: prepareArgument,
+    cd_open: (device, step) => openConceptSession(device, device.conceptTabs, step.tab, step.online,
+        globalThis.prksBeginConceptDefinitionEdit),
+    cd_save: (device, step, choose) => saveDefinition(device, step.tab, choose),
+    ca_open: (device, step) => openConceptSession(device, device.aliasTabs, step.tab, step.online,
+        globalThis.prksBeginConceptAliasesEdit),
+    ca_save: (device, step, choose) => saveIdentity(device, step.tab, choose, false),
+    cn_save: (device, step, choose) => saveIdentity(device, step.tab, choose, true),
     po_save: (device, step, choose) => editOrder(device, choose, step.online),
     create: (device, step) => createRecord(device, step.what),
     delete: (device, step, choose) => deleteRecord(device, step.what, choose),
@@ -1921,6 +2316,11 @@ async function checkPins(device, step, outcome) {
     const rows = await device.store.listOperations();
     if (step.queued !== undefined && rows.length !== step.queued) {
         throw new Error(step.kind + ' left ' + rows.length + ' rows, not ' + step.queued);
+    }
+    /* A failed ACK projection write MUST leave the operation pending, to be
+     * retired by its replay; a conflict would let convergence discard it. */
+    if (step.pending && rows.some(op => op.status !== 'pending')) {
+        throw new Error(step.kind + ' left a row ' + rows.find(op => op.status !== 'pending').status + ', not pending');
     }
     if (step.kind === 'drain' && step.clean && rows.some(op => op.status === 'conflict')) {
         throw new Error('a drain of this device\'s own edits ended in a conflict');
@@ -1983,6 +2383,127 @@ async function shrink(steps, message) {
 
 /* Shrunk counterexamples, kept as named cases. Each stays green once fixed. */
 const REGRESSIONS = {
+    // A rename replaced an unsent alias edit with the acknowledged alias set (#1465).
+    concept_rename_keeps_unsent_aliases: [
+        { kind: 'read' },
+        { kind: 'ca_open', tab: 'A', online: true },
+        { kind: 'ca_save', tab: 'A', choice: 0.08768576150760055, expect: 'queued' },
+        { kind: 'ca_open', tab: 'B', online: false },
+        { kind: 'cn_save', tab: 'B', choice: 0.29275093507021666, expect: 'queued', queued: 1 },
+        { kind: 'drain', fault: 'none', clean: true },
+    ],
+    // A rename in one tab replaced another tab's unsent rename its prompt never showed (#1465).
+    concept_rename_two_tabs: [
+        { kind: 'read' },
+        { kind: 'ca_open', tab: 'A', online: true },
+        { kind: 'ca_open', tab: 'B', online: true },
+        { kind: 'cn_save', tab: 'B', choice: 0.8729655768256634, expect: 'queued' },
+        { kind: 'cn_save', tab: 'A', choice: 0.5811447044834495, expect: 'changed elsewhere' },
+    ],
+    // A rename read its base at Save: another device's newer name, which the prompt never showed, was replaced (#1465).
+    concept_rename_pins_shown_name: [
+        { kind: 'read' },
+        { kind: 'ca_open', tab: 'B', online: false },
+        { kind: 'remote', scope: 'concept:identity', choice: 0.1 },
+        { kind: 'read' },
+        { kind: 'cn_save', tab: 'B', choice: 0.5, expect: 'changed elsewhere' },
+    ],
+    // Tab B's Definition editor opened before tab A queued its text: B's Save
+    // MUST leave A's unsent row as it is, not rewrite it in place (#1562 review).
+    concept_unseen_row_kept: [
+        { kind: 'read' },
+        { kind: 'cd_open', tab: 'B', online: true },
+        { kind: 'cd_open', tab: 'A', online: true },
+        { kind: 'cd_save', tab: 'A', choice: 0.49 },
+        { kind: 'cd_save', tab: 'B', choice: 0.01 },
+    ],
+    // A late definition ACK repainted a detail read after another device's change (#1425).
+    concept_late_ack_definition: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:description', choice: 0.4 },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'remote', scope: 'concept:description', choice: 0.3 },
+        { kind: 'read', part: 'detail' },
+        { kind: 'late_ack', choice: 0 },
+    ],
+    // #1509: only the concept-state write of a definition ACK fails.
+    concept_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:description', choice: 0.4 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept-state', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the Concept detail write of a definition ACK fails.
+    concept_detail_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:description', choice: 0.4 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the concepts:index write of a definition ACK fails.
+    concept_list_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:description', choice: 0.4 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concepts:index', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: a replayed definition ACK reaches the concept-state write while every cache write fails.
+    concept_state_write_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:description', choice: 0.4 },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'read', part: 'detail' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the concept-state write of an identity ACK fails.
+    identity_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept-state', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the detail write of an identity ACK fails; the earlier ACK already dropped the child detail.
+    identity_detail_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'edit', scope: 'concept:identity', choice: 0.7, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the concepts:index write of an identity ACK fails.
+    identity_list_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concepts:index', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the Graph label write of an identity ACK fails.
+    identity_graph_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'research-graph-core', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: the detail already shows the name, so only the child detail drop fails.
+    identity_neighbour_drop_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'read', part: 'detail' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: a replayed identity ACK reaches the concept-state write while every cache write fails.
+    identity_state_write_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'read', part: 'detail' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
     // #1556 review: the form shows a name another device has since changed; Edit reads the
     // newer record. A Save of the body alone MUST NOT queue the shown name over it.
     argument_stale_form_body_only: [

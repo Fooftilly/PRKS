@@ -136,7 +136,15 @@ found." Index search stays entirely client-side over the already-loaded array
 (New Concept — including the `prksCreateConceptFlow()` entry point used from
 Work Research Notes — Rename, Delete, Definition, aliases, parents) is durable
 and carries **no** connectivity guard. What they can still refuse is an unknown
-base, via `prksConceptBaseUnavailable()`. "View in graph" navigates normally;
+base, via `prksConceptBaseUnavailable()`, and a base that changed elsewhere
+since the editor opened. Definition, aliases and Rename each save from a
+session that pins its base when the editor or prompt opens. Rename and the alias
+editor share the identity session from `prksBeginConceptAliasesEdit`. A session
+whose unsent row settled since it opened saves only when PRKS holds what it
+showed; the store writer and the session compare an identity through one rule,
+`prksConceptIdentityRow`, and the store checks the session's row in the
+transaction that writes. Rename and `putConceptAliases` both require their
+session. "View in graph" navigates normally;
 the Graph route owns snapshot availability. Concept mutation controls are not
 connectivity-gated in the Vue Concepts surface; a future server-bound Concept
 action would need an explicit offline decision rather than a default disable.

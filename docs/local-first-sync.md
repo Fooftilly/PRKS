@@ -2408,6 +2408,38 @@ one revision, exactly as a Folder's title and parent could not be judged apart.
 `description` is the only column left that is not part of identity, so it is the
 only FIELD.
 
+### Each editor pins the base it opens on
+
+The Definition editor, the alias editor and the Rename prompt each open a
+session that pins its base: `prksBeginConceptDefinitionEdit` for the
+definition, and `prksBeginConceptAliasesEdit` for the identity, which both the
+alias editor and Rename use. The session holds what the editor shows (the
+unsent edit over the acknowledged value) and the revision that text was typed
+on. A Save is measured from that base, or from a newer acknowledged one only
+when it holds exactly what the editor showed. Otherwise the Save is refused as
+changed elsewhere, and the editor reopens on the newer value with the user's
+draft kept. A rename carries the alias set its session showed, so it keeps an
+unsent alias edit. It does not replace a name that another tab or device gave
+and that the prompt never showed. A row another tab queued after the session
+opened is never replaced.
+
+The session follows the unsent edit it showed. Acknowledged before Save, the
+Save is measured from that acknowledgement. Refused, it is busy until the user
+decides. Discarded after a refusal, or replaced by another tab, it is changed
+elsewhere, and so is a Save whose shown row settled while no base can be read.
+An acknowledgement that moved under it while it is still unsent keeps the row
+on its own revision, so the server refuses it. The Save passes the store the
+op_id of the row it was measured from while that row is still unsent, or none,
+and the store checks it in the transaction that writes: a row that appeared or
+left after the Save read the queue is refused, never replaced. A rename queues
+the name its prompt showed as an alias, as the server keeps the old name, so two
+unsent renames keep what the first kept. An alias save and a rename both need
+their session. The store writer queues an identity as the
+server stores it (`prksConceptIdentityRow`: canonical names, an alias whose key
+the name or an earlier alias holds dropped, `_ALIAS_ORDER`), and the session
+compares through the same rule, so an unsent row and its acknowledgement
+compare alike.
+
 ### Identity does not converge; the hierarchy does
 
 The two aggregates behave differently on purpose.
@@ -2453,7 +2485,10 @@ gains a child -- but only where this device holds a row for the other end; a
 Concept whose name it cannot know is left out rather than invented.
 
 On acknowledgement the vocabulary is PATCHED: a creation and a rename both state
-the stored row exactly. A reparent does not -- its answer names ids, not the
+the stored row exactly. A definition or identity acknowledgement patches the
+catalogue and the detail only where it proves them current. A catalogue or
+detail read after the operation may hold a newer value (#1425), and is dropped
+instead. A reparent does not -- its answer names ids, not the
 names a rendered hierarchy needs -- so the affected Concept *details* are
 dropped while the catalogue is kept, because an offline device must not lose its
 Concept list to a reparent.

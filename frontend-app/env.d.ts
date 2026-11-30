@@ -365,6 +365,8 @@ interface PrksClassicGlobals {
     options?: { size?: string | number; className?: string },
   ) => string
   prksPromptTextDialog?: (opts: PrksPromptTextOptions) => Promise<string | null>
+  /** True while the modal host shows a confirm, alert or prompt (`ui.js`). */
+  prksIsModalConfirmOpen?: () => boolean
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
@@ -454,11 +456,22 @@ interface PrksClassicGlobals {
     onPick: (id: string, pickType?: string) => void
   }) => void
   createPosition?: (body: { name: string; description?: string }) => Promise<{ id?: string } | null>
-  updateConcept?: (
-    id: string,
-    body: { name?: string; description?: string },
-    options?: { definitionEdit?: import('./src/features/concepts/types').ConceptDefinitionEdit },
-  ) => Promise<unknown>
+  /** A body with `name` needs the Rename prompt's `identityEdit` session. */
+  updateConcept?: {
+    (
+      id: string,
+      body: { description?: string; name?: never },
+      options?: { definitionEdit?: import('./src/features/concepts/types').ConceptDefinitionEdit },
+    ): Promise<unknown>
+    (
+      id: string,
+      body: { name: string; description?: string },
+      options: {
+        definitionEdit?: import('./src/features/concepts/types').ConceptDefinitionEdit
+        identityEdit: import('./src/features/concepts/types').ConceptAliasesEdit
+      },
+    ): Promise<unknown>
+  }
   prksBeginConceptDefinitionEdit?: (
     conceptId: string,
   ) => Promise<import('./src/features/concepts/types').ConceptDefinitionEdit | null>
@@ -469,7 +482,7 @@ interface PrksClassicGlobals {
   putConceptAliases?: (
     id: string,
     aliases: string[],
-    options?: { aliasesEdit?: import('./src/features/concepts/types').ConceptAliasesEdit },
+    options: { aliasesEdit: import('./src/features/concepts/types').ConceptAliasesEdit },
   ) => Promise<unknown>
   putConceptParents?: (id: string, parentIds: string[]) => Promise<unknown>
   PERSON_DATE_HELP?: string

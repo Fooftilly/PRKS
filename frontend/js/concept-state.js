@@ -486,13 +486,18 @@
          * existed on the server, so it cannot say what this save replaces. */
         if (current && current.revision === pinned.revision &&
             current.value !== pinned.value) throw changedElsewhere();
+        const own = session.expected && session.expected.description;
+        /* The row the editor showed has settled: acknowledged, PRKS holds its
+         * text; discarded after a refusal, it holds text this editor never
+         * showed. With no readable base nothing proves which. */
+        if ((!current || current.value !== session.value) &&
+            ownRowSettled(operations, 'SET_CONCEPT_FIELD', conceptId, own)) throw changedElsewhere();
         if (!current || current.revision <= pinned.revision) return session.base;
         if (current.value === session.value) return { description: current };
         /* The editor's text is its own still-unsettled row: a newer
          * acknowledgement under it is that row's conflict, not a change made
          * elsewhere. The store refuses a row that needs a decision, and the
          * server's revision check catches one still pending. */
-        const own = session.expected && session.expected.description;
         if (own && unsettled(operations, 'SET_CONCEPT_FIELD', conceptId)
             .some(op => op.op_id === own)) return session.base;
         throw changedElsewhere();
@@ -523,9 +528,67 @@
         };
     }
 
-    function sameConceptAliases(a, b) {
-        return Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
-            a.every((value, i) => value === b[i]);
+    /* The store writer's identity rule (local-store `prksConceptIdentityRow`):
+     * an unsent row and its acknowledgement compare alike. */
+    function identityRow(name, aliases) {
+        const rule = root.prksConceptIdentityRow ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./local-store.js').prksConceptIdentityRow : null);
+        return rule(name, aliases);
+    }
+
+    function sameIdentity(name, aliases, otherName, otherAliases) {
+        const a = identityRow(name, aliases);
+        const b = identityRow(otherName, otherAliases);
+        return !!a && !!b && a.name === b.name && a.aliases.length === b.aliases.length &&
+            a.aliases.every((value, i) => value === b.aliases[i]);
+    }
+
+    /* The unsent row an editor opened on, when it has left the queue since:
+     * acknowledged, or discarded after a refusal. */
+    function ownRowSettled(operations, operation, conceptId, ownId) {
+        return !!ownId && !unsettled(operations, operation, conceptId).some(op => op.op_id === ownId);
+    }
+
+    /* The row a Save replaces, as the store checks it in its own
+     * transaction: the session's row while it is still unsent in the queue
+     * the Save was measured on, otherwise none. A row that appears or leaves
+     * between that read and the write is refused, never replaced. */
+    function conceptSaveExpected(conceptId, session, operations) {
+        const expected = (session && session.expected) || {};
+        const live = (operation, ownId) => (ownId &&
+            unsettled(operations, operation, conceptId).some(op => op.op_id === ownId) ? ownId : null);
+        const out = {};
+        if (Object.prototype.hasOwnProperty.call(expected, 'description')) {
+            out.description = live('SET_CONCEPT_FIELD', expected.description);
+        }
+        if (Object.prototype.hasOwnProperty.call(expected, 'identity')) {
+            out.identity = live('SET_CONCEPT_IDENTITY', expected.identity);
+        }
+        return out;
+    }
+
+    /* A Rename keeps the name its prompt showed as an alias, as the server
+     * does when it applies a rename. Queued with the row, so two unsent
+     * renames (A to B, then B to C) keep what the first one kept. */
+    function conceptRenameAliases(session, name) {
+        const store = root.prksConceptNameKey ? root
+            : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./local-store.js') : null);
+        const key = store.prksConceptNameKey;
+        const aliases = session.value.slice();
+        if (key(name) === key(session.name)) return aliases;
+        /* The acknowledged name the server adds itself: at the envelope
+         * limit it is left to the server rather than refused here. A name
+         * the server never held has to travel. */
+        const max = root.PRKS_LOCAL_CONCEPT_MAX_ALIASES || store.PRKS_LOCAL_CONCEPT_MAX_ALIASES;
+        const acknowledged = session.base && session.base.identity &&
+            key(session.base.identity.name) === key(session.name);
+        if (acknowledged && store.prksConceptIdentityRow(name, aliases.concat([session.name])).aliases.length > max) {
+            return aliases;
+        }
+        aliases.push(session.name);
+        return aliases;
     }
 
     /** Fail closed when someone else changed the identity after this editor
@@ -545,13 +608,19 @@
                 + 'Resolve the existing identity change before saving aliases.');
         }
         if (current && current.revision === pinned.revision &&
-            (current.name !== pinned.name ||
-                !sameConceptAliases(current.aliases, pinned.aliases))) {
+            !sameIdentity(current.name, current.aliases, pinned.name, pinned.aliases)) {
+            throw changedElsewhere();
+        }
+        const shown = current && sameIdentity(current.name, current.aliases, session.name, session.value);
+        /* The row the prompt showed has settled: PRKS MUST now hold what it
+         * showed. A refused row that was discarded, or an acknowledgement the
+         * server extended (a rename keeps the old name as an alias), was not
+         * what this prompt showed. */
+        if (!shown && ownRowSettled(operations, 'SET_CONCEPT_IDENTITY', conceptId, ownId)) {
             throw changedElsewhere();
         }
         if (!current || current.revision <= pinned.revision) return pinned;
-        if (current.name === session.name &&
-            sameConceptAliases(current.aliases, session.value)) return current;
+        if (shown) return current;
         if (ownId && pending && pending.op_id === ownId) return pinned;
         throw changedElsewhere();
     }
@@ -759,6 +828,8 @@
         prksConceptDefinitionSaveBase: conceptDefinitionSaveBase,
         prksBeginConceptAliasesEdit: beginConceptAliasesEdit,
         prksConceptAliasesSaveBase: conceptAliasesSaveBase,
+        prksConceptSaveExpected: conceptSaveExpected,
+        prksConceptRenameAliases: conceptRenameAliases,
         prksConceptChangedElsewhere: changedElsewhere,
         prksCreateConceptDurably: createConceptDurably,
         prksSaveConceptFieldsDurably: saveConceptFieldsDurably,

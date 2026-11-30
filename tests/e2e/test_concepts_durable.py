@@ -240,7 +240,7 @@ class DurableConceptTests(unittest.TestCase):
         self.prepare(page, child)
         self.offline(page, context)
 
-        page.evaluate("id => updateConcept(id, { name: 'Renamed Offline' })", child)
+        page.evaluate("async id => updateConcept(id, { name: 'Renamed Offline' }, { identityEdit: await prksBeginConceptAliasesEdit(id) })", child)
         self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
         self.index(page)
         o._wait_content_contains(page, 'Renamed Offline')
@@ -259,7 +259,8 @@ class DurableConceptTests(unittest.TestCase):
         self.prepare(page, child)
         self.offline(page, context)
 
-        page.evaluate("id => putConceptAliases(id, ['Offline Alias'])", child)
+        page.evaluate("async id => putConceptAliases(id, ['Offline Alias'],"
+                      " { aliasesEdit: await prksBeginConceptAliasesEdit(id) })", child)
         self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
 
         page.reload(wait_until='domcontentloaded')
@@ -281,13 +282,16 @@ class DurableConceptTests(unittest.TestCase):
         self.prepare(page, child)
         self.offline(page, context)
 
-        page.evaluate("id => updateConcept(id, { name: 'First Rename' })", child)
+        page.evaluate("async id => updateConcept(id, { name: 'First Rename' }, { identityEdit: await prksBeginConceptAliasesEdit(id) })", child)
         self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
-        page.evaluate("id => putConceptAliases(id, ['Chosen Alias'])", child)
+        page.evaluate("async id => putConceptAliases(id, ['Chosen Alias'],"
+                      " { aliasesEdit: await prksBeginConceptAliasesEdit(id) })", child)
         rows = page.evaluate(
             "() => prksSync.store.listOperations().then(rows => rows"
-            "  .filter(o => o.operation === 'SET_CONCEPT_IDENTITY').length)")
-        self.assertEqual(rows, 1, 'one scope, so the later decision replaces the earlier')
+            "  .filter(o => o.operation === 'SET_CONCEPT_IDENTITY').map(o => o.payload))")
+        self.assertEqual(len(rows), 1, 'one scope, so the later decision replaces the earlier')
+        self.assertEqual(rows[0]['name'], 'First Rename', 'the alias edit keeps the unsent rename')
+        self.assertIn('Chosen Alias', rows[0]['aliases'])
 
     # ---- hierarchy ----------------------------------------------------------
 
