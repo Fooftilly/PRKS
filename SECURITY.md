@@ -66,6 +66,41 @@ The image installs `qpdf` with APT from the Debian release of the base image. AP
 
 When a GitHub release is published, the same workflow builds the image of the release tag and attaches its SPDX SBOM (`prks-runtime.spdx.json`) to the release. A read-only job builds the image, exports the SBOM, checks the APT versions and uploads the checked SBOM; a second job, the only one with `contents: write`, attaches it. Only a failure of the build, the SBOM export, the APT check or the attachment itself stops the asset. The advisory Grype scan also runs for the release, in parallel and as on any other run; it cannot block or skip the asset. The release does not get the Grype results, because the vulnerability database changes after the release. License attribution stays in the image (`LICENSE`, `THIRD_PARTY_NOTICES.md`, `requirements-licenses.json`), and the SBOM carries each package's declared license. Release builds do not freeze APT on `snapshot.debian.org`, and the image is not byte-reproducible.
 
+## Supply-Chain Coverage
+
+This table shows which check covers each third-party component. "Image SBOM" is the Syft SBOM of the built runtime image, which the Grype scan reads. Dependabot alerts and Dependency Review read the dependency graph of the manifests in the repository.
+
+| Component | Version source | Updates | Vulnerability signal | Image SBOM |
+| --- | --- | --- | --- | --- |
+| Python runtime packages | `requirements-lock.txt` (hashes; dependency gate) | Dependabot `pip` | Dependabot alerts, Dependency Review, Grype | Yes |
+| Python interpreter and Debian packages of the base image | `Dockerfile` digest | Dependabot `docker` | Grype | Yes |
+| `qpdf` and the Debian packages it needs | Debian release of the base image | Base-image digest update | Grype | Yes, with exact versions |
+| Native libraries inside Python wheels (for example MuPDF in PyMuPDF) | Wheel version | With the wheel | Only advisories filed against the Python package | Only as the Python package |
+| Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (dependency gate checks the committed output) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
+| `idb` (`frontend/vendor/idb`) | `VERSION` file with sha256 | None | None | No |
+| Inter font, CSL styles and locales | `VERSION` files with sha256 | None | Not applicable (data) | No |
+| PostgreSQL image (`docker-compose.yml`, CI services, `scripts/test-postgres`) | Tag and digest | None | None | No |
+| GitHub Actions | Commit SHA | Dependabot `github-actions` | Dependency Review, zizmor, CodeQL (`actions`) | Not applicable |
+| Build-only tools (Node.js on CI runners, npm development packages) | Node.js major in workflows; lockfiles | Dependabot `npm` for packages | Dependabot alerts | Not shipped |
+
+CodeQL (Python, JavaScript/TypeScript, Actions) and SonarCloud analyze PRKS code, not third-party components.
+
+The image SBOM has no npm packages: the image holds the built browser code but no package manifest. The npm lockfiles are the record for that code. These components have no automatic update or vulnerability signal: `idb`, the PostgreSQL image, and native libraries inside wheels apart from the Python package's own advisories. A maintainer MUST check them by hand when the Python dependencies or the PostgreSQL version change.
+
+## CI Workflow Security
+
+These rules apply to every workflow in `.github/workflows/`. `tests/test_workflow_supply_chain.py` enforces them, and zizmor reports other findings to code scanning.
+
+- Each workflow MUST declare top-level `permissions` with no write scope. A job that writes MUST declare only the write scopes that it needs.
+- Each action MUST be pinned to a full commit SHA, with the version in a comment. Dependabot updates the pins.
+- Each `actions/checkout` MUST set `persist-credentials`. Only a job that pushes with the job-scoped `GITHUB_TOKEN` MAY set it to `true`.
+- A workflow that runs on `pull_request_target`, `workflow_run`, `issue_comment` or `pull_request_review_comment` MUST NOT check out pull-request code or download artifacts from another run. It checks out the default branch only.
+- A job with a write permission, and a job that runs for a release, MUST NOT restore a cache. Caches of pull-request runs stay in their pull-request scope, so they cannot reach master or release jobs.
+- Each container image in a workflow or in `docker-compose.yml` MUST be pinned by tag and digest. Every place that runs PostgreSQL uses the same pin.
+- Secrets go only to the step that needs them. A pull request from a fork gets no secrets and a read-only token. A job that uses the project automation token runs in the `project-automation` environment.
+
+The release SBOM has no provenance attestation. GitHub artifact attestations would need `id-token: write` and `attestations: write` in the release job; they are not enabled.
+
 ## Security Scope
 
 Reports are especially useful when they involve issues such as:

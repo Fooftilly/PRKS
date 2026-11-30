@@ -41,6 +41,8 @@ The runtime dependency check is `backend/runtime/dependency_check.py` (run at st
 
 When adding/updating a dependency, update every authoritative declaration/inventory required by the gate rather than patching only the file that first fails.
 
+[Supply-Chain Coverage](https://github.com/Fooftilly/PRKS/blob/master/SECURITY.md#supply-chain-coverage) in SECURITY.md shows which check covers each third-party component, and which components have no automatic update or vulnerability signal.
+
 ## Distribution and licensing
 
 The project's own code is published under AGPL-3.0-only; this does not
