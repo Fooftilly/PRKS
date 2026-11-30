@@ -460,7 +460,7 @@ interface PrksClassicGlobals {
   updateConcept?: {
     (
       id: string,
-      body: { description?: string },
+      body: { description?: string; name?: never },
       options?: { definitionEdit?: import('./src/features/concepts/types').ConceptDefinitionEdit },
     ): Promise<unknown>
     (

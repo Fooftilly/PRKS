@@ -554,7 +554,8 @@ describe('browserConceptIntents', () => {
   })
 
   it('types a rename and an alias save so each needs its session', () => {
-    /* vue-tsc checks this file: each call below MUST stay a type error. */
+    /* vue-tsc checks this file: each marked call MUST stay a type error. */
+    const renameBody = { name: 'New', description: 'x' }
     const calls = [
       // @ts-expect-error a rename without the session its prompt opened on
       () => window.updateConcept?.('C1', { name: 'X' }),
@@ -563,8 +564,10 @@ describe('browserConceptIntents', () => {
       // @ts-expect-error an alias save without its session
       () => window.putConceptAliases?.('C1', ['A']),
       () => window.updateConcept?.('C1', { description: 'D' }),
+      // @ts-expect-error a body held in a variable still needs the session when it has a name
+      () => window.updateConcept?.('C1', renameBody),
     ]
-    expect(calls).toHaveLength(4)
+    expect(calls).toHaveLength(5)
   })
 
   describe('the Rename notice names what changed', () => {
