@@ -665,8 +665,9 @@
      * read during Edit can bring a newer server record than the projection
      * the form was built from, and a field the user left as shown would then
      * be saved as a change over it. `base` is null when it is not knowable;
-     * the Save then refuses. A locally created Argument has its revision-0
-     * base and asks the server for nothing.
+     * the Save then measures each changed unit from a pair read at Save, and
+     * refuses a unit no pair proves. A locally created Argument has its
+     * revision-0 base and asks the server for nothing.
      */
     async function prepareArgumentEdit(argumentId, shown) {
         let operations = [];
@@ -689,6 +690,13 @@
         { name: 'sources', operation: 'SET_ARGUMENT_SOURCES', same: (a, b) => sameSourceRows(a, b),
             write: (id, rows, base, expected) => setArgumentSourcesDurably(id, rows, base, expected) },
     ]);
+
+    /* The unsent row a unit was measured from, as the store writer checks it
+     * in its own transaction: an in-place coalesce keeps the op_id. */
+    function rowStamp(row) {
+        return row ? { op_id: row.op_id, base_revision: row.base_revision,
+            payload: JSON.stringify(row.payload) } : null;
+    }
 
     function newestUnsettled(operations, operation, argumentId, matches) {
         const rows = ordered(unsettled(operations, operation, argumentId)).filter(matches);
@@ -715,8 +723,12 @@
         return candidates.find(pair => pair && same(valueOf(pair), shown)) || null;
     }
 
+    /* No base at Edit: every changed unit is measured from a pair read at Save. */
+    const NO_BASE = Object.freeze({ fields: Object.freeze({}), sources: null, targets: null });
+
     async function measuredUnits(argumentId, form, session, operations) {
-        const { shown, base } = session;
+        const shown = session.shown;
+        const base = session.base || NO_BASE;
         let current;
         const now = async function () {
             if (current === undefined) {
@@ -738,7 +750,7 @@
                 const read = await now();
                 measured = pick([base.fields[field], read && read.fields[field]]);
             }
-            units.push({ field, measured, expected: row ? row.op_id : null });
+            units.push({ field, measured, expected: rowStamp(row) });
         }
         for (const unit of LIST_UNITS) {
             if (unit.same(form[unit.name], shown[unit.name])) continue;
@@ -750,7 +762,7 @@
                 const read = await now();
                 measured = pick([base[unit.name], read && read[unit.name]]);
             }
-            units.push({ list: unit, measured, expected: row ? row.op_id : null });
+            units.push({ list: unit, measured, expected: rowStamp(row) });
         }
         return units;
     }
@@ -766,17 +778,20 @@
      * shown, so a retry from the same editor sends only the units that failed.
      */
     async function commitArgumentEditorDraft(argumentId, draft, session) {
-        if (!session || session.argument_id !== argumentId || !session.base) {
-            const unavailable = new Error(
+        const unavailable = function () {
+            const error = new Error(
                 'This Argument cannot be safely saved because this device does not know its revision. Open it once while connected to PRKS and try again.');
-            unavailable.prksArgumentUnavailable = true;
-            throw unavailable;
-        }
+            error.prksArgumentUnavailable = true;
+            return error;
+        };
+        if (!session || session.argument_id !== argumentId || !session.shown) throw unavailable();
         const form = editorForm(draft);
         const operations = root.prksSync && root.prksSync.store
             ? await root.prksSync.store.listOperations() : [];
         const units = await measuredUnits(argumentId, form, session, operations);
-        if (units.some(unit => !unit.measured)) throw changedElsewhere();
+        /* With no base at Edit, an unproved unit is one this device cannot
+         * place, not one known to have changed elsewhere. */
+        if (units.some(unit => !unit.measured)) throw session.base ? changedElsewhere() : unavailable();
         const { shown } = session;
         const failures = [];
         for (const unit of units) {

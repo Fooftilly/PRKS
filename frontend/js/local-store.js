@@ -3489,20 +3489,27 @@
         }
 
         /** One Save, however many of an Argument's fields it touched. */
-        /* An editor session names the unsent row it measured from (its op_id,
-         * or null for none). Checked here, in the transaction that replaces
-         * it: a row another tab queued, or one that settled, since the
-         * session read the queue is not the editor's to replace. */
+        /* An editor session names the unsent row it measured from, as the
+         * row's stamp (`argumentRowStamp`), or null for none. Checked here,
+         * in the transaction that replaces it: a row another tab queued,
+         * one that settled, or one another tab coalesced in place since the
+         * session read the queue is not the editor's to replace. A source
+         * row a pending Work deletion waits on keeps its op_id when it is
+         * coalesced, so the stamp holds its base revision and payload too. */
         function assertExpectedArgumentRow(existing, expected, what) {
             if (expected === undefined) return;
-            if ((existing ? existing.op_id : null) === expected) return;
+            if (existing ? (expected !== null && expected.op_id === existing.op_id &&
+                    expected.base_revision === existing.base_revision &&
+                    expected.payload === JSON.stringify(existing.payload)) : expected === null) return;
             throw Object.assign(localStoreError('scope_busy',
                 'Another edit of this argument\u2019s ' + what + ' was queued since the editor read it.'),
             { prksBusyForeign: true });
         }
 
         function validExpected(expected) {
-            return expected === undefined || expected === null || isNonBlankString(expected);
+            return expected === undefined || expected === null || (isPlainObject(expected) &&
+                isNonBlankString(expected.op_id) && typeof expected.payload === 'string' &&
+                (expected.base_revision === null || Number.isSafeInteger(expected.base_revision)));
         }
 
         function saveArgumentFields(argumentId, changes, base, expected) {

@@ -2557,10 +2557,15 @@ what failed. Lists are compared through the store writer's own row rules
 (`prksArgumentSourceRow`, `prksArgumentTargetRow`: ids and pages stripped),
 and a field's proof through `argument_rules.canonical_wire`, so a row the
 writer canonicalized still proves the form that showed it. Each unit carries
-the op_id of the unsent row it was measured from (or none), and the store
-writer checks it in the transaction that replaces the row: a row another tab
-queued after the Save read the queue is refused as changed elsewhere, never
-replaced. A record read while Edit opens can be newer than the form, and a field the user
+the stamp of the unsent row it was measured from (its op_id, base revision and
+payload), or none, and the store writer checks it in the transaction that
+replaces the row: a row another tab queued or changed after the Save read the
+queue is refused as changed elsewhere, never replaced. A source row a pending
+Work deletion waits on keeps its op_id when another tab changes it, so the
+op_id alone would not show the change. When the read at Edit failed, the
+session holds the form with no base: a Save measures each changed unit from a
+pair read at Save, and refuses a unit no pair proves, so a draft typed while
+offline saves after reconnecting. A record read while Edit opens can be newer than the form, and a field the user
 left as shown is then not written over it. A field acknowledgement writes the
 text the server stores (`argument_rules.canonical_wire`) and moves the pair
 along this device's own write, also when a newer read holds the field. The
