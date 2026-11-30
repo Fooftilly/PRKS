@@ -196,7 +196,7 @@ export function planResearchNotesRestore(input: RestoreInput): RestorePlan {
     // lineage no live editor can still be extending.
     const queuedOpId = c.record.pipeline ? c.record.pipeline.queuedOpId : null
     const last = queue ? queue[queue.length - 1] : undefined
-    const queuedHere = !!last && (queuedOpId ? last.opId === queuedOpId : savingIs(c.record.pipeline, last.text, print))
+    const queuedHere = !!last && ((!!queuedOpId && last.opId === queuedOpId) || savingIs(c.record.pipeline, last.text, print))
     if (inactive && last && queuedHere && last.text === c.body) {
       plan.represented.push({
         draftId: c.record.draftId,
@@ -257,9 +257,11 @@ function judge(c: RestoreCandidate, input: RestoreInput, liveElsewhere: boolean,
   let predecessor: QueuedNoteRow | null = null
   if (!queue) return { reason: 'queue-unknown' }
   // The page went before the save recorded its op id: the one row holding the
-  // body it was saving, queued while the base it was typed on still holds.
-  if (!own && queue.length === 1 && savingIs(pipeline, queue[0]!.text, print) && sameBaseIdentity(record.base, k)) {
-    own = { opId: queue[0]!.opId, textLength: queue[0]!.text.length, textFingerprint: print(queue[0]!.text), base: record.base }
+  // body it was saving, queued while the base it was typed on still holds. An
+  // older own row, acknowledged or replaced since, does not name it.
+  const row0 = queue.length === 1 ? queue[0]! : null
+  if (row0 && (!own || own.opId !== row0.opId) && savingIs(pipeline, row0.text, print) && sameBaseIdentity(record.base, k)) {
+    own = { opId: row0.opId, textLength: row0.text.length, textFingerprint: print(row0.text), base: record.base }
   }
   if (queue.length) {
     // Only this lineage's own predecessor may still be queued: one row, the

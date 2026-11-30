@@ -333,7 +333,7 @@
         function queuedFrom(r, item, opId) {
             const p = item.pipeline;
             if (!p) return null;
-            if (p.ownQueued) return p.ownQueued.opId === opId ? p.ownQueued.base : null;
+            if (p.ownQueued && p.ownQueued.opId === opId) return p.ownQueued.base;
             const saving = p.saving;
             if (!saving || saving.textLength !== item.text.length || saving.textFingerprint !== print(r.api, item.text)) return null;
             return item.recordBase || null;
@@ -385,6 +385,11 @@
             return Promise.all(done).then(function () { return shown.size; });
         }
 
+        function savingIs(r, entry, text) {
+            const s = entry.recoveryPipeline && entry.recoveryPipeline.saving;
+            return !!s && s.textLength === text.length && s.textFingerprint === print(r.api, text);
+        }
+
         /** A save of `text` starts: recorded before the queue can hold it. */
         function saving(entry, text) {
             const r = recovery();
@@ -422,7 +427,10 @@
                     own.storedLength = kept.length;
                     own.storedFingerprint = print(r.api, kept);
                 }
-                pipeline(entry, { queuedOpId: opId, queuedGeneration: generation, ownQueued: own, saving: null });
+                const patch = { queuedOpId: opId, queuedGeneration: generation, ownQueued: own };
+                /* A newer save that overlapped this one keeps its own record. */
+                if (savingIs(r, entry, text)) patch.saving = null;
+                pipeline(entry, patch);
                 /* The row can be acknowledged before its save call settles (#1576). */
                 const ack = recentAcks.get(opId);
                 if (ack) ownAcknowledged(r, entry, ack);
@@ -435,6 +443,7 @@
             if (!r || !entry || !entry.recovery) return;
             try {
                 const code = result && result.code;
+                /* Only the session's newest save settles, so the record is its own. */
                 const patch = { state: stateOf(entry), saving: null };
                 if (entry.state === 'blocked') {
                     patch.blockedBase = identity(r.api, entry.blockedBase);

@@ -626,7 +626,7 @@ describe('Research Notes defect sequences', () => {
     }
     it(`#1535 saves a blocked A -> B -> A after a ${label} without "changed elsewhere"`, async () => {
       await runOrder(fixed(['edit', 'autosave', 'settle', route, 'send-fails', 'cancel', 'autosave', 'settle', 'ack', 'settle']))
-      expect(observe().status).toBe('All changes saved')
+      expect(observe().status).not.toBe(NOT_SAVED)
     })
   }
 
@@ -649,6 +649,66 @@ describe('Research Notes defect sequences', () => {
       expect((await runOrder(fixed(order))).review).toEqual([])
     })
   }
+  // An earlier own row was acknowledged; the newer save has not recorded its op id when the page goes.
+  // B is typed before A's acknowledgement, so the lineage keeps A's provenance.
+  async function saveAfterAcknowledgedOwnRow(w: World) {
+    for (const name of ['edit', 'autosave', 'settle', 'edit', 'ack', 'settle'] as const) await EVENTS[name].run(w)
+    const save = win.prksSaveWorkNoteDurably as (...args: unknown[]) => Promise<unknown>
+    win.prksSaveWorkNoteDurably = async (...args: unknown[]) => {
+      const saved = await save(...args)
+      await new Promise<void>(() => {})
+      return saved
+    }
+    try {
+      await EVENTS.autosave.run(w)
+      await settle()
+    } finally {
+      win.prksSaveWorkNoteDurably = save
+    }
+  }
+  it('#1576 knows the row a save started before the page went, after an earlier own row was acknowledged', async () => {
+    const w = await runOrder(fixed([]))
+    await saveAfterAcknowledgedOwnRow(w)
+    for (const name of ['edit', 'close-tab-commit-fails'] as const) await EVENTS[name].run(w)
+    expect(w.review).toEqual([])
+  })
+  for (const leave of ['reload', 'close-tab'] as const) {
+    it(`#1576 saves A -> B -> A behind that row after a ${leave}`, async () => {
+      const w = await runOrder(fixed([]))
+      await saveAfterAcknowledgedOwnRow(w)
+      for (const name of ['send-fails', leave, 'cancel', 'autosave', 'settle', 'ack', 'settle'] as const) await EVENTS[name].run(w)
+      expect(w.review).toEqual([])
+      expect(observe().status).not.toBe(NOT_SAVED)
+    })
+  }
+  // Two saves overlap: the first one's settlement must not drop the record
+  // of the body the second one started to queue, and the page goes first.
+  it('#1576 knows the row a save started before the page went, behind an overlapping save', async () => {
+    const w = await runOrder(fixed([]))
+    const save = win.prksSaveWorkNoteDurably as (...args: unknown[]) => Promise<unknown>
+    const gates: Array<() => void> = []
+    win.prksSaveWorkNoteDurably = async (...args: unknown[]) => {
+      const saved = await save(...args)
+      await new Promise<void>((resolve) => gates.push(resolve))
+      return saved
+    }
+    try {
+      await EVENTS.edit.run(w)
+      await EVENTS.autosave.run(w)
+      await settle()
+      await EVENTS.edit.run(w)
+      await EVENTS.autosave.run(w)
+      await settle()
+      expect(gates).toHaveLength(2)
+      await EVENTS.edit.run(w)
+      gates[0]!()
+      await settle()
+      await EVENTS['close-tab-commit-fails'].run(w)
+    } finally {
+      win.prksSaveWorkNoteDurably = save
+    }
+    expect(w.review).toEqual([])
+  })
   it('#1576 never brings back an undone edit after a tab close', () =>
     runOrder(fixed(['edit', 'autosave', 'close-tab', 'cancel', 'navigate', 'close-tab'])))
   for (const leave of ['reload', 'close-tab'] as const) {

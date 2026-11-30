@@ -94,6 +94,14 @@ describe('Research Notes same-pane restore plan', () => {
       expect(p.restore).toMatchObject({ body: OWN_A + ' B', predecessor: { opId: 'op-9', text: OWN_A } })
     })
 
+    it('knows that row although an older own row, acknowledged since, is still recorded', () => {
+      const stale: DraftPipeline = { ...saving(OWN_A), queuedOpId: 'op-1', ownQueued: ownQueued('op-1', 'Saved note.') }
+      const queue = [{ opId: 'op-9', text: OWN_A }]
+      expect(plan([candidate(OWN_A, { pipeline: stale })], { queue }).represented).toMatchObject([{ opId: 'op-9' }])
+      const p = plan([candidate(OWN_A + ' B', { pipeline: stale })], { queue })
+      expect(p.restore).toMatchObject({ body: OWN_A + ' B', predecessor: { opId: 'op-9', text: OWN_A } })
+    })
+
     it('treats a row holding other text, or a lineage typed on an older note, as foreign', () => {
       const other = plan([candidate(OWN_A + ' B', { pipeline: saving(OWN_A) })], { queue: [{ opId: 'op-9', text: 'Other' }] })
       expect(other.review.map((r) => r.reason)).toEqual(['foreign-queue'])
