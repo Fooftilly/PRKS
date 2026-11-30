@@ -263,6 +263,7 @@ type Observed = {
 
 const NOT_SAVED = 'Not saved: this note changed elsewhere. Edit to save it again.'
 const REFUSED = 'Not saved: this note changed elsewhere. Resolve it in Diagnostics.'
+const REFUSED_OTHER = 'Not saved: the server refused this note. Resolve it in Diagnostics.'
 
 type Claim = {
   claim: string
@@ -289,6 +290,10 @@ const STATUS_CLAIMS: Record<string, Claim> = {
   'Still syncing — wait or resolve the conflict in Diagnostics': { claim: 'the shown body waits behind an earlier save', holds: () => true },
   [REFUSED]: {
     claim: 'the server refused the shown body as a conflict',
+    holds: (o) => o.rows.some((r) => r.status === 'conflict' && r.payload.text === o.editor),
+  },
+  [REFUSED_OTHER]: {
+    claim: 'the server refused the shown body for another reason',
     holds: (o) => o.rows.some((r) => r.status === 'conflict' && r.payload.text === o.editor),
   },
   [NOT_SAVED]: { claim: 'the shown body is not saved and waits for an edit', holds: (o) => o.editor !== o.server },
@@ -587,6 +592,22 @@ describe('Research Notes defect sequences', () => {
   it('#609 says a body the server refused is not saved', async () => {
     await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']))
     expect(observe().status).toBe(REFUSED)
+  })
+  // The refusal arrives while the save call still settles; the settle paint must not hide it.
+  it('#609 says a body refused before its save settled is not saved', async () => {
+    await runOrder(fixed(['edit', 'autosave', 'conflict']))
+    expect(observe().status).toBe(REFUSED)
+  })
+  // A refusal that is not a revision conflict, such as a Work deleted on the server.
+  it('#609 names a refusal that is not a conflict, live and after a reload', async () => {
+    const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
+    const refused = sync.rows().find((r) => r.status === 'conflict')!
+    Object.assign(refused, { server_result: { code: 'ENTITY_NOT_FOUND' } })
+    sync.changed()
+    await settle()
+    expect(observe().status).toBe(REFUSED_OTHER)
+    await EVENTS.reload.run(w)
+    expect(observe().status).toBe(REFUSED_OTHER)
   })
   // Diagnostics "Discard local change": the row goes and the editor rereads the note.
   it('#609 drops the warning once Diagnostics discards the refused row', async () => {

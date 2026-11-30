@@ -1977,6 +1977,8 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
                         ? prksLiveResearchDraftStatus(transient, { code: code, pending: pending })
                         : prksResearchNotesStatusForResult(code, pending);
                 }
+                /* A refusal that arrived while this save was settling wins over its result. */
+                prksPaintResearchNotesRefused(owner, notes);
             }
             return result;
         })
