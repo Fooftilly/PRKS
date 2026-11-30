@@ -16,6 +16,7 @@ needs, so this module stays a pure domain rule that the direct
 `POST /api/works/:id/opened` endpoint can share.
 """
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 # A client clock running fast could otherwise pin a Work to the top of Recent
 # for as long as it is wrong. Small enough that ordinary clock drift and
@@ -23,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 MAX_CLIENT_FUTURE_SKEW_SECONDS = 300
 
 
-def format_moment(value):
+def format_moment(value: datetime) -> str:
     """The one canonical sortable text form: UTC, millisecond precision.
 
     `YYYY-MM-DD HH:MM:SS.mmm` sorts lexicographically in chronological order,
@@ -34,7 +35,7 @@ def format_moment(value):
     return moment.strftime("%Y-%m-%d %H:%M:%S") + ".%03d" % (moment.microsecond // 1000)
 
 
-def effective_opened_at(occurred_at, received_at):
+def effective_opened_at(occurred_at: str, received_at: datetime) -> str:
     """The event time the server will actually record.
 
     An OLD timestamp is legitimate: a Work really can have been opened days ago
@@ -50,7 +51,7 @@ def effective_opened_at(occurred_at, received_at):
     return format_moment(received_at if moment > horizon else moment)
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     # An open event has no prior state it could be stale against, so a

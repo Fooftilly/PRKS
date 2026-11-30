@@ -911,6 +911,7 @@ async function prksMountPersonProfileGroupPicker(ctx, person, editor) {
     const replaceDraftGroups = (selected) => {
         if (!logicalSessionCurrent()) return false;
         draft.groups = [...selected.values()].map((group) => ({ id: group.id, name: String(group.name || '') }));
+        if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
         return true;
     };
     const renderOwnedDraftGroups = () => {

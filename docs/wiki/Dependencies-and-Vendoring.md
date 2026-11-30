@@ -78,6 +78,8 @@ directory, Docker, GitHub Actions), majors included; security updates arrive
 separately. It cannot rebuild committed outputs, so land the batch through one
 follow-up PR that adds the rebuild, and revert a breaking major there while adding
 an `ignore` rule for it in `.github/dependabot.yml` until it is migrated.
+The `Dockerfile` pins its base images by digest; Dependabot moves the digest when
+the tag gets a new image, and the dependency gate fails on a `FROM` without one.
 When the batch touches several npm islands, rebuild each one: the gate run at
 the end of each refresh reports the islands not yet rebuilt, so only the last
 refresh is expected to pass.

@@ -29,6 +29,7 @@ Nothing here imports the database layer; the ordinary HTTP endpoints share
 these same helpers, so a group can never change without its revision.
 """
 import json
+from typing import Any
 
 from backend.domain.entity_ids import is_distributed
 
@@ -61,7 +62,7 @@ def member_scope_key(group_id, person_id):
 class GroupRuleError(ValueError):
     """A canonical rule the user can act on, carrying its terminal code."""
 
-    def __init__(self, code, message):
+    def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
 
@@ -107,7 +108,7 @@ def validate_field_value(field, value):
 # ---- handlers -------------------------------------------------------------
 
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "PG"):
@@ -122,7 +123,7 @@ def validate_create(op):
             raise ValueError("INVALID_ENVELOPE") from None
 
 
-def validate_field(op):
+def validate_field(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"field", "value"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -137,7 +138,7 @@ def validate_field(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_member(op):
+def validate_member(op: dict[str, Any]) -> None:
     payload = op["payload"]
     if set(payload) != {"person_id"}:
         raise ValueError("INVALID_ENVELOPE")
@@ -148,7 +149,7 @@ def validate_member(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     # Destruction addresses an IDENTITY, not a value: absence is idempotent and

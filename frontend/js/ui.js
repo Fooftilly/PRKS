@@ -4454,6 +4454,8 @@ function prksEndWorkMetaSession(ctx) {
     ctx.ui.workMetaDraft = null;
     ctx.ui.workMetaBaseline = null;
     ctx.ui.workMetaDraftWorkId = null;
+    /* The browser leave warning is held exactly while the draft is dirty (#590). */
+    if (typeof prksVueSyncWorkMetadataLeaveGuard === 'function') prksVueSyncWorkMetadataLeaveGuard(ctx);
 }
 
 function prksWorkMetaSessionStill(ctx, workId, session) {
@@ -4481,6 +4483,7 @@ function prksCommitWorkMetaBaseline(ctx, workId, session, snapshot, fields) {
     if (typeof prksCommitDurableWorkMetaBaseline === 'function') {
         prksCommitDurableWorkMetaBaseline(ctx, workId, session, snapshot, fields);
     }
+    if (typeof prksVueSyncWorkMetadataLeaveGuard === 'function') prksVueSyncWorkMetadataLeaveGuard(ctx);
 }
 
 function prksWorkMetaRetainWorkId(ctx) {
@@ -4505,9 +4508,11 @@ function prksRetainWorkMetaEditAcrossRefresh(ctx, keep, saved) {
         if (typeof saved.session === 'number' && Number.isFinite(saved.session)) {
             ctx.ui.workMetaEditSession = saved.session;
         }
+        if (typeof prksVueSyncWorkMetadataLeaveGuard === 'function') prksVueSyncWorkMetadataLeaveGuard(ctx);
         return;
     }
     ctx.ui.workDetailsMode = 'view';
+    if (typeof prksVueSyncWorkMetadataLeaveGuard === 'function') prksVueSyncWorkMetadataLeaveGuard(ctx);
 }
 window.prksWorkMetaSessionStill = prksWorkMetaSessionStill;
 window.prksCommitWorkMetaBaseline = prksCommitWorkMetaBaseline;

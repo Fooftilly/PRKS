@@ -1,0 +1,156 @@
+/**
+ * A same-Person refresh keeps the open profile editor and its dirty draft
+ * (#1553). The reload warning MUST hold through the refresh's awaited reads,
+ * not only after the route restores the draft. The real route render
+ * (`prksCommitTabRouteRender` in `app.js`), TabContext, `people.js` and the
+ * page leave guard run; every other app global is a no-op stand-in.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import appSource from '../../../frontend/js/app.js?raw'
+import ownerResourceSource from '../../../frontend/js/owner-resource.js?raw'
+import tabContextSource from '../../../frontend/js/tab-context.js?raw'
+import peopleSource from '../../../frontend/js/components/people.js?raw'
+import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from './page-leave-guard'
+
+const PERSON = 'P1'
+const FIELDS = { first_name: 'Hannah', last_name: 'Synthetic', aliases: '', about: 'Writes on ethics.' }
+
+type Ctx = {
+  root: HTMLElement
+  ui: { personDetailEditing: boolean; personProfileDraft: Record<string, unknown> | null }
+  setEntity: (type: string, value: unknown) => void
+  beginRoute: (route: unknown) => number
+  lastResolvedRoute: unknown
+}
+
+type W = Record<string, unknown> & {
+  eval: (code: string) => void
+  prksMountTabContext: (tabId: string, host: HTMLElement) => void
+  prksGetTabContext: (tabId: string) => Ctx
+  prksDestroyAllTabContexts: () => void
+  prksBindPersonProfileDraft: (ctx: Ctx, personId: string, fields: object, groups: unknown[] | null, replace: boolean) => unknown
+}
+const win = window as unknown as W
+
+let render: (ctx: Ctx, hash: string, options: object) => Promise<unknown>
+let releaseDetail: ((value: unknown) => void) | null
+let ctx: Ctx
+
+function person() {
+  return { id: PERSON, ...FIELDS, groups: [], works: [] }
+}
+
+function route(hash: string) {
+  const personId = hash.split('/').pop()
+  return { name: 'person', params: { personId }, hash, canonicalHash: hash, detail: true }
+}
+
+/* The app globals the person route reaches, beyond the real modules above. */
+const app: Record<string, unknown> = {
+  prksParseRoute: route,
+  prksDurableOperationsOrNone: async () => [],
+  prksPendingPersonDeletions: () => new Set(),
+  prksPendingPersonCreates: () => [],
+  prksOfflineDetailFetch: () => new Promise((resolve) => { releaseDetail = resolve }),
+  prksResolveOfflinePerson: (read: { value: unknown }) => ({ person: read.value, unavailable: !read.value }),
+  prksEffectivePersonRecord: async (value: unknown) => value,
+  prksHydratePendingWorkMetadata: async () => undefined,
+}
+
+function unloadWarns(): boolean {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+beforeAll(() => {
+  win.eval(ownerResourceSource)
+  win.eval(tabContextSource)
+  win.eval(peopleSource)
+  registerPageLeaveGuardBridge(window)
+  // The person page paints through Vue; this checks the draft session only.
+  win.renderPersonDetails = () => undefined
+  win.updatePanelContent = () => undefined
+  const start = appSource.indexOf('async function prksCommitTabRouteRender(')
+  const end = appSource.indexOf('\n}\n', start) + 3
+  expect(start).toBeGreaterThan(-1)
+  // Any other free name is a no-op, so only the person route's own steps run.
+  const scope = new Proxy(app, {
+    has: (target, name) => typeof name === 'string' && !(name in globalThis) ? true : name in target,
+    get: (target, name) => {
+      if (name in target) return target[name as string]
+      if (name === Symbol.unscopables) return undefined
+      return name in globalThis ? (globalThis as Record<string | symbol, unknown>)[name] : () => undefined
+    },
+  })
+  render = new Function('scope', 'with (scope) { ' + appSource.slice(start, end) + ' return prksCommitTabRouteRender; }')(scope)
+})
+
+beforeEach(() => {
+  releaseDetail = null
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  win.prksMountTabContext('tab-1', host)
+  ctx = win.prksGetTabContext('tab-1')
+  win.prksGetFocusedTabContext = () => ctx
+  ctx.beginRoute(route('#/person/' + PERSON))
+  ctx.lastResolvedRoute = route('#/person/' + PERSON)
+  ctx.setEntity('person', person())
+  ctx.root.innerHTML = '<div data-prks-person-detail-view></div>'
+  ctx.ui.personDetailEditing = true
+  win.prksBindPersonProfileDraft(ctx, PERSON, { ...FIELDS }, [], true)
+  win.prksBindPersonProfileDraft(ctx, PERSON, { about: 'Writes on ethics. Edited.' }, null, false)
+})
+
+afterEach(() => {
+  resetPageLeaveGuardForTests()
+  win.prksDestroyAllTabContexts()
+  document.body.innerHTML = ''
+})
+
+describe('Person profile reload warning across a same-Person refresh', () => {
+  it('warns while the refresh waits for its detail read', async () => {
+    expect(unloadWarns()).toBe(true)
+    const done = render(ctx, '#/person/' + PERSON, { internalRefresh: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(releaseDetail, 'the refresh waits on its detail read').not.toBeNull()
+    expect(unloadWarns(), 'the kept draft still warns').toBe(true)
+    expect(ctx.ui.personProfileDraft?.about).toBe('Writes on ethics. Edited.')
+    releaseDetail!({ value: person(), source: 'server', cachedAt: null })
+    await done
+    expect(ctx.ui.personProfileDraft?.about).toBe('Writes on ethics. Edited.')
+    expect(unloadWarns()).toBe(true)
+  })
+
+  it('stops warning when the refreshed Person is unavailable', async () => {
+    const done = render(ctx, '#/person/' + PERSON, { internalRefresh: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    releaseDetail!({ value: null, source: 'unavailable', cachedAt: null })
+    await done
+    expect(ctx.ui.personProfileDraft).toBeNull()
+    expect(unloadWarns()).toBe(false)
+  })
+
+  it('stops warning when the refresh fails', async () => {
+    app.prksEffectivePersonRecord = async () => { throw new Error('read failed') }
+    try {
+      const done = render(ctx, '#/person/' + PERSON, { internalRefresh: true })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      releaseDetail!({ value: person(), source: 'server', cachedAt: null })
+      await done
+    } finally {
+      app.prksEffectivePersonRecord = async (value: unknown) => value
+    }
+    expect(ctx.ui.personProfileDraft).toBeNull()
+    expect(unloadWarns()).toBe(false)
+  })
+
+  it('does not keep the draft for another Person', async () => {
+    const done = render(ctx, '#/person/P2', { internalRefresh: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(ctx.ui.personProfileDraft).toBeNull()
+    expect(unloadWarns()).toBe(false)
+    releaseDetail!({ value: { ...person(), id: 'P2' }, source: 'server', cachedAt: null })
+    await done
+  })
+})
