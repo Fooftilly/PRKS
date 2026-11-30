@@ -68,18 +68,7 @@ def validate_create(op: dict[str, Any]) -> None:
 
 
 def validate_field(op: dict[str, Any]) -> None:
-    payload = op["payload"]
-    if set(payload) != {"field", "value"}:
-        raise ValueError("INVALID_ENVELOPE")
-    field, value = payload["field"], payload["value"]
-    if not isinstance(field, str) or field not in FIELD_SET or not isinstance(value, str):
-        raise ValueError("INVALID_ENVELOPE")
-    try:
-        canonical_wire(field, value)
-    except ResearchError:
-        raise ValueError("INVALID_ENVELOPE") from None
-    if op["base_revision"] is None:
-        raise ValueError("INVALID_BASE_REVISION")
+    research_rules.validate_field_op(op, FIELD_SET, canonical_wire)
 
 
 def validate_delete(op: dict[str, Any]) -> None:

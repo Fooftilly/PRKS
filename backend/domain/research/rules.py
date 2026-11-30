@@ -8,6 +8,7 @@ Moved from ``backend/research_network.py``.
 from __future__ import annotations
 
 import re
+from typing import Any, Callable
 
 from backend.domain.research.research_markup import canonical_concept_name
 
@@ -110,6 +111,23 @@ def canonical_pages(raw: object) -> str:
     if len(text) > ARGUMENT_PAGES_MAX:
         raise ResearchError("invalid_pages", "Pages is too long.")
     return text
+
+
+def validate_field_op(op: dict[str, Any], fields: frozenset[str],
+                      canonical_wire: Callable[[str, str], object]) -> None:
+    """The ``SET_<family>_FIELD`` envelope rule of a family whose fields are text."""
+    payload = op["payload"]
+    if set(payload) != {"field", "value"}:
+        raise ValueError("INVALID_ENVELOPE")
+    field, value = payload["field"], payload["value"]
+    if not isinstance(field, str) or field not in fields or not isinstance(value, str):
+        raise ValueError("INVALID_ENVELOPE")
+    try:
+        canonical_wire(field, value)
+    except ResearchError:
+        raise ValueError("INVALID_ENVELOPE") from None
+    if op["base_revision"] is None:
+        raise ValueError("INVALID_BASE_REVISION")
 
 
 def research_note_refusal(text_content) -> ResearchError:
