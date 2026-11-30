@@ -184,10 +184,36 @@ describe('browserConceptIntents', () => {
       await browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 7).rename(concept())
       expect(prompts).toHaveLength(2)
       expect(prompts[1]?.defaultValue).toBe('Mine')
+      expect(prompts[1]?.message).toContain('Elsewhere')
       expect(prompts[1]?.message).toBe(changedNameNotice(old, renamed))
       expect(prompts[1]?.message).toContain('this concept name and its aliases changed')
       expect(update).toHaveBeenNthCalledWith(1, 'C1', { name: 'Mine' }, { identityEdit: old })
       expect(update).toHaveBeenNthCalledWith(2, 'C1', { name: 'Mine' }, { identityEdit: renamed })
+    })
+  })
+
+  describe('one prompt at a time per route owner', () => {
+    it('ignores a second Rename while the first is still open', async () => {
+      const session = aliasSession('One', [], 0)
+      let release: (value: string | null) => void = () => {}
+      window.prksBeginConceptAliasesEdit = vi.fn(async () => session)
+      window.prksPromptTextDialog = vi.fn(() => new Promise<string | null>(resolve => { release = resolve }))
+      window.prksTabContextOwnsEntityRoute = () => true
+      window.prksNavigate = vi.fn()
+      window.updateConcept = vi.fn(async () => ({ id: 'C1' }))
+      const owner = { tabId: 't1', isCurrent: () => true }
+      const first = browserConceptIntents(owner, 10).rename(concept())
+      const second = browserConceptIntents(owner, 10).rename(concept())
+      await second
+      await vi.waitFor(() => expect(window.prksPromptTextDialog).toHaveBeenCalledTimes(1))
+      release('Renamed')
+      await first
+      expect(window.prksBeginConceptAliasesEdit).toHaveBeenCalledTimes(1)
+      expect(window.updateConcept).toHaveBeenCalledTimes(1)
+      /* Settled: the next Rename opens again. */
+      window.prksPromptTextDialog = vi.fn(async () => null)
+      await browserConceptIntents(owner, 10).rename(concept())
+      expect(window.prksPromptTextDialog).toHaveBeenCalledTimes(1)
     })
   })
 

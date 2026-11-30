@@ -2374,10 +2374,15 @@ opened is never replaced.
 The session follows the unsent edit it showed. Acknowledged before Save, the
 Save is measured from that acknowledgement. Refused, it is busy until the user
 decides. Discarded after a refusal, or replaced by another tab, it is changed
-elsewhere. An acknowledgement that moved under it while it is still unsent
-keeps the row on its own revision, so the server refuses it. A rename
-acknowledged with the old name as an alias is changed elsewhere for an alias
-prompt that never showed that alias. The store writer queues an identity as the
+elsewhere, and so is a Save whose shown row settled while no base can be read.
+An acknowledgement that moved under it while it is still unsent keeps the row
+on its own revision, so the server refuses it. The Save passes the store the
+op_id of the row it was measured from while that row is still unsent, or none,
+and the store checks it in the transaction that writes: a row that appeared or
+left after the Save read the queue is refused, never replaced. A rename queues
+the name its prompt showed as an alias, as the server keeps the old name, so two
+unsent renames keep what the first kept. An alias save and a rename both need
+their session. The store writer queues an identity as the
 server stores it (`prksConceptIdentityRow`: canonical names, an alias whose key
 the name or an earlier alias holds dropped, `_ALIAS_ORDER`), and the session
 compares through the same rule, so an unsent row and its acknowledgement

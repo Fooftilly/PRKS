@@ -680,7 +680,8 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         o._wait_entity_cached(page, 'concept-state', ids['concept_child'])
 
         before = self.generations(page)
-        page.evaluate('ids => putConceptAliases(ids.concept_child, ["Alias only"])', ids)
+        page.evaluate('async ids => putConceptAliases(ids.concept_child, ["Alias only"],'
+                      ' { aliasesEdit: await prksBeginConceptAliasesEdit(ids.concept_child) })', ids)
         self.drained(page)
         self.changed(page, before, (False, False))
 

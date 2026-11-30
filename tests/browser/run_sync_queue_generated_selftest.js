@@ -1043,9 +1043,13 @@ function assertConceptRowsKept(label, scope, session, rows, after) {
     const others = list => JSON.stringify(list.filter(op => scopeOf(op) !== scope));
     if (others(after) !== others(rows)) throw new Error('a ' + label + ' save changed a scope it did not edit');
     for (const op of rows) {
-        if (!unsettled(op) || scopeOf(op) !== scope || after.some(row => row.op_id === op.op_id)) continue;
-        if (!session.seen.includes(op.op_id)) {
-            throw new Error('a ' + label + ' save replaced an unsent edit its editor never showed');
+        if (!unsettled(op) || scopeOf(op) !== scope || session.seen.includes(op.op_id)) continue;
+        /* An unsent edit the editor never showed MUST survive unchanged:
+         * neither removed nor rewritten in place under its own op_id. */
+        const kept = after.find(row => row.op_id === op.op_id);
+        if (!kept) throw new Error('a ' + label + ' save replaced an unsent edit its editor never showed');
+        if (JSON.stringify(kept) !== JSON.stringify(op)) {
+            throw new Error('a ' + label + ' save rewrote an unsent edit its editor never showed');
         }
     }
 }
@@ -1063,6 +1067,12 @@ function assertDefinitionSaved(device, tab, typed, base, rows, after) {
     const pinned = session.base.description;
     const history = device.server.conceptHistory.get('description');
     const samePin = entry.revision === pinned.revision && entry.value === pinned.value;
+    /* Only the pin or a NEWER acknowledged revision: an older revision that
+     * happens to hold the same text is not what the editor opened on. */
+    if (!samePin && entry.revision < pinned.revision) {
+        throw new Error('a Concept definition save was measured from revision ' + entry.revision +
+            ', older than the pin ' + pinned.revision);
+    }
     if (!samePin && (entry.value !== session.value || history[entry.revision] !== entry.value)) {
         throw new Error('a Concept definition save was measured from ' + JSON.stringify(entry.value) + ' at revision ' +
             entry.revision + ', which its editor neither opened on nor showed');
@@ -1161,13 +1171,20 @@ async function saveIdentity(device, tab, choose, rename) {
     const observed = seen.base;
     const samePin = observed.revision === pinned.revision && observed.name === pinned.name &&
         sameList(observed.aliases, pinned.aliases);
+    if (!samePin && observed.revision < pinned.revision) {
+        throw new Error(what + ' was measured from revision ' + observed.revision + ', older than the pin ' + pinned.revision);
+    }
     if (!samePin) {
         assertHeldIdentity(device, what, observed);
         if (observed.name !== session.name || !sameList(observed.aliases, session.value)) {
             throw new Error(what + ' was measured from an identity its editor neither opened on nor showed');
         }
     }
-    assertIdentityQueued(what, rename ? typed : session.name, rename ? session.value : typed, observed, rows, after);
+    /* A Rename carries the name its prompt showed as an alias, as the server
+     * keeps the old name (prksConceptRenameAliases). */
+    const renamedAliases = conceptKey(typed) === conceptKey(session.name)
+        ? session.value : session.value.concat([session.name]);
+    assertIdentityQueued(what, rename ? typed : session.name, rename ? renamedAliases : typed, observed, rows, after);
     return trackOwed(device, IDENTITY_SCOPE);
 }
 
@@ -1180,7 +1197,10 @@ async function checkConcept(device) {
     const list = await cache.getList('concepts:index');
     const row = list && list.value.find(r => r && r.id === CONCEPT);
     const graph = await cache.getEntity('research-graph-core', 'snapshot');
-    const node = graph && graph.value.nodes.find(n => n.type === 'concept');
+    /* A retained Graph snapshot MUST keep the seeded node; only the whole
+     * snapshot may be evicted. */
+    const node = graph && graph.value.nodes.find(n => n.type === 'concept' && n.record_id === CONCEPT);
+    if (graph && !node) throw new Error('a cached Graph snapshot lost its concept node');
     const held = server.concept.get('description');
     const descriptionScope = conceptScope('description');
     if (fresh(descriptionScope, 'detail')) {
@@ -1549,7 +1569,10 @@ async function checkPosition(device) {
     const state = await cache.getEntity('position-state', POSITION);
     const list = await cache.getList('positions:index');
     const graph = await cache.getEntity('research-graph-core', 'snapshot');
-    const node = graph && graph.value.nodes.find(n => n.type === 'position');
+    /* A retained Graph snapshot MUST keep the seeded node; only the whole
+     * snapshot may be evicted. */
+    const node = graph && graph.value.nodes.find(n => n.type === 'position' && n.record_id === POSITION);
+    if (graph && !node) throw new Error('a cached Graph snapshot lost its position node');
     if (fresh(positionScope('name'), 'detail') && node && node.label !== server.position.get('name').value) {
         throw new Error('a cached Graph node shows a stale Position name');
     }
@@ -1585,7 +1608,10 @@ async function checkArgument(device) {
     const detail = await cache.getEntity('argument', ARGUMENT);
     const state = await cache.getEntity('argument-state', ARGUMENT);
     const graph = await cache.getEntity('research-graph-core', 'snapshot');
-    const node = graph && graph.value.nodes.find(n => n.type === 'argument');
+    /* A retained Graph snapshot MUST keep the seeded node; only the whole
+     * snapshot may be evicted. */
+    const node = graph && graph.value.nodes.find(n => n.type === 'argument' && n.record_id === ARGUMENT);
+    if (graph && !node) throw new Error('a cached Graph snapshot lost its argument node');
     if (fresh(argumentScope('name'), 'detail') && node && node.label !== server.argument.get('name').value) {
         throw new Error('a cached Graph node shows a stale Argument name');
     }
@@ -1689,6 +1715,11 @@ async function checkPins(device, step, outcome) {
     if (step.queued !== undefined && rows.length !== step.queued) {
         throw new Error(step.kind + ' left ' + rows.length + ' rows, not ' + step.queued);
     }
+    /* A failed ACK projection write MUST leave the operation pending, to be
+     * retired by its replay; a conflict would let convergence discard it. */
+    if (step.pending && rows.some(op => op.status !== 'pending')) {
+        throw new Error(step.kind + ' left a row ' + rows.find(op => op.status !== 'pending').status + ', not pending');
+    }
     if (step.kind === 'drain' && step.clean && rows.some(op => op.status === 'conflict')) {
         throw new Error('a drain of this device\'s own edits ended in a conflict');
     }
@@ -1775,6 +1806,15 @@ const REGRESSIONS = {
         { kind: 'read' },
         { kind: 'cn_save', tab: 'B', choice: 0.5, expect: 'changed elsewhere' },
     ],
+    // Tab B's Definition editor opened before tab A queued its text: B's Save
+    // MUST leave A's unsent row as it is, not rewrite it in place (#1562 review).
+    concept_unseen_row_kept: [
+        { kind: 'read' },
+        { kind: 'cd_open', tab: 'B', online: true },
+        { kind: 'cd_open', tab: 'A', online: true },
+        { kind: 'cd_save', tab: 'A', choice: 0.49 },
+        { kind: 'cd_save', tab: 'B', choice: 0.01 },
+    ],
     // A late definition ACK repainted a detail read after another device's change (#1425).
     concept_late_ack_definition: [
         { kind: 'read' },
@@ -1788,19 +1828,22 @@ const REGRESSIONS = {
     concept_state_kind_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:description', choice: 0.4 },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept-state', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept-state', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: only the Concept detail write of a definition ACK fails.
     concept_detail_kind_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:description', choice: 0.4 },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: only the concepts:index write of a definition ACK fails.
     concept_list_kind_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:description', choice: 0.4 },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concepts:index', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concepts:index', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: a replayed definition ACK reaches the concept-state write while every cache write fails.
     concept_state_write_fails: [
@@ -1808,13 +1851,15 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'concept:description', choice: 0.4 },
         { kind: 'drain', fault: 'reload' },
         { kind: 'read', part: 'detail' },
-        { kind: 'drain', fault: 'cache_fails', queued: 1 },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: only the concept-state write of an identity ACK fails.
     identity_state_kind_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept-state', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept-state', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: only the detail write of an identity ACK fails; the earlier ACK already dropped the child detail.
     identity_detail_kind_fails: [
@@ -1822,19 +1867,22 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
         { kind: 'drain', fault: 'none' },
         { kind: 'edit', scope: 'concept:identity', choice: 0.7, expect: 'queued' },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: only the concepts:index write of an identity ACK fails.
     identity_list_kind_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concepts:index', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concepts:index', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: only the Graph label write of an identity ACK fails.
     identity_graph_kind_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'research-graph-core', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'research-graph-core', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: the detail already shows the name, so only the child detail drop fails.
     identity_neighbour_drop_fails: [
@@ -1842,7 +1890,8 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
         { kind: 'drain', fault: 'reload' },
         { kind: 'read', part: 'detail' },
-        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'concept', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1509: a replayed identity ACK reaches the concept-state write while every cache write fails.
     identity_state_write_fails: [
@@ -1850,7 +1899,8 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
         { kind: 'drain', fault: 'reload' },
         { kind: 'read', part: 'detail' },
-        { kind: 'drain', fault: 'cache_fails', queued: 1 },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
     // #1556 review: the form shows a name another device has since changed; Edit reads the
     // newer record. A Save of the body alone MUST NOT queue the shown name over it.

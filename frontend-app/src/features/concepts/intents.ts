@@ -149,11 +149,36 @@ function requireDurableApi<T>(fn: T | undefined, label: string): T {
  * Typed intents → existing durable Concept APIs and dialog helpers.
  * No fetch(), no TanStack mutations, no second durable queue.
  */
+/* The prompts open on a read, so a second click before it answers would open
+ * a second prompt over the first and reset its draft. One prompt of each kind
+ * runs per route owner and Concept until it settles. */
+const openPrompts = new WeakMap<object, Set<string>>()
+
+async function oncePerOwner(
+  owner: ConceptIntentOwner | null | undefined,
+  key: string,
+  run: () => Promise<void>,
+): Promise<void> {
+  if (!owner) return run()
+  let held = openPrompts.get(owner)
+  if (!held) {
+    held = new Set()
+    openPrompts.set(owner, held)
+  }
+  if (held.has(key)) return
+  held.add(key)
+  try {
+    await run()
+  } finally {
+    held.delete(key)
+  }
+}
+
 export function browserConceptIntents(
   owner: ConceptIntentOwner | null | undefined,
   generation: number,
 ): ConceptIntents {
-  return {
+  const intents: ConceptIntents = {
     async create(initialName) {
       const flow = window.prksCreateConceptFlow
       if (typeof flow !== 'function') return
@@ -432,4 +457,12 @@ export function browserConceptIntents(
       }
     },
   }
+  const { rename, editDefinition, editAliases } = intents
+  return Object.assign(intents, {
+    rename: (concept: ConceptDetail) => oncePerOwner(owner, `rename:${concept.id}`, () => rename(concept)),
+    editDefinition: (concept: ConceptDetail) =>
+      oncePerOwner(owner, `definition:${concept.id}`, () => editDefinition(concept)),
+    editAliases: (concept: ConceptDetail) =>
+      oncePerOwner(owner, `aliases:${concept.id}`, () => editAliases(concept)),
+  })
 }

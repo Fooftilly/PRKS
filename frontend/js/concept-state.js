@@ -489,8 +489,8 @@
         const own = session.expected && session.expected.description;
         /* The row the editor showed has settled: acknowledged, PRKS holds its
          * text; discarded after a refusal, it holds text this editor never
-         * showed. */
-        if (current && current.value !== session.value &&
+         * showed. With no readable base nothing proves which. */
+        if ((!current || current.value !== session.value) &&
             ownRowSettled(operations, 'SET_CONCEPT_FIELD', conceptId, own)) throw changedElsewhere();
         if (!current || current.revision <= pinned.revision) return session.base;
         if (current.value === session.value) return { description: current };
@@ -550,6 +550,36 @@
         return !!ownId && !unsettled(operations, operation, conceptId).some(op => op.op_id === ownId);
     }
 
+    /* The row a Save replaces, as the store checks it in its own
+     * transaction: the session's row while it is still unsent in the queue
+     * the Save was measured on, otherwise none. A row that appears or leaves
+     * between that read and the write is refused, never replaced. */
+    function conceptSaveExpected(conceptId, session, operations) {
+        const expected = (session && session.expected) || {};
+        const live = (operation, ownId) => (ownId &&
+            unsettled(operations, operation, conceptId).some(op => op.op_id === ownId) ? ownId : null);
+        const out = {};
+        if (Object.prototype.hasOwnProperty.call(expected, 'description')) {
+            out.description = live('SET_CONCEPT_FIELD', expected.description);
+        }
+        if (Object.prototype.hasOwnProperty.call(expected, 'identity')) {
+            out.identity = live('SET_CONCEPT_IDENTITY', expected.identity);
+        }
+        return out;
+    }
+
+    /* A Rename keeps the name its prompt showed as an alias, as the server
+     * does when it applies a rename. Queued with the row, so two unsent
+     * renames (A to B, then B to C) keep what the first one kept. */
+    function conceptRenameAliases(session, name) {
+        const key = root.prksConceptNameKey ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./local-store.js').prksConceptNameKey : null);
+        const aliases = session.value.slice();
+        if (key(name) !== key(session.name)) aliases.push(session.name);
+        return aliases;
+    }
+
     /** Fail closed when someone else changed the identity after this editor
      * opened, or queued a foreign edit that was not in the shown draft. */
     async function conceptAliasesSaveBase(conceptId, session, operations) {
@@ -575,7 +605,7 @@
          * showed. A refused row that was discarded, or an acknowledgement the
          * server extended (a rename keeps the old name as an alias), was not
          * what this prompt showed. */
-        if (current && !shown && ownRowSettled(operations, 'SET_CONCEPT_IDENTITY', conceptId, ownId)) {
+        if (!shown && ownRowSettled(operations, 'SET_CONCEPT_IDENTITY', conceptId, ownId)) {
             throw changedElsewhere();
         }
         if (!current || current.revision <= pinned.revision) return pinned;
@@ -787,6 +817,8 @@
         prksConceptDefinitionSaveBase: conceptDefinitionSaveBase,
         prksBeginConceptAliasesEdit: beginConceptAliasesEdit,
         prksConceptAliasesSaveBase: conceptAliasesSaveBase,
+        prksConceptSaveExpected: conceptSaveExpected,
+        prksConceptRenameAliases: conceptRenameAliases,
         prksConceptChangedElsewhere: changedElsewhere,
         prksCreateConceptDurably: createConceptDurably,
         prksSaveConceptFieldsDurably: saveConceptFieldsDurably,

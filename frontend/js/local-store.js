@@ -3108,6 +3108,12 @@
                         const existing = rows.find(r => r.operation === 'SET_CONCEPT_FIELD' &&
                             r.entity_type === 'concept' && r.entity_id === conceptId &&
                             r.payload.field === field && r.status !== STATUS_ACKNOWLEDGED);
+                        /* The session's own row has left the queue since it was
+                         * read: the save was measured on a row that is gone. */
+                        if (!existing && typeof owns[field] === 'string') {
+                            throw Object.assign(localStoreError('scope_busy',
+                                'This field changed since the editor read it.'), { prksBusyForeign: true });
+                        }
                         if (existing) {
                             const foreign = Object.prototype.hasOwnProperty.call(owns, field) &&
                                 owns[field] !== existing.op_id;
@@ -3188,6 +3194,11 @@
                     const existing = rows.find(r => r.operation === 'SET_CONCEPT_IDENTITY' &&
                         r.entity_type === 'concept' && r.entity_id === conceptId &&
                         r.status !== STATUS_ACKNOWLEDGED);
+                    if (!existing && typeof expectedOpId === 'string') {
+                        throw Object.assign(localStoreError('scope_busy',
+                            'This concept’s identity changed since the editor read it.'),
+                        { prksBusyForeign: true });
+                    }
                     if (existing) {
                         const foreign = expectedOpId !== undefined &&
                             expectedOpId !== existing.op_id;
@@ -5226,6 +5237,7 @@
         PRKS_LOCAL_CONCEPT_FIELDS: CONCEPT_FIELDS,
         PRKS_LOCAL_CONCEPT_MAX_ALIASES: CONCEPT_MAX_ALIASES,
         prksConceptIdentityRow: conceptIdentityRow,
+        prksConceptNameKey: text => conceptNameRules().key(conceptNameRules().name(String(text == null ? '' : text))),
         PRKS_LOCAL_CONCEPT_MAX_PARENTS: CONCEPT_MAX_PARENTS,
         PRKS_LOCAL_PLAYLIST_FIELDS: PLAYLIST_FIELDS,
         PRKS_LOCAL_PLAYLIST_MAX_ITEMS: PLAYLIST_MAX_ITEMS,
