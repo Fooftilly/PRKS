@@ -501,23 +501,122 @@ async function aRetryAfterAPartialSaveSendsOnlyWhatFailed() {
         : { value: null, source: "unavailable" });
     const session = await globalThis.prksPrepareArgumentEdit(id, record);
     const write = store.saveArgumentFields.bind(store);
+    const writeSources = store.setArgumentSources.bind(store);
     let failName = true;
-    store.saveArgumentFields = async function (argumentId, changes, base) {
+    const calls = [];
+    store.saveArgumentFields = async function (argumentId, changes, ...rest) {
+        calls.push(Object.keys(changes).join(","));
         if (failName && Object.prototype.hasOwnProperty.call(changes, "name")) throw new Error("name failed");
-        return write(argumentId, changes, base);
+        return write(argumentId, changes, ...rest);
+    };
+    store.setArgumentSources = async function (...args) {
+        calls.push("sources");
+        return writeSources(...args);
     };
     const draft = Object.assign({}, record, { name: "Renamed", main_text: "New body",
         sources: [{ work_id: "W-1", pages: "" }] });
     await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, draft, session), /name failed/);
+    assert.deepEqual(calls.sort(), ["main_text", "name", "sources"], "the first Save tries every changed unit");
+    calls.length = 0;
     const queued = async () => (await store.listOperations())
         .map(op => (op.payload.field ? op.payload.field + "=" + op.payload.value : op.operation)).sort();
     assert.deepEqual(await queued(), ["SET_ARGUMENT_SOURCES", "main_text=New body"],
         "the body and the sources were queued, the name was not");
     failName = false;
     await globalThis.prksCommitArgumentEditorDraft(id, draft, session);
+    assert.deepEqual(calls, ["name"], "the retry calls only the writer that failed");
     assert.deepEqual(await queued(), ["SET_ARGUMENT_SOURCES", "main_text=New body", "name=Renamed"],
         "the retry sends the failed name and keeps what was queued");
     delete globalThis.prksOfflineMergeEntity;
+}
+
+/* The form showed the acknowledged name B. Another device renames it X,
+ * and another tab, which read X, types B back: its row holds the shown text
+ * by coincidence, at a revision whose value the form never showed. A Save
+ * from the first form is refused rather than measured from X, and the other
+ * tab's row stays (#1556 review). */
+async function aCoincidentRowProvesNothing() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "A-" + "K".repeat(32);
+    const server = { name: "B", revision: 2 };
+    const state = () => ({ argument_id: id, fields: { name: { revision: server.revision }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } });
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state()
+            : { id, name: server.name, kind: "argument", main_text: "Body", sources: [], targets: [] }, source: "server" }
+        : { value: null, source: "unavailable" });
+    const shown = { id, name: "B", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const session = await globalThis.prksPrepareArgumentEdit(id, shown);
+    server.name = "X";
+    server.revision = 3;
+    const other = await store.saveArgumentFields(id, { name: "B" }, { name: { value: "X", revision: 3 } });
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, shown, { name: "C" }), session),
+        /changed elsewhere/, "a row the form did not open on proves nothing");
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(op => [op.op_id, op.payload.value, op.base_revision]), [[other[0].op_id, "B", 3]],
+        "the other tab's row stays");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* A write that committed is saved, whatever the page refresh after it does:
+ * the session records it, and the next Save is measured from its row. */
+async function aRefreshFailureAfterAWriteKeepsItSaved() {
+    const store = newStore();
+    let refreshes = 0;
+    globalThis.prksSync = { store: store, changed: () => { refreshes += 1; throw new Error("refresh failed"); } };
+    const id = "A-" + "L".repeat(32);
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+        ? { value: kind === "argument-state" ? state : record, source: "server" }
+        : { value: null, source: "unavailable" });
+    const session = await globalThis.prksPrepareArgumentEdit(id, record);
+    const first = Object.assign({}, record, { sources: [{ work_id: "W-1", pages: "" }] });
+    await globalThis.prksCommitArgumentEditorDraft(id, first, session);
+    assert.ok(refreshes > 0, "the refresh ran and failed");
+    assert.deepEqual(session.shown.sources, [{ work_id: "W-1", pages: "" }], "the session shows the committed list");
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, first,
+        { sources: [{ work_id: "W-2", pages: "" }] }), session);
+    const rows = (await store.listOperations()).map(op => op.payload.sources);
+    assert.deepEqual(rows, [[{ work_id: "W-2", pages: "" }]], "the next Save replaced its own row");
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* The detail read behind a base names the detail contract, and a cached
+ * body that fails it forms no base (#1556 review). */
+async function aMalformedDetailFormsNoBase() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "M".repeat(32);
+    const state = { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    const good = { id, name: "Shown", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    let detail = good;
+    const validators = [];
+    globalThis.prksIsArgumentShape = (value, argumentId) => !!value && value.id === argumentId &&
+        Array.isArray(value.sources);
+    globalThis.prksOfflineMergeEntity = async () => true;
+    globalThis.prksOfflineReadEntity = async (kind, key, _path, options) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") return { value: state, source: "server" };
+        validators.push(options && options.validate);
+        return { value: detail, source: "server" };
+    };
+    try {
+        assert(await globalThis.prksAcknowledgedArgumentBase(id, []), "a good detail forms a base");
+        assert.equal(typeof validators[0], "function", "the detail read names a validator");
+        assert.equal(validators[0](good), true);
+        assert.equal(validators[0](Object.assign({}, good, { sources: "bad" })), false,
+            "which rejects a malformed body before it is cached");
+        detail = Object.assign({}, good, { sources: "bad" });
+        assert.equal(await globalThis.prksAcknowledgedArgumentBase(id, []), null, "a malformed body forms no base");
+    } finally {
+        delete globalThis.prksIsArgumentShape;
+        delete globalThis.prksOfflineMergeEntity;
+    }
 }
 
 /* The store writer canonicalizes what it queues: list ids and pages are
@@ -1279,6 +1378,9 @@ async function main() {
     await anOnlineFieldThatMovedBlocksOnlyItsOwnEdit();
     await aStaleFormSavesOnlyWhatItChanged();
     await aRetryAfterAPartialSaveSendsOnlyWhatFailed();
+    await aCoincidentRowProvesNothing();
+    await aRefreshFailureAfterAWriteKeepsItSaved();
+    await aMalformedDetailFormsNoBase();
     await aRetryComparesRowsAsTheWriterStoresThem();
     await anotherTabsRowQueuedMidSaveIsNeverReplaced();
     await theSessionFollowsTheEditItShowed();

@@ -2551,7 +2551,13 @@ pinned pair, or the acknowledged pair read at Save, so an edit that was pending
 when Edit opened and was acknowledged before Save still saves. With an unsent
 row, the row must still hold the shown value and is measured from its own base
 revision; a row that is syncing or in conflict is busy, and a row another tab
-replaced or a conflict that was discarded no longer proves the form. After a
+replaced or a conflict that was discarded no longer proves the form. Only the
+row the form opened on, or one this session wrote, proves the form: another
+tab's row that holds the shown value by coincidence proves it only where the
+pair at that row's base revision holds the shown value too. Every changed unit
+is proved before anything is written: when one cannot be, the Save writes
+nothing. Once all are proved, each is written in turn, and a writer that fails
+leaves a partial Save. After a
 partial Save the session records each unit it wrote, so a retry sends only
 what failed. Lists are compared through the store writer's own row rules
 (`prksArgumentSourceRow`, `prksArgumentTargetRow`: ids and pages stripped),
