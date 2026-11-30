@@ -29,7 +29,8 @@ globalThis.window = globalThis;
     loadFrontendFunctions("js/components/playlists.js", [
         "prksPlaylistSaveMessage", "prksPlaylistBaseUnavailable",
         "createPlaylist", "updatePlaylist", "prksPinPlaylistEdit", "prksSetWorkPlaylist",
-        "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical"
+        "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical",
+        "prksPlaylistRuntimeOnline", "prksPreparePlaylistOrderBase"
     ]);
 }
 
@@ -790,6 +791,44 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
  * revision read together. Two separate reads could put a newer order beside
  * an older revision, or the reverse, and the drag would overwrite an order
  * the user never saw. */
+/* Any ACK that moves a video between playlists drops every kept order pair.
+ * Opening the playlist online reads the pair again, so a drag made after the
+ * device goes offline still has a base. */
+async function anOnlineOpenKeepsTheOrderPair() {
+    const id = "PL-" + "Q".repeat(32);
+    const record = source => ({ value: { id, title: "T", description: "", original_url: "",
+        items: ["W-1", "W-2"].map(workId => item(workId)) }, source });
+    const state = source => ({ value: Object.assign(globalThis.prksNewPlaylistState(id), { order_revision: 6 }), source });
+    let source = "server";
+    let reads = 0;
+    globalThis.prksOfflineReadEntity = async kind => {
+        reads += 1;
+        return kind === "playlist-state" ? state(source) : record(source);
+    };
+    let runtime = "online";
+    globalThis.prksOfflineRuntimeState = () => runtime;
+    try {
+        heldEntities.delete("playlist-order-base:" + id);
+        await globalThis.prksPreparePlaylistOrderBase(id, []);
+        assert.deepEqual(heldEntities.get("playlist-order-base:" + id), { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 6 },
+            "an online open keeps the order and revision read together");
+
+        runtime = "offline";
+        source = "cache";
+        assert.deepEqual(await globalThis.prksAcknowledgedPlaylistOrder(id, []), { work_ids: ["W-1", "W-2"], revision: 6 },
+            "so an offline drag after it has a base");
+
+        heldEntities.delete("playlist-order-base:" + id);
+        reads = 0;
+        assert.equal(await globalThis.prksPreparePlaylistOrderBase(id, []), null, "an offline open reads no pair");
+        assert.equal(reads, 0, "and makes no read");
+        assert.equal(heldEntities.get("playlist-order-base:" + id), undefined, "and keeps none");
+    } finally {
+        delete globalThis.prksOfflineRuntimeState;
+        heldEntities.delete("playlist-order-base:" + id);
+    }
+}
+
 async function theOrderBaseIsOnePair() {
     const id = "PL-" + "O".repeat(32);
     const items = ids => ids.map(workId => item(workId));
@@ -1050,6 +1089,7 @@ async function main() {
     await aPendingDeletionIsATombstone();
     await theBaseIsAcknowledgedAndNeverGuessed();
     await theOrderBaseIsOnePair();
+    await anOnlineOpenKeepsTheOrderPair();
     await playlistApiCancellationOrderMembershipAndDeleteContract();
     console.log("All " + checks + " playlist checks passed");
 }

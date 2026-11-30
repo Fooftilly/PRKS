@@ -109,6 +109,15 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
         self.assertIn("r.operation === 'REORDER_PLAYLIST_ITEMS'", body)
         self.assertIn('if (same(observed.work_ids)) { setResult(null); return; }', body)
 
+    def test_an_online_open_reads_the_order_pair(self):
+        """Any ACK that moves a video between playlists drops every kept order
+        pair, so the playlist route reads it again when it opens from the server."""
+        app = (FRONTEND / 'app.js').read_text()
+        at = app.index("prksOfflineDetailFetch(\n                            'playlist', plId")
+        body = app[at: app.index("ctx.setEntity('playlist', pl);", at)]
+        self.assertIn("offlinePlaylist.source === 'server' && !plUnsent", body)
+        self.assertIn('void prksPreparePlaylistOrderBase(plId, plOps);', body)
+
     def test_the_order_payload_is_bounded_on_both_sides(self):
         """An order travels as one payload -- that is what makes it an
         aggregate -- so what it can name is bounded by what an envelope

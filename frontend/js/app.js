@@ -3024,6 +3024,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     const pl = typeof prksEffectivePlaylistDetail === 'function'
                         ? prksEffectivePlaylistDetail(resolvedPlaylist.playlist, plOps, addedWorks)
                         : resolvedPlaylist.playlist;
+                    if (offlinePlaylist.source === 'server' && !plUnsent &&
+                        typeof prksPreparePlaylistOrderBase === 'function') {
+                        void prksPreparePlaylistOrderBase(plId, plOps);
+                    }
                     await prksHydratePendingWorkMetadata();
                     if (stale()) return;
                     ctx.setEntity('playlist', pl);

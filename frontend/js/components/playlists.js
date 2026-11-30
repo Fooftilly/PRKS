@@ -409,6 +409,21 @@ async function removeWorkFromPlaylist(playlistId, workId, still) {
 }
 
 /**
+ * Keep the order pair an offline drag needs, read when a playlist opens online.
+ *
+ * A drag offline is measured only from an order and revision read together
+ * (`prksAcknowledgedPlaylistOrder`). Any ACK that moves a video between
+ * playlists drops every kept pair, so each online open reads the pair
+ * again. The open does not wait for it.
+ */
+function prksPreparePlaylistOrderBase(playlistId, ops) {
+    if (!playlistId || !prksPlaylistRuntimeOnline() ||
+        typeof prksAcknowledgedPlaylistOrder !== 'function') return Promise.resolve(null);
+    return Promise.resolve(prksAcknowledgedPlaylistOrder(String(playlistId), ops || []))
+        .catch(function () { return null; });
+}
+
+/**
  * The whole order, as ONE decision.
  *
  * Not a collection of independently racing positions: two devices that each
@@ -943,6 +958,7 @@ window.createPlaylist = createPlaylist;
 window.addWorkToPlaylist = addWorkToPlaylist;
 window.removeWorkFromPlaylist = removeWorkFromPlaylist;
 window.reorderPlaylist = reorderPlaylist;
+window.prksPreparePlaylistOrderBase = prksPreparePlaylistOrderBase;
 window.deletePlaylistCanonical = deletePlaylistCanonical;
 window.renderPlaylistDetail = renderPlaylistDetail;
 window.prksRefreshPlaylistDetailMain = prksRefreshPlaylistDetailMain;

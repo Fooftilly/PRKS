@@ -2264,7 +2264,11 @@ the same order. Two separate cached reads could put a newer order beside an
 older revision, and the drag would conflict with an order the user already
 saw. The reverse could overwrite a reorder the user never saw. The ACK of
 this device's own reorder moves the pair along it, also when a newer read
-holds the revision (#1465).
+holds the revision (#1465). The ACK of any video's move between playlists
+drops every kept pair, because each order revision moved by an amount the
+device cannot state. Each time the playlist page opens from the server it
+reads the pair again (`prksPreparePlaylistOrderBase`) and does not wait for it,
+so a drag made after the device goes offline still has a base.
 
 ### Which playlist a video is in is a field on the WORK
 
