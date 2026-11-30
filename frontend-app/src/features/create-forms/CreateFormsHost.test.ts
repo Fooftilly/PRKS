@@ -37,8 +37,6 @@ interface StubWindow {
   __prksPendingPlaylistAttach?: { workId?: string; tabId?: string; generation?: number } | null
   prksCapturedWorkPanelStill?: (pending: { workId?: string } | null | undefined) => boolean
   addWorkToPlaylist?: (playlistId: string, workId: string, still: () => boolean) => Promise<unknown>
-  __prksRefreshPlaylistSelects?: (playlistId: string) => Promise<void>
-  __prksRefreshAllPlaylistSelects?: (playlistId: string) => Promise<void>
 }
 
 function stubs(): StubWindow {
@@ -90,8 +88,6 @@ describe('create form host', () => {
     delete w.__prksPendingPlaylistAttach
     delete w.prksCapturedWorkPanelStill
     delete w.addWorkToPlaylist
-    delete w.__prksRefreshPlaylistSelects
-    delete w.__prksRefreshAllPlaylistSelects
   })
 
   function install(): void {
@@ -411,8 +407,6 @@ describe('create form host', () => {
     w.addWorkToPlaylist = async (playlistId, workId) => {
       attached.push({ playlistId, workId })
     }
-    w.__prksRefreshPlaylistSelects = async () => {}
-    w.__prksRefreshAllPlaylistSelects = async () => {}
     let resolveFirst: (id: string) => void = () => {}
     let resolveSecond: (id: string) => void = () => {}
     let creates = 0

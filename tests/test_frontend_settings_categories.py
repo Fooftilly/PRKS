@@ -205,7 +205,7 @@ class SettingsCategoryJsTests(unittest.TestCase):
     def test_shared_activation_helper_exists(self):
         nav = _read(_NAV)
         self.assertIn("export function activateSettingsCategory(", nav)
-        self.assertIn("target.prksActivateSettingsCategory = activateSettingsCategory", nav)
+        self.assertNotIn("prksActivateSettingsCategory", nav)
         self.assertIn("export function openSettingsToLastCategory(", nav)
         self.assertIn("export function syncSettingsNavOrientation(", nav)
 
@@ -220,7 +220,7 @@ class SettingsCategoryJsTests(unittest.TestCase):
         categories = _read(_CATEGORIES)
         css = _read(_CSS)
         self.assertIn("export function syncSettingsNavOrientation(", nav)
-        self.assertIn("target.prksSyncSettingsNavOrientation = syncSettingsNavOrientation", nav)
+        self.assertNotIn("prksSyncSettingsNavOrientation", nav)
         self.assertIn("export const SETTINGS_NARROW_MEDIA_QUERY = '(max-width: 640px)'", categories)
         self.assertIn("@media (max-width: 640px)", css)
 

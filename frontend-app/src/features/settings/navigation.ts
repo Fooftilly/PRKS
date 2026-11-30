@@ -91,8 +91,6 @@ export function openSettingsToLastCategory(): void {
 
 export function registerSettingsNavigationBridge(target: Window = window): void {
   target.prksOpenSettingsToLastCategory = openSettingsToLastCategory
-  target.prksActivateSettingsCategory = activateSettingsCategory
-  target.prksSyncSettingsNavOrientation = syncSettingsNavOrientation
   bindSettingsNavOrientation()
   const pending = target.__prksSettingsOpenRequested === true
   if (pending) target.__prksSettingsOpenRequested = false
