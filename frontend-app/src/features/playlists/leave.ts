@@ -77,13 +77,15 @@ let saveHolds = 0
 /**
  * Holds the browser leave warning while a pressed Save of a Playlist form has
  * not reached the durable queue. It outlives the form: in-app leave lets the
- * Save finish, but a reload or tab close would end it. Returns its release.
+ * Save finish, but a reload or tab close would end it. It warns only while
+ * `active` answers true, so a Save the form's Cancel abandoned does not warn.
+ * Returns its release.
  */
-export function holdPlaylistSave(): () => void {
+export function holdPlaylistSave(active: () => boolean): () => void {
   saveHolds += 1
   // Not keyed by tab: a route change releases its tab's holds, and this Save outlives the route.
   const key = 'playlist-save:' + String(saveHolds)
-  pageLeaveGuard().hold(key, () => true)
+  pageLeaveGuard().hold(key, active)
   return () => pageLeaveGuard().release(key)
 }
 

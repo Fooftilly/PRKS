@@ -263,7 +263,7 @@ export function browserPlaylistIntents(
         if (typeof alert === 'function') void alert(message, 'Playlist changes not saved')
         return { ok: false, message: '' }
       }
-      const release = holdPlaylistSave()
+      const release = holdPlaylistSave(accepted)
       try {
         /* Measured against the revisions pinned when Edit opened, never the
          * ones PRKS holds now: a field saved elsewhere meanwhile becomes a

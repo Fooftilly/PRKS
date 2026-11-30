@@ -655,8 +655,11 @@ describe('Playlist form sequences', () => {
 
   it('writes nothing for a Save the form cancelled before the pin read lands', async () => {
     const held = await saveWithHeldPin()
+    expect(unloadWarns()).toBe(true)
     ctx.root.querySelector<HTMLButtonElement>('#prks-playlist-edit-cancel')!.click()
     await flush()
+    // The abandoned Save can no longer write: reload and tab close MUST NOT warn about it.
+    expect(unloadWarns()).toBe(false)
     // A later session's Cancel MUST NOT revive the cancelled Save.
     ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
     await flush()
