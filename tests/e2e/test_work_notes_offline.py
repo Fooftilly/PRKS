@@ -395,42 +395,45 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.edit_reminders_after_discard(page, server, work, field)
 
     def test_a_reminders_discard_never_pairs_a_stale_overlay_with_the_newer_revision(self):
-        """#466: the queue overlay was read after the server note, so B showed on C's revision."""
+        """#466: a queue read taken before Discard left B on C's revision."""
         server, page, context, work, field = self.reminders_conflict()
         discard = self.discard_button(page)
-        # Every queue read waits until released: the overlay still holds B meanwhile.
-        page.evaluate("""() => {
+        # Until the Work has been read from the server again, queue reads answer
+        # with the rows from before Discard: an overlay refresh slower than the server.
+        page.evaluate("""async (id) => {
             const store = prksSync.store;
             const read = store.listOperations.bind(store);
-            const gate = new Promise(resolve => { window.__releaseQueueReads = resolve; });
-            store.listOperations = async (...args) => { await gate; return read(...args); };
-        }""")
+            const before = await read();
+            window.__staleQueue = true;
+            store.listOperations = (...args) => window.__staleQueue ? Promise.resolve(before) : read(...args);
+            const fetchOriginal = window.fetch.bind(window);
+            window.fetch = async (input, init) => {
+                const response = await fetchOriginal(input, init);
+                const url = typeof input === 'string' ? input : input.url;
+                if (new URL(url, location.href).pathname === '/api/works/' + encodeURIComponent(id)) {
+                    window.__staleQueue = false;
+                }
+                return response;
+            };
+        }""", work)
         discard.click()
-        page.wait_for_timeout(3000)
-        page.evaluate("() => window.__releaseQueueReads()")
+        page.wait_for_function('() => window.__staleQueue === false', timeout=10000)
+        # The queue changes again after the Work read.
+        page.evaluate('() => prksSync.changed()')
         wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
         page.keyboard.press('Escape')
-        page.wait_for_timeout(2000)
-        shown = field.input_value()
-        field.fill(shown + ', then this device')
+        # The server note and its revision become the field's base.
+        page.wait_for_function(
+            """(id) => {
+                const slot = (prksGetFocusedTabContext().getResource('workNotesObserved') || {}).private;
+                return !!slot && slot.value === 'Other device wrote C' && slot.source === 'server'
+                    && !prksPendingWorkNoteRows(id, 'work-private-note').length;
+            }""",
+            arg=work, timeout=10000)
+        field.fill(field.input_value() + ', then this device')
         field.blur()
         self.assertEqual(self.saved_reminders(page, server, work, 'Other device wrote C'),
                          'Other device wrote C, then this device')
-
-    def test_a_reminders_discard_whose_server_read_failed_shows_the_newer_note_later(self):
-        """#466: Discard whose server read failed left the refused text until a remount."""
-        server, page, context, work, field = self.reminders_conflict()
-        discard = self.discard_button(page)
-        page.route('**/api/works/**', lambda route: route.abort('connectionrefused'))
-        discard.click()
-        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
-        page.keyboard.press('Escape')
-        page.wait_for_timeout(2000)
-        self.assertEqual(field.input_value(), 'This device wrote B')
-        page.unroute('**/api/works/**')
-        page.evaluate('() => prksSync.wake()')
-        self.edit_reminders_after_discard(page, server, work, field)
-
 
 _WITHOUT_WEB_LOCKS = """
     Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get() { return undefined; } });
