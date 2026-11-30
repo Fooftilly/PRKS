@@ -15,6 +15,7 @@ import {
 } from '../../route-surface/lifecycle'
 import { listProcessingItems } from '../../api/processing-items'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { ProcessingRouteInstance } from './route'
 import {
   ProcessingQueue,
@@ -29,6 +30,8 @@ export const PROCESSING_QUEUE_FEATURE = 'processing-queue'
 export const PROCESSING_QUEUE_BADGE_LIMIT = 500
 
 export interface ProcessingQueueOwner extends RouteSurfaceOwner {
+  tabId?: unknown
+  destroyed?: boolean
   isCurrent?: (generation: number) => boolean
 }
 
@@ -71,6 +74,16 @@ export async function assessProcessingQueueLeave(ctx: unknown): Promise<LeaveAss
     message: 'Your unsaved Processing draft changes will be discarded.',
   })
   return ok ? null : blocked
+}
+
+/**
+ * The browser warns before a reload or tab close drops a card's unsaved
+ * edits (#621), while `queue` is the one this owner shows.
+ */
+function syncProcessingQueueLeaveGuard(owner: ProcessingQueueOwner, queue: ProcessingQueue): void {
+  if (queues.get(owner) !== queue) return
+  const dirty = () => !owner.destroyed && queues.get(owner) === queue && queue.state.dirty.size > 0
+  pageLeaveGuard().sync(PROCESSING_QUEUE_FEATURE + ':' + String(owner.tabId ?? ''), dirty(), dirty)
 }
 
 function text(value: unknown): string {
@@ -126,11 +139,11 @@ export function presentProcessingQueue(input: ProcessingQueuePresentInput): void
     host: input.host,
     route,
     render: (generation) => {
-      const queue = new ProcessingQueue(input.api ?? browserProcessingQueueApi, (count) => {
+      const queue: ProcessingQueue = new ProcessingQueue(input.api ?? browserProcessingQueueApi, (count) => {
         // A page this owner no longer shows does not move the badge.
         if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return
         setBadge(count)
-      })
+      }, () => syncProcessingQueueLeaveGuard(owner, queue))
       queues.set(owner, queue)
       return createVNode(ProcessingQueueRoute, { queue, folders, docTypes })
     },

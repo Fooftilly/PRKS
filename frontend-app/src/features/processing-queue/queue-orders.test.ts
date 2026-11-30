@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
 import type { ProcessingItem, ProcessingItemEdit } from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
+import { resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import { resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import type { ProcessingQueueApi } from './queue'
 import { assessProcessingQueueLeave, presentProcessingQueue } from './session'
@@ -188,7 +189,6 @@ const RELOAD: Exit = {
   accepts: (o, w) => dirty(w)
     ? same(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
     : o.prompts === 0 && o.answer === null && same(o.draft, server.draft),
-  gap: { issue: '#621', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && same(o.draft, server.draft) },
 }
 
 function checkExit(name: string, exit: Exit, w: World, o: Outcome, after: string) {
@@ -403,6 +403,7 @@ const LENGTH = 12
 
 afterEach(() => {
   resetRouteSurfaceForTests()
+  resetPageLeaveGuardForTests()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
 })
@@ -427,16 +428,6 @@ function setup() {
   })
 }
 
-/**
- * An open defect's sequence. It MUST fail with exactly `failure` until the
- * fix lands; a pass, or any other error, fails the test.
- */
-function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
-  it(name, async () => {
-    await expect(run()).rejects.toThrow(failure)
-  })
-}
-
 describe('Processing card tables', () => {
   it('cover every column of the issue with an event, an exit or a reason', () => {
     const columns = new Set([...Object.values(EVENTS).map((event) => event.column), ...Object.keys(NOT_IN_FAMILY)])
@@ -446,14 +437,16 @@ describe('Processing card tables', () => {
 })
 
 describe('Processing card defect sequences', () => {
-  // #621: a reload or tab close drops unsaved card edits without a warning.
-  // Expected to fail until #621 lands.
-  knownDefect('#621 guards unsaved card edits on reload and tab close',
-    /^edit edit-year reload: reload: reload or tab close warns, or the reopened card keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"title":"paper","year":""\}\}/,
-    () => {
-      setup()
-      return runOrder(fixed(['edit', 'edit-year', 'reload']), ['#621'])
-    })
+  // #621: a reload or tab close dropped unsaved card edits without a warning.
+  it('#621 guards unsaved card edits on reload and tab close', async () => {
+    setup()
+    await runOrder(fixed(['edit', 'edit-year', 'reload']))
+  })
+
+  it('#621 stops warning once the card is saved or typed back', async () => {
+    setup()
+    await runOrder(fixed(['edit', 'save', 'save-lands', 'reload', 'edit', 'cancel', 'reload']))
+  })
 
   it('reopens a clean card after a reload with what the server has', async () => {
     setup()

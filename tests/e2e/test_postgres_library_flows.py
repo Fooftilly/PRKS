@@ -329,6 +329,35 @@ class ProcessingQueueTests(unittest.TestCase):
         self.assertEqual((listed["status"], listed["body"]["items"]), (200, []))
 
 
+    def test_a_dirty_card_warns_before_the_page_unloads(self):
+        """#621: a reload or tab close dropped unsaved card edits without a warning."""
+        server, page, context = _start(self, seed_queue_library)
+        self.open_queue(page)
+        page.locator("[data-processing-picker]").set_input_files([
+            {"name": "queue-guard.pdf", "mimeType": "application/pdf", "buffer": MINIMAL_PDF.read_bytes()},
+        ])
+        card = self.card(page, "queue-guard.pdf")
+        card.wait_for()
+        title = card.locator('[data-field="title"]')
+        painted = title.input_value()
+        title.fill("Typed, not saved")
+        card.locator("[data-processing-save-status]").filter(has_text="Unsaved changes").wait_for()
+        with page.expect_event("dialog", timeout=10000) as prompt:
+            page.close(run_before_unload=True)
+        self.assertEqual(prompt.value.type, "beforeunload")
+        prompt.value.dismiss()
+        self.assertFalse(page.is_closed())
+        self.assertEqual(title.input_value(), "Typed, not saved")
+
+        # Typed back to the saved draft, the card is clean and the page closes without asking.
+        title.fill(painted)
+        card.locator("[data-processing-save-status]").filter(has_text="Unsaved changes").wait_for(state="detached")
+        dialogs = []
+        page.on("dialog", lambda dialog: (dialogs.append(dialog.type), dialog.dismiss()))
+        with page.expect_event("close", timeout=10000):
+            page.close(run_before_unload=True)
+        self.assertEqual(dialogs, [])
+
 class ResearchAckFenceTests(unittest.TestCase):
     """The ACK says the references are pending while the reindex is held (§8.4).
 
