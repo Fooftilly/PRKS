@@ -276,21 +276,12 @@ function createServer() {
      * the request already places its key; an alias with the key of the name
      * or of an earlier alias is dropped. */
     function nextIdentity(name, aliases) {
-        const key = text => canonicalConceptName(text).toLowerCase();
-        const next = canonicalConceptName(name);
-        const seen = new Set([key(next)]);
-        const wanted = [];
-        for (const alias of aliases.map(canonicalConceptName)) {
-            if (seen.has(key(alias))) continue;
-            seen.add(key(alias));
-            wanted.push(alias);
+        const stored = storedIdentity(name, aliases);
+        const key = conceptKey;
+        if (key(stored.name) !== key(identity.name) && !stored.aliases.some(alias => key(alias) === key(identity.name))) {
+            return storedIdentity(stored.name, stored.aliases.concat([identity.name]));
         }
-        if (key(next) !== key(identity.name) && !seen.has(key(identity.name))) wanted.push(identity.name);
-        /* concepts._ALIAS_ORDER: ASCII-lowercased, then by code unit. */
-        const order = text => text.replace(/[A-Z]/g, c => c.toLowerCase());
-        const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-        wanted.sort((a, b) => compare(order(a), order(b)) || compare(a, b));
-        return { name: next, aliases: wanted };
+        return stored;
     }
     const sameIdentity = (a, b) => a.name === b.name && JSON.stringify(a.aliases) === JSON.stringify(b.aliases);
 
@@ -980,7 +971,25 @@ async function prepareArgument(device) {
 
 const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /* What the store queues for an alias set: each alias trimmed, blanks and repeats dropped. */
-const storedAliases = list => list.map(alias => alias.trim()).filter((alias, i, all) => alias && all.indexOf(alias) === i);
+const conceptKey = text => canonicalConceptName(text).toLowerCase();
+/* What the server stores for a name and alias set, before a rename adds the
+ * old name: canonical names, an alias with the key of the name or of an
+ * earlier alias dropped, and concepts._ALIAS_ORDER (ASCII-lowercased, then
+ * by code unit). */
+function storedIdentity(name, aliases) {
+    const next = canonicalConceptName(name);
+    const seen = new Set([conceptKey(next)]);
+    const wanted = [];
+    for (const alias of aliases.map(canonicalConceptName)) {
+        if (!alias || seen.has(conceptKey(alias))) continue;
+        seen.add(conceptKey(alias));
+        wanted.push(alias);
+    }
+    const order = text => text.replace(/[A-Z]/g, c => c.toLowerCase());
+    const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    wanted.sort((a, b) => compare(order(a), order(b)) || compare(a, b));
+    return { name: next, aliases: wanted };
+}
 
 /* Each session keeps what its editor showed, and the rows it saw. */
 async function openConceptSession(device, tabs, tab, online, begin) {
@@ -1103,7 +1112,7 @@ function assertHeldIdentity(device, what, observed) {
  * with the typed half changed, unless that is the base it was measured from. */
 function assertIdentityQueued(what, name, aliases, observed, rows, after) {
     const own = after.find(op => unsettled(op) && scopeOf(op) === IDENTITY_SCOPE);
-    const wanted = { name: name.trim(), aliases: storedAliases(aliases) };
+    const wanted = storedIdentity(name, aliases);
     if (!own) {
         if (wanted.name === observed.name && sameList(wanted.aliases, observed.aliases)) return;
         throw new Error(what + ' queued null, not ' + JSON.stringify(wanted));
@@ -1145,7 +1154,7 @@ async function saveIdentity(device, tab, choose, rename) {
     const after = await device.store.listOperations();
     assertConceptRowsKept(label, IDENTITY_SCOPE, open, rows, after);
     if (!seen.called) {
-        if (!rename && sameList(storedAliases(typed), session.value)) return 'unchanged';
+        if (!rename && sameList(storedIdentity(session.name, typed).aliases, session.value)) return 'unchanged';
         throw new Error('a changed Concept identity was not saved');
     }
     const pinned = session.base.identity;

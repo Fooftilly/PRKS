@@ -2371,6 +2371,18 @@ unsent alias edit. It does not replace a name that another tab or device gave
 and that the prompt never showed. A row another tab queued after the session
 opened is never replaced.
 
+The session follows the unsent edit it showed. Acknowledged before Save, the
+Save is measured from that acknowledgement. Refused, it is busy until the user
+decides. Discarded after a refusal, or replaced by another tab, it is changed
+elsewhere. An acknowledgement that moved under it while it is still unsent
+keeps the row on its own revision, so the server refuses it. A rename
+acknowledged with the old name as an alias is changed elsewhere for an alias
+prompt that never showed that alias. The store writer queues an identity as the
+server stores it (`prksConceptIdentityRow`: canonical names, an alias whose key
+the name or an earlier alias holds dropped, `_ALIAS_ORDER`), and the session
+compares through the same rule, so an unsent row and its acknowledgement
+compare alike.
+
 ### Identity does not converge; the hierarchy does
 
 The two aggregates behave differently on purpose.

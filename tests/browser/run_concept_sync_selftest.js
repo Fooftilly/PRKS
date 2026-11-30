@@ -261,7 +261,7 @@ async function staleAliasesKeepOtherTabAndRenameData() {
     await globalThis.putConceptAliases(id, ['Original', 'alias-B'], { aliasesEdit: current });
     const [intent] = await rowsFor(globalThis.prksSync.store, 'SET_CONCEPT_IDENTITY');
     assert.equal(intent.payload.name, 'Renamed');
-    assert.deepEqual(intent.payload.aliases, ['Original', 'alias-B']);
+    assert.deepEqual(intent.payload.aliases, ['alias-B', 'Original'], 'queued in the server\'s alias order');
     assert.equal(intent.base_revision, 2);
     globalThis.prksSync = { store: newStore() };
     await globalThis.putConceptAliases(id, [], { aliasesEdit: tabB });
@@ -297,14 +297,14 @@ async function aliasesRespectPendingRenameAndConflictedIdentity() {
     const [queued] = await rowsFor(store, 'SET_CONCEPT_IDENTITY');
     assert.equal(queued.payload.name, 'Renamed',
         'editing aliases does not reset a pending rename');
-    assert.deepEqual(queued.payload.aliases, ['Original', 'Additional']);
+    assert.deepEqual(queued.payload.aliases, ['Additional', 'Original'], 'in the server\'s alias order');
     assert.equal(queued.base_revision, 0);
 
     await store.updateOperationSyncState(queued.op_id, {
         status: 'conflict', server_result: { code: 'REVISION_CONFLICT' },
     });
     const conflicted = await globalThis.prksBeginConceptAliasesEdit(id);
-    assert.deepEqual(conflicted.value, ['Original', 'Additional']);
+    assert.deepEqual(conflicted.value, ['Additional', 'Original']);
     await assert.rejects(
         () => globalThis.putConceptAliases(id, [...conflicted.value],
             { aliasesEdit: conflicted }),
@@ -318,7 +318,7 @@ async function aliasesRespectPendingRenameAndConflictedIdentity() {
     const [after] = await rowsFor(store, 'SET_CONCEPT_IDENTITY');
     assert.equal(after.op_id, queued.op_id);
     assert.equal(after.status, 'conflict');
-    assert.deepEqual(after.payload.aliases, ['Original', 'Additional']);
+    assert.deepEqual(after.payload.aliases, ['Additional', 'Original']);
 }
 
 /* ---- #568: the Definition editor's base is the one it opened on ---- */
@@ -938,6 +938,152 @@ async function aRenameSavesFromItsPromptSession() {
     assert.equal(rows[0].payload.name, "Other tab");
 }
 
+/* What an editor showed can change under it before Save: the unsent edit it
+ * opened on is acknowledged, refused, discarded or replaced, the
+ * acknowledged value moves, or the page refreshes. A Save MUST go on from
+ * an acknowledgement of what it showed, and MUST be refused when PRKS no
+ * longer holds it (#1556 lessons). */
+async function everyConceptSessionFollowsTheEditItShowed() {
+    const id = "C-" + "F".repeat(32);
+    const setup = function () {
+        const store = newStore();
+        globalThis.prksSync = { store: store };
+        const server = { description: "A", descriptionRevision: 1,
+            name: "Systems", aliases: [], identityRevision: 1 };
+        globalThis.prksOfflineReadEntity = async (kind, entityId) => {
+            if (entityId !== id) return { value: null, source: "unavailable" };
+            if (kind === "concept-state") {
+                return { value: { concept_id: id,
+                    fields: { description: { value: server.description, revision: server.descriptionRevision } },
+                    identity: { name: server.name, aliases: server.aliases.slice() },
+                    identity_revision: server.identityRevision,
+                    parent_ids: [], parents_revision: 0 }, source: "server" };
+            }
+            if (kind === "concept") {
+                return { value: { id, name: server.name, description: server.description,
+                    aliases: server.aliases.slice() }, source: "server" };
+            }
+            return { value: null, source: "unavailable" };
+        };
+        globalThis.prksOfflineInvalidateEntity = async () => true;
+        const queued = async operation => (await rowsFor(store, operation))
+            .map(op => ({ payload: op.payload, base: op.base_revision }));
+        return { store, server, queued };
+    };
+    const settleRow = async (store, operation, status) => {
+        const [row] = await rowsFor(store, operation);
+        await store.updateOperationSyncState(row.op_id, { status: status });
+        if (status === "acknowledged") await store.deleteAcknowledgedOperation(row.op_id);
+        return row;
+    };
+    const describe = (session, text) => globalThis.updateConcept(id, { description: text },
+        { definitionEdit: session });
+    const alias = (session, list) => globalThis.putConceptAliases(id, list, { aliasesEdit: session });
+    const busy = error => !changedElsewhere(error) && /syncing|decision|resolution/.test(error.message);
+
+    /* ---- the Definition editor ---- */
+    let t = setup();
+    await describe(await globalThis.prksBeginConceptDefinitionEdit(id), "B");
+    let session = await globalThis.prksBeginConceptDefinitionEdit(id);
+    await settleRow(t.store, "SET_CONCEPT_FIELD", "acknowledged");
+    Object.assign(t.server, { description: "B", descriptionRevision: 2 });
+    await describe(session, "C");
+    assert.deepEqual(await t.queued("SET_CONCEPT_FIELD"), [{ payload: { field: "description", value: "C" }, base: 2 }],
+        "acknowledged before Save: measured from that acknowledgement");
+
+    t = setup();
+    await describe(await globalThis.prksBeginConceptDefinitionEdit(id), "B");
+    session = await globalThis.prksBeginConceptDefinitionEdit(id);
+    let row = await settleRow(t.store, "SET_CONCEPT_FIELD", "conflict");
+    await assert.rejects(describe(session, "C"), busy, "refused before Save: the row needs a decision");
+    await t.store.resolveConflict(row.op_id, false);
+    await assert.rejects(describe(session, "C"), changedElsewhere,
+        "discarded before Save: PRKS no longer holds the text the editor showed");
+    assert.deepEqual(await t.queued("SET_CONCEPT_FIELD"), []);
+
+    t = setup();
+    await describe(await globalThis.prksBeginConceptDefinitionEdit(id), "B");
+    session = await globalThis.prksBeginConceptDefinitionEdit(id);
+    await describe(await globalThis.prksBeginConceptDefinitionEdit(id), "D");
+    await assert.rejects(describe(session, "C"), changedElsewhere, "replaced by another tab");
+    assert.deepEqual((await t.queued("SET_CONCEPT_FIELD")).map(r => r.payload.value), ["D"]);
+
+    t = setup();
+    await describe(await globalThis.prksBeginConceptDefinitionEdit(id), "B");
+    session = await globalThis.prksBeginConceptDefinitionEdit(id);
+    Object.assign(t.server, { description: "X", descriptionRevision: 2 });
+    await describe(session, "C");
+    assert.deepEqual(await t.queued("SET_CONCEPT_FIELD"), [{ payload: { field: "description", value: "C" }, base: 1 }],
+        "moved under its own pending row: kept on the row's revision, so the server refuses it");
+
+    t = setup();
+    session = await globalThis.prksBeginConceptDefinitionEdit(id);
+    await globalThis.prksBeginConceptDefinitionEdit(id);
+    await describe(session, "C");
+    assert.deepEqual(await t.queued("SET_CONCEPT_FIELD"), [{ payload: { field: "description", value: "C" }, base: 1 }],
+        "a refresh during Edit leaves the pinned base");
+
+    /* ---- the alias and Rename prompts ---- */
+    t = setup();
+    await alias(await globalThis.prksBeginConceptAliasesEdit(id), ["Other", "a  b", "Alt", "alt", "systems"]);
+    assert.deepEqual((await t.queued("SET_CONCEPT_IDENTITY"))[0].payload,
+        { name: "Systems", aliases: ["a b", "Alt", "Other"] },
+        "the writer queues the identity as the server stores it: canonical, deduplicated by key, in its order");
+    session = await globalThis.prksBeginConceptAliasesEdit(id);
+    await settleRow(t.store, "SET_CONCEPT_IDENTITY", "acknowledged");
+    Object.assign(t.server, { aliases: ["a b", "Alt", "Other"], identityRevision: 2 });
+    await alias(session, ["a b", "Alt", "Other", "Zeta"]);
+    assert.deepEqual(await t.queued("SET_CONCEPT_IDENTITY"),
+        [{ payload: { name: "Systems", aliases: ["a b", "Alt", "Other", "Zeta"] }, base: 2 }],
+        "acknowledged before Save: measured from that acknowledgement");
+
+    t = setup();
+    await globalThis.updateConcept(id, { name: "Renamed" },
+        { identityEdit: await globalThis.prksBeginConceptAliasesEdit(id) });
+    session = await globalThis.prksBeginConceptAliasesEdit(id);
+    await settleRow(t.store, "SET_CONCEPT_IDENTITY", "acknowledged");
+    Object.assign(t.server, { name: "Renamed", aliases: ["Systems"], identityRevision: 2 });
+    await assert.rejects(alias(session, ["Other"]), changedElsewhere,
+        "a rename acknowledged with the old name as an alias: the prompt never showed that alias");
+    assert.deepEqual((await globalThis.prksBeginConceptAliasesEdit(id)).value, ["Systems"]);
+
+    t = setup();
+    await alias(await globalThis.prksBeginConceptAliasesEdit(id), ["Alt"]);
+    session = await globalThis.prksBeginConceptAliasesEdit(id);
+    row = await settleRow(t.store, "SET_CONCEPT_IDENTITY", "conflict");
+    await assert.rejects(alias(session, ["Alt", "Other"]), busy, "refused before Save: the row needs a decision");
+    await assert.rejects(globalThis.updateConcept(id, { name: "Renamed" }, { identityEdit: session }),
+        error => !changedElsewhere(error), "a Rename on the refused row is not changed elsewhere");
+    await t.store.resolveConflict(row.op_id, false);
+    await assert.rejects(alias(session, ["Alt", "Other"]), changedElsewhere,
+        "discarded before Save: PRKS no longer holds the aliases the prompt showed");
+    await assert.rejects(globalThis.updateConcept(id, { name: "Renamed" }, { identityEdit: session }),
+        changedElsewhere, "and the Rename prompt likewise");
+    assert.deepEqual(await t.queued("SET_CONCEPT_IDENTITY"), []);
+
+    t = setup();
+    await alias(await globalThis.prksBeginConceptAliasesEdit(id), ["Alt"]);
+    session = await globalThis.prksBeginConceptAliasesEdit(id);
+    await alias(await globalThis.prksBeginConceptAliasesEdit(id), ["Theirs"]);
+    await assert.rejects(alias(session, ["Alt", "Other"]), changedElsewhere, "replaced by another tab");
+
+    t = setup();
+    await alias(await globalThis.prksBeginConceptAliasesEdit(id), ["Alt"]);
+    session = await globalThis.prksBeginConceptAliasesEdit(id);
+    Object.assign(t.server, { aliases: ["Moved"], identityRevision: 2 });
+    await alias(session, ["Alt", "Other"]);
+    assert.deepEqual(await t.queued("SET_CONCEPT_IDENTITY"),
+        [{ payload: { name: "Systems", aliases: ["Alt", "Other"] }, base: 1 }],
+        "moved under its own pending row: kept on the row's revision, so the server refuses it");
+
+    t = setup();
+    session = await globalThis.prksBeginConceptAliasesEdit(id);
+    await globalThis.prksBeginConceptAliasesEdit(id);
+    await globalThis.updateConcept(id, { name: "Renamed" }, { identityEdit: session });
+    assert.deepEqual(await t.queued("SET_CONCEPT_IDENTITY"), [{ payload: { name: "Renamed", aliases: [] }, base: 1 }],
+        "a refresh during the prompt leaves the pinned base");
+}
+
 async function main() {
     await aConceptIsAValidParentImmediately();
     await aConceptNeedsAName();
@@ -956,6 +1102,7 @@ async function main() {
     await theDefinitionIsNotTheIdentity();
     await theIdentityIsOneDecision();
     await aRenameSavesFromItsPromptSession();
+    await everyConceptSessionFollowsTheEditItShowed();
     await aPendingRenameReachesEverySurfaceThatNamesIt();
     await anIdentityEditSurvivesAReload();
     await theParentSetIsASet();
