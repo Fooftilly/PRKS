@@ -15,6 +15,7 @@ import {
   type WorkMetaField,
   type WorkMetaSessionView,
 } from './metadata-draft'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 
 export interface WorkMetadataConflictAction {
   readonly label: string
@@ -71,6 +72,28 @@ interface MountedEditor {
 
 let mounted: MountedEditor | null = null
 
+function leaveKey(ctx: WorkMetadataOwner): string {
+  return 'work-metadata:' + String(ctx.tabId ?? '')
+}
+
+/** This owner's open session draft differs from its baseline. */
+function sessionDirty(ctx: WorkMetadataOwner, draft: WorkMetaDraft): boolean {
+  const ui = ctx.ui
+  return !ctx.destroyed && !!ui && ui.workDetailsMode === 'metadata' && ui.workMetaDraft === draft &&
+    workMetaDraftIsDirty(draft, ui.workMetaBaseline)
+}
+
+/** The browser warns before a reload or tab close drops this owner's dirty draft (#590). */
+export function syncWorkMetadataLeaveGuard(ctx: WorkMetadataOwner | null | undefined): void {
+  if (!ctx) return
+  const draft = ctx.ui?.workMetaDraft
+  if (!draft) {
+    pageLeaveGuard().release(leaveKey(ctx))
+    return
+  }
+  pageLeaveGuard().sync(leaveKey(ctx), sessionDirty(ctx, draft), () => sessionDirty(ctx, draft))
+}
+
 function panelElement(): HTMLElement | null {
   return document.getElementById('panel-content')
 }
@@ -126,6 +149,7 @@ export function presentWorkMetadataEditor(ctx: WorkMetadataOwner, sourceKind: st
   const updateField = (field: string, value: string) => {
     if ((WORK_META_FIELDS as readonly string[]).includes(field)) {
       draft[field as WorkMetaField] = value
+      syncWorkMetadataLeaveGuard(ctx)
     }
   }
   render(
@@ -196,6 +220,7 @@ export function setWorkMetadataFieldError(field: string, message: string): void 
 export function acceptMountedWorkMetadataField(ctx: WorkMetadataOwner, field: string, value: unknown): boolean {
   if (!mounted || !ctx?.ui || ctx.ui.workMetaDraft !== mounted.draft) return false
   acceptWorkMetaField(mounted.draft, mounted.baseline, field, value, mounted.focusedField)
+  syncWorkMetadataLeaveGuard(ctx)
   return true
 }
 
@@ -236,6 +261,7 @@ export function registerWorkMetadataEditorBridge(root: Window & typeof globalThi
       baseline: Partial<Record<string, unknown>> | null | undefined,
     ) => boolean
     prksVueWorkMetaSessionStill?: (ctx: WorkMetadataOwner | null | undefined, workId: string, session: number) => boolean
+    prksVueSyncWorkMetadataLeaveGuard?: (ctx: WorkMetadataOwner | null | undefined) => void
   }
   target.prksVuePresentWorkMetadataEditor = (ctx, sourceKind) => presentWorkMetadataEditor(ctx, sourceKind)
   target.prksVueDismissWorkMetadataEditor = () => dismissWorkMetadataEditor()
@@ -249,6 +275,7 @@ export function registerWorkMetadataEditorBridge(root: Window & typeof globalThi
   target.prksVueWorkMetaDraftIsDirty = (draft, baseline) => workMetaDraftIsDirty(draft, baseline)
   target.prksVueWorkMetaSessionStill = (ctx, workId, session) =>
     workMetaSessionStill(sessionViewOf(ctx), workId, session)
+  target.prksVueSyncWorkMetadataLeaveGuard = (ctx) => syncWorkMetadataLeaveGuard(ctx)
 }
 
 export function resetWorkMetadataEditorForTests(): void {
