@@ -149,28 +149,24 @@ function requireDurableApi<T>(fn: T | undefined, label: string): T {
  * Typed intents → existing durable Concept APIs and dialog helpers.
  * No fetch(), no TanStack mutations, no second durable queue.
  */
-/* The prompts open on a read, so a second click before it answers would open
- * a second prompt over the first and reset its draft. One prompt of each kind
- * runs per route owner and Concept until it settles. */
-const openPrompts = new WeakMap<object, Set<string>>()
+/* Rename, Definition and Aliases open their prompt only after a read, so a
+ * click during that read could open a second dialog, and the delayed prompt
+ * would then displace it (ModalHost keeps one) and discard its draft. One
+ * Concept mutation dialog of any kind runs per route owner until it settles;
+ * a click on another meanwhile is ignored. */
+const busyOwners = new WeakSet<object>()
 
-async function oncePerOwner(
+async function oneDialogPerOwner(
   owner: ConceptIntentOwner | null | undefined,
-  key: string,
   run: () => Promise<void>,
 ): Promise<void> {
   if (!owner) return run()
-  let held = openPrompts.get(owner)
-  if (!held) {
-    held = new Set()
-    openPrompts.set(owner, held)
-  }
-  if (held.has(key)) return
-  held.add(key)
+  if (busyOwners.has(owner)) return
+  busyOwners.add(owner)
   try {
     await run()
   } finally {
-    held.delete(key)
+    busyOwners.delete(owner)
   }
 }
 
@@ -457,12 +453,13 @@ export function browserConceptIntents(
       }
     },
   }
-  const { rename, editDefinition, editAliases } = intents
+  const { create, rename, remove, editDefinition, editAliases, editParents } = intents
   return Object.assign(intents, {
-    rename: (concept: ConceptDetail) => oncePerOwner(owner, `rename:${concept.id}`, () => rename(concept)),
-    editDefinition: (concept: ConceptDetail) =>
-      oncePerOwner(owner, `definition:${concept.id}`, () => editDefinition(concept)),
-    editAliases: (concept: ConceptDetail) =>
-      oncePerOwner(owner, `aliases:${concept.id}`, () => editAliases(concept)),
+    create: (initialName?: string) => oneDialogPerOwner(owner, () => create(initialName)),
+    rename: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => rename(concept)),
+    remove: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => remove(concept)),
+    editDefinition: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => editDefinition(concept)),
+    editAliases: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => editAliases(concept)),
+    editParents: (concept: ConceptDetail) => oneDialogPerOwner(owner, () => editParents(concept)),
   })
 }

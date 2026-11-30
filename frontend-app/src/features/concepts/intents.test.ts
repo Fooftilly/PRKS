@@ -217,6 +217,83 @@ describe('browserConceptIntents', () => {
     })
   })
 
+  describe('one Concept dialog at a time per route owner, of any kind', () => {
+    type Kind = 'rename' | 'editDefinition' | 'editAliases' | 'editParents' | 'remove' | 'create'
+    const run = (owner: object, kind: Kind) => {
+      const intents = browserConceptIntents(owner, 10)
+      return kind === 'create' ? intents.create() : intents[kind](concept())
+    }
+    /* Each dialog stays open until the test closes it; reads wait too. */
+    function harness() {
+      let open = 0
+      let most = 0
+      const closers: Array<() => void> = []
+      const reads: Array<() => void> = []
+      const dialog = <T>(answer: T) => vi.fn(() => {
+        open += 1
+        most = Math.max(most, open)
+        return new Promise<T>(resolve => closers.push(() => { open -= 1; resolve(answer) }))
+      })
+      const deferred = <T>(value: T) => vi.fn(() => new Promise<T>(resolve => reads.push(() => resolve(value))))
+      window.prksPromptTextDialog = dialog<string | null>(null)
+      window.prksConfirmDestructive = dialog(false)
+      window.prksCreateConceptFlow = dialog(null)
+      window.prksBeginConceptAliasesEdit = deferred(aliasSession('One', [], 0))
+      window.prksBeginConceptDefinitionEdit = deferred(editSession('', 0))
+      window.prksTabContextOwnsEntityRoute = () => true
+      window.prksNavigate = vi.fn()
+      window.putConceptParents = vi.fn(async () => ({}))
+      return {
+        most: () => most,
+        opened: () => [window.prksPromptTextDialog, window.prksConfirmDestructive, window.prksCreateConceptFlow]
+          .reduce((n, fn) => n + (fn as ReturnType<typeof vi.fn>).mock.calls.length, 0),
+        async settle() {
+          for (let i = 0; i < 20; i += 1) {
+            reads.splice(0).forEach(go => go())
+            closers.splice(0).forEach(close => close())
+            await Promise.resolve()
+            await new Promise(resolve => setTimeout(resolve, 0))
+          }
+        },
+      }
+    }
+    const delayed: Kind[] = ['rename', 'editDefinition', 'editAliases']
+    const others: Kind[] = ['rename', 'editDefinition', 'editAliases', 'editParents', 'remove', 'create']
+    for (const first of delayed) {
+      for (const second of others) {
+        it(`${first} waiting on its read keeps ${second} from opening a dialog it would displace`, async () => {
+          const h = harness()
+          const owner = { tabId: 't1', isCurrent: () => true }
+          const pending = run(owner, first)
+          const other = run(owner, second)
+          await new Promise(resolve => setTimeout(resolve, 0))
+          /* The second click opened nothing, so the delayed prompt displaces no draft. */
+          expect(h.opened()).toBe(0)
+          await h.settle()
+          await Promise.all([pending, other])
+          expect(h.opened()).toBe(1)
+          expect(h.most()).toBe(1)
+          /* Settled: another kind opens again. */
+          const next = run(owner, second)
+          await h.settle()
+          await next
+          expect(h.opened()).toBe(2)
+        })
+      }
+    }
+    it('a delayed prompt cannot open over a Parents dialog opened first', async () => {
+      const h = harness()
+      const owner = { tabId: 't1', isCurrent: () => true }
+      const parents = run(owner, 'editParents')
+      const rename = run(owner, 'rename')
+      await h.settle()
+      await Promise.all([parents, rename])
+      expect(window.prksBeginConceptAliasesEdit).not.toHaveBeenCalled()
+      expect(h.opened()).toBe(1)
+      expect(h.most()).toBe(1)
+    })
+  })
+
   describe('the Rename notice names what changed', () => {
     it('says the aliases changed when only they did', async () => {
       const old = aliasSession('Same', ['a'], 0)
