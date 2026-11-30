@@ -2510,9 +2510,15 @@ revision did not move as one value/revision pair in `argument-edit-base`.
 Offline, a field's base is that pair, and only where the cached detail shows
 its value. A Save writes only the fields and lists that the draft changes from
 the form the editor opened on, each measured from the pinned base. A changed
-field or list is refused as changed elsewhere unless the base proves what the
-form showed: the pinned value itself, or the unsent edit the form showed. A
-record read while Edit opens can be newer than the form, and a field the user
+field or list is refused as changed elsewhere unless a base proves what the
+form showed. With no unsent row, that is a pair holding the shown value: the
+pinned pair, or the acknowledged pair read at Save, so an edit that was pending
+when Edit opened and was acknowledged before Save still saves. With an unsent
+row, the row must still hold the shown value and is measured from its own base
+revision; a row that is syncing or in conflict is busy, and a row another tab
+replaced or a conflict that was discarded no longer proves the form. After a
+partial Save the session records each unit it wrote, so a retry sends only
+what failed. A record read while Edit opens can be newer than the form, and a field the user
 left as shown is then not written over it. A field acknowledgement writes the
 text the server stores (`argument_rules.canonical_wire`) and moves the pair
 along this device's own write, also when a newer read holds the field. The
