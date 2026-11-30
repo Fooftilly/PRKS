@@ -342,9 +342,39 @@ describe('Arguments route bridge', () => {
     }
   })
 
+  it('pins the form it shows when Edit opens, and saves against that session', async () => {
+    paintHelpers()
+    const session = { argument_id: 'A1' }
+    const prepare = vi.fn(async () => session)
+    const commit = vi.fn(async () => ({ id: 'A1' }))
+    window.prksPrepareArgumentEdit = prepare
+    window.prksCommitArgumentEditorDraft = commit
+    window.prksTabContextOwnsEntityRoute = () => true
+    const pane = owner()
+    const el = host()
+    presentBaseDetail(el, pane)
+    el.querySelector<HTMLButtonElement>('#prks-arg-edit')?.click()
+    for (let i = 0; i < 3; i += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    expect(prepare).toHaveBeenCalledWith('A1', expect.objectContaining({ name: 'Base', main_text: 'Body' }))
+    const text = el.querySelector<HTMLTextAreaElement>('#prks-arg-text')
+    if (!text) throw new Error('no main text field')
+    text.value = 'Edited body'
+    text.dispatchEvent(new Event('input'))
+    el.querySelector<HTMLButtonElement>('#prks-arg-form button[type=submit]')?.click()
+    for (let i = 0; i < 3; i += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    expect(commit).toHaveBeenCalledWith('A1',
+      expect.objectContaining({ name: 'Base', main_text: 'Edited body' }), session)
+  })
+
   it('enters edit, cancels without saving, and leaves edit after a retained generation change', async () => {
     paintHelpers()
-    window.prksPrepareArgumentEdit = vi.fn(async () => {})
+    window.prksPrepareArgumentEdit = vi.fn(async (argumentId: string) => ({ argument_id: argumentId }))
     window.prksCommitArgumentEditorDraft = vi.fn(async () => ({ id: 'A1' }))
     window.prksTabContextOwnsEntityRoute = () => true
     const pane = owner()
@@ -464,9 +494,9 @@ describe('Arguments route bridge', () => {
   it('marks edit and save busy, then restores save after a failed commit', async () => {
     paintHelpers()
     let releaseEdit: () => void = () => {}
-    window.prksPrepareArgumentEdit = () =>
+    window.prksPrepareArgumentEdit = (argumentId) =>
       new Promise((resolve) => {
-        releaseEdit = resolve
+        releaseEdit = () => resolve({ argument_id: argumentId })
       })
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksAlertDialog = vi.fn(async () => {})
@@ -510,7 +540,7 @@ describe('Arguments route bridge', () => {
 
   it('keeps a pending target picker on its row after an earlier row is removed', async () => {
     paintHelpers()
-    window.prksPrepareArgumentEdit = async () => {}
+    window.prksPrepareArgumentEdit = async (argumentId) => ({ argument_id: argumentId })
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOpenResearchPicker = vi.fn()
     let releaseArgs = () => {}
@@ -575,7 +605,7 @@ describe('Arguments route bridge', () => {
 
   it('does not add a target or source when the picker is cancelled', async () => {
     paintHelpers()
-    window.prksPrepareArgumentEdit = async () => {}
+    window.prksPrepareArgumentEdit = async (argumentId) => ({ argument_id: argumentId })
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOpenResearchPicker = vi.fn()
     window.fetchArguments = async () => []
@@ -625,7 +655,7 @@ describe('Arguments route bridge', () => {
 
   it('enters edit and adds a row when randomUUID throws', async () => {
     paintHelpers()
-    window.prksPrepareArgumentEdit = async () => {}
+    window.prksPrepareArgumentEdit = async (argumentId) => ({ argument_id: argumentId })
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOpenResearchPicker = vi.fn()
     window.fetchArguments = async () => []

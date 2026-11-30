@@ -2095,12 +2095,20 @@
             const field = result.field;
             if (!root.prksIsSupportedArgumentField ||
                 !root.prksIsSupportedArgumentField(field)) return false;
-            const value = String((op && op.payload && op.payload.value) || '');
+            if (typeof root.prksCanonicalArgumentFieldValue !== 'function') return false;
+            /* The server stores the canonical text, so the detail and the
+             * Graph label take it, not the payload. */
+            const value = root.prksCanonicalArgumentFieldValue(field,
+                String((op && op.payload && op.payload.value) || ''));
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const ackRevision = result.server_revision;
-            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            /* The edit base moves along this device's own write even when a
+             * newer read holds the field: left at the write's base, the next
+             * Save would conflict with this write. */
+            const moveEditBase = () => patchEditBase('argument-edit-base', id, field, value, op, ackRevision);
+            /* Shared ordering rule (#1425): an older ACK touches nothing else. */
             if (superseded(ackRevision, await heldRevision('argument-state', id,
-                state => state.fields && state.fields[field]))) return true;
+                state => state.fields && state.fields[field]))) return moveEditBase();
             if (!await patchArgumentStateRevision(id, function (state) {
                 const entry = state.fields[field];
                 if (!entry || superseded(ackRevision, entry.revision)) return null;
@@ -2109,6 +2117,7 @@
                 next.fields[field] = { revision: ackRevision };
                 return next;
             })) return false;
+            if (!await moveEditBase()) return false;
             if (!await patchProvenEntity('argument', id, ackRevision, op,
                 argument => argument.id === id && argument[field] === value,
                 function (argument) {
@@ -2192,7 +2201,8 @@
         async function reconcileDeletedArgument(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.argument_id;
-            const dropped = await dropStaleEntities([['argument', id], ['argument-state', id]]);
+            const dropped = await dropStaleEntities([['argument', id], ['argument-state', id],
+                ['argument-edit-base', id]]);
             prksOfflineMarkArgumentsChanged();
             prksOfflineMarkPositionsChanged();
             prksOfflineMarkResearchGraphCoreChanged();

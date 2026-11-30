@@ -1533,6 +1533,7 @@ async function updateArgument(id, payload, options) {
         : await prksDurableOperationsOrNone();
     const wholeBase = opts.base || await prksAcknowledgedArgumentBase(id, ops);
     if (!wholeBase) throw prksArgumentBaseUnavailable('fields');
+    if (prksUnknownArgumentFields(id, draft, wholeBase, ops).length) throw prksArgumentChangedElsewhere();
     const fieldBase = wholeBase.fields || wholeBase;
     const changes = prksDirtyArgumentFields(id, draft, fieldBase, ops);
     try {

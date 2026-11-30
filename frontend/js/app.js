@@ -5110,15 +5110,6 @@ function initForms() {
                     } catch (_e) {}
                 }
                 if (pending) window.__prksPendingPlaylistAttach = null;
-                // Refresh select controls only when the captured Work panel
-                // still owns the attachment. A stale opener must not repaint
-                // whichever pane is focused now.
-                if (attachedWork && typeof window.__prksRefreshPlaylistSelects === 'function') {
-                    await window.__prksRefreshPlaylistSelects(newId);
-                }
-                if (attachedWork && typeof window.__prksRefreshAllPlaylistSelects === 'function') {
-                    await window.__prksRefreshAllPlaylistSelects(newId);
-                }
                 // Navigate only when playlist creation came from the playlists index (not from New File flow).
                 const createTabId = typeof window.prksTakePlaylistIndexCreateTabId === 'function'
                     ? window.prksTakePlaylistIndexCreateTabId()

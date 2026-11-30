@@ -175,18 +175,23 @@ const CASES = [
     /* ---- Arguments ---- */
     {
         name: 'reconcileArgumentField',
-        targets: [['argument-state', 'A', 'write'], ['argument', 'A', 'write'],
-            ['research-graph-core', 'snapshot', 'write']],
+        targets: [['argument-state', 'A', 'write'], ['argument-edit-base', 'A', 'write'],
+            ['argument', 'A', 'write'], ['research-graph-core', 'snapshot', 'write']],
         async seed(cache) {
             await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+            await cache.putEntity('argument-edit-base', 'A', { argument_id: 'A', fields: {
+                name: { value: 'Old', revision: 0 }, kind: { value: 'argument', revision: 0 },
+                main_text: { value: '', revision: 0 } } });
             await cache.putEntity('argument', 'A', { id: 'A', name: 'Old' });
             await cache.putEntity('research-graph-core', 'snapshot', graph('argument', 'A'));
         },
         run: (offline, op) => offline.reconcileArgumentField({ argument_id: 'A', field: 'name',
             server_revision: 1, changed: true }, op),
-        op: () => createdNow({ payload: { value: 'New' } }),
+        op: () => createdNow({ base_revision: 0, payload: { field: 'name', value: ' New ' } }),
         async after(cache) {
             assert.equal((await value(cache, 'argument-state', 'A')).fields.name.revision, 1);
+            const base = (await value(cache, 'argument-edit-base', 'A')).fields.name;
+            assert.deepEqual([base.value, base.revision], ['New', 1]);
             assert.equal((await value(cache, 'argument', 'A')).name, 'New');
             assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'New');
         },
@@ -219,15 +224,15 @@ const CASES = [
     },
     {
         name: 'reconcileDeletedArgument',
-        targets: [['argument', 'A', 'drop'], ['argument-state', 'A', 'drop']],
+        targets: [['argument', 'A', 'drop'], ['argument-state', 'A', 'drop'], ['argument-edit-base', 'A', 'drop']],
         async seed(cache) {
             await cache.putEntity('argument', 'A', { id: 'A', name: 'N' });
             await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+            await cache.putEntity('argument-edit-base', 'A', { argument_id: 'A', fields: {} });
         },
         run: offline => offline.reconcileDeletedArgument({ argument_id: 'A' }),
         async after(cache) {
-            assert.equal(await value(cache, 'argument', 'A'), null);
-            assert.equal(await value(cache, 'argument-state', 'A'), null);
+            for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
         },
     },
     /* ---- Concepts ---- */
@@ -713,6 +718,10 @@ async function editBaseFence() {
         ['position-edit-base', 'P', 'position_id', ['name', 'description'],
             offline => offline.reconcileDeletedPosition({ position_id: 'P' }),
             () => root.prksAcknowledgedPositionBase('P', [])],
+        /* An offline Argument base keeps its lists; the field pair is what the edit base holds. */
+        ['argument-edit-base', 'A', 'argument_id', ['name', 'kind', 'main_text'],
+            offline => offline.reconcileDeletedArgument({ argument_id: 'A' }),
+            () => root.prksAcknowledgedArgumentBase('A', []).then(base => base && base.fields.name)],
     ];
     for (const [kind, id, key, names, run, readBase] of cases) {
         const { cache, offline, fail } = setup();
@@ -720,9 +729,12 @@ async function editBaseFence() {
         await cache.putEntity(kind, id, base);
         root.prksOfflinePeekEntity = (k, i) => offline.peekEntity(k, i);
         root.prksOfflineMergeEntity = (k, i, merge) => offline.mergeEntity(k, i, merge);
-        /* An offline Position base also needs the cached detail that shows it. */
-        root.prksOfflineReadEntity = async (k, i) => ({ value: k === 'position' ? { id: i, name: 'Old',
-            description: 'Old' } : null, source: 'cache' });
+        /* An offline Position or Argument base also needs the cached detail that shows it. */
+        const shown = { position: { id, name: 'Old', description: 'Old' },
+            argument: { id, name: 'Old', kind: 'Old', main_text: 'Old', sources: [], targets: [] },
+            'argument-state': kind === 'argument-edit-base' ? Object.assign(root.prksNewArgumentState(id),
+                { fields: { name: { revision: 3 }, kind: { revision: 3 }, main_text: { revision: 3 } } }) : null };
+        root.prksOfflineReadEntity = async k => ({ value: shown[k] || null, source: 'cache' });
         assert.notEqual(await readBase(), null, kind + ': the populated base is served before the delete');
         fail.add(kind);
         assert.equal(await run(offline), false, kind + ': the failed delete keeps the row');

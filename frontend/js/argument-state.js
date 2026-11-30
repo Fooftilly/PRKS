@@ -17,6 +17,19 @@
  */
 (function (root) {
     'use strict';
+    const reconcileCore = root.prksSyncReconcile ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./sync-reconcile.js') : null);
+    const python = root.prksPythonWords ? { pythonWords: root.prksPythonWords, pythonStrip: root.prksPythonStrip }
+        : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./python-text.js') : null);
+
+    const rowRules = root.prksArgumentSourceRow
+        ? { source: root.prksArgumentSourceRow, target: root.prksArgumentTargetRow }
+        : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? (store => ({ source: store.prksArgumentSourceRow, target: store.prksArgumentTargetRow }))(
+                require('./local-store.js'))
+            : null);
 
     const FIELDS = root.PRKS_LOCAL_ARGUMENT_FIELDS ||
         Object.freeze(['name', 'kind', 'main_text']);
@@ -27,6 +40,14 @@
 
     function isSupportedField(field) {
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
+    }
+
+    /* What the server stores for a field value (argument_rules.canonical_wire). */
+    function canonicalFieldValue(field, value) {
+        const text = String(value == null ? '' : value);
+        if (field === 'name') return python.pythonWords(text);
+        if (field === 'kind') return python.pythonStrip(text);
+        return text;
     }
 
     function unsettled(operations, operation, argumentId) {
@@ -332,19 +353,14 @@
         return base;
     }
 
+    /* The rows as the store writer stores them (local-store's row rules),
+     * so a list the session showed and the list a row holds compare alike. */
     function canonicalSourceRows(rows) {
-        return (Array.isArray(rows) ? rows : []).map(row => ({
-            work_id: String((row && row.work_id) || ''),
-            pages: row && row.pages != null ? String(row.pages) : '',
-        }));
+        return (Array.isArray(rows) ? rows : []).map(row => rowRules.source(row));
     }
 
     function canonicalTargetRows(rows) {
-        return (Array.isArray(rows) ? rows : []).map(row => ({
-            type: String((row && row.type) || ''),
-            id: String((row && row.id) || ''),
-            verdict_id: String((row && row.verdict_id) || ''),
-        }));
+        return (Array.isArray(rows) ? rows : []).map(row => rowRules.target(row));
     }
 
     function sameSourceRows(left, right) {
@@ -421,30 +437,161 @@
                 targets: observedArgumentTargets(row, state),
             };
         }
-        let state = null;
+        const read = await readStateSafely(argumentId, readOptions());
+        /* Offline, two cached reads are not one snapshot: a revisions read can
+         * reach the server while the record read does not, or refresh without
+         * it, and pair newer revisions with older values. The fields offline
+         * are the pairs this device last read together. */
+        if (read.source !== 'server') return offlineBase(argumentId, read.value);
+        if (!read.value) return null;
+        const base = await serverPair(argumentId, read.value);
+        if (base) await cacheEditBase(argumentId, base.fields);
+        return base;
+    }
+
+    function readOptions(extra) {
+        return Object.assign({ preferCacheWhenOffline: true,
+            domain: root.PRKS_OFFLINE_DOMAIN_ARGUMENTS }, extra || {});
+    }
+
+    async function readStateSafely(argumentId, options) {
         try {
-            const result = await readArgumentState(argumentId, {
-                preferCacheWhenOffline: true,
-                domain: root.PRKS_OFFLINE_DOMAIN_ARGUMENTS,
-            });
-            state = result && result.value;
-        } catch (_e) { state = null; }
-        if (!state) return null;
-        let argument = null;
+            const result = await readArgumentState(argumentId, options);
+            return { value: (result && result.value) || null, source: result && result.source };
+        } catch (_e) {
+            return { value: null, source: null };
+        }
+    }
+
+    /* The detail contract the page checks (`prksIsArgumentShape`), so a
+     * malformed body neither replaces the cached detail nor forms a base. */
+    function isArgumentDetail(value, argumentId) {
+        if (typeof root.prksIsArgumentShape === 'function') return !!root.prksIsArgumentShape(value, argumentId);
+        return !!value && typeof value === 'object' && value.id === argumentId;
+    }
+
+    async function readRecord(argumentId, options) {
         try {
-            const cached = await root.prksOfflineReadEntity('argument', argumentId,
-                '/api/arguments/' + encodeURIComponent(argumentId), {
-                    preferCacheWhenOffline: true,
-                    domain: root.PRKS_OFFLINE_DOMAIN_ARGUMENTS,
-                });
-            argument = cached && cached.value;
-        } catch (_e) { argument = null; }
-        if (!argument) return null;
+            const read = await root.prksOfflineReadEntity('argument', argumentId,
+                '/api/arguments/' + encodeURIComponent(argumentId),
+                Object.assign({}, options, { validate: value => isArgumentDetail(value, argumentId) }));
+            return read && read.value && !isArgumentDetail(read.value, argumentId) ? null : read;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    /* `shown` is what the record read shows, so a field with no known pair
+     * still tells a draft that leaves it as shown from one that edits it. */
+    function wholeBase(argument, state) {
+        const shown = {};
+        for (const name of FIELDS) shown[name] = argument[name] == null ? '' : String(argument[name]);
         return {
             fields: observedArgumentFields(argument, state),
             sources: observedArgumentSources(argument, state),
             targets: observedArgumentTargets(argument, state),
+            shown: shown,
         };
+    }
+
+    /* The record and the revisions read from the server as one pair. A record
+     * read joined to an older flight would predate the revisions while still
+     * answering from the server, so neither read joins one. */
+    async function serverPair(argumentId, state) {
+        const fresh = readOptions({ requestPolicy: { dedupe: false } });
+        const cached = await readRecord(argumentId, fresh);
+        /* Values from the cache may be older than the revisions, so they form no base. */
+        const argument = cached && cached.source === 'server' ? cached.value : null;
+        if (!argument) return null;
+        /* Revisions unchanged across the record read prove its values are at them. */
+        const after = await readStateSafely(argumentId, fresh);
+        if (after.source !== 'server' || !after.value || !after.value.fields) return null;
+        const base = wholeBase(argument, state);
+        /* A field whose revision moved during the record read has no known pair. */
+        for (const name of FIELDS) {
+            const a = state.fields[name];
+            const b = after.value.fields[name];
+            if (!a || !b || a.revision !== b.revision) base.fields[name] = null;
+        }
+        return base;
+    }
+
+    /* Offline, each field is the pair last read together, where the cached
+     * detail shows it: the user saw the cached detail, so a pair it does not
+     * show would decide the edit on a value nobody here saw. A field with no
+     * such pair is null. */
+    async function offlineBase(argumentId, state) {
+        if (!state) return null;
+        const cached = await readRecord(argumentId, readOptions());
+        const argument = cached && cached.value;
+        if (!argument) return null;
+        const base = wholeBase(argument, state);
+        const pairs = await cachedEditBase(argumentId);
+        for (const name of FIELDS) {
+            const pair = pairs && pairs[name];
+            base.fields[name] = pair && pair.value === base.shown[name] ? pair : null;
+        }
+        return base;
+    }
+
+    /* The kind under which an edit base read as one pair is kept for offline Edit. */
+    const ARGUMENT_EDIT_BASE = 'argument-edit-base';
+
+    async function cachedEditBase(argumentId) {
+        let held = null;
+        try {
+            held = typeof root.prksOfflinePeekEntity === 'function'
+                ? await root.prksOfflinePeekEntity(ARGUMENT_EDIT_BASE, argumentId) : null;
+        } catch (_e) { held = null; }
+        if (!held || held.argument_id !== argumentId || !held.fields || typeof held.fields !== 'object') return null;
+        const base = {};
+        for (const name of FIELDS) {
+            const entry = held.fields[name];
+            if (entry === null) { base[name] = null; continue; }
+            if (!entry || typeof entry.value !== 'string' || !reconcileCore.isRevision(entry.revision)) return null;
+            base[name] = { value: entry.value, revision: entry.revision };
+        }
+        return base;
+    }
+
+    /* Merged in one store transaction, so a newer pair another tab
+     * published or acknowledged meanwhile is kept. */
+    async function cacheEditBase(argumentId, fields) {
+        if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        try {
+            await root.prksOfflineMergeEntity(ARGUMENT_EDIT_BASE, argumentId, function (held) {
+                const kept = held && held.argument_id === argumentId && held.fields &&
+                    typeof held.fields === 'object' ? held.fields : {};
+                const out = {};
+                for (const name of FIELDS) {
+                    out[name] = fields[name] ? reconcileCore.newerEditBase(kept[name], fields[name])
+                        : (kept[name] === undefined ? null : kept[name]);
+                }
+                return { argument_id: argumentId, fields: out };
+            });
+        } catch (_e) { /* the next online Save writes it again */ }
+    }
+
+    /**
+     * The fields a draft changes whose acknowledged pair is unknown. They
+     * cannot be measured, so the Save refuses them as changed elsewhere.
+     */
+    function unknownArgumentFields(argumentId, draft, base, operations) {
+        if (!draft || !base || !base.fields) return [];
+        const pending = pendingFieldValues(operations, argumentId);
+        const shown = base.shown || {};
+        return FIELDS.filter(function (field) {
+            if (!Object.prototype.hasOwnProperty.call(draft, field) || base.fields[field]) return false;
+            const showing = pending.has(field) ? pending.get(field) : shown[field];
+            return String(draft[field] == null ? '' : draft[field]) !== showing;
+        });
+    }
+
+    function changedElsewhere() {
+        const error = new Error('This Argument changed elsewhere. Open it while connected to PRKS ' +
+            'to see the current version, then edit it again.');
+        error.prksArgumentUnavailable = true;
+        return error;
     }
 
     /** What this editing session changed, measured against what it was showing. */
@@ -471,17 +618,21 @@
         return runtime;
     }
 
+    /* The write has committed: what follows only refreshes what the page
+     * shows, and its failure MUST NOT report the committed write as failed. */
     async function after(op, graphStructureChanged) {
-        await refreshPendingArgumentNames();
-        if (graphStructureChanged &&
-            typeof root.prksOfflineMarkResearchGraphCoreChanged === 'function') {
-            root.prksOfflineMarkResearchGraphCoreChanged();
-            if (typeof root.prksOfflineMarkResearchGraphPeopleChanged === 'function') {
-                root.prksOfflineMarkResearchGraphPeopleChanged();
+        try {
+            await refreshPendingArgumentNames();
+            if (graphStructureChanged &&
+                typeof root.prksOfflineMarkResearchGraphCoreChanged === 'function') {
+                root.prksOfflineMarkResearchGraphCoreChanged();
+                if (typeof root.prksOfflineMarkResearchGraphPeopleChanged === 'function') {
+                    root.prksOfflineMarkResearchGraphPeopleChanged();
+                }
             }
-        }
-        const runtime = root.prksSync;
-        if (runtime && typeof runtime.changed === 'function') runtime.changed();
+            const runtime = root.prksSync;
+            if (runtime && typeof runtime.changed === 'function') runtime.changed();
+        } catch (_e) { /* the next change or reload refreshes it */ }
         return op;
     }
 
@@ -489,91 +640,223 @@
         return after(await sync().store.createArgument(fields), true);
     }
 
-    async function saveArgumentFieldsDurably(argumentId, changes, base) {
-        return after(await sync().store.saveArgumentFields(argumentId, changes, base));
+    async function saveArgumentFieldsDurably(argumentId, changes, base, expected) {
+        return after(await sync().store.saveArgumentFields(argumentId, changes, base, expected));
     }
 
-    async function setArgumentSourcesDurably(argumentId, sources, observed) {
-        return after(await sync().store.setArgumentSources(argumentId, sources, observed), true);
+    async function setArgumentSourcesDurably(argumentId, sources, observed, expected) {
+        return after(await sync().store.setArgumentSources(argumentId, sources, observed, expected), true);
     }
 
-    async function setArgumentTargetsDurably(argumentId, targets, observed) {
-        return after(await sync().store.setArgumentTargets(argumentId, targets, observed), true);
+    async function setArgumentTargetsDurably(argumentId, targets, observed, expected) {
+        return after(await sync().store.setArgumentTargets(argumentId, targets, observed, expected), true);
     }
 
     async function deleteArgumentDurably(argumentId) {
         return after(await sync().store.deleteArgument(argumentId), true);
     }
 
+    /** A draft as the commit compares it: every scalar field, and the rows that name something. */
+    function editorForm(draft) {
+        const src = draft && typeof draft === 'object' ? draft : {};
+        return {
+            fields: {
+                name: src.name == null ? '' : String(src.name),
+                kind: src.kind === 'stance' ? 'stance' : 'argument',
+                main_text: src.main_text == null ? '' : String(src.main_text),
+            },
+            targets: canonicalTargetRows(src.targets).filter(row => row.id),
+            sources: canonicalSourceRows(src.sources).filter(row => row.work_id),
+        };
+    }
+
     /**
-     * Warm the acknowledged revision before an edit session.
+     * An editor session: the form the editor opened on, and the base read
+     * when it opened.
      *
-     * A locally created Argument already has a known revision-0 base and must
-     * not ask the server for an entity it cannot know. Failure is swallowed:
-     * save reports an unknown base if the warm-up did not land.
+     * The form is what the editor shows, not what a read made now holds: a
+     * read during Edit can bring a newer server record than the projection
+     * the form was built from, and a field the user left as shown would then
+     * be saved as a change over it. `base` is null when it is not knowable;
+     * the Save then measures each changed unit from a pair read at Save, and
+     * refuses a unit no pair proves. A locally created Argument has its
+     * revision-0 base and asks the server for nothing.
      */
-    async function prepareArgumentEdit(argumentId) {
+    async function prepareArgumentEdit(argumentId, shown) {
         let operations = [];
         try {
             if (root.prksSync && root.prksSync.store) {
                 operations = await root.prksSync.store.listOperations();
             }
         } catch (_e) { operations = []; }
-        const locallyCreated = pendingCreates(operations).some(function (op) {
-            return op.entity_id === argumentId;
-        });
-        if (!locallyCreated && argumentId) {
-            try { await readArgumentState(argumentId); }
-            catch (_e) { /* save reports unknown base if warm-up failed */ }
+        let base = null;
+        try { base = await acknowledgedArgumentBase(argumentId, operations); }
+        catch (_e) { base = null; }
+        return { argument_id: argumentId, shown: editorForm(shown), base: base,
+            rows: shownRows(argumentId, operations) };
+    }
+
+    /* The unsent row of each unit the form opened on, by op_id, or null.
+     * Only that row, or one this session wrote, produced what the form
+     * shows: another row holding the same value is a coincidence. */
+    function shownRows(argumentId, operations) {
+        const rows = {};
+        for (const field of FIELDS) {
+            const row = newestUnsettled(operations, 'SET_ARGUMENT_FIELD', argumentId,
+                op => op.payload && op.payload.field === field);
+            rows[field] = row ? row.op_id : null;
         }
+        for (const unit of LIST_UNITS) {
+            const row = newestUnsettled(operations, unit.operation, argumentId, () => true);
+            rows[unit.name] = row ? row.op_id : null;
+        }
+        return rows;
+    }
+
+    /* The units an editor saves: each field, and each list with the store
+     * writer and the unsent operation that hold it. */
+    const LIST_UNITS = Object.freeze([
+        { name: 'targets', operation: 'SET_ARGUMENT_TARGETS', same: (a, b) => sameTargetRows(a, b),
+            write: (id, rows, base, expected) => setArgumentTargetsDurably(id, rows, base, expected) },
+        { name: 'sources', operation: 'SET_ARGUMENT_SOURCES', same: (a, b) => sameSourceRows(a, b),
+            write: (id, rows, base, expected) => setArgumentSourcesDurably(id, rows, base, expected) },
+    ]);
+
+    /* The unsent row a unit was measured from, as the store writer checks it
+     * in its own transaction: an in-place coalesce keeps the op_id. */
+    function rowStamp(row) {
+        return row ? { op_id: row.op_id, base_revision: row.base_revision,
+            payload: JSON.stringify(row.payload) } : null;
+    }
+
+    function newestUnsettled(operations, operation, argumentId, matches) {
+        const rows = ordered(unsettled(operations, operation, argumentId)).filter(matches);
+        return rows.length ? rows[rows.length - 1] : null;
+    }
+
+    /*
+     * The base a changed unit is measured from, or null when nothing proves
+     * what the editor showed.
+     *
+     * With an unsent edit of the unit queued now, the editor MUST have shown
+     * that edit's value, and the Save is measured from the acknowledged pair
+     * at the revision that edit was typed on: a newer acknowledged value under
+     * it is one the editor never showed. With none queued, the edit the editor
+     * showed has been acknowledged, refused or replaced since it opened, or
+     * there was none: the pinned pair or the pair read now MUST hold what the
+     * editor showed. A row the form did not open on (`rowShown` false) holds
+     * the shown value by coincidence: it proves nothing, and the pair at its
+     * base revision MUST itself hold the shown value.
+     */
+    function provenBase(shown, row, rowValue, candidates, valueOf, same, rowShown) {
+        if (row) {
+            if (!same(rowValue, shown)) return null;
+            return candidates.find(pair => pair && pair.revision === row.base_revision &&
+                (rowShown || same(valueOf(pair), shown))) || null;
+        }
+        return candidates.find(pair => pair && same(valueOf(pair), shown)) || null;
+    }
+
+    function rowOpened(session, key, row) {
+        return !!session.rows && session.rows[key] === row.op_id;
+    }
+
+    /* No base at Edit: every changed unit is measured from a pair read at Save. */
+    const NO_BASE = Object.freeze({ fields: Object.freeze({}), sources: null, targets: null });
+
+    async function measuredUnits(argumentId, form, session, operations) {
+        const shown = session.shown;
+        const base = session.base || NO_BASE;
+        let current;
+        const now = async function () {
+            if (current === undefined) {
+                try { current = await acknowledgedArgumentBase(argumentId, operations); }
+                catch (_e) { current = null; }
+            }
+            return current;
+        };
+        const units = [];
+        for (const field of FIELDS) {
+            if (form.fields[field] === shown.fields[field]) continue;
+            const row = newestUnsettled(operations, 'SET_ARGUMENT_FIELD', argumentId,
+                op => op.payload && op.payload.field === field);
+            const same = (a, b) => canonicalFieldValue(field, a) === canonicalFieldValue(field, b);
+            const pick = candidates => provenBase(shown.fields[field], row, row && row.payload.value,
+                candidates, pair => pair.value, same, !!row && rowOpened(session, field, row));
+            let measured = pick([base.fields[field]]);
+            if (!measured) {
+                const read = await now();
+                measured = pick([base.fields[field], read && read.fields[field]]);
+            }
+            units.push({ field, measured, expected: rowStamp(row) });
+        }
+        for (const unit of LIST_UNITS) {
+            if (unit.same(form[unit.name], shown[unit.name])) continue;
+            const row = newestUnsettled(operations, unit.operation, argumentId, () => true);
+            const pick = candidates => provenBase(shown[unit.name], row, row && row.payload[unit.name],
+                candidates, pair => pair[unit.name], unit.same, !!row && rowOpened(session, unit.name, row));
+            let measured = pick([base[unit.name]]);
+            if (!measured) {
+                const read = await now();
+                measured = pick([base[unit.name], read && read[unit.name]]);
+            }
+            units.push({ list: unit, measured, expected: rowStamp(row) });
+        }
+        return units;
     }
 
     /**
      * Persist one editor draft through the existing durable writers.
      *
-     * Compares against the acknowledged base and pending intent. Only dirty
-     * scalar fields and dirty source/target aggregates are written. A partial
-     * failure still attempts every dirty unit, then throws the first error.
+     * `session` is what prksPrepareArgumentEdit returned when the editor
+     * opened. Only the units the draft changes from the form it opened on
+     * are written, each from a base that proves what the editor showed (see
+     * provenBase). A partial failure still attempts every changed unit, then
+     * throws the first error. The session records each unit it wrote as
+     * shown, so a retry from the same editor sends only the units that failed.
      */
-    async function commitArgumentEditorDraft(argumentId, draft) {
-        const src = draft && typeof draft === 'object' ? draft : {};
-        const fields = {
-            name: src.name == null ? '' : String(src.name),
-            kind: src.kind === 'stance' ? 'stance' : 'argument',
-            main_text: src.main_text == null ? '' : String(src.main_text),
+    /* What this session wrote is what the form now shows. */
+    function pinRow(session, key, row) {
+        if (!session.rows) session.rows = {};
+        session.rows[key] = row && row.op_id ? row.op_id : null;
+    }
+
+    async function commitArgumentEditorDraft(argumentId, draft, session) {
+        const unavailable = function () {
+            const error = new Error(
+                'This Argument cannot be safely saved because this device does not know its revision. Open it once while connected to PRKS and try again.');
+            error.prksArgumentUnavailable = true;
+            return error;
         };
-        const targets = canonicalTargetRows(src.targets).filter(function (row) {
-            return row.id;
-        });
-        const sources = canonicalSourceRows(src.sources).filter(function (row) {
-            return row.work_id;
-        });
+        if (!session || session.argument_id !== argumentId || !session.shown) throw unavailable();
+        const form = editorForm(draft);
         const operations = root.prksSync && root.prksSync.store
             ? await root.prksSync.store.listOperations() : [];
-        const base = await acknowledgedArgumentBase(argumentId, operations);
-        if (!base) {
-            const unavailable = new Error(
-                'This Argument cannot be safely saved because this device does not know its revision. Open it once while connected to PRKS and try again.');
-            unavailable.prksArgumentUnavailable = true;
-            throw unavailable;
-        }
-        const changes = dirtyArgumentFields(argumentId, fields, base.fields, operations);
-        const dirtyTargets = dirtyArgumentTargets(argumentId, targets, base.targets, operations);
-        const dirtySources = dirtyArgumentSources(argumentId, sources, base.sources, operations);
+        const units = await measuredUnits(argumentId, form, session, operations);
+        /* With no base at Edit, an unproved unit is one this device cannot
+         * place, not one known to have changed elsewhere. */
+        if (units.some(unit => !unit.measured)) throw session.base ? changedElsewhere() : unavailable();
+        const { shown } = session;
         const failures = [];
-        for (const field of Object.keys(changes)) {
+        for (const unit of units) {
             try {
-                await saveArgumentFieldsDurably(argumentId,
-                    { [field]: changes[field] }, { [field]: base.fields[field] });
-            } catch (error) { failures.push(error); }
-        }
-        if (dirtyTargets) {
-            try { await setArgumentTargetsDurably(argumentId, targets, base.targets); }
-            catch (error) { failures.push(error); }
-        }
-        if (dirtySources) {
-            try { await setArgumentSourcesDurably(argumentId, sources, base.sources); }
-            catch (error) { failures.push(error); }
+                if (unit.field) {
+                    const written = await saveArgumentFieldsDurably(argumentId,
+                        { [unit.field]: form.fields[unit.field] }, { [unit.field]: unit.measured },
+                        { [unit.field]: unit.expected });
+                    shown.fields[unit.field] = form.fields[unit.field];
+                    const row = (written || []).find(op => op && op.payload && op.payload.field === unit.field);
+                    pinRow(session, unit.field, row);
+                } else {
+                    const row = await unit.list.write(argumentId, form[unit.list.name], unit.measured, unit.expected);
+                    shown[unit.list.name] = form[unit.list.name];
+                    pinRow(session, unit.list.name, row);
+                }
+            } catch (error) {
+                /* The queue moved between the read the unit was measured on
+                 * and the write: what the editor showed is not proven. */
+                failures.push(error && error.prksBusyForeign ? changedElsewhere() : error);
+            }
         }
         if (failures.length) throw failures[0];
         return { id: argumentId };
@@ -722,6 +1005,9 @@
         prksObservedArgumentSources: observedArgumentSources,
         prksObservedArgumentTargets: observedArgumentTargets,
         prksAcknowledgedArgumentBase: acknowledgedArgumentBase,
+        prksUnknownArgumentFields: unknownArgumentFields,
+        prksArgumentChangedElsewhere: changedElsewhere,
+        prksCanonicalArgumentFieldValue: canonicalFieldValue,
         prksDirtyArgumentFields: dirtyArgumentFields,
         prksSameArgumentSources: sameSourceRows,
         prksSameArgumentTargets: sameTargetRows,

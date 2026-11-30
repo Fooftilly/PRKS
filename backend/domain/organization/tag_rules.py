@@ -23,6 +23,8 @@ Tag is exactly what the Work-Tag family refuses to do when a Tag turns out to
 have been merged.
 """
 
+from typing import Any
+
 from backend.domain.entity_ids import is_distributed
 from backend.domain.organization.tag_color import normalized_tag_color
 
@@ -31,7 +33,7 @@ def canonical_name(value):
     return ("" if value is None else str(value)).strip()
 
 
-def validate_create(op):
+def validate_create(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     if not is_distributed(op["entity_id"], "T"):
@@ -50,7 +52,7 @@ def validate_create(op):
         raise ValueError("INVALID_ENVELOPE") from exc
 
 
-def validate_delete(op):
+def validate_delete(op: dict[str, Any]) -> None:
     if op["payload"] != {}:
         raise ValueError("INVALID_ENVELOPE")
     # Destruction addresses an IDENTITY, not a value: absence is idempotent.
@@ -58,7 +60,7 @@ def validate_delete(op):
         raise ValueError("INVALID_BASE_REVISION")
 
 
-def validate_merge(op):
+def validate_merge(op: dict[str, Any]) -> None:
     if op["base_revision"] is not None:
         raise ValueError("INVALID_BASE_REVISION")
     payload = op["payload"]

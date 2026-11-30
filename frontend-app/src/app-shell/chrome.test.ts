@@ -6,6 +6,13 @@ import navSource from '../../../frontend/js/navigation.js?raw'
 import AppChrome from './AppChrome.vue'
 import { activeNavHref, emptyShellChrome } from './chrome'
 
+/** Classic navigation globals that only this test calls; Vue reads none of them. */
+const classicWindow = window as Window & {
+  prksSyncSidebarActive?: (route: import('./chrome').ShellChromeRoute | null) => void
+  prksSyncNavDisclosures?: (route?: import('./chrome').ShellChromeRoute | null) => void
+  prksNoteShellChrome?: (patch: Partial<import('./chrome').ShellChromeSnapshot>) => void
+}
+
 function installNavigation(): void {
   const loadRoute = new Function(`${routeSource}\nreturn prksRouteModel;`) as () => unknown
   ;(window as Window & { prksRouteModel?: unknown }).prksRouteModel = loadRoute()
@@ -50,12 +57,12 @@ describe('app chrome presentation', () => {
       if (forceOpen === true) document.body.classList.add('prks-sidebar-open')
       else if (forceOpen === false) document.body.classList.remove('prks-sidebar-open')
       else document.body.classList.toggle('prks-sidebar-open')
-      window.prksNoteShellChrome?.({ sidebarOpen: document.body.classList.contains('prks-sidebar-open') })
+      classicWindow.prksNoteShellChrome?.({ sidebarOpen: document.body.classList.contains('prks-sidebar-open') })
     }
     window.prksToggleRightPanelOverlay = (forceOpen) => {
       const open = forceOpen === undefined ? !document.body.classList.contains('prks-right-panel-open') : !!forceOpen
       document.body.classList.toggle('prks-right-panel-open', open)
-      window.prksNoteShellChrome?.({ detailsOpen: open })
+      classicWindow.prksNoteShellChrome?.({ detailsOpen: open })
     }
     wrapper = mount(AppChrome, { attachTo: document.body })
   })
@@ -70,7 +77,7 @@ describe('app chrome presentation', () => {
   })
 
   function publish(hash: string): void {
-    window.prksSyncSidebarActive?.(window.prksParseRoute?.(hash) ?? null)
+    classicWindow.prksSyncSidebarActive?.(window.prksParseRoute?.(hash) ?? null)
   }
 
   function currentLinks(): HTMLAnchorElement[] {
@@ -138,7 +145,7 @@ describe('app chrome presentation', () => {
     expect(document.querySelector('#sidebar a[href="#/people"]')?.getAttribute('aria-current')).toBe('page')
 
     window.prksWriteNavExpandedPref?.('prks.nav.peopleExpanded', true)
-    window.prksSyncNavDisclosures?.()
+    classicWindow.prksSyncNavDisclosures?.()
     await nextTick()
     publish('#/folders')
     await nextTick()
@@ -149,7 +156,7 @@ describe('app chrome presentation', () => {
   it('opens the tiled rail from a full-row disclosure without toggling it shut', async () => {
     document.getElementById('app-container')?.classList.add('app-container--tiled')
     localStorage.setItem('prks.nav.researchExpanded', '1')
-    window.prksSyncNavDisclosures?.()
+    classicWindow.prksSyncNavDisclosures?.()
     await nextTick()
     const research = document.querySelector('[data-nav-disclosure="research"]')
     const list = document.getElementById('prks-nav-research-children')
@@ -286,21 +293,21 @@ describe('app chrome presentation', () => {
 
     const indicator = document.getElementById('prks-connectivity-indicator')
     expect(indicator?.hidden).toBe(true)
-    window.prksNoteShellChrome?.({ connectivity: 'offline' })
+    classicWindow.prksNoteShellChrome?.({ connectivity: 'offline' })
     await nextTick()
     expect(indicator?.hidden).toBe(false)
     expect(indicator?.textContent).toContain('Offline')
-    window.prksNoteShellChrome?.({ connectivity: 'reconnecting' })
+    classicWindow.prksNoteShellChrome?.({ connectivity: 'reconnecting' })
     await nextTick()
     expect(indicator?.textContent).toContain('Reconnecting…')
     expect(indicator?.classList.contains('prks-connectivity-indicator--reconnecting')).toBe(true)
-    window.prksNoteShellChrome?.({ connectivity: 'online' })
+    classicWindow.prksNoteShellChrome?.({ connectivity: 'online' })
     await nextTick()
     expect(indicator?.hidden).toBe(true)
 
     const cue = document.getElementById('prks-sync-queue-cue')
     expect(cue?.hidden).toBe(true)
-    window.prksNoteShellChrome?.({ syncQueue: { count: 2, ariaLabel: '2 changes queued' } })
+    classicWindow.prksNoteShellChrome?.({ syncQueue: { count: 2, ariaLabel: '2 changes queued' } })
     await nextTick()
     expect(cue?.hidden).toBe(false)
     expect(cue?.getAttribute('aria-label')).toBe('2 changes queued')
@@ -321,7 +328,7 @@ describe('app chrome presentation', () => {
     expect(opened).toEqual(['settings-modal'])
     expect(diagClicks).toBe(1)
 
-    window.prksNoteShellChrome?.({ processingCount: 3 })
+    classicWindow.prksNoteShellChrome?.({ processingCount: 3 })
     await nextTick()
     const badge = document.querySelector('[data-prks-role="nav-processing-badge"] .prks-nav-attention')
     expect(badge?.textContent).toBe('3')

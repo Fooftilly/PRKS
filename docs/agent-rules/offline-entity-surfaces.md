@@ -249,11 +249,20 @@ gap — while `first_name`/`last_name`/`credit_name` stay optional, since any of
 them may legitimately be empty. The same rule is why targets need a `type` and
 responses a valid `kind`.
 
-Argument mutation controls remain live offline. An acknowledged edit needs the
-cached entity plus its cached sync-state revisions; without those, saving is
-refused as an unknown-base condition rather than guessing revision zero. Opening
-the editor online warms that sync state so a later disconnect is safe. A pending
-local construction needs no server read. Pending/syncing deletes tombstone the
+Argument mutation controls remain live offline. Edit pins a session when it
+opens (`prksPrepareArgumentEdit`): the form the editor shows and the base read
+then. Opened online, the base is each field's value/revision pair read together
+and kept in `argument-edit-base`, so a later disconnect is safe. Offline, a
+field's base is that pair where the cached detail shows its value. A Save writes
+only what the draft changes from the pinned form, measured from the pinned base,
+and refuses a changed field or list whose shown value the base cannot prove as
+changed elsewhere. A pending edit the form showed is measured from its own
+base revision while unsent, and from its acknowledged pair once acknowledged
+before Save; a retry after a partial Save sends only the units that failed.
+With no base when Edit opened, a Save measures each changed unit from a pair
+read at Save; with no base then either, saving is refused as an unknown-base
+condition rather than guessing revision zero. A pending local construction needs
+no server read. Pending/syncing deletes tombstone the
 record; a canonical refusal restores it while Diagnostics retains the conflict.
 Pending names overlay Position rows, Argument target/response rows, pickers, and
 existing Graph nodes. Graph topology is never invented from pending state.

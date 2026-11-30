@@ -7,6 +7,7 @@ table is shared. Canonical writes share the caller's transaction so one
 and Tag delete.
 """
 import json
+from typing import Any
 
 MAX_TAG_ID_CHARS = 200
 
@@ -15,7 +16,7 @@ def scope_key(folder_id, tag_id):
     return json.dumps([folder_id, tag_id], ensure_ascii=True, separators=(",", ":"))
 
 
-def validate(op):
+def validate(op: dict[str, Any]) -> None:
     """Folder-Tag payload and concurrency rules (same posture as Work-Tag)."""
     payload = op["payload"]
     if set(payload) != {"tag_id"}:
