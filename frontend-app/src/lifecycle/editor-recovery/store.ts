@@ -206,6 +206,7 @@ function clonePipeline(pipeline: DraftPipeline | null): DraftPipeline | null {
     ...pipeline,
     blockedBase: pipeline.blockedBase ? { ...pipeline.blockedBase } : null,
     ownQueued: pipeline.ownQueued ? { ...pipeline.ownQueued, base: { ...pipeline.ownQueued.base } } : null,
+    ...(pipeline.saving !== undefined ? { saving: pipeline.saving ? { ...pipeline.saving } : null } : {}),
   }
 }
 
@@ -661,6 +662,7 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
             }
             const created = newRecord(entry.draftId, lineage, entry.generation, entry.body.length)
             created.createdAt = entry.lineage.createdAt
+            created.pipeline = clonePipeline(entry.lineage.pipeline ?? null)
             created.emergencySource = payload.pageInstanceId
             putPair(tx, created, entry.body)
             return done('created')
@@ -688,6 +690,9 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
               updatedAt: now(),
               ...(entry.lineage
                 ? { base: { ...entry.lineage.base }, owner: { ...record.owner, paneId: entry.lineage.owner.paneId } }
+                : {}),
+              ...(entry.lineage && entry.lineage.pipeline !== undefined
+                ? { pipeline: clonePipeline(entry.lineage.pipeline) }
                 : {}),
             },
             entry.body,
