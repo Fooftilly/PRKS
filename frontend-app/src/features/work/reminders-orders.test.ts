@@ -124,6 +124,9 @@ let ctx: Ctx | null = null
 /** A field was bound again on unsaved text since the last edit: what #1583 strands. */
 let rebound = false
 
+/** The last mid-write unload went while a recovery transaction was open. */
+let openWrite = false
+
 /* The save debounce and the busy retry's timer fire only through the
  * `autosave` and `retry` events, so a generated order is replayable. */
 function holdEditorTimers(owner: Ctx) {
@@ -217,6 +220,7 @@ async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
       const before = idb.log.length
       void recovery?.flush()
       for (let i = 0; i < 400 && !idb.log.slice(before).some((tx) => tx.mode === 'readwrite'); i++) await Promise.resolve()
+      openWrite = idb.log.slice(before).some((tx) => tx.mode === 'readwrite')
     }
   }
   page!.window.dispatchEvent(new Event('pagehide'))
@@ -519,8 +523,15 @@ async function drain(w: World) {
     const queued = !!oldestRow((r) => r.status === 'pending')
     idle = !queued && !armed && !retryArmed() && heldReads.length === 0 && !liveSession()?.promise
     if (idle && server.text === w.typed) return
-    // A refused row waits for the user, and the newest text may wait behind it.
-    if (w.conflicted && round > 2) return
+    if (w.conflicted && round > 2) {
+      // Nothing stays in flight. A retry may stay armed only as the wait behind the refused row.
+      expect(liveSession()?.promise ?? null, `${w.trace.join(' ')}: a save stays in flight after the drain`).toBe(null)
+      if (retryArmed()) {
+        expect([observe().status, liveRows().some((r) => r.status === 'conflict')], `${w.trace.join(' ')}: an armed retry waits behind the refused row`)
+          .toEqual(['Still syncing — wait or resolve the conflict in Diagnostics', true])
+      }
+      return
+    }
   }
   expect(idle, `${w.trace.join(' ')}: the drain ends with nothing armed, queued or in flight`).toBe(true)
 }
@@ -635,6 +646,7 @@ beforeEach(() => {
   heldReads = []
   ctx = null
   rebound = false
+  openWrite = false
   resetPage()
   startPage()
 })
@@ -689,6 +701,7 @@ describe('Work Reminders sequences', () => {
   for (const leave of ['reload', 'close-tab', 'reload-mid-write', 'close-tab-commit-fails'] as const) {
     it(`#474 restores text typed just before a ${leave}`, async () => {
       expect((await runOrder(fixed(['edit', leave]))).review).toEqual([])
+      if (leave === 'reload-mid-write') expect(openWrite, 'the page went while the recovery write was open').toBe(true)
     })
   }
 
