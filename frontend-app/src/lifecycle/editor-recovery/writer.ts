@@ -1021,6 +1021,7 @@ export function createWriterRegistry(options: WriterRegistryOptions): WriterRegi
         createdAt: this.lineageCreatedAt,
         owner: { runtimeId: claim ? claim.runtimeId : null, pageInstanceId: identity.pageInstanceId, paneId: this.paneId },
         base: { ...this.base },
+        pipeline: this.pipelineState,
       }
       return entry
     }
