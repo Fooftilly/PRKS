@@ -23,6 +23,7 @@ from backend.storage.objects import (
     ObjectIntegrityError,
     ObjectNotFound,
     StorageKey,
+    WriteSink,
 )
 from tests.storage_backend_contract import StorageBackendContract, _writer
 
@@ -76,7 +77,7 @@ class TestLocalSpecifics(LocalStorageTestCase):
         self.backend.put_new(self.key, _writer(b"x"))
         self.backend.replace(self.key, _writer(b"y"))
 
-        def boom(stream):
+        def boom(stream: WriteSink) -> None:
             stream.write(b"z")
             raise RuntimeError("fail")
 

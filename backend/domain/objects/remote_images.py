@@ -43,7 +43,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, BinaryIO, Callable, LiteralString, Optional, Union
+from typing import TYPE_CHECKING, Any, Callable, LiteralString, Optional, Union
 from urllib.parse import unquote
 
 from backend.db.database import Database
@@ -69,6 +69,7 @@ from backend.storage.objects import (
     ObjectNotFound,
     StorageObjectError,
     validate_key_name,
+    WriteSink,
 )
 
 # The longer edge of a saved copy: enough for a figure across a wide note.
@@ -206,7 +207,7 @@ def store(storage: StorageBackend, image: PortraitImage) -> StoredObject:
         raise ValueError("a saved image is WebP or JPEG bytes of the subtype it names")
     key = new_key(subtype)
 
-    def write(stream: BinaryIO) -> None:
+    def write(stream: WriteSink) -> None:
         stream.write(image.body)
 
     info = storage.put_new(key, write)

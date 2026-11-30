@@ -25,7 +25,6 @@ import os
 import shutil
 import tempfile
 from dataclasses import dataclass
-from typing import BinaryIO
 
 from backend.domain.objects.lifecycle import StoredObject
 from backend.runtime.log_safety import safe_error_type, safe_log_label
@@ -39,6 +38,7 @@ from backend.storage.objects import (
     StorageObjectError,
     Writer,
     mint_name,
+    WriteSink,
 )
 
 LOGGER = logging.getLogger("prks.objects")
@@ -106,7 +106,7 @@ def _linearized(storage: StorageBackend, source: StoredObject, file_name: str,
             if not written:
                 return None, reason
 
-            def copy(sink: BinaryIO) -> None:
+            def copy(sink: WriteSink) -> None:
                 with open(out, "rb") as handle:
                     shutil.copyfileobj(handle, sink, IO_CHUNK_SIZE)
 

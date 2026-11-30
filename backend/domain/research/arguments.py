@@ -465,7 +465,7 @@ def _clean_sources(scope: LibraryScope, argument_id: str, raw_sources: Any, held
         seen.add(work_id)
         if work_id not in works:
             raise ResearchError("work_not_found", "Source Work not found.", 404)
-        cleaned.append((work_id, research_rules._pages(raw.get("pages"))))
+        cleaned.append((work_id, research_rules.canonical_pages(raw.get("pages"))))
     return _pin(scope, argument_id, cleaned)
 
 
@@ -493,7 +493,7 @@ def _clean_versioned(raw_sources: list[Any], held: Held) -> list[Citation]:
                 raise _refuse(_VERSION_NOT_FOUND)
             if held.versions[pin] != work_id:
                 raise _refuse(_VERSION_MISMATCH)
-        citation = Citation(work_id, pin, research_rules._pages(raw.get("pages")))
+        citation = Citation(work_id, pin, research_rules.canonical_pages(raw.get("pages")))
         if citation in seen:
             raise ResearchError("invalid_sources", "Duplicate citation.")
         seen.add(citation)

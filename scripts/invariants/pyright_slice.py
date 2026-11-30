@@ -42,6 +42,7 @@ PYRIGHT_TYPED_SLICE_STRICT = (
     "backend/api/citation_styles.py",
     "backend/api/tags.py",
     "backend/api_contract/__init__.py",
+    "backend/api_contract/citations.py",
     "backend/api_contract/errors.py",
     "backend/api_contract/jobs.py",
     "backend/api_contract/performance.py",
@@ -137,6 +138,7 @@ PYRIGHT_TYPED_SLICE_STRICT = (
     "backend/storage/distribution.py",
     "backend/storage/errors.py",
     "backend/storage/file_lock.py",
+    "backend/storage/objects.py",
     "backend/storage/paths.py",
     "backend/storage/preflight.py",
     "backend/storage/resolver.py",
@@ -151,6 +153,9 @@ PYRIGHT_TYPED_SLICE_STRICT = (
     "backend/sync/handlers/person.py",
     "backend/sync/handlers/person_group.py",
     "backend/sync/handlers/work_role.py",
+    "backend/sync/handlers/argument.py",
+    "backend/sync/handlers/concept.py",
+    "backend/sync/handlers/position.py",
     "backend/domain/organization/tag_color.py",
     "backend/server.py",
     "backend/web/routing.py",
@@ -168,6 +173,10 @@ PYRIGHT_TYPED_SLICE_STRICT = (
     "backend/sync/envelope.py",
     "backend/sync/protocol.py",
     "backend/sync/handlers/pdf_annotation.py",
+    "backend/sync/handlers/folder.py",
+    "backend/sync/handlers/playlist.py",
+    "backend/sync/handlers/tag.py",
+    "backend/sync/handlers/tag_link.py",
 )
 # "basic" is no longer accepted: the slice was raised to "standard" in #69
 # slice 6, and a lower mode would silently drop the checks that added.

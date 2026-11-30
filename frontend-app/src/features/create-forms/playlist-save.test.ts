@@ -59,8 +59,6 @@ describe('playlist save gate', () => {
       addWorkToPlaylist: async (playlistId: string, workId: string) => {
         attached.push({ playlistId, workId })
       },
-      refreshSelects: async () => {},
-      refreshAllSelects: async () => {},
       takeIndexCreateTabId: () => '',
       returnToWorkModal: () => false,
       closeModals: () => {
@@ -130,8 +128,6 @@ describe('playlist save gate', () => {
       addWorkToPlaylist: async () => {
         attached += 1
       },
-      refreshSelects: async () => {},
-      refreshAllSelects: async () => {},
       takeIndexCreateTabId: () => 'tab',
       returnToWorkModal: () => false,
       closeModals: () => {
@@ -180,8 +176,6 @@ describe('playlist save gate', () => {
       addWorkToPlaylist: async () => {
         throw new Error('must not attach')
       },
-      refreshSelects: async () => {},
-      refreshAllSelects: async () => {},
       takeIndexCreateTabId: () => 'stolen',
       returnToWorkModal: () => false,
       closeModals: () => {

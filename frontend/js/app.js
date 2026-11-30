@@ -2803,6 +2803,18 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     if (sameWorkDetail && typeof prksRetainWorkMetaEditAcrossRefresh === 'function') {
         prksRetainWorkMetaEditAcrossRefresh(ctx, previousWorkMetaEditing, previousWorkMetaSaved);
     }
+    /* The same Person's editor too, so its reload warning holds through the
+     * awaited reads (#1553). An unavailable Person or a failed route clears it. */
+    const samePersonDetail = !!(
+        samePeopleWorkspace &&
+        route.name === 'person' &&
+        previousPersonId &&
+        route.params &&
+        String(route.params.personId) === previousPersonId
+    );
+    if (samePersonDetail && typeof prksRetainPersonEditAcrossRefresh === 'function') {
+        prksRetainPersonEditAcrossRefresh(ctx, previousPersonEditing, previousPersonDraft, previousPersonWorksEditing);
+    }
     const routeAbort = ctx.abortController;
     const routeSignal = routeAbort && routeAbort.signal;
     const stale = function () {
@@ -4509,9 +4521,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 }
                 if (resolvedPerson.unavailable) {
                     ctx.setEntity('person', null);
-                    ctx.ui.personDetailEditing = false;
-                    ctx.ui.personProfileDraft = null;
-                    ctx.ui.personWorksEditing = false;
+                    if (typeof prksRetainPersonEditAcrossRefresh === 'function') {
+                        prksRetainPersonEditAcrossRefresh(ctx, false, null, false);
+                    } else {
+                        ctx.ui.personDetailEditing = false;
+                        ctx.ui.personProfileDraft = null;
+                        ctx.ui.personWorksEditing = false;
+                    }
                     prksPresentVueRoute(ctx, contentDiv, 'person', {
                         availability: 'unavailable',
                         person: null,
@@ -4602,6 +4618,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     } catch (_e) {
         if (stale()) return;
         if (typeof prksIsAbortError === 'function' && prksIsAbortError(_e)) return;
+        /* A Person editor kept for the refresh goes with the page it belonged to. */
+        if (samePersonDetail && typeof prksRetainPersonEditAcrossRefresh === 'function') {
+            prksRetainPersonEditAcrossRefresh(ctx, false, null, false);
+        }
         /* Retained Vue surfaces skip beginRoute dismiss. An error path that
          * replaces contentDiv must still tear them down so unmount/cleanup run. */
         const retainedRouteSurface =
@@ -5086,15 +5106,6 @@ function initForms() {
                     } catch (_e) {}
                 }
                 if (pending) window.__prksPendingPlaylistAttach = null;
-                // Refresh select controls only when the captured Work panel
-                // still owns the attachment. A stale opener must not repaint
-                // whichever pane is focused now.
-                if (attachedWork && typeof window.__prksRefreshPlaylistSelects === 'function') {
-                    await window.__prksRefreshPlaylistSelects(newId);
-                }
-                if (attachedWork && typeof window.__prksRefreshAllPlaylistSelects === 'function') {
-                    await window.__prksRefreshAllPlaylistSelects(newId);
-                }
                 // Navigate only when playlist creation came from the playlists index (not from New File flow).
                 const createTabId = typeof window.prksTakePlaylistIndexCreateTabId === 'function'
                     ? window.prksTakePlaylistIndexCreateTabId()

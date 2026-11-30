@@ -23,8 +23,6 @@ interface PlaylistWindow {
   closeModals?: () => void
   prksCapturedWorkPanelStill?: (pending: PlaylistPending | null | undefined) => boolean
   addWorkToPlaylist?: (playlistId: string, workId: string, still: () => boolean) => Promise<unknown>
-  __prksRefreshPlaylistSelects?: (playlistId: string) => Promise<void>
-  __prksRefreshAllPlaylistSelects?: (playlistId: string) => Promise<void>
   prksTakePlaylistIndexCreateTabId?: () => string
   __prksReturnToWorkModalAfterPlaylist?: boolean
   prksNavigate?: (hash: string, options?: { tabId?: string }) => void
@@ -76,16 +74,6 @@ async function onSave(): Promise<void> {
     addWorkToPlaylist: (playlistId, workId, still) => {
       if (typeof w.addWorkToPlaylist !== 'function') return Promise.resolve()
       return w.addWorkToPlaylist(playlistId, workId, still)
-    },
-    refreshSelects: async (playlistId) => {
-      if (typeof w.__prksRefreshPlaylistSelects === 'function') {
-        await w.__prksRefreshPlaylistSelects(playlistId)
-      }
-    },
-    refreshAllSelects: async (playlistId) => {
-      if (typeof w.__prksRefreshAllPlaylistSelects === 'function') {
-        await w.__prksRefreshAllPlaylistSelects(playlistId)
-      }
     },
     takeIndexCreateTabId: () =>
       typeof w.prksTakePlaylistIndexCreateTabId === 'function' ? w.prksTakePlaylistIndexCreateTabId() : '',

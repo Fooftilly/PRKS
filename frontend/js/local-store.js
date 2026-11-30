@@ -329,6 +329,27 @@
     const ARGUMENT_FIELDS = Object.freeze(['name', 'kind', 'main_text']);
     const ARGUMENT_KINDS = Object.freeze(['argument', 'stance']);
 
+    /* What the server stores for one source or target row
+     * (`argument_rules`: ids and pages stripped). The store writer and the
+     * editor session both measure a list through these, so a row the store
+     * canonicalized still proves the form that showed it. */
+    function argumentSourceRow(raw) {
+        const row = raw && typeof raw === 'object' ? raw : {};
+        return {
+            work_id: String(row.work_id == null ? '' : row.work_id).trim(),
+            pages: String(row.pages == null ? '' : row.pages).trim(),
+        };
+    }
+
+    function argumentTargetRow(raw) {
+        const row = raw && typeof raw === 'object' ? raw : {};
+        return {
+            type: String(row.type == null ? '' : row.type),
+            id: String(row.id == null ? '' : row.id).trim(),
+            verdict_id: String(row.verdict_id == null ? '' : row.verdict_id).trim(),
+        };
+    }
+
     /* Mirrors `backend/domain/research/argument_rules.MAX_SOURCES` / `MAX_TARGETS`. Each list
      * travels as ONE payload -- that is what makes it an aggregate -- so what
      * it can name is bounded by what an envelope may carry. */
@@ -715,8 +736,14 @@
         return found;
     }
 
-    /** Thrown for anything the caller could have prevented; carries a code. */
+    /** @typedef {Error & {prksLocalStoreCode?: string, prksLocalStoreAbsent?: boolean}} LocalStoreError */
+
+    /**
+     * Thrown for anything the caller could have prevented; carries a code.
+     * @returns {LocalStoreError}
+     */
     function localStoreError(code, message) {
+        /** @type {LocalStoreError} */
         const err = new Error(message);
         err.prksLocalStoreCode = code;
         return err;
@@ -3300,13 +3327,13 @@
                     (raw.type !== 'position' && raw.type !== 'argument')) {
                     throw localStoreError('invalid_envelope', 'Invalid argument target.');
                 }
-                const key = raw.type + ':' + raw.id.trim();
+                const row = argumentTargetRow(raw);
+                const key = row.type + ':' + row.id;
                 if (seen.indexOf(key) !== -1) {
                     throw localStoreError('invalid_envelope', 'Duplicate argument target.');
                 }
                 seen.push(key);
-                out.push({ type: raw.type, id: raw.id.trim(),
-                           verdict_id: raw.verdict_id.trim() });
+                out.push(row);
             }
             return out;
         }
@@ -3322,13 +3349,12 @@
                 if (!isPlainObject(raw) || !isNonBlankString(raw.work_id)) {
                     throw localStoreError('invalid_envelope', 'Invalid argument source.');
                 }
-                const wid = raw.work_id.trim();
-                if (seen.indexOf(wid) !== -1) {
+                const row = argumentSourceRow(raw);
+                if (seen.indexOf(row.work_id) !== -1) {
                     throw localStoreError('invalid_envelope', 'Duplicate source Work.');
                 }
-                seen.push(wid);
-                const pages = raw.pages == null ? '' : String(raw.pages).trim();
-                out.push({ work_id: wid, pages: pages });
+                seen.push(row.work_id);
+                out.push(row);
             }
             return out;
         }
@@ -3410,8 +3436,33 @@
         }
 
         /** One Save, however many of an Argument's fields it touched. */
-        function saveArgumentFields(argumentId, changes, base) {
-            if (!isNonBlankString(argumentId) || !isPlainObject(changes) || !isPlainObject(base)) {
+        /* An editor session names the unsent row it measured from, as the
+         * row's stamp (`argumentRowStamp`), or null for none. Checked here,
+         * in the transaction that replaces it: a row another tab queued,
+         * one that settled, or one another tab coalesced in place since the
+         * session read the queue is not the editor's to replace. A source
+         * row a pending Work deletion waits on keeps its op_id when it is
+         * coalesced, so the stamp holds its base revision and payload too. */
+        function assertExpectedArgumentRow(existing, expected, what) {
+            if (expected === undefined) return;
+            if (existing ? (expected !== null && expected.op_id === existing.op_id &&
+                    expected.base_revision === existing.base_revision &&
+                    expected.payload === JSON.stringify(existing.payload)) : expected === null) return;
+            throw Object.assign(localStoreError('scope_busy',
+                'Another edit of this argument\u2019s ' + what + ' was queued since the editor read it.'),
+            { prksBusyForeign: true });
+        }
+
+        function validExpected(expected) {
+            return expected === undefined || expected === null || (isPlainObject(expected) &&
+                isNonBlankString(expected.op_id) && typeof expected.payload === 'string' &&
+                (expected.base_revision === null || Number.isSafeInteger(expected.base_revision)));
+        }
+
+        function saveArgumentFields(argumentId, changes, base, expected) {
+            if (!isNonBlankString(argumentId) || !isPlainObject(changes) || !isPlainObject(base) ||
+                (expected !== undefined && (!isPlainObject(expected) ||
+                    !Object.keys(expected).every(field => validExpected(expected[field]))))) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Invalid argument save.'));
             }
@@ -3450,6 +3501,8 @@
                         const existing = rows.find(r => r.operation === 'SET_ARGUMENT_FIELD' &&
                             r.entity_type === 'argument' && r.entity_id === argumentId &&
                             r.payload.field === field && r.status !== STATUS_ACKNOWLEDGED);
+                        assertExpectedArgumentRow(existing, expected && Object.prototype.hasOwnProperty
+                            .call(expected, field) ? expected[field] : undefined, 'field');
                         if (existing) {
                             if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                                 throw localStoreError('scope_busy',
@@ -3479,8 +3532,8 @@
          * ORDERED, unlike a Concept's parents: the same Works in a different
          * order is a different list, so equality here compares positions too.
          */
-        function setArgumentSources(argumentId, sources, observed) {
-            if (!isNonBlankString(argumentId) || !isPlainObject(observed) ||
+        function setArgumentSources(argumentId, sources, observed, expected) {
+            if (!isNonBlankString(argumentId) || !isPlainObject(observed) || !validExpected(expected) ||
                 !Array.isArray(observed.sources) ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_envelope',
@@ -3509,6 +3562,7 @@
                     const existing = rows.find(r => r.operation === 'SET_ARGUMENT_SOURCES' &&
                         r.entity_type === 'argument' && r.entity_id === argumentId &&
                         r.status !== STATUS_ACKNOWLEDGED);
+                    assertExpectedArgumentRow(existing, expected, 'sources');
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
@@ -3552,8 +3606,8 @@
          * two would let each overwrite the other's half, and the server's
          * acyclicity rule spans both anyway.
          */
-        function setArgumentTargets(argumentId, targets, observed) {
-            if (!isNonBlankString(argumentId) || !isPlainObject(observed) ||
+        function setArgumentTargets(argumentId, targets, observed, expected) {
+            if (!isNonBlankString(argumentId) || !isPlainObject(observed) || !validExpected(expected) ||
                 !Array.isArray(observed.targets) ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_envelope',
@@ -3584,6 +3638,7 @@
                     const existing = rows.find(r => r.operation === 'SET_ARGUMENT_TARGETS' &&
                         r.entity_type === 'argument' && r.entity_id === argumentId &&
                         r.status !== STATUS_ACKNOWLEDGED);
+                    assertExpectedArgumentRow(existing, expected, 'targets');
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
@@ -5131,6 +5186,8 @@
         PRKS_LOCAL_POSITION_FIELDS: POSITION_FIELDS,
         PRKS_LOCAL_ARGUMENT_FIELDS: ARGUMENT_FIELDS,
         PRKS_LOCAL_ARGUMENT_KINDS: ARGUMENT_KINDS,
+        prksArgumentSourceRow: argumentSourceRow,
+        prksArgumentTargetRow: argumentTargetRow,
         PRKS_LOCAL_ARGUMENT_MAX_SOURCES: ARGUMENT_MAX_SOURCES,
         PRKS_LOCAL_ARGUMENT_MAX_TARGETS: ARGUMENT_MAX_TARGETS,
         PRKS_LOCAL_CONCEPT_FIELDS: CONCEPT_FIELDS,

@@ -32,7 +32,7 @@ import re
 import shutil
 import subprocess
 import threading
-from typing import Any, BinaryIO, Callable, Optional, TypeVar
+from typing import Any, Callable, Optional, TypeVar
 from unittest import mock
 
 from backend.domain.objects import ingest
@@ -42,7 +42,7 @@ from backend.pdf.pdf_text import same_pages_bounded
 from backend.jobs import queue
 from backend.jobs.handlers import REGISTRY
 from backend.jobs.runner import Outcome, run_job
-from backend.storage.objects import LocalFilesystemStorage
+from backend.storage.objects import LocalFilesystemStorage, WriteSink
 from tests.pdf_corpus import CORPUS, DUPLICATE_ANNOTATION_ID, MARKER, PDF_ENCRYPT_AES_256, Case
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_http_processing import ProcessingHttpTestCase
@@ -246,7 +246,7 @@ class AdversarialPdfCorpusTests(ProcessingHttpTestCase):
 
     def check_linearize(self, case: Case, data: bytes, linearized: bool) -> None:
         """Pin PRKS_PDF_LINEARIZE for each store, so the host's own setting cannot decide the answer."""
-        def write(handle: BinaryIO) -> None:
+        def write(handle: WriteSink) -> None:
             handle.write(data)
 
         def store(setting: str) -> ingest.IngestedPdf:

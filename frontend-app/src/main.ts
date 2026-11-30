@@ -20,6 +20,7 @@ import { registerSettingsNavigationBridge } from './features/settings/navigation
 import { registerProgressBridge } from './features/progress/session'
 import { registerWorkPanelReadBridge } from './features/work/panel-session'
 import { registerWorkMetadataEditorBridge } from './features/work/metadata-session'
+import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
 import { registerResearchNotesRecoveryBridge } from './features/work/research-notes-recovery'
@@ -62,6 +63,7 @@ registerPeopleBridge(window)
 registerPersonGroupsBridge(window)
 registerWorkPanelReadBridge(window)
 registerWorkMetadataEditorBridge(window)
+registerPageLeaveGuardBridge(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
 registerResearchNotesRecoveryBridge(window)

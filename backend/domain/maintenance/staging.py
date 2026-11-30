@@ -68,6 +68,7 @@ from backend.storage.objects import (
     StorageBackend,
     StorageKey,
     StorageObjectError,
+    WriteSink,
 )
 
 STAGING_PREFIX = "restore_"
@@ -398,7 +399,7 @@ def _place_object(archive: Archive, storage: StorageBackend, obj_key: StorageKey
         _reuse(storage, obj_key, member, renew)
         return False
 
-    def write(stream: Any) -> None:
+    def write(stream: WriteSink) -> None:
         with archive.open_member(member) as handle:
             while True:
                 chunk = handle.read(IO_CHUNK_SIZE)

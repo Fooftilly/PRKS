@@ -39,12 +39,13 @@ from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.research import rules as research_rules
 from backend.domain.research import arguments
 from backend.domain.research.rules import ResearchError
+from backend.sync.envelope import is_dict, is_list
 from backend.sync.families import Environment, FamilyHandler, Result
 
 _VERSIONED_KEYS = frozenset({"work_id", "manifestation_id", "pages"})
 
 
-def _check_versioned_sources(sources: list[Any]) -> None:
+def _check_versioned_sources(sources: list[object]) -> None:
     """``argument_rules._check_sources_shape`` for a Version-aware list.
 
     Each entry carries all three keys, ``manifestation_id`` a Version id or
@@ -53,9 +54,9 @@ def _check_versioned_sources(sources: list[Any]) -> None:
     """
     if len(sources) > rules.MAX_SOURCES:
         raise ValueError("INVALID_ENVELOPE")
-    seen: set[tuple[str, Any, str]] = set()
+    seen: set[tuple[str, str | None, str]] = set()
     for raw in sources:
-        if not isinstance(raw, dict) or set(raw) != _VERSIONED_KEYS:
+        if not is_dict(raw) or frozenset(raw) != _VERSIONED_KEYS:
             raise ValueError("INVALID_ENVELOPE")
         work_id, pin, pages = raw["work_id"], raw["manifestation_id"], raw["pages"]
         if not isinstance(work_id, str) or not work_id.strip() or work_id != work_id.strip():
@@ -65,7 +66,7 @@ def _check_versioned_sources(sources: list[Any]) -> None:
         if not isinstance(pages, str):
             raise ValueError("INVALID_ENVELOPE")
         try:
-            identity = (work_id, pin, research_rules._pages(pages))
+            identity = (work_id, pin, research_rules.canonical_pages(pages))
         except ResearchError:
             raise ValueError("INVALID_ENVELOPE") from None
         if identity in seen:
@@ -75,22 +76,24 @@ def _check_versioned_sources(sources: list[Any]) -> None:
 
 def validate_create(op: dict[str, Any]) -> None:
     payload = op["payload"]
-    if not isinstance(payload, dict) or not arguments.versioned(payload.get("sources")):
+    sources = payload.get("sources") if is_dict(payload) else None
+    if not is_list(sources) or not arguments.versioned(sources):
         rules.validate_create(op)
         return
     rules.validate_create({**op, "payload": {**payload, "sources": []}})
-    _check_versioned_sources(payload["sources"])
+    _check_versioned_sources(sources)
 
 
 def validate_sources(op: dict[str, Any]) -> None:
     payload = op["payload"]
-    if not isinstance(payload, dict) or not arguments.versioned(payload.get("sources")):
+    sources = payload.get("sources") if is_dict(payload) else None
+    if not is_list(sources) or not arguments.versioned(sources):
         rules.validate_sources(op)
         return
     if set(payload) != {"sources"}:
         raise ValueError("INVALID_ENVELOPE")
     rules.validate_sources({**op, "payload": {"sources": []}})
-    _check_versioned_sources(payload["sources"])
+    _check_versioned_sources(sources)
 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,

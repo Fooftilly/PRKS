@@ -34,7 +34,7 @@ from backend.domain.entity_ids import generate
 from backend.pdf.pdf_materialization import STALE_CODE
 from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
-from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey, WriteSink, Writer
 from tests.pg.test_annotations import HIGHLIGHT, AnnotationTestCase, annotation
 from tests.narrowing import require
 from backend.domain.annotations import annotation_commands
@@ -45,10 +45,10 @@ from tests.acting_context import current_context
 RENDERED = b"%PDF-1.4\n% rendered with the annotation set\n" + b"x" * 512
 
 
-def writing(data: bytes, before: Any = None) -> Any:
+def writing(data: bytes, before: Any = None) -> Writer:
     """A ``Writer`` of ``data``; ``before()`` runs first, while the viewer's bytes arrive."""
 
-    def write(sink: Any) -> None:
+    def write(sink: WriteSink) -> None:
         if before is not None:
             before()
         sink.write(data)
@@ -385,7 +385,7 @@ class FailureTests(MaterializeTestCase):
         canonical = self.edited(work_id)
         before, names = self.asset(work_id), self.names()
 
-        def broken(sink: Any) -> None:
+        def broken(sink: WriteSink) -> None:
             sink.write(RENDERED[:10])
             raise OSError("the upload broke off")
 

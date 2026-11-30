@@ -412,6 +412,29 @@ function prksPersonProfileDraftIsDirty(ctx, person) {
     );
 }
 
+/* The open editor's own draft differs from its session baseline. */
+function prksPersonProfileSessionDirty(ctx, draft) {
+    if (!ctx || ctx.destroyed || !ctx.ui || !ctx.ui.personDetailEditing || ctx.ui.personProfileDraft !== draft) return false;
+    const person = ctx.getEntity ? ctx.getEntity('person') : null;
+    if (person && String(person.id) === String(draft.personId)) return prksPersonProfileDraftIsDirty(ctx, person);
+    /* A refresh cleared the entity; the bound baseline still decides. */
+    return !!draft.fieldBaseline && prksPersonProfileDraftIsDirty(ctx, { id: draft.personId });
+}
+
+/* Holds the browser leave warning exactly while this owner's draft is dirty (#1553). */
+function prksSyncPersonProfileLeaveGuard(ctx) {
+    if (!ctx || typeof prksSyncPageLeave !== 'function') return;
+    const key = 'person-profile:' + String(ctx.tabId);
+    const draft = ctx.ui ? ctx.ui.personProfileDraft : null;
+    if (!draft) {
+        prksReleasePageLeave(key);
+        return;
+    }
+    prksSyncPageLeave(key, prksPersonProfileSessionDirty(ctx, draft), function () {
+        return prksPersonProfileSessionDirty(ctx, draft);
+    });
+}
+
 function prksEnsurePersonProfileDraft(ctx, person) {
     if (!ctx || !ctx.ui || !person || person.id == null) return null;
     const personId = String(person.id);
@@ -451,6 +474,7 @@ function prksBindPersonProfileDraft(ctx, personId, fields, groups, replaceGroups
         });
         draft.baselineGroupIds = (draft.groups || []).map((group) => String(group && group.id));
     }
+    if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     return draft;
 }
 
@@ -553,6 +577,7 @@ function prksSyncPersonProfileDraftFromEditor(ctx, editor, personId, generation)
         const field = editor.querySelector('#' + id);
         if (field) draft[key] = field.value;
     });
+    if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     return true;
 }
 
@@ -605,6 +630,7 @@ function closePersonProfileEdit() {
         ctx.ui.personEditSession = (Number.isFinite(current) ? current : 0) + 1;
         ctx.ui.personDetailEditing = false;
         ctx.ui.personProfileDraft = null;
+        if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     }
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
     prksRefreshPersonDetailMain(ctx);
@@ -909,6 +935,7 @@ function prksFinishPersonProfileSave(ctx, person) {
         ctx.ui.personDetailEditing = false;
         ctx.ui.personProfileDraft = null;
         ctx.ui.personEditSession = prksPersonEditSessionToken(ctx) + 1;
+        if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     }
     if (person && ctx.root && ctx.mounted) renderPersonDetails(ctx, person, ctx.root);
     if (
@@ -1151,6 +1178,7 @@ async function savePersonProfile(personId) {
         if (ctx && ctx.ui && ctx.ui.personProfileDraft === draft) {
             ctx.ui.personDetailEditing = false;
             ctx.ui.personProfileDraft = null;
+            if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
         }
         if (person && root && ctx && ctx.mounted) {
             renderPersonDetails(ctx, person, root);
@@ -1261,6 +1289,7 @@ function prksRetainPersonEditAcrossRefresh(ctx, keepEditing, draft, keepWorksEdi
         ctx.ui.personProfileDraft = null;
     }
     ctx.ui.personWorksEditing = !!keepWorksEditing;
+    if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
 }
 window.prksRetainPersonEditAcrossRefresh = prksRetainPersonEditAcrossRefresh;
 

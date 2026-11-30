@@ -14,6 +14,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import peopleSource from '../../../../frontend/js/components/people.js?raw'
+import peopleGroupsSource from '../../../../frontend/js/components/people-groups.js?raw'
+import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 
 const FIELDS = ['first_name', 'last_name', 'aliases', 'about'] as const
 type Field = (typeof FIELDS)[number]
@@ -22,7 +24,7 @@ type Fields = Record<Field, string>
 type Ctx = {
   tabId: string
   generation: number
-  ui: { personDetailEditing: boolean; personProfileDraft: (Fields & { personId: string }) | null }
+  ui: { personDetailEditing: boolean; personProfileDraft: (Fields & { personId: string; groups?: unknown[] }) | null }
   lastResolvedRoute: { name: string; params: { personId: string } } | null
   setEntity: (type: string, value: unknown) => void
   getEntity: (type: string) => unknown
@@ -39,6 +41,7 @@ type W = Record<string, unknown> & {
   prksBindPersonProfileDraft: (ctx: Ctx, personId: string, fields: Partial<Fields>, groups: unknown[] | null, replace: boolean) => unknown
   prksAssessPersonProfileLeave: (ctx: Ctx) => unknown
   prksRetainPersonEditAcrossRefresh: (ctx: Ctx, keep: boolean, draft: unknown, keepWorks: boolean) => void
+  prksMountPersonProfileGroupPicker: (ctx: Ctx, person: unknown, editor: HTMLElement) => Promise<void>
 }
 const win = window as unknown as W
 
@@ -147,7 +150,6 @@ const RELOAD: Exit = {
   accepts: (o, w) => dirty(w)
     ? sameDraft(o.draft, w.typed) && ((o.prompts === 1 && o.answer === 'stayed') || (o.prompts === 0 && o.answer === null))
     : o.prompts === 0 && o.answer === null && sameDraft(o.draft, server),
-  gap: { issue: '#1553', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && sameDraft(o.draft, server) },
 }
 
 type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced' | 'reload'
@@ -294,6 +296,9 @@ beforeAll(() => {
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(peopleSource)
+  win.eval(peopleGroupsSource)
+  win.prksEffectivePersonGroupCatalogue = async () => [{ id: 'G1', name: 'Ethicists' }]
+  registerPageLeaveGuardBridge(window)
   // The person page paints through Vue; this family checks the draft session only.
   win.renderPersonDetails = () => undefined
   win.updatePanelContent = () => undefined
@@ -328,6 +333,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetPageLeaveGuardForTests()
   win.prksDestroyAllTabContexts()
   document.body.innerHTML = ''
 })
@@ -357,14 +363,38 @@ describe('Person profile defect sequences', () => {
     /^open edit done: done: panel Done asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
     () => runOrder(fixed(['open', 'edit', 'done']), ['#403']))
 
-  // #1553: a reload or tab close drops unsaved profile edits without a warning.
-  // Expected to fail until #1553 lands.
-  knownDefect('#1553 guards unsaved profile edits on reload and tab close',
-    /^open edit reload: reload: reload or tab close warns, or the reopened form keeps the draft; dirty true, showed \{"prompts":0,"answer":null,"draft":\{"first_name":"Hannah","last_name":"Synthetic","aliases":"","about":"Writes on ethics\."\}\}/,
-    () => runOrder(fixed(['open', 'edit', 'reload']), ['#1553']))
+  // #1553: a reload or tab close dropped unsaved profile edits without a warning.
+  it('#1553 guards unsaved profile edits on reload and tab close', () =>
+    runOrder(fixed(['open', 'edit', 'reload'])).then(() => undefined))
+
+  it('stops warning once the editor closes', () =>
+    runOrder(fixed(['open', 'edit', 'cancel', 'done', 'reload'])).then(() => undefined))
 
   it('reopens a clean editor after a reload with what the server has', () =>
     runOrder(fixed(['open', 'edit', 'cancel', 'remote', 'reload'])).then(() => undefined))
+
+  // A Group-only change sets the draft's groups through the Group picker, not the form binding.
+  it('#1553 guards a Group-only profile edit on reload, and not once it is undone', async () => {
+    await runOrder(fixed(['open']))
+    const root = (ctx as unknown as { root: HTMLElement }).root
+    root.innerHTML = `<div class="person-panel-edit" data-person-edit-id="${PERSON}"><div id="pd-group-chips"></div>` +
+      '<input id="pd-group-search"><div id="pd-group-results"></div><input id="pd-group-pick-id"><button id="pd-group-add-btn"></button></div>'
+    await win.prksMountPersonProfileGroupPicker(ctx, person(), root.querySelector('.person-panel-edit') as HTMLElement)
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    ;(root.querySelector('#pd-group-pick-id') as HTMLInputElement).value = 'G1'
+    ;(root.querySelector('#pd-group-add-btn') as HTMLButtonElement).click()
+    await settle()
+    expect(ctx.ui.personProfileDraft!.groups).toEqual([{ id: 'G1', name: 'Ethicists' }])
+    expect(unload(), 'a Group-only edit warns').toBe(true)
+    ;(root.querySelector('.pd-group-chip-remove') as HTMLButtonElement).click()
+    await settle()
+    expect(ctx.ui.personProfileDraft!.groups).toEqual([])
+    expect(unload(), 'the undone Group edit does not warn').toBe(false)
+  })
 
   it('closes a clean editor on Done without asking', async () => {
     const w = await runOrder(fixed(['open', 'edit', 'cancel', 'done']), ['#403'])

@@ -3,7 +3,8 @@
  * (local-store.js), drain (sync-runtime.js) and ACK reconciliation
  * (offline-runtime.js), against a server double that answers as the ledger
  * pinned by tests/pg/test_sync_ledger.py does. Families: Work and Folder Tag
- * links, Folder fields, Playlist fields, Person Group fields, Position fields.
+ * links, Folder fields, Playlist fields, Person Group fields, Position fields,
+ * Argument fields.
  *
  * Playlist edits go through the real caller: an edit session pins its base
  * when it opens (prksPinPlaylistEdit), checks it with pinnedEdits at Save,
@@ -12,7 +13,8 @@
  * through savePersonGroupEditor the same way, from a base pinned by
  * prksPinPersonGroupEditBase. Two tabs share the device's queue and cache,
  * and a session may stay open across drains. Position edits go through the
- * api.js wrapper updatePosition, which reads its base when it saves.
+ * api.js wrapper updatePosition, and Argument edits through the editor's
+ * prksCommitArgumentEditorDraft. Both read their base when they save.
  *
  * Every sequence checks, after each step:
  * - each op_id the server receives was queued by an edit, and a cancelled
@@ -43,6 +45,7 @@ require('../../frontend/js/playlist-state.js');
 require('../../frontend/js/person-state.js');
 require('../../frontend/js/person-group-state.js');
 require('../../frontend/js/position-state.js');
+require('../../frontend/js/argument-state.js');
 globalThis.window = globalThis;
 const { updatePlaylist } = require('../../frontend/js/components/playlists.js');
 require('../../frontend/js/components/people-groups.js');
@@ -62,7 +65,8 @@ const FAULTS = ['none', 'none', 'none', 'lost', 'duplicate', 'unavailable', 'una
 const CACHE_KINDS = ['work', 'work-tag-options', 'folder', 'folder-tag-options', 'folder-state', 'folders:index',
     'playlist', 'playlist-state', 'playlist-edit-base', 'playlists:index',
     'person-group', 'person-group-state', 'person-group-edit-base', 'person-groups:index', 'people:index',
-    'position', 'position-state', 'position-edit-base', 'positions:index', 'research-graph-core'];
+    'position', 'position-state', 'position-edit-base', 'positions:index', 'research-graph-core',
+    'argument', 'argument-state', 'argument-edit-base'];
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
 const PLAYLIST = 'PL-1';
 const PLAYLIST_FIELDS = ['title', 'description'];
@@ -99,6 +103,17 @@ const canonicalPositionValue = (field, value) => {
     const text = String(value == null ? '' : value);
     return field === 'name' ? text.replace(PY_STRIP, '').replace(PY_RUNS, ' ') : text;
 };
+const ARGUMENT = 'A-1';
+const ARGUMENT_FIELDS = ['name', 'kind', 'main_text'];
+/* argument_rules.canonical_wire stores a name as a Position name, a kind
+ * stripped, and a body as typed. The editor saves only `argument` or `stance`. */
+const ARGUMENT_VALUES = { name: POSITION_VALUES.name, kind: ['argument', 'stance'],
+    main_text: POSITION_VALUES.description };
+const canonicalArgumentValue = (field, value) => {
+    const text = String(value == null ? '' : value);
+    if (field === 'kind') return text.replace(PY_STRIP, '');
+    return canonicalPositionValue(field === 'name' ? 'name' : 'description', text);
+};
 
 const tagRow = id => ({ id, name: 'Tag ' + id, color: null, aliases: [] });
 const linkScope = (owner, tag) => owner + ':' + tag;
@@ -106,6 +121,7 @@ const fieldScope = field => 'field:' + field;
 const playlistScope = field => 'playlist:' + field;
 const groupScope = field => 'group:' + field;
 const positionScope = field => 'position:' + field;
+const argumentScope = field => 'argument:' + field;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 /* The text field families whose server stores canonical text. */
@@ -122,6 +138,10 @@ const EDITORS = {
         values: POSITION_VALUES, canonical: canonicalPositionValue, scope: positionScope,
         baseKind: 'position-edit-base', history: server => server.positionHistory,
         held: server => server.position },
+    argument: { label: 'Argument', operation: 'SET_ARGUMENT_FIELD', id: ARGUMENT, fields: ARGUMENT_FIELDS,
+        values: ARGUMENT_VALUES, canonical: canonicalArgumentValue, scope: argumentScope,
+        baseKind: 'argument-edit-base', history: server => server.argumentHistory,
+        held: server => server.argument },
 };
 const editorOf = op => Object.values(EDITORS).find(editor => editor.operation === op.operation) || null;
 
@@ -226,7 +246,8 @@ function createServer() {
     const DECIDE = { SET_FOLDER_FIELD: decideField,
         SET_PLAYLIST_FIELD: op => decideText('playlist', 'playlist_id', op),
         SET_PERSON_GROUP_FIELD: op => decideText('group', 'group_id', op),
-        SET_POSITION_FIELD: op => decideText('position', 'position_id', op) };
+        SET_POSITION_FIELD: op => decideText('position', 'position_id', op),
+        SET_ARGUMENT_FIELD: op => decideText('argument', 'argument_id', op) };
 
     /** One delivery of an envelope: the ledger answers a replay, else the family decides once. */
     function serve(op) {
@@ -275,6 +296,7 @@ function createServer() {
     return { links, fields, playlist: texts.playlist.held, playlistHistory: texts.playlist.history,
         group: texts.group.held, groupHistory: texts.group.history,
         position: texts.position.held, positionHistory: texts.position.history,
+        argument: texts.argument.held, argumentHistory: texts.argument.history,
         ledger, received, applied, reused, serve, remoteEdit };
 }
 
@@ -306,6 +328,7 @@ async function createDevice(server) {
         playlist: (data, op) => offline.reconcilePlaylistField(data, op),
         group: (data, op) => offline.reconcilePersonGroupField(data, op),
         position: (data, op) => offline.reconcilePositionField(data, op),
+        argument: (data, op) => offline.reconcileArgumentField(data, op),
     };
     function family(handler, reconcile) {
         return Object.assign({}, handler, { reconcile: async (data, op) => {
@@ -322,6 +345,7 @@ async function createDevice(server) {
         SET_PLAYLIST_FIELD: family(globalThis.prksPlaylistFieldSyncHandler, reconcilers.playlist),
         SET_PERSON_GROUP_FIELD: family(globalThis.prksPersonGroupFieldSyncHandler, reconcilers.group),
         SET_POSITION_FIELD: family(globalThis.prksPositionFieldSyncHandler, reconcilers.position),
+        SET_ARGUMENT_FIELD: family(globalThis.prksArgumentFieldSyncHandler, reconcilers.argument),
     };
     const device = {
         server, store, cache, factory, delivered, reconcilers,
@@ -424,9 +448,14 @@ async function read(device, part) {
             description: server.position.get('description').value };
         await cache.putEntity('position', POSITION, Object.assign({ arguments: [] }, position));
         await cache.putList('positions:index', [position]);
-        /* A Graph node carries the Position name as its label. */
-        await cache.putEntity('research-graph-core', 'snapshot', { nodes: [{ id: 'position:' + POSITION,
-            type: 'position', record_id: POSITION, label: position.name }], edges: [] });
+        const argument = { id: ARGUMENT, name: server.argument.get('name').value,
+            kind: server.argument.get('kind').value, main_text: server.argument.get('main_text').value };
+        await cache.putEntity('argument', ARGUMENT, Object.assign({ sources: [], targets: [], responses: [] }, argument));
+        /* A Graph node carries the Position or Argument name as its label. */
+        await cache.putEntity('research-graph-core', 'snapshot', { nodes: [
+            { id: 'position:' + POSITION, type: 'position', record_id: POSITION, label: position.name },
+            { id: 'argument:' + ARGUMENT, type: 'argument', record_id: ARGUMENT, label: argument.name }],
+        edges: [] });
     }
     if (wants('projection')) {
         await cache.putEntity('work-tag-options', WORK, options('work', 'work_id', WORK));
@@ -445,6 +474,9 @@ async function read(device, part) {
         await cache.putEntity('position-state', POSITION, { position_id: POSITION, fields: {
             name: { revision: server.position.get('name').revision },
             description: { revision: server.position.get('description').revision } } });
+        await cache.putEntity('argument-state', ARGUMENT, { argument_id: ARGUMENT,
+            fields: Object.fromEntries(ARGUMENT_FIELDS.map(name => [name, { revision: server.argument.get(name).revision }])),
+            sources: { revision: 0 }, targets: { revision: 0 } });
     }
     for (const stale of Array.from(device.remoteSinceRead)) {
         if (wants(stale.split('|')[1])) device.remoteSinceRead.delete(stale);
@@ -564,12 +596,15 @@ async function trackOwed(device, scope) {
 }
 
 /* The form never showed an unsent edit queued after it opened, unless
- * that edit has the text and base it shows: replacing one would drop it. */
-function assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after) {
+ * that edit has the text it shows and the base it saves from: the pinned
+ * revision, or the one the ACK of the pinned edit produced. Replacing any
+ * other would drop it. */
+function assertNoUnseenEditReplaced(device, editor, session, name, shownValue, rows, after) {
+    const pinned = session.pin[name];
+    const bases = pinned ? pinnedBases(device, pinned) : [];
     for (const op of rows) {
         if (after.some(row => row.op_id === op.op_id) || session.seen.includes(op.op_id)) continue;
-        const pinned = session.pin[name];
-        if (editor.canonical(name, op.payload.value) !== shownValue || !pinned || op.base_revision !== pinned.revision) {
+        if (editor.canonical(name, op.payload.value) !== shownValue || !bases.includes(op.base_revision)) {
             throw new Error('a ' + editor.label + ' save replaced an unsent edit its form never showed');
         }
     }
@@ -580,11 +615,16 @@ function assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, aft
  * revision that edit produced: the form showed that edit. A value equal to
  * the shown one at a later revision proves nothing, since another writer
  * may have changed the field in between. */
-function assertSavedFromPinnedBase(device, editor, session, name, rows, after) {
-    const pinned = session.pin[name];
+function pinnedBases(device, pinned) {
     const allowed = [pinned.revision];
     const own = typeof pinned.pendingOp === 'string' ? device.server.ledger.get(pinned.pendingOp) : null;
     if (own && own.body.code === 'ACKNOWLEDGED') allowed.push(own.body.server_revision);
+    return allowed;
+}
+
+function assertSavedFromPinnedBase(device, editor, session, name, rows, after) {
+    const pinned = session.pin[name];
+    const allowed = pinnedBases(device, pinned);
     for (const op of after) {
         if (rows.some(row => row.op_id === op.op_id) || op.operation !== editor.operation) continue;
         if (!allowed.includes(op.base_revision)) {
@@ -634,7 +674,7 @@ async function checkSaved(device, editor, session, name, rows, expected) {
     const after = await device.store.listOperations();
     assertSavedIntent(editor, session, name, expected, rows, after);
     const shownValue = editor.canonical(name, session.shown[name]);
-    assertNoUnseenEditReplaced(editor, session, name, shownValue, rows, after);
+    assertNoUnseenEditReplaced(device, editor, session, name, shownValue, rows, after);
     assertSavedFromPinnedBase(device, editor, session, name, rows, after);
     return trackOwed(device, editor.scope(name));
 }
@@ -706,78 +746,132 @@ async function saveGroup(device, tab, name, choose) {
     return checkSaved(device, EDITORS.group, session, name, rows, expected);
 }
 
-/* A Position save reads its base when it saves. The base MUST be a pair the
+/* The families whose caller reads its base when it saves: no edit session
+ * pins one. `save` is that caller, given the effective detail the form shows. */
+const argumentForm = detail => ({ name: detail.name, kind: detail.kind, main_text: detail.main_text,
+    sources: detail.sources, targets: detail.targets });
+
+const SAVED_AT_SAVE = {
+    position: { id: POSITION, entity: 'position', storeMethod: 'savePositionFields',
+        effective: (detail, rows) => globalThis.prksEffectivePositionDetail(detail, rows),
+        save: (_detail, name, typed) => globalThis.updatePosition(POSITION, { [name]: typed }) },
+    /* The Argument editor builds its form from the detail it shows, then
+     * Edit prepares a session on that form, and Save commits the whole
+     * draft, every field and both lists, against that session. */
+    argument: { id: ARGUMENT, entity: 'argument', storeMethod: 'saveArgumentFields',
+        effective: (detail, rows) => globalThis.prksEffectiveArgumentDetail(detail, rows),
+        open: detail => globalThis.prksPrepareArgumentEdit(ARGUMENT, argumentForm(detail)),
+        save: (detail, name, typed, session) => globalThis.prksCommitArgumentEditorDraft(ARGUMENT,
+            Object.assign(argumentForm(detail), { [name]: typed }), session) },
+};
+
+/* A save that reads its base when it saves. The base MUST be a pair the
  * server held together, and the row MUST be measured from it. With no unsent
  * edit of the field, the base MUST hold what the form shows: the form shows
  * the cached detail, so a base it does not show would decide the edit on a
  * value the user never saw. The save MUST queue the typed value. It MAY
  * leave no row only when it returns to the base and cancels the unsent edit
  * of the field. */
-function assertPositionSaved(device, name, typed, shown, base, rows, after) {
-    const editor = EDITORS.position;
+function assertSavedAtSave(device, editor, name, typed, shown, base, rows, after) {
     const scope = editor.scope(name);
+    const article = /^[AEIOU]/.test(editor.label) ? 'an ' : 'a ';
+    const what = article + editor.label + ' save of ' + name;
     const others = list => JSON.stringify(list.filter(op => scopeOf(op) !== scope));
-    if (others(after) !== others(rows)) throw new Error('a Position save of ' + name + ' changed a field it did not edit');
+    if (others(after) !== others(rows)) throw new Error(what + ' changed a field it did not edit');
     const queued = rows.find(op => unsettled(op) && scopeOf(op) === scope);
     const own = after.find(op => unsettled(op) && scopeOf(op) === scope);
     const entry = base && base[name];
-    if (!entry) throw new Error('a Position save of ' + name + ' dropped the typed value');
-    const history = device.server.positionHistory.get(name);
+    if (!entry) throw new Error(what + ' dropped the typed value');
+    const history = editor.history(device.server).get(name);
     if (history[entry.revision] !== editor.canonical(name, entry.value)) {
-        throw new Error('a Position save of ' + name + ' paired ' + JSON.stringify(entry.value) + ' with revision ' +
+        throw new Error(what + ' paired ' + JSON.stringify(entry.value) + ' with revision ' +
             entry.revision + ', which the server never held together');
     }
     if (!queued && editor.canonical(name, shown) !== history[entry.revision]) {
-        throw new Error('a Position save of ' + name + ' was measured from revision ' + entry.revision +
-            ', whose value its form did not show');
+        throw new Error(what + ' was measured from revision ' + entry.revision + ', whose value its form did not show');
     }
     if (!own) {
         if (queued && typed === entry.value) return;
-        throw new Error('a Position save of ' + name + ' queued null, not ' + JSON.stringify(typed));
+        throw new Error(what + ' queued null, not ' + JSON.stringify(typed));
     }
     if (own.payload.value !== typed) {
-        throw new Error('a Position save of ' + name + ' queued ' + JSON.stringify(own.payload.value) +
-            ', not ' + JSON.stringify(typed));
+        throw new Error(what + ' queued ' + JSON.stringify(own.payload.value) + ', not ' + JSON.stringify(typed));
     }
     if ((!queued || own.op_id !== queued.op_id) && own.base_revision !== entry.revision) {
-        throw new Error('a Position save was measured from revision ' + own.base_revision + ', not its base ' +
-            entry.revision);
+        throw new Error(article + editor.label + ' save was measured from revision ' + own.base_revision +
+            ', not its base ' + entry.revision);
     }
 }
 
-/** Save one Position field through updatePosition; `online` reads the server first. */
-async function savePosition(device, name, choose, online) {
+/** Save one field of `key` through its caller; `online` reads the server first. */
+async function saveAtSave(device, key, name, choose, online) {
+    const editor = EDITORS[key];
+    const family = SAVED_AT_SAVE[key];
+    /* An editor that opens a session builds its form from what the page
+     * shows before Edit reads the server, and then saves offline. */
+    let form = null;
+    let session;
+    if (family.open) {
+        const cached = await device.cache.getEntity(family.entity, family.id);
+        if (!cached) return 'no detail';
+        form = family.effective(cached.value, await device.store.listOperations());
+    }
     if (online) await read(device, 'all');
     device.pinSource = online ? 'server' : 'cache';
-    const save = globalThis.prksSavePositionFieldsDurably;
+    if (family.open) {
+        try { session = await family.open(form); } finally { device.pinSource = 'cache'; }
+    }
+    const write = device.store[family.storeMethod];
     let base = null;
     let refusal = null;
-    globalThis.prksSavePositionFieldsDurably = (id, changes, measured) => {
+    /* Transparent: the editor's expected-row stamp reaches the writer too. */
+    device.store[family.storeMethod] = (id, changes, measured, ...rest) => {
+        /* An editor session names the unsent row each unit was measured from. */
+        if (family.open && family.entity === 'argument' && rest[0] === undefined) {
+            throw new Error('an Argument editor Save did not name the row it was measured from');
+        }
         base = measured;
-        return save(id, changes, measured).catch(error => { refusal = error; throw error; });
+        return write(id, changes, measured, ...rest).catch(error => { refusal = error; throw error; });
     };
     try {
         const rows = await device.store.listOperations();
-        const cached = await device.cache.getEntity('position', POSITION);
-        if (!cached) return 'no detail';
-        const shown = String(globalThis.prksEffectivePositionDetail(cached.value, rows)[name] || '');
-        const choices = POSITION_VALUES[name].filter(v => v !== shown);
+        const cached = await device.cache.getEntity(family.entity, family.id);
+        if (!form && !cached) return 'no detail';
+        const detail = form || family.effective(cached.value, rows);
+        const shown = String(detail[name] || '');
+        const choices = editor.values[name].filter(v => v !== shown);
         const typed = choices[Math.floor(choose() * choices.length)];
         const before = JSON.stringify(rows);
         try {
-            await globalThis.updatePosition(POSITION, { [name]: typed });
+            await family.save(detail, name, typed, session);
         } catch (error) {
             const code = refusal && refusal.prksLocalStoreCode;
-            if (!(error && error.prksPositionUnavailable) && code !== 'scope_busy') throw refusal || error;
-            await assertQueueUnchanged(device, EDITORS.position, before);
+            const unknown = error && (error.prksPositionUnavailable || error.prksArgumentUnavailable);
+            if (!unknown && code !== 'scope_busy') throw refusal || error;
+            await assertQueueUnchanged(device, editor, before);
             return code === 'scope_busy' ? 'busy' : 'no base';
         }
-        assertPositionSaved(device, name, typed, shown, base, rows, await device.store.listOperations());
-        return trackOwed(device, positionScope(name));
+        assertSavedAtSave(device, editor, name, typed, shown, base, rows, await device.store.listOperations());
+        return trackOwed(device, editor.scope(name));
     } finally {
-        globalThis.prksSavePositionFieldsDurably = save;
+        device.store[family.storeMethod] = write;
         device.pinSource = 'cache';
     }
+}
+
+/** Open the Argument editor while connected: Edit reads its base first. */
+async function prepareArgument(device) {
+    await read(device, 'all');
+    device.pinSource = 'server';
+    try {
+        const cached = await device.cache.getEntity('argument', ARGUMENT);
+        const rows = await device.store.listOperations();
+        await globalThis.prksPrepareArgumentEdit(ARGUMENT,
+            cached ? argumentForm(globalThis.prksEffectiveArgumentDetail(cached.value, rows)) : {});
+    } finally {
+        device.pinSource = 'cache';
+    }
+    return 'prepared';
 }
 
 async function edit(device, scope, choose) {
@@ -791,7 +885,8 @@ async function edit(device, scope, choose) {
         if (opened !== 'pinned') return opened;
         return saveGroup(device, 'edit', scope.slice(6), choose);
     }
-    if (scope.startsWith('position:')) return savePosition(device, scope.slice(9), choose, false);
+    const atSave = Object.keys(SAVED_AT_SAVE).find(key => scope.startsWith(key + ':'));
+    if (atSave) return saveAtSave(device, atSave, scope.split(':')[1], choose, false);
     const rows = await device.store.listOperations();
     const queued = rows.find(op => unsettled(op) && scopeOf(op) === scope);
     const outcome = scope.startsWith('field:')
@@ -886,7 +981,8 @@ async function lateAck(device, choose) {
     if (!acks.length) return 'none';
     const { data, op } = acks[Math.floor(choose() * acks.length)];
     const kind = { SET_FOLDER_FIELD: 'field', SET_PLAYLIST_FIELD: 'playlist',
-        SET_PERSON_GROUP_FIELD: 'group', SET_POSITION_FIELD: 'position' }[op.operation] || op.entity_type;
+        SET_PERSON_GROUP_FIELD: 'group', SET_POSITION_FIELD: 'position',
+        SET_ARGUMENT_FIELD: 'argument' }[op.operation] || op.entity_type;
     await device.reconcilers[kind](data, op);
     return 'redelivered ' + op.op_id;
 }
@@ -1105,7 +1201,8 @@ async function checkPosition(device) {
     const state = await cache.getEntity('position-state', POSITION);
     const list = await cache.getList('positions:index');
     const graph = await cache.getEntity('research-graph-core', 'snapshot');
-    if (fresh(positionScope('name'), 'detail') && graph && graph.value.nodes[0].label !== server.position.get('name').value) {
+    const node = graph && graph.value.nodes.find(n => n.type === 'position');
+    if (fresh(positionScope('name'), 'detail') && node && node.label !== server.position.get('name').value) {
         throw new Error('a cached Graph node shows a stale Position name');
     }
     for (const name of POSITION_FIELDS) {
@@ -1130,12 +1227,36 @@ async function checkCache(device) {
     await checkPlaylist(device);
     await checkGroup(device);
     await checkPosition(device);
+    await checkArgument(device);
+}
+
+async function checkArgument(device) {
+    const { server, cache } = device;
+    const fresh = freshFor(device);
+    const detail = await cache.getEntity('argument', ARGUMENT);
+    const state = await cache.getEntity('argument-state', ARGUMENT);
+    const graph = await cache.getEntity('research-graph-core', 'snapshot');
+    const node = graph && graph.value.nodes.find(n => n.type === 'argument');
+    if (fresh(argumentScope('name'), 'detail') && node && node.label !== server.argument.get('name').value) {
+        throw new Error('a cached Graph node shows a stale Argument name');
+    }
+    for (const name of ARGUMENT_FIELDS) {
+        const scope = argumentScope(name);
+        const held = server.argument.get(name);
+        if (fresh(scope, 'detail') && detail && detail.value[name] !== held.value) {
+            throw new Error('cached Argument ' + name + ' is stale');
+        }
+        if (fresh(scope, 'projection') && state && state.value.fields[name].revision !== held.revision) {
+            throw new Error('cached Argument ' + name + ' revision is stale');
+        }
+    }
 }
 
 /* ---- sequences ---- */
 
 const SCOPES = LINKS.map(([owner, tag]) => linkScope(owner, tag)).concat(TEXT_FIELDS.map(fieldScope),
-    PLAYLIST_FIELDS.map(playlistScope), GROUP_FIELDS.map(groupScope), POSITION_FIELDS.map(positionScope));
+    PLAYLIST_FIELDS.map(playlistScope), GROUP_FIELDS.map(groupScope), POSITION_FIELDS.map(positionScope),
+    ARGUMENT_FIELDS.map(argumentScope));
 
 function generate(seed, length) {
     const random = rng(seed);
@@ -1150,13 +1271,16 @@ function generate(seed, length) {
         } else if (roll < 0.40) steps.push({ kind: 'pg_open', tab: pick(TABS), online: random() < 0.5 });
         else if (roll < 0.46) {
             steps.push({ kind: 'pg_save', tab: pick(TABS), field: pick(GROUP_FIELDS), choice: random() });
-        } else if (roll < 0.50) {
+        } else if (roll < 0.49) {
             steps.push({ kind: 'ps_save', field: pick(POSITION_FIELDS), online: random() < 0.5, choice: random() });
-        } else if (roll < 0.70) {
+        } else if (roll < 0.52) {
+            steps.push({ kind: 'as_save', field: pick(ARGUMENT_FIELDS), online: random() < 0.5, choice: random() });
+        } else if (roll < 0.53) steps.push({ kind: 'as_prepare' });
+        else if (roll < 0.71) {
             const fault = pick(FAULTS);
             steps.push(fault === 'cache_kind_fails' ? { kind: 'drain', fault, cache: pick(CACHE_KINDS) } : { kind: 'drain', fault });
         }
-        else if (roll < 0.78) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
+        else if (roll < 0.79) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
         else if (roll < 0.86) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
         else if (roll < 0.93) steps.push({ kind: 'late_ack', choice: random() });
         else steps.push({ kind: 'failed_commit', scope: pick(SCOPES), choice: random() });
@@ -1189,7 +1313,9 @@ const STEPS = {
     pl_save: (device, step, choose) => savePlaylist(device, step.tab, step.field, choose),
     pg_open: (device, step) => openGroup(device, step.tab, step.online),
     pg_save: (device, step, choose) => saveGroup(device, step.tab, step.field, choose),
-    ps_save: (device, step, choose) => savePosition(device, step.field, choose, step.online),
+    ps_save: (device, step, choose) => saveAtSave(device, 'position', step.field, choose, step.online),
+    as_save: (device, step, choose) => saveAtSave(device, 'argument', step.field, choose, step.online),
+    as_prepare: prepareArgument,
 };
 
 /* A named case may pin a step's outcome, how many rows it leaves queued, and
@@ -1263,6 +1389,14 @@ async function shrink(steps, message) {
 
 /* Shrunk counterexamples, kept as named cases. Each stays green once fixed. */
 const REGRESSIONS = {
+    // #1556 review: the form shows a name another device has since changed; Edit reads the
+    // newer record. A Save of the body alone MUST NOT queue the shown name over it.
+    argument_stale_form_body_only: [
+        { kind: 'read' },
+        { kind: 'remote', scope: 'argument:name', choice: 0.5 },
+        { kind: 'as_save', field: 'main_text', online: true, choice: 0.5, expect: 'queued', queued: 1 },
+        { kind: 'drain', fault: 'none', clean: true },
+    ],
     // A Folder field ACK retired its row although the folder-state revision write failed (#1509).
     folder_state_write_fails: [
         { kind: 'read' },
@@ -1550,6 +1684,90 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'reload' },
         { kind: 'remote', scope: 'position:description', choice: 0.5 },
         { kind: 'read' },
+    ],
+    // An Argument field ACK wrote the payload ' Beta ', not the stored 'Beta', into the
+    // detail and the Graph label (#1465).
+    argument_canonical_name: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0.3, expect: 'queued' },
+    ],
+    // The server strips U+0085 from a name, which JavaScript's trim() keeps (#1465).
+    argument_python_whitespace_name: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0.8, expect: 'queued' },
+    ],
+    // Seed 1553: a detail read after another device's change, beside the older cached
+    // revisions. An offline Save paired the newer text with the older revision (#1465).
+    argument_detail_newer_than_edit_base: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0, expect: 'queued' },
+        { kind: 'remote', scope: 'argument:main_text', choice: 0 },
+        { kind: 'read', part: 'detail' },
+        { kind: 'edit', scope: 'argument:main_text', choice: 0.4, expect: 'no base', queued: 1 },
+    ],
+    // A revisions read alone, as Edit made it, paired the older text with the newer
+    // revision, and the Save overwrote the change it never showed. It MUST conflict (#1465).
+    argument_state_newer_than_detail: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0, expect: 'queued' },
+        { kind: 'remote', scope: 'argument:main_text', choice: 0 },
+        { kind: 'read', part: 'projection' },
+        { kind: 'edit', scope: 'argument:main_text', choice: 0.4, expect: 'queued', queued: 2 },
+        { kind: 'drain', fault: 'none', conflict: true },
+    ],
+    // Edit opened while connected MUST leave a base an offline Save can use.
+    argument_prepare_reads_pair: [
+        { kind: 'read' },
+        { kind: 'as_prepare' },
+        { kind: 'edit', scope: 'argument:main_text', choice: 0, expect: 'queued', queued: 1 },
+    ],
+    // #1509: the replayed ACK reaches the argument-state write while every cache write fails.
+    argument_state_write_fails: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'read', part: 'detail' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1 },
+    ],
+    // #1509: only one projection write of an Argument field ACK fails; the row MUST stay queued.
+    argument_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'argument-state', queued: 1 },
+    ],
+    argument_edit_base_kind_fails: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'argument-edit-base', queued: 1 },
+    ],
+    argument_detail_kind_fails: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'main_text', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'argument', queued: 1 },
+    ],
+    argument_graph_kind_fails: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'name', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'research-graph-core', queued: 1 },
+    ],
+    // An Argument ACK older than a later read MUST still move the edit base along this device's write.
+    argument_superseded_ack_edit_base: [
+        { kind: 'read' },
+        { kind: 'as_save', field: 'main_text', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'reload' },
+        { kind: 'remote', scope: 'argument:main_text', choice: 0.5 },
+        { kind: 'read' },
+    ],
+    // Seed 21552: the pinned edit '' was acknowledged, then another Edit queued '' again at
+    // the revision that ACK produced. The first form showed that text, so its Save MAY replace it.
+    playlist_replace_same_edit_after_ack: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.5088537493720651 },
+        { kind: 'pl_open', tab: 'A', online: false },
+        { kind: 'drain', fault: 'duplicate' },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.6234644062351435 },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.46312885731458664, expect: 'queued' },
     ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [

@@ -29,6 +29,8 @@ from backend.storage.objects import (
     StorageBackend,
     StorageKey,
     mint_name,
+    WriteSink,
+    Writer,
 )
 
 
@@ -36,8 +38,8 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _writer(data: bytes, *, chunk: int = 7):
-    def write(stream):
+def _writer(data: bytes, *, chunk: int = 7) -> Writer:
+    def write(stream: WriteSink) -> None:
         for i in range(0, len(data), chunk):
             stream.write(data[i : i + chunk])
 
@@ -121,7 +123,7 @@ class StorageBackendContract(_ContractBase, Generic[BackendT]):
         self.assertEqual(self.read_all(self.key()), b"first")
 
     def test_put_new_failure_leaves_nothing_under_the_key(self):
-        def failing(stream):
+        def failing(stream: WriteSink) -> None:
             stream.write(b"partial bytes")
             raise _Boom()
 
@@ -156,7 +158,7 @@ class StorageBackendContract(_ContractBase, Generic[BackendT]):
     def test_readers_never_observe_a_partial_new_object(self):
         seen = []
 
-        def slow(stream):
+        def slow(stream: WriteSink) -> None:
             stream.write(b"half-")
             seen.append(self.backend.stat(self.key()))
             stream.write(b"done")
@@ -183,7 +185,7 @@ class StorageBackendContract(_ContractBase, Generic[BackendT]):
     def test_failed_replace_keeps_the_old_object(self):
         self.backend.put_new(self.key(), _writer(b"keep me"))
 
-        def failing(stream):
+        def failing(stream: WriteSink) -> None:
             stream.write(b"never visible")
             raise _Boom()
 
@@ -195,7 +197,7 @@ class StorageBackendContract(_ContractBase, Generic[BackendT]):
         self.backend.put_new(self.key(), _writer(b"A" * 4096))
         observed = []
 
-        def interleaved(stream):
+        def interleaved(stream: WriteSink) -> None:
             stream.write(b"B" * 2048)
             observed.append(self.read_all(self.key()))
             stream.write(b"B" * 2048)

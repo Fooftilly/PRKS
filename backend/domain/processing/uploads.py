@@ -18,7 +18,7 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass
-from typing import Any, BinaryIO, LiteralString, Protocol
+from typing import Any, LiteralString, Protocol
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
@@ -30,6 +30,7 @@ from backend.storage.objects import (
     StorageBackend,
     StorageKey,
     mint_name,
+    WriteSink,
 )
 
 PDF_MAGIC = b"%PDF-"
@@ -135,7 +136,7 @@ def store(storage: StorageBackend, filename: str, body: RequestBody, content_len
     """
     check_length(content_length, max_bytes)
 
-    def write(sink: BinaryIO) -> None:
+    def write(sink: WriteSink) -> None:
         remaining = content_length
         head = _read_exactly(body, len(PDF_MAGIC))
         if head != PDF_MAGIC:
