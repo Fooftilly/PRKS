@@ -39,6 +39,7 @@ type Session = {
 
 type Editor = {
   entityId: string
+  _prksBusyRetryStop?: (() => void) | null
   timerKey: string
   dirty: boolean
   textarea: HTMLTextAreaElement
@@ -135,6 +136,9 @@ function startPage() {
 
 let ctx: Ctx | null = null
 
+/** A field was bound again on unsaved text since the last edit: what #1583 strands. */
+let rebound = false
+
 /* The save debounce and the busy retry's timer fire only through the
  * `autosave` and `retry` events, so a generated order is replayable. */
 function holdEditorTimers(owner: Ctx) {
@@ -185,6 +189,7 @@ async function routeTo(owner: Ctx, id: string) {
     bindField(owner, id)
     win.prksBindFolderPrivateNotesSync(owner)
     if (id === FOLDER) await win.prksRestoreFolderPrivateNoteRecovery(owner, folder(id))
+    if (id === FOLDER) rebound = unsavedSession()
   } finally {
     opening = false
   }
@@ -194,6 +199,12 @@ function liveEditor(): Editor | null {
   if (!ctx || ctx.destroyed) return null
   const editor = ctx.getResource('privateNotesEditor') as Editor | null
   return editor && editor.entityId === FOLDER && editor.textarea.isConnected ? editor : null
+}
+
+/** The session holds text no durable row holds yet, as `prksPrivateNoteUnsaved` reads it. */
+function unsavedSession(): boolean {
+  const s = liveSession()
+  return !!s && (s.dirty || !!s.promise || ['drafting', 'saving', 'error'].includes(s.state))
 }
 
 function liveSession(): Session | null {
@@ -218,7 +229,10 @@ async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
       idb.failCommits = 1000
       await recovery?.flush()
     } else {
+      // The page goes while the write's transaction is open, not before it exists.
+      const before = idb.log.length
       void recovery?.flush()
+      for (let i = 0; i < 400 && !idb.log.slice(before).some((tx) => tx.mode === 'readwrite'); i++) await Promise.resolve()
     }
   }
   page!.window.dispatchEvent(new Event('pagehide'))
@@ -235,6 +249,8 @@ async function unload(w: World, newTab: boolean, commit: Commit = 'settled') {
    * the newest edit waits in Review, and the field shows the queued body. */
   const shown = liveEditor()?.textarea.value
   if (shown !== undefined && shown !== w.typed && (await reviewBodies()).includes(w.typed)) {
+    const queued = liveRows().at(-1)?.payload.value ?? server.text
+    expect(shown, `${w.trace.join(' ')}: with the newest edit in Review, the field shows the queued body`).toBe(queued)
     w.review.push(w.typed)
     w.typed = shown
   }
@@ -303,7 +319,8 @@ const carried = (o: Observed) => o.rows.some((r) => r.status === 'pending' && r.
  */
 const STATUS_CLAIMS: Record<string, Claim> = {
   '': { claim: 'nothing', holds: () => true },
-  'Drafting…': { claim: 'an edit is not saved yet', holds: (o) => o.dirty },
+  // A retry behind another pane's row keeps its status while it sends again.
+  'Drafting…': { claim: 'an edit is not saved yet', holds: (o) => o.dirty || o.saving },
   'Saving…': { claim: 'a save has started', holds: (o) => o.saving },
   'Restored unsaved changes': { claim: 'recovered text is shown, not saved', holds: (o) => o.field !== null },
   'Saved': {
@@ -449,6 +466,7 @@ function fireDebounce() {
 }
 
 function type(w: World, text: string) {
+  rebound = false
   const ta = liveEditor()!.textarea
   ta.value = text
   ta.dispatchEvent(new Event('input', { bubbles: true }))
@@ -481,9 +499,9 @@ function checkClaims(w: World, after: string) {
 
 const STRANDED = '#1583'
 
-/** A busy retry is waiting for a sync wake or its timer. */
+/** A busy retry still listens for a sync wake; its held fallback timer leaves a stale key behind. */
 function retryArmed(): boolean {
-  return !!ctx && [...ctx.timers.keys()].some((key) => key.startsWith('privateNotesBusyRetry:'))
+  return !!liveEditor()?._prksBusyRetryStop
 }
 
 /**
@@ -501,12 +519,15 @@ function stranded(w: World, after: string) {
     return
   }
   if (!s.dirty && s.state !== 'drafting') return
-  expect(w.strict.has(STRANDED), `${after}: the field holds an edit no save is armed for`).toBe(false)
+  // A refused row needs the user: the text waits, by design, for an edit, blur or leave.
+  if (liveRows().some((r) => r.status === 'conflict')) return
+  expect(rebound && !w.strict.has(STRANDED), `${after}: the field holds an edit no save is armed for`).toBe(true)
   editor.textarea.dispatchEvent(new Event('blur'))
 }
 
 /** Every remaining save completes, then the server holds the newest edit. */
 async function drain(w: World) {
+  let idle = false
   for (let round = 0; round < 40; round++) {
     await settle()
     const editor = liveEditor()
@@ -518,16 +539,25 @@ async function drain(w: World) {
     else sync.changed()
     await settle()
     const armed = !!liveEditor() && ctx!.timers.has(liveEditor()!.timerKey)
-    const idle = !pending && !armed && !retryArmed() && heldReads.length === 0 && !liveSession()?.promise
-    if (idle && (server.text === w.typed || (w.conflicted && round > 2))) break
+    const queued = !!oldestRow((r) => r.status === 'pending')
+    idle = !queued && !armed && !retryArmed() && heldReads.length === 0 && !liveSession()?.promise
+    if (idle && server.text === w.typed) return
+    // A refused row waits for the user, and the newest text may wait behind it.
+    if (w.conflicted && round > 2) return
   }
+  expect(idle, `${w.trace.join(' ')}: the drain ends with nothing armed, queued or in flight`).toBe(true)
 }
 
 /**
  * Runs one order. `next` names each event in turn; a fixed order requires
  * every event to be possible, a generated one picks only possible events.
  */
-async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
+async function runOrder(
+  next: (w: World, step: number) => EventName | null,
+  strict: string[] = [],
+  /** A sequence's own check after each step. */
+  onStep: (w: World) => void = () => undefined,
+): Promise<World> {
   const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict) }
   ctx = await openFolder()
   checkClaims(w, 'open')
@@ -539,11 +569,16 @@ async function runOrder(next: (w: World, step: number) => EventName | null, stri
     expect(event.when(w), `${w.trace.join(' ')}: ${name} is not possible here`).toBe(true)
     await event.run(w)
     checkClaims(w, w.trace.join(' '))
+    onStep(w)
   }
   await drain(w)
   checkClaims(w, `${w.trace.join(' ')} (drained)`)
   const kept = await recoveryBodies()
-  for (const body of w.review) expect(kept, 'a body in Review stays until the user decides').toContain(body)
+  const listed = await reviewBodies()
+  for (const body of w.review) {
+    expect(kept, 'a body in Review stays stored until the user decides').toContain(body)
+    expect(listed, 'a body in Review stays listed until the user decides').toContain(body)
+  }
   if (w.conflicted) {
     // The user resolves the conflict; until then the newest edit is still held.
     expect([observe().field, server.text, ...liveRows().map((r) => r.payload.value)]).toContain(w.typed)
@@ -624,6 +659,7 @@ beforeEach(() => {
   revision = 5
   heldReads = []
   ctx = null
+  rebound = false
   resetPage()
   startPage()
 })
@@ -687,13 +723,33 @@ describe('Folder Reminders sequences', () => {
   it('keeps text typed behind a sent row and saves it once that row lands', () =>
     runOrder(fixed(['edit', 'autosave', 'settle', 'send-fails', 'edit', 'autosave', 'settle', 'ack', 'retry', 'settle', 'ack'])))
 
+  it('measures an edit on the base it was typed on after another pane\'s save lands', async () => {
+    ctx = await openFolder()
+    const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set() }
+    type(w, SAVED + ' mine')
+    // Another pane's row for this field is acknowledged: the observed base moves to revision 6.
+    sync.ack(sync.foreign(FOLDER, 'private_notes', 'Other', 5).op_id, ++revision)
+    await settle()
+    fireDebounce()
+    await settle()
+    expect(sync.saves.at(-1)?.base.private_notes).toEqual({ value: SAVED, revision: 5 })
+    expect(liveRows().map((r) => r.base_revision)).toEqual([5])
+  })
+
   it('sends nothing after an unsent edit is typed back', async () => {
-    await runOrder(fixed(['edit', 'cancel', 'autosave', 'settle']))
+    await runOrder(fixed(['edit', 'cancel']))
     expect(server.revision).toBe(5)
   })
 
-  it('says "Could not save" when the queue refuses the write, and saves on the next edit', () =>
-    runOrder(fixed(['edit', 'store-fails', 'settle', 'edit', 'autosave', 'settle', 'ack'])))
+  it('says "Could not save" when the queue refuses the write, and saves on the next edit', async () => {
+    let refused = 0
+    await runOrder(fixed(['edit', 'store-fails', 'settle', 'edit', 'autosave', 'settle', 'ack']), [], (w) => {
+      if (w.trace.join(' ') !== 'edit store-fails settle') return
+      expect(observe().status).toBe('Could not save')
+      refused += 1
+    })
+    expect(refused).toBe(1)
+  })
 })
 
 describe('Folder Reminders generated orders', () => {

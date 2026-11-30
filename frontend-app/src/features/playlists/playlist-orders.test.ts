@@ -52,14 +52,13 @@ const ID = 'PL-1'
 type Playlist = { id: string; title: string; description: string; original_url: string; items: never[] }
 type Deferred<T> = { resolve: (value: T) => void; reject: (error: unknown) => void }
 type HeldSave = Deferred<unknown> & { changes: Partial<Draft>; base: Record<string, { value: string; revision: number }> }
-type HeldRead = Deferred<Playlist | null> & { answer: Playlist; page: number }
+type HeldRead = Deferred<Playlist | null> & { answer: Playlist }
 
 /* ---- the server double ---- */
 
 let server: { draft: Draft; revision: Record<Field, number> }
 let saves: HeldSave[]
 let reads: HeldRead[]
-let pageSeq: number
 
 function serverPlaylist(): Playlist {
   return { id: ID, ...server.draft, original_url: '', items: [] }
@@ -114,7 +113,7 @@ function renderPlaylistDetail(owner: Ctx, playlist: Playlist | null, container: 
 function reloadPlaylistDetail(owner: Ctx, playlistId: string): Promise<Playlist | null> {
   const generation = owner.generation
   return new Promise<Playlist | null>((resolve, reject) => {
-    reads.push({ answer: serverPlaylist(), page: pageSeq, resolve, reject })
+    reads.push({ answer: serverPlaylist(), resolve, reject })
   }).then((fresh) => {
     if (!fresh || !win.prksTabContextOwnsEntityRoute(owner, generation, 'playlist', playlistId, 'playlist-detail')) return null
     renderPlaylistDetail(owner, fresh, owner.root)
@@ -131,6 +130,8 @@ type World = {
   editing: boolean
   /** What Edit opened on: the form's baseline. */
   baseline: Draft
+  /** The revision of each field Edit pinned: the server still held what the form showed. */
+  pin: Partial<Record<Field, number>>
   /** What the user typed: the form must keep showing it. */
   typed: Draft
   /** Typed when Save was pressed, until that save answers. */
@@ -246,7 +247,7 @@ function checkExit(name: string, exit: Exit, w: World, o: Outcome, after: string
 
 type EventName =
   | 'open-edit' | 'edit' | 'edit-description' | 'type-back' | 'cancel' | 'done' | 'save' | 'save-lands'
-  | 'save-fails' | 'remote' | 'refresh' | 'read' | 'reload'
+  | 'save-conflicts' | 'save-fails' | 'remote' | 'refresh' | 'read' | 'reload'
 
 /** Each event names the issue's column it exercises. */
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
@@ -258,6 +259,8 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
       w.editing = true
       w.baseline = { ...w.painted }
+      w.pin = {}
+      for (const field of FIELDS) if (server.draft[field] === w.painted[field]) w.pin[field] = server.revision[field]
       w.pressed = null
       w.typed = { ...w.painted }
     },
@@ -305,7 +308,8 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
   },
   'save-lands': {
     column: 'acknowledged',
-    when: () => saves.length > 0,
+    // The server applies a field only on the revision it was measured on.
+    when: () => saves.length > 0 && current(saves[0]!),
     run: (w) => {
       const save = saves.shift()!
       expectSent(w, save)
@@ -317,6 +321,18 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
       }
       save.resolve({})
       // The session ends; the form goes once the reread paints.
+      w.submitted = null
+      w.editing = false
+    },
+  },
+  'save-conflicts': {
+    column: 'conflict',
+    // The write is queued, and the server refuses it: a field moved past its pinned revision.
+    when: () => saves.length > 0 && !current(saves[0]!),
+    run: (w) => {
+      const save = saves.shift()!
+      expectSent(w, save)
+      save.resolve({})
       w.submitted = null
       w.editing = false
     },
@@ -376,6 +392,11 @@ const NOT_IN_FAMILY: Record<string, string> = {
   autosave: 'the form saves only by Save',
 }
 
+/** Every field the save changes is measured on the revision the server holds now. */
+function current(save: HeldSave): boolean {
+  return Object.keys(save.changes).every((field) => save.base[field]?.revision === server.revision[field as Field])
+}
+
 /** The save carries exactly the fields typed differently from what Edit opened on, measured on its pin. */
 function expectSent(w: World, save: HeldSave) {
   const want: Partial<Draft> = {}
@@ -383,6 +404,7 @@ function expectSent(w: World, save: HeldSave) {
   expect(save.changes, `${w.trace.join(' ')}: the save sends the submitted changes`).toEqual(want)
   for (const field of Object.keys(want)) {
     expect(save.base[field]?.value, `${w.trace.join(' ')}: ${field} is measured on what the form showed`).toBe(w.baseline[field as Field])
+    expect(save.base[field]?.revision, `${w.trace.join(' ')}: ${field} is measured on the revision Edit pinned`).toBe(w.pin[field as Field])
   }
 }
 
@@ -412,7 +434,7 @@ async function check(w: World, after: string) {
 
 async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
   const painted = { ...server.draft }
-  const w: World = { painted, editing: false, baseline: { ...painted }, typed: { ...painted }, submitted: null, pressed: null, words: 0, trace: [], strict: new Set(strict) }
+  const w: World = { painted, editing: false, baseline: { ...painted }, pin: {}, typed: { ...painted }, submitted: null, pressed: null, words: 0, trace: [], strict: new Set(strict) }
   await openPage()
   await check(w, 'open')
   for (let step = 1; ; step++) {
@@ -431,7 +453,6 @@ async function openPage() {
   resetRouteSurfaceForTests()
   win.prksDestroyAllTabContexts()
   reads = []
-  pageSeq += 1
   document.body.innerHTML = '<div id="host"></div><div id="panel-content"><button type="button" id="prks-playlist-edit-btn">Edit</button></div>'
   win.prksMountTabContext('tab-1', document.getElementById('host')!)
   ctx = win.prksGetTabContext('tab-1')
@@ -459,7 +480,7 @@ function rng(seed: number) {
 
 const WEIGHTS: Array<[EventName, number]> = [
   ['open-edit', 4], ['edit', 5], ['edit-description', 2], ['type-back', 1], ['cancel', 1], ['done', 1],
-  ['save', 4], ['save-lands', 4], ['save-fails', 1], ['remote', 1], ['refresh', 2], ['read', 3], ['reload', 1],
+  ['save', 4], ['save-lands', 4], ['save-conflicts', 2], ['save-fails', 1], ['remote', 1], ['refresh', 2], ['read', 3], ['reload', 1],
 ]
 
 function generated(seed: number, length: number) {
@@ -510,7 +531,6 @@ beforeEach(() => {
   server = { draft: { title: 'Course', description: 'Lectures' }, revision: { title: 1, description: 1 } }
   saves = []
   reads = []
-  pageSeq = 0
   confirms = 0
 })
 
@@ -560,6 +580,13 @@ describe('Playlist form defect sequences', () => {
     await runOrder(fixed(['open-edit', 'edit', 'save', 'save-lands', 'read']))
     expect(server.draft.title).toBe('Course w1')
     expect(formOpen()).toBe(false)
+  })
+
+  it('lets the server refuse a title saved elsewhere after Edit pinned it', async () => {
+    const w = await runOrder(fixed(['open-edit', 'edit', 'remote', 'save', 'save-conflicts', 'read']))
+    expect(server.draft.title).toBe('Course r2')
+    expect(server.revision.title).toBe(2)
+    expect(w.painted.title).toBe('Course r2')
   })
 
   it('keeps the draft through a failed save and a reread while editing', () =>
