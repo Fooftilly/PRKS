@@ -15,6 +15,25 @@ _FRONTEND_JS = os.path.join(_PROJECT_DIR, "frontend", "js")
 
 _ACCENT = "#6d6cf7"
 
+
+def _group(pattern: str, text: str, what: str) -> str:
+    """First group of `pattern` in `text`; a missing match fails with `what`."""
+    match = re.search(pattern, text)
+    assert match is not None, what + " not found"
+    return match.group(1)
+
+
+def _contrast(foreground: str, background: str) -> float:
+    """WCAG 2.1 contrast ratio of two #rrggbb colors."""
+
+    def luminance(hex_color):
+        channels = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    high, low = sorted((luminance(foreground), luminance(background)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
 _REQUIRED_DESIGN_HEADINGS = (
     "Purpose and authority",
     "Design principles",
@@ -384,6 +403,51 @@ class DesignSystemContractTests(unittest.TestCase):
         index = _read(_INDEX).lower()
         self.assertNotIn("font-awesome", index)
         self.assertNotIn("fontawesome", index)
+
+    def test_easymde_link_url_and_quote_text_meets_aa_contrast(self):
+        css = _read(_CSS)
+        rule = _group(
+            r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-link,\s*"
+            r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-url,\s*"
+            r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-quote\s*\{([^}]*)\}",
+            css,
+            "Light theme EasyMDE link/URL/quote color rule",
+        )
+        self.assertIn("color: var(--text-secondary);", rule)
+        light_secondary = _group(r"--text-secondary:\s*(#[0-9a-f]{6})", css, "Light --text-secondary token")
+        vendor = _read(os.path.join(_PROJECT_DIR, "frontend", "vendor", "easymde", "easymde.min.css"))
+        editor_bg = _group(
+            r"\.CodeMirror\{position:relative;overflow:hidden;background:(#[0-9a-f]{3,6})\}",
+            vendor,
+            "EasyMDE editor background",
+        )
+        if len(editor_bg) == 4:
+            editor_bg = "#" + "".join(c * 2 for c in editor_bg[1:])
+        self.assertGreaterEqual(_contrast(light_secondary, editor_bg), 4.5)
+        for token in ("cm-link", "cm-url", "cm-quote"):
+            vendor_color = _group(
+                r"\.cm-s-easymde \." + token + r"\{color:(#[0-9a-f]{6})", vendor, "EasyMDE " + token + " color"
+            )
+            self.assertLess(_contrast(vendor_color, editor_bg), 4.5, token + " no longer needs the override")
+
+    def test_primary_button_text_meets_aa_contrast_in_both_themes(self):
+        css = _read(_CSS)
+        primary = _group(r"\n\.prks-btn--primary \{([^}]*)\}", css, ".prks-btn--primary rule")
+        hover = _group(r"\n\.prks-btn--primary:hover \{([^}]*)\}", css, ".prks-btn--primary:hover rule")
+        self.assertIn("background: var(--accent-strong);", primary)
+        self.assertIn("color: var(--text-inverse);", primary)
+        self.assertIn("background: var(--accent-strong-hover);", hover)
+        self.assertIn("color: var(--text-inverse);", hover)
+        blocks = re.findall(r"(?:^|\n)\s*(:root[^{]*)\{([^}]*)\}", css)
+        theme_blocks = [body for selector, body in blocks if "--text-inverse" in body or "--accent-strong" in body]
+        self.assertGreaterEqual(len(theme_blocks), 3, "light, system dark and explicit dark token blocks")
+        light = dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", theme_blocks[0]))
+        for body in theme_blocks:
+            tokens = dict(light, **dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", body)))
+            for fill in ("--accent-strong", "--accent-strong-hover"):
+                self.assertGreaterEqual(
+                    _contrast(tokens["--text-inverse"], tokens[fill]), 4.5, fill
+                )
 
     def test_section_13_is_third_party_integrations(self):
         css = _read(_CSS)

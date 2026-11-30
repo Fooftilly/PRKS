@@ -506,21 +506,22 @@
             <h2>Workspace tabs / tiles / splitter</h2>
             <p class="prks-field__help">Tab strip + tile headers. In tiled Work/PDF, the tile header owns identity; collapsed Research Notes is a 28px disclosure with a compact save/sync cue (shared production CSS — no inline imitation).</p>
             <div class="prks-workspace-tabs-shell">
-                <div class="prks-workspace-tabs" role="tablist" aria-label="Workspace tabs">
+                <div class="prks-workspace-tabs">
+                    <div class="prks-workspace-tabs__tablist" role="tablist" aria-label="Workspace tabs" aria-owns="gallery-tab-a gallery-tab-b gallery-tab-c"></div>
                     <div class="prks-workspace-tab is-main">
-                        <button type="button" class="prks-workspace-tab__activate" role="tab" aria-selected="true">
+                        <button type="button" id="gallery-tab-a" class="prks-workspace-tab__activate" role="tab" aria-selected="true">
                             <span class="prks-workspace-tab__title">Work A</span>
                         </button>
                         <button type="button" class="prks-workspace-tab__close" aria-label="Close Work A">×</button>
                     </div>
                     <div class="prks-workspace-tab">
-                        <button type="button" class="prks-workspace-tab__activate" role="tab" aria-selected="false" tabindex="-1">
+                        <button type="button" id="gallery-tab-b" class="prks-workspace-tab__activate" role="tab" aria-selected="false" tabindex="-1">
                             <span class="prks-workspace-tab__title">Concept B</span>
                         </button>
                         <button type="button" class="prks-workspace-tab__close" aria-label="Close Concept B">×</button>
                     </div>
                     <div class="prks-workspace-tab is-parked">
-                        <button type="button" class="prks-workspace-tab__activate" role="tab" aria-selected="false" tabindex="-1">
+                        <button type="button" id="gallery-tab-c" class="prks-workspace-tab__activate" role="tab" aria-selected="false" tabindex="-1">
                             <span class="prks-workspace-tab__title">Search</span>
                         </button>
                         <button type="button" class="prks-workspace-tab__close" aria-label="Close Search">×</button>

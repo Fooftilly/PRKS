@@ -42,8 +42,22 @@ function fakeCreateElement() {
 function makeTabWrapRecord(tabId) {
     let statusEl = null;
     const closeEl = { role: 'close' };
+    let statusTextEl = null;
     const activateEl = {
         role: 'activate',
+        querySelector: function (sel) {
+            return sel === '.prks-workspace-tab__status-text' ? statusTextEl : null;
+        },
+        appendChild: function (el) {
+            statusTextEl = el;
+            el.remove = function () {
+                statusTextEl = null;
+            };
+            return el;
+        },
+        statusText: function () {
+            return statusTextEl ? statusTextEl.textContent : null;
+        },
         setAttribute: function (k, v) {
             this['attr_' + k] = v;
         },
@@ -190,18 +204,25 @@ assertEq(
     'true'
 );
 
+/* The marker is aria-hidden, so the tab name must carry the status text. */
+if (aStatus) assertEq('status marker is aria-hidden', aStatus['attr_aria-hidden'], 'true');
+assertEq('mounted busy tab name says Saving', tabWraps['tab-a'].activateEl.statusText(), ', Saving');
+assertEq('warm busy tab name says Saving', tabWraps['tab-b'].activateEl.statusText(), ', Saving');
+
 /* Error priority: a warm-suspended tab with a save error must still surface as 'error'. */
 contexts['tab-b'] = makeCtx({ mounted: false, suspended: true, notes: errorNotes() });
 wsApi.prksWorkspaceRefreshTabStatus('tab-b');
 const bErrorStatus = tabWraps['tab-b'].getStatusEl();
 assert('warm-suspended error tab still shows a status pill', !!bErrorStatus);
 if (bErrorStatus) assertEq('warm-suspended tab status is error', bErrorStatus.className.indexOf('--error') !== -1, true);
+assertEq('warm error tab name says Save error', tabWraps['tab-b'].activateEl.statusText(), ', Save error');
 
 /* An idle warm-suspended tab (nothing pending) must not show a stale status. */
 contexts['tab-a'] = makeCtx({ mounted: true, notes: idleNotes() });
 wsApi.prksWorkspaceRefreshTabStatus('tab-a');
 const aIdleStatus = tabWraps['tab-a'].getStatusEl();
 assertEq('idle mounted tab status hidden', !aIdleStatus || aIdleStatus.hidden, true);
+assertEq('idle mounted tab name has no status text', tabWraps['tab-a'].activateEl.statusText(), null);
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

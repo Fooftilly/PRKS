@@ -374,6 +374,11 @@
     background: var(--pdf-pane-chrome-light, #dfe3e9);
 }
 
+.prks-pdf-viewport:focus-visible {
+    outline: 2px solid var(--focus-ring, #6d6cf7);
+    outline-offset: -2px;
+}
+
 .prks-pdf-viewport-host {
     position: relative;
     height: 100%;

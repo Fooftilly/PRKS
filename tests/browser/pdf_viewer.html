@@ -530,7 +530,7 @@ try {
     await sleep(200);
     assert('zoom controls ran', true, beforeZoom);
 
-    const zoomLevelBtn = host.querySelector('[aria-label="Zoom level"]');
+    const zoomLevelBtn = host.querySelector('.prks-pdf-toolbar__zoom');
     if (zoomLevelBtn) {
         zoomLevelBtn.click();
         await sleep(50);
@@ -571,7 +571,7 @@ try {
     );
     const pageIndicator = host.querySelector('.prks-pdf-toolbar__pages');
     const zoomOutBtn = host.querySelector('[aria-label="Zoom out"]');
-    const zoomLevelBtnNarrow = host.querySelector('[aria-label="Zoom level"]');
+    const zoomLevelBtnNarrow = host.querySelector('.prks-pdf-toolbar__zoom');
     const zoomInBtn = host.querySelector('[aria-label="Zoom in"]');
     const pointerIn = inToolbarBounds(toolbar, host.querySelector('[aria-label="Pointer"]'));
     const panIn = inToolbarBounds(toolbar, host.querySelector('[aria-label="Pan"]'));
