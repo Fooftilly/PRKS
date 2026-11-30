@@ -3430,8 +3430,26 @@
         }
 
         /** One Save, however many of an Argument's fields it touched. */
-        function saveArgumentFields(argumentId, changes, base) {
-            if (!isNonBlankString(argumentId) || !isPlainObject(changes) || !isPlainObject(base)) {
+        /* An editor session names the unsent row it measured from (its op_id,
+         * or null for none). Checked here, in the transaction that replaces
+         * it: a row another tab queued, or one that settled, since the
+         * session read the queue is not the editor's to replace. */
+        function assertExpectedArgumentRow(existing, expected, what) {
+            if (expected === undefined) return;
+            if ((existing ? existing.op_id : null) === expected) return;
+            throw Object.assign(localStoreError('scope_busy',
+                'Another edit of this argument\u2019s ' + what + ' was queued since the editor read it.'),
+            { prksBusyForeign: true });
+        }
+
+        function validExpected(expected) {
+            return expected === undefined || expected === null || isNonBlankString(expected);
+        }
+
+        function saveArgumentFields(argumentId, changes, base, expected) {
+            if (!isNonBlankString(argumentId) || !isPlainObject(changes) || !isPlainObject(base) ||
+                (expected !== undefined && (!isPlainObject(expected) ||
+                    !Object.keys(expected).every(field => validExpected(expected[field]))))) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Invalid argument save.'));
             }
@@ -3470,6 +3488,8 @@
                         const existing = rows.find(r => r.operation === 'SET_ARGUMENT_FIELD' &&
                             r.entity_type === 'argument' && r.entity_id === argumentId &&
                             r.payload.field === field && r.status !== STATUS_ACKNOWLEDGED);
+                        assertExpectedArgumentRow(existing, expected && Object.prototype.hasOwnProperty
+                            .call(expected, field) ? expected[field] : undefined, 'field');
                         if (existing) {
                             if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                                 throw localStoreError('scope_busy',
@@ -3499,8 +3519,8 @@
          * ORDERED, unlike a Concept's parents: the same Works in a different
          * order is a different list, so equality here compares positions too.
          */
-        function setArgumentSources(argumentId, sources, observed) {
-            if (!isNonBlankString(argumentId) || !isPlainObject(observed) ||
+        function setArgumentSources(argumentId, sources, observed, expected) {
+            if (!isNonBlankString(argumentId) || !isPlainObject(observed) || !validExpected(expected) ||
                 !Array.isArray(observed.sources) ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_envelope',
@@ -3529,6 +3549,7 @@
                     const existing = rows.find(r => r.operation === 'SET_ARGUMENT_SOURCES' &&
                         r.entity_type === 'argument' && r.entity_id === argumentId &&
                         r.status !== STATUS_ACKNOWLEDGED);
+                    assertExpectedArgumentRow(existing, expected, 'sources');
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
@@ -3572,8 +3593,8 @@
          * two would let each overwrite the other's half, and the server's
          * acyclicity rule spans both anyway.
          */
-        function setArgumentTargets(argumentId, targets, observed) {
-            if (!isNonBlankString(argumentId) || !isPlainObject(observed) ||
+        function setArgumentTargets(argumentId, targets, observed, expected) {
+            if (!isNonBlankString(argumentId) || !isPlainObject(observed) || !validExpected(expected) ||
                 !Array.isArray(observed.targets) ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_envelope',
@@ -3604,6 +3625,7 @@
                     const existing = rows.find(r => r.operation === 'SET_ARGUMENT_TARGETS' &&
                         r.entity_type === 'argument' && r.entity_id === argumentId &&
                         r.status !== STATUS_ACKNOWLEDGED);
+                    assertExpectedArgumentRow(existing, expected, 'targets');
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
