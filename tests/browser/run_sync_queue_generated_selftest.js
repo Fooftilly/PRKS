@@ -1146,6 +1146,13 @@ async function dragItem(device, choose) {
         throw new Error('a reorder queued ' + JSON.stringify(own ? own.payload.work_ids : null) + ', not ' +
             JSON.stringify(dragged));
     }
+    /* A row this drag wrote is measured from the pair it read; one it
+     * replaced in place keeps the base it was typed on. */
+    const queued = rows.find(op => unsettled(op) && scopeOf(op) === ORDER);
+    if (own && (!queued || own.op_id !== queued.op_id) && own.base_revision !== observed.revision) {
+        throw new Error('a reorder was measured from revision ' + own.base_revision + ', not its base ' +
+            observed.revision);
+    }
     return trackOwed(device, ORDER);
 }
 
@@ -1186,6 +1193,15 @@ async function deleteRecord(device, what, choose) {
         device.cancelled.add(op.op_id);
         const owed = device.owed.get(scopeOf(op));
         if (owed && owed.opId === op.op_id) device.owed.delete(scopeOf(op));
+    }
+    /* A record created here that the server never saw is deleted by
+     * cancelling everything that names it: nothing of it may be sent. */
+    const naming = op => op.entity_id === id || (op.payload && op.payload[key] === id);
+    const unsent = op => op.status === 'pending' && !op.attempt_count;
+    const mine = rows.filter(naming);
+    if (mine.some(op => op.operation === (folder ? 'CREATE_FOLDER' : 'CREATE_PLAYLIST')) && mine.every(unsent) &&
+        after.some(naming)) {
+        throw new Error('a ' + what + ' delete of a never-sent create left ' + after.find(naming).operation + ' queued');
     }
     return trackOwed(device, 'delete:' + id);
 }
@@ -1377,7 +1393,7 @@ async function drainStep(device, step) {
     const outcome = await drain(device, step.fault, step.cache);
     if (outcome === 'drained') {
         await checkEditBasesMoved(device, before, queued);
-        await checkOrderBaseMoved(device, orderBase, rows.filter(op => op.operation === 'REORDER_PLAYLIST_ITEMS'));
+        await checkOrderBaseMoved(device, orderBase, rows);
     }
     return outcome;
 }
@@ -1387,12 +1403,28 @@ async function drainStep(device, step) {
 async function checkOrderBaseMoved(device, before, queued) {
     const left = new Set((await device.store.listOperations()).map(op => op.op_id));
     const after = await device.cache.getEntity('playlist-order-base', PLAYLIST);
-    for (const op of queued) {
+    const retired = op => {
         const answer = device.server.ledger.get(op.op_id);
-        if (left.has(op.op_id) || !answer || answer.body.code !== 'ACKNOWLEDGED' || !answer.body.changed ||
-            !before || before.value.revision !== op.base_revision) continue;
-        if (after && after.value.revision < answer.body.server_revision) {
+        return !left.has(op.op_id) && answer && answer.body.code === 'ACKNOWLEDGED' ? answer.body : null;
+    };
+    /* A membership ACK in the same drain moved every order revision by an
+     * amount this device cannot state, and drops every pair. */
+    const swept = queued.some(op => {
+        const body = op.operation === 'SET_WORK_PLAYLIST' && retired(op);
+        return body && (body.changed || body.server_revision > op.base_revision);
+    });
+    for (const op of queued) {
+        const body = op.operation === 'REORDER_PLAYLIST_ITEMS' && retired(op);
+        if (!body || !body.changed || !before || before.value.revision !== op.base_revision) continue;
+        if (!after) {
+            if (swept) continue;
+            throw new Error('this device\'s own acknowledged reorder dropped the Playlist order base');
+        }
+        if (after.value.revision < body.server_revision) {
             throw new Error('the Playlist order base stayed behind this device\'s own acknowledged reorder');
+        }
+        if (after.value.revision === body.server_revision && !sameList(after.value.work_ids, body.work_ids)) {
+            throw new Error('the Playlist order base holds another order than the reorder acknowledged at its revision');
         }
     }
 }
@@ -1730,9 +1762,18 @@ const STEPS = {
     delete: (device, step, choose) => deleteRecord(device, step.what, choose),
 };
 
-/* A named case may pin a step's outcome, how many rows it leaves queued, and
- * whether a drain ends with a conflict. */
+/* A named case may pin a step's outcome, how many rows it leaves queued,
+ * whether a drain ends with a conflict, and what the cache holds after it:
+ * `cached` maps 'kind id' to null (absent) or fields the value MUST hold. */
 async function checkPins(device, step, outcome) {
+    for (const [where, fields] of Object.entries(step.cached || {})) {
+        const [kind, id] = where.split(' ');
+        const held = await device.cache.getEntity(kind, id);
+        if (fields === null ? held : !held || Object.entries(fields).some(([k, v]) => held.value[k] !== v)) {
+            throw new Error(step.kind + ' left ' + where + ' as ' + JSON.stringify(held && held.value) + ', not ' +
+                JSON.stringify(fields));
+        }
+    }
     if (step.expect && outcome !== step.expect) {
         throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
     }
@@ -2094,13 +2135,19 @@ const REGRESSIONS = {
         { kind: 'read' },
         { kind: 'edit', scope: 'wp:W-1', choice: 0.24321655533276498, expect: 'queued' },
     ],
-    // A Playlist rename found its member Works only in the cached detail, which an
-    // unproven order ACK had dropped: W-1 kept the old Playlist title (#1465).
+    // A Playlist rename found its member Works only in the cached detail, which a
+    // membership ACK had dropped: W-1 kept the old Playlist title (#1465). W-1
+    // leaves PL-1 and comes back, so PL-1's detail is gone and W-1 is cached in it.
     playlist_rename_without_detail: [
         { kind: 'read' },
-        { kind: 'edit', scope: 'order:PL-1', choice: 0.13353797188028693 },
         { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0,
+            cached: { 'playlist PL-1': null, 'work W-1': { playlist_id: 'PL-1' } } },
         { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.7729729360435158, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
     ],
     // A deleted Playlist released W-1, which no cached detail listed: W-1 kept the
     // Playlist and its older membership revision (#1465).

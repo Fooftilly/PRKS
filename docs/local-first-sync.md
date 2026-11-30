@@ -2264,7 +2264,10 @@ the same order. Two separate cached reads could put a newer order beside an
 older revision, and the drag would conflict with an order the user already
 saw. The reverse could overwrite a reorder the user never saw. The ACK of
 this device's own reorder moves the pair along it, also when a newer read
-holds the revision (#1465). The ACK of any video's move between playlists
+holds the revision (#1465). An answer with no order (a playlist longer than
+the server echoes) names no pair: the pair goes, and a later verified
+online read prepares the next. So does a no-change answer at a revision
+above the operation's base, which another device's identical reorder made. The ACK of any video's move between playlists
 drops every kept pair, because each order revision moved by an amount the
 device cannot state. Each time the playlist page opens from the server it
 reads the pair again (`prksPreparePlaylistOrderBase`) and does not wait for it,
@@ -2291,12 +2294,18 @@ Its acknowledgement carries the playlist's TITLE, because a cached Work detail
 renders it and a client whose playlist catalogue does not hold that playlist
 could not build the row without it. It names only the playlist the video
 joined, and neither order revision, so the client drops every cached
-playlist detail, order revision and order pair before the row retires.
+playlist detail, order revision and order pair before the row retires. A
+no-change answer at a revision above the operation's base means another
+device made the same move first, and the client drops them all the same.
+A sweep of a whole kind fences it first: a read that started before the
+sweep cannot cache its answer after it, and when the sweep fails no record
+of that kind is served until a later sweep of it commits.
 
 A Playlist rename stales the cached Work of each member. Its acknowledgement
 does not name them: the client drops the Works the cached detail lists and
 every cached Work whose `playlist_id` is that playlist, since the detail may
-be gone or older than a video's move into it (#1465).
+be gone or older than a video's move into it (#1465). A Work it cannot drop
+is fenced, so no read shows the old title before the retry.
 
 ### A video's title is not a Playlist field
 
@@ -2350,8 +2359,10 @@ never heard of.
 
 On acknowledgement the catalogue is PATCHED rather than dropped. A reorder's
 answer names the order the server ended with, so the cached detail is reordered
-in place; a rename stales the member Works from the detail this device holds --
-and when it holds none, there is nothing cached to be wrong.
+in place; a rename stales the member Works, found as the membership section
+above says. A deleted playlist releases the Works found the same way and the
+membership state of each Work whose state still names it; a Work whose state
+names another playlist keeps that base.
 
 ### What stays online-only
 
