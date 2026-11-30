@@ -156,6 +156,14 @@ async function main() {
         assert.deepEqual(await held(cache, 'A'), { revision: 2, text: 'newer', absent: null },
             'the ACK-patched snapshot survives the older publish');
     }
+    /* #1472 C3: an ACK without an integer revision is not reconciled. */
+    for (const revision of ['1', 1.5, null, undefined]) {
+        const { cache, offline } = setup();
+        await cache.putEntity(KIND, 'W', snapshot([['A', 1, 'held']], {}, 2));
+        assert.equal(await offline.reconcilePdfAnnotation(ack('A', revision, 'other'), createdNow()), false,
+            'an ACK at revision ' + (revision === undefined ? 'undefined' : JSON.stringify(revision)) + ' is not reconciled');
+        assert.deepEqual(await held(cache, 'A'), { revision: 1, text: 'held', absent: null }, 'the snapshot is untouched');
+    }
     console.log('All ' + checks + ' PDF annotation ACK ordering checks passed');
 }
 
