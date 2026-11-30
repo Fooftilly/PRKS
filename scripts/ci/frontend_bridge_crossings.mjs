@@ -287,16 +287,22 @@ export function createCrossingCollector(records, { accessors = new Set() } = {})
           let top = node;
           while (top.parent && unwrap(top.parent) !== top.parent && top.parent.expression === top) top = top.parent;
           const parent = top.parent;
-          const write = (parent.type === 'AssignmentExpression' && parent.left === top) || parent.type === 'UpdateExpression';
-          const remove = parent.type === 'UnaryExpression' && parent.operator === 'delete';
-          addKeys(names, remove ? 'delete' : write ? 'write' : 'read', node);
+          const assigned = parent.type === 'AssignmentExpression' && parent.left === top;
+          // `x += 1`, `x ||= y` and `x++` read the old value before they write.
+          const readsFirst = (assigned && parent.operator !== '=') || parent.type === 'UpdateExpression';
+          if (parent.type === 'UnaryExpression' && parent.operator === 'delete') return addKeys(names, 'delete', node);
+          if (!assigned || readsFirst) addKeys(names, 'read', node);
+          if (assigned || readsFirst) addKeys(names, 'write', node);
         },
         BinaryExpression(node) {
           if (node.operator === 'in' && isWindow(node.right)) addKeys(keyNames(node.left, sourceCode), 'read', node);
         },
-        VariableDeclarator(node) {
-          if (node.id.type !== 'ObjectPattern' || !node.init || !isWindow(node.init)) return;
-          for (const property of node.id.properties) {
+        // `const { prksX } = window` and `({ prksX } = window)` read each key.
+        'VariableDeclarator, AssignmentExpression'(node) {
+          const pattern = node.type === 'VariableDeclarator' ? node.id : node.left;
+          const value = node.type === 'VariableDeclarator' ? node.init : node.right;
+          if (pattern.type !== 'ObjectPattern' || !value || !isWindow(value)) return;
+          for (const property of pattern.properties) {
             const name = propertyName(property);
             addKeys(name === null ? null : [name], 'read', property);
           }

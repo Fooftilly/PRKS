@@ -114,10 +114,18 @@ function linter(records: CrossingRecord[], classicSource: 'script' | 'module'): 
 const VUE_SOURCES = ['frontend-app/src/**/*.ts', 'frontend-app/src/**/*.vue']
 
 /** Exported functions that return the window (`runtime()` helpers), so that callers in other files are followed. */
-async function windowAccessors(): Promise<Set<string>> {
-  const records: CrossingRecord[] = []
-  await linter(records, 'module').lintFiles(VUE_SOURCES)
-  return new Set(records.filter((record) => record.access === 'accessor').map((record) => `${record.file}#${record.name}`))
+async function windowAccessors(planted: Array<{ file: string; text: string }> = []): Promise<Set<string>> {
+  // An accessor may return another file's accessor, so runs repeat until no accessor is new.
+  accessors = new Set()
+  for (;;) {
+    const records: CrossingRecord[] = []
+    const eslint = linter(records, 'module')
+    if (planted.length === 0) await eslint.lintFiles(VUE_SOURCES)
+    for (const { file, text } of planted) await eslint.lintText(text, { filePath: `${repoRoot}/${file}` })
+    const found = new Set(records.filter((record) => record.access === 'accessor').map((record) => `${record.file}#${record.name}`))
+    if ([...found].every((key) => accessors.has(key))) return found
+    accessors = found
+  }
 }
 
 const unparsed = (results: ESLint.LintResult[]) =>
@@ -313,6 +321,24 @@ describe('classic/Vue window crossings', () => {
     ].sort((a, b) => a.localeCompare(b)))
   })
 
+  it('follows window accessors that return another file\'s accessor', async () => {
+    const dir = 'frontend-app/src/features/planted'
+    const files = [
+      { file: `${dir}/first.ts`, text: 'export function first(): Window { return window }' },
+      { file: `${dir}/second.ts`, text: "import { first } from './first'\nexport function second(): Window { return first() }" },
+      { file: `${dir}/third.ts`, text: "import { second } from './second'\nexport function third(): Window { return second() }" },
+    ]
+    const treeAccessors = accessors
+    try {
+      const found = await windowAccessors(files)
+      expect([...found].map((key) => key.slice(key.lastIndexOf('#') + 1)).sort()).toEqual(['first', 'second', 'third'])
+      const records = await collect([{ file: `${dir}/reader.ts`, text: "import { third } from './third'\nvoid third().prksPlantedChain" }])
+      expect(records.filter((r) => r.access === 'read').map((r) => r.name)).toEqual(['prksPlantedChain'])
+    } finally {
+      accessors = treeAccessors
+    }
+  })
+
   it('follows the aliases and computed keys that publish and read crossings', async () => {
     const records = await collect([
       {
@@ -338,6 +364,10 @@ describe('classic/Vue window crossings', () => {
           'export function hook(name: \'prksPlantedC\' | \'prksPlantedD\'): unknown { return (window as never)[name] }',
           'export function dynamic(name: string): unknown { return (window as never)[name] }',
           'void prksPlantedB',
+          'let prksPlantedG: unknown',
+          '({ prksPlantedG } = window as unknown as Record<string, unknown>)',
+          ';(window as unknown as Record<string, number>).prksPlantedE += 1',
+          ';(window as unknown as Record<string, number>).prksPlantedF++',
         ].join('\n'),
       },
     ])
@@ -345,7 +375,8 @@ describe('classic/Vue window crossings', () => {
       records.filter((r) => side(r.file) === world && r.access === access).map((r) => r.name).sort()
     expect(seen('classic', 'write')).toEqual(['prksPlantedA', 'prksPlantedB', 'prksPlantedC', 'prksPlantedD'])
     expect(seen('classic', 'read')).toEqual(['prksVuePlantedClose'])
-    expect(seen('vue', 'read')).toEqual(['prksPlantedA', 'prksPlantedB', 'prksPlantedC', 'prksPlantedD'])
+    expect(seen('vue', 'read')).toEqual(['prksPlantedA', 'prksPlantedB', 'prksPlantedC', 'prksPlantedD', 'prksPlantedE', 'prksPlantedF', 'prksPlantedG'])
+    expect(seen('vue', 'write')).toEqual(['prksPlantedE', 'prksPlantedF'])
     expect(seen('vue', 'unresolved')).toEqual([null])
   })
 })
