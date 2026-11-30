@@ -627,16 +627,16 @@
         return after(await sync().store.createArgument(fields), true);
     }
 
-    async function saveArgumentFieldsDurably(argumentId, changes, base) {
-        return after(await sync().store.saveArgumentFields(argumentId, changes, base));
+    async function saveArgumentFieldsDurably(argumentId, changes, base, expected) {
+        return after(await sync().store.saveArgumentFields(argumentId, changes, base, expected));
     }
 
-    async function setArgumentSourcesDurably(argumentId, sources, observed) {
-        return after(await sync().store.setArgumentSources(argumentId, sources, observed), true);
+    async function setArgumentSourcesDurably(argumentId, sources, observed, expected) {
+        return after(await sync().store.setArgumentSources(argumentId, sources, observed, expected), true);
     }
 
-    async function setArgumentTargetsDurably(argumentId, targets, observed) {
-        return after(await sync().store.setArgumentTargets(argumentId, targets, observed), true);
+    async function setArgumentTargetsDurably(argumentId, targets, observed, expected) {
+        return after(await sync().store.setArgumentTargets(argumentId, targets, observed, expected), true);
     }
 
     async function deleteArgumentDurably(argumentId) {
@@ -685,9 +685,9 @@
      * writer and the unsent operation that hold it. */
     const LIST_UNITS = Object.freeze([
         { name: 'targets', operation: 'SET_ARGUMENT_TARGETS', same: (a, b) => sameTargetRows(a, b),
-            write: (id, rows, base) => setArgumentTargetsDurably(id, rows, base) },
+            write: (id, rows, base, expected) => setArgumentTargetsDurably(id, rows, base, expected) },
         { name: 'sources', operation: 'SET_ARGUMENT_SOURCES', same: (a, b) => sameSourceRows(a, b),
-            write: (id, rows, base) => setArgumentSourcesDurably(id, rows, base) },
+            write: (id, rows, base, expected) => setArgumentSourcesDurably(id, rows, base, expected) },
     ]);
 
     function newestUnsettled(operations, operation, argumentId, matches) {
@@ -738,7 +738,7 @@
                 const read = await now();
                 measured = pick([base.fields[field], read && read.fields[field]]);
             }
-            units.push({ field, measured });
+            units.push({ field, measured, expected: row ? row.op_id : null });
         }
         for (const unit of LIST_UNITS) {
             if (unit.same(form[unit.name], shown[unit.name])) continue;
@@ -750,7 +750,7 @@
                 const read = await now();
                 measured = pick([base[unit.name], read && read[unit.name]]);
             }
-            units.push({ list: unit, measured });
+            units.push({ list: unit, measured, expected: row ? row.op_id : null });
         }
         return units;
     }
@@ -783,13 +783,18 @@
             try {
                 if (unit.field) {
                     await saveArgumentFieldsDurably(argumentId,
-                        { [unit.field]: form.fields[unit.field] }, { [unit.field]: unit.measured });
+                        { [unit.field]: form.fields[unit.field] }, { [unit.field]: unit.measured },
+                        { [unit.field]: unit.expected });
                     shown.fields[unit.field] = form.fields[unit.field];
                 } else {
-                    await unit.list.write(argumentId, form[unit.list.name], unit.measured);
+                    await unit.list.write(argumentId, form[unit.list.name], unit.measured, unit.expected);
                     shown[unit.list.name] = form[unit.list.name];
                 }
-            } catch (error) { failures.push(error); }
+            } catch (error) {
+                /* The queue moved between the read the unit was measured on
+                 * and the write: what the editor showed is not proven. */
+                failures.push(error && error.prksBusyForeign ? changedElsewhere() : error);
+            }
         }
         if (failures.length) throw failures[0];
         return { id: argumentId };

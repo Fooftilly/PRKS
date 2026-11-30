@@ -481,6 +481,50 @@ async function aRetryAfterAPartialSaveSendsOnlyWhatFailed() {
  * so after a partial Save the queued row still proves what the editor
  * showed and a further edit is measured from it. A name the writer keeps as
  * typed is proved canonically (#1556 review). */
+/* Another tab can queue a row between the queue read a Save is measured on
+ * and its write. The writer checks the row the session measured from inside
+ * its own transaction, so that row is never replaced (#1562 review). */
+async function anotherTabsRowQueuedMidSaveIsNeverReplaced() {
+    const id = "A-" + "H".repeat(32);
+    const record = { id, name: "Base", kind: "argument", main_text: "Body", sources: [], targets: [] };
+    const state = { argument_id: id, fields: { name: { revision: 4 }, kind: { revision: 0 },
+        main_text: { revision: 0 } }, sources: { revision: 0 }, targets: { revision: 0 } };
+    const cases = [
+        { method: "saveArgumentFields", draft: { name: "Mine" },
+            other: store => store.saveArgumentFields(id, { name: "Other" }, { name: { value: "Base", revision: 4 } }),
+            held: op => op.payload.value },
+        { method: "setArgumentSources", draft: { sources: [{ work_id: "W-1", pages: "" }] },
+            other: store => store.setArgumentSources(id, [{ work_id: "W-2", pages: "" }], { sources: [], revision: 0 }),
+            held: op => op.payload.sources[0].work_id },
+        { method: "setArgumentTargets", draft: { targets: [{ type: "position", id: "P-1", verdict_id: "supports" }] },
+            other: store => store.setArgumentTargets(id, [{ type: "position", id: "P-2", verdict_id: "supports" }],
+                { targets: [], revision: 0 }),
+            held: op => op.payload.targets[0].id },
+    ];
+    for (const one of cases) {
+        const store = newStore();
+        globalThis.prksSync = { store: store };
+        globalThis.prksOfflineMergeEntity = async () => true;
+        globalThis.prksOfflineReadEntity = async (kind, key) => (key === id
+            ? { value: kind === "argument-state" ? state : record, source: "server" }
+            : { value: null, source: "unavailable" });
+        const session = await globalThis.prksPrepareArgumentEdit(id, record);
+        const write = store[one.method].bind(store);
+        let raced = false;
+        store[one.method] = async function (...args) {
+            if (!raced) { raced = true; await one.other({ [one.method]: write }); }
+            return write(...args);
+        };
+        await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record, one.draft), session),
+            /changed elsewhere/, one.method + ": another tab's row is not replaced");
+        const rows = await store.listOperations();
+        assert.equal(rows.length, 1);
+        assert.notEqual(one.held(rows[0]), undefined);
+        assert.ok(["Other", "W-2", "P-2"].indexOf(one.held(rows[0])) !== -1, one.method + ": the other tab's row stays");
+    }
+    delete globalThis.prksOfflineMergeEntity;
+}
+
 async function aRetryComparesRowsAsTheWriterStoresThem() {
     const store = newStore();
     globalThis.prksSync = { store: store };
@@ -1157,6 +1201,7 @@ async function main() {
     await aStaleFormSavesOnlyWhatItChanged();
     await aRetryAfterAPartialSaveSendsOnlyWhatFailed();
     await aRetryComparesRowsAsTheWriterStoresThem();
+    await anotherTabsRowQueuedMidSaveIsNeverReplaced();
     await theSessionFollowsTheEditItShowed();
     console.log("All " + checks + " argument checks passed");
 }

@@ -2551,7 +2551,11 @@ partial Save the session records each unit it wrote, so a retry sends only
 what failed. Lists are compared through the store writer's own row rules
 (`prksArgumentSourceRow`, `prksArgumentTargetRow`: ids and pages stripped),
 and a field's proof through `argument_rules.canonical_wire`, so a row the
-writer canonicalized still proves the form that showed it. A record read while Edit opens can be newer than the form, and a field the user
+writer canonicalized still proves the form that showed it. Each unit carries
+the op_id of the unsent row it was measured from (or none), and the store
+writer checks it in the transaction that replaces the row: a row another tab
+queued after the Save read the queue is refused as changed elsewhere, never
+replaced. A record read while Edit opens can be newer than the form, and a field the user
 left as shown is then not written over it. A field acknowledgement writes the
 text the server stores (`argument_rules.canonical_wire`) and moves the pair
 along this device's own write, also when a newer read holds the field. The
