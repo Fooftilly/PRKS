@@ -4,7 +4,9 @@
  * (offline-runtime.js), against a server double that answers as the ledger
  * pinned by tests/pg/test_sync_ledger.py does. Families: Work and Folder Tag
  * links, Folder fields, Playlist fields, Person Group fields, Position fields,
- * Argument fields, and a Concept's definition and identity.
+ * Argument fields, the Work's Folder and Playlist, the Playlist order,
+ * creating and deleting Folders and Playlists, and a Concept's definition
+ * and identity.
  *
  * Playlist edits go through the real caller: an edit session pins its base
  * when it opens (prksPinPlaylistEdit), checks it with pinnedEdits at Save,
@@ -20,6 +22,9 @@
  * their base when they open (prksBeginConceptDefinitionEdit, and
  * prksBeginConceptAliasesEdit for both the alias editor and Rename), and
  * save through updateConcept and putConceptAliases.
+ * Filings, drags, creations and deletions go through their page callers
+ * (prksFileWorkInFolder, prksSetWorkPlaylist, reorderPlaylist, createFolder,
+ * deleteFolderCanonical, createPlaylist, deletePlaylistCanonical).
  *
  * Every sequence checks, after each step:
  * - each op_id the server receives was queued by an edit, and a cancelled
@@ -39,7 +44,15 @@
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
+/* The page has one offline runtime, and the domain sweeps a reconciler starts
+ * (prksOfflineMarkPlaylistsChanged and the like) run on it. Its store is the
+ * cache of the device the current sequence runs on. */
+let currentCache = null;
+globalThis.createPrksOfflineStore = () => new Proxy({}, {
+    get: (_target, method) => (...args) => currentCache[method](...args),
+});
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+globalThis.createPrksOfflineStore = createPrksOfflineStore;
 const readOrder = require('./lib/read_order.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/work-tag-state.js');
@@ -53,11 +66,16 @@ require('../../frontend/js/position-state.js');
 require('../../frontend/js/argument-state.js');
 require('../../frontend/js/concept-state.js');
 globalThis.window = globalThis;
-const { updatePlaylist } = require('../../frontend/js/components/playlists.js');
+const { updatePlaylist, reorderPlaylist } = require('../../frontend/js/components/playlists.js');
 require('../../frontend/js/components/people-groups.js');
-require('./lib/top_level_function.js').loadFrontendFunctions('js/api.js',
+const { loadFrontendFunctions } = require('./lib/top_level_function.js');
+loadFrontendFunctions('js/api.js',
     ['prksPositionSaveMessage', 'prksPositionBaseUnavailable', 'prksPositionChangedElsewhere', 'updatePosition',
+        'prksFolderSaveMessage', 'prksFileWorkInFolder', 'createFolder', 'deleteFolderCanonical',
         'prksConceptSaveMessage', 'prksConceptBaseUnavailable', 'updateConcept', 'putConceptAliases']);
+loadFrontendFunctions('js/components/playlists.js',
+    ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'createPlaylist',
+        'deletePlaylistCanonical']);
 
 const WORK = 'W-1';
 const FOLDER = 'F-1';
@@ -73,6 +91,7 @@ const CACHE_KINDS = ['work', 'work-tag-options', 'folder', 'folder-tag-options',
     'playlist', 'playlist-state', 'playlist-edit-base', 'playlists:index',
     'person-group', 'person-group-state', 'person-group-edit-base', 'person-groups:index', 'people:index',
     'position', 'position-state', 'position-edit-base', 'positions:index', 'research-graph-core',
+    'work-folder-state', 'work-playlist-state', 'playlist-order-base',
     'argument', 'argument-state', 'argument-edit-base', 'concept', 'concept-state', 'concepts:index'];
 const LINKS = [['work', 'T-1'], ['work', 'T-2'], ['folder', 'T-1'], ['folder', 'T-2']];
 const PLAYLIST = 'PL-1';
@@ -134,6 +153,23 @@ const canonicalConceptName = value => String(value).normalize('NFC').replace(PY_
 const CONCEPT_NAMES = ['Alpha', 'Beta', ' Beta ', 'Beta \u3000Gamma', 'alpha'];
 const ALIAS_SETS = [[], ['Alt'], ['Alt', 'Other'], ['alt'], ['Other', ' Alt ']];
 const IDENTITY_SCOPE = 'concept:identity';
+
+/* Where Work W-1 is filed, which Playlist holds it, and Playlist PL-1's order.
+ * W-2 and W-3 are other members of PL-1, so an order has something to move. */
+const FOLDER_2 = 'F-2';
+const PLAYLIST_2 = 'PL-2';
+const MEMBERS = [WORK, 'W-2', 'W-3'];
+const WORK_FOLDER = 'wf:' + WORK;
+const WORK_PLAYLIST = 'wp:' + WORK;
+const ORDER = 'order:' + PLAYLIST;
+const sameList = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+/* playlist_rules.resolve_order: unknown and repeated ids drop out, and a
+ * member the request omits keeps its relative place at the end. */
+const resolveOrder = (present, desired) => {
+    const order = [];
+    for (const id of desired) if (id && !order.includes(id) && present.includes(id)) order.push(id);
+    return order.concat(present.filter(id => !order.includes(id)));
+};
 
 const tagRow = id => ({ id, name: 'Tag ' + id, color: null, aliases: [] });
 const linkScope = (owner, tag) => owner + ':' + tag;
@@ -204,6 +240,41 @@ function createServer() {
     /* The name and the alias set, one aggregate; `history[revision]` is what it held then. */
     const identity = { name: 'Alpha', aliases: [], revision: 0 };
     const identityHistory = [{ name: 'Alpha', aliases: [] }];
+    /* Folders other than F-1, whose fields are `fields`, and Playlists other
+     * than PL-1, whose fields are the playlist text family. */
+    const folders = new Map([[FOLDER_2, { title: 'Folder ' + FOLDER_2, description: '' }]]);
+    const playlists = new Map([[PLAYLIST_2, { title: 'Playlist ' + PLAYLIST_2, description: '' }]]);
+    const folderExists = id => id === FOLDER || folders.has(id);
+    const folderTitle = id => (id === FOLDER ? fields.get('title').value : folders.get(id).title);
+    const playlistTitle = id => (id === PLAYLIST ? texts.playlist.held.get('title').value : playlists.get(id).title);
+    /* W-1's filing, and the Folder it held at each revision. */
+    const workFolder = { folder: FOLDER, revision: 0, history: [FOLDER] };
+    /* Each Work's Playlist, and each Playlist's order with the order it held at each revision. */
+    const memberships = new Map(MEMBERS.map(id => [id, { playlist: PLAYLIST, revision: 0, history: [PLAYLIST] }]));
+    const orders = new Map([[PLAYLIST, { items: MEMBERS.slice(), revision: 0, history: [MEMBERS.slice()] }],
+        [PLAYLIST_2, { items: [], revision: 0, history: [[]] }]]);
+    const advanceOrder = id => {
+        const order = orders.get(id);
+        order.revision += 1;
+        order.history.push(order.items.slice());
+    };
+    /* playlists._move: out of one Playlist, appended to the other; both orders move. */
+    function moveWork(workId, desired) {
+        const membership = memberships.get(workId);
+        const current = membership.playlist;
+        if (current) {
+            orders.get(current).items = orders.get(current).items.filter(id => id !== workId);
+            advanceOrder(current);
+        }
+        if (desired) {
+            orders.get(desired).items.push(workId);
+            advanceOrder(desired);
+        }
+        membership.playlist = desired;
+        membership.revision += 1;
+        membership.history.push(desired);
+    }
+
     const ledger = new Map();
     const received = [];
     const applied = new Set();
@@ -246,8 +317,119 @@ function createServer() {
         const out = Object.assign(body, { code: 'ACKNOWLEDGED', server_revision: held.revision, changed,
             value_omitted: true });
         /* As folder_rules does: a rename names the member Works it stales. */
-        if (field === 'title' && changed) out.member_work_ids = [WORK];
+        if (field === 'title' && changed) out.member_work_ids = workFolder.folder === FOLDER ? [WORK] : [];
         return [200, out];
+    }
+
+    /* folders.apply_work_folder_operation. */
+    function decideWorkFolder(op) {
+        const desired = String(op.payload.folder_id).trim();
+        const { folder: current, revision } = workFolder;
+        const body = { work_id: op.entity_id };
+        if (op.base_revision > revision) {
+            return [400, Object.assign(body, { code: 'FUTURE_REVISION', current_revision: revision,
+                current_value: current, requested_value: desired })];
+        }
+        if (op.base_revision < revision && current !== desired) {
+            return [409, Object.assign(body, { code: 'REVISION_CONFLICT', current_revision: revision,
+                current_value: current, requested_value: desired })];
+        }
+        const changed = current !== desired;
+        if (changed && desired && !folderExists(desired)) {
+            return [404, Object.assign(body, { code: 'FOLDER_NOT_FOUND', current_revision: revision })];
+        }
+        if (changed) {
+            workFolder.folder = desired;
+            workFolder.revision += 1;
+            workFolder.history.push(desired);
+        }
+        return [200, Object.assign(body, { code: 'ACKNOWLEDGED', changed, folder_id: desired,
+            server_revision: workFolder.revision, folder_title: desired ? folderTitle(desired) : '' })];
+    }
+
+    /* playlists.apply_work_playlist_operation. */
+    function decideWorkPlaylist(op) {
+        const desired = String(op.payload.playlist_id).trim();
+        const membership = memberships.get(op.entity_id);
+        const { playlist: current, revision } = membership;
+        const body = { work_id: op.entity_id };
+        if (op.base_revision > revision) {
+            return [400, Object.assign(body, { code: 'FUTURE_REVISION', current_revision: revision,
+                current_value: current, requested_value: desired })];
+        }
+        if (op.base_revision < revision && current !== desired) {
+            return [409, Object.assign(body, { code: 'REVISION_CONFLICT', current_revision: revision,
+                current_value: current, requested_value: desired })];
+        }
+        const changed = current !== desired;
+        if (changed && desired && !orders.has(desired)) {
+            return [404, Object.assign(body, { code: 'PLAYLIST_NOT_FOUND', current_revision: revision })];
+        }
+        if (changed) moveWork(op.entity_id, desired);
+        return [200, Object.assign(body, { code: 'ACKNOWLEDGED', changed, playlist_id: desired,
+            server_revision: membership.revision, playlist_title: desired ? playlistTitle(desired) : '' })];
+    }
+
+    /* playlists.apply_order_operation. */
+    function decideOrder(op) {
+        const body = { playlist_id: op.entity_id };
+        const order = orders.get(op.entity_id);
+        if (!order) return [404, Object.assign(body, { code: 'ENTITY_NOT_FOUND' })];
+        const resolved = resolveOrder(order.items, op.payload.work_ids);
+        const counts = { current_count: order.items.length, requested_count: resolved.length };
+        if (op.base_revision > order.revision) {
+            return [400, Object.assign(body, { code: 'FUTURE_REVISION', current_revision: order.revision }, counts)];
+        }
+        const changed = !sameList(resolved, order.items);
+        if (op.base_revision < order.revision && changed) {
+            return [409, Object.assign(body, { code: 'REVISION_CONFLICT', current_revision: order.revision }, counts)];
+        }
+        if (changed) { order.items = resolved; advanceOrder(op.entity_id); }
+        return [200, Object.assign(body, { code: 'ACKNOWLEDGED', changed, server_revision: order.revision,
+            work_ids: order.items.slice() })];
+    }
+
+    /* folders.apply_create: a create of an id that exists converges. */
+    function decideCreateFolder(op) {
+        const id = op.entity_id;
+        const existed = folderExists(id);
+        if (!existed) folders.set(id, { title: op.payload.title, description: op.payload.description });
+        const row = folders.get(id);
+        return [200, { code: 'ACKNOWLEDGED', folder_id: id, changed: !existed, folder: { id, title: row.title,
+            description: row.description, parent_id: null, private_notes: '', work_count: 0, child_count: 0 } }];
+    }
+
+    /* handlers/folder.apply_delete: a Folder that holds a file is protected. */
+    function decideDeleteFolder(op) {
+        const id = op.entity_id;
+        if (!folders.has(id)) return [200, { code: 'ACKNOWLEDGED', folder_id: id, changed: false }];
+        if (workFolder.folder === id) return [409, { code: 'FOLDER_NOT_EMPTY', folder_id: id }];
+        folders.delete(id);
+        return [200, { code: 'ACKNOWLEDGED', folder_id: id, changed: true }];
+    }
+
+    function decideCreatePlaylist(op) {
+        const id = op.entity_id;
+        const existed = orders.has(id);
+        if (!existed) {
+            playlists.set(id, { title: op.payload.title, description: op.payload.description });
+            orders.set(id, { items: [], revision: 0, history: [[]] });
+        }
+        const row = playlists.get(id);
+        return [200, { code: 'ACKNOWLEDGED', playlist_id: id, changed: !existed, playlist: { id, title: row.title,
+            description: row.description, original_url: null, item_count: orders.get(id).items.length } }];
+    }
+
+    /* playlists.delete: every member is released, and its Playlist scope advances. */
+    function decideDeletePlaylist(op) {
+        const id = op.entity_id;
+        const order = orders.get(id);
+        if (order) {
+            for (const workId of order.items.slice()) moveWork(workId, '');
+            orders.delete(id);
+            playlists.delete(id);
+        }
+        return [200, { code: 'ACKNOWLEDGED', playlist_id: id, changed: !!order }];
     }
 
     /* apply_field_operation of backend/domain/organization/playlists.py,
@@ -309,6 +491,9 @@ function createServer() {
         SET_PLAYLIST_FIELD: op => decideText('playlist', 'playlist_id', op),
         SET_PERSON_GROUP_FIELD: op => decideText('group', 'group_id', op),
         SET_POSITION_FIELD: op => decideText('position', 'position_id', op),
+        SET_WORK_FOLDER: decideWorkFolder, SET_WORK_PLAYLIST: decideWorkPlaylist, REORDER_PLAYLIST_ITEMS: decideOrder,
+        CREATE_FOLDER: decideCreateFolder, DELETE_FOLDER: decideDeleteFolder,
+        CREATE_PLAYLIST: decideCreatePlaylist, DELETE_PLAYLIST: decideDeletePlaylist,
         SET_ARGUMENT_FIELD: op => decideText('argument', 'argument_id', op),
         SET_CONCEPT_FIELD: op => decideText('concept', 'concept_id', op),
         SET_CONCEPT_IDENTITY: decideIdentity };
@@ -345,6 +530,27 @@ function createServer() {
             }
             return;
         }
+        const other = list => list[Math.floor(choose() * list.length)];
+        if (scope === WORK_FOLDER) {
+            const targets = ['', FOLDER, ...folders.keys()].filter(id => id !== workFolder.folder);
+            workFolder.folder = other(targets);
+            workFolder.revision += 1;
+            workFolder.history.push(workFolder.folder);
+            return;
+        }
+        if (scope === WORK_PLAYLIST) {
+            moveWork(WORK, other(['', ...orders.keys()].filter(id => id !== memberships.get(WORK).playlist)));
+            return;
+        }
+        if (scope === ORDER) {
+            const order = orders.get(PLAYLIST);
+            const items = order.items.slice();
+            /* Another device drags one member to the front. */
+            const moved = items.length > 1 ? items.splice(1 + Math.floor(choose() * (items.length - 1)), 1) : [];
+            order.items = moved.concat(items);
+            advanceOrder(PLAYLIST);
+            return;
+        }
         const key = Object.keys(EDITORS).find(name => scope === EDITORS[name].scope(scope.split(':')[1]));
         if (key) {
             const name = scope.split(':')[1];
@@ -372,6 +578,7 @@ function createServer() {
     return { links, fields, playlist: texts.playlist.held, playlistHistory: texts.playlist.history,
         group: texts.group.held, groupHistory: texts.group.history,
         position: texts.position.held, positionHistory: texts.position.history,
+        folders, playlists, folderTitle, playlistTitle, workFolder, memberships, orders,
         argument: texts.argument.held, argumentHistory: texts.argument.history,
         concept: texts.concept.held, conceptHistory: texts.concept.history, identity, identityHistory,
         ledger, received, applied, reused, serve, remoteEdit };
@@ -391,10 +598,11 @@ async function createDevice(server) {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     /* Writes and deletes of `device.failingKind` report failure, as an
      * aborted IndexedDB transaction does. */
-    for (const method of ['putEntity', 'updateEntity', 'deleteEntity', 'putList', 'deleteList']) {
+    for (const method of ['putEntity', 'updateEntity', 'deleteEntity', 'putList', 'deleteList', 'deleteEntitiesByKind']) {
         const real = cache[method].bind(cache);
         cache[method] = (kind, ...rest) => (device.failingKind === kind ? Promise.resolve(false) : real(kind, ...rest));
     }
+    currentCache = cache;
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('reads are seeded by read steps'); } });
     const delivered = [];
@@ -405,6 +613,13 @@ async function createDevice(server) {
         playlist: (data, op) => offline.reconcilePlaylistField(data, op),
         group: (data, op) => offline.reconcilePersonGroupField(data, op),
         position: (data, op) => offline.reconcilePositionField(data, op),
+        SET_WORK_FOLDER: (data, op) => offline.reconcileWorkFolder(data, op),
+        SET_WORK_PLAYLIST: (data, op) => offline.reconcileWorkPlaylist(data, op),
+        REORDER_PLAYLIST_ITEMS: (data, op) => offline.reconcilePlaylistOrder(data, op),
+        CREATE_FOLDER: (data, op) => offline.reconcileCreatedFolder(data, op),
+        DELETE_FOLDER: data => offline.reconcileDeletedFolder(data),
+        CREATE_PLAYLIST: (data, op) => offline.reconcileCreatedPlaylist(data, op),
+        DELETE_PLAYLIST: data => offline.reconcileDeletedPlaylist(data),
         argument: (data, op) => offline.reconcileArgumentField(data, op),
         concept: (data, op) => offline.reconcileConceptField(data, op),
         identity: (data, op) => offline.reconcileConceptIdentity(data, op),
@@ -424,6 +639,13 @@ async function createDevice(server) {
         SET_PLAYLIST_FIELD: family(globalThis.prksPlaylistFieldSyncHandler, reconcilers.playlist),
         SET_PERSON_GROUP_FIELD: family(globalThis.prksPersonGroupFieldSyncHandler, reconcilers.group),
         SET_POSITION_FIELD: family(globalThis.prksPositionFieldSyncHandler, reconcilers.position),
+        SET_WORK_FOLDER: family(globalThis.prksWorkFolderSyncHandler, reconcilers.SET_WORK_FOLDER),
+        SET_WORK_PLAYLIST: family(globalThis.prksWorkPlaylistSyncHandler, reconcilers.SET_WORK_PLAYLIST),
+        REORDER_PLAYLIST_ITEMS: family(globalThis.prksPlaylistOrderSyncHandler, reconcilers.REORDER_PLAYLIST_ITEMS),
+        CREATE_FOLDER: family(globalThis.prksFolderCreateSyncHandler, reconcilers.CREATE_FOLDER),
+        DELETE_FOLDER: family(globalThis.prksFolderDeleteSyncHandler, reconcilers.DELETE_FOLDER),
+        CREATE_PLAYLIST: family(globalThis.prksPlaylistCreateSyncHandler, reconcilers.CREATE_PLAYLIST),
+        DELETE_PLAYLIST: family(globalThis.prksPlaylistDeleteSyncHandler, reconcilers.DELETE_PLAYLIST),
         SET_ARGUMENT_FIELD: family(globalThis.prksArgumentFieldSyncHandler, reconcilers.argument),
         SET_CONCEPT_FIELD: family(globalThis.prksConceptFieldSyncHandler, reconcilers.concept),
         SET_CONCEPT_IDENTITY: family(globalThis.prksConceptIdentitySyncHandler, reconcilers.identity),
@@ -434,6 +656,7 @@ async function createDevice(server) {
         created: new Set(), cancelled: new Set(), owed: new Map(), remoteSinceRead: new Set(),
         sent: new Map(), drifted: [], unavailable: new Set(),
         runtime: null, tabs: {}, groupTabs: {}, conceptTabs: {}, aliasTabs: {}, pinSource: 'cache', remoteTouched: new Set(),
+        createdFolders: [], createdPlaylists: [],
         advance(ms) { clock += ms; },
     };
     device.newOwner = function () {
@@ -508,17 +731,23 @@ async function read(device, part) {
         return { [key]: id, assigned, known_absent: absent };
     };
     const field = name => server.fields.get(name);
+    const filed = server.workFolder.folder;
+    const listed = server.memberships.get(WORK).playlist;
     if (wants('detail')) {
         await cache.putEntity('work', WORK, { id: WORK, title: 'Work', tags: linked('work').map(tagRow),
-            folder_id: FOLDER, folder_title: field('title').value });
+            folder_id: filed || null, folder_title: filed ? server.folderTitle(filed) : '',
+            playlist_id: listed || null, playlist_title: listed ? server.playlistTitle(listed) : null });
         await cache.putEntity('folder', FOLDER, { id: FOLDER, title: field('title').value,
             description: field('description').value, parent_id: null, tags: linked('folder').map(tagRow) });
         await cache.putList('folders:index', [{ id: FOLDER, title: field('title').value,
-            description: field('description').value, parent_id: null }]);
+            description: field('description').value, parent_id: null }].concat(Array.from(server.folders,
+            ([id, folder]) => ({ id, title: folder.title, description: folder.description, parent_id: null }))));
         const row = { id: PLAYLIST, title: server.playlist.get('title').value,
             description: server.playlist.get('description').value, original_url: null };
-        await cache.putEntity('playlist', PLAYLIST, Object.assign({ items: [{ id: WORK }] }, row));
-        await cache.putList('playlists:index', [row]);
+        await cache.putEntity('playlist', PLAYLIST, Object.assign({
+            items: server.orders.get(PLAYLIST).items.map(id => ({ id })) }, row));
+        await cache.putList('playlists:index', [row].concat(Array.from(server.playlists,
+            ([id, playlist]) => ({ id, title: playlist.title, description: playlist.description, original_url: null }))));
         const groupRow = { id: GROUP, name: server.group.get('name').value,
             description: server.group.get('description').value, parent_id: null, member_count: 0 };
         await cache.putEntity('person-group', GROUP, Object.assign({ parent: null, members: [] }, groupRow));
@@ -556,7 +785,21 @@ async function read(device, part) {
         await cache.putEntity('playlist-state', PLAYLIST, { playlist_id: PLAYLIST, fields: {
             title: { revision: server.playlist.get('title').revision },
             description: { revision: server.playlist.get('description').revision },
-            original_url: { revision: 0 } }, order_revision: 0 });
+            original_url: { revision: 0 } }, order_revision: server.orders.get(PLAYLIST).revision });
+        /* The revisions of the Folders and Playlists this device created and the server holds. */
+        for (const id of device.createdFolders.filter(created => server.folders.has(created))) {
+            await cache.putEntity('folder-state', id, { folder_id: id, fields: { title: { revision: 0 },
+                description: { revision: 0 }, private_notes: { revision: 0 }, parent_id: { revision: 0 } } });
+        }
+        for (const id of device.createdPlaylists.filter(created => server.orders.has(created))) {
+            await cache.putEntity('playlist-state', id, { playlist_id: id, fields: { title: { revision: 0 },
+                description: { revision: 0 }, original_url: { revision: 0 } },
+                order_revision: server.orders.get(id).revision });
+        }
+        await cache.putEntity('work-folder-state', WORK, { work_id: WORK, folder_id: filed,
+            revision: server.workFolder.revision });
+        await cache.putEntity('work-playlist-state', WORK, { work_id: WORK, playlist_id: listed,
+            revision: server.memberships.get(WORK).revision });
         await cache.putEntity('person-group-state', GROUP, { group_id: GROUP, fields: {
             name: { revision: server.group.get('name').revision },
             description: { revision: server.group.get('description').revision },
@@ -581,14 +824,27 @@ async function read(device, part) {
 }
 
 const unsettled = op => op && op.status !== 'acknowledged';
+/* The membership families, and construction and deletion, which are one
+ * intent per record. */
+const RECORD_SCOPES = {
+    SET_WORK_FOLDER: op => ['wf:' + op.entity_id, op.payload.folder_id],
+    SET_WORK_PLAYLIST: op => ['wp:' + op.entity_id, op.payload.playlist_id],
+    REORDER_PLAYLIST_ITEMS: op => ['order:' + op.entity_id, JSON.stringify(op.payload.work_ids)],
+    CREATE_FOLDER: op => ['create:' + op.entity_id, 'create'],
+    CREATE_PLAYLIST: op => ['create:' + op.entity_id, 'create'],
+    DELETE_FOLDER: op => ['delete:' + op.entity_id, 'delete'],
+    DELETE_PLAYLIST: op => ['delete:' + op.entity_id, 'delete'],
+};
 function scopeOf(op) {
     if (op.operation === 'SET_CONCEPT_IDENTITY') return IDENTITY_SCOPE;
     const editor = editorOf(op);
     if (editor) return editor.scope(op.payload.field);
+    if (RECORD_SCOPES[op.operation]) return RECORD_SCOPES[op.operation](op)[0];
     return op.operation === 'SET_FOLDER_FIELD' ? fieldScope(op.payload.field)
         : linkScope(op.entity_type, op.payload.tag_id);
 }
 const intentOf = op => {
+    if (RECORD_SCOPES[op.operation]) return RECORD_SCOPES[op.operation](op)[1];
     if (op.operation === 'SET_CONCEPT_IDENTITY') return JSON.stringify(op.payload);
     return op.operation === 'SET_FOLDER_FIELD' || editorOf(op) ? op.payload.value : op.operation.startsWith('ADD_');
 };
@@ -957,6 +1213,190 @@ async function saveAtSave(device, key, name, choose, online) {
     }
 }
 
+/** Calls `call` with the durable writer `name` watched: the arguments it was given and its refusal. */
+async function throughWriter(name, call) {
+    const real = globalThis[name];
+    const seen = { args: null, refusal: null, error: null, outcome: undefined };
+    globalThis[name] = (...args) => {
+        seen.args = args;
+        return real(...args).catch(error => { seen.refusal = error; throw error; });
+    };
+    try {
+        seen.outcome = await call();
+    } catch (error) {
+        seen.error = error;
+    } finally {
+        globalThis[name] = real;
+    }
+    return seen;
+}
+
+const REFUSALS = { scope_busy: 'busy', entity_deleted: 'deleted', dependency_failed: 'dependency failed' };
+
+/* A write the caller refused, or one the queue refused, MUST leave the queue as it found it. */
+async function refusedWrite(device, seen, before, unavailable) {
+    const code = seen.refusal && seen.refusal.prksLocalStoreCode;
+    const outcome = !seen.refusal && unavailable(seen.error) ? 'no base' : REFUSALS[code];
+    if (!outcome) throw seen.refusal || seen.error;
+    if (JSON.stringify(await device.store.listOperations()) !== before) {
+        throw new Error('a refused ' + (seen.args ? 'write' : 'read') + ' changed the queue');
+    }
+    return outcome;
+}
+
+/* What an editor offers: no Folder or Playlist, both existing ones, and every one this device created. */
+const folderTargets = device => ['', FOLDER, FOLDER_2, ...device.createdFolders];
+const playlistTargets = device => ['', PLAYLIST, PLAYLIST_2, ...device.createdPlaylists];
+
+/* A filing reads its base when it saves. That base MUST be a pair the
+ * server held together, and the queue MUST then hold the chosen target
+ * measured from it, or no row when the target is the base. */
+async function fileWork(device, kind, choose) {
+    const spec = kind === 'folder'
+        ? { writer: 'prksSetWorkFolderDurably', key: 'folder_id', scope: WORK_FOLDER, state: 'work-folder-state',
+            targets: folderTargets(device), history: device.server.workFolder.history,
+            unavailable: error => error && error.prksFolderUnavailable,
+            call: target => globalThis.prksFileWorkInFolder(WORK, target || null) }
+        : { writer: 'prksSetWorkPlaylistDurably', key: 'playlist_id', scope: WORK_PLAYLIST, state: 'work-playlist-state',
+            targets: playlistTargets(device), history: device.server.memberships.get(WORK).history,
+            unavailable: error => error && error.prksPlaylistUnavailable,
+            call: target => globalThis.prksSetWorkPlaylist(WORK, target || null, null) };
+    const rows = await device.store.listOperations();
+    const queued = rows.find(op => unsettled(op) && scopeOf(op) === spec.scope);
+    const state = await device.cache.getEntity(spec.state, WORK);
+    const shown = queued ? intentOf(queued) : state ? state.value[spec.key] : null;
+    const choices = spec.targets.filter(id => id !== shown);
+    const target = choices[Math.floor(choose() * choices.length)];
+    const before = JSON.stringify(rows);
+    const seen = await throughWriter(spec.writer, () => spec.call(target));
+    if (seen.error) return refusedWrite(device, seen, before, spec.unavailable);
+    const observed = seen.args[2];
+    if (spec.history[observed.revision] !== observed[spec.key]) {
+        throw new Error('a Work ' + kind + ' filing paired ' + JSON.stringify(observed[spec.key]) + ' with revision ' +
+            observed.revision + ', which the server never held together');
+    }
+    const own = (await device.store.listOperations()).find(op => unsettled(op) && scopeOf(op) === spec.scope);
+    if (own ? intentOf(own) !== target : target !== observed[spec.key]) {
+        throw new Error('a Work ' + kind + ' filing queued ' + JSON.stringify(own ? intentOf(own) : null) +
+            ', not ' + JSON.stringify(target));
+    }
+    if (own && (!queued || own.op_id !== queued.op_id) && own.base_revision !== observed.revision) {
+        throw new Error('a Work ' + kind + ' filing was measured from revision ' + own.base_revision +
+            ', not its base ' + observed.revision);
+    }
+    return trackOwed(device, spec.scope);
+}
+
+/** Drag one item of Playlist PL-1, as the detail page shows it, to another place; `online` reads the server first. */
+async function editOrder(device, choose, online) {
+    if (online) await read(device, 'all');
+    device.pinSource = online ? 'server' : 'cache';
+    try {
+        return await dragItem(device, choose);
+    } finally {
+        device.pinSource = 'cache';
+    }
+}
+
+async function dragItem(device, choose) {
+    const rows = await device.store.listOperations();
+    const cached = await device.cache.getEntity('playlist', PLAYLIST);
+    if (!cached) return 'no detail';
+    const shown = globalThis.prksEffectivePlaylistDetail(cached.value, rows).items.map(item => item.id);
+    if (shown.length < 2) return 'nothing to order';
+    const from = Math.floor(choose() * shown.length);
+    let to = Math.floor(choose() * (shown.length - 1));
+    if (to >= from) to += 1;
+    const dragged = shown.slice();
+    dragged.splice(to, 0, dragged.splice(from, 1)[0]);
+    const before = JSON.stringify(rows);
+    const seen = await throughWriter('prksReorderPlaylistItemsDurably', () => reorderPlaylist(PLAYLIST, dragged));
+    if (seen.error) return refusedWrite(device, seen, before, error => error && error.prksPlaylistUnavailable);
+    /* The base pairs the cached items with the cached order revision. */
+    const observed = seen.args[2];
+    const held = device.server.orders.get(PLAYLIST).history[observed.revision];
+    if (!held || !sameList(held, observed.work_ids)) {
+        throw new Error('a reorder paired ' + JSON.stringify(observed.work_ids) + ' with revision ' + observed.revision +
+            ', which the server never held together');
+    }
+    /* `shown` is the cached detail with the pending reorder and memberships
+     * over it: the base MUST be the acknowledged order under them. */
+    const acknowledged = cached.value.items.map(item => item.id);
+    if (!sameList(observed.work_ids, acknowledged)) {
+        throw new Error('a reorder was measured from ' + JSON.stringify(observed.work_ids) + ', not the order ' +
+            JSON.stringify(acknowledged) + ' the page rendered');
+    }
+    const own = (await device.store.listOperations()).find(op => unsettled(op) && scopeOf(op) === ORDER);
+    if (own ? !sameList(own.payload.work_ids, dragged) : !sameList(dragged, observed.work_ids)) {
+        throw new Error('a reorder queued ' + JSON.stringify(own ? own.payload.work_ids : null) + ', not ' +
+            JSON.stringify(dragged));
+    }
+    /* A row this drag wrote is measured from the pair it read; one it
+     * replaced in place keeps the base it was typed on. */
+    const queued = rows.find(op => unsettled(op) && scopeOf(op) === ORDER);
+    if (own && (!queued || own.op_id !== queued.op_id) && own.base_revision !== observed.revision) {
+        throw new Error('a reorder was measured from revision ' + own.base_revision + ', not its base ' +
+            observed.revision);
+    }
+    return trackOwed(device, ORDER);
+}
+
+/** Create a Folder or a Playlist through its page's caller. */
+async function createRecord(device, what) {
+    const title = 'New ' + (device.createdFolders.length + device.createdPlaylists.length + 1);
+    const folder = what === 'folder';
+    const seen = await throughWriter(folder ? 'prksCreateFolderDurably' : 'prksCreatePlaylistDurably',
+        () => (folder ? globalThis.createFolder(title) : globalThis.createPlaylist(title, '')));
+    if (seen.error) throw seen.refusal || seen.error;
+    (folder ? device.createdFolders : device.createdPlaylists).push(seen.outcome);
+    return trackOwed(device, 'create:' + seen.outcome);
+}
+
+/* A delete cancels only never-sent rows that name its record, leaves every
+ * other row as it was, and queues the deletion behind what was sent. */
+async function deleteRecord(device, what, choose) {
+    const folder = what === 'folder';
+    const ids = folder ? device.createdFolders : device.createdPlaylists;
+    if (!ids.length) return 'nothing created';
+    const id = ids[Math.floor(choose() * ids.length)];
+    const rows = await device.store.listOperations();
+    const seen = await throughWriter(folder ? 'prksDeleteFolderDurably' : 'prksDeletePlaylistDurably',
+        () => (folder ? globalThis.deleteFolderCanonical(id) : globalThis.deletePlaylistCanonical(id)));
+    if (seen.error) throw seen.refusal || seen.error;
+    const after = await device.store.listOperations();
+    const key = folder ? 'folder_id' : 'playlist_id';
+    for (const op of rows) {
+        const now = after.find(row => row.op_id === op.op_id);
+        if (now) {
+            if (JSON.stringify(now) !== JSON.stringify(op)) throw new Error('a ' + what + ' delete rewrote ' + op.operation);
+            continue;
+        }
+        const names = op.entity_id === id || (op.payload && op.payload[key] === id);
+        if (!names || op.status !== 'pending' || op.attempt_count) {
+            throw new Error('a ' + what + ' delete cancelled ' + op.operation + ' of ' + op.entity_id);
+        }
+        device.cancelled.add(op.op_id);
+        const owed = device.owed.get(scopeOf(op));
+        if (owed && owed.opId === op.op_id) device.owed.delete(scopeOf(op));
+    }
+    /* A record created here that the server never saw is deleted by
+     * cancelling everything that names it: nothing of it may be sent. */
+    const naming = op => op.entity_id === id || (op.payload && op.payload[key] === id);
+    const unsent = op => op.status === 'pending' && !op.attempt_count;
+    const mine = rows.filter(naming);
+    const neverSent = mine.some(op => op.operation === (folder ? 'CREATE_FOLDER' : 'CREATE_PLAYLIST')) &&
+        mine.every(unsent);
+    if (neverSent && after.some(naming)) {
+        throw new Error('a ' + what + ' delete of a never-sent create left ' + after.find(naming).operation + ' queued');
+    }
+    /* Any other record may exist on the server: its delete MUST be queued. */
+    const deletion = folder ? 'DELETE_FOLDER' : 'DELETE_PLAYLIST';
+    if (!neverSent && !after.some(op => op.operation === deletion && op.entity_id === id)) {
+        throw new Error('a ' + what + ' delete of a record the server may hold queued no ' + deletion);
+    }
+    return trackOwed(device, 'delete:' + id);
+}
+
 /** Open the Argument editor while connected: Edit reads its base first. */
 async function prepareArgument(device) {
     await read(device, 'all');
@@ -974,7 +1414,6 @@ async function prepareArgument(device) {
 
 /* ---- Concepts ---- */
 
-const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /* What the store queues for an alias set: each alias trimmed, blanks and repeats dropped. */
 const conceptKey = text => canonicalConceptName(text).toLowerCase();
 /* What the server stores for a name and alias set, before a rename adds the
@@ -1247,6 +1686,9 @@ async function edit(device, scope, choose) {
         if (opened !== 'opened') return opened;
         return saveDefinition(device, 'edit', choose);
     }
+    if (scope === WORK_FOLDER) return fileWork(device, 'folder', choose);
+    if (scope === WORK_PLAYLIST) return fileWork(device, 'playlist', choose);
+    if (scope === ORDER) return editOrder(device, choose, false);
     if (scope.startsWith('playlist:')) {
         const opened = await openPlaylist(device, 'edit', false);
         if (opened !== 'pinned') return opened;
@@ -1350,14 +1792,21 @@ async function drain(device, fault, cacheKind) {
     return 'drained';
 }
 
+/* A late ACK is reconciled in a later drain's place. A creation's ACK is
+ * never reconciled after its record's deletion was: DELETE waits for a
+ * CREATE that is not settled, and a retired CREATE is not reconciled again. */
 async function lateAck(device, choose) {
-    const acks = device.delivered.filter(d => d.data.code === 'ACKNOWLEDGED');
+    const deleted = new Set(device.delivered.filter(d => d.data.code === 'ACKNOWLEDGED' &&
+        d.op.operation.startsWith('DELETE_')).map(d => d.op.entity_id));
+    const acks = device.delivered.filter(d => d.data.code === 'ACKNOWLEDGED' &&
+        !(d.op.operation.startsWith('CREATE_') && deleted.has(d.op.entity_id)));
     if (!acks.length) return 'none';
     const { data, op } = acks[Math.floor(choose() * acks.length)];
     const kind = { SET_FOLDER_FIELD: 'field', SET_PLAYLIST_FIELD: 'playlist',
         SET_PERSON_GROUP_FIELD: 'group', SET_POSITION_FIELD: 'position',
         SET_ARGUMENT_FIELD: 'argument', SET_CONCEPT_FIELD: 'concept',
-        SET_CONCEPT_IDENTITY: 'identity' }[op.operation] || op.entity_type;
+        SET_CONCEPT_IDENTITY: 'identity' }[op.operation] ||
+        (device.reconcilers[op.operation] ? op.operation : op.entity_type);
     await device.reconcilers[kind](data, op);
     return 'redelivered ' + op.op_id;
 }
@@ -1422,10 +1871,46 @@ async function checkEditBasesMoved(device, before, queued) {
 /** A drain, then the edit bases checked against the writes it retired. */
 async function drainStep(device, step) {
     const before = await editBasesOf(device);
-    const queued = (await device.store.listOperations()).filter(editorOf);
+    const orderBase = await device.cache.getEntity('playlist-order-base', PLAYLIST);
+    const rows = await device.store.listOperations();
+    const queued = rows.filter(editorOf);
     const outcome = await drain(device, step.fault, step.cache);
-    if (outcome === 'drained') await checkEditBasesMoved(device, before, queued);
+    if (outcome === 'drained') {
+        await checkEditBasesMoved(device, before, queued);
+        await checkOrderBaseMoved(device, orderBase, rows);
+    }
     return outcome;
+}
+
+/* An order base at the base of a reorder this drain acknowledged and
+ * retired MUST NOT stay behind it, as for the field edit bases above. */
+async function checkOrderBaseMoved(device, before, queued) {
+    const left = new Set((await device.store.listOperations()).map(op => op.op_id));
+    const after = await device.cache.getEntity('playlist-order-base', PLAYLIST);
+    const retired = op => {
+        const answer = device.server.ledger.get(op.op_id);
+        return !left.has(op.op_id) && answer && answer.body.code === 'ACKNOWLEDGED' ? answer.body : null;
+    };
+    /* A membership ACK in the same drain moved every order revision by an
+     * amount this device cannot state, and drops every pair. */
+    const swept = queued.some(op => {
+        const body = op.operation === 'SET_WORK_PLAYLIST' && retired(op);
+        return body && (body.changed || body.server_revision > op.base_revision);
+    });
+    for (const op of queued) {
+        const body = op.operation === 'REORDER_PLAYLIST_ITEMS' && retired(op);
+        if (!body || !body.changed || !before || before.value.revision !== op.base_revision) continue;
+        if (!after) {
+            if (swept) continue;
+            throw new Error('this device\'s own acknowledged reorder dropped the Playlist order base');
+        }
+        if (after.value.revision < body.server_revision) {
+            throw new Error('the Playlist order base stayed behind this device\'s own acknowledged reorder');
+        }
+        if (after.value.revision === body.server_revision && !sameList(after.value.work_ids, body.work_ids)) {
+            throw new Error('the Playlist order base holds another order than the reorder acknowledged at its revision');
+        }
+    }
 }
 
 async function checkSafety(device, live) {
@@ -1468,6 +1953,14 @@ async function converge(device) {
         await checkSafety(device, true);
         if (!(await device.store.listOperations()).length) break;
     }
+    /* A prerequisite whose dependent was discarded or replaced stays
+     * acknowledged: residue that only the next page's startup retires. */
+    const residue = await device.store.listOperations();
+    if (residue.length && residue.every(op => op.status === 'acknowledged')) {
+        device.runtime.stop();
+        device.newOwner();
+        await drainStep(device, { fault: 'none' });
+    }
     const left = await device.store.listOperations();
     if (left.length) throw new Error('the queue did not empty: ' + JSON.stringify(left.map(op => [op.operation, op.status])));
     await checkCache(device);
@@ -1509,17 +2002,13 @@ async function checkFields(device) {
         if (detailFresh && folder && folder.value[name] !== held.value) {
             throw new Error('cached Folder ' + name + ' is stale');
         }
-        if (detailFresh && list && list.value[0][name] !== held.value) {
+        const row = list && list.value.find(r => r.id === FOLDER);
+        if (detailFresh && row && row[name] !== held.value) {
             throw new Error('cached Folder list ' + name + ' is stale');
         }
         if (state && fresh(scope, 'projection') && state.value.fields[name].revision !== held.revision) {
             throw new Error('cached Folder ' + name + ' revision is stale');
         }
-    }
-    /* The member Work embeds the Folder title; a rename evicts it. */
-    const work = await cache.getEntity('work', WORK);
-    if (work && fresh(fieldScope('title'), 'detail') && work.value.folder_title !== server.fields.get('title').value) {
-        throw new Error('cached member Work shows a stale Folder title');
     }
 }
 
@@ -1535,7 +2024,8 @@ async function checkPlaylist(device) {
         if (fresh(scope, 'detail') && detail && detail.value[name] !== held.value) {
             throw new Error('cached Playlist ' + name + ' is stale');
         }
-        if (fresh(scope, 'detail') && list && list.value[0][name] !== held.value) {
+        const row = list && list.value.find(r => r.id === PLAYLIST);
+        if (fresh(scope, 'detail') && row && row[name] !== held.value) {
             throw new Error('cached Playlist list ' + name + ' is stale');
         }
         if (fresh(scope, 'projection') && state && state.value.fields[name].revision !== held.revision) {
@@ -1598,6 +2088,86 @@ async function checkPosition(device) {
     }
 }
 
+/* The Work embeds the title of its Folder and of its Playlist: a filing
+ * or a rename of either changes what it MUST show. */
+async function checkWorkFiling(device) {
+    const { server, cache } = device;
+    const fresh = freshFor(device);
+    const work = await cache.getEntity('work', WORK);
+    const filed = server.workFolder.folder;
+    if (work && fresh(WORK_FOLDER, 'detail') && fresh(fieldScope('title'), 'detail') &&
+        ((work.value.folder_id || '') !== filed || work.value.folder_title !== (filed ? server.folderTitle(filed) : ''))) {
+        throw new Error('the cached Work shows a stale Folder');
+    }
+    const listed = server.memberships.get(WORK).playlist;
+    if (work && fresh(WORK_PLAYLIST, 'detail') && fresh(playlistScope('title'), 'detail') &&
+        ((work.value.playlist_id || '') !== listed ||
+            (work.value.playlist_title || null) !== (listed ? server.playlistTitle(listed) : null))) {
+        throw new Error('the cached Work shows a stale Playlist');
+    }
+    const folderState = await cache.getEntity('work-folder-state', WORK);
+    if (folderState && fresh(WORK_FOLDER, 'projection') && (folderState.value.folder_id !== filed ||
+        folderState.value.revision !== server.workFolder.revision)) {
+        throw new Error('the cached Work folder revision is stale');
+    }
+    const playlistState = await cache.getEntity('work-playlist-state', WORK);
+    const membership = server.memberships.get(WORK);
+    if (playlistState && fresh(WORK_PLAYLIST, 'projection') && (playlistState.value.playlist_id !== listed ||
+        playlistState.value.revision !== membership.revision)) {
+        throw new Error('the cached Work playlist revision is stale');
+    }
+}
+
+/* Playlist PL-1's items and order revision, and the Folders and Playlists
+ * the indexes list: a record created or deleted here changes them. */
+async function checkOrderAndRecords(device) {
+    const { server, cache } = device;
+    const fresh = freshFor(device);
+    const order = server.orders.get(PLAYLIST);
+    const detail = await cache.getEntity('playlist', PLAYLIST);
+    if (detail && fresh(ORDER, 'detail') && !sameList(detail.value.items.map(item => item.id), order.items)) {
+        throw new Error('the cached Playlist shows a stale order');
+    }
+    const state = await cache.getEntity('playlist-state', PLAYLIST);
+    if (state && fresh(ORDER, 'projection') && state.value.order_revision !== order.revision) {
+        throw new Error('the cached Playlist order revision is stale');
+    }
+    /* An order base is a pair the server held: the order at that revision. */
+    for (const id of [PLAYLIST, ...device.createdPlaylists]) {
+        const base = await cache.getEntity('playlist-order-base', id);
+        const created = server.orders.get(id);
+        if (!base || !created) continue;
+        const held = created.history[base.value.revision];
+        if (!held || !sameList(held, base.value.work_ids)) {
+            throw new Error('the order base pairs ' + JSON.stringify(base.value.work_ids) + ' with revision ' +
+                base.value.revision + ', which the server never held together');
+        }
+    }
+    const folders = await cache.getList('folders:index');
+    const folderIds = [FOLDER, ...server.folders.keys()].sort();
+    if (folders && !sameList(folders.value.map(row => row.id).sort(), folderIds)) {
+        throw new Error('the cached Folder index lists ' + JSON.stringify(folders.value.map(row => row.id)) +
+            ', not ' + JSON.stringify(folderIds));
+    }
+    const playlists = await cache.getList('playlists:index');
+    const playlistIds = [PLAYLIST, ...server.playlists.keys()].sort();
+    if (playlists && !sameList(playlists.value.map(row => row.id).sort(), playlistIds)) {
+        throw new Error('the cached Playlist index lists ' + JSON.stringify(playlists.value.map(row => row.id)) +
+            ', not ' + JSON.stringify(playlistIds));
+    }
+    for (const id of device.createdFolders) {
+        const held = await cache.getEntity('folder-state', id);
+        if (held && !server.folders.has(id)) throw new Error('a deleted Folder keeps its cached revisions');
+    }
+    for (const id of device.createdPlaylists) {
+        const held = await cache.getEntity('playlist-state', id);
+        const created = server.orders.get(id);
+        if (held && (!created || (fresh('order:*', 'projection') && held.value.order_revision !== created.revision))) {
+            throw new Error('a created Playlist keeps a stale order revision');
+        }
+    }
+}
+
 async function checkCache(device) {
     await checkLinks(device, 'work');
     await checkLinks(device, 'folder');
@@ -1605,6 +2175,8 @@ async function checkCache(device) {
     await checkPlaylist(device);
     await checkGroup(device);
     await checkPosition(device);
+    await checkWorkFiling(device);
+    await checkOrderAndRecords(device);
     await checkArgument(device);
     await checkConcept(device);
 }
@@ -1638,7 +2210,7 @@ async function checkArgument(device) {
 
 const SCOPES = LINKS.map(([owner, tag]) => linkScope(owner, tag)).concat(TEXT_FIELDS.map(fieldScope),
     PLAYLIST_FIELDS.map(playlistScope), GROUP_FIELDS.map(groupScope), POSITION_FIELDS.map(positionScope),
-    ARGUMENT_FIELDS.map(argumentScope), CONCEPT_FIELDS.map(conceptScope), [IDENTITY_SCOPE]);
+    [WORK_FOLDER, WORK_PLAYLIST, ORDER], ARGUMENT_FIELDS.map(argumentScope), CONCEPT_FIELDS.map(conceptScope), [IDENTITY_SCOPE]);
 
 function generate(seed, length) {
     const random = rng(seed);
@@ -1656,21 +2228,25 @@ function generate(seed, length) {
         } else if (roll < 0.49) {
             steps.push({ kind: 'ps_save', field: pick(POSITION_FIELDS), online: random() < 0.5, choice: random() });
         } else if (roll < 0.52) {
+            steps.push({ kind: 'po_save', online: random() < 0.5, choice: random() });
+        } else if (roll < 0.55) {
             steps.push({ kind: 'as_save', field: pick(ARGUMENT_FIELDS), online: random() < 0.5, choice: random() });
-        } else if (roll < 0.53) steps.push({ kind: 'as_prepare' });
-        else if (roll < 0.55) steps.push({ kind: 'cd_open', tab: pick(TABS), online: random() < 0.5 });
-        else if (roll < 0.57) steps.push({ kind: 'cd_save', tab: pick(TABS), choice: random() });
-        else if (roll < 0.59) steps.push({ kind: 'ca_open', tab: pick(TABS), online: random() < 0.5 });
-        else if (roll < 0.61) steps.push({ kind: 'ca_save', tab: pick(TABS), choice: random() });
-        else if (roll < 0.63) steps.push({ kind: 'cn_save', tab: pick(TABS), choice: random() });
-        else if (roll < 0.79) {
+        } else if (roll < 0.56) steps.push({ kind: 'as_prepare' });
+        else if (roll < 0.58) steps.push({ kind: 'cd_open', tab: pick(TABS), online: random() < 0.5 });
+        else if (roll < 0.60) steps.push({ kind: 'cd_save', tab: pick(TABS), choice: random() });
+        else if (roll < 0.62) steps.push({ kind: 'ca_open', tab: pick(TABS), online: random() < 0.5 });
+        else if (roll < 0.64) steps.push({ kind: 'ca_save', tab: pick(TABS), choice: random() });
+        else if (roll < 0.66) steps.push({ kind: 'cn_save', tab: pick(TABS), choice: random() });
+        else if (roll < 0.80) {
             const fault = pick(FAULTS);
             steps.push(fault === 'cache_kind_fails' ? { kind: 'drain', fault, cache: pick(CACHE_KINDS) } : { kind: 'drain', fault });
         }
         else if (roll < 0.85) steps.push({ kind: 'read', part: pick(['all', 'all', 'detail', 'projection']) });
-        else if (roll < 0.91) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
-        else if (roll < 0.96) steps.push({ kind: 'late_ack', choice: random() });
-        else steps.push({ kind: 'failed_commit', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.90) steps.push({ kind: 'remote', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.94) steps.push({ kind: 'late_ack', choice: random() });
+        else if (roll < 0.97) steps.push({ kind: 'failed_commit', scope: pick(SCOPES), choice: random() });
+        else if (roll < 0.985) steps.push({ kind: 'create', what: pick(['folder', 'playlist']) });
+        else steps.push({ kind: 'delete', what: pick(['folder', 'playlist']), choice: random() });
     }
     return steps;
 }
@@ -1682,10 +2258,17 @@ function chooser(step) {
 }
 
 function remoteStep(device, step, choose) {
+    const membership = device.server.memberships.get(WORK);
+    const left = membership.playlist;
     device.server.remoteEdit(step.scope, choose);
-    device.remoteTouched.add(step.scope);
-    device.remoteSinceRead.add(step.scope + '|detail');
-    device.remoteSinceRead.add(step.scope + '|projection');
+    /* Moving W-1 changes the order of the Playlists it leaves and joins too:
+     * PL-1's only when the move left or joined it. */
+    const moved = [step.scope, 'order:*'].concat([left, membership.playlist].includes(PLAYLIST) ? [ORDER] : []);
+    for (const scope of step.scope === WORK_PLAYLIST ? moved : [step.scope]) {
+        device.remoteTouched.add(scope);
+        device.remoteSinceRead.add(scope + '|detail');
+        device.remoteSinceRead.add(scope + '|projection');
+    }
     return 'remote';
 }
 
@@ -1710,11 +2293,23 @@ const STEPS = {
         globalThis.prksBeginConceptAliasesEdit),
     ca_save: (device, step, choose) => saveIdentity(device, step.tab, choose, false),
     cn_save: (device, step, choose) => saveIdentity(device, step.tab, choose, true),
+    po_save: (device, step, choose) => editOrder(device, choose, step.online),
+    create: (device, step) => createRecord(device, step.what),
+    delete: (device, step, choose) => deleteRecord(device, step.what, choose),
 };
 
-/* A named case may pin a step's outcome, how many rows it leaves queued, and
- * whether a drain ends with a conflict. */
+/* A named case may pin a step's outcome, how many rows it leaves queued,
+ * whether a drain ends with a conflict, and what the cache holds after it:
+ * `cached` maps 'kind id' to null (absent) or fields the value MUST hold. */
 async function checkPins(device, step, outcome) {
+    for (const [where, fields] of Object.entries(step.cached || {})) {
+        const [kind, id] = where.split(' ');
+        const held = await device.cache.getEntity(kind, id);
+        if (fields === null ? held : !held || Object.entries(fields).some(([k, v]) => held.value[k] !== v)) {
+            throw new Error(step.kind + ' left ' + where + ' as ' + JSON.stringify(held && held.value) + ', not ' +
+                JSON.stringify(fields));
+        }
+    }
     if (step.expect && outcome !== step.expect) {
         throw new Error(step.kind + ' answered ' + outcome + ', not ' + step.expect);
     }
@@ -1738,7 +2333,7 @@ async function checkPins(device, step, outcome) {
 function describe(step, outcome) {
     const fault = step.fault ? '(' + step.fault + (step.cache ? ' ' + step.cache : '') + ')' : '';
     const part = step.part ? '(' + step.part + ')' : '';
-    const where = ['scope', 'tab', 'field'].filter(key => step[key]).map(key => ' ' + step[key]).join('');
+    const where = ['scope', 'tab', 'field', 'what'].filter(key => step[key]).map(key => ' ' + step[key]).join('');
     return step.kind + fault + part + where + ' -> ' + outcome;
 }
 
@@ -2204,6 +2799,226 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'reload' },
         { kind: 'remote', scope: 'position:description', choice: 0.5 },
         { kind: 'read' },
+    ],
+    // Moving W-1 out of PL-1 moved PL-1's order revision too; the cached one stayed behind (#1465).
+    work_playlist_move_stales_order: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.24321655533276498, expect: 'queued' },
+    ],
+    // A Playlist rename found its member Works only in the cached detail, which a
+    // membership ACK had dropped: W-1 kept the old Playlist title (#1465). W-1
+    // leaves PL-1 and comes back, so PL-1's detail is gone and W-1 is cached in it.
+    playlist_rename_without_detail: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0,
+            cached: { 'playlist PL-1': null, 'work W-1': { playlist_id: 'PL-1' } } },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.7729729360435158, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // A deleted Playlist released W-1, which no cached detail listed: W-1 kept the
+    // Playlist and its older membership revision (#1465).
+    playlist_delete_releases_uncached_member: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist' },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'delete', what: 'playlist', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // A detail read after another device's reorder, beside the older order
+    // revision: the drag paired an order with a revision the server never held it at (#1465).
+    order_detail_newer_than_revision: [
+        { kind: 'read' },
+        { kind: 'remote', scope: 'order:PL-1', choice: 0.6430867651943117 },
+        { kind: 'read', part: 'detail' },
+        { kind: 'edit', scope: 'order:PL-1', choice: 0.06155451061204076, expect: 'no base', queued: 0 },
+    ],
+    // The other way round: a revisions read alone put the newer revision beside the
+    // order the page shows, and the drag overwrote a reorder it never showed. It MUST conflict.
+    order_revision_newer_than_detail: [
+        { kind: 'read' },
+        { kind: 'po_save', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'remote', scope: 'order:PL-1', choice: 0.5 },
+        { kind: 'read', part: 'projection' },
+        { kind: 'edit', scope: 'order:PL-1', choice: 0.5, expect: 'queued', queued: 1 },
+        { kind: 'drain', fault: 'none', conflict: true },
+    ],
+    // A reorder ACK older than a later read MUST still move the order base along this device's write.
+    order_base_superseded_ack: [
+        { kind: 'read' },
+        { kind: 'po_save', online: true, choice: 0.15767791611142457, expect: 'queued' },
+        { kind: 'drain', fault: 'lost' },
+        { kind: 'remote', scope: 'wp:W-1', choice: 0.6658973810262978 },
+        { kind: 'read', part: 'projection' },
+    ],
+    // A filing into a created Folder conflicts; once it is discarded, the acknowledged
+    // CREATE_FOLDER is residue the next page's startup retires.
+    created_folder_residue: [
+        { kind: 'read' },
+        { kind: 'create', what: 'folder', expect: 'queued' },
+        { kind: 'edit', scope: 'wf:W-1', choice: 0.991795540554449, expect: 'queued' },
+        { kind: 'remote', scope: 'wf:W-1', choice: 0.019364506471902132 },
+    ],
+    // #1509: only the work-folder-state write of a filing ACK fails; the row MUST stay queued.
+    work_folder_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wf:W-1', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work-folder-state', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the Work write of a filing ACK fails; the row MUST stay queued.
+    work_folder_work_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wf:W-1', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the work-playlist-state write of a Playlist filing ACK fails; the row MUST stay queued.
+    work_playlist_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work-playlist-state', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the Work write of a Playlist filing ACK fails; the row MUST stay queued.
+    work_playlist_work_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the sweep of the cached order revisions a Playlist filing moved fails; the row MUST stay queued.
+    work_playlist_order_sweep_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlist-state', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the playlist-state write of a reorder ACK fails; the row MUST stay queued.
+    order_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'po_save', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlist-state', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the Playlist detail write of a reorder ACK fails; the row MUST stay queued.
+    order_detail_kind_fails: [
+        { kind: 'read' },
+        { kind: 'po_save', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlist', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the order base write of a reorder ACK fails; the row MUST stay queued.
+    order_base_kind_fails: [
+        { kind: 'read' },
+        { kind: 'po_save', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlist-order-base', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the index write of a CREATE_PLAYLIST ACK fails; the row MUST stay queued.
+    created_playlist_index_kind_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist', expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlists:index', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the index write of a DELETE_FOLDER ACK fails; the row MUST stay queued.
+    deleted_folder_index_kind_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'folder' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'delete', what: 'folder', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'folders:index', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the folder-state drop of a DELETE_FOLDER ACK fails; the row MUST stay queued.
+    deleted_folder_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'folder' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'delete', what: 'folder', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'folder-state', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the Work write of a DELETE_PLAYLIST ACK fails; the row MUST stay queued.
+    deleted_playlist_work_kind_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'delete', what: 'playlist', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the membership drop of a DELETE_PLAYLIST ACK fails; the row MUST stay queued.
+    deleted_playlist_membership_kind_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'delete', what: 'playlist', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'work-playlist-state', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the index write of a DELETE_PLAYLIST ACK fails; the row MUST stay queued.
+    deleted_playlist_index_kind_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'delete', what: 'playlist', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlists:index', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the playlist-state drop of a DELETE_PLAYLIST ACK fails; the row MUST stay queued.
+    deleted_playlist_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'delete', what: 'playlist', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'playlist-state', queued: 1 },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // A deleted Playlist released W-1, whose cached Work a Folder rename had dropped:
+    // only W-1's membership revisions named the Playlist (#1465).
+    playlist_delete_releases_membership_without_work: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0.99, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'edit', scope: 'field:title', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'delete', what: 'playlist', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // A kept order pair the cached detail no longer shows is no base offline: the drag
+    // would start from an order the user never saw (#1465).
+    order_base_behind_shown_detail: [
+        { kind: 'read' },
+        { kind: 'po_save', online: true, choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'remote', scope: 'order:PL-1', choice: 0.5 },
+        { kind: 'read', part: 'detail' },
+        { kind: 'edit', scope: 'order:PL-1', choice: 0.5, expect: 'no base', queued: 0 },
     ],
     // An Argument field ACK wrote the payload ' Beta ', not the stored 'Beta', into the
     // detail and the Graph label (#1465).

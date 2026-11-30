@@ -150,6 +150,13 @@
         // is still settling. Nothing here is canonical or persisted.
         const entityCoherence = new Map();
         const ineligibleEntities = new Set();
+        // A sweep of a whole kind (`dropStaleKinds`) stales records this
+        // device cannot name. Every key of the kind is at least at its
+        // floor, so a read started before the sweep cannot publish after
+        // it. A kind whose sweep did not commit is never served until a
+        // later sweep of it commits.
+        const kindFloor = new Map();
+        const ineligibleKinds = new Set();
         // List snapshots an ACK proved stale, until their deletion commits or
         // a newer snapshot replaces them. Offline fallback never serves them.
         const ineligibleLists = new Set();
@@ -167,7 +174,22 @@
         }
 
         function currentEntityGeneration(kind, id) {
-            return entityCoherence.get(entityKey(kind, id)) || 0;
+            return Math.max(entityCoherence.get(entityKey(kind, id)) || 0, kindFloor.get(String(kind)) || 0);
+        }
+
+        /* True while no cached value of this entity may be served. */
+        function isEntityIneligible(kind, id) {
+            return ineligibleEntities.has(entityKey(kind, id)) || ineligibleKinds.has(String(kind));
+        }
+
+        /* Every key of `kind` moves past its current generation. */
+        function raiseKindFloor(kind) {
+            const prefix = String(kind) + '\u0000';
+            let floor = kindFloor.get(String(kind)) || 0;
+            entityCoherence.forEach(function (generation, key) {
+                if (key.indexOf(prefix) === 0 && generation > floor) floor = generation;
+            });
+            kindFloor.set(String(kind), floor + 1);
         }
 
         function currentDomainGeneration(domain) {
@@ -450,7 +472,7 @@
                 state === STATE_OFFLINE && store &&
                 typeof store.getEntity === 'function' &&
                 !(options2.signal && options2.signal.aborted) &&
-                !ineligibleEntities.has(entityKey(kind, id)) &&
+                !isEntityIneligible(kind, id) &&
                 !isDomainBlocked(domain)) {
                 let cached = null;
                 try { cached = await store.getEntity(kind, id); }
@@ -459,7 +481,7 @@
                     connectivityGeneration === connectionToken &&
                     currentEntityGeneration(kind, id) === coherenceToken &&
                     currentDomainGeneration(domain) === domainToken &&
-                    !ineligibleEntities.has(entityKey(kind, id)) &&
+                    !isEntityIneligible(kind, id) &&
                     !isDomainBlocked(domain) &&
                     !(options2.signal && options2.signal.aborted)) {
                     reconcileCore.observe(cached.value, readOrderOf(cached));
@@ -485,7 +507,7 @@
                     throw err;
                 }
                 noteRequestFailure();
-                if (ineligibleEntities.has(entityKey(kind, id)) || isDomainBlocked(domain)) {
+                if (isEntityIneligible(kind, id) || isDomainBlocked(domain)) {
                     return { value: null, source: 'unavailable', cachedAt: null };
                 }
                 // Failure may move ONLINE -> OFFLINE; capture after that
@@ -504,7 +526,7 @@
                         onlineGeneration === fallbackOnlineToken &&
                         currentEntityGeneration(kind, id) === coherenceToken &&
                         currentDomainGeneration(domain) === domainToken &&
-                        !ineligibleEntities.has(entityKey(kind, id)) &&
+                        !isEntityIneligible(kind, id) &&
                         !isDomainBlocked(domain)) {
                         reconcileCore.observe(cached.value, readOrderOf(cached));
                         return { value: cached.value, source: 'cache', cachedAt: cached.cachedAt };
@@ -542,12 +564,11 @@
         /** Read a disposable cached entity value with no network. Null if missing. */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
-            const key = entityKey(kind, id);
-            if (ineligibleEntities.has(key)) return null;
+            if (isEntityIneligible(kind, id)) return null;
             const generation = currentEntityGeneration(kind, id);
             try {
                 const snap = await store.getEntity(kind, id);
-                if (!snap || ineligibleEntities.has(key) ||
+                if (!snap || isEntityIneligible(kind, id) ||
                     currentEntityGeneration(kind, id) !== generation) return null;
                 return snap.value;
             } catch (_e) {
@@ -621,13 +642,17 @@
 
         /* A fenced value is stale: the merge starts from nothing, and once
          * it commits the entity is servable again. */
-        function mergeEntity(kind, id, merge) {
+        /* `since`, when given, is the generation the caller read at: a value
+         * an ACK or a sweep superseded after those reads began is not written. */
+        function mergeEntity(kind, id, merge, since) {
             const key = entityKey(kind, id);
-            if (!ineligibleEntities.has(key)) {
-                return mergeEntityIfCurrent(kind, id, merge, currentEntityGeneration(kind, id));
+            const token = currentEntityGeneration(kind, id);
+            if (since !== undefined && since !== token) return Promise.resolve(false);
+            if (!isEntityIneligible(kind, id)) {
+                return mergeEntityIfCurrent(kind, id, merge, token);
             }
             return mergeEntityIfCurrent(kind, id, function () { return merge(null); },
-                currentEntityGeneration(kind, id)).then(function (ok) {
+                token).then(function (ok) {
                 if (ok) ineligibleEntities.delete(key);
                 return ok;
             });
@@ -2537,17 +2562,21 @@
             if (field === 'title' && result.changed) {
                 /* `get_work()` embeds `playlist_title`, so renaming a playlist
                  * stales the cached Work of every video in it. Unlike the
-                 * Folder family the acknowledgement does not name the members
-                 * -- the detail this device holds does, and when it holds none
-                 * there is nothing cached to be wrong. */
-                const items = held && held.value && Array.isArray(held.value.items)
-                    ? held.value.items : [];
-                let worksDropped = true;
-                for (let i = 0; i < items.length; i += 1) {
-                    const workId = items[i] && items[i].id;
-                    if (workId && !await invalidateEntity('work', workId)) worksDropped = false;
+                 * Folder family the acknowledgement does not name the members.
+                 * The detail this device holds names some, and every cached
+                 * Work that shows this playlist names itself: the detail may
+                 * be gone or older than a video's move into it. */
+                const members = await playlistMembers(id, held, ['work']);
+                /* A failed read is not "no Work shows it". */
+                let worksDropped = !!members;
+                /* Each is fenced before it is deleted: a Work read that
+                 * started before this ACK cannot cache the old title after
+                 * it, and one that could not be deleted is served by no read
+                 * before the retry. */
+                for (const workId of members || []) {
+                    if (!await dropUnprovenEntity('work', workId)) worksDropped = false;
                 }
-                if (items.length) {
+                if (members && members.size) {
                     prksOfflineMarkWorksBrowseChanged();
                     prksOfflineMarkRecentChanged();
                     prksOfflineMarkRecentlyAddedChanged();
@@ -2571,9 +2600,17 @@
             const workId = result.work_id;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const ackRevision = result.server_revision;
-            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            /* A no-change answer above the operation's base revision means
+             * another device made this move first: the playlists changed all
+             * the same. */
+            const moved = result.changed || ackRevision > op.base_revision;
+            /* Shared ordering rule (#1425): an older ACK writes no membership.
+             * The move still happened, so the playlists it changed are swept
+             * all the same: a newer membership read says nothing of the order
+             * pairs, and a replay after a failed sweep must finish it before
+             * the row retires. */
             if (superseded(ackRevision, await heldRevision('work-playlist-state', workId,
-                state => state.revision))) return true;
+                state => state.revision))) return !moved || await dropMovedPlaylists();
             if (!await patchEntity('work-playlist-state', workId, function (state) {
                 if (typeof root.prksIsWorkPlaylistStateShape === 'function' &&
                     !root.prksIsWorkPlaylistStateShape(state, workId)) return null;
@@ -2593,13 +2630,31 @@
                     if (!work || work.id !== workId) return null;
                     return Object.assign({}, work, { playlist_id: playlistId, playlist_title: playlistTitle });
                 })) return false;
-            if (!result.changed) return true;
-            /* Both playlists' contents and order changed, and this device does
-             * not know which playlist the video left -- the answer names only
-             * where it landed. Their cached details and the index go stale
-             * together, which is what the Playlists domain covers. */
+            return !moved || await dropMovedPlaylists();
+        }
+
+        /* Both playlists of a move changed contents and order, and the answer
+         * names only where the video landed. Their cached details and the index
+         * go stale together, which is what the Playlists domain covers. Each
+         * order revision moved too, by an amount this device cannot state, so
+         * every cached order pair MUST be gone before the row retires: kept,
+         * the next reorder would be measured from it. The domain sweep is not
+         * waited for, and a projection that names the playlist the video left
+         * may itself be gone. */
+        function dropMovedPlaylists() {
             prksOfflineMarkPlaylistsChanged();
-            return true;
+            return dropStaleKinds(['playlist', 'playlist-state', 'playlist-order-base']);
+        }
+
+        /* Whether the kept order pair is older than `revision`, so an ACK
+         * with no order proves it stale. A pair read at or after it stays. A
+         * failed read is not "no older pair". */
+        async function orderPairOlderThan(id, revision) {
+            const held = await store.getEntity('playlist-order-base', id)
+                .then(function (row) { return row; }, function () { return undefined; });
+            if (held === undefined) return true;
+            const value = held && held.value;
+            return !!value && !(reconcileCore.isRevision(value.revision) && value.revision >= revision);
         }
 
         /** A Playlist's order, as the server now has it. */
@@ -2608,7 +2663,30 @@
             const id = result.playlist_id;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const ackRevision = result.server_revision;
-            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            const order = Array.isArray(result.work_ids) ? result.work_ids : null;
+            /* The order moved past the base this write was measured from: by
+             * this write, or, for a no-change answer at a newer revision, by
+             * another device that made the same order first. */
+            const moved = result.changed || ackRevision > op.base_revision;
+            /* The pair this write was measured from moves along it, even when
+             * a later read holds a newer revision: left behind, the next
+             * reorder would conflict with this one. The answer is a pair the
+             * server held. Without the order (a playlist longer than the
+             * server echoes) it names no pair, and the base the write left
+             * behind goes: a later verified online read prepares the next. */
+            if (order) {
+                const token = currentEntityGeneration('playlist-order-base', id) + 1;
+                entityCoherence.set(entityKey('playlist-order-base', id), token);
+                if (!await mergeEntityIfCurrent('playlist-order-base', id, function (held) {
+                    if (!held || held.playlist_id !== id || held.revision !== op.base_revision ||
+                        !(held.revision < ackRevision)) return null;
+                    return { playlist_id: id, work_ids: order.map(String), revision: ackRevision };
+                }, token)) return false;
+            } else if (moved && await orderPairOlderThan(id, ackRevision) &&
+                !await dropStaleEntity('playlist-order-base', id)) {
+                return false;
+            }
+            /* Shared ordering rule (#1425): an older ACK touches nothing else. */
             if (superseded(ackRevision, await heldRevision('playlist-state', id,
                 state => state.order_revision))) return true;
             if (!await patchEntity('playlist-state', id, function (state) {
@@ -2621,7 +2699,6 @@
              * against what it actually holds -- so the cached detail is patched
              * into that order rather than dropped, and an offline device keeps
              * its playlist page. */
-            const order = Array.isArray(result.work_ids) ? result.work_ids : null;
             if (order && typeof root.prksApplyPlaylistOrder === 'function') {
                 const ordered = playlist => root.prksApplyPlaylistOrder(playlist.items, order);
                 const ids = items => JSON.stringify(items.map(item => item && item.id));
@@ -2631,7 +2708,7 @@
                         if (!playlist || playlist.id !== id || !Array.isArray(playlist.items)) return null;
                         return Object.assign({}, playlist, { items: ordered(playlist) });
                     })) return false;
-            } else if (result.changed) {
+            } else if (moved) {
                 if (!await dropStaleEntity('playlist', id)) return false;
             }
             /* Reordering bumps `updated_at`, which reorders the index -- and no
@@ -2646,29 +2723,51 @@
             return true;
         }
 
+        /* The videos a Playlist holds, as far as this device's cache knows:
+         * those its cached detail lists, and every cached record of `kinds`
+         * that names the Playlist itself. The detail may be gone, or older
+         * than a video's move into it. Null when a cache read failed. */
+        async function playlistMembers(id, held, kinds) {
+            const items = held && held.value && Array.isArray(held.value.items) ? held.value.items : [];
+            const members = new Set(items.map(item => item && item.id).filter(Boolean));
+            if (typeof store.getEntitiesByKind !== 'function') return members;
+            for (let i = 0; i < kinds.length; i += 1) {
+                const rows = await store.getEntitiesByKind(kinds[i]).catch(function () { return null; });
+                if (!Array.isArray(rows)) return null;
+                rows.forEach(function (row) {
+                    if (row && row.value && row.value.playlist_id === id) members.add(row.id);
+                });
+            }
+            return members;
+        }
+
         /**
          * A Playlist the server has removed.
          *
          * Its memberships went with it, so every video it held loses its
-         * `playlist_title` -- and this device knows exactly which ones from the
-         * detail it cached.
+         * `playlist_title`, found as `playlistMembers` finds them.
          */
         async function reconcileDeletedPlaylist(result) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.playlist_id;
             const cached = await store.getEntity('playlist', id)
                 .catch(function () { return null; });
-            const items = cached && cached.value && Array.isArray(cached.value.items)
-                ? cached.value.items : [];
-            for (let i = 0; i < items.length; i += 1) {
-                const workId = items[i] && items[i].id;
-                if (!workId) continue;
-                /* The detail is the only list of members, so it stays for the retry. */
+            /* The detail is dropped last, so a retry still finds its members. */
+            const members = await playlistMembers(id, cached, ['work', 'work-playlist-state']);
+            if (!members) return false;
+            for (const workId of members) {
                 if (!await patchEntity('work', workId, function (work) {
                     if (!work || work.id !== workId || work.playlist_id !== id) return null;
                     return Object.assign({}, work,
                         { playlist_id: null, playlist_title: null });
                 })) return false;
+                /* A Work found through an older record may since have moved to
+                 * another playlist: its membership state for that one is
+                 * still its base there. */
+                const membership = await store.getEntity('work-playlist-state', workId)
+                    .then(function (row) { return row; }, function () { return undefined; });
+                if (membership && membership.value && membership.value.playlist_id &&
+                    membership.value.playlist_id !== id) continue;
                 if (!await dropStaleEntity('work-playlist-state', workId)) return false;
             }
             const rows = await cachedPlaylistRows();
@@ -2677,7 +2776,8 @@
                     return false;
                 }
             }
-            return dropStaleEntities([['playlist', id], ['playlist-state', id], ['playlist-edit-base', id]]);
+            return dropStaleEntities([['playlist', id], ['playlist-state', id], ['playlist-edit-base', id],
+                ['playlist-order-base', id]]);
         }
 
         /* ---- the Tag vocabulary ------------------------------------------ */
@@ -3375,6 +3475,24 @@
             });
         }
 
+        /* Every cached record of `kinds`, for a change that stales records
+         * this device cannot name. True only when every sweep committed.
+         * Each kind is fenced first: a read started before the sweep cannot
+         * publish after it, and a kind whose sweep failed is served by no
+         * reader until a later sweep of it commits. */
+        async function dropStaleKinds(kinds) {
+            let dropped = true;
+            for (let i = 0; i < kinds.length; i += 1) {
+                const kind = String(kinds[i]);
+                raiseKindFloor(kind);
+                ineligibleKinds.add(kind);
+                if (await Promise.resolve(store.deleteEntitiesByKind(kind))
+                    .catch(function () { return false; })) ineligibleKinds.delete(kind);
+                else dropped = false;
+            }
+            return dropped;
+        }
+
         /* dropStaleEntity for every pair; true only when all of them went. */
         async function dropStaleEntities(pairs) {
             let dropped = true;
@@ -3811,6 +3929,7 @@
             operationOrder: operationOrderOf,
             cacheEntityIfCurrent: cacheEntityIfCurrent,
             mergeEntity: mergeEntity,
+            currentEntityGeneration: currentEntityGeneration,
             peekEntity: peekEntity,
             invalidateEntity: invalidateEntity,
             invalidateList: invalidateList,
@@ -3872,8 +3991,12 @@
     function prksOfflineCacheServerEntity(kind, id, value) {
         return production.cacheServerEntity(kind, id, value);
     }
-    function prksOfflineMergeEntity(kind, id, merge) {
-        return production.mergeEntity(kind, id, merge);
+    function prksOfflineMergeEntity(kind, id, merge, since) {
+        return production.mergeEntity(kind, id, merge, since);
+    }
+    /* The coherence generation of a cached entity, for a later `since` merge. */
+    function prksOfflineEntityGeneration(kind, id) {
+        return production.currentEntityGeneration(kind, id);
     }
     function prksOfflinePeekEntity(kind, id) {
         return production.peekEntity(kind, id);
@@ -4031,6 +4154,7 @@
         prksOfflineCacheServerEntity: prksOfflineCacheServerEntity,
         prksOfflineOperationOrder: op => production.operationOrder(op),
         prksOfflineMergeEntity: prksOfflineMergeEntity,
+        prksOfflineEntityGeneration: prksOfflineEntityGeneration,
         prksOfflinePeekEntity: prksOfflinePeekEntity,
         prksOfflineReconcileWorkTag: (result, op) => production.reconcileWorkTag(result, op),
         prksOfflineReconcileFolderTag: (result, op) => production.reconcileFolderTag(result, op),

@@ -111,6 +111,8 @@ async function seed(order) {
         description: {value: "Old description", revision: 0},
         original_url: {value: "", revision: 0},
     }});
+    // The order and its revision an online read held together, which an offline drag measures from.
+    await putEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W1, W2], revision: 0});
     for (const id of [W1, W2, OTHER]) {
         await putEntity("work", id, {id, playlist_id: id === OTHER ? null : ID});
     }
@@ -261,6 +263,8 @@ async function main() {
         assert.deepEqual(envelope.payload.work_ids, [W2, W1]);
         assert.deepEqual(detail.items.map(x => x.id), [W2, W1]);
         assert.equal(state.order_revision, 1);
+        assert.deepEqual((await cache.getEntity("playlist-order-base", ID)).value,
+            {playlist_id: ID, work_ids: [W2, W1], revision: 1}, "the order base moves along its own ACK");
         assert.equal(await cache.getList("playlists:index"), null,
             "reorder fences stale index, not detail");
         assert(await cache.getEntity("work", W1), "reorder keeps member Work");
@@ -394,6 +398,201 @@ async function main() {
         assert(await globalThis.prksOfflineReconcileDeletedPlaylist({playlist_id: NEW}));
         assert.equal(await cache.getEntity("playlist-edit-base", NEW), null, "a delete drops the pair");
     }
+    await reconcilerEdges();
+    await aSweepDuringAnOrderReadKeepsNoPair();
     console.log("All " + checks + " Playlist ACK-through-sync checks passed");
+}
+/* A membership ACK sweeps every order pair while an online order read is
+ * between its reads: the pair those reads form predates the sweep, and is
+ * not kept (#1565 review). */
+async function aSweepDuringAnOrderReadKeepsNoPair() {
+    readOrder.install();
+    await seed(readOrder.watermark());
+    entities.delete("playlist-order-base:" + ID);
+    const original = globalThis.prksOfflineReadEntity;
+    let stateReads = 0;
+    globalThis.prksOfflineReadEntity = async (kind, id) => {
+        if (kind === "playlist-state") {
+            stateReads += 1;
+            if (stateReads === 2) {
+                assert.equal(await globalThis.prksOfflineReconcileWorkPlaylist(
+                    {work_id: W1, changed: true, server_revision: 2, playlist_id: "", playlist_title: ""},
+                    readOrder.operation({base_revision: 1, payload: {playlist_id: ""}})), true);
+            }
+            return {value: globalThis.prksNewPlaylistState(ID), source: "server"};
+        }
+        return {value: {id, title: "T", description: "", original_url: null, item_count: 2,
+            items: [item(W1, 0), item(W2, 1)]}, source: "server"};
+    };
+    try {
+        assert.deepEqual(await globalThis.prksAcknowledgedPlaylistOrder(ID, []), {work_ids: [W1, W2], revision: 0},
+            "the read still answers the pair it read");
+        assert.equal(stateReads, 2);
+        assert.equal(await cache.getEntity("playlist-order-base", ID), null, "but does not keep it");
+    } finally {
+        globalThis.prksOfflineReadEntity = original;
+    }
+}
+
+/* The reconciler cases a drained queue rarely reaches, on a runtime of its
+ * own whose request this test answers (#1565 review). */
+async function reconcilerEdges() {
+    /* Pending answers by path: a dropped Work is re-read at once, too. */
+    const answers = new Map();
+    let runtime = null;
+    const op = (base, payload) => ({op_id: "op-" + (++nextId), base_revision: base, payload,
+        created_at: new Date().toISOString()});
+    /* A runtime per case: its fences last as long as the page does. */
+    const reset = async () => {
+        answers.clear();
+        runtime = offline.createPrksOfflineRuntime({store: cache, window: null, syncOrder: null,
+            setTimeout: () => 0, clearTimeout: () => {},
+            prksRequest: path => new Promise(resolve => {
+                answers.set(path, (answers.get(path) || []).concat([resolve]));
+            })});
+        await seed(null);
+        await cache.putEntity("work-playlist-state", W1, {work_id: W1, playlist_id: ID, revision: 1}, "");
+    };
+    const held = async (kind, id) => { const r = await cache.getEntity(kind, id); return r ? r.value : null; };
+
+    /* Another device made the same order first: no change, at a newer revision. */
+    await reset();
+    assert.equal(await runtime.reconcilePlaylistOrder({playlist_id: ID, changed: false, server_revision: 0},
+        op(0, {work_ids: [W1, W2]})), true);
+    assert(await held("playlist-order-base", ID), "a no-change answer at the base revision keeps the pair");
+    assert.equal(await runtime.reconcilePlaylistOrder({playlist_id: ID, changed: false, server_revision: 3},
+        op(0, {work_ids: [W2, W1]})), true);
+    assert.equal(await held("playlist-order-base", ID), null,
+        "an answer with no order past the base revision drops the pair");
+    assert.equal(await held("playlist", ID), null, "and the detail that matched it");
+
+    /* An order-less answer older than the kept pair proves nothing about it. */
+    await reset();
+    await cache.putEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W2, W1], revision: 9}, "");
+    await cache.putEntity("playlist-state", ID,
+        Object.assign(globalThis.prksNewPlaylistState(ID), {order_revision: 9}), "");
+    assert.equal(await runtime.reconcilePlaylistOrder({playlist_id: ID, changed: true, server_revision: 5},
+        op(4, {work_ids: [W1, W2]})), true);
+    assert.deepEqual(await held("playlist-order-base", ID), {playlist_id: ID, work_ids: [W2, W1], revision: 9},
+        "a pair newer than an order-less answer stays");
+
+    /* Another device made the same move first. */
+    await reset();
+    const move = {work_id: W1, changed: false, playlist_id: ID, playlist_title: "Original title"};
+    assert.equal(await runtime.reconcileWorkPlaylist(Object.assign({server_revision: 1}, move),
+        op(1, {playlist_id: ID})), true);
+    assert(await held("playlist-order-base", ID), "a no-change move at the base revision keeps the pairs");
+    assert.equal(await runtime.reconcileWorkPlaylist(Object.assign({server_revision: 2}, move),
+        op(1, {playlist_id: ID})), true);
+    assert.equal(await held("playlist-order-base", ID), null,
+        "a no-change move past the base revision drops every order pair");
+
+    /* A Work the rename could not evict is never served before the retry. */
+    await reset();
+    {
+        const remove = cache.deleteEntity;
+        cache.deleteEntity = async (kind, id) => kind === "work" && id === W1 ? false : remove(kind, id);
+        try {
+            assert.equal(await runtime.reconcilePlaylistField(
+                {playlist_id: ID, field: "title", server_revision: 1, changed: true},
+                op(0, {field: "title", value: "Renamed"})), false, "the ACK is retried");
+        } finally {
+            cache.deleteEntity = remove;
+        }
+        assert(await held("work", W1), "the Work is still in the store");
+        assert.equal(await runtime.peekEntity("work", W1), null, "but no read serves its old title");
+    }
+
+    /* A Work read that started before a rename ACK never caches the old
+     * title after the ACK deleted the Work (#1565 review). */
+    await reset();
+    {
+        const path = "/api/works/" + W1;
+        const read = runtime.readThroughEntity("work", W1, path, {});
+        for (let i = 0; i < 5 && !answers.has(path); i++) await tick();
+        assert(answers.has(path), "the Work read reached the network");
+        const [release] = answers.get(path);
+        assert.equal(await runtime.reconcilePlaylistField(
+            {playlist_id: ID, field: "title", server_revision: 1, changed: true},
+            op(0, {field: "title", value: "Renamed"})), true);
+        assert.equal(await held("work", W1), null, "the rename deleted the member Work");
+        release({ok: true, status: 200, json: async () => ({id: W1, playlist_id: ID,
+            playlist_title: "Original title"})});
+        await read;
+        for (let i = 0; i < 5; i++) await tick();
+        assert.equal(await held("work", W1), null, "the pre-ACK answer is not cached");
+    }
+
+    /* A Work found through an older record that has since moved keeps its membership base there. */
+    await reset();
+    {
+        entities.delete("playlist:" + ID);
+        await cache.putEntity("work-playlist-state", W1, {work_id: W1, playlist_id: "PL-B", revision: 4}, "");
+        await cache.putEntity("work-playlist-state", W2, {work_id: W2, playlist_id: ID, revision: 2}, "");
+        assert.equal(await runtime.reconcileDeletedPlaylist({playlist_id: ID}), true);
+        assert.deepEqual(await held("work-playlist-state", W1), {work_id: W1, playlist_id: "PL-B", revision: 4},
+            "the membership state of another playlist stays");
+        assert.equal(await held("work-playlist-state", W2), null, "the deleted playlist's goes");
+    }
+
+    /* A read that started before a membership sweep never publishes after it. */
+    await reset();
+    {
+        entities.delete("playlist-state:" + ID);
+        const path = "/api/playlists/" + ID + "/sync-state";
+        const read = runtime.readThroughEntity("playlist-state", ID, path, {});
+        for (let i = 0; i < 5 && !answers.has(path); i++) await tick();
+        assert(answers.has(path), "the read reached the network");
+        const [release] = answers.get(path);
+        assert.equal(await runtime.reconcileWorkPlaylist(Object.assign({server_revision: 2}, move, {changed: true}),
+            op(1, {playlist_id: ID})), true);
+        release({ok: true, status: 200, json: async () => globalThis.prksNewPlaylistState(ID)});
+        await read;
+        for (let i = 0; i < 5; i++) await tick();
+        assert.equal(await held("playlist-state", ID), null, "the pre-sweep answer is not cached");
+    }
+
+    /* A sweep that did not commit leaves nothing of the kind servable. */
+    await reset();
+    {
+        const sweep = cache.deleteEntitiesByKind;
+        cache.deleteEntitiesByKind = async kind => kind === "playlist-order-base" ? false : sweep(kind);
+        const ack = () => runtime.reconcileWorkPlaylist(Object.assign({server_revision: 2}, move, {changed: true}),
+            op(1, {playlist_id: ID}));
+        try {
+            assert.equal(await ack(), false, "the ACK is retried");
+        } finally {
+            cache.deleteEntitiesByKind = sweep;
+        }
+        assert(await held("playlist-order-base", ID), "the pair is still in the store");
+        assert.equal(await runtime.peekEntity("playlist-order-base", ID), null, "but no read serves it");
+        assert.equal(await ack(), true, "the retry sweeps");
+        assert.equal(await held("playlist-order-base", ID), null, "and the retry deleted the old pair");
+        await runtime.cacheEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W1, W2], revision: 2});
+        assert(await runtime.peekEntity("playlist-order-base", ID), "and a pair read after it is served again");
+    }
+
+    /* A newer membership read before the replay supersedes the ACK's
+     * projection writes, not the sweep the first attempt left unfinished. */
+    await reset();
+    {
+        const sweep = cache.deleteEntitiesByKind;
+        cache.deleteEntitiesByKind = async kind => kind === "playlist-order-base" ? false : sweep(kind);
+        const ack = () => runtime.reconcileWorkPlaylist(Object.assign({server_revision: 2}, move, {changed: true}),
+            op(1, {playlist_id: ID}));
+        try {
+            assert.equal(await ack(), false, "the ACK is retried");
+        } finally {
+            cache.deleteEntitiesByKind = sweep;
+        }
+        const newer = {work_id: W1, playlist_id: "PL-C", revision: 3};
+        await runtime.cacheEntity("work-playlist-state", W1, newer);
+        assert.deepEqual(await held("work-playlist-state", W1), newer, "a newer membership is read");
+        assert.equal(await ack(), true, "the superseded replay retires");
+        assert.deepEqual(await held("work-playlist-state", W1), newer, "and leaves the newer membership");
+        assert.equal(await held("playlist-order-base", ID), null, "but finishes the sweep");
+        await runtime.cacheEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W1, W2], revision: 2});
+        assert(await runtime.peekEntity("playlist-order-base", ID), "so a pair read after it is served");
+    }
 }
 main().catch(e => {console.error(e); process.exitCode = 1;});

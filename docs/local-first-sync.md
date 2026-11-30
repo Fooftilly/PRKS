@@ -2252,6 +2252,34 @@ not hold is ignored, and one it holds that the order omitted keeps its relative
 place at the end. That is the rule `reorder_playlist` has always applied, and a
 second one would make the same drag mean two different things.
 
+### A drag is measured from one order pair
+
+The order and its revision come from two reads (the detail and
+`/api/playlists/{id}/sync-state`), so they are a base only when this device
+read them as one pair. Online, `prksAcknowledgedPlaylistOrder` reads the
+revision, the detail and the revision again; the pair counts only when the
+revision did not move, and it is kept as `playlist-order-base`. Offline, the
+base is that kept pair, and only while the cached detail the page shows holds
+the same order. Two separate cached reads could put a newer order beside an
+older revision, and the drag would conflict with an order the user already
+saw. The reverse could overwrite a reorder the user never saw. The ACK of
+this device's own reorder moves the pair along it, also when a newer read
+holds the revision (#1465). An answer with no order (a playlist longer than
+the server echoes) names no pair. The pair and the cached detail go when
+that answer changed the order or its revision is above the operation's base
+(another device's identical reorder made it first), and a later verified
+online read prepares the next pair. A no-change answer with no order at the
+operation's base keeps them. The ACK of any video's move between playlists
+drops every kept pair, because each order revision moved by an amount the
+device cannot state. Each time the playlist page opens from the server it
+reads the pair again (`prksPreparePlaylistOrderBase`) and does not wait for it,
+so a drag made after the device goes offline still has a base. The pair is
+kept only when it holds the order of the detail the page rendered: another
+device's reorder read after the render is not the page's, and a drag from
+the rendered order MUST NOT be measured from it. Opening Edit reads the record as
+well but keeps no order pair: Edit does not repaint the page's order, so the
+order it reads may be one the page never showed.
+
 ### Which playlist a video is in is a field on the WORK
 
 A video is in at most one playlist -- `add_work_to_playlist` has always deleted
@@ -2268,7 +2296,22 @@ would still look current.
 
 Its acknowledgement carries the playlist's TITLE, because a cached Work detail
 renders it and a client whose playlist catalogue does not hold that playlist
-could not build the row without it.
+could not build the row without it. It names only the playlist the video
+joined, and neither order revision, so the client drops every cached
+playlist detail, order revision and order pair before the row retires. A
+no-change answer at a revision above the operation's base means another
+device made the same move first, and the client drops them all the same.
+A sweep of a whole kind fences it first: a read that started before the
+sweep cannot cache its answer after it, and when the sweep fails no record
+of that kind is served until a later sweep of it commits.
+
+A Playlist rename stales the cached Work of each member. Its acknowledgement
+does not name them: the client drops the Works the cached detail lists and
+every cached Work whose `playlist_id` is that playlist, since the detail may
+be gone or older than a video's move into it (#1465). Each Work is fenced
+before it is dropped: a Work read that started before the acknowledgement
+cannot cache the old title after it, and a Work that could not be dropped is
+served by no read before the retry.
 
 ### A video's title is not a Playlist field
 
@@ -2287,6 +2330,11 @@ playlist" can discover it was overtaken.
 Deleting cancels every unsynchronized operation naming the playlist that was
 never attempted -- including a video added TO it, which is work the deletion
 would only undo.
+
+The client finds the released members the same way as for a rename: the
+cached detail, and every cached Work or membership revision that names the
+playlist. It clears each Work's playlist and drops its membership revision
+(#1465).
 
 ### `DELETE_PLAYLIST` is offered from Playlist detail
 
@@ -2316,9 +2364,13 @@ is genuinely zero, because nothing the server holds can be in a playlist it has
 never heard of.
 
 On acknowledgement the catalogue is PATCHED rather than dropped. A reorder's
-answer names the order the server ended with, so the cached detail is reordered
-in place; a rename stales the member Works from the detail this device holds --
-and when it holds none, there is nothing cached to be wrong.
+answer names the order the server ended with, when the playlist is short
+enough for the server to echo it, and the cached detail is reordered in place.
+An answer with no order that moved the order drops the detail instead, as
+the order pair section above says. A rename stales the member Works, found as the membership section
+above says. A deleted playlist releases the Works found the same way and the
+membership state of each Work whose state still names it; a Work whose state
+names another playlist keeps that base.
 
 ### What stays online-only
 
