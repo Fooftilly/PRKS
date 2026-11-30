@@ -194,13 +194,57 @@ function prksLiveResearchDraftStatus(entry, result) {
  * Otherwise the save path owns the status, so this returns null.
  */
 function prksResearchNotesSyncEventStatus(ctx, notes, event) {
-    if (!event || !notes) return null;
-    if (!event.acknowledged) {
-        return event.op && event.op.status === 'conflict'
-            ? 'This note needs a decision in Diagnostics'
-            : null;
-    }
+    if (!event || !notes || !event.acknowledged) return null;
     return prksResearchNotesAckIsCurrent(ctx, notes, event.op) ? 'All changes saved' : null;
+}
+
+const PRKS_RESEARCH_NOTES_CONFLICT_STATUS = 'Not saved: this note changed elsewhere. Resolve it in Diagnostics.';
+const PRKS_RESEARCH_NOTES_REFUSED_STATUS = 'Not saved: the server refused this note. Resolve it in Diagnostics.';
+
+/**
+ * Status for a body the server refused (#609): the editor shows the body of
+ * a Research Notes row the sync runtime parked as `conflict`, and nothing
+ * newer is drafting or saving. Reads the RAM copy of the queue; returns null
+ * when no refused row holds the shown body.
+ */
+function prksResearchNotesRefusedStatus(notes) {
+    if (!notes || notes.drafting || notes.pendingSave || typeof prksPendingWorkNoteRows !== 'function') return null;
+    const editor = notes.editor;
+    if (!editor || typeof editor.value !== 'function') return null;
+    const shown = editor.value();
+    const refused = prksPendingWorkNoteRows(notes.workId, 'work-research-note').find(function (row) {
+        return row && row.status === 'conflict' && row.payload && row.payload.text === shown;
+    });
+    if (!refused) return null;
+    const code = refused.server_result && refused.server_result.code;
+    return !code || code === 'REVISION_CONFLICT' || code === 'FUTURE_REVISION'
+        ? PRKS_RESEARCH_NOTES_CONFLICT_STATUS
+        : PRKS_RESEARCH_NOTES_REFUSED_STATUS;
+}
+
+function prksPaintResearchNotesRefused(ctx, notes) {
+    const text = prksResearchNotesRefusedStatus(notes);
+    if (!text) return false;
+    const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
+    if (!statusEl) return false;
+    statusEl.innerText = text;
+    if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
+        window.prksWorkspaceRefreshTabStatus(ctx.tabId);
+    }
+    return true;
+}
+
+/**
+ * The sync runtime parks a refused row and emits a bare change event, with
+ * no operation. Only a Work that had a Research Notes row at the last queue
+ * read can have one refused, so other events cost no queue read.
+ */
+async function prksCheckResearchNotesRefused(ctx, notes, generation) {
+    if (typeof prksPendingWorkNoteRows !== 'function' || typeof prksRefreshPendingWorkNotes !== 'function') return;
+    if (!prksPendingWorkNoteRows(notes.workId, 'work-research-note').length) return;
+    await prksRefreshPendingWorkNotes();
+    if (!prksWorkNotesSessionLive(ctx, notes, generation)) return;
+    prksPaintResearchNotesRefused(ctx, notes);
 }
 
 /** The acknowledged body is the editor body and the session holds nothing newer. */
@@ -1424,7 +1468,12 @@ function initEasyMDE(ctx, work, ticket) {
     const notesGeneration = ticket.generation;
     if (window.prksSync && typeof window.prksSync.subscribe === 'function') {
         workNotes.stopSync = window.prksSync.subscribe(function (event) {
-            if (!event || event.operation !== 'SET_WORK_RESEARCH_NOTE') return;
+            if (!event) return;
+            if (!event.acknowledged) {
+                void prksCheckResearchNotesRefused(ctx, workNotes, notesGeneration).catch(function () {});
+                return;
+            }
+            if (event.operation !== 'SET_WORK_RESEARCH_NOTE') return;
             if (event.op && event.op.entity_id !== workNotes.workId) return;
             if (workNotes.drafting) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
@@ -1434,6 +1483,8 @@ function initEasyMDE(ctx, work, ticket) {
             if (text) statusEl.innerText = text;
         });
     }
+    /* A reload or remount shows a refused body from the queue: say it is not saved (#609). */
+    prksPaintResearchNotesRefused(ctx, workNotes);
     /* A refresh of the same Work may remount while a newer body is still
      * waiting behind an earlier save (#465); its retry died with the old
      * editor, so arm one for this session. */

@@ -85,6 +85,10 @@ the owning TabContext, so Main and Secondary never share a draft.
   acknowledgement reads as saved only when the acknowledged body is the
   editor body and no newer revision is drafting, saving or blocked. A thrown
   save stays Error saving changes; a domain result keeps its own message.
+  When the editor shows the body of a Research Notes row the server refused
+  (`conflict`), it says "Not saved: this note changed elsewhere. Resolve it
+  in Diagnostics." on the runtime's change event and on every mount, never
+  "Waiting to sync" (#609).
 - `scope_busy` (an earlier attempted note save still holds the aggregate)
   keeps the body `blocked`. One owner-scoped retry re-enqueues the live body
   once no unsettled row for that Work is left (on a sync event or a
