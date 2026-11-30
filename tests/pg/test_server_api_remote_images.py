@@ -19,6 +19,7 @@ from urllib.parse import quote
 from backend.domain.maintenance import backup, restore
 from backend.media.person_image import PortraitImage, decode_and_transcode
 from backend.storage.objects import NAMESPACE_REMOTE_IMAGES, LocalFilesystemStorage, StorageKey
+from tests.narrowing import require
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests import works_fixtures
 from tests.acting_context import current_context
@@ -121,7 +122,7 @@ class RemoteImageRouteTests(ServerApiTestCase):
             self.assertEqual(self.image(THUMB).status, 200)
         out = tempfile.mkdtemp(prefix="prks-pg-remote-image-backup-")
         self.addCleanup(shutil.rmtree, out, True)
-        objects = LocalFilesystemStorage.for_config(self.storage)
+        objects = LocalFilesystemStorage.for_config(require(self.storage))
         archive = backup.write_backup(self.db.config.conninfo, objects, self.lib, out,
                                       prks_version="0.8.0-test").path
         (locator,) = (row["locator"] for row in self.sql("SELECT locator FROM prks.remote_images"))

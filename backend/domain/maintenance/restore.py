@@ -68,7 +68,7 @@ from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, sta
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import remote_images
 from backend.domain.search import rebuild
-from backend.storage.objects import ObjectExists, StorageBackend, StorageKey
+from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, WriteSink
 
 DEFAULT_LEASE_SECONDS = 300
 DEFAULT_DRAIN_TIMEOUT_SECONDS = 30.0
@@ -278,7 +278,7 @@ def _recheck_objects(conn: psycopg.Connection[Any], archive: Archive, storage: S
 
 def _rewrite(archive: Archive, storage: StorageBackend, obj_key: StorageKey, member: Member,
              renew: Callable[[], None]) -> None:
-    def write(stream: Any) -> None:
+    def write(stream: WriteSink) -> None:
         with archive.open_member(member) as handle:
             while True:
                 chunk = handle.read(IO_CHUNK_SIZE)

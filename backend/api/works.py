@@ -34,6 +34,7 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request as UrlRequest
 from urllib.request import urlopen
 
+from backend.storage.objects import WriteSink
 from backend.domain.objects.content_url import parse_content_url
 from backend.domain.works import source_rules
 from backend.api.common import objects, revalidated, text_field
@@ -213,7 +214,7 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
         if not data.startswith(PDF_MAGIC):
             raise ValueError("The upload is not a PDF.")
 
-        def write(out: Any) -> None:
+        def write(out: WriteSink) -> None:
             out.write(data)
 
         writing = (name, write)

@@ -33,7 +33,7 @@ from backend.domain.objects.lifecycle import ObjectMissing, Settled
 from backend.domain.works import commands
 from backend.domain.entity_ids import generate
 from tests import acting_context as facade_context
-from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey, WriteSink
 from tests.pg.test_objects_lifecycle import ObjectsTestCase
 from backend.domain.works import work_commands
 from tests import works_fixtures
@@ -153,7 +153,7 @@ class StoreTests(IngestTestCase):
         self.assertEqual(self.keys(), {pdf.source.key.name})
 
     def test_a_failed_source_write_publishes_nothing(self) -> None:
-        def broken(sink: Any) -> None:
+        def broken(sink: WriteSink) -> None:
             sink.write(RAW[:5])
             raise ConnectionResetError("the client went away")
 

@@ -177,6 +177,27 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(meta.is_valid_field_value("journal", "日" * meta.SYNCED_FIELDS["journal"]))
         for good in meta.WORK_STATUSES:
             self.assertTrue(meta.is_valid_field_value("status", good), good)
+        self.assertTrue(meta.is_valid_field_value("title", "Some Work"))
+
+    def test_allowlisted_fields_refuse_other_values(self) -> None:
+        for field in meta.FIELD_ALLOWLISTS:
+            with self.subTest(field=field):
+                self.assertFalse(meta.is_valid_field_value(field, "not-a-listed-value"))
+
+    def test_a_field_without_a_size_has_an_allowlist_or_a_codec(self) -> None:
+        unsized = {field for field, limit in meta.SYNCED_FIELDS.items() if limit is None}
+        self.assertEqual(unsized, set(meta.FIELD_ALLOWLISTS) | set(meta.FIELD_CODECS))
+        with self.assertRaisesRegex(ValueError, "^status is validated by allowlist, not by size$"):
+            meta.within_limit("status", "Planned")
+
+    def test_null_and_empty_are_one_value_and_nothing_else_changes(self) -> None:
+        self.assertEqual((meta.canonical(None), meta.canonical(""), meta.canonical(" a "), meta.canonical(3)),
+                         ("", "", " a ", "3"))
+
+    def test_small_fields_report_both_values_and_large_ones_a_preview(self) -> None:
+        self.assertEqual(meta.disagreement("journal", "A", "B"), {"current_value": "A", "requested_value": "B"})
+        self.assertEqual(meta.disagreement("title", "A", "BC"),
+                         {"current_preview": "A", "current_bytes": 1, "requested_bytes": 2})
 
 
 class CodecTests(unittest.TestCase):
@@ -202,7 +223,21 @@ class CodecTests(unittest.TestCase):
                 self.assertFalse(codec.is_valid_wire(bad))
                 self.assertIsNone(codec.to_database(bad))
         self.assertEqual((codec.to_wire(None), codec.to_wire(3), codec.to_wire(0), codec.to_wire(True),
-                          codec.to_wire(meta.MAX_THUMB_PAGE + 1)), ("", "3", "", "", ""))
+                          codec.to_wire(meta.MAX_THUMB_PAGE + 1), codec.to_wire("003"), codec.to_wire("abc")),
+                         ("", "3", "", "", "", "3", ""))
+        self.assertEqual(codec.to_database(str(meta.MAX_THUMB_PAGE)), meta.MAX_THUMB_PAGE)
+        self.assertFalse(codec.is_valid_wire(3))
+
+    def test_the_boundary_converts_through_the_field_codec(self) -> None:
+        self.assertEqual((meta.canonical_wire("thumb_page", "003"), meta.canonical_wire("thumb_page", 3),
+                          meta.canonical_wire("doc_type", "BOOK"), meta.canonical_wire("title", None)),
+                         ("3", "3", "book", ""))
+        self.assertEqual((meta.wire_to_database("thumb_page", "3"), meta.wire_to_database("thumb_page", ""),
+                          meta.wire_to_database("title", None), meta.wire_to_database("title", "T")),
+                         (3, None, "", "T"))
+        self.assertEqual((meta.database_to_wire("thumb_page", 3), meta.database_to_wire("thumb_page", 0),
+                          meta.database_to_wire("thumb_page", None), meta.database_to_wire("title", None),
+                          meta.database_to_wire("title", "T")), ("3", "", "", "", "T"))
 
     def test_a_create_or_draft_page_outside_the_column_is_no_page(self) -> None:
         for value, expected in ((3, 3), ("3", 3), (meta.MAX_THUMB_PAGE, meta.MAX_THUMB_PAGE),
@@ -220,6 +255,7 @@ class CodecTests(unittest.TestCase):
 
     def test_scope_keys_are_structural(self) -> None:
         self.assertNotEqual(meta.scope_key("W-a:b", "doi"), meta.scope_key("W-a", "b:doi"))
+        self.assertEqual(meta.scope_key("W-é", "doi"), '["W-\\u00e9","doi"]')
         self.assertEqual(json.loads(meta.scope_key("W-a", "doi")), ["W-a", "doi"])
 
     def test_scope_keys_round_trip_and_never_collide(self) -> None:
@@ -231,6 +267,31 @@ class CodecTests(unittest.TestCase):
                 self.assertEqual(json.loads(key), [work, field])
                 self.assertNotIn(key, keys, (work, field))
                 keys[key] = (work, field)
+
+
+class EnvelopeTests(unittest.TestCase):
+    @staticmethod
+    def op(payload: object, base_revision: object = 1) -> dict:
+        return {"payload": payload, "base_revision": base_revision}
+
+    def test_a_valid_field_edit_passes(self) -> None:
+        for field, value in (("title", "T"), ("status", "Planned"), ("thumb_page", "3"), ("thumb_page", "")):
+            with self.subTest(field=field, value=value):
+                self.assertIsNone(meta.validate(self.op({"field": field, "value": value})))
+
+    def test_a_malformed_envelope_is_refused(self) -> None:
+        for payload in ({"field": "title"}, {"field": "title", "value": "T", "extra": 1},
+                        {"field": "nope", "value": "T"}, {"field": 1, "value": "T"},
+                        {"field": "title", "value": None}, {"field": "thumb_page", "value": 3},
+                        {"field": "status", "value": "bogus"}, {"field": "title", "value": "x" * 70000}):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "^INVALID_ENVELOPE$"):
+                    meta.validate(self.op(payload))
+
+    def test_a_field_edit_needs_a_base_revision(self) -> None:
+        with self.assertRaisesRegex(ValueError, "^INVALID_BASE_REVISION$"):
+            meta.validate(self.op({"field": "title", "value": "T"}, None))
+        self.assertIsNone(meta.validate(self.op({"field": "title", "value": "T"}, 0)))
 
 
 class ResultBoundTests(unittest.TestCase):
@@ -299,6 +360,12 @@ class ResultBoundTests(unittest.TestCase):
         result["code"] = "X" * (meta.MAX_DURABLE_RESULT_BYTES
                                 - meta.serialized_result_bytes({**result, "current_preview": ""}))
         self.assertEqual(meta.fit_terminal_result(result, current, "D")["current_preview"], "")
+
+    def test_a_full_value_result_of_exactly_the_bound_is_kept(self) -> None:
+        result = {"code": "", **meta.disagreement("journal", "A", "B")}
+        result["code"] = "X" * (meta.MAX_DURABLE_RESULT_BYTES - meta.serialized_result_bytes(result))
+        self.assertEqual(meta.serialized_result_bytes(result), meta.MAX_DURABLE_RESULT_BYTES)
+        self.assertEqual(meta.fit_terminal_result(dict(result), "A", "B"), result)
 
     def test_a_result_with_no_value_or_preview_is_returned_as_it_is(self) -> None:
         result = {"code": "X" * 3000}

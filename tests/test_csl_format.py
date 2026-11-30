@@ -56,6 +56,11 @@ class CslFormatTests(unittest.TestCase):
                                            {"family": "Roe"}])
         self.assertNotIn("author", item({"author_text": " ; "}))
 
+    def test_a_credit_splits_at_its_first_comma_and_collapses_whitespace(self):
+        self.assertEqual(item({"author_text": "Doe, Jane, Jr."})["author"], [{"family": "Doe", "given": "Jane, Jr."}])
+        self.assertEqual(item({"author_text": "Hopper,\tGrace   Brewster"})["author"],
+                         [{"family": "Hopper", "given": "Grace Brewster"}])
+
     def test_issued_takes_the_valid_part_of_the_date_else_the_year(self):
         self.assertEqual(item({"published_date": "2020-05-02"})["issued"], {"date-parts": [[2020, 5, 2]]})
         self.assertEqual(item({"published_date": "2020-13-02"})["issued"], {"date-parts": [[2020]]})
@@ -82,7 +87,9 @@ class CslFormatTests(unittest.TestCase):
         self.assertEqual(item({"year": "399 BCE"})["issued"], {"date-parts": [[-399]]})
         self.assertEqual(item({"year": "44 bc"})["issued"], {"date-parts": [[-44]]})
         self.assertEqual(item({"year": "800 AD"})["issued"], {"date-parts": [[800]]})
-        for unparsed in ("12345", "19th century", "c. 1900", "2021–2020", "1990s"):
+        # An abbreviated end equal to the start's last digits is the next cycle.
+        self.assertEqual(item({"year": "1999-99"})["issued"], {"date-parts": [[1999], [2099]]})
+        for unparsed in ("12345", "19th century", "c. 1900", "2021–2020", "2020–2020", "1990s"):
             with self.subTest(year=unparsed):
                 self.assertEqual(item({"year": unparsed}).get("issued"), None)
         self.assertEqual(item({"published_date": "950-01-01"}).get("issued"), None)
@@ -118,9 +125,11 @@ class CslFormatTests(unittest.TestCase):
     def test_fields_map_and_empty_ones_are_left_out(self):
         cited = item({"journal": " J ", "publisher": "", "location": "Paris;  ;New   York", "pages": "3--4",
                       "isbn": "1", "doi": "10.1/x", "abstract": "A", "edition": "2", "volume": "", "issue": "7"})
-        self.assertEqual({k: v for k, v in cited.items() if k not in ("id", "type", "title")}, {
-            "container-title": "J", "publisher-place": "Paris; New York", "page": "3-4", "ISBN": "1",
+        self.assertEqual({k: v for k, v in cited.items() if k not in ("id", "type")}, {
+            "title": "T", "container-title": "J", "publisher-place": "Paris; New York", "page": "3-4", "ISBN": "1",
             "DOI": "10.1/x", "abstract": "A", "edition": "2", "issue": "7"})
+        cited = item({"title": " Title ", "publisher": " P ", "volume": " 4 "})
+        self.assertEqual((cited["title"], cited["publisher"], cited["volume"]), ("Title", "P", "4"))
         self.assertNotIn("title", format_csl("W-2", {"title": "  "}, [], video=False))
 
     def test_accessed_is_the_stored_access_date_only_beside_a_url(self):

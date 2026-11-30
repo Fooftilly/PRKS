@@ -85,11 +85,11 @@
       "runtime_files": [
         {
           "path": "/vendor/dompurify/purify.min.js",
-          "sha256": "8053ee2a6a09f9d50f7fcd6fb7f07072f52c7f3fa9aa12147cab4feaf65ee970"
+          "sha256": "f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67"
         }
       ],
       "source_category": "npm:tools/frontend-vendor",
-      "version": "3.4.18"
+      "version": "3.5.0"
     },
     {
       "name": "easymde",
@@ -233,7 +233,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "ed5c7a5b5a561eec61e1c7924afb39d7bc5f47bad45c2c570bd9ba79243690fb"
+          "sha256": "45b86d6faa7ca3ec8d9184595c6650686e2d8ae4f2248175457a6682e5fbc611"
         }
       ],
       "source_category": "npm:frontend-app",

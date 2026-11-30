@@ -25,6 +25,7 @@ from backend.jobs.runner import Outcome, run_job
 from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
 from backend.storage.objects import LocalFilesystemStorage
+from tests.narrowing import require
 from tests.pg.http_fixtures import HttpAuthTestCase
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_search_text import pdf_bytes
@@ -63,7 +64,7 @@ class SearchHttpTests(HttpAuthTestCase):
 
     def run_jobs(self) -> list[Outcome]:
         registry = REGISTRY.copy()
-        search_text.attach(registry, LocalFilesystemStorage.for_config(self.storage))
+        search_text.attach(registry, LocalFilesystemStorage.for_config(require(self.storage)))
         outcomes = []
         while (job := queue.claim(self.db, "test-worker", lease=LEASE)) is not None:
             outcomes.append(run_job(self.db, job, registry=registry, lease=LEASE))

@@ -31,7 +31,7 @@ from backend.domain.entity_ids import generate
 from backend.pdf.pdf_materialization import STALE_CODE
 from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
-from backend.storage.objects import LocalFilesystemStorage, StorageKey
+from backend.storage.objects import LocalFilesystemStorage, StorageKey, WriteSink
 from tests.pg.test_annotations import HIGHLIGHT, annotation
 from tests.pg.test_annotations_materialize import RENDERED, MaterializeTestCase, writing
 from tests.narrowing import require
@@ -483,7 +483,7 @@ class FailureTests(ReplaceTestCase):
         work_id = self.add_pdf_work()
         before, names = self.full_asset(work_id), self.names()
 
-        def broken(sink: Any) -> None:
+        def broken(sink: WriteSink) -> None:
             sink.write(NEW[:10])
             raise OSError("the upload broke off")
 

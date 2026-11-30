@@ -786,8 +786,14 @@
         return found;
     }
 
-    /** Thrown for anything the caller could have prevented; carries a code. */
+    /** @typedef {Error & {prksLocalStoreCode?: string, prksLocalStoreAbsent?: boolean}} LocalStoreError */
+
+    /**
+     * Thrown for anything the caller could have prevented; carries a code.
+     * @returns {LocalStoreError}
+     */
     function localStoreError(code, message) {
+        /** @type {LocalStoreError} */
         const err = new Error(message);
         err.prksLocalStoreCode = code;
         return err;

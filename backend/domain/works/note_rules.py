@@ -38,7 +38,7 @@ def validate_text(operation, value):
              if operation == RESEARCH_OPERATION else MAX_PRIVATE_NOTE_UTF8_BYTES)
     if _utf8_size(value) > limit:
         raise ValueError("INVALID_ENVELOPE")
-    if operation == RESEARCH_OPERATION and research_rules._CONTROL_RE.search(value):
+    if operation == RESEARCH_OPERATION and research_rules.CONTROL_RE.search(value):
         raise ValueError("INVALID_ENVELOPE")
     return value
 

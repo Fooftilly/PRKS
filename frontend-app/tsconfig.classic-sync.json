@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "noResolve": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "files": [
+    "classic-sync-globals.d.ts",
+    "../frontend/js/local-store.js",
+    "../frontend/js/sync-runtime.js",
+    "../frontend/js/offline-runtime.js"
+  ]
+}

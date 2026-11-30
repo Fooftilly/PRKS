@@ -26,6 +26,7 @@ import base64
 import binascii
 from typing import Any, Optional
 
+from backend.storage.objects import WriteSink
 from backend.api.common import objects, revalidated
 from backend.api_contract.annotations import (
     Adopted,
@@ -133,7 +134,7 @@ def post_pdf(req: Request) -> Response:
     except (binascii.Error, ValueError):
         return json_response(req, 400, {"error": "Invalid file_b64 payload"})
 
-    def write(out: Any) -> None:
+    def write(out: WriteSink) -> None:
         out.write(pdf_bytes)
 
     database, ctx = req.actor
