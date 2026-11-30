@@ -656,6 +656,13 @@ describe('Playlist form sequences', () => {
   it('writes nothing for a Save the form cancelled before the pin read lands', async () => {
     const held = await saveWithHeldPin()
     ctx.root.querySelector<HTMLButtonElement>('#prks-playlist-edit-cancel')!.click()
+    await flush()
+    // A later session's Cancel MUST NOT revive the cancelled Save.
+    ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+    await flush()
+    expect(formOpen()).toBe(true)
+    ctx.root.querySelector<HTMLButtonElement>('#prks-playlist-edit-cancel')!.click()
+    await flush()
     held.resolve(null)
     await flush()
     expect(saves).toHaveLength(0)

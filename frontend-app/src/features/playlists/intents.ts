@@ -19,8 +19,8 @@ export interface PlaylistIntentOwner {
     playlistEditSession?: number
     /** The base the current edit session saves against, pinned when it opened. */
     playlistEditPin?: { playlistId: string; session: number; base: Promise<PinnedBase | null> } | null
-    /** The edit session the form's Cancel ended: a pressed Save of it writes nothing. */
-    playlistCancelledSession?: number
+    /** One token per pressed Save still in flight. The form's Cancel marks the tokens of its own session. */
+    playlistSaves?: PlaylistSaveToken[]
     /** A Save found the held Playlist older than the server: Cancel reloads it. */
     playlistStale?: string | null
     playlistRename?: Record<string, boolean>
@@ -29,6 +29,12 @@ export interface PlaylistIntentOwner {
   getEntity?: (type: string) => { id?: string } | null
   setEntity?: (type: string, value: unknown) => void
   routeSidebar?: { playlistTitle?: string; itemCount?: number }
+}
+
+/** A pressed Save in flight: its edit session, and whether that session's Cancel abandoned it. */
+export interface PlaylistSaveToken {
+  readonly session: number
+  cancelled: boolean
 }
 
 export interface PlaylistSaveResult {
@@ -173,8 +179,10 @@ export function browserPlaylistIntents(
 
     cancelEdit(playlistId) {
       if (!ownsDetail(owner, generation, playlistId) || !owner) return
-      if (!owner.ui) owner.ui = {}
-      owner.ui.playlistCancelledSession = editSessionOf(owner)
+      const cancelled = editSessionOf(owner)
+      for (const token of owner.ui?.playlistSaves ?? []) {
+        if (token.session === cancelled) token.cancelled = true
+      }
       bumpEditSession(owner)
       const stale = owner.ui?.playlistStale === playlistId
       if (owner.ui) {
@@ -244,7 +252,10 @@ export function browserPlaylistIntents(
       /* A pressed Save outlives its route and its form: in-app leave does not
        * ask about it, so only the form's own Cancel abandons it. The browser
        * still warns on reload or tab close until the write is queued. */
-      const accepted = () => owner.ui?.playlistCancelledSession !== session
+      if (!owner.ui) owner.ui = {}
+      const token: PlaylistSaveToken = { session, cancelled: false }
+      owner.ui.playlistSaves = [...(owner.ui.playlistSaves ?? []), token]
+      const accepted = () => !token.cancelled
       const refused = (message: string): PlaylistSaveResult => {
         if (sessionCurrent()) return { ok: false, message }
         // The form that would show the refusal is gone: say so, never drop the draft silently.
@@ -293,6 +304,9 @@ export function browserPlaylistIntents(
         }
       } finally {
         release()
+        if (owner.ui?.playlistSaves) {
+          owner.ui.playlistSaves = owner.ui.playlistSaves.filter((other) => other !== token)
+        }
       }
       if (!sessionCurrent()) {
         // Panel Done closed the form meanwhile: show what was saved, unless a new edit is open.
