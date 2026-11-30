@@ -2724,6 +2724,104 @@ function prksRepaintCleanPrivateNotes(family, ctx, id) {
     editor.shownText = next;
 }
 
+/**
+ * Diagnostics discarded a refused Work Reminders save (#466). A clean
+ * session that still holds that text gives way, and the field takes the
+ * server's body and revision. A session with newer typing keeps its old
+ * base, so its next save conflicts instead of overwriting the newer note.
+ *
+ * The field paints from the queue overlay, so the overlay is read again
+ * after the discard first. The base moves only together with a repaint
+ * that shows the server body: while the overlay still holds a Reminders
+ * row for this Work, nothing changes and the next save conflicts.
+ *
+ * A pane whose field did not take the server note (no server read, or the
+ * gate refused) stays due, one entry per pane generation, and is tried
+ * again when the runtime is online or the queue changes. Each pane leaves
+ * once it took the note, once new typing holds its field, or once it no
+ * longer shows the Work in that generation: a later mount reads the
+ * server itself.
+ */
+const prksWorkPrivateDiscardsDue = new Map();
+let prksWorkPrivateDiscardStops = null;
+
+function prksWorkPrivateNoteConflictDiscarded(op) {
+    const text = op && op.payload ? op.payload.text : null;
+    if (!op || op.operation !== 'SET_WORK_PRIVATE_NOTE' || typeof text !== 'string') return;
+    if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function' ||
+        typeof prksRefreshPendingWorkNotes !== 'function' || typeof prksPendingWorkNoteRows !== 'function') return;
+    const id = String(op.entity_id || '');
+    prksForEachLiveTabContext(function (ctx) {
+        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        if (!work || String(work.id) !== id) return;
+        const key = String(ctx.tabId) + '\0' + String(ctx.generation) + '\0' + id;
+        prksWorkPrivateDiscardsDue.set(key, { ctx: ctx, generation: ctx.generation, id: id, text: text });
+    });
+    prksWatchWorkPrivateDiscards();
+    prksRetryWorkPrivateDiscards();
+}
+
+function prksRetryWorkPrivateDiscards() {
+    void Promise.resolve(prksRefreshPendingWorkNotes()).then(function () {
+        prksWorkPrivateDiscardsDue.forEach(function (due, key) {
+            const live = !due.ctx.destroyed && due.ctx.generation === due.generation;
+            if (!live || !prksAdoptWorkPrivateNoteAfterDiscard(due.ctx, due.id, due.text, key)) {
+                prksWorkPrivateDiscardsDue.delete(key);
+            }
+        });
+        prksWatchWorkPrivateDiscards();
+    });
+}
+
+function prksWatchWorkPrivateDiscards() {
+    if (!prksWorkPrivateDiscardsDue.size) {
+        if (prksWorkPrivateDiscardStops) prksWorkPrivateDiscardStops.forEach(function (stop) { stop(); });
+        prksWorkPrivateDiscardStops = null;
+        return;
+    }
+    if (prksWorkPrivateDiscardStops) return;
+    const stops = [];
+    if (typeof prksOfflineRuntimeSubscribe === 'function') {
+        const stop = prksOfflineRuntimeSubscribe(function (state) {
+            if (state === 'online') prksRetryWorkPrivateDiscards();
+        });
+        if (typeof stop === 'function') stops.push(stop);
+    }
+    if (window.prksSync && typeof window.prksSync.subscribe === 'function') {
+        const stop = window.prksSync.subscribe(function () { prksRetryWorkPrivateDiscards(); });
+        if (typeof stop === 'function') stops.push(stop);
+    }
+    prksWorkPrivateDiscardStops = stops;
+}
+
+/** Returns true while this pane shows the Work and its field may still take the server note. */
+function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text, dueKey) {
+    const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
+    const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+    if (!work || String(work.id) !== id || !ctx.ui) return false;
+    const session = ctx.ui[family.sessionSlot];
+    if (session && String(session.entityId) === id && !session.retired) {
+        if (prksPrivateNoteUnsaved(session) || session.draftText !== text) return false;
+        session.retired = true;
+        /* The discarded save proves no base for the next edit. */
+        session.settledBase = null;
+        session.settledOpId = null;
+        session.handoffBase = null;
+        session.handoffText = null;
+        const drop = prksPrivateNoteRecoveryHook(family, 'drop');
+        if (drop) drop(session);
+    }
+    prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, {
+        accept: function () { return prksPendingWorkNoteRows(id, 'work-private-note').length === 0; },
+        applied: function () {
+            prksWorkPrivateDiscardsDue.delete(dueKey);
+            prksRepaintCleanPrivateNotes(family, ctx, id);
+            prksWatchWorkPrivateDiscards();
+        },
+    });
+    return true;
+}
+
 /*
  * Browser-local recovery of Reminders text, Work (#474) and Folder (#534), on
  * the shared note adapter (`work-note-recovery.js`) and the
@@ -3781,6 +3879,7 @@ function initPrksPrivateNotesEditor(entityType, entityId, ownerCtx) {
 window.prksBindPrivateNotesField = prksBindPrivateNotesField;
 window.prksEnsureWorkPrivateNoteSession = prksEnsureWorkPrivateNoteSession;
 window.prksFlushPendingPrivateNotes = prksFlushPendingPrivateNotes;
+window.prksWorkPrivateNoteConflictDiscarded = prksWorkPrivateNoteConflictDiscarded;
 window.prksPrivateNotesTextForEntity = prksPrivateNotesTextForEntity;
 window.prksResetPrivateNoteDraftsForTest = function () {
     Object.keys(prksPrivateRecoveryState).forEach(function (name) {

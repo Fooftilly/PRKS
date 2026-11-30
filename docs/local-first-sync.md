@@ -1270,7 +1270,10 @@ The same module pins **edit-session bases**. A field editor's Save is measured
 against the revisions read when Edit opened (`pinEditBase`, `pinnedEdits`),
 never against what PRKS holds when Save is pressed: re-reading at Save hands
 the server the newest revision, and a stale draft then silently replaces a
-change saved elsewhere. A field whose open-time read already held a value the
+change saved elsewhere. One read at Save is allowed: when the read at Edit
+failed or does not prove what the form showed, the Argument editor
+(`measuredUnits`) reads a value/revision pair at Save, and that pair is a base
+only where it holds the value the form showed. A field whose open-time read already held a value the
 form did not show has no known base; changing it is refused with a "changed
 elsewhere" message and the draft is kept. This device's own unsent edit counts
 as shown, at the revision it was measured against. An unsent edit the form
@@ -2599,10 +2602,11 @@ five semantic operations:
 The Argument editor pins its base when it opens. Edit builds the form from the
 detail the page shows, then `prksPrepareArgumentEdit` returns a session that
 holds that form and the base read then. While connected, the base read takes
-the revisions, the record and the revisions again, and keeps each field whose
-revision did not move as one value/revision pair in `argument-edit-base`.
-Offline, a field's base is that pair, and only where the cached detail shows
-its value. A Save writes only the fields and lists that the draft changes from
+the revisions, the record and the revisions again, and keeps each field and each
+list (sources, targets) whose revision did not move as one value/revision pair
+in `argument-edit-base`. A field or list whose revision moved has no pair.
+Offline, a field's or list's base is that pair, and only where the cached
+detail shows its value: the revisions read alone never form a base. A Save writes only the fields and lists that the draft changes from
 the form the editor opened on, each measured from the pinned base. A changed
 field or list is refused as changed elsewhere unless a base proves what the
 form showed. With no unsent row, that is a pair holding the shown value: the
@@ -2633,9 +2637,8 @@ pair read at Save, and refuses a unit no pair proves, so a draft typed while
 offline saves after reconnecting. A record read while Edit opens can be newer than the form, and a field the user
 left as shown is then not written over it. A field acknowledgement writes the
 text the server stores (`argument_rules.canonical_wire`) and moves the pair
-along this device's own write, also when a newer read holds the field. The
-source and target list bases still pair the record with the cached revisions
-(#1465).
+along this device's own write, also when a newer read holds the field. A list
+acknowledgement moves the list pair the same way, with the rows the write sent.
 
 ### Construction is atomic
 

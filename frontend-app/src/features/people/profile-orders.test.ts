@@ -37,7 +37,7 @@ type W = Record<string, unknown> & {
   prksGetTabContext: (tabId: string) => Ctx
   prksDestroyAllTabContexts: () => void
   openPersonProfileEdit: () => void
-  closePersonProfileEdit: () => void | Promise<void>
+  closePersonProfileEdit: NonNullable<Window['closePersonProfileEdit']>
   prksBindPersonProfileDraft: (ctx: Ctx, personId: string, fields: Partial<Fields>, groups: unknown[] | null, replace: boolean) => unknown
   prksAssessPersonProfileLeave: (ctx: Ctx) => unknown
   prksRetainPersonEditAcrossRefresh: (ctx: Ctx, keep: boolean, draft: unknown, keepWorks: boolean) => void
@@ -126,7 +126,6 @@ const DONE: Exit = {
   accepts: (o, w) => dirty(w)
     ? o.prompts === 1 && o.answer === 'kept editing' && sameDraft(o.draft, w.typed)
     : o.prompts === 0 && o.answer === null && o.draft === null,
-  gap: { issue: '#403', shows: (o, w) => dirty(w) && o.prompts === 0 && o.answer === null && o.draft === null },
 }
 
 /**
@@ -180,7 +179,7 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     run: async (w) => {
       const outcome = await DONE.probe()
       checkExit('done', DONE, w, outcome)
-      // Kept editing only when it asked; a clean Done (or the #403 gap) closes.
+      // Kept editing only when it asked; a clean Done closes.
       if (outcome.answer === null) w.editing = false
     },
   },
@@ -338,16 +337,6 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-/**
- * An open defect's sequence. It MUST fail with exactly `failure` until the
- * fix lands; a pass, or any other error, fails the test.
- */
-function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
-  it(name, async () => {
-    await expect(run()).rejects.toThrow(failure)
-  })
-}
-
 describe('Person profile tables', () => {
   it('cover every column of the issue with an event or a reason', () => {
     const columns = new Set([...Object.values(EVENTS).map((event) => event.column), ...Object.keys(NOT_IN_FAMILY)])
@@ -357,11 +346,27 @@ describe('Person profile tables', () => {
 })
 
 describe('Person profile defect sequences', () => {
-  // #403: the panel Done discards unsaved profile edits without asking.
-  // Expected to fail until #403 lands.
-  knownDefect('#403 asks before the panel Done discards unsaved edits',
-    /^open edit done: done: panel Done asks before discarding; dirty true, showed \{"prompts":0,"answer":null,"draft":null\}/,
-    () => runOrder(fixed(['open', 'edit', 'done']), ['#403']))
+  // #403: the panel Done discarded unsaved profile edits without asking.
+  it('#403 asks before the panel Done discards unsaved edits', () =>
+    runOrder(fixed(['open', 'edit', 'done'])).then(() => undefined))
+
+  it('#403 closes a dirty editor on Done once the user discards', async () => {
+    await runOrder(fixed(['open', 'edit']))
+    const keepEditing = win.prksConfirmUnsavedRouteLeave
+    const before = confirms
+    win.prksConfirmUnsavedRouteLeave = async () => {
+      confirms += 1
+      return true
+    }
+    try {
+      await win.closePersonProfileEdit()
+    } finally {
+      win.prksConfirmUnsavedRouteLeave = keepEditing
+    }
+    expect(confirms - before).toBe(1)
+    expect(ctx.ui.personDetailEditing).toBe(false)
+    expect(ctx.ui.personProfileDraft).toBeNull()
+  })
 
   // #1553: a reload or tab close dropped unsaved profile edits without a warning.
   it('#1553 guards unsaved profile edits on reload and tab close', () =>
@@ -397,7 +402,7 @@ describe('Person profile defect sequences', () => {
   })
 
   it('closes a clean editor on Done without asking', async () => {
-    const w = await runOrder(fixed(['open', 'edit', 'cancel', 'done']), ['#403'])
+    const w = await runOrder(fixed(['open', 'edit', 'cancel', 'done']))
     expect(w.editing).toBe(false)
   })
 })

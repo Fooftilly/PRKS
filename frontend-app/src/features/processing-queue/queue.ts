@@ -145,6 +145,8 @@ export class ProcessingQueue {
     private readonly api: ProcessingQueueApi = browserProcessingQueueApi,
     /** Called with the number of ready items painted after every change. */
     private readonly onCount: (count: number) => void = () => {},
+    /** Called whenever a card's unsaved mark changes. */
+    private readonly onDirty: () => void = () => {},
   ) {
     this.state = reactive<ProcessingQueueState>({
       items: [],
@@ -170,7 +172,7 @@ export class ProcessingQueue {
   private drop(id: string): void {
     this.state.items = this.state.items.filter((one) => one.id !== id)
     this.state.selected.delete(id)
-    this.state.dirty.delete(id)
+    if (this.state.dirty.delete(id)) this.onDirty()
     delete this.state.errors[id]
   }
 
@@ -354,6 +356,7 @@ export class ProcessingQueue {
   setDirty(id: string, on: boolean): void {
     if (on) this.state.dirty.add(id)
     else this.state.dirty.delete(id)
+    this.onDirty()
   }
 
   toggle(id: string, on: boolean): void {

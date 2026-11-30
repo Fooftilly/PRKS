@@ -623,8 +623,15 @@ function openPersonProfileEdit() {
     prksApplyPersonPanelOfflineState(ctx);
 }
 
-function closePersonProfileEdit() {
+/* Panel Done asks as in-app leave does: a dirty draft closes only after Discard changes (#403). */
+async function closePersonProfileEdit() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    const draft = ctx && ctx.ui ? ctx.ui.personProfileDraft : null;
+    if (draft) {
+        const refused = await prksAssessPersonProfileLeave(ctx);
+        /* The answer belongs to this draft only; a replaced or closed editor is not closed again. */
+        if (refused || ctx.destroyed || ctx.ui.personProfileDraft !== draft) return;
+    }
     if (ctx && ctx.ui) {
         const current = Number(ctx.ui.personEditSession);
         ctx.ui.personEditSession = (Number.isFinite(current) ? current : 0) + 1;

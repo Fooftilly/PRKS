@@ -445,7 +445,7 @@
         if (read.source !== 'server') return offlineBase(argumentId, read.value);
         if (!read.value) return null;
         const base = await serverPair(argumentId, read.value);
-        if (base) await cacheEditBase(argumentId, base.fields);
+        if (base) await cacheEditBase(argumentId, base);
         return base;
     }
 
@@ -513,6 +513,11 @@
             const b = after.value.fields[name];
             if (!a || !b || a.revision !== b.revision) base.fields[name] = null;
         }
+        for (const unit of LIST_UNITS) {
+            const a = state[unit.name];
+            const b = after.value[unit.name];
+            if (!a || !b || a.revision !== b.revision) base[unit.name] = null;
+        }
         return base;
     }
 
@@ -528,14 +533,32 @@
         const base = wholeBase(argument, state);
         const pairs = await cachedEditBase(argumentId);
         for (const name of FIELDS) {
-            const pair = pairs && pairs[name];
+            const pair = pairs && pairs.fields[name];
             base.fields[name] = pair && pair.value === base.shown[name] ? pair : null;
+        }
+        for (const unit of LIST_UNITS) {
+            const pair = pairs && pairs.lists[unit.name];
+            const shown = base[unit.name][unit.name];
+            base[unit.name] = pair && unit.same(pair.rows, shown)
+                ? { [unit.name]: shown, revision: pair.revision } : null;
         }
         return base;
     }
 
     /* The kind under which an edit base read as one pair is kept for offline Edit. */
     const ARGUMENT_EDIT_BASE = 'argument-edit-base';
+
+    /* A list pair keeps its rows as their JSON text, so the shared edit-base
+     * rules, which compare string values, apply to it unchanged. */
+    function listEditValue(name, rows) {
+        return JSON.stringify(name === 'sources' ? canonicalSourceRows(rows) : canonicalTargetRows(rows));
+    }
+
+    function heldPair(entry) {
+        if (entry === null || entry === undefined) return null;
+        return entry && typeof entry.value === 'string' && reconcileCore.isRevision(entry.revision)
+            ? { value: entry.value, revision: entry.revision } : undefined;
+    }
 
     async function cachedEditBase(argumentId) {
         let held = null;
@@ -544,30 +567,44 @@
                 ? await root.prksOfflinePeekEntity(ARGUMENT_EDIT_BASE, argumentId) : null;
         } catch (_e) { held = null; }
         if (!held || held.argument_id !== argumentId || !held.fields || typeof held.fields !== 'object') return null;
-        const base = {};
+        const base = { fields: {}, lists: {} };
         for (const name of FIELDS) {
-            const entry = held.fields[name];
-            if (entry === null) { base[name] = null; continue; }
-            if (!entry || typeof entry.value !== 'string' || !reconcileCore.isRevision(entry.revision)) return null;
-            base[name] = { value: entry.value, revision: entry.revision };
+            const pair = heldPair(held.fields[name]);
+            if (pair === undefined) return null;
+            base.fields[name] = pair;
+        }
+        const lists = held.lists && typeof held.lists === 'object' ? held.lists : {};
+        for (const unit of LIST_UNITS) {
+            const pair = heldPair(lists[unit.name]);
+            if (pair === undefined) return null;
+            let rows = null;
+            try { rows = pair && JSON.parse(pair.value); } catch (_e) { return null; }
+            if (pair && !Array.isArray(rows)) return null;
+            base.lists[unit.name] = pair && { rows: rows, revision: pair.revision };
         }
         return base;
     }
 
     /* Merged in one store transaction, so a newer pair another tab
      * published or acknowledged meanwhile is kept. */
-    async function cacheEditBase(argumentId, fields) {
+    async function cacheEditBase(argumentId, base) {
         if (typeof root.prksOfflineMergeEntity !== 'function') return;
+        const keep = (held, read) => read ? reconcileCore.newerEditBase(held, read)
+            : (held === undefined ? null : held);
         try {
             await root.prksOfflineMergeEntity(ARGUMENT_EDIT_BASE, argumentId, function (held) {
-                const kept = held && held.argument_id === argumentId && held.fields &&
-                    typeof held.fields === 'object' ? held.fields : {};
-                const out = {};
-                for (const name of FIELDS) {
-                    out[name] = fields[name] ? reconcileCore.newerEditBase(kept[name], fields[name])
-                        : (kept[name] === undefined ? null : kept[name]);
+                const own = held && held.argument_id === argumentId;
+                const keptFields = own && held.fields && typeof held.fields === 'object' ? held.fields : {};
+                const keptLists = own && held.lists && typeof held.lists === 'object' ? held.lists : {};
+                const fields = {};
+                for (const name of FIELDS) fields[name] = keep(keptFields[name], base.fields[name]);
+                const lists = {};
+                for (const unit of LIST_UNITS) {
+                    const read = base[unit.name];
+                    lists[unit.name] = keep(keptLists[unit.name], read
+                        ? { value: listEditValue(unit.name, read[unit.name]), revision: read.revision } : null);
                 }
-                return { argument_id: argumentId, fields: out };
+                return { argument_id: argumentId, fields: fields, lists: lists };
             });
         } catch (_e) { /* the next online Save writes it again */ }
     }
@@ -1008,6 +1045,7 @@
         prksUnknownArgumentFields: unknownArgumentFields,
         prksArgumentChangedElsewhere: changedElsewhere,
         prksCanonicalArgumentFieldValue: canonicalFieldValue,
+        prksArgumentListEditValue: listEditValue,
         prksDirtyArgumentFields: dirtyArgumentFields,
         prksSameArgumentSources: sameSourceRows,
         prksSameArgumentTargets: sameTargetRows,

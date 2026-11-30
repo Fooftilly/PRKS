@@ -2165,6 +2165,14 @@
             return true;
         }
 
+        /* As for a field: the list edit base moves along this device's own write. */
+        function moveArgumentListEditBase(id, name, result, op) {
+            if (typeof root.prksArgumentListEditValue !== 'function') return false;
+            return patchEditBase('argument-edit-base', id, name,
+                root.prksArgumentListEditValue(name, op && op.payload && op.payload[name]), op,
+                result.server_revision, 'lists');
+        }
+
         /** The whole citation list the server has applied. */
         async function reconcileArgumentSources(result, op) {
             if (!store || !await store.isAvailable()) return false;
@@ -2175,6 +2183,7 @@
                 return Object.assign({}, state,
                     { sources: { revision: result.server_revision } });
             })) return false;
+            if (!await moveArgumentListEditBase(id, 'sources', result, op)) return false;
             if (!result.changed) return true;
             /* A cached source row carries the Work's title and its authors,
              * which this operation names by id alone -- so the rows cannot be
@@ -2196,6 +2205,7 @@
                 return Object.assign({}, state,
                     { targets: { revision: result.server_revision } });
             })) return false;
+            if (!await moveArgumentListEditBase(id, 'targets', result, op)) return false;
             if (!result.changed) return true;
             /* Targets are the one thing that changes what a POSITION shows --
              * its list of answering Arguments is this relationship read from
@@ -2478,19 +2488,21 @@
         /** One Playlist field the server has applied. */
         /* The pair an editor last read together moves only along this
          * device's own acknowledged write (`prksSyncReconcile.acknowledgeEditBase`). */
-        function patchEditBase(kind, id, field, value, op, ackRevision) {
+        function patchEditBase(kind, id, field, value, op, ackRevision, group) {
+            const key = group || 'fields';
             const token = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(entityKey(kind, id), token);
             return mergeEntityIfCurrent(kind, id, function (held) {
                 if (!held || !held.fields || typeof held.fields !== 'object') return null;
-                const entry = reconcileCore.acknowledgeEditBase(held.fields[field],
+                const entries = held[key] && typeof held[key] === 'object' ? held[key] : {};
+                const entry = reconcileCore.acknowledgeEditBase(entries[field],
                     { value: value, baseRevision: op && op.base_revision, ackRevision: ackRevision });
                 if (entry === undefined) return null;
-                const fields = Object.assign({}, held.fields);
+                const next = Object.assign({}, entries);
                 /* Stamped with the write it came from: a read can hold the same text at a later revision. */
-                fields[field] = entry && op && typeof op.op_id === 'string'
+                next[field] = entry && op && typeof op.op_id === 'string'
                     ? Object.assign({}, entry, { ackOp: op.op_id }) : entry;
-                return Object.assign({}, held, { fields: fields });
+                return Object.assign({}, held, { [key]: next });
             }, token);
         }
 

@@ -3104,6 +3104,112 @@ const REGRESSIONS = {
         { kind: 'edit', scope: 'playlist:title', choice: 0.6234644062351435 },
         { kind: 'pl_save', tab: 'A', field: 'title', choice: 0.46312885731458664, expect: 'queued' },
     ],
+    // #1472 C2: a revert cancels only the edit its form opened on (`pendingOp`). Tab A pinned
+    // tab B's first 'Beta', which retired; B then queued another 'Beta'. A's revert to 'Alpha'
+    // MUST be queued, not cancel B's edit as if it were A's own.
+    playlist_revert_keeps_other_tab_edit: [
+        { kind: 'read' },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'edit', scope: 'playlist:title', choice: 0.1 },
+        { kind: 'pl_open', tab: 'A', online: false },
+        { kind: 'drain', fault: 'none' },
+        { kind: 'pl_save', tab: 'B', field: 'title', choice: 0.1 },
+        { kind: 'remote', scope: 'playlist:title', choice: 0.1 },
+        { kind: 'pl_open', tab: 'B', online: true },
+        { kind: 'pl_save', tab: 'A', field: 'title', choice: 0, expect: 'queued' },
+    ],
+    // #1509: only the person-group-state write of a Group field ACK fails; the row MUST stay queued.
+    group_state_kind_fails: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'group:name', choice: 0.3 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'person-group-state', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the Group edit-base write fails; the row MUST stay queued.
+    group_edit_base_kind_fails: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'group:name', choice: 0.3 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'person-group-edit-base', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the Group list write fails; the row MUST stay queued.
+    group_list_kind_fails: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'group:name', choice: 0.3 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'person-groups:index', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: only the Group detail write fails; the row MUST stay queued.
+    group_detail_kind_fails: [
+        { kind: 'read' },
+        { kind: 'pg_open', tab: 'A', online: true },
+        { kind: 'edit', scope: 'group:name', choice: 0.3 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'person-group', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0, clean: true },
+    ],
+    // #1509: a read during the first Tag edit cannot prove its order, so that ACK drops the
+    // Work detail. The second ACK then writes only work-tag-options; under cache_fails that
+    // failed write MUST keep the row queued.
+    tag_work_options_write_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'work:T-2', choice: 0.9 },
+        { kind: 'read' },
+        { kind: 'drain', fault: 'none', cached: { 'work W-1': null } },
+        { kind: 'edit', scope: 'work:T-2', choice: 0.1 },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: only the Folder detail write of a Folder Tag ACK fails; the row MUST stay queued.
+    tag_folder_detail_kind_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'folder:T-2', choice: 0.9 },
+        { kind: 'drain', fault: 'cache_kind_fails', cache: 'folder', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: every cache write of a Playlist filing ACK fails; the row MUST stay queued.
+    work_playlist_write_fails: [
+        { kind: 'read' },
+        { kind: 'edit', scope: 'wp:W-1', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: every cache write of a CREATE_FOLDER ACK fails; the row MUST stay queued.
+    created_folder_write_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'folder', expect: 'queued' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: every cache write of a CREATE_PLAYLIST ACK fails; the row MUST stay queued.
+    created_playlist_write_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist', expect: 'queued' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: every cache write of a DELETE_FOLDER ACK fails; the row MUST stay queued.
+    deleted_folder_write_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'folder' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'delete', what: 'folder', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
+    // #1509: every cache write of a DELETE_PLAYLIST ACK fails; the row MUST stay queued.
+    deleted_playlist_write_fails: [
+        { kind: 'read' },
+        { kind: 'create', what: 'playlist' },
+        { kind: 'drain', fault: 'none', queued: 0 },
+        { kind: 'read' },
+        { kind: 'delete', what: 'playlist', choice: 0, expect: 'queued' },
+        { kind: 'drain', fault: 'cache_fails', queued: 1, pending: true },
+        { kind: 'drain', fault: 'none', queued: 0 },
+    ],
     // A 503 reaches no ledger row; the retry MUST still repeat the first envelope.
     retry_after_unavailable: [
         { kind: 'read' },
