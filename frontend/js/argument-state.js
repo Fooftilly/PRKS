@@ -24,6 +24,13 @@
         : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./python-text.js') : null);
 
+    const rowRules = root.prksArgumentSourceRow
+        ? { source: root.prksArgumentSourceRow, target: root.prksArgumentTargetRow }
+        : (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? (store => ({ source: store.prksArgumentSourceRow, target: store.prksArgumentTargetRow }))(
+                require('./local-store.js'))
+            : null);
+
     const FIELDS = root.PRKS_LOCAL_ARGUMENT_FIELDS ||
         Object.freeze(['name', 'kind', 'main_text']);
 
@@ -346,19 +353,14 @@
         return base;
     }
 
+    /* The rows as the store writer stores them (local-store's row rules),
+     * so a list the session showed and the list a row holds compare alike. */
     function canonicalSourceRows(rows) {
-        return (Array.isArray(rows) ? rows : []).map(row => ({
-            work_id: String((row && row.work_id) || ''),
-            pages: row && row.pages != null ? String(row.pages) : '',
-        }));
+        return (Array.isArray(rows) ? rows : []).map(row => rowRules.source(row));
     }
 
     function canonicalTargetRows(rows) {
-        return (Array.isArray(rows) ? rows : []).map(row => ({
-            type: String((row && row.type) || ''),
-            id: String((row && row.id) || ''),
-            verdict_id: String((row && row.verdict_id) || ''),
-        }));
+        return (Array.isArray(rows) ? rows : []).map(row => rowRules.target(row));
     }
 
     function sameSourceRows(left, right) {
