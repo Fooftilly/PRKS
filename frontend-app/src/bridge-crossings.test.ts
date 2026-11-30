@@ -5,9 +5,28 @@ import vueParser from 'vue-eslint-parser'
 import { beforeAll, describe, expect, it } from 'vitest'
 import envSource from '../env.d.ts?raw'
 
+/** A native path with `/` separators; ESLint and Node accept both forms on Windows. */
+function slashPath(path: string): string {
+  return path.replace(/\\/g, '/')
+}
+
+/** The repository root of the `frontend-app` working directory, with `/` separators. */
+function repositoryRoot(cwd: string): string {
+  return slashPath(cwd).replace(/\/frontend-app\/?$/, '')
+}
+
+/** The repository-relative, `/`-separated name of an absolute path, or null outside `root`. */
+function repositoryName(path: string, root: string): string | null {
+  const prefix = `${slashPath(root).replace(/\/$/, '')}/`
+  const name = slashPath(path)
+  // Windows drive letters and folder names do not depend on case.
+  const inside = /^[A-Za-z]:\//.test(prefix) ? name.toLowerCase().startsWith(prefix.toLowerCase()) : name.startsWith(prefix)
+  return inside ? name.slice(prefix.length) : null
+}
+
 // Vitest rewrites import.meta.url to /@fs/ URLs; the test process runs in frontend-app.
 const vueRoot = (globalThis as unknown as { process: { cwd(): string } }).process.cwd()
-const repoRoot = vueRoot.replace(/\/frontend-app\/?$/, '')
+const repoRoot = repositoryRoot(vueRoot)
 
 interface CrossingRecord {
   file: string
@@ -31,7 +50,10 @@ interface CrossingModule {
   }): string[]
 }
 // A plain ES module with no TypeScript declarations, shared with the lint configurations.
-const crossingModule = `${repoRoot}/scripts/ci/frontend_bridge_crossings.mjs`
+// No Node typings in this package, so `node:url` is loaded by name.
+const nodeUrl = 'node:url'
+const { pathToFileURL } = (await import(/* @vite-ignore */ nodeUrl)) as { pathToFileURL(path: string): URL }
+const crossingModule = pathToFileURL(`${repoRoot}/scripts/ci/frontend_bridge_crossings.mjs`).href
 const { CLASSIC_DECLARATIONS, VUE_DECLARATIONS, VENDOR_DECLARATIONS, createCrossingCollector, crossingProblems } =
   (await import(/* @vite-ignore */ crossingModule)) as CrossingModule
 
@@ -112,15 +134,14 @@ async function collect(planted: Array<{ file: string; text: string }> = []): Pro
   const results: ESLint.LintResult[] = []
   if (planted.length === 0) {
     const first = await linter(records, 'script').lintFiles(['frontend/js/**/*.js', ...VUE_SOURCES])
-    const modules = unparsed(first).filter((file) => file.startsWith(`${repoRoot}/frontend/js/`))
+    const modules = unparsed(first).filter((file) => repositoryName(file, repoRoot)?.startsWith('frontend/js/'))
     results.push(...first.filter((result) => !modules.includes(result.filePath)))
     // Records of a file that did not parse are empty, so nothing is counted twice.
     if (modules.length) results.push(...(await linter(records, 'module').lintFiles(modules)))
   }
   for (const { file, text } of planted) results.push(...(await linter(records, 'script').lintText(text, { filePath: `${repoRoot}/${file}` })))
   expect(unparsed(results)).toEqual([])
-  const prefix = `${repoRoot}/`
-  return records.map((record) => ({ ...record, file: record.file.slice(prefix.length) }))
+  return records.map((record) => ({ ...record, file: repositoryName(record.file, repoRoot) ?? slashPath(record.file) }))
 }
 
 const envFile = ts.createSourceFile('env.d.ts', envSource, ts.ScriptTarget.ES2022, true)
@@ -148,6 +169,24 @@ let tree: CrossingRecord[] = []
 function problems(records: CrossingRecord[], declarations = { classic, vue, vendor }): string[] {
   return crossingProblems({ records, ...declarations, standard, side })
 }
+
+describe('crossing file names', () => {
+  it('resolves the repository root and file names from Windows paths', () => {
+    const root = repositoryRoot('C:\\repo\\PRKS\\frontend-app')
+    expect(root).toBe('C:/repo/PRKS')
+    expect(repositoryName('C:\\repo\\PRKS\\frontend\\js\\app.js', root)).toBe('frontend/js/app.js')
+    expect(repositoryName('c:\\repo\\prks\\frontend-app\\src\\main.ts', root)).toBe('frontend-app/src/main.ts')
+    expect(side(repositoryName('C:\\repo\\PRKS\\frontend-app\\src\\api\\http.ts', root)!)).toBe('vue')
+    expect(repositoryName('C:\\other\\frontend\\js\\app.js', root)).toBeNull()
+  })
+
+  it('resolves the same names from POSIX paths', () => {
+    const root = repositoryRoot('/home/u/PRKS/frontend-app/')
+    expect(root).toBe('/home/u/PRKS')
+    expect(repositoryName('/home/u/PRKS/frontend/js/app.js', root)).toBe('frontend/js/app.js')
+    expect(repositoryName('/home/u/PRKSX/frontend/js/app.js', root)).toBeNull()
+  })
+})
 
 describe('classic/Vue window crossings', () => {
   beforeAll(async () => {
