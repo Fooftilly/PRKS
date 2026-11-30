@@ -31,10 +31,12 @@ import sys
 import tempfile
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from collections.abc import Generator
 from typing import BinaryIO, Callable, Iterator, Mapping, Optional, Protocol, runtime_checkable
 
 from backend.storage.fs_durability import fsync_directory, fsync_open_file
 from backend.storage import paths
+from backend.storage.config import StorageConfig
 from backend.storage.file_lock import is_link_or_reparse_point
 
 LOGGER = logging.getLogger("prks.storage")
@@ -213,8 +215,16 @@ class ObjectInfo:
     modified_at: Optional[float] = None
 
 
+class WriteSink(Protocol):
+    """The stream a ``Writer`` receives: write-only and not seekable."""
+
+    def write(self, data: bytes, /) -> int: ...
+
+    def flush(self) -> None: ...
+
+
 # A writer's return value is ignored (``stream.write`` returns a count).
-Writer = Callable[[BinaryIO], object]
+Writer = Callable[[WriteSink], object]
 
 
 @runtime_checkable
@@ -296,10 +306,23 @@ def _check_key(key: object) -> StorageKey:
     return key
 
 
+class _Digest(Protocol):
+    def update(self, data: memoryview, /) -> None: ...
+
+    def hexdigest(self) -> str: ...
+
+
+class _Handle(Protocol):
+    # A raw (unbuffered) stream may write nothing and return None.
+    def write(self, data: memoryview, /) -> Optional[int]: ...
+
+    def flush(self) -> None: ...
+
+
 class _HashingWriter:
     """The stream a ``write`` callback receives: counts and (optionally) hashes."""
 
-    def __init__(self, handle: BinaryIO, digest: Optional["hashlib._Hash"]) -> None:
+    def __init__(self, handle: _Handle, digest: Optional[_Digest]) -> None:
         self._handle = handle
         self._digest = digest
         self.size = 0
@@ -314,6 +337,9 @@ class _HashingWriter:
 
     def flush(self) -> None:
         self._handle.flush()
+
+    def hexdigest(self) -> Optional[str]:
+        return self._digest.hexdigest() if self._digest is not None else None
 
     def writable(self) -> bool:
         return True
@@ -355,7 +381,7 @@ class LocalFilesystemStorage:
         self._namespace_dirs = dirs
 
     @classmethod
-    def for_config(cls, config) -> "LocalFilesystemStorage":
+    def for_config(cls, config: StorageConfig) -> "LocalFilesystemStorage":
         """The backend for a bound ``StorageConfig`` (layout 1 under ``config.root``)."""
         return cls(config.root)
 
@@ -412,12 +438,11 @@ class LocalFilesystemStorage:
         try:
             with os.fdopen(fd, "wb") as handle:
                 sink = _HashingWriter(handle, hashlib.sha256() if hash else None)
-                write(sink)  # type: ignore[arg-type]
+                write(sink)
                 handle.flush()
                 # Content barrier before anything can publish the bytes.
                 fsync_open_file(handle.fileno())
-                digest = sink._digest.hexdigest() if sink._digest is not None else None
-                return tmp, sink.size, digest
+                return tmp, sink.size, sink.hexdigest()
         except BaseException:
             _remove_quietly(tmp)
             raise
@@ -676,7 +701,7 @@ class LocalFilesystemStorage:
     # -- local-only extension (§10.3) -------------------------------------------------
 
     @contextmanager
-    def local_path(self, key: StorageKey) -> Iterator[str]:
+    def local_path(self, key: StorageKey) -> Generator[str, None, None]:
         key = _check_key(key)
         found = self._existing(key)
         if found is None:
@@ -685,7 +710,7 @@ class LocalFilesystemStorage:
 
 
 @contextmanager
-def readable_path(storage: StorageBackend, key: StorageKey, *, suffix: str = ".pdf") -> Iterator[str]:
+def readable_path(storage: StorageBackend, key: StorageKey, *, suffix: str = ".pdf") -> Generator[str, None, None]:
     """A local file holding the object, for a reader that needs a path (a PDF engine, qpdf).
 
     The stored file itself when the backend is :class:`LocalPathCapable`,

@@ -78,7 +78,7 @@ class PortraitTests(ServerApiTestCase):
         self.assertIsNotNone(row["portrait_locator"], "the fetch names a portrait object")
         self.assertEqual((row["portrait_sha256"], row["portrait_byte_size"]),
                          (hashlib.sha256(self.portrait.body).hexdigest(), len(self.portrait.body)))
-        objects = LocalFilesystemStorage.for_config(self.storage)
+        objects = LocalFilesystemStorage.for_config(require(self.storage))
         with objects.open_read(StorageKey(NAMESPACE_PORTRAITS, row["portrait_locator"])) as handle:
             self.assertEqual(handle.read(), self.portrait.body)
         self.assertEqual(self.people_files(), sorted([*before, row["portrait_locator"]]),
@@ -114,7 +114,7 @@ class PortraitTests(ServerApiTestCase):
             self.assertEqual(self.image(person_id).raw, self.portrait.body)
         out = tempfile.mkdtemp(prefix="prks-pg-portrait-backup-")
         self.addCleanup(shutil.rmtree, out, True)
-        objects = LocalFilesystemStorage.for_config(self.storage)
+        objects = LocalFilesystemStorage.for_config(require(self.storage))
         archive = backup.write_backup(self.db.config.conninfo, objects, self.lib, out,
                                       prks_version="0.8.0-test").path
         # After the backup the Person gets another portrait.

@@ -37,13 +37,13 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import BinaryIO, LiteralString, Optional, Union
+from typing import LiteralString, Optional, Union
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.objects.lifecycle import StoredObject
 from backend.media.person_image import PortraitImage, identify_cached_portrait_subtype
-from backend.storage.objects import NAMESPACE_PORTRAITS, StorageBackend, StorageKey, validate_key_name
+from backend.storage.objects import NAMESPACE_PORTRAITS, StorageBackend, StorageKey, validate_key_name, WriteSink
 
 NOT_FOUND = "ENTITY_NOT_FOUND"
 SOURCE_CHANGED = "PORTRAIT_SOURCE_CHANGED"
@@ -102,7 +102,7 @@ def store(storage: StorageBackend, image: PortraitImage) -> StoredObject:
         raise ValueError("a portrait is WebP or JPEG bytes of the subtype it names")
     key = new_key(subtype)
 
-    def write(stream: BinaryIO) -> None:
+    def write(stream: WriteSink) -> None:
         stream.write(image.body)
 
     info = storage.put_new(key, write)

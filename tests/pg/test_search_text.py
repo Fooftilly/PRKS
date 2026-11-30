@@ -11,7 +11,7 @@ extractor is not, and a text too long for a ``tsvector`` is cut, not lost.
 from __future__ import annotations
 
 import threading
-from typing import Any, BinaryIO
+from typing import Any
 from unittest import mock
 
 from backend.domain.identity.library_scope import LibraryScope
@@ -21,7 +21,7 @@ from backend.domain.works import commands
 from backend.jobs import queue
 from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.runner import Outcome, run_job
-from backend.storage.objects import LocalFilesystemStorage
+from backend.storage.objects import LocalFilesystemStorage, WriteSink
 from backend.pdf.pdf_text import PDFTextExtractionError, PDFTextExtractorUnavailable
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_search_refresh import SearchTestCase
@@ -97,7 +97,7 @@ class TextTestCase(SearchTestCase):
         return [row["asset_id"] for row in rows]
 
     def written(self, data: bytes) -> ingest.IngestedPdf:
-        def write(handle: BinaryIO) -> None:
+        def write(handle: WriteSink) -> None:
             handle.write(data)
 
         return ingest.store_pdf(self.objects, "replaced.pdf", write)
