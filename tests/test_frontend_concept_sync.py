@@ -50,8 +50,8 @@ class ConceptSyncFrontendTests(unittest.TestCase):
         runtime = (FRONTEND / 'offline-runtime.js').read_text()
         at = runtime.index('async function reconcileConceptField(')
         body = runtime[at: runtime.index('async function reconcileConceptIdentity(', at)]
-        text = body.index("patchEntity('concept', id")
-        rows = body.index('writeConceptRows(')
+        text = body.index("patchProvenEntity('concept', id")
+        rows = body.index('patchProvenList(CONCEPTS_LIST_KEY')
         revision = body.index("patchEntity('concept-state', id")
         self.assertLess(text, revision)
         self.assertLess(rows, revision)
@@ -73,6 +73,15 @@ class ConceptSyncFrontendTests(unittest.TestCase):
         body = intents[at: intents.index('async editAliases(', at)]
         self.assertLess(body.index('prksBeginConceptDefinitionEdit'), body.index('promptText('))
         self.assertIn('definitionEdit: session', body)
+
+    def test_rename_saves_against_the_session_its_prompt_opened_on(self):
+        """The Vue Rename prompt opens on a pinned identity, as the alias editor does."""
+        intents = (ROOT / 'frontend-app' / 'src' / 'features' / 'concepts'
+                   / 'intents.ts').read_text()
+        at = intents.index('async rename(')
+        body = intents[at: intents.index('async remove(', at)]
+        self.assertLess(body.index('prksBeginConceptAliasesEdit'), body.index('promptText('))
+        self.assertIn('identityEdit: session', body)
 
     def test_the_two_sides_synchronize_the_same_fields(self):
         client = js_string_list(self.store, 'const CONCEPT_FIELDS =')

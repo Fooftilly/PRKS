@@ -685,7 +685,8 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         self.changed(page, before, (False, False))
 
         before = self.generations(page)
-        page.evaluate('ids => updateConcept(ids.concept_child, {name:"Renamed concept"})', ids)
+        page.evaluate('async ids => updateConcept(ids.concept_child, {name:"Renamed concept"},'
+                      ' {identityEdit: await prksBeginConceptAliasesEdit(ids.concept_child)})', ids)
         self.drained(page)
         # The snapshot SURVIVES, carrying the new label.
         self.changed(page, before, (False, False))

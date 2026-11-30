@@ -240,7 +240,7 @@ class DurableConceptTests(unittest.TestCase):
         self.prepare(page, child)
         self.offline(page, context)
 
-        page.evaluate("id => updateConcept(id, { name: 'Renamed Offline' })", child)
+        page.evaluate("async id => updateConcept(id, { name: 'Renamed Offline' }, { identityEdit: await prksBeginConceptAliasesEdit(id) })", child)
         self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
         self.index(page)
         o._wait_content_contains(page, 'Renamed Offline')
@@ -281,7 +281,7 @@ class DurableConceptTests(unittest.TestCase):
         self.prepare(page, child)
         self.offline(page, context)
 
-        page.evaluate("id => updateConcept(id, { name: 'First Rename' })", child)
+        page.evaluate("async id => updateConcept(id, { name: 'First Rename' }, { identityEdit: await prksBeginConceptAliasesEdit(id) })", child)
         self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
         page.evaluate("id => putConceptAliases(id, ['Chosen Alias'])", child)
         rows = page.evaluate(

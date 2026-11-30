@@ -899,6 +899,45 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
     assert.equal(await globalThis.prksAcknowledgedConceptFields("C-UNKNOWN", ops), null);
 }
 
+/* Rename saves from the identity session its prompt opened on: it keeps the
+ * unsent alias set that session showed and the revision it was typed on, and
+ * never replaces a row another tab queued meanwhile, even when the queue
+ * read before the store write missed it. */
+async function aRenameSavesFromItsPromptSession() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "C-" + "E".repeat(32);
+    installCachedConcept(id, {});
+    const aliases = await globalThis.prksBeginConceptAliasesEdit(id);
+    await globalThis.putConceptAliases(id, ["Alt"], { aliasesEdit: aliases });
+    const prompt = await globalThis.prksBeginConceptAliasesEdit(id);
+    assert.deepEqual(prompt.value, ["Alt"], "the prompt opens on the unsent alias set");
+    await globalThis.updateConcept(id, { name: "Renamed" }, { identityEdit: prompt });
+    let rows = await rowsFor(store, "SET_CONCEPT_IDENTITY");
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0].payload, { name: "Renamed", aliases: ["Alt"] }, "the rename keeps the unsent aliases");
+    assert.equal(rows[0].base_revision, 0);
+    await assert.rejects(globalThis.updateConcept(id, { name: "No session" }), /needs the identity its prompt opened on/);
+
+    const stale = await globalThis.prksBeginConceptAliasesEdit(id);
+    const other = await globalThis.prksBeginConceptAliasesEdit(id);
+    await globalThis.updateConcept(id, { name: "Other tab" }, { identityEdit: other });
+    const before = await store.listOperations();
+    const read = globalThis.prksDurableOperationsOrNone;
+    /* The queue as it was when the stale prompt's Save began. */
+    const seen = rows;
+    globalThis.prksDurableOperationsOrNone = async () => seen;
+    try {
+        await assert.rejects(globalThis.updateConcept(id, { name: "Stale tab" }, { identityEdit: stale }),
+            changedElsewhere, "the store refuses a row another tab queued after the queue was read");
+    } finally {
+        globalThis.prksDurableOperationsOrNone = read;
+    }
+    assert.deepEqual(await store.listOperations(), before);
+    rows = await rowsFor(store, "SET_CONCEPT_IDENTITY");
+    assert.equal(rows[0].payload.name, "Other tab");
+}
+
 async function main() {
     await aConceptIsAValidParentImmediately();
     await aConceptNeedsAName();
@@ -916,6 +955,7 @@ async function main() {
     await aFailedTextWriteDoesNotPublishTheRevision();
     await theDefinitionIsNotTheIdentity();
     await theIdentityIsOneDecision();
+    await aRenameSavesFromItsPromptSession();
     await aPendingRenameReachesEverySurfaceThatNamesIt();
     await anIdentityEditSurvivesAReload();
     await theParentSetIsASet();
