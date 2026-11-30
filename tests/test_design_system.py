@@ -16,6 +16,13 @@ _FRONTEND_JS = os.path.join(_PROJECT_DIR, "frontend", "js")
 _ACCENT = "#6d6cf7"
 
 
+def _group(pattern: str, text: str, what: str) -> str:
+    """First group of `pattern` in `text`; a missing match fails with `what`."""
+    match = re.search(pattern, text)
+    assert match is not None, what + " not found"
+    return match.group(1)
+
+
 def _contrast(foreground: str, background: str) -> float:
     """WCAG 2.1 contrast ratio of two #rrggbb colors."""
 
@@ -399,28 +406,34 @@ class DesignSystemContractTests(unittest.TestCase):
 
     def test_easymde_link_url_and_quote_text_meets_aa_contrast(self):
         css = _read(_CSS)
-        rule = re.search(
+        rule = _group(
             r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-link,\s*"
             r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-url,\s*"
             r"\.document-view--work \.work-notes-editor-wrap \.cm-s-easymde \.cm-quote\s*\{([^}]*)\}",
             css,
+            "Light theme EasyMDE link/URL/quote color rule",
         )
-        self.assertIsNotNone(rule, "Light theme needs its own EasyMDE link/URL/quote color")
-        self.assertIn("color: var(--text-secondary);", rule.group(1))
-        light_secondary = re.search(r"--text-secondary:\s*(#[0-9a-f]{6})", css).group(1)
+        self.assertIn("color: var(--text-secondary);", rule)
+        light_secondary = _group(r"--text-secondary:\s*(#[0-9a-f]{6})", css, "Light --text-secondary token")
         vendor = _read(os.path.join(_PROJECT_DIR, "frontend", "vendor", "easymde", "easymde.min.css"))
-        editor_bg = re.search(r"\.CodeMirror\{position:relative;overflow:hidden;background:(#[0-9a-f]{3,6})\}", vendor).group(1)
+        editor_bg = _group(
+            r"\.CodeMirror\{position:relative;overflow:hidden;background:(#[0-9a-f]{3,6})\}",
+            vendor,
+            "EasyMDE editor background",
+        )
         if len(editor_bg) == 4:
             editor_bg = "#" + "".join(c * 2 for c in editor_bg[1:])
         self.assertGreaterEqual(_contrast(light_secondary, editor_bg), 4.5)
         for token in ("cm-link", "cm-url", "cm-quote"):
-            vendor_color = re.search(r"\.cm-s-easymde \." + token + r"\{color:(#[0-9a-f]{6})", vendor).group(1)
+            vendor_color = _group(
+                r"\.cm-s-easymde \." + token + r"\{color:(#[0-9a-f]{6})", vendor, "EasyMDE " + token + " color"
+            )
             self.assertLess(_contrast(vendor_color, editor_bg), 4.5, token + " no longer needs the override")
 
     def test_primary_button_text_meets_aa_contrast_in_both_themes(self):
         css = _read(_CSS)
-        primary = re.search(r"\n\.prks-btn--primary \{([^}]*)\}", css).group(1)
-        hover = re.search(r"\n\.prks-btn--primary:hover \{([^}]*)\}", css).group(1)
+        primary = _group(r"\n\.prks-btn--primary \{([^}]*)\}", css, ".prks-btn--primary rule")
+        hover = _group(r"\n\.prks-btn--primary:hover \{([^}]*)\}", css, ".prks-btn--primary:hover rule")
         self.assertIn("background: var(--accent-strong);", primary)
         self.assertIn("color: var(--text-inverse);", primary)
         self.assertIn("background: var(--accent-strong-hover);", hover)
