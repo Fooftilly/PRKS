@@ -198,28 +198,40 @@ const CASES = [
     },
     {
         name: 'reconcileArgumentSources argument-state',
-        targets: [['argument-state', 'A', 'write']],
+        targets: [['argument-state', 'A', 'write'], ['argument-edit-base', 'A', 'write']],
         async seed(cache) {
             await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+            await cache.putEntity('argument-edit-base', 'A', { argument_id: 'A', fields: {},
+                lists: { sources: { value: '[]', revision: 0 }, targets: null } });
         },
         run: (offline, op) => offline.reconcileArgumentSources({ argument_id: 'A', server_revision: 1,
             changed: false }, op),
-        op: () => createdNow(),
+        op: () => createdNow({ base_revision: 0, payload: { sources: [{ work_id: 'W-2', pages: '' }] } }),
         async after(cache) {
             assert.equal((await value(cache, 'argument-state', 'A')).sources.revision, 1);
+            const base = (await value(cache, 'argument-edit-base', 'A')).lists.sources;
+            assert.equal(base.revision, 1);
+            assert.ok(root.prksSameArgumentSources(JSON.parse(base.value), [{ work_id: 'W-2', pages: '' }]),
+                'the list edit base moves along this device\'s own write');
         },
     },
     {
         name: 'reconcileArgumentTargets argument-state',
-        targets: [['argument-state', 'A', 'write']],
+        targets: [['argument-state', 'A', 'write'], ['argument-edit-base', 'A', 'write']],
         async seed(cache) {
             await cache.putEntity('argument-state', 'A', root.prksNewArgumentState('A'));
+            await cache.putEntity('argument-edit-base', 'A', { argument_id: 'A', fields: {},
+                lists: { targets: { value: '[]', revision: 0 }, sources: null } });
         },
         run: (offline, op) => offline.reconcileArgumentTargets({ argument_id: 'A', server_revision: 1,
             changed: false }, op),
-        op: () => createdNow(),
+        op: () => createdNow({ base_revision: 0, payload: { targets: [{ type: 'position', id: 'P-2', verdict_id: 'supports' }] } }),
         async after(cache) {
             assert.equal((await value(cache, 'argument-state', 'A')).targets.revision, 1);
+            const base = (await value(cache, 'argument-edit-base', 'A')).lists.targets;
+            assert.equal(base.revision, 1);
+            assert.ok(root.prksSameArgumentTargets(JSON.parse(base.value), [{ type: 'position', id: 'P-2', verdict_id: 'supports' }]),
+                'the list edit base moves along this device\'s own write');
         },
     },
     {

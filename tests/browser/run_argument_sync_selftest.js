@@ -443,6 +443,127 @@ async function anOnlineFieldThatMovedBlocksOnlyItsOwnEdit() {
     delete globalThis.prksOfflineMergeEntity;
 }
 
+/* Offline, a list base is the pair this device last read together. A
+ * connected Edit whose record read failed refreshed only the revisions:
+ * pairing them with the cached list would replace a list another device
+ * wrote, which this device never showed, without a conflict (#1569). */
+async function anOfflineListBaseIsThePairReadTogether() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "L".repeat(32);
+    const held = new Map();
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    const cache = { state: null, argument: null, source: "server", recordFails: false };
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") return { value: cache.state, source: cache.source };
+        if (cache.recordFails) throw new Error("record read failed");
+        return { value: cache.argument, source: cache.source };
+    };
+    const state = (sources, targets) => ({ argument_id: id, fields: { name: { revision: 1 },
+        kind: { revision: 0 }, main_text: { revision: 1 } },
+        sources: { revision: sources }, targets: { revision: targets } });
+    const w1 = [{ work_id: "W-1", pages: "" }];
+    const t1 = [{ type: "position", id: "P-1", verdict_id: "supports" }];
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: w1, targets: t1 };
+
+    /* Never read together: an offline list edit is refused, as a field is. */
+    cache.state = state(4, 6);
+    cache.argument = record;
+    cache.source = "cache";
+    const unread = await globalThis.prksPrepareArgumentEdit(id, record);
+    await assert.rejects(globalThis.prksCommitArgumentEditorDraft(id,
+        Object.assign({}, record, { sources: [{ work_id: "W-3", pages: "" }] }), unread),
+        /changed elsewhere/, "a list with no pair read together is refused");
+    assert.deepEqual(await globalThis.prksSync.store.listOperations(), []);
+
+    cache.source = "server";
+    await globalThis.prksPrepareArgumentEdit(id, record);
+    const lists = held.get("argument-edit-base:" + id).lists;
+    assert.equal(lists.sources.revision, 4);
+    assert.equal(lists.targets.revision, 6, "a connected Edit keeps each list pair");
+
+    /* Another device writes both lists. A connected Edit reads the new
+     * revisions, and its record read fails. */
+    cache.state = state(5, 7);
+    cache.recordFails = true;
+    assert.equal(await globalThis.prksPrepareArgumentEdit(id, record).then(session => session.base), null);
+    cache.recordFails = false;
+    cache.source = "cache";
+    const base = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.equal(base.sources.revision, 4, "the cached sources keep the revision read with them");
+    assert.equal(base.targets.revision, 6, "the cached targets keep the revision read with them");
+    const offline = await globalThis.prksPrepareArgumentEdit(id, record);
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record,
+        { sources: [{ work_id: "W-3", pages: "" }],
+            targets: [{ type: "position", id: "P-3", verdict_id: "supports" }] }), offline);
+    const rows = (await globalThis.prksSync.store.listOperations())
+        .map(op => op.operation + "@" + op.base_revision).sort();
+    assert.deepEqual(rows, ["SET_ARGUMENT_SOURCES@4", "SET_ARGUMENT_TARGETS@6"],
+        "each list is queued at the revision it was read with, so the server refuses it as stale");
+
+    /* A pair the cached detail does not show is not a base. */
+    cache.argument = Object.assign({}, record, { sources: [{ work_id: "W-2", pages: "" }] });
+    const moved = await globalThis.prksAcknowledgedArgumentBase(id, []);
+    assert.equal(moved.sources, null, "a source pair the cached detail does not show is not a base");
+    assert.equal(moved.targets.revision, 6, "the other list keeps its pair");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
+}
+
+/* Online, a list whose revision moves between the two state reads has no
+ * pair. The base MUST NOT pair the newer list with the older revision: the
+ * Save then reads a pair, so an edit of the list the user saw is accepted
+ * rather than refused as stale (#1569). */
+async function anOnlineListThatMovedIsMeasuredFromAPairReadAtSave() {
+    globalThis.prksSync = { store: newStore() };
+    const id = "A-" + "M".repeat(32);
+    const held = new Map();
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineMergeEntity = async (kind, key, merge) => {
+        const next = merge(held.get(kind + ":" + key) || null);
+        if (next) held.set(kind + ":" + key, next);
+        return true;
+    };
+    globalThis.prksOfflineInvalidateEntity = async () => true;
+    const w2 = [{ work_id: "W-2", pages: "" }];
+    const t2 = [{ type: "position", id: "P-2", verdict_id: "supports" }];
+    const record = { id, name: "Shown", kind: "argument", main_text: "Body", sources: w2, targets: t2 };
+    let stateReads = 0;
+    /* Another device writes both lists while the first record read runs. */
+    globalThis.prksOfflineReadEntity = async (kind, key) => {
+        if (key !== id) return { value: null, source: "unavailable" };
+        if (kind === "argument-state") {
+            stateReads += 1;
+            const moved = stateReads > 1;
+            return { value: { argument_id: id, fields: { name: { revision: 1 }, kind: { revision: 0 },
+                main_text: { revision: 1 } }, sources: { revision: moved ? 5 : 4 },
+            targets: { revision: moved ? 8 : 7 } }, source: "server" };
+        }
+        return { value: record, source: "server" };
+    };
+    const session = await globalThis.prksPrepareArgumentEdit(id, record);
+    assert.equal(session.base.sources, null, "sources whose revision moved have no pair");
+    assert.equal(session.base.targets, null, "targets whose revision moved have no pair");
+    assert.deepEqual(session.base.fields.name, { value: "Shown", revision: 1 }, "a field that did not move keeps its pair");
+    const edits = held.get("argument-edit-base:" + id).lists;
+    assert.deepEqual([edits.sources, edits.targets], [null, null], "no list pair is kept for offline");
+    await globalThis.prksCommitArgumentEditorDraft(id, Object.assign({}, record,
+        { sources: [{ work_id: "W-3", pages: "" }],
+            targets: [{ type: "position", id: "P-3", verdict_id: "supports" }] }), session);
+    const rows = (await globalThis.prksSync.store.listOperations())
+        .map(op => op.operation + "@" + op.base_revision).sort();
+    assert.deepEqual(rows, ["SET_ARGUMENT_SOURCES@5", "SET_ARGUMENT_TARGETS@8"],
+        "each list is measured from the pair read at Save");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineMergeEntity;
+}
+
 /* The form shows the projection the page painted; Edit then reads a newer
  * record another device wrote. A Save offline of the body alone MUST NOT
  * write the shown name or lists over the newer ones, and a Save that edits
@@ -1376,6 +1497,8 @@ async function main() {
     await aSaveRecoversABaseMissingAtEdit();
     await anOfflineFieldBaseIsThePairReadTogether();
     await anOnlineFieldThatMovedBlocksOnlyItsOwnEdit();
+    await anOfflineListBaseIsThePairReadTogether();
+    await anOnlineListThatMovedIsMeasuredFromAPairReadAtSave();
     await aStaleFormSavesOnlyWhatItChanged();
     await aRetryAfterAPartialSaveSendsOnlyWhatFailed();
     await aCoincidentRowProvesNothing();

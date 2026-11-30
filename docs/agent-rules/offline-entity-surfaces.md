@@ -259,9 +259,10 @@ responses a valid `kind`.
 
 Argument mutation controls remain live offline. Edit pins a session when it
 opens (`prksPrepareArgumentEdit`): the form the editor shows and the base read
-then. Opened online, the base is each field's value/revision pair read together
-and kept in `argument-edit-base`, so a later disconnect is safe. Offline, a
-field's base is that pair where the cached detail shows its value. A Save writes
+then. Opened online, the base is each field's and each list's value/revision
+pair read together and kept in `argument-edit-base`, so a later disconnect is
+safe. Offline, a field's or list's base is that pair where the cached detail
+shows its value. A Save writes
 only what the draft changes from the pinned form, measured from the pinned base,
 and refuses a changed field or list whose shown value the base cannot prove as
 changed elsewhere. A pending edit the form showed is measured from its own
