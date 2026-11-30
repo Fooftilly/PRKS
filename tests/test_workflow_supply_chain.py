@@ -30,6 +30,9 @@ ACTIONS_READERS = {
     ("scheduled-report.yml", "ci-report"): "downloads advisory artifacts of master runs",
 }
 ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
+# The one job that signs: it attests the SBOM release asset, then attaches it.
+ATTESTING_JOB = ("runtime-sbom-pilot.yml", "release-sbom")
+RELEASE_SBOM = "${{ runner.temp }}/sbom/prks-runtime.spdx.json"
 # (workflow, job) pairs that push with the job-scoped GITHUB_TOKEN.
 PERSISTED_CREDENTIALS = {("project3-agent-queue.yml", "publish")}
 
@@ -170,6 +173,53 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                 self.assertIn("github.ref == 'refs/heads/master'", condition)
                 for event in re.findall(r"github\.event_name == '([a-z_]+)'", condition):
                     self.assertIn(event, ("schedule", "workflow_dispatch"))
+
+    def test_only_the_release_sbom_job_signs_attestations(self):
+        signers = set()
+        for name, workflow in self.workflows.items():
+            for job_name, job in workflow["jobs"].items():
+                permissions = job.get("permissions") or {}
+                if isinstance(permissions, dict) and (
+                    "id-token" in permissions or "attestations" in permissions
+                ):
+                    signers.add((name, job_name))
+        self.assertEqual(signers, {ATTESTING_JOB})
+
+    def test_release_sbom_is_attested_before_it_is_attached(self):
+        name, job_name = ATTESTING_JOB
+        job = self.workflows[name]["jobs"][job_name]
+        self.assertEqual(
+            job["permissions"],
+            {"contents": "write", "id-token": "write", "attestations": "write"},
+        )
+        steps = _steps(job)
+        attest = [
+            i for i, step in enumerate(steps)
+            if step.get("uses", "").startswith("actions/attest-build-provenance@")
+        ]
+        upload = [i for i, step in enumerate(steps) if "gh release upload" in step.get("run", "")]
+        self.assertEqual(len(attest), 1)
+        self.assertEqual(len(upload), 1)
+        self.assertLess(attest[0], upload[0])
+        self.assertEqual(steps[attest[0]]["with"], {"subject-path": RELEASE_SBOM})
+        self.assertNotIn("continue-on-error", steps[attest[0]])
+        self.assertNotIn("if", steps[attest[0]])
+        self.assertIn(RELEASE_SBOM.replace("${{ runner.temp }}", "$RUNNER_TEMP"), steps[upload[0]]["run"])
+
+    def test_vulnerability_scanners_never_fail_a_pull_request(self):
+        advisory = {"anchore/scan-action": ("fail-build", False), "actions/dependency-review-action": ("warn-only", True)}
+        seen = set()
+        for name, workflow in self.workflows.items():
+            for job in workflow["jobs"].values():
+                for step in _steps(job):
+                    action = step.get("uses", "").split("@")[0]
+                    if action in advisory:
+                        seen.add(action)
+                        key, value = advisory[action]
+                        with self.subTest(workflow=name, action=action):
+                            self.assertIs((step.get("with") or {}).get(key), value)
+                            self.assertNotIn("continue-on-error", step)
+        self.assertEqual(seen, set(advisory))
 
     def test_jobs_that_write_or_release_restore_no_cache(self):
         for name, workflow in self.workflows.items():
