@@ -113,12 +113,25 @@ export function changedAliasesNotice(name: string, aliases: readonly string[]): 
 }
 
 /** A stale Rename prompt shows the name another tab or device gave. */
-export function changedNameNotice(name: string): string {
-  const label = name.length > NOTICE_PREVIEW_CHARS ? name.slice(0, NOTICE_PREVIEW_CHARS) + '…' : name
+export function changedNameNotice(
+  shown: { readonly name: string; readonly value: readonly string[] },
+  current: { readonly name: string; readonly value: readonly string[] },
+): string {
+  const clip = (text: string) =>
+    text.length > NOTICE_PREVIEW_CHARS ? text.slice(0, NOTICE_PREVIEW_CHARS) + '…' : text
+  const nameMoved = shown.name !== current.name
+  const aliasesMoved = shown.value.length !== current.value.length ||
+    shown.value.some((alias, i) => alias !== current.value[i])
+  const what = nameMoved && aliasesMoved
+    ? 'this concept name and its aliases'
+    : nameMoved ? 'this concept name' : aliasesMoved ? 'this concept’s aliases' : 'this concept'
+  const aliases = clip(current.value.join(', ')) || '(none)'
   return (
-    'Not saved: this concept name changed in another tab or on another device after you ' +
-    'started editing. The current name is “' + label + '”. Your name is below. Save renames ' +
-    'the concept to it deliberately; Cancel keeps the current name.'
+    `Not saved: ${what} changed in another tab or on another device after you started ` +
+    'editing. The current name is “' + clip(current.name) + '”' +
+    (aliasesMoved ? '; current aliases: ' + aliases : '') + '. Your name is below. Save renames ' +
+    'the concept to it deliberately' + (aliasesMoved ? ' and keeps the current aliases' : '') +
+    '; Cancel keeps the current name.'
   )
 }
 
@@ -179,8 +192,12 @@ export function browserConceptIntents(
           defaultValue: draft,
           okLabel: 'Save',
         })
-        if (next == null || !String(next).trim()) return
         if (!ownsDetail(owner, generation, concept.id)) return
+        if (next == null || !String(next).trim()) {
+          // The page may still show a name from before the prompt opened.
+          if (notice || session.name !== concept.name) refreshDetail(owner, generation, concept.id)
+          return
+        }
         try {
           const update = requireDurableApi(window.updateConcept, 'updateConcept')
           await update(concept.id, { name: String(next).trim() }, { identityEdit: session })
@@ -197,9 +214,9 @@ export function browserConceptIntents(
           await reportFailure(owner, generation, concept.id, new Error(BASE_UNAVAILABLE), 'Could not rename')
           return
         }
+        notice = changedNameNotice(session, fresh)
         session = fresh
         draft = next
-        notice = changedNameNotice(fresh.name)
       }
       refreshDetail(owner, generation, concept.id)
     },

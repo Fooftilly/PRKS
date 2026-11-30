@@ -184,9 +184,50 @@ describe('browserConceptIntents', () => {
       await browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 7).rename(concept())
       expect(prompts).toHaveLength(2)
       expect(prompts[1]?.defaultValue).toBe('Mine')
-      expect(prompts[1]?.message).toBe(changedNameNotice('Elsewhere'))
+      expect(prompts[1]?.message).toBe(changedNameNotice(old, renamed))
+      expect(prompts[1]?.message).toContain('this concept name and its aliases changed')
       expect(update).toHaveBeenNthCalledWith(1, 'C1', { name: 'Mine' }, { identityEdit: old })
       expect(update).toHaveBeenNthCalledWith(2, 'C1', { name: 'Mine' }, { identityEdit: renamed })
+    })
+  })
+
+  describe('the Rename notice names what changed', () => {
+    it('says the aliases changed when only they did', async () => {
+      const old = aliasSession('Same', ['a'], 0)
+      const fresh = aliasSession('Same', ['a', 'b'], 1)
+      window.prksBeginConceptAliasesEdit = vi.fn()
+        .mockResolvedValueOnce(old).mockResolvedValueOnce(fresh)
+      const prompts: Array<{ message?: string }> = []
+      window.prksPromptTextDialog = vi.fn(async opts => {
+        prompts.push(opts)
+        return prompts.length === 1 ? 'Mine' : null
+      })
+      window.prksTabContextOwnsEntityRoute = () => true
+      window.prksNavigate = vi.fn()
+      window.updateConcept = vi.fn().mockRejectedValueOnce(changedElsewhereError())
+      await browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 8).rename(concept())
+      const message = prompts[1]?.message ?? ''
+      expect(message).toContain('this concept’s aliases changed')
+      expect(message).not.toContain('concept name changed')
+      expect(message).toContain('current aliases: a, b')
+      expect(window.prksNavigate).toHaveBeenCalledWith('#/concepts/C1', expect.objectContaining({ replace: true }))
+    })
+
+    it('leaves the page alone when the prompt is cancelled on what it shows', async () => {
+      window.prksBeginConceptAliasesEdit = vi.fn(async () => aliasSession('One', [], 0))
+      window.prksPromptTextDialog = vi.fn(async () => null)
+      window.prksTabContextOwnsEntityRoute = () => true
+      window.prksNavigate = vi.fn()
+      window.updateConcept = vi.fn()
+      await browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 9).rename(concept())
+      expect(window.prksNavigate).not.toHaveBeenCalled()
+      expect(window.updateConcept).not.toHaveBeenCalled()
+    })
+
+    it('names only the name when only it moved', () => {
+      const message = changedNameNotice(aliasSession('Old', ['x'], 0), aliasSession('New', ['x'], 1))
+      expect(message).toContain('this concept name changed')
+      expect(message).not.toContain('aliases')
     })
   })
 

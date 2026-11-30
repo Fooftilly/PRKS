@@ -13,13 +13,13 @@
  * through savePersonGroupEditor the same way, from a base pinned by
  * prksPinPersonGroupEditBase. Two tabs share the device's queue and cache,
  * and a session may stay open across drains. Position edits go through the
- * api.js wrapper updatePosition, and Argument edits through the editor's
- * prksCommitArgumentEditorDraft. Both read their base when they save.
- * A Concept definition and alias set are edited in sessions that pin their
- * base when they open (prksBeginConceptDefinitionEdit,
- * prksBeginConceptAliasesEdit) and save through updateConcept and
- * putConceptAliases. A rename goes through updateConcept and reads its base
- * when it saves.
+ * api.js wrapper updatePosition, which reads its base when it saves.
+ * Argument edits go through the editor's prksCommitArgumentEditorDraft,
+ * from the session prksPrepareArgumentEdit pinned when Edit opened. A
+ * Concept's definition, alias set and name are edited in sessions that pin
+ * their base when they open (prksBeginConceptDefinitionEdit, and
+ * prksBeginConceptAliasesEdit for both the alias editor and Rename), and
+ * save through updateConcept and putConceptAliases.
  *
  * Every sequence checks, after each step:
  * - each op_id the server receives was queued by an edit, and a cancelled
