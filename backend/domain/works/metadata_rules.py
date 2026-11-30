@@ -284,8 +284,6 @@ def is_valid_field_value(field, value):
         # A codec field is validated by its codec: a page number is not long
         # or short, it is a page number or it is not one.
         return codec.is_valid_input(value)
-    if SYNCED_FIELDS[field] is None:
-        return True
     return within_limit(field, value)
 
 
