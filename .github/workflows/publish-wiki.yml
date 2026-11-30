@@ -9,8 +9,7 @@ on:
       - "scripts/ci/wiki_links.py"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   # Do not cancel a run that may already be pushing: a cancelled push can still
@@ -23,6 +22,8 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: write # push to the wiki repository
     steps:
       - name: Check out canonical documentation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

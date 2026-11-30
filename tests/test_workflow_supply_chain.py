@@ -1,0 +1,228 @@
+"""Guard the GitHub Actions rules in SECURITY.md, "CI Workflow Security" (#861)."""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
+PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+PINNED_IMAGE = re.compile(r"^[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}$")
+# Triggers that run with a write token or secrets for an event that someone
+# outside the repository can cause.
+PRIVILEGED_TRIGGERS = {
+    "pull_request_target",
+    "workflow_run",
+    "issue_comment",
+    "pull_request_review_comment",
+}
+# Jobs in a privileged-trigger workflow that read the Actions API. Only the
+# weekly report downloads artifacts, through scripts/ci/scheduled_report.py;
+# it reads only master runs of this repository (``on_master``, covered in
+# tests/test_scheduled_report.py).
+ACTIONS_READERS = {
+    ("project3-assignment-request-processor.yml", "assignment"): "reads the signal run and dispatches",
+    ("scheduled-report.yml", "report"): "lists the failed jobs of the run",
+    ("scheduled-report.yml", "ci-report"): "downloads advisory artifacts of master runs",
+}
+ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
+# (workflow, job) pairs that push with the job-scoped GITHUB_TOKEN.
+PERSISTED_CREDENTIALS = {("project3-agent-queue.yml", "publish")}
+
+
+def _load(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _triggers(workflow: dict) -> set[str]:
+    on = workflow.get(True, workflow.get("on"))
+    if isinstance(on, str):
+        return {on}
+    if isinstance(on, (dict, list)):
+        return {str(trigger) for trigger in on}
+    return set()
+
+
+def _steps(job: dict) -> list[dict]:
+    return job.get("steps") or []
+
+
+def _writes(permissions) -> bool:
+    if permissions == "write-all":
+        return True
+    return isinstance(permissions, dict) and "write" in permissions.values()
+
+
+def _restores_cache(job: dict) -> bool:
+    for step in _steps(job):
+        uses = step.get("uses", "")
+        if uses.startswith("actions/cache"):
+            return True
+        if (step.get("with") or {}).get("cache"):
+            return True
+    return False
+
+
+_EXPRESSION_OPERAND = re.compile(r"'([^']*)'|\bmatrix\.([\w-]+)")
+_COMPARISON = re.compile(r"^\s*[!=]=|[!=]=\s*$")
+
+
+def _matrix_values(job: dict, key: str) -> list:
+    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    if not isinstance(matrix, dict):
+        return []
+    values = matrix.get(key)
+    found = list(values) if isinstance(values, list) else []
+    found += [entry[key] for entry in matrix.get("include") or [] if key in entry]
+    return found
+
+
+def _image_refs(value: str, job: dict) -> list[str]:
+    """Every image an image value can take; the raw value if none resolves.
+
+    In an expression, an operand of == or != is a condition, not an image,
+    and an empty literal starts no container. Returning the raw value for an
+    expression with no resolvable image makes the digest check fail closed.
+    """
+    if "${{" not in value:
+        return [value]
+    refs: list[str] = []
+    for match in _EXPRESSION_OPERAND.finditer(value):
+        before, after = value[: match.start()], value[match.end():]
+        if _COMPARISON.search(before) or _COMPARISON.search(after):
+            continue
+        literal, key = match.groups()
+        if key is None:
+            if literal:
+                refs.append(literal)
+            continue
+        values = _matrix_values(job, key)
+        if not values:
+            return [value]
+        refs += [str(item) for item in values]
+    return refs or [value]
+
+
+class WorkflowSupplyChainTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.workflows = {path.name: _load(path) for path in WORKFLOWS}
+
+    def test_top_level_permissions_are_declared_and_read_only(self):
+        for name, workflow in self.workflows.items():
+            with self.subTest(workflow=name):
+                self.assertIn("permissions", workflow)
+                self.assertFalse(_writes(workflow["permissions"]))
+
+    def test_every_action_is_pinned_to_a_full_commit_sha(self):
+        for name, workflow in self.workflows.items():
+            for job_name, job in workflow["jobs"].items():
+                uses = [job["uses"]] if "uses" in job else []
+                uses += [step["uses"] for step in _steps(job) if "uses" in step]
+                for ref in uses:
+                    if ref.startswith("./"):
+                        continue
+                    with self.subTest(workflow=name, job=job_name, uses=ref):
+                        self.assertRegex(ref, PINNED_ACTION)
+
+    def test_checkout_credentials_persist_only_where_a_job_pushes(self):
+        for name, workflow in self.workflows.items():
+            for job_name, job in workflow["jobs"].items():
+                for step in _steps(job):
+                    if not step.get("uses", "").startswith("actions/checkout@"):
+                        continue
+                    with self.subTest(workflow=name, job=job_name):
+                        persist = (step.get("with") or {}).get("persist-credentials")
+                        expected = (name, job_name) in PERSISTED_CREDENTIALS
+                        self.assertIs(persist, expected)
+
+    def test_privileged_triggers_never_run_untrusted_code(self):
+        for name, workflow in self.workflows.items():
+            if not _triggers(workflow) & PRIVILEGED_TRIGGERS:
+                continue
+            for job_name, job in workflow["jobs"].items():
+                for step in _steps(job):
+                    uses = step.get("uses", "")
+                    with self.subTest(workflow=name, job=job_name, uses=uses):
+                        self.assertFalse(uses.startswith("actions/download-artifact@"))
+                        if uses.startswith("actions/checkout@"):
+                            ref = (step.get("with") or {}).get("ref")
+                            self.assertIn(ref, (None, "master"))
+
+    def test_privileged_triggers_read_artifacts_only_in_the_master_report(self):
+        readers = set()
+        for name, workflow in self.workflows.items():
+            if not _triggers(workflow) & PRIVILEGED_TRIGGERS:
+                continue
+            for job_name, job in workflow["jobs"].items():
+                permissions = job.get("permissions", workflow.get("permissions"))
+                if isinstance(permissions, dict) and permissions.get("actions") in ("read", "write"):
+                    readers.add((name, job_name))
+        self.assertEqual(readers, set(ACTIONS_READERS))
+        for name, job_name in ARTIFACT_READERS:
+            condition = self.workflows[name]["jobs"][job_name]["if"]
+            with self.subTest(workflow=name, job=job_name):
+                self.assertNotIn("workflow_run", condition)
+                self.assertIn("github.ref == 'refs/heads/master'", condition)
+                for event in re.findall(r"github\.event_name == '([a-z_]+)'", condition):
+                    self.assertIn(event, ("schedule", "workflow_dispatch"))
+
+    def test_jobs_that_write_or_release_restore_no_cache(self):
+        for name, workflow in self.workflows.items():
+            release = "release" in _triggers(workflow)
+            for job_name, job in workflow["jobs"].items():
+                if release or _writes(job.get("permissions")):
+                    with self.subTest(workflow=name, job=job_name):
+                        self.assertFalse(_restores_cache(job))
+
+    def test_secrets_reach_steps_only(self):
+        for name, workflow in self.workflows.items():
+            with self.subTest(workflow=name):
+                self.assertNotIn("secrets.", repr(workflow.get("env")))
+            for job_name, job in workflow["jobs"].items():
+                with self.subTest(workflow=name, job=job_name):
+                    self.assertNotIn("secrets.", repr(job.get("env")))
+                    self.assertNotIn("secrets", job)
+                    if "PROJECT_SYNC_TOKEN" in repr(job):
+                        self.assertEqual(job.get("environment"), "project-automation")
+
+    def test_container_images_are_pinned_by_digest(self):
+        images = []
+        for name, workflow in self.workflows.items():
+            for job_name, job in workflow["jobs"].items():
+                containers = list((job.get("services") or {}).values())
+                if job.get("container"):
+                    containers.append(job["container"])
+                for container in containers:
+                    value = container if isinstance(container, str) else container["image"]
+                    images += [(name, ref) for ref in _image_refs(value, job)]
+        compose = _load(ROOT / "docker-compose.yml")
+        for service, spec in compose["services"].items():
+            if "image" in spec and "build" not in spec:
+                images.append(("docker-compose.yml", spec["image"]))
+        self.assertTrue(images)
+        for source, ref in images:
+            with self.subTest(source=source, image=ref):
+                self.assertRegex(ref, PINNED_IMAGE)
+
+    def test_postgresql_image_pin_is_the_same_everywhere(self):
+        canonical = _load(ROOT / "docker-compose.yml")["services"]["db"]["image"]
+        self.assertRegex(canonical, PINNED_IMAGE)
+        for helper in ("scripts/test-postgres", "scripts/dev-postgres"):
+            text = (ROOT / helper).read_text(encoding="utf-8")
+            with self.subTest(helper=helper):
+                self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', text), [canonical])
+        pins = {
+            pin
+            for path in WORKFLOWS
+            for pin in re.findall(r"postgres:[\w.-]+@sha256:[0-9a-f]{64}", path.read_text(encoding="utf-8"))
+        }
+        self.assertEqual(pins, {canonical})
+
+
+if __name__ == "__main__":
+    unittest.main()
