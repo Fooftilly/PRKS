@@ -2729,32 +2729,90 @@ function prksRepaintCleanPrivateNotes(family, ctx, id) {
  * session that still holds that text gives way, and the field takes the
  * server's body and revision. A session with newer typing keeps its old
  * base, so its next save conflicts instead of overwriting the newer note.
+ *
+ * The field paints from the queue overlay, so the overlay is read again
+ * after the discard first. The base moves only together with a repaint
+ * that shows the server body: while the overlay still holds a Reminders
+ * row for this Work, nothing changes and the next save conflicts.
+ *
+ * Without a server read (offline, or the read failed) the discard stays
+ * due, by Work id, and is tried again when the runtime is online or the
+ * queue changes. It leaves once applied, once new typing holds the field,
+ * or once no pane shows the Work: a later mount reads the server itself.
  */
+const prksWorkPrivateDiscardsDue = new Map();
+let prksWorkPrivateDiscardStops = null;
+
 function prksWorkPrivateNoteConflictDiscarded(op) {
     const text = op && op.payload ? op.payload.text : null;
     if (!op || op.operation !== 'SET_WORK_PRIVATE_NOTE' || typeof text !== 'string') return;
-    if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function') return;
-    const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
-    const id = String(op.entity_id || '');
-    prksForEachLiveTabContext(function (ctx) {
-        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
-        if (!work || String(work.id) !== id || !ctx.ui) return;
-        const session = ctx.ui[family.sessionSlot];
-        if (session && String(session.entityId) === id && !session.retired) {
-            if (prksPrivateNoteUnsaved(session) || session.draftText !== text) return;
-            session.retired = true;
-            /* The discarded save proves no base for the next edit. */
-            session.settledBase = null;
-            session.settledOpId = null;
-            session.handoffBase = null;
-            session.handoffText = null;
-            const drop = prksPrivateNoteRecoveryHook(family, 'drop');
-            if (drop) drop(session);
-        }
-        prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, function () {
-            prksRepaintCleanPrivateNotes(family, ctx, id);
+    if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function' ||
+        typeof prksRefreshPendingWorkNotes !== 'function' || typeof prksPendingWorkNoteRows !== 'function') return;
+    prksWorkPrivateDiscardsDue.set(String(op.entity_id || ''), text);
+    prksWatchWorkPrivateDiscards();
+    prksRetryWorkPrivateDiscards();
+}
+
+function prksRetryWorkPrivateDiscards() {
+    void Promise.resolve(prksRefreshPendingWorkNotes()).then(function () {
+        prksWorkPrivateDiscardsDue.forEach(function (text, id) {
+            let shown = false;
+            prksForEachLiveTabContext(function (ctx) {
+                if (prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text)) shown = true;
+            });
+            if (!shown && prksWorkPrivateDiscardsDue.get(id) === text) prksWorkPrivateDiscardsDue.delete(id);
         });
+        prksWatchWorkPrivateDiscards();
     });
+}
+
+function prksWatchWorkPrivateDiscards() {
+    if (!prksWorkPrivateDiscardsDue.size) {
+        if (prksWorkPrivateDiscardStops) prksWorkPrivateDiscardStops.forEach(function (stop) { stop(); });
+        prksWorkPrivateDiscardStops = null;
+        return;
+    }
+    if (prksWorkPrivateDiscardStops) return;
+    const stops = [];
+    if (typeof prksOfflineRuntimeSubscribe === 'function') {
+        const stop = prksOfflineRuntimeSubscribe(function (state) {
+            if (state === 'online') prksRetryWorkPrivateDiscards();
+        });
+        if (typeof stop === 'function') stops.push(stop);
+    }
+    if (window.prksSync && typeof window.prksSync.subscribe === 'function') {
+        const stop = window.prksSync.subscribe(function () { prksRetryWorkPrivateDiscards(); });
+        if (typeof stop === 'function') stops.push(stop);
+    }
+    prksWorkPrivateDiscardStops = stops;
+}
+
+/** Returns true while this pane shows the Work and its field may still take the server note. */
+function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text) {
+    const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
+    const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+    if (!work || String(work.id) !== id || !ctx.ui) return false;
+    const session = ctx.ui[family.sessionSlot];
+    if (session && String(session.entityId) === id && !session.retired) {
+        if (prksPrivateNoteUnsaved(session) || session.draftText !== text) return false;
+        session.retired = true;
+        /* The discarded save proves no base for the next edit. */
+        session.settledBase = null;
+        session.settledOpId = null;
+        session.handoffBase = null;
+        session.handoffText = null;
+        const drop = prksPrivateNoteRecoveryHook(family, 'drop');
+        if (drop) drop(session);
+    }
+    prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, {
+        accept: function () { return prksPendingWorkNoteRows(id, 'work-private-note').length === 0; },
+        applied: function () {
+            if (prksWorkPrivateDiscardsDue.get(id) === text) prksWorkPrivateDiscardsDue.delete(id);
+            prksRepaintCleanPrivateNotes(family, ctx, id);
+            prksWatchWorkPrivateDiscards();
+        },
+    });
+    return true;
 }
 
 /*

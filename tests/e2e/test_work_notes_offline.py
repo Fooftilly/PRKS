@@ -338,9 +338,9 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
                          'Other device wrote C, then this device')
 
-    def test_discarding_a_reminders_conflict_shows_the_newer_note_in_the_open_field(self):
-        """#466: Discard left the refused Reminders text in the open field."""
-        from backend.domain.works import notes, work_commands
+    def reminders_conflict(self):
+        """Reminders typed offline on the open Work, refused once another device saved C."""
+        from backend.domain.works import notes
         server, page, context = self.start()
         work = server.ids['work_a']
         field = page.locator('#prks-private-notes-work-' + work)
@@ -353,22 +353,83 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
             lambda scope: notes.set_note(scope, work, notes.PRIVATE, 'Other device wrote C'))
         self.reconnect(page, context)
         self.conflicts(page, 'SET_WORK_PRIVATE_NOTE', 1)
+        return server, page, context, work, field
 
+    def discard_button(self, page):
         page.locator('button.settings-btn').click()
         page.locator('#prks-settings-tab-diagnostics').click()
-        panel = page.locator('#prks-settings-panel-diagnostics')
-        panel.get_by_role('button', name='Discard local change', exact=True).click()
-        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
-        page.keyboard.press('Escape')
+        button = page.locator('#prks-settings-panel-diagnostics').get_by_role(
+            'button', name='Discard local change', exact=True)
+        button.wait_for()
+        return button
+
+    def discard_in_diagnostics(self, page):
+        self.discard_button(page).click()
+
+    def saved_reminders(self, page, server, work, before):
+        """The stored Reminders once the server serves other text than `before`: the edit's save landed."""
+        from backend.domain.works import work_commands
+        wait_for_async(
+            page,
+            """([id, before]) => fetch('/api/works/' + encodeURIComponent(id), { cache: 'no-store' })
+                .then(r => r.json()).then(w => w.private_notes !== before)""",
+            arg=[work, before], timeout=25000, message='the Reminders edit was never saved')
+        return require(self.db_for(server).run(work_commands.detail, work))['private_notes']
+
+    def edit_reminders_after_discard(self, page, server, work, field):
+        """The field shows C; an edit of it saves on C's revision."""
         page.wait_for_function(
             "sel => (document.querySelector(sel) || {}).value === 'Other device wrote C'",
             arg='#prks-private-notes-work-' + work, timeout=10000)
-
         field.fill('Other device wrote C, then this device')
         field.blur()
-        self.pending(page, 'SET_WORK_PRIVATE_NOTE', 0)
-        self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['private_notes'],
+        self.assertEqual(self.saved_reminders(page, server, work, 'Other device wrote C'),
                          'Other device wrote C, then this device')
+
+    def test_discarding_a_reminders_conflict_shows_the_newer_note_in_the_open_field(self):
+        """#466: Discard left the refused Reminders text in the open field."""
+        server, page, context, work, field = self.reminders_conflict()
+        self.discard_in_diagnostics(page)
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.keyboard.press('Escape')
+        self.edit_reminders_after_discard(page, server, work, field)
+
+    def test_a_reminders_discard_never_pairs_a_stale_overlay_with_the_newer_revision(self):
+        """#466: the queue overlay was read after the server note, so B showed on C's revision."""
+        server, page, context, work, field = self.reminders_conflict()
+        discard = self.discard_button(page)
+        # Every queue read waits until released: the overlay still holds B meanwhile.
+        page.evaluate("""() => {
+            const store = prksSync.store;
+            const read = store.listOperations.bind(store);
+            const gate = new Promise(resolve => { window.__releaseQueueReads = resolve; });
+            store.listOperations = async (...args) => { await gate; return read(...args); };
+        }""")
+        discard.click()
+        page.wait_for_timeout(3000)
+        page.evaluate("() => window.__releaseQueueReads()")
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(2000)
+        shown = field.input_value()
+        field.fill(shown + ', then this device')
+        field.blur()
+        self.assertEqual(self.saved_reminders(page, server, work, 'Other device wrote C'),
+                         'Other device wrote C, then this device')
+
+    def test_a_reminders_discard_whose_server_read_failed_shows_the_newer_note_later(self):
+        """#466: Discard whose server read failed left the refused text until a remount."""
+        server, page, context, work, field = self.reminders_conflict()
+        discard = self.discard_button(page)
+        page.route('**/api/works/**', lambda route: route.abort('connectionrefused'))
+        discard.click()
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(2000)
+        self.assertEqual(field.input_value(), 'This device wrote B')
+        page.unroute('**/api/works/**')
+        page.evaluate('() => prksSync.wake()')
+        self.edit_reminders_after_discard(page, server, work, field)
 
 
 _WITHOUT_WEB_LOCKS = """
