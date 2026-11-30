@@ -146,7 +146,9 @@ type World = {
 }
 
 const same = (a: Draft, b: Draft) => FIELDS.every((field) => a[field] === b[field])
-const dirty = (w: World) => w.editing && !same(w.typed, w.baseline)
+/** A Save in flight sends what the form shows: the user chose to keep it, so leaving does not ask. */
+const dirty = (w: World) =>
+  w.editing && !same(w.typed, w.baseline) && !(saves.length > 0 && w.submitted && same(w.typed, w.submitted))
 
 type Observed = { shown: Draft; status: string }
 
@@ -580,6 +582,16 @@ describe('Playlist form sequences', () => {
     expect(await win.prksTabLeave.assessOwner(ctx, '#/folders')).toBeNull()
     expect(confirms - before).toBe(1)
   })
+
+  // A Save in flight is the user's choice to keep the draft: in-app leave does not ask about it.
+  it('leaves without asking while a Save is in flight', async () => {
+    await runOrder(fixed(['open-edit', 'edit', 'save']))
+    const before = confirms
+    expect(await win.prksTabLeave.assessOwner(ctx, '#/folders')).toBeNull()
+    expect(confirms - before).toBe(0)
+  })
+
+  it('asks again once a Save fails', () => runOrder(fixed(['open-edit', 'edit', 'save', 'save-fails'])))
 
   it('guards an unsaved edit on reload and tab close', () => runOrder(fixed(['open-edit', 'edit-description', 'reload'])))
 

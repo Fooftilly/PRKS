@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
@@ -97,13 +97,17 @@ watch(
 
 const FORM_FIELDS = ['title', 'description', 'original_url'] as const
 
+/** The draft a Save in flight sends. The user chose to keep it, so leaving does not ask about it. */
+const submitted = shallowRef<PlaylistFieldDraft | null>(null)
+
 function formChanged(): boolean {
   if (!editing.value) return false
-  return FORM_FIELDS.some((field) => draft.value[field] !== fieldBaseline.value[field])
+  const differs = (other: PlaylistFieldDraft) => FORM_FIELDS.some((field) => draft.value[field] !== other[field])
+  return differs(fieldBaseline.value) && !(submitted.value && !differs(submitted.value))
 }
 
 const releaseForm = intents?.trackForm(formChanged)
-watch([draft, fieldBaseline, editing], () => intents?.formChanged(), { deep: true, flush: 'sync' })
+watch([draft, fieldBaseline, submitted, editing], () => intents?.formChanged(), { deep: true, flush: 'sync' })
 onBeforeUnmount(() => releaseForm?.())
 
 watch(
@@ -215,7 +219,13 @@ async function onSave(): Promise<void> {
   const draftSnapshot = { ...draft.value }
   const baselineSnapshot = { ...fieldBaseline.value }
   await withBusy('save', async () => {
-    const result = await intents?.saveFields(current.id, draftSnapshot, baselineSnapshot)
+    submitted.value = draftSnapshot
+    let result: PlaylistSaveResult | undefined
+    try {
+      result = await intents?.saveFields(current.id, draftSnapshot, baselineSnapshot)
+    } finally {
+      if (submitted.value === draftSnapshot) submitted.value = null
+    }
     if (!viewStill(identity) || !result) return
     if (!result.ok) status.value = result.message
     else status.value = ''
