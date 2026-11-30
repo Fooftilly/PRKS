@@ -2735,10 +2735,12 @@ function prksRepaintCleanPrivateNotes(family, ctx, id) {
  * that shows the server body: while the overlay still holds a Reminders
  * row for this Work, nothing changes and the next save conflicts.
  *
- * Without a server read (offline, or the read failed) the discard stays
- * due, by Work id, and is tried again when the runtime is online or the
- * queue changes. It leaves once applied, once new typing holds the field,
- * or once no pane shows the Work: a later mount reads the server itself.
+ * A pane whose field did not take the server note (no server read, or the
+ * gate refused) stays due, one entry per pane generation, and is tried
+ * again when the runtime is online or the queue changes. Each pane leaves
+ * once it took the note, once new typing holds its field, or once it no
+ * longer shows the Work in that generation: a later mount reads the
+ * server itself.
  */
 const prksWorkPrivateDiscardsDue = new Map();
 let prksWorkPrivateDiscardStops = null;
@@ -2748,19 +2750,24 @@ function prksWorkPrivateNoteConflictDiscarded(op) {
     if (!op || op.operation !== 'SET_WORK_PRIVATE_NOTE' || typeof text !== 'string') return;
     if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function' ||
         typeof prksRefreshPendingWorkNotes !== 'function' || typeof prksPendingWorkNoteRows !== 'function') return;
-    prksWorkPrivateDiscardsDue.set(String(op.entity_id || ''), text);
+    const id = String(op.entity_id || '');
+    prksForEachLiveTabContext(function (ctx) {
+        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        if (!work || String(work.id) !== id) return;
+        const key = String(ctx.tabId) + '\0' + String(ctx.generation) + '\0' + id;
+        prksWorkPrivateDiscardsDue.set(key, { ctx: ctx, generation: ctx.generation, id: id, text: text });
+    });
     prksWatchWorkPrivateDiscards();
     prksRetryWorkPrivateDiscards();
 }
 
 function prksRetryWorkPrivateDiscards() {
     void Promise.resolve(prksRefreshPendingWorkNotes()).then(function () {
-        prksWorkPrivateDiscardsDue.forEach(function (text, id) {
-            let shown = false;
-            prksForEachLiveTabContext(function (ctx) {
-                if (prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text)) shown = true;
-            });
-            if (!shown && prksWorkPrivateDiscardsDue.get(id) === text) prksWorkPrivateDiscardsDue.delete(id);
+        prksWorkPrivateDiscardsDue.forEach(function (due, key) {
+            const live = !due.ctx.destroyed && due.ctx.generation === due.generation;
+            if (!live || !prksAdoptWorkPrivateNoteAfterDiscard(due.ctx, due.id, due.text, key)) {
+                prksWorkPrivateDiscardsDue.delete(key);
+            }
         });
         prksWatchWorkPrivateDiscards();
     });
@@ -2788,7 +2795,7 @@ function prksWatchWorkPrivateDiscards() {
 }
 
 /** Returns true while this pane shows the Work and its field may still take the server note. */
-function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text) {
+function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text, dueKey) {
     const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
     const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
     if (!work || String(work.id) !== id || !ctx.ui) return false;
@@ -2807,7 +2814,7 @@ function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text) {
     prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, {
         accept: function () { return prksPendingWorkNoteRows(id, 'work-private-note').length === 0; },
         applied: function () {
-            if (prksWorkPrivateDiscardsDue.get(id) === text) prksWorkPrivateDiscardsDue.delete(id);
+            prksWorkPrivateDiscardsDue.delete(dueKey);
             prksRepaintCleanPrivateNotes(family, ctx, id);
             prksWatchWorkPrivateDiscards();
         },
