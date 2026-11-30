@@ -641,8 +641,12 @@
      * same order. A pair of separate cached reads could put a newer order
      * beside an older revision, or the reverse, and the drag would overwrite
      * an order the user never saw.
+     *
+     * `shown`, when given, is the order of the detail a page rendered: online,
+     * a pair read after the render that holds another order is neither kept
+     * nor returned, since the page does not show it.
      */
-    async function acknowledgedPlaylistOrder(playlistId, operations) {
+    async function acknowledgedPlaylistOrder(playlistId, operations, shown) {
         if (typeof playlistId !== 'string' || !playlistId) return null;
         const creating = pendingCreates(operations).find(op => op.entity_id === playlistId);
         if (creating) return { work_ids: [], revision: 0 };
@@ -676,6 +680,7 @@
         if (!after || after.source !== 'server' || !after.value ||
             after.value.order_revision !== state.order_revision) return null;
         const base = { work_ids: itemIds(playlist), revision: state.order_revision };
+        if (Array.isArray(shown) && !sameIds(shown.map(String), base.work_ids)) return null;
         await cacheOrderBase(playlistId, base);
         return base;
     }

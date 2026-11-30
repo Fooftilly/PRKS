@@ -3026,7 +3026,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         : resolvedPlaylist.playlist;
                     if (offlinePlaylist.source === 'server' && !plUnsent &&
                         typeof prksPreparePlaylistOrderBase === 'function') {
-                        void prksPreparePlaylistOrderBase(plId, plOps);
+                        void prksPreparePlaylistOrderBase(plId, plOps, offlinePlaylist.value);
                     }
                     await prksHydratePendingWorkMetadata();
                     if (stale()) return;

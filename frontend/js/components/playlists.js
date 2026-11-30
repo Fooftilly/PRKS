@@ -414,12 +414,16 @@ async function removeWorkFromPlaylist(playlistId, workId, still) {
  * A drag offline is measured only from an order and revision read together
  * (`prksAcknowledgedPlaylistOrder`). Any ACK that moves a video between
  * playlists drops every kept pair, so each online open reads the pair
- * again. The open does not wait for it.
+ * again. The open does not wait for it. `shown` is the detail the route
+ * rendered: a pair holding another order, written after that render, is not
+ * kept, so a drag from the rendered order never takes it as its base.
  */
-function prksPreparePlaylistOrderBase(playlistId, ops) {
-    if (!playlistId || !prksPlaylistRuntimeOnline() ||
+function prksPreparePlaylistOrderBase(playlistId, ops, shown) {
+    const items = shown && Array.isArray(shown.items) ? shown.items : null;
+    if (!playlistId || !items || !prksPlaylistRuntimeOnline() ||
         typeof prksAcknowledgedPlaylistOrder !== 'function') return Promise.resolve(null);
-    return Promise.resolve(prksAcknowledgedPlaylistOrder(String(playlistId), ops || []))
+    const order = items.map(item => String(item && item.id));
+    return Promise.resolve(prksAcknowledgedPlaylistOrder(String(playlistId), ops || [], order))
         .catch(function () { return null; });
 }
 

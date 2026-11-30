@@ -796,9 +796,13 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
  * device goes offline still has a base. */
 async function anOnlineOpenKeepsTheOrderPair() {
     const id = "PL-" + "Q".repeat(32);
-    const record = source => ({ value: { id, title: "T", description: "", original_url: "",
-        items: ["W-1", "W-2"].map(workId => item(workId)) }, source });
-    const state = source => ({ value: Object.assign(globalThis.prksNewPlaylistState(id), { order_revision: 6 }), source });
+    const server = { order: ["W-1", "W-2"], revision: 6 };
+    const detail = order => ({ id, title: "T", description: "", original_url: "",
+        items: order.map(workId => item(workId)) });
+    const record = source => ({ value: detail(server.order), source });
+    const state = source => ({ value: Object.assign(globalThis.prksNewPlaylistState(id),
+        { order_revision: server.revision }), source });
+    const rendered = detail(["W-1", "W-2"]);
     let source = "server";
     let reads = 0;
     globalThis.prksOfflineReadEntity = async kind => {
@@ -809,7 +813,7 @@ async function anOnlineOpenKeepsTheOrderPair() {
     globalThis.prksOfflineRuntimeState = () => runtime;
     try {
         heldEntities.delete("playlist-order-base:" + id);
-        await globalThis.prksPreparePlaylistOrderBase(id, []);
+        await globalThis.prksPreparePlaylistOrderBase(id, [], rendered);
         assert.deepEqual(heldEntities.get("playlist-order-base:" + id), { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 6 },
             "an online open keeps the order and revision read together");
 
@@ -820,9 +824,25 @@ async function anOnlineOpenKeepsTheOrderPair() {
 
         heldEntities.delete("playlist-order-base:" + id);
         reads = 0;
-        assert.equal(await globalThis.prksPreparePlaylistOrderBase(id, []), null, "an offline open reads no pair");
+        assert.equal(await globalThis.prksPreparePlaylistOrderBase(id, [], rendered), null, "an offline open reads no pair");
         assert.equal(reads, 0, "and makes no read");
         assert.equal(heldEntities.get("playlist-order-base:" + id), undefined, "and keeps none");
+
+        /* Another device reorders after the route rendered its detail and
+         * before the background read: the newer pair is not what the page
+         * shows, so it is not kept, and an offline drag from the rendered
+         * order has no base (#1565 review). */
+        runtime = "online";
+        source = "server";
+        server.order = ["W-2", "W-1"];
+        server.revision = 7;
+        assert.equal(await globalThis.prksPreparePlaylistOrderBase(id, [], rendered), null,
+            "a pair read after the render that holds another order is not the page's base");
+        assert.equal(heldEntities.get("playlist-order-base:" + id), undefined, "and is not kept");
+        runtime = "offline";
+        source = "cache";
+        assert.equal(await globalThis.prksAcknowledgedPlaylistOrder(id, []), null,
+            "so a drag offline from the rendered order is refused, not measured from the unseen reorder");
     } finally {
         delete globalThis.prksOfflineRuntimeState;
         heldEntities.delete("playlist-order-base:" + id);
