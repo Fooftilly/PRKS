@@ -588,6 +588,20 @@ describe('Research Notes defect sequences', () => {
     await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']))
     expect(observe().status).toBe(REFUSED)
   })
+  // Diagnostics "Discard local change": the row goes and the editor rereads the note.
+  it('#609 drops the warning once Diagnostics discards the refused row', async () => {
+    const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
+    expect(observe().status).toBe(REFUSED)
+    const rows = sync.rows()
+    const refused = rows.find((r) => r.status === 'conflict')!
+    rows.splice(rows.indexOf(refused), 1)
+    ;(win.prksResearchNotesConflictDiscarded as (op: NoteRow) => void)(refused)
+    sync.changed()
+    await settle()
+    while (heldReads.length) await EVENTS.read.run(w)
+    expect(observe().editor).toBe(server.text)
+    expect(observe().status).toBe('')
+  })
   // The editor mounts on the refused body with no sync event to come.
   for (const leave of ['reload', 'close-tab', 'navigate'] as const) {
     it(`#609 still says a refused body is not saved after a ${leave}`, async () => {

@@ -241,10 +241,22 @@ function prksPaintResearchNotesRefused(ctx, notes) {
  */
 async function prksCheckResearchNotesRefused(ctx, notes, generation) {
     if (typeof prksPendingWorkNoteRows !== 'function' || typeof prksRefreshPendingWorkNotes !== 'function') return;
-    if (!prksPendingWorkNoteRows(notes.workId, 'work-research-note').length) return;
+    if (!prksPendingWorkNoteRows(notes.workId, 'work-research-note').length && !prksResearchNotesShowsRefusal(ctx)) return;
     await prksRefreshPendingWorkNotes();
     if (!prksWorkNotesSessionLive(ctx, notes, generation)) return;
-    prksPaintResearchNotesRefused(ctx, notes);
+    if (prksPaintResearchNotesRefused(ctx, notes)) return;
+    /* The refused row is gone (Diagnostics discarded it): its warning goes too. */
+    if (!prksResearchNotesShowsRefusal(ctx)) return;
+    ctx.query('[data-prks-role="editor-status"]').innerText = '';
+    if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
+        window.prksWorkspaceRefreshTabStatus(ctx.tabId);
+    }
+}
+
+function prksResearchNotesShowsRefusal(ctx) {
+    const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
+    const text = statusEl ? statusEl.innerText : '';
+    return text === PRKS_RESEARCH_NOTES_CONFLICT_STATUS || text === PRKS_RESEARCH_NOTES_REFUSED_STATUS;
 }
 
 /** The acknowledged body is the editor body and the session holds nothing newer. */
