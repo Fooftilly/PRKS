@@ -25,6 +25,11 @@ const addOpen = ref(false)
 const choices = ref<PlaylistVideoChoice[]>([])
 const catalogueUnavailable = ref(false)
 const renaming = ref<Record<string, string>>({})
+/**
+ * The draft a pressed Save sends. That Save outlives the route and the form
+ * (only Cancel abandons it), so leaving does not ask about it.
+ */
+const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 const playlist = computed(() => props.projection.playlist)
 const editing = computed(() => props.projection.editing && !!playlist.value)
@@ -78,6 +83,7 @@ watch(
     if (key === previous) return
     intents?.invalidateEditSession()
     resetPending()
+    submitted.value = null
     if (!props.projection.editing || !playlist.value) {
       renaming.value = {}
       return
@@ -97,8 +103,6 @@ watch(
 
 const FORM_FIELDS = ['title', 'description', 'original_url'] as const
 
-/** The draft a Save in flight sends. The user chose to keep it, so leaving does not ask about it. */
-const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 function formChanged(): boolean {
   if (!editing.value) return false

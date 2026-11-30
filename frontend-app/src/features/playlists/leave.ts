@@ -6,7 +6,8 @@
  * on, in-app leave and the right-panel Done ask with the shared
  * unsaved-changes confirmation, and a reload or tab close gets the browser's
  * own leave warning. The form's Cancel and Save are not guarded: they end the
- * session on purpose.
+ * session on purpose. A pressed Save is not dirty: it outlives the route and
+ * the form, and holds the reload warning until its write is queued.
  */
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
@@ -69,6 +70,21 @@ export function trackPlaylistEditForm(
     forms.delete(owner)
     syncPlaylistEditLeaveGuard(owner)
   }
+}
+
+let saveHolds = 0
+
+/**
+ * Holds the browser leave warning while a pressed Save of a Playlist form has
+ * not reached the durable queue. It outlives the form: in-app leave lets the
+ * Save finish, but a reload or tab close would end it. Returns its release.
+ */
+export function holdPlaylistSave(): () => void {
+  saveHolds += 1
+  // Not keyed by tab: a route change releases its tab's holds, and this Save outlives the route.
+  const key = 'playlist-save:' + String(saveHolds)
+  pageLeaveGuard().hold(key, () => true)
+  return () => pageLeaveGuard().release(key)
 }
 
 /**

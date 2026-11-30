@@ -5864,6 +5864,10 @@ class TabContextHostRootTests(_BrowserE2E):
             page.evaluate("() => window.prksNavigate('#/folders')")
             page.wait_for_function("() => location.hash === '#/folders'")
             page.wait_for_selector(".prks-folder-library")
+            # The pressed Save is not queued yet: a reload or tab close MUST still warn.
+            self.assertTrue(page.evaluate(
+                "() => { const e = new Event('beforeunload', { cancelable: true });"
+                " window.dispatchEvent(e); return e.defaultPrevented; }"))
             root_id = _tab_root_id(page)
             _continue_held_routes(held)
             held.clear()
@@ -5872,6 +5876,18 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertEqual(_tab_root_id(page), root_id)
             self.assertEqual(page.locator(".prks-folder-library").count(), 1)
             self.assertEqual(page.locator(".prks-playlist-detail").count(), 0)
+            # The Save outlived its route: once the base reads answer, the description reaches the server.
+            page.unroute("**/api/playlists/**", hold_playlist_base)
+            _continue_held_routes(held)
+            held.clear()
+            wait_for_async(
+                page,
+                "id => fetch('/api/playlists/' + encodeURIComponent(id))"
+                ".then(r => r.json()).then(p => p.description === 'Delayed stale response')",
+                arg=playlist_id,
+                timeout=30000,
+                message="the Save pressed before leaving never reached the server",
+            )
         finally:
             _continue_held_routes(held)
             try:

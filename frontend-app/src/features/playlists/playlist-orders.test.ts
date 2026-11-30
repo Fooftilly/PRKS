@@ -18,7 +18,7 @@ import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import tabLeaveSource from '../../../../frontend/js/tab-leave.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
-import { resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
+import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from '../../lifecycle/page-leave-guard'
 import { resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
 import { registerPlaylistsBridge, presentPlaylistDetail } from './session'
 
@@ -511,6 +511,7 @@ beforeAll(() => {
   win.eval(tabLeaveSource)
   win.eval(uiSource)
   registerPlaylistsBridge(window)
+  registerPageLeaveGuardBridge(window)
   // The right panel itself is not under test; the page repaints through the classic painter.
   win.updatePanelContent = () => undefined
   win.prksRefreshPlaylistDetailMain = (owner: Ctx) => renderPlaylistDetail(owner, owner.getEntity('playlist'), owner.root)
@@ -559,6 +560,107 @@ describe('Playlist form tables', () => {
 describe('Playlist form sequences', () => {
   // #400: the right panel's Done asks before it ends a dirty session; Keep editing keeps the form.
   it('asks before panel Done discards an unsaved edit', () => runOrder(fixed(['open-edit', 'edit', 'done'])))
+
+  /** Edit, type a title and press Save while the pin read Edit started is still held. */
+  async function saveWithHeldPin(): Promise<Deferred<unknown>> {
+    const pinFromServer = win.prksPinPlaylistEdit as (id: string, shown: Record<string, string>) => Promise<unknown>
+    let held!: Deferred<unknown>
+    win.prksPinPlaylistEdit = (id: string, shownFields: Record<string, string>) =>
+      new Promise((resolve, reject) => { held = { resolve, reject } }).then(() => pinFromServer(id, shownFields))
+    try {
+      await openPage()
+      ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+      await flush()
+      control('title')!.value = 'Course kept'
+      control('title')!.dispatchEvent(new Event('input'))
+      ctx.root.querySelector<HTMLButtonElement>('#prks-playlist-edit-save')!.click()
+      await flush()
+    } finally {
+      win.prksPinPlaylistEdit = pinFromServer
+    }
+    expect(saves).toHaveLength(0)
+    return held
+  }
+
+  const unloadWarns = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  // A pressed Save outlives the route: leaving does not ask, and the write still happens.
+  it('queues a Save pressed before the pin read lands when the tab moves on', async () => {
+    const held = await saveWithHeldPin()
+    expect(unloadWarns()).toBe(true)
+    const before = confirms
+    expect(await win.prksTabLeave.assessOwner(ctx, '#/folders')).toBeNull()
+    expect(confirms - before).toBe(0)
+    ctx.beginRoute({ name: 'folders', params: { playlistId: '' } })
+    await flush()
+    expect(formOpen()).toBe(false)
+    expect(unloadWarns()).toBe(true)
+    held.resolve(null)
+    await flush()
+    expect(saves).toHaveLength(1)
+    expect(saves[0]!.changes).toEqual({ title: 'Course kept' })
+    expect(unloadWarns()).toBe(true)
+    saves[0]!.resolve({})
+    await flush()
+    expect(unloadWarns()).toBe(false)
+    expect(heading()).toBe('')
+  })
+
+  // Panel Done does not ask about a pressed Save, so it MUST NOT end that Save either.
+  it('queues and shows a Save pressed before the pin read lands when panel Done closes the form', async () => {
+    const held = await saveWithHeldPin()
+    const before = confirms
+    ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+    await flush()
+    expect(confirms - before).toBe(0)
+    expect(formOpen()).toBe(false)
+    expect(unloadWarns()).toBe(true)
+    held.resolve(null)
+    await flush()
+    expect(saves).toHaveLength(1)
+    expect(saves[0]!.changes).toEqual({ title: 'Course kept' })
+    server.draft.title = 'Course kept'
+    server.revision.title += 1
+    saves[0]!.resolve({})
+    await flush()
+    expect(unloadWarns()).toBe(false)
+    expect(reads).toHaveLength(1)
+    reads[0]!.resolve(reads[0]!.answer)
+    await flush()
+    expect(heading()).toContain('Course kept')
+  })
+
+  // A new edit session judges its own draft: an older session's pressed Save does not make it clean.
+  it('asks about a reopened form that types what an older pressed Save sends', async () => {
+    const held = await saveWithHeldPin()
+    const edit = ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!
+    edit.click()
+    await flush()
+    edit.click()
+    await flush()
+    expect(formOpen()).toBe(true)
+    control('title')!.value = 'Course kept'
+    control('title')!.dispatchEvent(new Event('input'))
+    await flush()
+    const before = confirms
+    expect(await win.prksTabLeave.assessOwner(ctx, '#/folders')).toEqual({ status: 'rejected-unsaved-edit', feature: 'playlist-edit' })
+    expect(confirms - before).toBe(1)
+    held.resolve(null)
+    await flush()
+  })
+
+  it('writes nothing for a Save the form cancelled before the pin read lands', async () => {
+    const held = await saveWithHeldPin()
+    ctx.root.querySelector<HTMLButtonElement>('#prks-playlist-edit-cancel')!.click()
+    held.resolve(null)
+    await flush()
+    expect(saves).toHaveLength(0)
+    expect(unloadWarns()).toBe(false)
+  })
 
   it('closes a dirty form on panel Done after Discard changes', async () => {
     await runOrder(fixed(['open-edit', 'edit']))
