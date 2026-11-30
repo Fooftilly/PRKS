@@ -2393,6 +2393,22 @@
         return '';
     }
 
+    /* The marker is aria-hidden outside the tablist; the tab name carries its text. */
+    function applyTabStatusText(activate, label) {
+        if (!activate) return;
+        let text = activate.querySelector('.prks-workspace-tab__status-text');
+        if (!label) {
+            if (text) text.remove();
+            return;
+        }
+        if (!text) {
+            text = document.createElement('span');
+            text.className = 'prks-sr-only prks-workspace-tab__status-text';
+            activate.appendChild(text);
+        }
+        text.textContent = ', ' + label;
+    }
+
     function applyTabStatus(wrap, tabId) {
         if (!wrap) return;
         let el = wrap.querySelector(':scope > .prks-workspace-tab__status');
@@ -2400,6 +2416,7 @@
         const activate = wrap.querySelector('.prks-workspace-tab__activate');
         if (!kind) {
             if (el) el.hidden = true;
+            applyTabStatusText(activate, '');
             if (activate) activate.removeAttribute('aria-busy');
             return;
         }
@@ -2414,6 +2431,7 @@
         const label = statusLabel(kind);
         el.title = label;
         el.setAttribute('aria-hidden', 'true');
+        applyTabStatusText(activate, label);
         if (activate) {
             if (kind === 'saving') activate.setAttribute('aria-busy', 'true');
             else activate.removeAttribute('aria-busy');

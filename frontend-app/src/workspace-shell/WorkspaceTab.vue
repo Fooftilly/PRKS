@@ -103,7 +103,7 @@ const statusLabel = computed(() => {
     >
       <WorkspaceIcon class="prks-workspace-tab__icon" :name="tab.icon || 'file-text'" svg-class="prks-workspace-tab__icon-svg" />
       <span class="prks-workspace-tab__title">{{ tab.title }}</span>
-      <span v-if="statusLabel" class="prks-sr-only">, {{ statusLabel }}</span>
+      <span v-if="statusLabel" class="prks-sr-only prks-workspace-tab__status-text">, {{ statusLabel }}</span>
     </button>
     <span
       v-if="flags.isTiled"
