@@ -37,7 +37,7 @@ type W = Record<string, unknown> & {
   prksGetTabContext: (tabId: string) => Ctx
   prksDestroyAllTabContexts: () => void
   openPersonProfileEdit: () => void
-  closePersonProfileEdit: () => void | Promise<void>
+  closePersonProfileEdit: NonNullable<Window['closePersonProfileEdit']>
   prksBindPersonProfileDraft: (ctx: Ctx, personId: string, fields: Partial<Fields>, groups: unknown[] | null, replace: boolean) => unknown
   prksAssessPersonProfileLeave: (ctx: Ctx) => unknown
   prksRetainPersonEditAcrossRefresh: (ctx: Ctx, keep: boolean, draft: unknown, keepWorks: boolean) => void

@@ -306,7 +306,7 @@ describe('People route surface', () => {
     const pane = owner()
     pane.ui.personDetailEditing = true
     const el = host()
-    window.closePersonProfileEdit = () => {
+    window.closePersonProfileEdit = async () => {
       pane.ui.personEditSession += 1
       pane.ui.personDetailEditing = false
       pane.ui.personProfileDraft = null

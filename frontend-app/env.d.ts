@@ -245,7 +245,7 @@ interface PrksClassicGlobals {
   personLifespanDisplay?: (person: { birth_date?: string; death_date?: string }) => string
   safeHttpUrl?: (url: string) => string | null
   openPersonProfileEdit?: () => void
-  closePersonProfileEdit?: () => void
+  closePersonProfileEdit?: () => Promise<void>
   prksRefreshPersonDetailMain?: (ctx: unknown) => void
   prksBindPersonProfileDraft?: (
     ctx: unknown,
