@@ -21,6 +21,8 @@
 (function (root) {
     'use strict';
 
+    /** @typedef {Error & {isPrksDomainError?: boolean, isPrksShapeError?: boolean, status?: number}} PrksDomainError */
+
     /* The shared ACK ordering rule (frontend-app/src/sync/reconcile.ts), built
      * as frontend/js/sync-reconcile.js and loaded before this file. */
     const reconcileCore =
@@ -374,6 +376,7 @@
                 ? requestImpl(path, init, opts.requestPolicy)
                 : requestImpl(path, init));
             if (!res || !res.ok) {
+                /** @type {PrksDomainError} */
                 const err = new Error('Request failed (' + (res ? res.status : 0) + ')');
                 err.isPrksDomainError = true;
                 err.status = res ? res.status : 0;
@@ -382,6 +385,7 @@
             try {
                 return await res.json();
             } catch (_e) {
+                /** @type {PrksDomainError} */
                 const err = new Error('Received invalid server response.');
                 err.isPrksDomainError = true;
                 err.status = res.status;
@@ -413,6 +417,7 @@
                 ok = false;
             }
             if (ok) return;
+            /** @type {PrksDomainError} */
             const err = new Error('Received an unexpected server response.');
             err.isPrksDomainError = true;
             err.isPrksShapeError = true;
