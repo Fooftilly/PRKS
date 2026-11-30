@@ -22,6 +22,12 @@ const store = {
         entities.set(key(kind, id), {value, cachedAt: 1, sourceRevision: revision});
         return true;
     },
+    updateEntity: async (kind, id, merge) => {
+        const held = entities.get(key(kind, id));
+        const next = merge(held ? held.value : null);
+        if (next != null) entities.set(key(kind, id), {value: next, cachedAt: 1, sourceRevision: ""});
+        return true;
+    },
     deleteEntity: async (kind, id) => {
         entities.delete(key(kind, id)); return true;
     },
