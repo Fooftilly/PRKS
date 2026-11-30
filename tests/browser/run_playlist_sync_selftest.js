@@ -29,7 +29,8 @@ globalThis.window = globalThis;
     loadFrontendFunctions("js/components/playlists.js", [
         "prksPlaylistSaveMessage", "prksPlaylistBaseUnavailable",
         "createPlaylist", "updatePlaylist", "prksPinPlaylistEdit", "prksSetWorkPlaylist",
-        "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical"
+        "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical",
+        "prksPlaylistRuntimeOnline", "prksPreparePlaylistOrderBase"
     ]);
 }
 
@@ -786,6 +787,152 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
 }
 
 
+/* The order a drag is measured from is one pair: the items and the order
+ * revision read together. Two separate reads could put a newer order beside
+ * an older revision, or the reverse, and the drag would overwrite an order
+ * the user never saw. */
+/* Any ACK that moves a video between playlists drops every kept order pair.
+ * Opening the playlist online reads the pair again, so a drag made after the
+ * device goes offline still has a base. */
+async function anOnlineOpenKeepsTheOrderPair() {
+    const id = "PL-" + "Q".repeat(32);
+    const server = { order: ["W-1", "W-2"], revision: 6 };
+    const detail = order => ({ id, title: "T", description: "", original_url: "",
+        items: order.map(workId => item(workId)) });
+    const record = source => ({ value: detail(server.order), source });
+    const state = source => ({ value: Object.assign(globalThis.prksNewPlaylistState(id),
+        { order_revision: server.revision }), source });
+    const rendered = detail(["W-1", "W-2"]);
+    let source = "server";
+    let reads = 0;
+    globalThis.prksOfflineReadEntity = async kind => {
+        reads += 1;
+        return kind === "playlist-state" ? state(source) : record(source);
+    };
+    let runtime = "online";
+    globalThis.prksOfflineRuntimeState = () => runtime;
+    try {
+        heldEntities.delete("playlist-order-base:" + id);
+        await globalThis.prksPreparePlaylistOrderBase(id, [], rendered);
+        assert.deepEqual(heldEntities.get("playlist-order-base:" + id), { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 6 },
+            "an online open keeps the order and revision read together");
+
+        runtime = "offline";
+        source = "cache";
+        assert.deepEqual(await globalThis.prksAcknowledgedPlaylistOrder(id, []), { work_ids: ["W-1", "W-2"], revision: 6 },
+            "so an offline drag after it has a base");
+
+        heldEntities.delete("playlist-order-base:" + id);
+        reads = 0;
+        assert.equal(await globalThis.prksPreparePlaylistOrderBase(id, [], rendered), null, "an offline open reads no pair");
+        assert.equal(reads, 0, "and makes no read");
+        assert.equal(heldEntities.get("playlist-order-base:" + id), undefined, "and keeps none");
+
+        /* Another device reorders after the route rendered its detail and
+         * before the background read: the newer pair is not what the page
+         * shows, so it is not kept, and an offline drag from the rendered
+         * order has no base (#1565 review). */
+        runtime = "online";
+        source = "server";
+        server.order = ["W-2", "W-1"];
+        server.revision = 7;
+        assert.equal(await globalThis.prksPreparePlaylistOrderBase(id, [], rendered), null,
+            "a pair read after the render that holds another order is not the page's base");
+        assert.equal(heldEntities.get("playlist-order-base:" + id), undefined, "and is not kept");
+        runtime = "offline";
+        source = "cache";
+        assert.equal(await globalThis.prksAcknowledgedPlaylistOrder(id, []), null,
+            "so a drag offline from the rendered order is refused, not measured from the unseen reorder");
+
+        /* Opening Edit reads the record too, but does not repaint the
+         * pane's order: the newer order it reads is kept by no one. */
+        runtime = "online";
+        source = "server";
+        assert(await globalThis.prksAcknowledgedPlaylistBase(id, []), "Edit has a field base");
+        assert.equal(heldEntities.get("playlist-order-base:" + id), undefined,
+            "an Edit open keeps no order pair (#1565 review)");
+    } finally {
+        delete globalThis.prksOfflineRuntimeState;
+        heldEntities.delete("playlist-order-base:" + id);
+    }
+}
+
+async function theOrderBaseIsOnePair() {
+    const id = "PL-" + "O".repeat(32);
+    const items = ids => ids.map(workId => item(workId));
+    const stateAt = revision => Object.assign(globalThis.prksNewPlaylistState(id), { order_revision: revision });
+    const reads = { state: { value: stateAt(3), source: "server" },
+        record: { value: { id, title: "T", description: "", original_url: "", items: items(["W-1", "W-2"]) },
+            source: "server" } };
+    const recordOptions = [];
+    globalThis.prksOfflineReadEntity = async (kind, _id, _path, options) => {
+        if (kind === "playlist-state") return reads.state;
+        recordOptions.push(options || {});
+        return reads.record;
+    };
+    heldEntities.delete("playlist-order-base:" + id);
+    assert.deepEqual(await globalThis.prksAcknowledgedPlaylistOrder(id, []), { work_ids: ["W-1", "W-2"], revision: 3 },
+        "online, the order and the revision read together are the base");
+    assert.equal(recordOptions[0].requestPolicy && recordOptions[0].requestPolicy.dedupe, false,
+        "the record read never joins a flight older than the revision");
+    assert.deepEqual(heldEntities.get("playlist-order-base:" + id), { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 3 },
+        "and is kept for an offline drag");
+
+    reads.record = Object.assign({}, reads.record, { source: "cache" });
+    assert.equal(await globalThis.prksAcknowledgedPlaylistOrder(id, []), null,
+        "a server revision never pairs with a cached order");
+
+    /* Offline: the kept pair, while the page shows that same order. */
+    reads.state = { value: stateAt(5), source: "cache" };
+    assert.deepEqual(await globalThis.prksAcknowledgedPlaylistOrder(id, []), { work_ids: ["W-1", "W-2"], revision: 3 },
+        "offline, the base is the pair read together, not revision 5 beside the cached order");
+    reads.record = Object.assign({}, reads.record, { value: Object.assign({}, reads.record.value,
+        { items: items(["W-2", "W-1"]) }) });
+    assert.equal(await globalThis.prksAcknowledgedPlaylistOrder(id, []), null,
+        "a cached order the kept pair does not hold has no base: the drag would start from what the user never saw");
+    heldEntities.delete("playlist-order-base:" + id);
+    reads.record = Object.assign({}, reads.record, { value: Object.assign({}, reads.record.value,
+        { items: items(["W-1", "W-2"]) }) });
+    assert.equal(await globalThis.prksAcknowledgedPlaylistOrder(id, []), null,
+        "with no pair read together, offline has no base");
+
+    /* Another device reorders while the record is read. */
+    let racedRevision = 0;
+    globalThis.prksOfflineReadEntity = async kind => {
+        if (kind !== "playlist-state") {
+            racedRevision += 1;
+            return { value: { id, title: "T", description: "", original_url: "", items: items(["W-2", "W-1"]) },
+                source: "server" };
+        }
+        return { value: stateAt(racedRevision), source: "server" };
+    };
+    assert.equal(await globalThis.prksAcknowledgedPlaylistOrder(id, []), null,
+        "an order read across its revision change forms no base");
+    assert.equal(heldEntities.get("playlist-order-base:" + id), undefined, "and the raced pair is not kept");
+
+    /* An online Edit reads the record too, but the pane does not repaint its
+     * order from it: Edit leaves a held pair as it was and keeps none of its
+     * own (#1565 review). */
+    globalThis.prksOfflineReadEntity = async kind => (kind === "playlist-state"
+        ? { value: stateAt(8), source: "server" }
+        : { value: { id, title: "T", description: "", original_url: "", items: items(["W-2", "W-1"]) }, source: "server" });
+    heldEntities.set("playlist-order-base:" + id, { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 6 });
+    await globalThis.prksAcknowledgedPlaylistBase(id, []);
+    assert.deepEqual(heldEntities.get("playlist-order-base:" + id), { playlist_id: id, work_ids: ["W-1", "W-2"], revision: 6 },
+        "the field pin leaves the order pair the page showed");
+    heldEntities.delete("playlist-edit-base:" + id);
+
+    /* An ACK that lands while an online read is in flight is newer than it. */
+    heldEntities.set("playlist-order-base:" + id, { playlist_id: id, work_ids: ["W-2", "W-1"], revision: 9 });
+    globalThis.prksOfflineReadEntity = async kind => (kind === "playlist-state"
+        ? { value: stateAt(4), source: "server" }
+        : { value: { id, title: "T", description: "", original_url: "", items: items(["W-1", "W-2"]) }, source: "server" });
+    await globalThis.prksAcknowledgedPlaylistOrder(id, []);
+    assert.deepEqual(heldEntities.get("playlist-order-base:" + id).revision, 9,
+        "a late read never rolls the acknowledged pair back");
+    heldEntities.delete("playlist-order-base:" + id);
+}
+
 /* The four relocated E2Es called these public wrappers with page.evaluate;
  * retain their observable queue/revision contract here with no browser/server. */
 async function playlistApiCancellationOrderMembershipAndDeleteContract() {
@@ -812,6 +959,8 @@ async function playlistApiCancellationOrderMembershipAndDeleteContract() {
         return { value: null, source: "unavailable" };
     };
     globalThis.prksOfflineInvalidateEntity = async () => true;
+    // Offline, the order base is the pair an earlier online read held together.
+    heldEntities.set("playlist-order-base:" + existing, { playlist_id: existing, work_ids: ["W-1", "W-2"], revision: 2 });
     // Offline, the base is the pair an earlier online Edit read together.
     heldEntities.set("playlist-edit-base:" + existing, { playlist_id: existing, fields: {
         title: { value: "Lectures", revision: 3 },
@@ -957,6 +1106,8 @@ async function main() {
     await deletingAPlaylistCreatedHereFoldsItAway();
     await aPendingDeletionIsATombstone();
     await theBaseIsAcknowledgedAndNeverGuessed();
+    await theOrderBaseIsOnePair();
+    await anOnlineOpenKeepsTheOrderPair();
     await playlistApiCancellationOrderMembershipAndDeleteContract();
     console.log("All " + checks + " playlist checks passed");
 }

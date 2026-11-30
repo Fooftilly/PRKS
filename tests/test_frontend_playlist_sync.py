@@ -109,6 +109,16 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
         self.assertIn("r.operation === 'REORDER_PLAYLIST_ITEMS'", body)
         self.assertIn('if (same(observed.work_ids)) { setResult(null); return; }', body)
 
+    def test_an_online_open_reads_the_order_pair(self):
+        """Any ACK that moves a video between playlists drops every kept order
+        pair, so the playlist route reads it again when it opens from the server,
+        measured against the raw detail it rendered."""
+        app = (FRONTEND / 'app.js').read_text()
+        at = app.index("prksOfflineDetailFetch(\n                            'playlist', plId")
+        body = app[at: app.index("ctx.setEntity('playlist', pl);", at)]
+        self.assertIn("offlinePlaylist.source === 'server' && !plUnsent", body)
+        self.assertIn('void prksPreparePlaylistOrderBase(plId, plOps, offlinePlaylist.value);', body)
+
     def test_the_order_payload_is_bounded_on_both_sides(self):
         """An order travels as one payload -- that is what makes it an
         aggregate -- so what it can name is bounded by what an envelope
@@ -183,7 +193,11 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
         at = self.state.index('async function acknowledgedPlaylistOrder(')
         order = self.state[at: self.state.index('\n    }', at)]
         self.assertIn("return { work_ids: [], revision: 0 }", order)
-        self.assertIn('if (!state) return null', order)
+        # The order and its revision are one pair: read together online, or
+        # the pair kept from such a read while the page shows that order.
+        self.assertIn("if (!state || playlistSource !== 'server') return null", order)
+        self.assertIn('after.value.order_revision !== state.order_revision) return null', order)
+        self.assertIn('return held && sameIds(held.work_ids, itemIds(playlist)) ? held : null', order)
 
     def test_a_pending_deletion_is_a_tombstone(self):
         at = self.state.index('function effectivePlaylists(')
