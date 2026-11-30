@@ -308,17 +308,12 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
   },
   'save-lands': {
     column: 'acknowledged',
-    // The server applies a field only on the revision it was measured on.
-    when: () => saves.length > 0 && current(saves[0]!),
+    // The server accepts every field of the save.
+    when: () => saves.length > 0 && refused(saves[0]!).length === 0,
     run: (w) => {
       const save = saves.shift()!
       expectSent(w, save)
-      for (const field of FIELDS) {
-        const value = save.changes[field]
-        if (value === undefined) continue
-        server.draft[field] = value
-        server.revision[field] += 1
-      }
+      apply(save)
       save.resolve({})
       // The session ends; the form goes once the reread paints.
       w.submitted = null
@@ -327,11 +322,13 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
   },
   'save-conflicts': {
     column: 'conflict',
-    // The write is queued, and the server refuses it: a field moved past its pinned revision.
-    when: () => saves.length > 0 && !current(saves[0]!),
+    // The write is queued, one row per field, and the server refuses the fields
+    // that moved past their pinned revision. It applies the others.
+    when: () => saves.length > 0 && refused(saves[0]!).length > 0,
     run: (w) => {
       const save = saves.shift()!
       expectSent(w, save)
+      apply(save)
       save.resolve({})
       w.submitted = null
       w.editing = false
@@ -393,8 +390,24 @@ const NOT_IN_FAMILY: Record<string, string> = {
 }
 
 /** Every field the save changes is measured on the revision the server holds now. */
-function current(save: HeldSave): boolean {
-  return Object.keys(save.changes).every((field) => save.base[field]?.revision === server.revision[field as Field])
+/**
+ * The fields the server refuses. Each field is its own SET_PLAYLIST_FIELD
+ * row, and `apply_field_operation` refuses one only when its base revision
+ * is older than the field's and the value differs from what the field holds.
+ */
+function refused(save: HeldSave): Field[] {
+  return (Object.keys(save.changes) as Field[]).filter((field) =>
+    save.base[field]!.revision < server.revision[field] && save.changes[field] !== server.draft[field])
+}
+
+/** The server applies each field it does not refuse. */
+function apply(save: HeldSave) {
+  const refusedFields = refused(save)
+  for (const field of Object.keys(save.changes) as Field[]) {
+    if (refusedFields.includes(field) || save.changes[field] === server.draft[field]) continue
+    server.draft[field] = save.changes[field]!
+    server.revision[field] += 1
+  }
 }
 
 /** The save carries exactly the fields typed differently from what Edit opened on, measured on its pin. */
@@ -587,6 +600,13 @@ describe('Playlist form defect sequences', () => {
     expect(server.draft.title).toBe('Course r2')
     expect(server.revision.title).toBe(2)
     expect(w.painted.title).toBe('Course r2')
+  })
+
+  it('applies the description and refuses only the title saved elsewhere after Edit pinned it', async () => {
+    const w = await runOrder(fixed(['open-edit', 'edit', 'edit-description', 'remote', 'save', 'save-conflicts', 'read']))
+    expect(server.draft).toEqual({ title: 'Course r3', description: 'Lectures d2' })
+    expect(server.revision).toEqual({ title: 2, description: 2 })
+    expect(w.painted).toEqual(server.draft)
   })
 
   it('keeps the draft through a failed save and a reread while editing', () =>
