@@ -2595,9 +2595,17 @@
             const workId = result.work_id;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
             const ackRevision = result.server_revision;
-            /* Shared ordering rule (#1425): an older ACK touches nothing. */
+            /* A no-change answer above the operation's base revision means
+             * another device made this move first: the playlists changed all
+             * the same. */
+            const moved = result.changed || ackRevision > op.base_revision;
+            /* Shared ordering rule (#1425): an older ACK writes no membership.
+             * The move still happened, so the playlists it changed are swept
+             * all the same: a newer membership read says nothing of the order
+             * pairs, and a replay after a failed sweep must finish it before
+             * the row retires. */
             if (superseded(ackRevision, await heldRevision('work-playlist-state', workId,
-                state => state.revision))) return true;
+                state => state.revision))) return !moved || await dropMovedPlaylists();
             if (!await patchEntity('work-playlist-state', workId, function (state) {
                 if (typeof root.prksIsWorkPlaylistStateShape === 'function' &&
                     !root.prksIsWorkPlaylistStateShape(state, workId)) return null;
@@ -2617,19 +2625,19 @@
                     if (!work || work.id !== workId) return null;
                     return Object.assign({}, work, { playlist_id: playlistId, playlist_title: playlistTitle });
                 })) return false;
-            /* A no-change answer above the operation's base revision means
-             * another device made this move first: the playlists changed all
-             * the same. */
-            if (!result.changed && !(ackRevision > op.base_revision)) return true;
-            /* Both playlists' contents and order changed, and the answer names
-             * only where the video landed. Their cached details and the index
-             * go stale together, which is what the Playlists domain covers. */
+            return !moved || await dropMovedPlaylists();
+        }
+
+        /* Both playlists of a move changed contents and order, and the answer
+         * names only where the video landed. Their cached details and the index
+         * go stale together, which is what the Playlists domain covers. Each
+         * order revision moved too, by an amount this device cannot state, so
+         * every cached order pair MUST be gone before the row retires: kept,
+         * the next reorder would be measured from it. The domain sweep is not
+         * waited for, and a projection that names the playlist the video left
+         * may itself be gone. */
+        function dropMovedPlaylists() {
             prksOfflineMarkPlaylistsChanged();
-            /* Each order revision moved too, by an amount this device cannot
-             * state, so every cached order pair MUST be gone before the row
-             * retires: kept, the next reorder would be measured from it. The
-             * sweep above is not waited for, and a projection that names the
-             * playlist the video left may itself be gone. */
             return dropStaleKinds(['playlist', 'playlist-state', 'playlist-order-base']);
         }
 

@@ -571,5 +571,28 @@ async function reconcilerEdges() {
         await runtime.cacheEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W1, W2], revision: 2});
         assert(await runtime.peekEntity("playlist-order-base", ID), "and a pair read after it is served again");
     }
+
+    /* A newer membership read before the replay supersedes the ACK's
+     * projection writes, not the sweep the first attempt left unfinished. */
+    await reset();
+    {
+        const sweep = cache.deleteEntitiesByKind;
+        cache.deleteEntitiesByKind = async kind => kind === "playlist-order-base" ? false : sweep(kind);
+        const ack = () => runtime.reconcileWorkPlaylist(Object.assign({server_revision: 2}, move, {changed: true}),
+            op(1, {playlist_id: ID}));
+        try {
+            assert.equal(await ack(), false, "the ACK is retried");
+        } finally {
+            cache.deleteEntitiesByKind = sweep;
+        }
+        const newer = {work_id: W1, playlist_id: "PL-C", revision: 3};
+        await runtime.cacheEntity("work-playlist-state", W1, newer);
+        assert.deepEqual(await held("work-playlist-state", W1), newer, "a newer membership is read");
+        assert.equal(await ack(), true, "the superseded replay retires");
+        assert.deepEqual(await held("work-playlist-state", W1), newer, "and leaves the newer membership");
+        assert.equal(await held("playlist-order-base", ID), null, "but finishes the sweep");
+        await runtime.cacheEntity("playlist-order-base", ID, {playlist_id: ID, work_ids: [W1, W2], revision: 2});
+        assert(await runtime.peekEntity("playlist-order-base", ID), "so a pair read after it is served");
+    }
 }
 main().catch(e => {console.error(e); process.exitCode = 1;});
