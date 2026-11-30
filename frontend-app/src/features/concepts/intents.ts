@@ -32,6 +32,15 @@ function ownsDetail(
   return !!(owner && typeof owner.isCurrent === 'function' && owner.isCurrent(generation))
 }
 
+/* The modal host shows one confirm or prompt for every mounted pane, and a
+ * new one displaces the open one, resolving it as cancelled and dropping its
+ * draft. A Concept dialog opens after a read or a save, while another pane may
+ * have opened its own, so it never opens over one: it acts as cancelled. */
+function anotherDialogOpen(): boolean {
+  const fn = window.prksIsModalConfirmOpen
+  return typeof fn === 'function' && fn() === true
+}
+
 async function promptText(opts: {
   title: string
   message?: string
@@ -40,7 +49,7 @@ async function promptText(opts: {
   okLabel?: string
 }): Promise<string | null> {
   const fn = window.prksPromptTextDialog
-  if (typeof fn !== 'function') return null
+  if (typeof fn !== 'function' || anotherDialogOpen()) return null
   return fn(opts)
 }
 
@@ -53,7 +62,7 @@ async function reportFailure(
 ): Promise<void> {
   if (!ownsDetail(owner, generation, conceptId)) return
   const alertFn = window.prksAlertDialog
-  if (typeof alertFn !== 'function') return
+  if (typeof alertFn !== 'function' || anotherDialogOpen()) return
   await alertFn({
     title: fallback,
     message: (err && typeof err === 'object' && 'message' in err
@@ -246,7 +255,7 @@ export function browserConceptIntents(
       const confirmFn = window.prksConfirmDestructive
       // Fail closed when the destructive-confirm helper is missing — never delete silently.
       const ok =
-        typeof confirmFn === 'function'
+        typeof confirmFn === 'function' && !anotherDialogOpen()
           ? await confirmFn({
               title: 'Delete Concept?',
               message:
@@ -275,7 +284,7 @@ export function browserConceptIntents(
                 ? String((err as { message?: unknown }).message || 'Could not delete Concept.')
                 : 'Could not delete Concept.')
         const alertFn = window.prksAlertDialog
-        if (typeof alertFn === 'function') {
+        if (typeof alertFn === 'function' && !anotherDialogOpen()) {
           await alertFn({ title: 'Cannot delete Concept', message: msg })
         }
       }

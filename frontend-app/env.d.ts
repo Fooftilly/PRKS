@@ -365,6 +365,8 @@ interface PrksClassicGlobals {
     options?: { size?: string | number; className?: string },
   ) => string
   prksPromptTextDialog?: (opts: PrksPromptTextOptions) => Promise<string | null>
+  /** True while the modal host shows a confirm, alert or prompt (`ui.js`). */
+  prksIsModalConfirmOpen?: () => boolean
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void

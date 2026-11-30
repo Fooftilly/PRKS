@@ -1,8 +1,15 @@
+import { nextTick } from 'vue'
+import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import ModalHost from '../../modal/ModalHost.vue'
 import { browserConceptIntents, changedAliasesNotice, changedElsewhereNotice, changedNameNotice } from './intents'
 import type { ConceptAliasesEdit, ConceptDefinitionEdit, ConceptDetail } from './types'
 
+const hosts: Array<{ unmount: () => void }> = []
+
 afterEach(() => {
+  for (const wrapper of hosts.splice(0)) wrapper.unmount()
+  document.body.innerHTML = ''
   vi.unstubAllGlobals()
   delete window.prksConfirmDestructive
   delete window.prksAlertDialog
@@ -16,6 +23,8 @@ afterEach(() => {
   delete window.prksBeginConceptAliasesEdit
   delete window.putConceptAliases
   delete window.putConceptParents
+  delete window.prksIsModalConfirmOpen
+  delete window.prksModalHost
 })
 
 function editSession(value: string, revision: number, opId: string | null = null): ConceptDefinitionEdit {
@@ -291,6 +300,86 @@ describe('browserConceptIntents', () => {
       expect(window.prksBeginConceptAliasesEdit).not.toHaveBeenCalled()
       expect(h.opened()).toBe(1)
       expect(h.most()).toBe(1)
+    })
+  })
+
+  describe('a delayed Concept dialog in one pane never displaces a dialog in another', () => {
+    /* The real modal host, bridged as ui.js bridges it: one confirm or prompt
+     * for every mounted pane, and a new one displaces the open one. */
+    function installHost() {
+      const wrapper = mount(ModalHost, { attachTo: document.body })
+      hosts.push(wrapper)
+      const host = window.prksModalHost!
+      window.prksPromptTextDialog = vi.fn(opts => host.prompt(opts))
+      window.prksConfirmDestructive = vi.fn(opts => host.confirm({ ...opts, danger: true }))
+      window.prksAlertDialog = vi.fn(async opts => { await host.confirm({ ...opts, alertOnly: true }) })
+      window.prksIsModalConfirmOpen = () => host.isConfirmOpen()
+    }
+    async function type(value: string) {
+      await nextTick()
+      const field = document.querySelector('#prks-modal-confirm input, #prks-modal-confirm textarea') as HTMLInputElement
+      field.value = value
+      field.dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+    const shown = () => document.getElementById('prks-modal-confirm-title')?.textContent
+    const ok = () => (document.getElementById('prks-modal-confirm-ok') as HTMLElement).click()
+    const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+
+    type Delayed = 'rename' | 'editDefinition' | 'editAliases'
+    const reads: Record<Delayed, 'prksBeginConceptAliasesEdit' | 'prksBeginConceptDefinitionEdit'> = {
+      rename: 'prksBeginConceptAliasesEdit',
+      editDefinition: 'prksBeginConceptDefinitionEdit',
+      editAliases: 'prksBeginConceptAliasesEdit',
+    }
+    const answers = {
+      prompt: (kind: Delayed) => (kind === 'editDefinition' ? editSession('', 0) : aliasSession('One', [], 0)),
+      alert: () => null,
+    }
+    for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
+      for (const outcome of ['prompt', 'alert'] as const) {
+        it(`${kind} in pane A whose read ends in a ${outcome} keeps pane B's Parents draft`, async () => {
+          installHost()
+          let answer: (value: unknown) => void = () => {}
+          window[reads[kind]] = vi.fn(() => new Promise(resolve => { answer = resolve })) as never
+          window.prksTabContextOwnsEntityRoute = () => true
+          window.putConceptParents = vi.fn(async () => ({}))
+          window.prksNavigate = vi.fn()
+          const paneA = { tabId: 'a', isCurrent: () => true }
+          const paneB = { tabId: 'b', isCurrent: () => true }
+          const delayed = browserConceptIntents(paneA, 1)[kind](concept({ id: 'A' }))
+          const parents = browserConceptIntents(paneB, 1).editParents(concept({ id: 'B' }))
+          await type('P2')
+          answer(answers[outcome](kind))
+          await flush()
+          await nextTick()
+          /* Pane B's prompt is still the one shown, with its draft. */
+          expect(shown()).toBe('Parent concepts')
+          ok()
+          await parents
+          expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+          await delayed
+        })
+      }
+    }
+    it("Rename in pane A keeps pane B's Delete confirm", async () => {
+      installHost()
+      let answer: (value: ConceptAliasesEdit) => void = () => {}
+      window.prksBeginConceptAliasesEdit = vi.fn(() => new Promise<ConceptAliasesEdit>(resolve => { answer = resolve }))
+      window.prksTabContextOwnsEntityRoute = () => true
+      window.deleteConcept = vi.fn(async () => ({}))
+      window.prksNavigate = vi.fn()
+      const rename = browserConceptIntents({ tabId: 'a', isCurrent: () => true }, 1).rename(concept({ id: 'A' }))
+      const remove = browserConceptIntents({ tabId: 'b', isCurrent: () => true }, 1).remove(concept({ id: 'B' }))
+      await flush()
+      answer(aliasSession('One', [], 0))
+      await flush()
+      await nextTick()
+      expect(shown()).toBe('Delete Concept?')
+      ok()
+      await remove
+      expect(window.deleteConcept).toHaveBeenCalledWith('B')
+      await rename
     })
   })
 
