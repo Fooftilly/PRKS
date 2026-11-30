@@ -697,20 +697,21 @@ class SessionAndOfflineContracts(unittest.TestCase):
     def _offline(self, held_text="older", wait=None, engine="webkit", reload_error=None):
         page, context = Mock(), Mock()
         if reload_error is not None:
-            page.reload.side_effect = [reload_error, None]
+            page.reload.side_effect = reload_error
         server = Mock(origin="http://127.0.0.1:1")
+        collector = _collector()
         events = Mock()
         events.attach_mock(context.set_offline, "set_offline")
         events.attach_mock(page.keyboard.insert_text, "insert_text")
         events.attach_mock(page.reload, "reload")
-        events.attach_mock(server._release_process, "server_stop")
-        events.attach_mock(server.start, "server_start")
+        events.attach_mock(page.route, "route")
+        events.attach_mock(page.unroute, "unroute")
         browser, probe = Mock(), Mock()
         browser.new_context.return_value = probe
         probe.request.get.return_value = _response(200, {"text_content": held_text})
         with (
             patch("scripts.ci.cross_browser_smoke.open_app_page",
-                  return_value=(page, context, _collector())) as opened,
+                  return_value=(page, context, collector)) as opened,
             patch("scripts.ci.cross_browser_smoke._wait_sw_active"),
             patch("scripts.ci.cross_browser_smoke._wait_entity_cached") as cached,
             patch("scripts.ci.cross_browser_smoke.wait_for_async", side_effect=wait) as poll,
@@ -724,14 +725,34 @@ class SessionAndOfflineContracts(unittest.TestCase):
         cached.assert_called_once_with(page, "work", "synthetic")
         probe.close.assert_called_once()
         context.close.assert_called_once()
-        return caught, [(name, args) for name, args, _kwargs in events.mock_calls], poll
+        server.start.assert_not_called()
+        server._release_process.assert_not_called()
+        return caught, [(name, args) for name, args, _kwargs in events.mock_calls], poll, collector
+
+    def assertRouteGuardsEveryOnlineWindow(self, events, collector):
+        """Online means the collector route is on: it is off only inside an offline window."""
+        guard = ("**/*", collector._on_route)
+        online, routed = True, True
+        for name, args in events:
+            if name == "set_offline":
+                online = not args[0]
+                self.assertTrue(routed or not online, "the context went online without the route")
+            elif name == "unroute":
+                self.assertEqual(args, guard)
+                self.assertFalse(online, "the route was lifted while online")
+                routed = False
+            elif name == "route":
+                self.assertEqual(args, guard)
+                routed = True
+        self.assertTrue(routed)
 
     def test_offline_edit_is_made_offline_kept_across_reload_then_sent(self):
-        caught, events, poll = self._offline()
+        caught, events, poll, collector = self._offline()
         self.assertIsNone(caught)
         self.assertEqual(events[0], ("set_offline", (True,)))
         self.assertEqual(events[1][0], "insert_text")
         self.assertEqual(events[2:], [("reload", ()), ("set_offline", (False,))])
+        self.assertRouteGuardsEveryOnlineWindow(events, collector)
         pending = [call.kwargs["arg"] for call in poll.call_args_list if "listOperations" in call.args[1]]
         self.assertEqual(pending, [1, 1, 0])
         server = [call for call in poll.call_args_list if "text_content === text" in call.args[1]]
@@ -740,7 +761,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
 
     def test_an_offline_edit_that_reaches_the_server_fails(self):
         page_text = "PRKS cross-browser offline notes (webkit)"
-        caught, events, _poll = self._offline(held_text=page_text)
+        caught, events, *_ = self._offline(held_text=page_text)
         assert caught is not None
         self.assertEqual((caught.stage, caught.cause_type), ("offline_edit_reload_server_held", "AssertionError"))
         self.assertNotIn(page_text, str(caught))
@@ -751,48 +772,41 @@ class SessionAndOfflineContracts(unittest.TestCase):
             if arg == 0:
                 raise TimeoutError("private-queued-note")
 
-        caught, _events, _poll = self._offline(wait=never_drains)
+        caught, *_ = self._offline(wait=never_drains)
         assert caught is not None
         self.assertEqual((caught.engine, caught.stage, caught.cause_type),
                          ("webkit", "offline_sync_reconnect_drain", "TimeoutError"))
         self.assertNotIn("private-queued-note", str(caught))
 
     def test_known_gaps_have_an_owner_issue_and_are_reported(self):
-        self.assertEqual(KNOWN_ENGINE_GAPS, {"firefox": {"offline_reload": 1549}})
-        self.assertEqual(known_gaps("firefox"), [{"gap": "offline_reload", "issue": 1549}])
-        self.assertEqual(known_gaps("webkit"), [])
+        self.assertEqual(KNOWN_ENGINE_GAPS, {})
         for engine in ENGINES:
-            for mutation in ([], [{"gap": "offline_reload", "issue": 1}], None):
+            self.assertEqual(known_gaps(engine), [])
+            for mutation in ([{"gap": "offline_reload", "issue": 1}], None):
                 data = report()
-                item = data["browsers"][ENGINES.index(engine)]
-                if item["known_gaps"] == mutation:
-                    continue
-                item["known_gaps"] = mutation
+                data["browsers"][ENGINES.index(engine)]["known_gaps"] = mutation
                 with self.subTest(engine=engine, mutation=mutation), self.assertRaises(ValueError):
                     verify_report(data, ENGINES)
 
-    def test_firefox_offline_reload_gap_must_still_occur_then_reloads_with_prks_unreachable(self):
-        caught, events, poll = self._offline(
-            engine="firefox", reload_error=RuntimeError("NS_ERROR_OFFLINE private-url"))
+    def test_firefox_reloads_offline_without_the_route_and_restores_it_before_reconnect(self):
+        caught, events, poll, collector = self._offline(engine="firefox")
         self.assertIsNone(caught)
-        self.assertEqual(events[0], ("set_offline", (True,)))
-        self.assertEqual(events[1][0], "insert_text")
-        self.assertEqual(events[2:], [
-            ("reload", ()), ("server_stop", ()), ("set_offline", (False,)),
-            ("reload", ()), ("server_start", ()), ("set_offline", (False,)),
-        ])
+        guard = ("**/*", collector._on_route)
+        self.assertEqual(events[:2], [("set_offline", (True,)), ("unroute", guard)])
+        self.assertEqual(events[2][0], "insert_text")
+        self.assertEqual(events[3:], [("reload", ()), ("route", guard), ("set_offline", (False,))])
+        self.assertRouteGuardsEveryOnlineWindow(events, collector)
         pending = [call.kwargs["arg"] for call in poll.call_args_list if "listOperations" in call.args[1]]
         self.assertEqual(pending, [1, 1, 0])
 
-    def test_a_fixed_or_different_firefox_gap_fails_the_smoke(self):
-        for error, cause in ((None, "AssertionError"), (RuntimeError("private other failure"), "RuntimeError")):
-            with self.subTest(cause=cause):
-                caught, events, _poll = self._offline(engine="firefox", reload_error=error)
-                assert caught is not None
-                self.assertEqual((caught.engine, caught.stage, caught.cause_type),
-                                 ("firefox", "offline_edit_reload_known_gap", cause))
-                self.assertNotIn("private", str(caught))
-                self.assertNotIn(("server_stop", ()), events)
+    def test_a_failed_firefox_offline_reload_fails_the_smoke_and_never_goes_online(self):
+        caught, events, _poll, collector = self._offline(
+            engine="firefox", reload_error=RuntimeError("NS_ERROR_OFFLINE private-url"))
+        assert caught is not None
+        self.assertEqual((caught.engine, caught.stage, caught.cause_type),
+                         ("firefox", "offline_edit_reload_reload", "RuntimeError"))
+        self.assertNotIn("private", str(caught))
+        self.assertNotIn(("set_offline", (False,)), events)
 
 
 if __name__ == "__main__":

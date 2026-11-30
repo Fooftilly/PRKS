@@ -34,12 +34,13 @@ OFFLINE_CHECKS = ("offline_edit_reload", "offline_sync_reconnect")
 CHECKS = SHELL_CHECKS + SESSION_CHECKS + OFFLINE_CHECKS
 # An engine gap stays visible: its check still runs and must still show the
 # gap, its owner issue is in the report, and a fixed gap fails the smoke.
-KNOWN_ENGINE_GAPS = {
-    # Playwright's Firefox offline emulation answers a reload with
-    # NS_ERROR_OFFLINE before the service worker sees it. Firefox reloads
-    # with PRKS unreachable (server stopped) instead.
-    "firefox": {"offline_reload": 1549},
-}
+KNOWN_ENGINE_GAPS: dict[str, dict[str, int]] = {}
+# Playwright's Firefox bypasses the cache on a page with a route, and Gecko
+# fails a forced-offline load that bypasses the cache before the service
+# worker sees it (#1549). These engines drop the collector route while the
+# context is offline; it is back before the context goes online.
+ROUTE_LIFTED_OFFLINE = frozenset({"firefox"})
+COLLECTOR_ROUTE = "**/*"
 SETUP_LOGIN = "first-owner"
 # A live deployment's settings. PRKS_TEST_DATABASE_URL is allowed: the E2E
 # AppServer needs that disposable server and only ever uses databases its own
@@ -465,21 +466,21 @@ _SERVER_NOTE = """async ({id, text}) => {
 }"""
 
 
-def _expect_offline_reload_gap(page) -> None:
-    """KNOWN_ENGINE_GAPS offline_reload: the offline reload must still fail as recorded."""
-    try:
-        page.reload(wait_until="domcontentloaded")
-    except Exception as exc:
-        if "NS_ERROR_OFFLINE" in str(exc):
-            return
-        raise
-    raise AssertionError("known offline_reload gap no longer occurs: remove it")
+def _go_offline(page, context, collector, *, engine: str) -> None:
+    context.set_offline(True)
+    if engine in ROUTE_LIFTED_OFFLINE:
+        page.unroute(COLLECTOR_ROUTE, collector._on_route)
+
+
+def _go_online(page, context, collector, *, engine: str) -> None:
+    if engine in ROUTE_LIFTED_OFFLINE:
+        page.route(COLLECTOR_ROUTE, collector._on_route)
+    context.set_offline(False)
 
 
 def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
     """One offline Research Notes edit: queued, kept across a reload, sent on reconnect."""
     origin = server.origin
-    reload_gap = "offline_reload" in KNOWN_ENGINE_GAPS.get(engine, {})
     stage = "app_open"
     # A fixed step label inside a check: Playwright's own error text is never reported.
     step = ""
@@ -505,7 +506,7 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
         _wait_entity_cached(page, "work", work_id)
         step = "go_offline"
         # The same offline signal as the Chromium offline E2E helpers.
-        context.set_offline(True)
+        _go_offline(page, context, collector, engine=engine)
         page.evaluate("() => prksOfflineNoteRequestFailure()")
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'", timeout=15000)
         step = "type"
@@ -527,13 +528,6 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
         held = probe.request.get(origin + "/api/works/" + work_id)
         if held.status != 200 or held.json().get("text_content") == note_text:
             raise AssertionError("an offline edit reached the server")
-        if reload_gap:
-            step = "known_gap"
-            _expect_offline_reload_gap(page)
-            step = "server_stop"
-            # The failed reload left no page script that could send the edit.
-            server._release_process()
-            context.set_offline(False)
         step = "reload"
         page.reload(wait_until="domcontentloaded")
         page.locator(".work-notes-editor-wrap .CodeMirror").first.wait_for(
@@ -549,14 +543,8 @@ def offline_round_trip(browser, server, work_id: str, *, engine: str) -> None:
         wait_for_async(page, _PENDING_NOTES, arg=1, timeout=25000)
 
         stage = "offline_sync_reconnect"
-        if reload_gap:
-            step = "server_restart"
-            server._seed_fn = None  # restart the same Library, never reseed it
-            server.start()
-            if server.origin != origin:
-                raise AssertionError("restarted server moved to another port")
         step = "go_online"
-        context.set_offline(False)
+        _go_online(page, context, collector, engine=engine)
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
         page.wait_for_function("() => prksOfflineRuntimeState() === 'online'", timeout=15000)
         step = "drain"
