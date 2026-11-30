@@ -2283,6 +2283,17 @@ const PRKS_PRIVATE_NOTE_FAMILIES = Object.freeze({
         bindSync: function (ctx) {
             if (typeof prksBindWorkNotesSync === 'function') prksBindWorkNotesSync(ctx);
         },
+        queuedRows: function (id) {
+            return typeof prksPendingWorkNoteRows === 'function' ? prksPendingWorkNoteRows(id, 'work-private-note') : [];
+        },
+        readRows: async function (id) {
+            if (typeof prksReadPendingWorkNotesSnapshot !== 'function' || typeof prksWorkNoteOperations !== 'function') return null;
+            const all = await prksReadPendingWorkNotesSnapshot();
+            return all ? prksWorkNoteOperations(all, id, 'work-private-note') : null;
+        },
+        rowText: function (row) {
+            return row && row.payload && typeof row.payload.text === 'string' ? row.payload.text : null;
+        },
         pin: null,
         save: prksSaveWorkPrivateNoteForSession,
         ok: function (code) { return code === 'saved'; },
@@ -2305,6 +2316,18 @@ const PRKS_PRIVATE_NOTE_FAMILIES = Object.freeze({
         },
         bindSync: function (ctx) {
             if (typeof prksBindFolderNotesSync === 'function') prksBindFolderNotesSync(ctx, prksFolderPrivateNoteAcknowledged);
+        },
+        queuedRows: function (id) {
+            const row = typeof prksPendingFolderNoteRow === 'function' ? prksPendingFolderNoteRow(id) : null;
+            return row ? [row] : [];
+        },
+        readRows: async function (id) {
+            if (typeof prksReadPendingFolderNotesSnapshot !== 'function' || typeof prksFolderPrivateNoteOperations !== 'function') return null;
+            const all = await prksReadPendingFolderNotesSnapshot();
+            return all ? prksFolderPrivateNoteOperations(all, id) : null;
+        },
+        rowText: function (row) {
+            return row && row.payload && typeof row.payload.value === 'string' ? row.payload.value : null;
         },
         pin: prksPinFolderPrivateNoteBase,
         save: prksSaveFolderPrivateNoteForSession,
@@ -2417,7 +2440,10 @@ function prksReconcileSavedPrivateNote(family, ctx, settledSession, id, content)
     const live = typeof ctx.getResource === 'function' ? ctx.getResource('privateNotesEditor') : null;
     if (!live || String(live.entityType) !== family.entityType || String(live.entityId) !== key) return;
     const shown = live.textarea && live.textarea.isConnected ? String(live.textarea.value) : null;
-    if (shown == null || shown === saved) live.dirty = false;
+    if (shown != null && shown !== saved) return;
+    live.dirty = false;
+    /* A field bound on the unsaved text said it was drafting (#1583); the save it waited for holds it now. */
+    if (live.statusEl && live.statusEl.textContent === 'Drafting…') prksPrivateNotesShowSaved(live);
 }
 
 /* A locally settled Work save can outlive a cold-parked route generation.
@@ -3286,6 +3312,58 @@ function prksPrivateNotesStatusForResult(code, family) {
     return 'Could not save';
 }
 
+const PRKS_PRIVATE_NOTES_CONFLICT_STATUS = 'Not saved: this reminder changed elsewhere. Resolve it in Diagnostics.';
+const PRKS_PRIVATE_NOTES_REFUSED_STATUS = 'Not saved: the server refused this reminder. Resolve it in Diagnostics.';
+
+/**
+ * Status for text the server refused (#1582, as #609 for Research Notes):
+ * the field shows the body of a Reminders row the sync runtime parked as
+ * `conflict`, and no newer edit is drafting or saving. Null otherwise.
+ */
+function prksPrivateNotesRefusedStatus(family, editor, rows) {
+    const session = editor.ctx.ui ? editor.ctx.ui[family.sessionSlot] : null;
+    if (!session || String(session.entityId) !== editor.entityId || session.promise ||
+        session.state === 'drafting' || session.state === 'saving') return null;
+    if (!editor.textarea || !editor.textarea.isConnected) return null;
+    const shown = editor.textarea.value;
+    const refused = (rows || []).find(function (row) {
+        return row && row.status === 'conflict' && family.rowText(row) === shown;
+    });
+    if (!refused) return null;
+    const code = refused.server_result && refused.server_result.code;
+    return !code || code === 'REVISION_CONFLICT' || code === 'FUTURE_REVISION'
+        ? PRKS_PRIVATE_NOTES_CONFLICT_STATUS
+        : PRKS_PRIVATE_NOTES_REFUSED_STATUS;
+}
+
+function prksPrivateNotesShowsRefusal(editor) {
+    const text = editor.statusEl ? editor.statusEl.textContent : '';
+    return text === PRKS_PRIVATE_NOTES_CONFLICT_STATUS || text === PRKS_PRIVATE_NOTES_REFUSED_STATUS;
+}
+
+/**
+ * The sync runtime parks a refused row and emits a bare change event, and a
+ * save can settle as "Saved" after its row was refused. Only an entity that
+ * had a Reminders row at the last queue read can have one refused, so other
+ * checks cost no queue read.
+ */
+async function prksCheckPrivateNotesRefused(editor) {
+    const family = prksPrivateNoteFamily(editor.entityType);
+    if (!family || !prksPrivateNotesOwnerCurrent(editor)) return;
+    if (!family.queuedRows(editor.entityId).length && !prksPrivateNotesShowsRefusal(editor)) return;
+    /* Fail-closed: an unreadable queue proves nothing, so the status stays as it is. */
+    const rows = await family.readRows(editor.entityId);
+    if (!rows || !prksPrivateNotesOwnerCurrent(editor)) return;
+    const text = prksPrivateNotesRefusedStatus(family, editor, rows);
+    if (text) {
+        editor.ctx.clearTimer('privateNotesStatus');
+        prksPrivateNotesSetStatus(editor, text);
+        return;
+    }
+    /* The refused row is gone (Diagnostics discarded it): its warning goes too. */
+    if (prksPrivateNotesShowsRefusal(editor)) prksPrivateNotesSetStatus(editor, '');
+}
+
 /**
  * A park/flush may still be syncing when the remounted Reminders field is
  * edited again. `saveWorkNote` correctly refuses to coalesce a sent row
@@ -3528,7 +3606,13 @@ async function prksSaveFolderPrivateNoteInOrder(editor, entityId, content, sessi
     if (pin && observed) {
         /* Resolve on the queue as it is now, not on the rows last painted. */
         await PRKS_PRIVATE_NOTE_FAMILIES.folder.refreshPending();
-        const resolved = prksFolderEditBaseFrom(entityId, observed, pin.start);
+        let resolved = prksFolderEditBaseFrom(entityId, observed, pin.start);
+        /* Text equal to the observed body replaces nothing on it, whatever
+         * the field began from (#1582: after this pane's row was refused). */
+        if (!Number.isSafeInteger(resolved.revision) && Number.isSafeInteger(observed.revision) &&
+            typeof observed.value === 'string' && prksCanonicalFolderNote(content) === prksCanonicalFolderNote(observed.value)) {
+            resolved = { value: observed.value, revision: observed.revision, source: observed.source || 'unknown', start: String(content) };
+        }
         if (!Number.isSafeInteger(resolved.revision)) {
             return { result: { code: 'changed_elsewhere', opId: null }, base: null };
         }
@@ -3658,16 +3742,12 @@ function prksEnqueuePrivateNoteSave(family, editor) {
             }
             if (!ok) {
                 prksPrivateNotesSetStatus(editor, prksPrivateNotesStatusForResult(code, family));
+                if (code === 'conflict') void prksCheckPrivateNotesRefused(editor).catch(function () {});
                 return;
             }
-            prksPrivateNotesSetStatus(editor, 'Saved');
-            const timer = window.setTimeout(function () {
-                if (editor.ctx && editor.ctx.timers && editor.ctx.timers.get('privateNotesStatus') === timer) {
-                    editor.ctx.clearTimer('privateNotesStatus');
-                }
-                if (editor.statusEl && editor.statusEl.textContent === 'Saved') editor.statusEl.textContent = '';
-            }, 1800);
-            editor.ctx.setTimer('privateNotesStatus', timer);
+            prksPrivateNotesShowSaved(editor);
+            /* A refusal that arrived while this save settled wins over its result. */
+            void prksCheckPrivateNotesRefused(editor).catch(function () {});
         })
         .catch(function () {
             if (token !== session.latestSaveToken) return;
@@ -3685,6 +3765,18 @@ function prksEnqueuePrivateNoteSave(family, editor) {
             }
         });
     return promise;
+}
+
+/* "Saved" is quiet: it goes after a moment. */
+function prksPrivateNotesShowSaved(editor) {
+    prksPrivateNotesSetStatus(editor, 'Saved');
+    const timer = window.setTimeout(function () {
+        if (editor.ctx && editor.ctx.timers && editor.ctx.timers.get('privateNotesStatus') === timer) {
+            editor.ctx.clearTimer('privateNotesStatus');
+        }
+        if (editor.statusEl && editor.statusEl.textContent === 'Saved') editor.statusEl.textContent = '';
+    }, 1800);
+    editor.ctx.setTimer('privateNotesStatus', timer);
 }
 
 function prksEnqueueWorkPrivateNoteSave(editor) {
@@ -3827,6 +3919,7 @@ function prksBindPrivateNotesField(entityType, entityId, ownerCtx) {
         ctx.clearTimer(editor.timerKey);
         void prksEnqueuePrivateNotesSave(editor);
     };
+    let stopRefusedCheck = null;
     const attached = ctx.registerResource(ticket, {
         kind: 'privateNotesEditor',
         value: editor,
@@ -3834,6 +3927,7 @@ function prksBindPrivateNotesField(entityType, entityId, ownerCtx) {
         dispose: function () {
             ctx.clearTimer(editor.timerKey);
             ctx.clearTimer('privateNotesBusyRetry:' + editor.key);
+            if (typeof stopRefusedCheck === 'function') stopRefusedCheck();
             if (editor._prksBusyRetryStop) {
                 try { editor._prksBusyRetryStop(); } catch (_e) { /* ignore */ }
                 editor._prksBusyRetryStop = null;
@@ -3846,6 +3940,21 @@ function prksBindPrivateNotesField(entityType, entityId, ownerCtx) {
     ta.dataset.prksNotesBound = '1';
     ta.addEventListener('input', schedule);
     ta.addEventListener('blur', blur);
+    if (window.prksSync && typeof window.prksSync.subscribe === 'function') {
+        stopRefusedCheck = window.prksSync.subscribe(function (event) {
+            if (!event || event.acknowledged) return;
+            void prksCheckPrivateNotesRefused(editor).catch(function () {});
+        });
+    }
+    if (editor.dirty && session && !session.retired && session.state === 'drafting') {
+        /* The old field's debounce or busy retry went with it (#1583): this
+         * field arms the ordinary save for the edit no save holds yet. */
+        prksPrivateNotesSetStatus(editor, 'Drafting…');
+        prksPrivateNotesArmSave(editor);
+    } else {
+        /* A remount shows a refused body from the queue: say it is not saved (#1582). */
+        void prksCheckPrivateNotesRefused(editor).catch(function () {});
+    }
     const refreshing = family.refreshPending();
     if (refreshing) {
         void Promise.resolve(refreshing).then(function () {

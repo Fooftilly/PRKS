@@ -8,9 +8,7 @@
  * Two tables below are the contract: STATUS_CLAIMS says what each status text
  * claims and the evidence that claim needs, and EVENTS says when each event
  * may happen and what it does to the user's intent. Every order checks both
- * after every step, and checks convergence when it ends. A claim with a `gap`
- * names an open defect: generated orders accept what master shows, and the
- * defect's own sequence, a `knownDefect`, does not and MUST fail exactly that way.
+ * after every step, and checks convergence when it ends.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
@@ -136,9 +134,6 @@ function startPage() {
 
 let ctx: Ctx | null = null
 
-/** A field was bound again on unsaved text since the last edit: what #1583 strands. */
-let rebound = false
-
 /** The last mid-write unload went while a recovery transaction was open. */
 let openWrite = false
 
@@ -192,7 +187,6 @@ async function routeTo(owner: Ctx, id: string) {
     bindField(owner, id)
     win.prksBindFolderPrivateNotesSync(owner)
     if (id === FOLDER) await win.prksRestoreFolderPrivateNoteRecovery(owner, folder(id))
-    if (id === FOLDER) rebound = unsavedSession()
   } finally {
     opening = false
   }
@@ -202,12 +196,6 @@ function liveEditor(): Editor | null {
   if (!ctx || ctx.destroyed) return null
   const editor = ctx.getResource('privateNotesEditor') as Editor | null
   return editor && editor.entityId === FOLDER && editor.textarea.isConnected ? editor : null
-}
-
-/** The session holds text no durable row holds yet, as `prksPrivateNoteUnsaved` reads it. */
-function unsavedSession(): boolean {
-  const s = liveSession()
-  return !!s && (s.dirty || !!s.promise || ['drafting', 'saving', 'error'].includes(s.state))
 }
 
 function liveSession(): Session | null {
@@ -288,8 +276,6 @@ type World = {
   /** Edits a reload left in Review: kept for the user, never dropped. */
   review: string[]
   trace: EventName[]
-  /** Open defects this order checks without their gap allowance. */
-  strict: Set<string>
   words: number
 }
 
@@ -307,15 +293,13 @@ type Observed = {
 type Claim = {
   claim: string
   holds: (o: Observed) => boolean
-  /** An open defect: what master shows instead. Generated orders accept it; its own sequence does not. */
-  gap?: { issue: string; shows: (o: Observed) => boolean }
 }
 
-const REFUSED = '#1582'
-/** The same defect's second symptom, checked on its own. */
-const REFUSED_STORED = REFUSED + ' stored text'
-
 const carried = (o: Observed) => o.rows.some((r) => r.status === 'pending' && r.payload.value === o.field)
+const refused = (o: Observed) => o.rows.some((r) => r.status === 'conflict' && r.payload.value === o.field)
+
+const REFUSED = 'Not saved: this reminder changed elsewhere. Resolve it in Diagnostics.'
+const REFUSED_OTHER = 'Not saved: the server refused this reminder. Resolve it in Diagnostics.'
 
 /**
  * Status table. Each status the field may show, the claim it makes, and the
@@ -330,18 +314,16 @@ const STATUS_CLAIMS: Record<string, Claim> = {
   'Saved': {
     claim: 'the server holds the shown text, or a queued row will send it',
     holds: (o) => o.field === o.server || carried(o),
-    // Nothing tells the field when its queued row conflicts.
-    gap: { issue: REFUSED, shows: (o) => o.rows.some((r) => r.status === 'conflict' && r.payload.value === o.field) },
   },
   'Still syncing — wait or resolve the conflict in Diagnostics': {
     claim: 'the shown text waits behind an earlier save, unsaved or retrying',
     holds: (o) => o.dirty || o.saving,
   },
   'Could not save': { claim: 'the shown text is not stored', holds: (o) => !carried(o) },
+  [REFUSED]: { claim: 'the server refused the shown text as a conflict', holds: refused },
+  [REFUSED_OTHER]: { claim: 'the server refused the shown text for another reason', holds: refused },
   'Reminders changed elsewhere — copy your text, then reopen this folder': {
     claim: 'the shown text is not saved', holds: (o) => o.field !== o.server && !carried(o),
-    // A refused row of this pane blocks the save of any later text, even the stored one.
-    gap: { issue: REFUSED_STORED, shows: (o) => o.rows.some((r) => r.status === 'conflict') },
   },
 }
 
@@ -421,9 +403,11 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
   conflict: {
     column: 'conflict',
     when: () => !!oldestRow((r) => r.status === 'pending'),
-    run: (w) => {
+    // The field reads the refused row from the queue after the runtime's change event.
+    run: async (w) => {
       w.conflicted = true
       sync.conflict(oldestRow((r) => r.status === 'pending')!.op_id)
+      await settle()
     },
   },
   retry: {
@@ -470,7 +454,6 @@ function fireDebounce() {
 }
 
 function type(w: World, text: string) {
-  rebound = false
   const ta = liveEditor()!.textarea
   ta.value = text
   ta.dispatchEvent(new Event('input', { bubbles: true }))
@@ -495,13 +478,10 @@ function checkClaims(w: World, after: string) {
   const o = observe()
   const row = STATUS_CLAIMS[o.status]
   expect(row, `${after}: status "${o.status}" is not in the status table`).toBeDefined()
-  const known = !!row!.gap && !w.strict.has(row!.gap.issue) && row!.gap.shows(o)
-  expect(row!.holds(o) || known, `${after}: "${o.status}" claims ${row!.claim}; ${JSON.stringify(o)}`).toBe(true)
+  expect(row!.holds(o), `${after}: "${o.status}" claims ${row!.claim}; ${JSON.stringify(o)}`).toBe(true)
   // The field never drops or replaces what the user typed.
   if (o.field !== null) expect(o.field, `${after}: the field lost the newest edit`).toBe(w.typed)
 }
-
-const STRANDED = '#1583'
 
 /** A busy retry still listens for a sync wake; its held fallback timer leaves a stale key behind. */
 function retryArmed(): boolean {
@@ -511,8 +491,8 @@ function retryArmed(): boolean {
 /**
  * Unsaved text with nothing armed to save it. After a refused store write
  * the status says "Could not save", and the user's next edit saves it.
- * Anything else is the open defect: the field holds an edit no save will
- * send until the user blurs, edits or leaves.
+ * Anything else strands the edit: no save sends it until the user blurs,
+ * edits or leaves.
  */
 function stranded(w: World, after: string) {
   const editor = liveEditor()
@@ -525,8 +505,7 @@ function stranded(w: World, after: string) {
   if (!s.dirty && s.state !== 'drafting') return
   // A refused row needs the user: the text waits, by design, for an edit, blur or leave.
   if (liveRows().some((r) => r.status === 'conflict')) return
-  expect(rebound && !w.strict.has(STRANDED), `${after}: the field holds an edit no save is armed for`).toBe(true)
-  editor.textarea.dispatchEvent(new Event('blur'))
+  expect.fail(`${after}: the field holds an edit no save is armed for`)
 }
 
 /** Every remaining save completes, then the server holds the newest edit. */
@@ -565,11 +544,10 @@ async function drain(w: World) {
  */
 async function runOrder(
   next: (w: World, step: number) => EventName | null,
-  strict: string[] = [],
   /** A sequence's own check after each step. */
   onStep: (w: World) => void = () => undefined,
 ): Promise<World> {
-  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict) }
+  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [] }
   ctx = await openFolder()
   checkClaims(w, 'open')
   for (let step = 1; ; step++) {
@@ -670,7 +648,6 @@ beforeEach(() => {
   revision = 5
   heldReads = []
   ctx = null
-  rebound = false
   openWrite = false
   resetPage()
   startPage()
@@ -683,16 +660,6 @@ afterEach(async () => {
   heldReads = []
   await settle()
 })
-
-/**
- * An open defect's sequence. It MUST fail with exactly `failure` until the
- * fix lands; a pass, or any other error, fails the test.
- */
-function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
-  it(name, async () => {
-    await expect(run()).rejects.toThrow(failure)
-  })
-}
 
 describe('Folder Reminders tables', () => {
   it('cover every column of the issue with an event, and weigh every event', () => {
@@ -708,21 +675,31 @@ describe('Folder Reminders sequences', () => {
     expect(observe().status).toBe('Saved')
   })
 
-  // #1582: a refused row still reads as saved. Expected to fail until #1582 lands.
-  knownDefect('#1582 does not say "Saved" for text the server refused',
-    /^edit autosave settle conflict: "Saved" claims the server holds the shown text, or a queued row will send it/,
-    () => runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']), [REFUSED]))
-  knownDefect('#1582 does not call the stored text unsaved after a refused row',
-    /^edit autosave settle conflict cancel autosave settle: "Reminders changed elsewhere — copy your text, then reopen this folder" claims the shown text is not saved/,
-    () => runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'cancel', 'autosave', 'settle']), [REFUSED_STORED]))
+  // #1582: a refused row does not read as saved; it points to Diagnostics.
+  it('#1582 says a refused row is not saved', async () => {
+    let seen = 0
+    await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']), (w) => {
+      if (w.trace.join(' ') !== 'edit autosave settle conflict') return
+      expect(observe().status).toBe(REFUSED)
+      seen += 1
+    })
+    expect(seen).toBe(1)
+  })
+  it('#1582 does not call the stored text changed elsewhere after a refused row', async () => {
+    let seen = 0
+    await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'cancel', 'autosave', 'settle']), (w) => {
+      if (w.trace.join(' ') !== 'edit autosave settle conflict cancel autosave settle') return
+      expect(observe().status).not.toBe('Reminders changed elsewhere — copy your text, then reopen this folder')
+      seen += 1
+    })
+    expect(seen).toBe(1)
+  })
 
-  // #1583: a field bound again on unsaved text arms no save. Expected to fail until #1583 lands.
-  knownDefect('#1583 arms the save of an unsaved edit after a same-Folder refresh',
-    /^edit owner-replaced \(drain\): the field holds an edit no save is armed for/,
-    () => runOrder(fixed(['edit', 'owner-replaced']), [STRANDED]))
-  knownDefect('#1583 arms the save of an unsaved edit after a leave and return',
-    /^edit autosave settle send-fails edit autosave settle navigate \(drain\): the field holds an edit no save is armed for/,
-    () => runOrder(fixed(['edit', 'autosave', 'settle', 'send-fails', 'edit', 'autosave', 'settle', 'navigate']), [STRANDED]))
+  // #1583: a field bound again on unsaved text arms the ordinary save.
+  it('#1583 arms the save of an unsaved edit after a same-Folder refresh', () =>
+    runOrder(fixed(['edit', 'owner-replaced'])))
+  it('#1583 arms the save of an unsaved edit after a leave and return', () =>
+    runOrder(fixed(['edit', 'autosave', 'settle', 'send-fails', 'edit', 'autosave', 'settle', 'navigate'])))
 
   // #534: text typed within the save debounce before a reload or tab close
   // comes back in the same field without Review, and is saved.
@@ -738,7 +715,7 @@ describe('Folder Reminders sequences', () => {
 
   it('measures an edit on the base it was typed on after another pane\'s save lands', async () => {
     ctx = await openFolder()
-    const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set() }
+    const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [] }
     type(w, SAVED + ' mine')
     // Another pane's row for this field is acknowledged: the observed base moves to revision 6.
     sync.ack(sync.foreign(FOLDER, 'private_notes', 'Other', 5).op_id, ++revision)
@@ -756,7 +733,7 @@ describe('Folder Reminders sequences', () => {
 
   it('says "Could not save" when the queue refuses the write, and saves on the next edit', async () => {
     let refused = 0
-    await runOrder(fixed(['edit', 'store-fails', 'settle', 'edit', 'autosave', 'settle', 'ack']), [], (w) => {
+    await runOrder(fixed(['edit', 'store-fails', 'settle', 'edit', 'autosave', 'settle', 'ack']), (w) => {
       if (w.trace.join(' ') !== 'edit store-fails settle') return
       expect(observe().status).toBe('Could not save')
       refused += 1
