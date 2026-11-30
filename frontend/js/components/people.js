@@ -534,6 +534,11 @@ const PRKS_PERSON_DRAFT_FIELDS = {
     'pd-links-other': 'links_other',
 };
 
+const PRKS_PERSON_DISCARD_CONFIRM = Object.freeze({
+    title: 'Discard profile changes?',
+    message: 'Your unsaved Person profile changes will be discarded.',
+});
+
 /**
  * Person profile leave answer. Captures the open editor and asks
  * prksPersonProfileDraftIsDirty. The styled confirm stays Keep editing /
@@ -562,10 +567,7 @@ function prksAssessPersonProfileLeave(ctx) {
     if (typeof prksConfirmUnsavedRouteLeave !== 'function') {
         return { status: 'rejected-unsaved-edit', feature: 'person-profile' };
     }
-    return prksConfirmUnsavedRouteLeave({
-        title: 'Discard profile changes?',
-        message: 'Your unsaved Person profile changes will be discarded.',
-    }).then(function (ok) {
+    return prksConfirmUnsavedRouteLeave(PRKS_PERSON_DISCARD_CONFIRM).then(function (ok) {
         return ok ? null : { status: 'rejected-unsaved-edit', feature: 'person-profile' };
     });
 }
@@ -623,8 +625,16 @@ function openPersonProfileEdit() {
     prksApplyPersonPanelOfflineState(ctx);
 }
 
-function closePersonProfileEdit() {
+/* Panel Done. A dirty draft closes only after Discard changes (#403). */
+async function closePersonProfileEdit() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    const draft = ctx && ctx.ui ? ctx.ui.personProfileDraft : null;
+    if (draft && prksPersonProfileSessionDirty(ctx, draft)) {
+        const discard = typeof prksConfirmUnsavedRouteLeave === 'function' &&
+            await prksConfirmUnsavedRouteLeave(PRKS_PERSON_DISCARD_CONFIRM);
+        /* The answer belongs to this draft only; a replaced or closed editor is not closed again. */
+        if (!discard || ctx.destroyed || ctx.ui.personProfileDraft !== draft) return;
+    }
     if (ctx && ctx.ui) {
         const current = Number(ctx.ui.personEditSession);
         ctx.ui.personEditSession = (Number.isFinite(current) ? current : 0) + 1;
