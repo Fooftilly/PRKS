@@ -7,9 +7,7 @@
  * Two tables below are the contract: STATUS_CLAIMS says what each status text
  * claims and the evidence that claim needs, and EVENTS says when each event
  * may happen and what it does to the user's intent. Every order checks both
- * after every step, and checks convergence when it ends. A claim with a `gap`
- * names an open defect: generated orders accept what master shows, and the
- * defect's own sequence, a `knownDefect`, does not and MUST fail exactly that way.
+ * after every step, and checks convergence when it ends.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
@@ -249,8 +247,6 @@ type World = {
   /** Edits a reload left in Review: kept for the user, never dropped. */
   review: string[]
   trace: EventName[]
-  /** Open defects this order checks without their gap allowance. */
-  strict: Set<string>
   words: number
 }
 
@@ -266,12 +262,12 @@ type Observed = {
 }
 
 const NOT_SAVED = 'Not saved: this note changed elsewhere. Edit to save it again.'
+const REFUSED = 'Not saved: this note changed elsewhere. Resolve it in Diagnostics.'
+const REFUSED_OTHER = 'Not saved: the server refused this note. Resolve it in Diagnostics.'
 
 type Claim = {
   claim: string
   holds: (o: Observed) => boolean
-  /** An open defect: what master shows instead. Generated orders accept it; its own sequence does not. */
-  gap?: { issue: string; shows: (o: Observed) => boolean }
 }
 
 /**
@@ -286,15 +282,20 @@ const STATUS_CLAIMS: Record<string, Claim> = {
   'Waiting to sync': {
     claim: 'the shown body is queued and will sync',
     holds: (o) => o.server === o.editor || o.rows.some((r) => r.status === 'pending' && r.payload.text === o.editor),
-    // The sync runtime emits no Research Notes event when a row conflicts.
-    gap: { issue: '#609', shows: (o) => o.rows.some((r) => r.status === 'conflict' && r.payload.text === o.editor) },
   },
   'All changes saved': {
     claim: 'the server holds the shown body and nothing queued will change it',
     holds: (o) => o.editor === o.server && o.rows.every((r) => r.status === 'conflict' || r.payload.text === o.editor),
   },
   'Still syncing — wait or resolve the conflict in Diagnostics': { claim: 'the shown body waits behind an earlier save', holds: () => true },
-  'This note needs a decision in Diagnostics': { claim: 'a save conflicts', holds: (o) => o.rows.some((r) => r.status === 'conflict') },
+  [REFUSED]: {
+    claim: 'the server refused the shown body as a conflict',
+    holds: (o) => o.rows.some((r) => r.status === 'conflict' && r.payload.text === o.editor),
+  },
+  [REFUSED_OTHER]: {
+    claim: 'the server refused the shown body for another reason',
+    holds: (o) => o.rows.some((r) => r.status === 'conflict' && r.payload.text === o.editor),
+  },
   [NOT_SAVED]: { claim: 'the shown body is not saved and waits for an edit', holds: (o) => o.editor !== o.server },
 }
 
@@ -363,9 +364,11 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
   conflict: {
     column: 'conflict',
     when: () => !!oldestRow((r) => r.status === 'pending'),
-    run: (w) => {
+    // The editor reads the refused row from the queue after the runtime's change event.
+    run: async (w) => {
       w.conflicted = true
       sync.conflict(oldestRow((r) => r.status === 'pending')!.op_id)
+      await settle()
     },
   },
   retry: {
@@ -429,8 +432,7 @@ function checkClaims(w: World, after: string) {
   const o = observe()
   const row = STATUS_CLAIMS[o.status]
   expect(row, `${after}: status "${o.status}" is not in the status table`).toBeDefined()
-  const known = !!row!.gap && !w.strict.has(row!.gap.issue) && row!.gap.shows(o)
-  expect(row!.holds(o) || known, `${after}: "${o.status}" claims ${row!.claim}; ${JSON.stringify(o)}`).toBe(true)
+  expect(row!.holds(o), `${after}: "${o.status}" claims ${row!.claim}; ${JSON.stringify(o)}`).toBe(true)
   // The editor never drops or replaces what the user typed.
   if (o.editor !== null) {
     expect(o.editor, `${after}: editor lost the newest edit`).toBe(w.typed)
@@ -456,8 +458,8 @@ async function drain(w: World) {
  * Runs one order. `next` names each event in turn; a fixed order requires
  * every event to be possible, a generated one picks only possible events.
  */
-async function runOrder(next: (w: World, step: number) => EventName | null, strict: string[] = []): Promise<World> {
-  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [], strict: new Set(strict) }
+async function runOrder(next: (w: World, step: number) => EventName | null): Promise<World> {
+  const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [] }
   ctx = await openWork()
   checkClaims(w, 'open')
   for (let step = 1; ; step++) {
@@ -564,16 +566,6 @@ afterEach(async () => {
   await settle()
 })
 
-/**
- * An open defect's sequence. It MUST fail with exactly `failure` until the
- * fix lands; a pass, or any other error, fails the test.
- */
-function knownDefect(name: string, failure: RegExp, run: () => Promise<unknown>) {
-  it(name, async () => {
-    await expect(run()).rejects.toThrow(failure)
-  })
-}
-
 describe('Research Notes tables', () => {
   it('cover every column of the issue with an event, and weigh every event', () => {
     const columns = new Set(Object.values(EVENTS).map((event) => event.column))
@@ -595,10 +587,97 @@ describe('Research Notes defect sequences', () => {
     expect(observe().status).not.toBe(NOT_SAVED)
   })
 
-  // #609: a refused save still read as queued. Expected to fail until #609 lands.
-  knownDefect('#609 does not say "Waiting to sync" for a body the server refused',
-    /^edit autosave settle conflict: "Waiting to sync" claims the shown body is queued and will sync/,
-    () => runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']), ['#609']))
+  // #609: a refused save read as "Waiting to sync", and after a reload the
+  // refused body came back with no status.
+  it('#609 says a body the server refused is not saved', async () => {
+    await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict', 'settle']))
+    expect(observe().status).toBe(REFUSED)
+  })
+  // The refusal arrives while the save call still settles; the settle paint must not hide it.
+  it('#609 says a body refused before its save settled is not saved', async () => {
+    await runOrder(fixed(['edit', 'autosave', 'conflict']))
+    expect(observe().status).toBe(REFUSED)
+  })
+  // The same, with a same-Work remount while the save settles: the new editor must not keep the save's status.
+  it('#609 says a body refused before its save settled is not saved after a remount', async () => {
+    const w = await runOrder(fixed([]))
+    const save = win.prksSaveWorkNoteDurably as (...args: unknown[]) => Promise<unknown>
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    win.prksSaveWorkNoteDurably = async (...args: unknown[]) => {
+      const saved = await save(...args)
+      await gate
+      return saved
+    }
+    try {
+      await EVENTS.edit.run(w)
+      await EVENTS.autosave.run(w)
+      await settle()
+      await EVENTS['owner-replaced'].run(w)
+      sync.conflict(oldestRow((r) => r.status === 'pending')!.op_id)
+      await settle()
+      release()
+      await settle()
+    } finally {
+      win.prksSaveWorkNoteDurably = save
+    }
+    expect(observe().status).toBe(REFUSED)
+  })
+  // A refusal that is not a revision conflict, such as a Work deleted on the server.
+  it('#609 names a refusal that is not a conflict, live and after a reload', async () => {
+    const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
+    const refused = sync.rows().find((r) => r.status === 'conflict')!
+    Object.assign(refused, { server_result: { code: 'ENTITY_NOT_FOUND' } })
+    sync.changed()
+    await settle()
+    expect(observe().status).toBe(REFUSED_OTHER)
+    await EVENTS.reload.run(w)
+    expect(observe().status).toBe(REFUSED_OTHER)
+  })
+  // An unreadable queue proves nothing: the warning stays until a read succeeds.
+  it('#609 keeps the warning while the queue cannot be read', async () => {
+    const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
+    const listOperations = sync.store.listOperations
+    sync.store.listOperations = () => Promise.reject(new Error('unreadable'))
+    try {
+      sync.changed()
+      await settle()
+      expect(observe().status).toBe(REFUSED)
+    } finally {
+      sync.store.listOperations = listOperations
+    }
+    const rows = sync.rows()
+    const refused = rows.find((r) => r.status === 'conflict')!
+    rows.splice(rows.indexOf(refused), 1)
+    ;(win.prksResearchNotesConflictDiscarded as (op: NoteRow) => void)(refused)
+    sync.changed()
+    await settle()
+    while (heldReads.length) await EVENTS.read.run(w)
+    expect(observe().status).toBe('')
+  })
+  // Diagnostics "Discard local change": the row goes and the editor rereads the note.
+  it('#609 drops the warning once Diagnostics discards the refused row', async () => {
+    const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
+    expect(observe().status).toBe(REFUSED)
+    const rows = sync.rows()
+    const refused = rows.find((r) => r.status === 'conflict')!
+    rows.splice(rows.indexOf(refused), 1)
+    ;(win.prksResearchNotesConflictDiscarded as (op: NoteRow) => void)(refused)
+    sync.changed()
+    await settle()
+    while (heldReads.length) await EVENTS.read.run(w)
+    expect(observe().editor).toBe(server.text)
+    expect(observe().status).toBe('')
+  })
+  // The editor mounts on the refused body with no sync event to come.
+  for (const leave of ['reload', 'close-tab', 'navigate'] as const) {
+    it(`#609 still says a refused body is not saved after a ${leave}`, async () => {
+      const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
+      await EVENTS[leave].run(w)
+      expect(observe().editor).not.toBe(server.text)
+      expect(observe().status).toBe(REFUSED)
+    })
+  }
 
   // An unsent edit undone after a same-Work refresh came back on reload: the
   // refresh split the lineage, and the old lineage kept the undone body.
