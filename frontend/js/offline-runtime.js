@@ -739,9 +739,10 @@
          * Work from -- and a partial write is reported as failure so the
          * caller keeps the durable operation and replays it.
          */
-        async function reconcileWorkField(result) {
+        async function reconcileWorkField(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const id = result.work_id;
+            const entityValue = root.prksWorkFieldToEntity(result.field, result.value);
             const kinds = ['work', 'work-metadata-state'];
             const tokens = kinds.map(function (kind) {
                 const token = currentEntityGeneration(kind, id) + 1;
@@ -756,9 +757,7 @@
                     !root.prksIsWorkMetadataStateShape(state, id)) return false;
                 const entry = state.fields[result.field];
                 if (!entry) return false;
-                // An acknowledgement older than what the cache already holds
-                // has been superseded; applying it would move the field back.
-                if (entry.revision > result.server_revision) return true;
+                if (superseded(result.server_revision, entry.revision)) return true;
                 // The projection's shape belongs to work-metadata-state.js: a
                 // byte-limited field keeps its revision ONLY, and writing a
                 // value here would make the cached projection fail its own
@@ -773,8 +772,24 @@
              * integer 3. `prksProjectionFieldPatch` performs the same
              * conversion for browse rows through the projection transform;
              * this is it for the record itself. */
-            if (work) work[result.field] = root.prksWorkFieldToEntity(result.field, result.value);
-            const values = [work, state];
+            let held = work;
+            if (work) {
+                const plan = reconcileCore.planAck({
+                    ackRevision: result.server_revision,
+                    agrees: work[result.field] === entityValue,
+                    observedOrder: readOrderOf(snapshots[0]),
+                    operationOrder: operationOrderOf(op),
+                });
+                if (plan === 'unproven') {
+                    if (!await dropUnprovenEntity('work', id)) return false;
+                    held = null;
+                } else if (plan === 'apply') {
+                    work[result.field] = entityValue;
+                } else {
+                    held = null;
+                }
+            }
+            const values = [held, state];
             /* Each record keeps the order of the read behind it: one patched
              * field does not make the rest of the record fresh, and a later
              * ACK (a Tag link, a note) proves its order from that read. */
@@ -782,9 +797,28 @@
                 if (values[i] && !await cacheEntityIfCurrent(kinds[i], id, values[i], tokens[i],
                     readOrderOf(snapshots[i]))) return false;
             }
-            if (!await reconcileFieldProjections(result)) return false;
-            if (!await reconcileEmbeddedSummaries(result)) return false;
-            return reconcileWorkReferences(result);
+            if (!await reconcileFieldProjections(result, op)) return false;
+            if (!await reconcileEmbeddedSummaries(result, op)) return false;
+            return reconcileWorkReferences(result, op);
+        }
+
+        /* Patch one cached record that embeds Work rows under the shared
+         * ordering rule: written when its read predates `op`, dropped when
+         * that cannot be proven. `patch(value)` patches in place; `agrees`
+         * says the value already holds the ACK. */
+        async function patchEmbeddingEntity(kind, envelope, result, op, agrees, patch) {
+            const plan = reconcileCore.planAck({
+                ackRevision: result.server_revision,
+                agrees: agrees(envelope.value),
+                observedOrder: readOrderOf(envelope),
+                operationOrder: operationOrderOf(op),
+            });
+            if (plan === 'unproven') return dropUnprovenEntity(kind, envelope.id);
+            if (plan !== 'apply') return true;
+            patch(envelope.value);
+            const entityToken = currentEntityGeneration(kind, envelope.id) + 1;
+            entityCoherence.set(entityKey(kind, envelope.id), entityToken);
+            return cacheEntityIfCurrent(kind, envelope.id, envelope.value, entityToken, readOrderOf(envelope));
         }
 
         /* Cached Folder, Person and Playlist details embed Work SUMMARIES, so a
@@ -1427,7 +1461,7 @@
                 'private_note_revision', false);
         }
 
-        async function reconcileWorkReferences(result) {
+        async function reconcileWorkReferences(result, op) {
             const kinds = root.PRKS_WORK_REFERENCE_KINDS || [];
             for (const kind of kinds) {
                 const patches = root.prksWorkReferencePatches(kind, result.field, result.value);
@@ -1441,59 +1475,70 @@
                 // FAILED read is not the same answer and must not retire the
                 // operation.
                 if (!Array.isArray(cached)) return false;
-                for (const row of cached) {
-                    if (!row || !row.value) continue;
-                    let touched = false;
+                const each = function (value, visit) {
                     for (const patch of patches) {
-                        const rows = row.value[patch.path];
+                        const rows = value[patch.path];
                         if (!Array.isArray(rows)) continue;
                         rows.forEach(function (item, index) {
                             if (!item || item[patch.key] !== result.work_id) return;
                             if (patch.accepts && !patch.accepts(item)) return;
-                            rows[index] = Object.assign({}, item, { [patch.column]: patch.value });
-                            touched = true;
+                            visit(patch, rows, item, index);
                         });
                     }
-                    if (!touched) continue;
-                    const entityToken = currentEntityGeneration(kind, row.id) + 1;
-                    entityCoherence.set(entityKey(kind, row.id), entityToken);
-                    if (!await cacheEntityIfCurrent(kind, row.id, row.value, entityToken, readOrderOf(row))) return false;
+                };
+                for (const row of cached) {
+                    if (!row || !row.value) continue;
+                    let named = false;
+                    each(row.value, function () { named = true; });
+                    if (!named) continue;
+                    if (!await patchEmbeddingEntity(kind, row, result, op,
+                        function (value) {
+                            let holds = true;
+                            each(value, function (patch, _rows, item) {
+                                if (item[patch.column] !== patch.value) holds = false;
+                            });
+                            return holds;
+                        },
+                        function (value) {
+                            each(value, function (patch, rows, item, index) {
+                                rows[index] = Object.assign({}, item, { [patch.column]: patch.value });
+                            });
+                        })) return false;
                 }
             }
             return true;
         }
 
-        async function reconcileEmbeddedSummaries(result) {
+        async function reconcileEmbeddedSummaries(result, op) {
             const fields = root.PRKS_WORK_SUMMARY_FIELDS || [];
             if (fields.indexOf(result.field) === -1) return true;
             for (const spec of SUMMARY_ENTITIES) {
-                if (!await reconcileSummaryKind(result, spec)) return false;
+                if (!await reconcileSummaryKind(result, spec, op)) return false;
             }
             return true;
         }
 
-        async function reconcileSummaryKind(result, spec) {
+        async function reconcileSummaryKind(result, spec, op) {
             if (typeof store.getEntitiesByKind !== 'function') return true;
             const token = advanceDomainGeneration(spec.domain);
             const cached = await store.getEntitiesByKind(spec.kind).catch(function () { return null; });
             // Nothing cached of this kind is nothing to reconcile, not a
             // failure -- and one field is never enough to invent a snapshot.
             if (!Array.isArray(cached)) return false;
+            const value = root.prksWorkFieldToEntity(result.field, result.value);
+            const named = summary => !!summary && summary.id === result.work_id;
             for (const row of cached) {
                 if (!row || !row.value) continue;
                 const summaries = spec.rows(row.value);
-                if (!Array.isArray(summaries)) continue;
-                let touched = false;
-                summaries.forEach(function (summary, index) {
-                    if (!summary || summary.id !== result.work_id) return;
-                    summaries[index] = Object.assign({}, summary,
-                        { [result.field]: root.prksWorkFieldToEntity(result.field, result.value) });
-                    touched = true;
-                });
-                if (!touched) continue;
-                const entityToken = currentEntityGeneration(spec.kind, row.id) + 1;
-                entityCoherence.set(entityKey(spec.kind, row.id), entityToken);
-                if (!await cacheEntityIfCurrent(spec.kind, row.id, row.value, entityToken, readOrderOf(row))) return false;
+                if (!Array.isArray(summaries) || !summaries.some(named)) continue;
+                if (!await patchEmbeddingEntity(spec.kind, row, result, op,
+                    held => spec.rows(held).every(summary => !named(summary) || summary[result.field] === value),
+                    function (held) {
+                        const rows = spec.rows(held);
+                        rows.forEach(function (summary, index) {
+                            if (named(summary)) rows[index] = Object.assign({}, summary, { [result.field]: value });
+                        });
+                    })) return false;
             }
             return true;
         }
@@ -1514,7 +1559,7 @@
             'recent': RECENT_LIST_KEY,
         };
 
-        async function reconcileFieldProjections(result) {
+        async function reconcileFieldProjections(result, op) {
             const projections = (root.PRKS_SYNCED_WORK_FIELD_PROJECTIONS || {})[result.field] || [];
             for (const domain of projections) {
                 const listKey = FIELD_PROJECTION_LISTS[domain];
@@ -1522,28 +1567,23 @@
                 // and skipping it would leave that list serving a value the
                 // server no longer holds -- exactly the drift this reconciles.
                 if (!listKey) return false;
-                if (!await reconcileProjectionList(result, domain, listKey)) return false;
+                if (!await reconcileProjectionList(result, domain, listKey, op)) return false;
             }
             return true;
         }
 
-        async function reconcileProjectionList(result, domain, listKey) {
-            const token = advanceDomainGeneration(domain);
-            const cached = await store.getList(listKey).catch(function () { return null; });
-            // No snapshot is nothing to reconcile, not a failure: one field is
-            // not enough to invent a catalog from, and the next authoritative
-            // fetch carries the value anyway.
-            if (!cached) return true;
-            const rows = cached.value;
-            if (!Array.isArray(rows)) return false;
-            if (!rows.some(row => row && row.id === result.work_id)) return true;
+        async function reconcileProjectionList(result, domain, listKey, op) {
             // The SAME derivation the overlay used, so the row does not visibly
             // change at acknowledgement.
             const patch = root.prksProjectionFieldPatch(domain, result.field, result.value);
-            if (!patch) return true;
-            const merged = rows.map(row => (row && row.id === result.work_id
-                ? Object.assign({}, row, patch) : row));
-            return cacheListForDomain(listKey, merged, domain, token, readOrderOf(cached));
+            const named = row => !!row && row.id === result.work_id;
+            // No snapshot or no row is nothing to reconcile, not a failure:
+            // one field is not enough to invent a catalog from, and the next
+            // authoritative fetch carries the value anyway.
+            return patchProvenList(listKey, domain, result.server_revision, op,
+                rows => !patch || rows.every(row => !named(row) ||
+                    Object.keys(patch).every(column => row[column] === patch[column])),
+                rows => rows.map(row => (named(row) ? Object.assign({}, row, patch) : row)));
         }
 
         /* Reconcile an acknowledged open event into the cached Recent list.
@@ -4170,7 +4210,7 @@
         prksOfflinePeekEntity: prksOfflinePeekEntity,
         prksOfflineReconcileWorkTag: (result, op) => production.reconcileWorkTag(result, op),
         prksOfflineReconcileFolderTag: (result, op) => production.reconcileFolderTag(result, op),
-        prksOfflineReconcileWorkField: result => production.reconcileWorkField(result),
+        prksOfflineReconcileWorkField: (result, op) => production.reconcileWorkField(result, op),
         prksOfflineReconcileWorkSource: (result, op) => production.reconcileWorkSource(result, op),
         prksOfflineReconcileWorkNote: (result, op) => production.reconcileWorkNote(result, op),
         prksOfflineReconcilePrivateNote: (result, op) =>

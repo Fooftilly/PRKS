@@ -16,6 +16,15 @@
      * keep the same durable-first contract, always. */
     const unreadable = 'Local changes could not be read from browser storage. Bibliographic editing is temporarily unavailable.';
 
+    /* Looked up at use: tests may load the core after this file. */
+    function reconcileCore() {
+        return root.prksSyncReconcile ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./sync-reconcile.js') : null);
+    }
+    const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
+        ? root.prksOfflineOperationOrder(op) : null;
+
     function live(ctx, state) {
         return ctx && !ctx.destroyed && ctx.generation === state.generation &&
             ctx.getEntity('work') && ctx.getEntity('work').id === state.workId &&
@@ -362,13 +371,11 @@
 
     /* An acknowledgement moves both the cached Work and the observed base this
      * editor measures its next save against. */
-    function acceptAck(ctx, state, ack) {
+    function acceptAck(ctx, state, ack, op) {
         if (!live(ctx, state) || ack.work_id !== state.workId) return;
         state.readVersion = (state.readVersion || 0) + 1;
         const entry = state.observed && state.observed.fields[ack.field];
-        if (entry && entry.revision > ack.server_revision) return;
-        const work = ctx.getEntity('work');
-        ctx.setEntity('work', Object.assign({}, work, { [ack.field]: ack.value }));
+        if (applyFieldAck(ctx, ack, op, entry ? entry.revision : null) === 'superseded') return;
         // Same helper as the cached reconciliation, so the live editor and the
         // cached projection cannot disagree about this field's shape.
         if (entry) {
@@ -395,12 +402,36 @@
         if (input && document.activeElement !== input) input.value = ack.value;
     }
 
+    /* One field ACK into this owner's Work under `applyOwnerAck`. An
+     * unproven Work takes only this field from a fresh read, so another
+     * family's newer value on the held Work survives. The editor's observed
+     * base is not moved by that read. */
+    function applyFieldAck(ctx, ack, op, heldRevision) {
+        return reconcileCore().applyOwnerAck({
+            ackRevision: ack.server_revision,
+            heldRevision,
+            operationOrder: operationOrder(op),
+        }, {
+            get: () => {
+                const work = ctx.getEntity('work');
+                return work && work.id === ack.work_id ? work : null;
+            },
+            set: value => ctx.setEntity('work', value),
+            agrees: work => work[ack.field] === ack.value,
+            patch: work => Object.assign({}, work, { [ack.field]: ack.value }),
+            /* Fresh, never joined: an older in-flight GET could hold the
+             * field from before another device's save. */
+            read: () => root.prksOfflineReadEntity('work', ack.work_id,
+                '/api/works/' + encodeURIComponent(ack.work_id),
+                { validate: value => !!value && value.id === ack.work_id, requestPolicy: { dedupe: false } }),
+            merge: (held, read) => Object.assign({}, held, { [ack.field]: read[ack.field] }),
+        });
+    }
+
     /** Entity-only field acknowledgement for a parked owner. No observed base, no paint. */
-    function applyWorkMetadataEntityAck(ctx, ack) {
-        if (!ctx || !ack || !ack.field) return;
-        const work = ctx.getEntity('work');
-        if (!work || work.id !== ack.work_id) return;
-        ctx.setEntity('work', Object.assign({}, work, { [ack.field]: ack.value }));
+    function applyWorkMetadataEntityAck(ctx, ack, op) {
+        if (!ctx || !ack || !ack.field || !Number.isSafeInteger(ack.server_revision)) return;
+        applyFieldAck(ctx, ack, op, null);
     }
 
     async function prepare(ctx, state) {
@@ -454,7 +485,7 @@
             }
             stops.sync = root.prksSync.subscribe(event => {
                 if (event.acknowledged && event.operation === 'SET_WORK_METADATA_FIELD') {
-                    acceptAck(ctx, next, root.prksEffectiveMetadataAck(event.acknowledged, event.op));
+                    acceptAck(ctx, next, root.prksEffectiveMetadataAck(event.acknowledged, event.op), event.op);
                 }
                 void safePaint(ctx, next);
             });
@@ -594,9 +625,9 @@
                 const ack = { work_id: state.workId, field: op.payload.field,
                     value: result.current_value, server_revision: result.current_revision,
                     changed: false, code: 'ACKNOWLEDGED' };
-                if (!await root.prksOfflineReconcileWorkField(ack)) throw new Error();
+                if (!await root.prksOfflineReconcileWorkField(ack, op)) throw new Error();
                 if (!still() || !live(ctx, state)) return;
-                acceptAck(ctx, state, ack);
+                acceptAck(ctx, state, ack, op);
             } else if (!apply) {
                 if (!still() || !live(ctx, state)) return;
                 root.prksOfflineMarkEntityChanged('work', state.workId);

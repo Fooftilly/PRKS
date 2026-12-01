@@ -206,7 +206,7 @@
                 ? root.prksEffectiveMetadataAck(ack, event.op)
                 : ack;
             if (typeof root.prksApplyWorkMetadataEntityAck === 'function') {
-                root.prksApplyWorkMetadataEntityAck(ctx, effective);
+                root.prksApplyWorkMetadataEntityAck(ctx, effective, event.op);
             }
         }
     }

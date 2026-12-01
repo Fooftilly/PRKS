@@ -624,7 +624,7 @@
 
     const handler = {
         isResult, terminal,
-        reconcile: (data, op) => root.prksOfflineReconcileWorkField(effectiveAck(data, op)),
+        reconcile: (data, op) => root.prksOfflineReconcileWorkField(effectiveAck(data, op), op),
     };
 
     /* ---- synchronous pending-value snapshot ----
