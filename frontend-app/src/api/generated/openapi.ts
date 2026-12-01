@@ -1753,6 +1753,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge this Work into another
+         * @description One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations that name this Work are refused WORK_MERGED.
+         */
+        post: operations["mergeWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/merge-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What merging this Work into another changes */
+        post: operations["previewWorkMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/metadata-state": {
         parameters: {
             query?: never;
@@ -3457,6 +3498,140 @@ export interface components {
             snippet: string;
             /** Start */
             start: number;
+        };
+        MergeCitations: {
+            /** Arguments */
+            arguments: components["schemas"]["MergeNamed"][];
+            /** Collapsed */
+            collapsed: components["schemas"]["MergeCollapsedCitation"][];
+        };
+        MergeCollapsedCitation: {
+            /** Argument Id */
+            argument_id: string;
+            /** Pages */
+            pages: string;
+        };
+        MergeFrozenValue: {
+            /**
+             * Choice
+             * @description Optional choice name; ``target`` lets the Version inherit ``target_value``.
+             */
+            choice: string;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "title" | "abstract";
+            /** Manifestation Id */
+            manifestation_id: string;
+            /** Target Value */
+            target_value: string;
+            /** Value */
+            value: string;
+        };
+        MergeNamed: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        MergeNote: {
+            /** Chars */
+            chars: number;
+            /**
+             * Excerpt
+             * @description The first 200 characters.
+             */
+            excerpt: string;
+        };
+        MergeNotes: {
+            source: components["schemas"]["MergeNote"];
+            target: components["schemas"]["MergeNote"];
+        };
+        MergePlace: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        MergePlaces: {
+            source: components["schemas"]["MergePlace"] | null;
+            target: components["schemas"]["MergePlace"] | null;
+        };
+        MergeRole: {
+            /** Name */
+            name: string;
+            /** Person Id */
+            person_id: string;
+            /** Role Type */
+            role_type: string;
+        };
+        MergeRoleCollision: {
+            /** Name */
+            name: string;
+            /** Person Id */
+            person_id: string;
+            /** Role Type */
+            role_type: string;
+            /** Source Credit */
+            source_credit: string | null;
+            /** Target Credit */
+            target_credit: string | null;
+        };
+        MergeRoles: {
+            /** Collapsed */
+            collapsed: components["schemas"]["MergeRole"][];
+            /** Collisions */
+            collisions: components["schemas"]["MergeRoleCollision"][];
+            /** Moved */
+            moved: components["schemas"]["MergeRole"][];
+        };
+        MergeShownValue: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "title" | "abstract";
+            /** Manifestation Id */
+            manifestation_id: string;
+            /** Target Value */
+            target_value: string;
+        };
+        MergeSides: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        MergeTags: {
+            /** Added */
+            added: components["schemas"]["MergeNamed"][];
+            /** Collapsed */
+            collapsed: components["schemas"]["MergeNamed"][];
+        };
+        MergeVersions: {
+            /** Files */
+            files: number;
+            /**
+             * Frozen
+             * @description Inherited values each moved Version keeps as its own.
+             */
+            frozen: components["schemas"]["MergeFrozenValue"][];
+            /** Moved */
+            moved: number;
+            /**
+             * Shows Target
+             * @description Empty inherited values: the Version shows the target's.
+             */
+            shows_target: components["schemas"]["MergeShownValue"][];
+            /** Version Credits */
+            version_credits: number;
+        };
+        MergeWorkRef: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** @description A field measured in bytes: its revision alone, never its value. */
         MetadataFieldRevision: {
@@ -5972,6 +6147,11 @@ export interface components {
             manifestation_count: number;
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
+            /**
+             * Merged From
+             * @description The id asked for, when it was merged into this Work; left out otherwise.
+             */
+            merged_from?: string;
             /** Pages */
             pages: string | null;
             /** Playlist Id */
@@ -6036,6 +6216,82 @@ export interface components {
             revision: number;
             /** Work Id */
             work_id: string;
+        };
+        WorkMerged: {
+            /** Manifestations Moved */
+            manifestations_moved: number;
+            /**
+             * Status
+             * @constant
+             */
+            status: "merged";
+            /** Target Work Id */
+            target_work_id: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description What merging the source into the target changes, as the user confirms it. */
+        WorkMergePreview: {
+            author_text: components["schemas"]["MergeSides"];
+            /**
+             * Blocked
+             * @description Why the merge cannot run yet; empty when it can.
+             */
+            blocked: string[];
+            /**
+             * Choices
+             * @description The decisions the merge needs an answer for.
+             */
+            choices: ("folder" | "playlist" | "status" | "author_text" | "note:research" | "note:private")[];
+            citations: components["schemas"]["MergeCitations"];
+            /** Declined Duplicates */
+            declined_duplicates: number;
+            folder: components["schemas"]["MergePlaces"];
+            /** Imported Items */
+            imported_items: number;
+            /** Notes */
+            notes: {
+                [key: string]: components["schemas"]["MergeNotes"];
+            };
+            /** Plan Token */
+            plan_token: string;
+            playlist: components["schemas"]["MergePlaces"];
+            roles: components["schemas"]["MergeRoles"];
+            source: components["schemas"]["MergeWorkRef"];
+            status: components["schemas"]["MergeSides"];
+            tags: components["schemas"]["MergeTags"];
+            target: components["schemas"]["MergeWorkRef"];
+            versions: components["schemas"]["MergeVersions"];
+        };
+        WorkMergePreviewRequest: {
+            /** Target Work Id */
+            target_work_id: string;
+        };
+        /** @description A refused merge: its ``code`` and the pair. */
+        WorkMergeRefusal: {
+            /** Code */
+            code: string;
+            /** Error */
+            error: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description ``POST /api/works/:id/merge``: the plan the user confirmed, and an answer per decision. */
+        WorkMergeRequest: {
+            /**
+             * Choices
+             * @description One answer per name in the preview's ``choices``; ``both`` joins the two notes. A frozen Version value's ``choice`` may also be answered: ``target`` lets the Version inherit the target's value, ``source`` (the default) keeps its own.
+             */
+            choices?: {
+                [key: string]: "source" | "target" | "both";
+            };
+            /**
+             * Plan Token
+             * @description The preview's ``plan_token``.
+             */
+            plan_token: string;
+            /** Target Work Id */
+            target_work_id: string;
         };
         /** @description Every synchronized field (``metadata_rules.SYNCED_FIELDS``), each one present. */
         WorkMetadataFields: {
@@ -6575,6 +6831,22 @@ export type Materialization = components['schemas']['Materialization'];
 export type MaterializationStale = components['schemas']['MaterializationStale'];
 export type Mention = components['schemas']['Mention'];
 export type MentionOccurrence = components['schemas']['MentionOccurrence'];
+export type MergeCitations = components['schemas']['MergeCitations'];
+export type MergeCollapsedCitation = components['schemas']['MergeCollapsedCitation'];
+export type MergeFrozenValue = components['schemas']['MergeFrozenValue'];
+export type MergeNamed = components['schemas']['MergeNamed'];
+export type MergeNote = components['schemas']['MergeNote'];
+export type MergeNotes = components['schemas']['MergeNotes'];
+export type MergePlace = components['schemas']['MergePlace'];
+export type MergePlaces = components['schemas']['MergePlaces'];
+export type MergeRole = components['schemas']['MergeRole'];
+export type MergeRoleCollision = components['schemas']['MergeRoleCollision'];
+export type MergeRoles = components['schemas']['MergeRoles'];
+export type MergeShownValue = components['schemas']['MergeShownValue'];
+export type MergeSides = components['schemas']['MergeSides'];
+export type MergeTags = components['schemas']['MergeTags'];
+export type MergeVersions = components['schemas']['MergeVersions'];
+export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldRevision = components['schemas']['MetadataFieldRevision'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
@@ -6703,6 +6975,11 @@ export type WorkCreated = components['schemas']['WorkCreated'];
 export type WorkCreateRequest = components['schemas']['WorkCreateRequest'];
 export type WorkDetail = components['schemas']['WorkDetail'];
 export type WorkFolderState = components['schemas']['WorkFolderState'];
+export type WorkMerged = components['schemas']['WorkMerged'];
+export type WorkMergePreview = components['schemas']['WorkMergePreview'];
+export type WorkMergePreviewRequest = components['schemas']['WorkMergePreviewRequest'];
+export type WorkMergeRefusal = components['schemas']['WorkMergeRefusal'];
+export type WorkMergeRequest = components['schemas']['WorkMergeRequest'];
 export type WorkMetadataFields = components['schemas']['WorkMetadataFields'];
 export type WorkMetadataState = components['schemas']['WorkMetadataState'];
 export type WorkNotesState = components['schemas']['WorkNotesState'];
@@ -12279,7 +12556,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Work. */
+            /** @description The Work; for an id merged away, the Work it was merged into, with merged_from. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12692,6 +12969,128 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+        };
+    };
+    mergeWork: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Merged: the target owns everything this Work owned, and this id reads as the target. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMerged"];
+                };
+            };
+            /** @description Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Either Work is not in this Library (ENTITY_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMergeRefusal"];
+                };
+            };
+            /** @description Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token) or not possible yet (MERGE_BLOCKED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    previewWorkMerge: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkMergePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan to confirm. Nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMergePreview"];
+                };
+            };
+            /** @description Merging a Work into itself (MERGE_SAME_WORK), or no target_work_id. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Either Work is not in this Library (ENTITY_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMergeRefusal"];
+                };
+            };
+            /** @description Either Work was merged away (WORK_MERGED, with target_work_id). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     getWorkMetadataState: {

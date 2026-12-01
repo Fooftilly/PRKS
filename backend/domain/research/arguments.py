@@ -185,6 +185,29 @@ SELECT work_id, manifestation_id, pages FROM prks.argument_sources
 WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s
 ORDER BY order_index, work_id COLLATE "C"
 """
+_SOURCE_INDEXES_SQL: LiteralString = """
+SELECT order_index FROM prks.argument_sources
+WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s
+ORDER BY order_index, work_id COLLATE "C"
+"""
+_DROP_SOURCES_SQL: LiteralString = """
+DELETE FROM prks.argument_sources
+WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s AND order_index = ANY(%(indexes)s::int[])
+"""
+_REPOINT_SOURCES_SQL: LiteralString = """
+UPDATE prks.argument_sources SET work_id = %(target)s
+WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s
+  AND work_id = %(source)s AND manifestation_id IS NULL
+"""
+_RENUMBER_SOURCES_SQL: LiteralString = """
+UPDATE prks.argument_sources s SET order_index = m.new
+FROM unnest(%(old)s::int[], %(new)s::int[]) AS m(old, new)
+WHERE s.library_id = %(library_id)s AND s.argument_id = %(argument_id)s AND s.order_index = m.old
+"""
+_LOWER_SOURCES_SQL: LiteralString = """
+UPDATE prks.argument_sources SET order_index = order_index - %(offset)s
+WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s
+"""
 _DELETE_SOURCES_SQL: LiteralString = """
 DELETE FROM prks.argument_sources WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s
 """
@@ -411,6 +434,36 @@ def current_sources(scope: LibraryScope, argument_id: str, *, with_versions: boo
         return [{"work_id": citation.work_id, "manifestation_id": citation.manifestation_id, "pages": citation.pages}
                 for citation in _citations(scope, argument_id)]
     return [{"work_id": citation.work_id, "pages": citation.pages} for citation in _citations(scope, argument_id)]
+
+
+def citation_rows(scope: LibraryScope, argument_id: str) -> list[Citation]:
+    """The Argument's citations in list order."""
+    return _citations(scope, argument_id)
+
+
+def repoint_citations(scope: LibraryScope, argument_id: str, source_id: str, target_id: str,
+                      kept: Sequence[int]) -> None:
+    """Cite ``target_id`` where the list cites ``source_id`` in general, keeping only the ``kept`` positions.
+
+    The rows stay in place and are renumbered 0..n-1. A row of another Work
+    keeps its key, so no lock on that Work is taken: a merge holds only its
+    pair. The caller holds the Argument and the pair, has moved the source's
+    Versions (their pinned rows follow by cascade), and advances
+    ``argument-sources`` (:func:`advance_sources`).
+    """
+    params = {"argument_id": argument_id}
+    indexes = [int(row["order_index"]) for row in scope.execute(_SOURCE_INDEXES_SQL, params)]
+    keep = [indexes[position] for position in kept]
+    dropped = sorted(set(indexes) - set(keep))
+    if dropped:
+        scope.execute(_DROP_SOURCES_SQL, {**params, "indexes": dropped})
+    scope.execute(_REPOINT_SOURCES_SQL, {**params, "source": source_id, "target": target_id})
+    if keep != list(range(len(keep))):
+        # The key is checked row by row, so the rows pass above every old index first.
+        offset = max(indexes) + 1
+        scope.execute(_RENUMBER_SOURCES_SQL, {**params, "old": keep,
+                                              "new": [offset + i for i in range(len(keep))]})
+        scope.execute(_LOWER_SOURCES_SQL, {**params, "offset": offset})
 
 
 def _citations(scope: LibraryScope, argument_id: str) -> list[Citation]:

@@ -32,7 +32,7 @@ single writer:
    operation on a Work (``entity_type`` ``work``) whose id was merged away
    is not applied: it is ledgered ``WORK_MERGED`` with the target
    (:func:`backend.domain.works.lifecycle.guard`), whatever its family, and
-   so is a playlist reorder or a citation list naming one.
+   so is a playlist reorder or a citation list naming one, or a merge into one.
 4. When a constraint the family names (``retry_constraints``) refuses the
    transaction, a concurrent writer won a race the index or key arbitrates
    (§7.1). The whole operation runs once more: its claim was rolled back,
@@ -243,7 +243,18 @@ def _claim_and_apply(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any
         return _replay(seen, digest)
     # Before the dependencies: a merged-away Work's operation is terminal
     # whatever it waits for (docs/work-identity-model.md §14.2).
-    merged = lifecycle.guard(scope, op["entity_id"], op["operation"]) if op["entity_type"] == "work" else None
+    if op["operation"] == "MERGE_WORKS":
+        # Both Works, in the id order the merge locks them, so two merges
+        # of overlapping pairs queue instead of deadlocking.
+        merged = None
+        for work_id in sorted({op["entity_id"], op["payload"]["target_work_id"]}):
+            merged = lifecycle.guard(scope, work_id, op["operation"])
+            if merged is not None:
+                break
+    elif op["entity_type"] == "work":
+        merged = lifecycle.guard(scope, op["entity_id"], op["operation"])
+    else:
+        merged = None
     if merged is None and op["operation"] == "REORDER_PLAYLIST_ITEMS":
         # The envelope's entity is the Playlist, but its ordered payload
         # also names Works. Guard each distinct Work *before* dependency
@@ -301,6 +312,7 @@ register("SET_WORK_METADATA_FIELD", work_metadata.HANDLER)
 register("SET_WORK_SOURCE", work_source.HANDLER)
 register("CREATE_WORK", work_lifecycle.CREATE_HANDLER)
 register("DELETE_WORK", work_lifecycle.DELETE_HANDLER)
+register("MERGE_WORKS", work_lifecycle.MERGE_HANDLER)
 register("SET_WORK_RESEARCH_NOTE", work_notes.HANDLER)
 register("SET_WORK_PRIVATE_NOTE", work_notes.HANDLER)
 register("ADD_WORK_PERSON_ROLE", work_role.ADD_HANDLER)

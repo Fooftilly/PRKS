@@ -242,7 +242,7 @@ class RegistryTests(unittest.TestCase):
                 self.assertTrue(case.writes)
 
     def test_only_these_families_lack_an_answer(self) -> None:
-        self.assertEqual({case.operation for case in CASES if case.unchanged is None}, {"MERGE_TAG"})
+        self.assertEqual({case.operation for case in CASES if case.unchanged is None}, {"MERGE_TAG", "MERGE_WORKS"})
         self.assertEqual({case.operation for case in CASES if case.refused is None},
                          {"CREATE_PLAYLIST", "DELETE_PLAYLIST", "CREATE_PERSON", "DELETE_PERSON_GROUP",
                           "CREATE_POSITION"})

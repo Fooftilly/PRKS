@@ -182,3 +182,24 @@ class EveryTableRoundTripTests(RestoreTestCase):
                 self.assertTrue(self.objects.verify(StorageKey(namespace, name), entry["sha256"]))
         self.assertIn(NAMESPACE_ASSET_OBJECTS, namespaces)
         self.assertIn(NAMESPACE_PORTRAITS, namespaces)
+
+    def test_a_library_restored_after_a_merge_is_the_merged_one(self) -> None:
+        source = self.create(self.put(b"%PDF merged away"))
+        target = self.create(self.put(b"%PDF survivor"))
+        tag = tag_commands.create(self.db, self.ctx, "Moved")["id"]
+        tag_commands.tag_work(self.db, self.ctx, source, tag)
+        annotation_commands.save(self.db, self.ctx, source, json.dumps([HIGHLIGHT]), base_set_revision=0)
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]})
+        before = self.snapshot()
+        result = self.backup()
+        work_commands.delete(self.db, self.ctx, target)
+        self.assertNotEqual(self.snapshot(), before)
+        self.restore(result.path)
+        after = self.snapshot()
+        for table in tables.BACKUP_CONTENT_TABLES:
+            with self.subTest(table=table):
+                self.assertEqual(after[table], before[table])
+        followed = work_commands.detail(self.db, self.ctx, source, follow=True)
+        self.assertEqual((followed or {}).get("id"), target)

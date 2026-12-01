@@ -233,6 +233,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
                     "payload.playlist_id": (404, "PLAYLIST_NOT_FOUND"),
                     "payload.roles[].person_id": (404, "PERSON_NOT_FOUND")},
     "DELETE_WORK": {"entity_id": _UNCHANGED},
+    "MERGE_WORKS": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.target_work_id": (404, "ENTITY_NOT_FOUND")},
     "SET_WORK_RESEARCH_NOTE": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "SET_WORK_PRIVATE_NOTE": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "ADD_WORK_PERSON_ROLE": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.person_id": (404, "PERSON_NOT_FOUND")},

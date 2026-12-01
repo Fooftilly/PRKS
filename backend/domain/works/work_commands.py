@@ -61,26 +61,38 @@ def recently_added_browse(db: Database, ctx: RequestContext, limit: int = RECENT
             for core in cores]
 
 
-def detail(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict]:
+def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = False) -> Optional[dict]:
     """``GET /api/works/:id``; ``None`` for a missing Work.
 
     The Work, its Tags, its annotations, the Research Note's wiki links
-    resolved to HTML and its Research refs come from one snapshot.
+    resolved to HTML and its Research refs come from one snapshot. With
+    ``follow``, an id merged away reads as the Work it was merged into, with
+    ``merged_from`` naming the id asked for.
     """
     from backend.domain.annotations import store as annotation_store
     from backend.domain.organization import links
     from backend.domain.research import reindex
-    from backend.domain.works import wiki_links
+    from backend.domain.works import lifecycle, wiki_links
+
+    merged_from: list[str] = []
 
     def read(scope: LibraryScope) -> Optional[tuple[dict, List[dict], Optional[str], List[dict], dict]]:
-        found = queries.work(scope, work_id)
+        shown = work_id
+        found = queries.work(scope, shown)
+        merged_from.clear()
+        if found is None and follow:
+            state = lifecycle.resolve(scope, shown)
+            if state["state"] == lifecycle.MERGED:
+                merged_from.append(shown)
+                shown = state["target_work_id"]
+                found = queries.work(scope, shown)
         if found is None:
             return None
         text = found.get("text_content")
         html_content = wiki_links.render(scope, text) if text else None
-        refs = reindex.research_refs(scope, work_id) or {"concepts": [], "arguments": [], "pending": False}
-        return (found, links.tags_of(scope, links.WORK, work_id), html_content,
-                annotation_store.work_annotations(scope, work_id), refs)
+        refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
+        return (found, links.tags_of(scope, links.WORK, shown), html_content,
+                annotation_store.work_annotations(scope, shown), refs)
 
     taken = library_query(db, ctx, read)
     if taken is None:
@@ -92,7 +104,29 @@ def detail(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict]:
     work["research_refs"] = refs
     if html_content is not None:
         work["html_content"] = html_content
+    if merged_from:
+        work["merged_from"] = merged_from[0]
     return work
+
+
+def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: str) -> dict[str, Any]:
+    """The merge of ``source_id`` into ``target_id`` as the user would confirm it; writes nothing.
+
+    Raises :class:`~backend.domain.works.merge.MergeRefused`.
+    """
+    from backend.domain.works import merge
+
+    return _command(db, ctx, lambda scope: merge.describe(scope, merge.prepare(scope, source_id, target_id)),
+                    serializable=True)
+
+
+def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: str, plan_token: str,
+                choices: dict[str, str]) -> dict[str, Any]:
+    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``)."""
+    from backend.domain.works import merge
+
+    return _command(db, ctx, lambda scope: merge.merge(scope, source_id, target_id, plan_token, choices),
+                    serializable=True)
 
 
 def thumbnail_fields(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict]:

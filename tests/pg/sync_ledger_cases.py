@@ -522,6 +522,20 @@ def _merge_tag_into_missing(w: World) -> Envelope:
     return w.op("MERGE_TAG", w.tag(), {"target_tag_id": generate("T")})
 
 
+def _merge_works(w: World, plan_token: Optional[str] = None) -> Envelope:
+    from backend.domain.works import work_commands
+
+    source, target = w.work("Source"), w.work("Target")
+    preview = work_commands.merge_preview(w.t.db, w.t.ctx, source, target)
+    return w.op("MERGE_WORKS", source, {"target_work_id": target,
+                                        "plan_token": plan_token or preview["plan_token"],
+                                        "choices": {name: "target" for name in preview["choices"]}})
+
+
+def _merge_works_on_a_stale_plan(w: World) -> Envelope:
+    return _merge_works(w, plan_token="0" * 64)
+
+
 def _delete_folder_with_child(w: World) -> Envelope:
     parent = w.folder()
     w.folder(parent_id=parent)
@@ -666,6 +680,11 @@ CASES: tuple[Case, ...] = (
     Case("DELETE_WORK", _delete_work, _delete_missing_work, _merged("DELETE_WORK", {}, None), _WORK_ROWS,
          frozenset({"work-field", "work-folder", "work-playlist", "work-private-note", "work-research-note",
                     "work-source"})),
+    # A second send of one merge is WORK_MERGED: no merge applies without a change.
+    Case("MERGE_WORKS", _merge_works, None, _merge_works_on_a_stale_plan,
+         _WORK_ROWS | _tables("sync_work_lifecycle"),
+         frozenset({"work-field", "work-folder", "work-playlist", "work-private-note", "work-research-note",
+                    "work-source", "manifestation-field"})),
     Case("SET_WORK_RESEARCH_NOTE", *_notes("SET_WORK_RESEARCH_NOTE"),
          _tables("works", "work_notes", "jobs", _SEARCH), frozenset({"work-research-note"})),
     Case("SET_WORK_PRIVATE_NOTE", *_notes("SET_WORK_PRIVATE_NOTE"),
@@ -791,6 +810,7 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "SET_WORK_SOURCE": (409, "SOURCE_REVISION_CONFLICT"),
     "CREATE_WORK": (404, "FOLDER_NOT_FOUND"),
     "DELETE_WORK": (409, "WORK_MERGED"),
+    "MERGE_WORKS": (409, "MERGE_PLAN_CHANGED"),
     "SET_WORK_RESEARCH_NOTE": (409, "REVISION_CONFLICT"),
     "SET_WORK_PRIVATE_NOTE": (409, "REVISION_CONFLICT"),
     "ADD_WORK_PERSON_ROLE": (404, "PERSON_NOT_FOUND"),
