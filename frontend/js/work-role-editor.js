@@ -91,7 +91,7 @@
             read: () => correctiveRead(ack.work_id),
             merge: (held, read) => Object.assign({}, held, { roles: read.roles }),
             adopted: (_value, _fresh, own) => adoptRoles(ctx, ack.work_id, own),
-            correction: { scope: ctx, entity: ack.work_id, family: 'work', part: 'roles' },
+            correction: { scope: ctx, entity: ack.work_id, family: 'work-roles', part: 'roles' },
         });
     }
 
