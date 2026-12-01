@@ -3,7 +3,7 @@ import os
 import unittest
 from datetime import datetime
 
-from backend.domain.works import open_rules
+from backend.domain.works import open_rules, work_commands
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
@@ -186,3 +186,35 @@ class OfflineWorkOpenTests(unittest.TestCase):
         self.reconnect(page, context)
         self.pending(page, 0)
         self.assertEqual(self.server_opened_at(server, work_a), self.canonical(occurred))
+
+    # ---- a merged-away Work -------------------------------------------------
+
+    def test_a_reconnect_that_lands_on_a_merged_away_work_does_not_open_the_target(self):
+        """The reconnect refresh follows the merge to the target as a refresh, not as an open."""
+        server, page, context = self.start()
+        source, target = server.ids['work_b'], server.ids['work_a']
+        store = library_for(server)
+        preview = store.run(work_commands.merge_preview, source, target)
+        store.run(work_commands.merge_works, source, target, preview['plan_token'],
+                  {name: 'target' for name in preview['choices']})
+        opened_before = self.server_opened_at(server, target)
+
+        self.offline(page, context)
+        self.open_work(page, source, WORK_B_TITLE)
+        page.locator('[data-prks-role=offline-provenance-banner]').wait_for()
+        sent = []
+        page.on('request', lambda request: sent.append(request.post_data or '')
+                if '/api/sync/operations' in request.url else None)
+
+        self.reconnect(page, context)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("""id => {
+            const projection = prksGetFocusedTabContext().getResource('workRouteProjection');
+            return !!projection && projection.workId === id && projection.availability === 'ready';
+        }""", arg=target)
+        wait_for_async(page, "() => prksSync.settled(5000).then(() => true)", timeout=15000,
+                       message='Sync did not settle')
+        self.assertEqual([body for body in sent if target in body], [],
+                         'reaching the target by a refresh is not an open of it')
+        self.assertEqual([op for op in self.operations(page) if op['entity_id'] == target], [])
+        self.assertEqual(self.server_opened_at(server, target), opened_before)

@@ -3,12 +3,14 @@
 ``GET /api/works`` (every Work summary, or with ``?projection=browse`` the
 compact browse catalog; both with ETags), ``POST /api/works`` (create a Work
 from an upload, an existing managed PDF, a video URL or no file),
-``GET /api/works/:id`` (the detail with its Research refs),
+``GET /api/works/:id`` (the detail with its Research refs; an id merged
+away reads as the Work it was merged into),
 ``GET /api/works/:id/metadata-state``, ``/source-state`` and ``/notes-state``
 (with ETags), ``GET /api/recent``, ``GET /api/recently-added`` and
 ``GET /api/bibtex/:id``; ``PATCH`` and ``DELETE /api/works/:id``,
-``POST /api/works/bulk``, ``POST /api/citations`` and
-``POST /api/works/:id/opened``. :func:`thumbnail_fields` serves the
+``POST /api/works/bulk``, ``POST /api/citations``,
+``POST /api/works/:id/opened``, and the Work merge:
+``POST /api/works/:id/merge-preview`` and ``POST /api/works/:id/merge``. :func:`thumbnail_fields` serves the
 thumbnail route.
 
 The calls go to ``backend/domain/works/work_commands`` for the admitted
@@ -51,6 +53,11 @@ from backend.api_contract.works import (
     WorkCreated,
     WorkCreateRequest,
     WorkDetail,
+    WorkMerged,
+    WorkMergePreview,
+    WorkMergePreviewRequest,
+    WorkMergeRefusal,
+    WorkMergeRequest,
     WorkMetadataState,
     WorkNotesState,
     WorkPatch,
@@ -131,7 +138,7 @@ def detail(req: Request) -> Response:
 
     w_id = req.params["work_id"]
     database, ctx = req.actor
-    data = work_commands.detail(database, ctx, w_id)
+    data = work_commands.detail(database, ctx, w_id, follow=True)
     if not data:
         return error_response(404, "Work not found")
     return json_response(req, 200, data)
@@ -533,6 +540,81 @@ def opened(req: Request) -> Response:
     return json_response(req, 200, {"status": "opened"})
 
 
+_MERGE_MESSAGES = {
+    "MERGE_SAME_WORK": "A Work cannot be merged into itself.",
+    "ENTITY_NOT_FOUND": "No Work with that id in this Library.",
+    "WORK_MERGED": "That Work was merged into another one.",
+    "MERGE_BLOCKED": "These Works cannot be merged yet: a person is credited differently on each.",
+    "MERGE_PLAN_CHANGED": "The Works changed since the preview. Review the merge again.",
+    "MERGE_CHOICE_REQUIRED": "Choose what to keep for every difference.",
+    "MERGE_NOTE_TOO_LONG": "The joined notes are too long. Keep one of them.",
+}
+
+
+def _merge_refused(req: Request, refused: Any) -> Response:
+    result = dict(refused.result)
+    return json_response(req, refused.status, {"error": _MERGE_MESSAGES[result["code"]], **result})
+
+
+def _merge_target(req: Request) -> str:
+    """The target Work id, or ``""`` when it is not one (a client error, not a lookup)."""
+    from backend.domain import entity_ids
+
+    target = req.data.get("target_work_id")
+    target = target.strip() if isinstance(target, str) else ""
+    return target if entity_ids.is_generated(target, "W") else ""
+
+
+def merge_preview(req: Request) -> Response:
+    """``POST /api/works/:id/merge-preview``: what merging this Work into the target changes."""
+    from backend.domain.works import merge, work_commands
+
+    target = _merge_target(req)
+    if not target:
+        return json_response(req, 400, {"error": "target_work_id must be a Work id", "code": "invalid_request"})
+    try:
+        preview = work_commands.merge_preview(*req.actor, req.params["work_id"], target)
+    except merge.MergeRefused as refused:
+        return _merge_refused(req, refused)
+    return json_response(req, 200, preview)
+
+
+def merge_into(req: Request) -> Response:
+    """``POST /api/works/:id/merge``: merge this Work into the target on the confirmed plan."""
+    from backend.domain.works import merge, work_commands
+
+    target = _merge_target(req)
+    plan_token = req.data.get("plan_token")
+    try:
+        choices = merge.check_choices(req.data.get("choices", {}))
+    except ValueError:
+        choices = None
+    if not target or not isinstance(plan_token, str) or choices is None:
+        return json_response(req, 400, {"error": "target_work_id, plan_token and known choices are required",
+                                         "code": "invalid_request"})
+    source = req.params["work_id"]
+    try:
+        merged = work_commands.merge_works(*req.actor, source, target, plan_token, choices)
+    except merge.MergeRefused as refused:
+        return _merge_refused(req, refused)
+    _drop_thumbnails(req, source)
+    return json_response(req, 200, {"status": "merged", **merged})
+
+
+def _drop_thumbnails(req: Request, work_id: str) -> None:
+    """The merged-away Work's thumbnail files, best effort: its Assets now belong to the target."""
+    from backend.media.derived_caches import prks_delete_pdf_thumbnails_for_work_id
+
+    storage = req.library.storage
+    thumbs_dir = storage.thumbs_dir if storage is not None else None
+    if not thumbs_dir:
+        return
+    try:
+        prks_delete_pdf_thumbnails_for_work_id(work_id, thumbs_dir)
+    except Exception as e:  # noqa: BLE001 - derived files; the merge has committed
+        LOGGER.warning("work_merge_thumbnails_cleanup_failed error_type=%s", safe_error_type(e))
+
+
 def linearize_existing(req: Request) -> Response:
     # Managed PDFs on PostgreSQL are immutable stored objects; rewriting
     # them in place is not ported.
@@ -577,7 +659,8 @@ ROUTES = (
         {501: _NOT_PORTED}, request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False))),
     route("GET", COLLECTION + "/{work_id}", detail, contract=Operation(
         "getWork", "A Work with its notes, credits, Tags, annotations and Research refs", _TAG,
-        {200: ok(WorkDetail, "The Work."), 404: _MISSING_TEXT})),
+        {200: ok(WorkDetail, "The Work; for an id merged away, the Work it was merged into, with merged_from."),
+         404: _MISSING_TEXT})),
     route("PATCH", COLLECTION + "/{work_id}", update, contract=Operation(
         "updateWork", "Change a Work's metadata, notes or Folder", _TAG,
         {200: ok(WorkStatus, "Updated."),
@@ -591,6 +674,24 @@ ROUTES = (
     route("DELETE", COLLECTION + "/{work_id}", delete, contract=Operation(
         "deleteWork", "Delete a Work", _TAG,
         {200: ok(WorkStatus, "Deleted, or there was no such Work.")})),
+    route("POST", COLLECTION + "/{work_id}/merge-preview", merge_preview, contract=Operation(
+        "previewWorkMerge", "What merging this Work into another changes", _TAG,
+        {200: ok(WorkMergePreview, "The plan to confirm. Nothing changed."),
+         400: error("Merging a Work into itself (MERGE_SAME_WORK), or no target_work_id.", WorkMergeRefusal),
+         404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
+         409: error("Either Work was merged away (WORK_MERGED, with target_work_id).", WorkMergeRefusal)},
+        request=body(WorkMergePreviewRequest))),
+    route("POST", COLLECTION + "/{work_id}/merge", merge_into, contract=Operation(
+        "mergeWork", "Merge this Work into another", _TAG,
+        {200: ok(WorkMerged, "Merged: the target owns everything this Work owned, and this id reads as the target."),
+         400: error("Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join "
+                    "(MERGE_NOTE_TOO_LONG) or a malformed body.", WorkMergeRefusal),
+         404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
+         409: error("Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "
+                    "with the new plan_token) or not possible yet (MERGE_BLOCKED).", WorkMergeRefusal)},
+        request=body(WorkMergeRequest),
+        description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
+                    "that name this Work are refused WORK_MERGED.")),
     route("GET", COLLECTION + "/{work_id}/metadata-state", metadata_state, contract=_revalidated(
         "getWorkMetadataState", "A Work's synchronized field revisions", WorkMetadataState,
         "Each synchronized field's revision, with the value of the small ones.", {404: _MISSING})),

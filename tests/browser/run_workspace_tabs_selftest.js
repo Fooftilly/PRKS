@@ -2912,6 +2912,18 @@ async function run() {
         }
     }
 
+    {
+        // A route replaced during PRKS's own refresh renders as a refresh, never as an open.
+        const refresh = makeHarness({ hash: '#/works/W-OLD' });
+        await refresh.ws.navigate('#/works/W-NEW', { replace: true, internalRefresh: true });
+        const last = refresh.renders[refresh.renders.length - 1] || {};
+        assertEq('internal refresh reaches the render', last.internalRefresh, true);
+        assertEq('internal refresh replaces the route', refresh.ws.snapshot().tabs[0].route, '#/works/W-NEW');
+        await refresh.ws.navigate('#/works/W-OTHER');
+        const opened = refresh.renders[refresh.renders.length - 1] || {};
+        assertEq('an ordinary navigation is not a refresh', opened.internalRefresh, false);
+    }
+
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

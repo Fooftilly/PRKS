@@ -1199,6 +1199,22 @@ order, and all steps are one transaction:
 
 A failure at any step rolls back the whole merge.
 
+**On PostgreSQL** (`backend/domain/works/merge.py`). `POST
+/api/works/:id/merge-preview` returns the plan, the decisions it needs and a
+`plan_token`. `POST /api/works/:id/merge` and the durable `MERGE_WORKS`
+operation carry that token and one answer per decision. The merge reads the
+plan again in its own SERIALIZABLE transaction and refuses it with
+`MERGE_PLAN_CHANGED` when the token differs, so a merge never applies a plan
+the user did not see. The token covers both Works' values that a moved
+Version freezes or will show. Each frozen value carries an optional `choice`:
+answering `target` lets that Version inherit the target's value instead. A
+missing answer is `MERGE_CHOICE_REQUIRED`. A credit
+collision is `MERGE_BLOCKED` until `manifestation_credit_overrides` exists.
+Declined duplicate pairs that name the source are dropped. `GET
+/api/works/:id` and `[[W-…]]` links of the source show the target; the
+revision-state reads do not follow. The browser's Work route replaces an old
+link with the target's.
+
 ### 10.5 Declined suggestions
 
 `duplicate_decisions` is canonical (it is a user decision), is backed up, and is

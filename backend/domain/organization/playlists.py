@@ -52,7 +52,7 @@ Playlist after leaving its Folder (which locks no Folder row).
 
 from __future__ import annotations
 
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, Sequence
 
 from backend.domain.organization import playlist_rules as rules
 from backend.domain.works import metadata_rules as meta
@@ -406,6 +406,19 @@ def file_new_work(scope: LibraryScope, work_id: str, playlist_id: str) -> None:
     """
     scope.execute(_APPEND_SQL, {"work_id": work_id, "playlist_id": playlist_id})
     _touch(scope, playlist_id)
+
+
+def hold_for_works(scope: LibraryScope, work_ids: Sequence[str], desired: str) -> None:
+    """Hold every Playlist, then every order scope, that moving these held Works can touch.
+
+    A command that releases one Work and files another takes them all here,
+    by id, before either step, so two such commands never wait on each
+    other's Playlists in opposite orders.
+    """
+    affected = sorted(({work_playlist(scope, work_id) for work_id in work_ids} | {desired}) - {""})
+    for playlist_id in affected:
+        lock(scope, playlist_id)
+    revisions.lock_many(scope, [(ORDER_SCOPE_TYPE, playlist_id) for playlist_id in affected])
 
 
 def release_work(scope: LibraryScope, work_id: str) -> None:
