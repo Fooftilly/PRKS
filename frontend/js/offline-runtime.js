@@ -1675,48 +1675,38 @@
             if (!root.prksIsSupportedPersonField || !root.prksIsSupportedPersonField(field)) {
                 return false;
             }
-            const peopleToken = advanceDomainGeneration(DOMAIN_PEOPLE);
-            const kinds = ['person', 'person-metadata-state'];
-            const tokens = kinds.map(function (kind) {
-                const token = currentEntityGeneration(kind, id) + 1;
-                entityCoherence.set(entityKey(kind, id), token);
-                return token;
-            });
-            const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
-            const person = snapshots[0] && snapshots[0].value;
-            const state = snapshots[1] && snapshots[1].value;
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
+            const ackRevision = result.server_revision;
+            const stateToken = currentEntityGeneration('person-metadata-state', id) + 1;
+            entityCoherence.set(entityKey('person-metadata-state', id), stateToken);
+            const snapshot = await store.getEntity('person-metadata-state', id);
+            const state = snapshot && snapshot.value;
             if (state) {
                 if (typeof root.prksIsPersonMetadataStateShape === 'function' &&
                     !root.prksIsPersonMetadataStateShape(state, id)) return false;
                 const entry = state.fields[field];
                 if (!entry) return false;
-                // An acknowledgement older than what the cache already holds
-                // has been superseded; applying it would move the field back.
-                if (entry.revision > result.server_revision) return true;
-                state.fields[field] = { revision: result.server_revision };
+                if (superseded(ackRevision, entry.revision)) return true;
             }
-            if (person) person[field] = value;
-            const values = [person, state];
-            for (let i = 0; i < kinds.length; i++) {
-                if (values[i] && !await cacheEntityIfCurrent(kinds[i], id, values[i], tokens[i], readOrderOf(snapshots[i]))) {
-                    return false;
-                }
+            /* A detail or index read after this operation may hold a newer
+             * value (#1425): each is patched only where the ACK proves it
+             * current, and an unproven one is dropped. */
+            if (!await patchProvenEntity('person', id, ackRevision, op,
+                person => person.id === id && person[field] === value,
+                person => Object.assign({}, person, { [field]: value }))) return false;
+            if (state) {
+                state.fields[field] = { revision: ackRevision };
+                if (!await cacheEntityIfCurrent('person-metadata-state', id, state, stateToken,
+                    readOrderOf(snapshot))) return false;
             }
-            const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
-            if (cached) {
-                const rows = cached.value;
-                if (typeof root.prksIsPeopleIndexShape === 'function' &&
-                    Array.isArray(rows) && !root.prksIsPeopleIndexShape(rows)) return false;
-                const patched = (Array.isArray(rows) ? rows : []).map(function (row) {
-                    if (!row || row.id !== id) return row;
-                    const next = Object.assign({}, row);
-                    next[field] = value;
-                    return next;
-                });
-                if (!await cacheListForDomain(PEOPLE_LIST_KEY, patched, DOMAIN_PEOPLE, peopleToken, readOrderOf(cached))) {
-                    return false;
-                }
-            }
+            if (!await patchProvenList(PEOPLE_LIST_KEY, DOMAIN_PEOPLE, ackRevision, op,
+                rows => rows.every(row => !row || row.id !== id || row[field] === value),
+                function (rows) {
+                    if (typeof root.prksIsPeopleIndexShape === 'function' &&
+                        !root.prksIsPeopleIndexShape(rows)) return UNSTATED_PATCH;
+                    if (!rows.some(row => row && row.id === id)) return null;
+                    return rows.map(row => (row && row.id === id ? Object.assign({}, row, { [field]: value }) : row));
+                })) return false;
             /* A cached Group detail embeds WHOLE People index rows, so ANY
              * profile field stales it -- this reconciler patches the People
              * index itself, but not the copies of those rows held inside
