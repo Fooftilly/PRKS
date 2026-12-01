@@ -1,0 +1,410 @@
+"""The Work merge on PostgreSQL (#1596): its writes, the durable operation, the routes, reads that follow it."""
+
+from __future__ import annotations
+
+import json
+import threading
+import uuid
+from typing import Any, Optional
+from unittest import mock
+
+from backend.domain.annotations import annotation_commands
+from backend.domain.organization import folder_commands, playlist_commands, tag_commands
+from backend.domain.people import role_commands
+from backend.domain.research import argument_commands
+from backend.domain.works import merge, metadata, note_rules, work_commands
+from backend.domain.identity.library_scope import LibraryScope
+from tests import people_fixtures, works_fixtures
+from tests.narrowing import require
+from tests.pg.test_annotations import HIGHLIGHT
+from tests.pg.test_objects_ingest import writer
+from tests.pg.test_work_merge_foundations import MergeTestCase
+from tests.route_calls import call_route
+
+_PDF = b"%PDF-1.4\n% merge fixture\n%%EOF\n"
+
+
+class WorkMergeTestCase(MergeTestCase):
+    def work(self, title: str, **fields: Any) -> str:
+        return works_fixtures.add_work(self.db, self.ctx, self.storage, title, **fields)
+
+    def preview(self, source: str, target: str) -> dict[str, Any]:
+        return work_commands.merge_preview(self.db, self.ctx, source, target)
+
+    def answers(self, preview: dict[str, Any], answer: str = "source") -> dict[str, str]:
+        return {name: answer for name in preview["choices"]}
+
+    def merge(self, source: str, target: str, choices: Optional[dict[str, str]] = None,
+              plan_token: Optional[str] = None) -> dict[str, Any]:
+        preview = self.preview(source, target)
+        return work_commands.merge_works(self.db, self.ctx, source, target,
+                                         plan_token or preview["plan_token"],
+                                         self.answers(preview) if choices is None else choices)
+
+    def merge_refused(self, source: str, target: str, choices: Optional[dict[str, str]] = None,
+                      plan_token: Optional[str] = None) -> tuple[int, dict[str, Any]]:
+        with self.assertRaises(merge.MergeRefused) as caught:
+            self.merge(source, target, choices, plan_token)
+        return caught.exception.status, caught.exception.result
+
+    def merge_op(self, source: str, target: str, choices: Optional[dict[str, str]] = None,
+                 plan_token: Optional[str] = None) -> dict[str, Any]:
+        preview = self.preview(source, target)
+        return self.envelope("MERGE_WORKS", source, {
+            "target_work_id": target, "plan_token": plan_token or preview["plan_token"],
+            "choices": self.answers(preview) if choices is None else choices})
+
+    def rows(self, table: str, column: str, work_id: str) -> list[dict[str, Any]]:
+        return self.sql(f"SELECT * FROM prks.{table} WHERE {column} = %s", (work_id,))
+
+    def revision(self, scope_type: str, scope_id: str) -> int:
+        found = self.sql("SELECT revision FROM prks.entity_revisions WHERE scope_type = %s AND scope_id = %s",
+                         (scope_type, scope_id))
+        return int(found[0]["revision"]) if found else 0
+
+
+class MergeWritesTests(WorkMergeTestCase):
+    def test_everything_the_source_owns_belongs_to_the_target_and_nothing_cascades_away(self) -> None:
+        source = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "s.pdf", writer(_PDF),
+                                                  title="Source")
+        target = self.work("Target")
+        annotation_commands.save(self.db, self.ctx, source, json.dumps([HIGHLIGHT]), base_set_revision=0)
+        work_level = argument_commands.create(self.db, self.ctx, name="Cites", kind="argument",
+                                              sources=[{"work_id": source, "pages": "4"}])["id"]
+        extra = self.add_manifestation(source)
+        shared, only = (tag_commands.create(self.db, self.ctx, name)["id"] for name in ("Shared", "Only"))
+        for work_id, tag in ((source, shared), (target, shared), (source, only)):
+            tag_commands.tag_work(self.db, self.ctx, work_id, tag)
+        moved, same = (people_fixtures.add_person(self.db, self.ctx, n, "Person") for n in ("Moved", "Same"))
+        role_commands.add(self.db, self.ctx, moved, source, "Editor")
+        role_commands.add(self.db, self.ctx, same, source, "Author")
+        role_commands.add(self.db, self.ctx, same, target, "Author")
+        folder = folder_commands.create(self.db, self.ctx, "Reading")
+        folder_commands.move_work(self.db, self.ctx, source, folder)
+        playlist = playlist_commands.create(self.db, self.ctx, "Queue")
+        playlist_commands.add_item(self.db, self.ctx, playlist, source)
+        work_commands.update_metadata(self.db, self.ctx, source, {"text_content": "Source research",
+                                                                  "private_notes": "Source private"})
+        work_commands.update_metadata(self.db, self.ctx, target, {"private_notes": "Target private"})
+        pinned = argument_commands.create(self.db, self.ctx, name="Pins", kind="argument",
+                                          sources=[{"work_id": source, "manifestation_id": extra,
+                                                    "pages": ""}])["id"]
+        other = self.work("Other")
+        low, high = sorted((source, other))
+        self.sql("INSERT INTO prks.duplicate_decisions (library_id, entity_type, low_id, high_id, decision)"
+                 " VALUES (%s, 'work', %s, %s, 'not_duplicate')", (self.actor.library_id, low, high))
+        counts = {table: len(self.sql(f"SELECT 1 FROM prks.{table}"))
+                  for table in ("manifestations", "assets", "annotations", "playlist_items")}
+
+        preview = self.preview(source, target)
+        self.assertIn("note:private", preview["choices"])
+        merged = work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                           {**self.answers(preview), "note:private": "both"})
+
+        self.assertEqual((merged["work_id"], merged["target_work_id"], merged["manifestations_moved"]),
+                         (source, target, 2))
+        self.assertEqual(self.rows("works", "id", source), [])
+        self.assertEqual(self.sql("SELECT state, target_work_id FROM prks.sync_work_lifecycle WHERE work_id = %s",
+                                  (source,)), [{"state": "merged", "target_work_id": target}])
+        for table in ("manifestations", "assets", "annotations", "work_tags", "roles", "folder_files",
+                      "playlist_items", "argument_sources", "work_notes"):
+            with self.subTest(table=table):
+                self.assertEqual(self.rows(table, "work_id", source), [])
+        for table, count in counts.items():
+            with self.subTest(table=table):
+                self.assertEqual(len(self.sql(f"SELECT 1 FROM prks.{table}")), count)
+        self.assertEqual(len(self.rows("manifestations", "work_id", target)), 3)
+        self.assertEqual(len(self.rows("annotations", "work_id", target)), 1)
+        self.assertEqual({row["tag_id"] for row in self.rows("work_tags", "work_id", target)}, {shared, only})
+        self.assertEqual({(row["person_id"], row["role_type"]) for row in self.rows("roles", "work_id", target)},
+                         {(moved, "Editor"), (same, "Author")})
+        self.assertEqual(self.rows("folder_files", "work_id", target)[0]["folder_id"], folder)
+        self.assertEqual(self.rows("playlist_items", "work_id", target)[0]["playlist_id"], playlist)
+        detail = require(work_commands.detail(self.db, self.ctx, target))
+        self.assertEqual(detail["text_content"], "Source research")
+        self.assertEqual(detail["private_notes"], "Target private" + merge.NOTE_SEPARATOR + "Source private")
+        cited = {row["argument_id"]: row for row in self.rows("argument_sources", "work_id", target)}
+        self.assertEqual(set(cited), {work_level, pinned})
+        self.assertEqual(cited[pinned]["manifestation_id"], extra)
+        self.assertEqual(self.sql("SELECT 1 FROM prks.duplicate_decisions"), [])
+
+    def test_a_merge_without_an_answer_for_each_difference_is_refused_and_changes_nothing(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        work_commands.update_metadata(self.db, self.ctx, source, {"status": "Completed"})
+        before = self.snapshot()
+        status, result = self.merge_refused(source, target, choices={})
+        self.assertEqual((status, result["code"], result["choices"]), (400, "MERGE_CHOICE_REQUIRED", ["status"]))
+        self.assertEqual(self.snapshot(), before)
+        self.merge(source, target, {"status": "source"})
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, target))["status"], "Completed")
+
+    def test_the_target_wins_unless_the_user_picks_the_source(self) -> None:
+        source = self.work("S", author_text="Source, A.")
+        target = self.work("T", author_text="Target, B.")
+        work_commands.update_metadata(self.db, self.ctx, source, {"text_content": "S note", "status": "Paused"})
+        work_commands.update_metadata(self.db, self.ctx, target, {"text_content": "T note"})
+        self.merge(source, target, {"status": "target", "author_text": "target", "note:research": "target"})
+        detail = require(work_commands.detail(self.db, self.ctx, target))
+        self.assertEqual((detail["status"], detail["author_text"], detail["text_content"]),
+                         ("Not Started", "Target, B.", "T note"))
+
+    def test_a_plan_that_changed_since_the_preview_is_refused_with_the_new_token(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        stale = self.preview(source, target)["plan_token"]
+        tag_commands.tag_work(self.db, self.ctx, source, tag_commands.create(self.db, self.ctx, "Late")["id"])
+        before = self.snapshot()
+        status, result = self.merge_refused(source, target, plan_token=stale)
+        self.assertEqual((status, result["code"]), (409, "MERGE_PLAN_CHANGED"))
+        self.assertEqual(result["plan_token"], self.preview(source, target)["plan_token"])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_an_open_between_preview_and_merge_does_not_change_the_plan(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        token = self.preview(source, target)["plan_token"]
+        work_commands.mark_opened(self.db, self.ctx, source)
+        self.merge(source, target, plan_token=token)
+        self.assertIsNotNone(require(work_commands.detail(self.db, self.ctx, target))["last_opened_at"])
+
+    def test_every_deferred_table_is_refused_until_it_exists(self) -> None:
+        # A credit collision needs manifestation_credit_overrides (#60 Slice K).
+        self.assertEqual({deferred.table for deferred in merge.DEFERRED}, {"manifestation_credit_overrides"})
+        source, target = self.work("S"), self.work("T")
+        person = people_fixtures.add_person(self.db, self.ctx, "Two", "Spellings")
+        role_commands.add(self.db, self.ctx, person, source, "Author", "One spelling")
+        role_commands.add(self.db, self.ctx, person, target, "Author", "Another spelling")
+        preview = self.preview(source, target)
+        self.assertEqual(len(preview["blocked"]), 1)
+        self.assertEqual(preview["roles"]["collisions"][0]["source_credit"], "One spelling")
+        before = self.snapshot()
+        status, result = self.merge_refused(source, target)
+        self.assertEqual((status, result["code"]), (409, "MERGE_BLOCKED"))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_joined_notes_over_the_limit_are_refused_before_any_write(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        half = "x" * (note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES // 2)
+        work_commands.update_metadata(self.db, self.ctx, source, {"private_notes": half})
+        work_commands.update_metadata(self.db, self.ctx, target, {"private_notes": half + "y"})
+        before = self.snapshot()
+        status, result = self.merge_refused(source, target, {"note:private": "both"})
+        self.assertEqual((status, result["code"], result["note"]), (400, "MERGE_NOTE_TOO_LONG", "private"))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_the_target_scopes_advance_and_the_source_scopes_are_tombstoned(self) -> None:
+        source, target = self.work("Source title"), self.work("Target title")
+        tag = tag_commands.create(self.db, self.ctx, "Moved")["id"]
+        tag_commands.tag_work(self.db, self.ctx, source, tag)
+        person = people_fixtures.add_person(self.db, self.ctx, "Ed", "Itor")
+        role_commands.add(self.db, self.ctx, person, source, "Editor")
+        work_commands.update_metadata(self.db, self.ctx, source, {"text_content": "Moved note"})
+        primary = str(self.sql("SELECT primary_manifestation_id AS m FROM prks.works WHERE id = %s",
+                               (source,))[0]["m"])
+        source_scopes = {(row["scope_type"], row["scope_id"]): row["revision"] for row in self.sql(
+            "SELECT scope_type, scope_id, revision FROM prks.entity_revisions WHERE scope_id = %s"
+            " OR scope_id LIKE %s", (source, f'["{source}"%'))}
+        self.merge(source, target)
+        self.assertEqual(self.revision("work-tag", json.dumps([target, tag], separators=(",", ":"))), 1)
+        self.assertEqual(self.revision("work-person-role",
+                                       json.dumps([target, person, "Editor"], separators=(",", ":"))), 1)
+        self.assertEqual(self.revision("work-research-note", target), 1)
+        # The moved Version keeps the title it showed.
+        self.assertEqual(self.sql("SELECT title FROM prks.manifestations WHERE id = %s", (primary,))[0]["title"],
+                         "Source title")
+        self.assertEqual(self.revision("manifestation-field", json.dumps([primary, "title"], separators=(",", ":"))), 1)
+        for (scope_type, scope_id), before in source_scopes.items():
+            with self.subTest(scope=(scope_type, scope_id)):
+                self.assertGreater(self.revision(scope_type, scope_id), before)
+        self.assertEqual(self.revision(metadata.SCOPE_TYPE, metadata.scope_id(source, "status")), 1)
+
+    def test_a_chain_of_merges_flattens_to_the_last_target(self) -> None:
+        first, second, third = self.work("A"), self.work("B"), self.work("C")
+        self.merge(first, second)
+        self.merge(second, third)
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, first, follow=True))["id"], third)
+
+    def test_another_librarys_work_is_never_merged(self) -> None:
+        mine = self.work("Mine")
+        with self.acting(self.other_actor().context):
+            theirs = self.work("Theirs")
+        for source, target in ((mine, theirs), (theirs, mine)):
+            with self.subTest(source=source):
+                with self.assertRaises(merge.MergeRefused) as caught:
+                    self.preview(source, target)
+                self.assertEqual((caught.exception.status, caught.exception.result["work_id"]), (404, theirs))
+
+    def acting(self, ctx: Any) -> Any:
+        from tests import acting_context
+
+        return acting_context.acting_as(ctx)
+
+
+class ReadsFollowTests(WorkMergeTestCase):
+    def test_the_merged_away_id_reads_as_the_target(self) -> None:
+        source, target = self.work("Source"), self.work("Target")
+        self.merge(source, target)
+        self.assertIsNone(work_commands.detail(self.db, self.ctx, source))
+        followed = require(work_commands.detail(self.db, self.ctx, source, follow=True))
+        self.assertEqual((followed["id"], followed["merged_from"]), (target, source))
+        self.assertNotIn("merged_from", require(work_commands.detail(self.db, self.ctx, target, follow=True)))
+        # The revision reads do not follow: a base there belongs to the source.
+        self.assertIsNone(work_commands.metadata_state(self.db, self.ctx, source))
+
+    def test_a_wiki_link_to_the_merged_away_id_links_the_target(self) -> None:
+        source, target, citing = self.work("Source"), self.work("Target title"), self.work("Citing")
+        work_commands.update_metadata(self.db, self.ctx, citing, {"text_content": f"See [[{source}]]."})
+        self.merge(source, target)
+        html = require(work_commands.detail(self.db, self.ctx, citing))["html_content"]
+        self.assertIn(target, html)
+        self.assertIn("Target title", html)
+
+
+class SyncTests(WorkMergeTestCase):
+    def test_the_merge_operation_applies_once_and_replays(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        data = self.merge_op(source, target)
+        status, result = self.send(data)
+        self.assertEqual((status, result["code"], result["target_work_id"]), (200, "ACKNOWLEDGED", target))
+        self.assertEqual(self.send(data), (status, result))
+        self.assertEqual(self.rows("works", "id", source), [])
+
+    def test_pending_operations_naming_the_source_are_refused_after_a_merge(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        self.merge(source, target)
+        expected = (409, {"code": "WORK_MERGED", "work_id": source, "target_work_id": target})
+        self.assertEqual(self.send(self.title_op(source, "Stale", 0)), expected)
+        self.assertEqual(self.send(self.envelope("SET_WORK_PRIVATE_NOTE", source, {"text": "x"}, 0)), expected)
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, target))["title"], "T")
+
+    def test_a_merge_naming_a_merged_away_work_is_refused_and_ledgered(self) -> None:
+        source, target, gone = self.work("S"), self.work("T"), self.work("G")
+        data = self.merge_op(source, gone)
+        self.merge(gone, target)
+        expected = (409, {"code": "WORK_MERGED", "work_id": gone, "target_work_id": target})
+        self.assertEqual(self.send(data), expected)
+        self.assertEqual(self.send(data), expected)
+        self.assertEqual(self.ledger()[-1]["status"], "WORK_MERGED")
+
+    def test_a_refused_merge_is_terminal_and_changes_nothing(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        before = self.snapshot()
+        status, result = self.send(self.merge_op(source, target, plan_token="0" * 64))
+        self.assertEqual((status, result["code"]), (409, "MERGE_PLAN_CHANGED"))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ledger()[-1]["status"], "MERGE_PLAN_CHANGED")
+
+    def test_a_malformed_merge_is_refused_before_the_ledger(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        good = self.merge_op(source, target)["payload"]
+        for payload, base in (({**good, "target_work_id": source}, None), ({**good, "plan_token": "x"}, None),
+                              ({**good, "choices": {"title": "source"}}, None),
+                              ({**good, "choices": {"status": "both"}}, None),
+                              ({"target_work_id": target}, None), (good, 0)):
+            with self.subTest(payload=payload, base=base):
+                status, result = self.send(self.envelope("MERGE_WORKS", source, payload, base))
+                self.assertEqual(status, 400)
+                self.assertIn(result["code"], ("INVALID_ENVELOPE", "INVALID_BASE_REVISION"))
+        self.assertEqual(self.ledger(), [])
+
+
+class ConcurrencyTests(WorkMergeTestCase):
+    def test_crossed_merges_queue_and_one_is_refused_without_a_deadlock(self) -> None:
+        first, second = self.work("A"), self.work("B")
+        ops = [self.merge_op(first, second), self.merge_op(second, first)]
+        results: list[tuple[int, dict[str, Any]]] = []
+        barrier = threading.Barrier(2)
+
+        def send(data: dict[str, Any]) -> None:
+            barrier.wait(10)
+            results.append(self.send(data))
+
+        threads = [threading.Thread(target=send, args=(data,)) for data in ops]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual(sorted(status for status, _ in results), [200, 409], results)
+        refused = next(result for status, result in results if status == 409)
+        self.assertEqual(refused["code"], "WORK_MERGED")
+        self.assertEqual(len(self.sql("SELECT id FROM prks.works WHERE id = ANY(%s)", ([first, second],))), 1)
+
+    def test_an_operation_on_the_source_waits_for_the_merge_and_is_refused(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        tag = tag_commands.create(self.db, self.ctx, "Late")["id"]
+        entered, release = threading.Event(), threading.Event()
+        write = merge._write
+
+        def held(scope: LibraryScope, plan: merge.MergePlan, outcome: merge.Outcome) -> None:
+            entered.set()
+            release.wait(30)
+            write(scope, plan, outcome)
+
+        results: dict[str, tuple[int, dict[str, Any]]] = {}
+        data = self.merge_op(source, target)
+        with mock.patch.object(merge, "_write", held):
+            merging = threading.Thread(target=lambda: results.__setitem__("merge", self.send(data)))
+            merging.start()
+            self.assertTrue(entered.wait(30))
+            tagging = threading.Thread(target=lambda: results.__setitem__(
+                "tag", self.send(self.envelope("ADD_WORK_TAG", source, {"tag_id": tag}, 0))))
+            tagging.start()
+            try:
+                self.wait_for_lock_waiter()
+            finally:
+                release.set()
+                merging.join(60)
+                tagging.join(60)
+        self.assertEqual(results["merge"][0], 200, results)
+        self.assertEqual(results["tag"], (409, {"code": "WORK_MERGED", "work_id": source, "target_work_id": target}))
+        self.assertEqual(self.sql("SELECT * FROM prks.work_tags"), [])
+
+    def test_a_tag_added_after_the_preview_needs_a_new_preview_and_then_moves(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        tag = tag_commands.create(self.db, self.ctx, "Late")["id"]
+        token = self.preview(source, target)["plan_token"]
+        tag_commands.tag_work(self.db, self.ctx, source, tag)
+        with self.assertRaises(merge.MergeRefused) as caught:
+            work_commands.merge_works(self.db, self.ctx, source, target, token, {})
+        self.assertEqual(caught.exception.result["code"], "MERGE_PLAN_CHANGED")
+        self.merge(source, target)
+        self.assertEqual([row["tag_id"] for row in self.rows("work_tags", "work_id", target)], [tag])
+
+
+class RouteTests(WorkMergeTestCase):
+    def route(self, method: str, target: str, body: Any = None) -> tuple[int, Any]:
+        return call_route(self.library, method, target, body)
+
+    def test_preview_merge_and_the_old_link(self) -> None:
+        source, target = self.work("Source"), self.work("Target")
+        status, preview = self.route("POST", f"/api/works/{source}/merge-preview", {"target_work_id": target})
+        self.assertEqual(status, 200)
+        self.assertEqual((preview["source"]["title"], preview["target"]["title"]), ("Source", "Target"))
+        self.assertEqual(self.rows("works", "id", source)[0]["id"], source)
+        status, merged = self.route("POST", f"/api/works/{source}/merge", {
+            "target_work_id": target, "plan_token": preview["plan_token"], "choices": {}})
+        self.assertEqual((status, merged), (200, {"status": "merged", "work_id": source, "target_work_id": target,
+                                                  "manifestations_moved": 1}))
+        status, detail = self.route("GET", f"/api/works/{source}")
+        self.assertEqual((status, detail["id"], detail["merged_from"]), (200, target, source))
+
+    def test_refusals_carry_their_code(self) -> None:
+        source, target = self.work("Source"), self.work("Target")
+        missing = "W-" + uuid.uuid4().hex.upper()
+        for path, body, expected in (
+                ("merge-preview", {"target_work_id": source}, (400, "MERGE_SAME_WORK")),
+                ("merge-preview", {"target_work_id": missing}, (404, "ENTITY_NOT_FOUND")),
+                ("merge-preview", {}, (400, "invalid_request")),
+                ("merge", {"target_work_id": target, "plan_token": "0" * 64}, (409, "MERGE_PLAN_CHANGED")),
+                ("merge", {"target_work_id": target, "plan_token": "t", "choices": {"x": "y"}},
+                 (400, "invalid_request"))):
+            with self.subTest(path=path, body=body):
+                status, answer = self.route("POST", f"/api/works/{source}/{path}", body)
+                self.assertEqual((status, answer["code"]), expected)
+                self.assertTrue(answer["error"])
+        self.assertEqual(len(self.rows("works", "id", source)), 1)
+
+    def test_a_reader_cannot_preview_or_merge(self) -> None:
+        source, target = self.work("Source"), self.work("Target")
+        from backend.domain.identity.authorization import AccessRefused
+
+        with self.assertRaises(AccessRefused):
+            work_commands.merge_preview(self.db, self.reader_context(), source, target)

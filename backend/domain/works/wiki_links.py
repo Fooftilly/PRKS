@@ -8,7 +8,8 @@ snapshot:
   (case-sensitive), is looked up once;
 - a **Work** matches by id or by its title (``prks.works.title``, the
   canonical title SQLite's ``works.title`` holds), and a Work match wins over
-  a Person match;
+  a Person match; the id of a Work merged away matches the Work it was
+  merged into (the merge flattens the chain, so one step reaches it);
 - a **Person** matches by id or by last name; the link reads
   ``first_name || ' ' || last_name``;
 - when several rows match one target, the **first** wins: SQLite takes the
@@ -59,6 +60,12 @@ SELECT DISTINCT ON (target) target, id, name FROM (
   FROM unnest(%(targets)s::text[]) AS wanted(target)
   JOIN prks.works ON works.library_id = %(library_id)s
     AND md5(works.title) = md5(wanted.target) AND works.title = wanted.target
+  UNION ALL
+  SELECT merged.work_id, works.id, works.title, works.created_at
+  FROM prks.sync_work_lifecycle AS merged
+  JOIN prks.works ON works.library_id = merged.library_id AND works.id = merged.target_work_id
+  WHERE merged.library_id = %(library_id)s AND merged.state = 'merged'
+    AND merged.work_id = ANY(%(targets)s::text[])
 ) AS matched
 ORDER BY target, created_at, id COLLATE "C"
 """

@@ -1,4 +1,4 @@
-"""``CREATE_WORK`` and ``DELETE_WORK`` on PostgreSQL (L-W-1 #628).
+"""``CREATE_WORK``, ``DELETE_WORK`` and ``MERGE_WORKS`` on PostgreSQL (L-W-1 #628, #1596).
 
 The family's rules (``backend/domain/works/lifecycle_rules.py``), imported:
 construction is a video only, its payload is validated and canonicalized by
@@ -21,6 +21,12 @@ absence, through
 ``delete_work_record``. As on SQLite, the first acknowledgement carries the
 managed file's path for the caller's cleanup and the ledger keeps only
 ``code``, ``work_id`` and ``changed``, never a path.
+
+A merge is :func:`backend.domain.works.merge.merge` on the confirmed plan,
+SERIALIZABLE. The sync gate holds both Works ``FOR UPDATE`` in id order
+first, and answers ``WORK_MERGED`` when either was merged away. A refusal
+of the merge (a changed plan, a missing choice, a blocked plan) is terminal
+and ledgered: the client previews again and sends a new operation.
 """
 
 from __future__ import annotations
@@ -117,3 +123,20 @@ def ledgered_delete(op: dict[str, Any], result: dict[str, Any]) -> dict[str, Any
 
 CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, isolation=Isolation.SERIALIZABLE)
 DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete, ledger_fn=ledgered_delete)
+
+
+def apply_merge(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
+                env: Environment) -> Result:
+    from backend.domain.works import merge
+
+    del received_at, env
+    payload = op["payload"]
+    try:
+        merged = merge.merge(scope, op["entity_id"], payload["target_work_id"], payload["plan_token"],
+                             rules.canonical_merge_choices(payload["choices"]))
+    except merge.MergeRefused as refused:
+        return refused.status, dict(refused.result)
+    return 200, {"code": "ACKNOWLEDGED", "changed": True, **merged}
+
+
+MERGE_HANDLER = FamilyHandler(rules.validate_merge, apply_merge, isolation=Isolation.SERIALIZABLE)

@@ -9993,7 +9993,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The Work.",
+            "description": "The Work; for an id merged away, the Work it was merged into, with merged_from.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10626,6 +10626,243 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/merge": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "mergeWork",
+        "summary": "Merge this Work into another",
+        "tags": [
+          "works"
+        ],
+        "description": "One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations that name this Work are refused WORK_MERGED.",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkMergeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merged: the target owns everything this Work owned, and this id reads as the target.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkMerged"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Self-merge, a missing decision (MERGE_CHOICE_REQUIRED), notes too long to join (MERGE_NOTE_TOO_LONG) or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorkMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Either Work is not in this Library (ENTITY_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkMergeRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token) or not possible yet (MERGE_BLOCKED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorkMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/merge-preview": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "previewWorkMerge",
+        "summary": "What merging this Work into another changes",
+        "tags": [
+          "works"
+        ],
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkMergePreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The plan to confirm. Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkMergePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Merging a Work into itself (MERGE_SAME_WORK), or no target_work_id. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorkMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Either Work is not in this Library (ENTITY_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkMergeRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Either Work was merged away (WORK_MERGED, with target_work_id). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorkMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -15263,6 +15500,401 @@
           "start",
           "end",
           "snippet"
+        ],
+        "type": "object"
+      },
+      "MergeCitations": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "items": {
+              "$ref": "#/components/schemas/MergeNamed"
+            },
+            "title": "Arguments",
+            "type": "array"
+          },
+          "collapsed": {
+            "items": {
+              "$ref": "#/components/schemas/MergeCollapsedCitation"
+            },
+            "title": "Collapsed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "arguments",
+          "collapsed"
+        ],
+        "type": "object"
+      },
+      "MergeCollapsedCitation": {
+        "additionalProperties": false,
+        "properties": {
+          "argument_id": {
+            "title": "Argument Id",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "string"
+          }
+        },
+        "required": [
+          "argument_id",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "MergeFrozenValue": {
+        "additionalProperties": false,
+        "properties": {
+          "manifestation_id": {
+            "title": "Manifestation Id",
+            "type": "string"
+          },
+          "field": {
+            "enum": [
+              "title",
+              "abstract"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifestation_id",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "MergeNamed": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MergeNote": {
+        "additionalProperties": false,
+        "properties": {
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "excerpt": {
+            "description": "The first 200 characters.",
+            "title": "Excerpt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chars",
+          "excerpt"
+        ],
+        "type": "object"
+      },
+      "MergeNotes": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/MergeNote"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MergeNote"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MergePlace": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "MergePlaces": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MergeRole": {
+        "additionalProperties": false,
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role_type": {
+            "title": "Role Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "role_type"
+        ],
+        "type": "object"
+      },
+      "MergeRoleCollision": {
+        "additionalProperties": false,
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role_type": {
+            "title": "Role Type",
+            "type": "string"
+          },
+          "source_credit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Credit"
+          },
+          "target_credit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Credit"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "role_type",
+          "source_credit",
+          "target_credit"
+        ],
+        "type": "object"
+      },
+      "MergeRoles": {
+        "additionalProperties": false,
+        "properties": {
+          "moved": {
+            "items": {
+              "$ref": "#/components/schemas/MergeRole"
+            },
+            "title": "Moved",
+            "type": "array"
+          },
+          "collapsed": {
+            "items": {
+              "$ref": "#/components/schemas/MergeRole"
+            },
+            "title": "Collapsed",
+            "type": "array"
+          },
+          "collisions": {
+            "items": {
+              "$ref": "#/components/schemas/MergeRoleCollision"
+            },
+            "title": "Collisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "moved",
+          "collapsed",
+          "collisions"
+        ],
+        "type": "object"
+      },
+      "MergeShownValue": {
+        "additionalProperties": false,
+        "properties": {
+          "manifestation_id": {
+            "title": "Manifestation Id",
+            "type": "string"
+          },
+          "field": {
+            "enum": [
+              "title",
+              "abstract"
+            ],
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifestation_id",
+          "field"
+        ],
+        "type": "object"
+      },
+      "MergeSides": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "type": "object"
+      },
+      "MergeTags": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/MergeNamed"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "collapsed": {
+            "items": {
+              "$ref": "#/components/schemas/MergeNamed"
+            },
+            "title": "Collapsed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "collapsed"
+        ],
+        "type": "object"
+      },
+      "MergeVersions": {
+        "additionalProperties": false,
+        "properties": {
+          "moved": {
+            "title": "Moved",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "version_credits": {
+            "title": "Version Credits",
+            "type": "integer"
+          },
+          "frozen": {
+            "description": "Inherited values each moved Version keeps as its own.",
+            "items": {
+              "$ref": "#/components/schemas/MergeFrozenValue"
+            },
+            "title": "Frozen",
+            "type": "array"
+          },
+          "shows_target": {
+            "description": "Empty inherited values: the Version shows the target's.",
+            "items": {
+              "$ref": "#/components/schemas/MergeShownValue"
+            },
+            "title": "Shows Target",
+            "type": "array"
+          }
+        },
+        "required": [
+          "moved",
+          "files",
+          "version_credits",
+          "frozen",
+          "shows_target"
+        ],
+        "type": "object"
+      },
+      "MergeWorkRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
         ],
         "type": "object"
       },
@@ -23090,6 +23722,11 @@
           },
           "research_refs": {
             "$ref": "#/components/schemas/ResearchRefs"
+          },
+          "merged_from": {
+            "description": "The id asked for, when it was merged into this Work; left out otherwise.",
+            "title": "Merged From",
+            "type": "string"
           }
         },
         "required": [
@@ -23167,6 +23804,212 @@
           "work_id",
           "folder_id",
           "revision"
+        ],
+        "type": "object"
+      },
+      "WorkMergePreview": {
+        "additionalProperties": false,
+        "description": "What merging the source into the target changes, as the user confirms it.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/MergeWorkRef"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MergeWorkRef"
+          },
+          "plan_token": {
+            "title": "Plan Token",
+            "type": "string"
+          },
+          "choices": {
+            "description": "The decisions the merge needs an answer for.",
+            "items": {
+              "enum": [
+                "folder",
+                "playlist",
+                "status",
+                "author_text",
+                "note:research",
+                "note:private"
+              ],
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "blocked": {
+            "description": "Why the merge cannot run yet; empty when it can.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "versions": {
+            "$ref": "#/components/schemas/MergeVersions"
+          },
+          "tags": {
+            "$ref": "#/components/schemas/MergeTags"
+          },
+          "roles": {
+            "$ref": "#/components/schemas/MergeRoles"
+          },
+          "citations": {
+            "$ref": "#/components/schemas/MergeCitations"
+          },
+          "folder": {
+            "$ref": "#/components/schemas/MergePlaces"
+          },
+          "playlist": {
+            "$ref": "#/components/schemas/MergePlaces"
+          },
+          "notes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MergeNotes"
+            },
+            "propertyNames": {
+              "enum": [
+                "research",
+                "private"
+              ]
+            },
+            "title": "Notes",
+            "type": "object"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MergeSides"
+          },
+          "author_text": {
+            "$ref": "#/components/schemas/MergeSides"
+          },
+          "declined_duplicates": {
+            "title": "Declined Duplicates",
+            "type": "integer"
+          },
+          "imported_items": {
+            "title": "Imported Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "plan_token",
+          "choices",
+          "blocked",
+          "versions",
+          "tags",
+          "roles",
+          "citations",
+          "folder",
+          "playlist",
+          "notes",
+          "status",
+          "author_text",
+          "declined_duplicates",
+          "imported_items"
+        ],
+        "type": "object"
+      },
+      "WorkMergePreviewRequest": {
+        "properties": {
+          "target_work_id": {
+            "title": "Target Work Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_work_id"
+        ],
+        "type": "object"
+      },
+      "WorkMergeRefusal": {
+        "additionalProperties": true,
+        "description": "A refused merge: its ``code`` and the pair.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "type": "object"
+      },
+      "WorkMergeRequest": {
+        "description": "``POST /api/works/:id/merge``: the plan the user confirmed, and an answer per decision.",
+        "properties": {
+          "target_work_id": {
+            "title": "Target Work Id",
+            "type": "string"
+          },
+          "plan_token": {
+            "description": "The preview's ``plan_token``.",
+            "title": "Plan Token",
+            "type": "string"
+          },
+          "choices": {
+            "additionalProperties": {
+              "enum": [
+                "source",
+                "target",
+                "both"
+              ],
+              "type": "string"
+            },
+            "description": "One answer per name in the preview's ``choices``; ``both`` joins the two notes.",
+            "propertyNames": {
+              "enum": [
+                "folder",
+                "playlist",
+                "status",
+                "author_text",
+                "note:research",
+                "note:private"
+              ]
+            },
+            "title": "Choices",
+            "type": "object"
+          }
+        },
+        "required": [
+          "target_work_id",
+          "plan_token"
+        ],
+        "type": "object"
+      },
+      "WorkMerged": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "merged",
+            "title": "Status",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "target_work_id": {
+            "title": "Target Work Id",
+            "type": "string"
+          },
+          "manifestations_moved": {
+            "title": "Manifestations Moved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "work_id",
+          "target_work_id",
+          "manifestations_moved"
         ],
         "type": "object"
       },

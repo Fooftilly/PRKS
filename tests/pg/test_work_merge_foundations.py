@@ -1,11 +1,10 @@
 """Work merge foundations on PostgreSQL (L-W-2 #631).
 
-``MERGE_WORKS`` is not available: these tests cover what it will be built
-on. The lifecycle of a merged-away id and the ``WORK_MERGED`` refusal of the
-sync gate; the merge plan (validation, locks, isolation and the rows it
-reads); the relationship registry against the live foreign keys; the
-ownership invariants a merge relies on; the peer-table writers' isolation;
-and that nothing can invoke a merge yet.
+What ``MERGE_WORKS`` is built on (its writes are ``test_work_merge``): the
+lifecycle of a merged-away id and the ``WORK_MERGED`` refusal of the sync
+gate; the merge plan (validation, locks, isolation and the rows it reads);
+the relationship registry against the live foreign keys; the ownership
+invariants a merge relies on; and the peer-table writers' isolation.
 """
 
 from __future__ import annotations
@@ -284,8 +283,8 @@ class SyncGateTests(MergeTestCase):
         self.assertNotEqual(results["second"][0], 503, results)
         self.assertEqual(self.sql("SELECT id FROM prks.works WHERE id = %s", (work_id,)), [])
 
-    def test_only_the_delete_takes_the_work_for_update_at_the_gate(self) -> None:
-        self.assertEqual(lifecycle.LOCKS_FOR_UPDATE, frozenset({"DELETE_WORK"}))
+    def test_only_the_delete_and_the_merge_take_the_work_for_update_at_the_gate(self) -> None:
+        self.assertEqual(lifecycle.LOCKS_FOR_UPDATE, frozenset({"DELETE_WORK", "MERGE_WORKS"}))
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Live")
         held, release = threading.Event(), threading.Event()
 
@@ -655,10 +654,10 @@ class OwnershipTests(MergeTestCase):
         self.assertEqual(self.snapshot(), before)
 
 
-class NotAvailableTests(MergeTestCase):
-    def test_nothing_can_invoke_a_merge_yet(self) -> None:
-        self.assertNotIn("MERGE_WORKS", envelope.supported_operations())
-        self.assertNotIn("MERGE_WORKS", protocol.supported_operations())
+class EntryPointTests(MergeTestCase):
+    def test_the_merge_is_reached_only_through_its_command_operation_and_routes(self) -> None:
+        self.assertIn("MERGE_WORKS", envelope.supported_operations())
+        self.assertIs(protocol._HANDLERS["MERGE_WORKS"].isolation, Isolation.SERIALIZABLE)
         self.assertFalse(hasattr(PostgresLibrary, "merge_works"))
         callers = []
         for root in ("backend", "server.py", "prks_app.py"):
@@ -671,6 +670,7 @@ class NotAvailableTests(MergeTestCase):
                     continue
                 with open(file, encoding="utf-8") as handle:
                     text = handle.read()
-                if "merge.prepare" in text or "works import merge" in text or "MERGE_WORKS" in text:
+                if "merge.prepare(" in text or "merge.merge(" in text:
                     callers.append(os.path.relpath(file, _PROJECT))
-        self.assertEqual(callers, [])
+        self.assertEqual(sorted(callers), [os.path.join("backend", "domain", "works", "work_commands.py"),
+                                           os.path.join("backend", "sync", "handlers", "work_lifecycle.py")])

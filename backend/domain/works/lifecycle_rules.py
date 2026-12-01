@@ -1,4 +1,4 @@
-"""Work lifecycle: CREATE_WORK (video) and DELETE_WORK destruction.
+"""Work lifecycle: CREATE_WORK (video), DELETE_WORK destruction and MERGE_WORKS.
 
 Construction is video / YouTube only. PDF binary ingestion stays intentionally
 online-only until a durable Blob design exists. Creation shares
@@ -8,9 +8,14 @@ online-only until a durable Blob design exists. Creation shares
 Deletion is a null-base destruction operation: cascade like the ordinary
 DELETE, absence is convergence, filesystem and derived-index cleanup stay
 post-commit best-effort via `backend.work_deletion`.
+
+A merge names the source as its entity and carries the target, the token of
+the preview the user confirmed and an answer per decision (`MERGE_CHOICES`).
+It carries no base revision: the token pins every value the merge reads.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from backend.domain.works.rules import normalize_doc_type
@@ -146,3 +151,42 @@ def validate_delete(op: dict[str, Any]) -> None:
         raise ValueError("INVALID_BASE_REVISION")
 
 
+
+
+# The decisions of a merge preview, and the answers each takes.
+MERGE_CHOICES: dict[str, frozenset[str]] = {
+    "folder": frozenset({"source", "target"}),
+    "playlist": frozenset({"source", "target"}),
+    "status": frozenset({"source", "target"}),
+    "author_text": frozenset({"source", "target"}),
+    "note:research": frozenset({"source", "target", "both"}),
+    "note:private": frozenset({"source", "target", "both"}),
+}
+_WORK_ID = re.compile(r"^W-[0-9A-F]{32}$")
+_PLAN_TOKEN = re.compile(r"^[0-9a-f]{64}$")
+
+
+def canonical_merge_choices(choices: object) -> dict[str, str]:
+    """The choices, shaped; raises ``ValueError`` for an unknown name or answer."""
+    if not isinstance(choices, dict):
+        raise ValueError("INVALID_ENVELOPE")
+    out: dict[str, str] = {}
+    for name, value in choices.items():
+        if name not in MERGE_CHOICES or not isinstance(value, str) or value not in MERGE_CHOICES[name]:
+            raise ValueError("INVALID_ENVELOPE")
+        out[name] = value
+    return out
+
+
+def validate_merge(op: dict[str, Any]) -> None:
+    if op["base_revision"] is not None:
+        raise ValueError("INVALID_BASE_REVISION")
+    payload = op["payload"]
+    if set(payload) != {"target_work_id", "plan_token", "choices"}:
+        raise ValueError("INVALID_ENVELOPE")
+    target, plan_token = payload["target_work_id"], payload["plan_token"]
+    if not isinstance(target, str) or not _WORK_ID.fullmatch(target) or target == op["entity_id"]:
+        raise ValueError("INVALID_ENVELOPE")
+    if not isinstance(plan_token, str) or not _PLAN_TOKEN.fullmatch(plan_token):
+        raise ValueError("INVALID_ENVELOPE")
+    canonical_merge_choices(payload["choices"])

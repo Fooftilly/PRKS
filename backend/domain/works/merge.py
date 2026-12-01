@@ -1,9 +1,19 @@
-"""Work merge foundations on PostgreSQL (L-W-2 #631).
+"""The Work merge on PostgreSQL (L-W-2 #631, #1596).
 
-``MERGE_WORKS(source → target)`` (``docs/work-identity-model.md`` §10.4) is
-not available yet: no facade method, sync operation or route reaches it. This
-module holds what the command will be built on, and nothing that writes a
-merge:
+``MERGE_WORKS(source → target)`` (``docs/work-identity-model.md`` §10.4)
+moves everything the source owns to the target and retires the source's id.
+The preview and the merge are one function each, both in the merge's own
+SERIALIZABLE transaction:
+
+- :func:`prepare` validates the pair, locks both Works, and reads every
+  affected row and revision scope into a :class:`MergePlan`. It writes
+  nothing. :func:`describe` is the plan as the user reads it, with its
+  :func:`token`.
+- :func:`merge` prepares the plan again, refuses it when it is blocked or
+  is not the plan the user confirmed (the token differs), applies the
+  user's choices (``lifecycle_rules.MERGE_CHOICES``), and writes §10.4 steps 1-6 (:func:`_write`).
+
+What it is built on:
 
 - :data:`RELATIONSHIPS`: every table that holds a row of a Work, a
   Manifestation or an Asset, what a merge does with it, and whether deleting
@@ -14,11 +24,8 @@ merge:
   so no schema test can find them, and what a merge does with each.
 - :data:`DEFERRED`: the tables the merge must handle that do not exist on
   PostgreSQL yet, with the slice that brings each. The same test fails when
-  one appears, so the merge cannot become available while one is unhandled.
-- :func:`prepare`: the merge's first half, in the merge's own SERIALIZABLE
-  transaction. It validates the pair, locks both Works, and reads every
-  affected row and revision scope into a :class:`MergePlan`: the preview the
-  user confirms, and the input of the writes that follow. It writes nothing.
+  one appears. A plan that would need one is :attr:`MergePlan.blocked` and
+  refused ``MERGE_BLOCKED``.
 - :data:`PEER_WRITERS`: the operations that add rows to a peer table the
   merge reads as a set (``docs/postgresql-architecture.md`` §7.1). Each must
   run SERIALIZABLE, or a row could join the source after ``prepare`` read it
@@ -31,6 +38,8 @@ operation naming it is refused ``WORK_MERGED`` (the sync gate,
 :func:`~backend.domain.works.lifecycle.guard`), and its revision scopes are
 tombstoned. ``target`` survives with its id, its primary and citation
 Manifestations, and its revisions, which advance for what the merge changes.
+Reads of the source's id follow the redirect (``work_commands.detail``,
+``wiki_links``); writes never do.
 
 **Transaction.** :func:`prepare` refuses to run outside SERIALIZABLE. It locks
 both Works ``FOR UPDATE`` in id order (``COLLATE "C"``), the first rows it
@@ -42,10 +51,7 @@ before (and this transaction fails ``40001`` and is retried by
 touching the Work row is caught by SSI, because every peer writer is
 SERIALIZABLE (:data:`PEER_WRITERS`).
 
-**What is deferred, and to whom.** The writes of §10.4 steps 1-6; the
-preview API and the user's choices (#185 pattern); the ``MERGE_WORKS``
-durable operation; reads that follow the redirect; and the tables in
-:data:`DEFERRED`. A credit collision (§10.4 step 4) needs
+**Credits.** A credit collision (§10.4 step 4) needs
 ``manifestation_credit_overrides`` (#60 Slice K), so a plan that has one is
 :attr:`MergePlan.blocked`.
 """
@@ -53,11 +59,14 @@ durable operation; reads that follow the redirect; and the tables in
 from __future__ import annotations
 
 import enum
+import hashlib
+import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.works import commands, lifecycle
+from backend.domain.works import commands, lifecycle, lifecycle_rules, revisions
 
 
 class Disposition(enum.Enum):
@@ -179,6 +188,7 @@ PEER_WRITERS: frozenset[str] = frozenset({
     "ADD_WORK_PERSON_ROLE",     # roles
     "CREATE_ARGUMENT",          # argument_sources
     "SET_ARGUMENT_SOURCES",     # argument_sources
+    "MERGE_WORKS",              # every peer table, onto the target
 })
 # A Processing import (processing_items.imported_work_id) is no sync
 # operation; its transaction is SERIALIZABLE (``processing.commands``).
@@ -441,3 +451,345 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
         imported_items=tuple(str(row["id"]) for row in scope.execute(_IMPORTED_ITEMS, {"work_id": source_id})),
         blocked=blocked,
     )
+
+
+# -- the preview ------------------------------------------------------------------
+
+NOTE_SEPARATOR = "\n\n---\n\n"
+_EXCERPT_CHARS = 200
+
+
+def _plan_facts(plan: MergePlan) -> dict[str, Any]:
+    """What the user confirms: every value the merge reads, by id.
+
+    ``last_opened_at`` is left out: an open of either Work between the
+    preview and the confirmation changes nothing the user decides.
+    """
+    return {
+        "source_id": plan.source_id, "target_id": plan.target_id,
+        "manifestation_ids": list(plan.manifestation_ids),
+        "frozen": [list(item) for item in plan.frozen],
+        "shows_target": [list(item) for item in plan.shows_target],
+        "asset_count": plan.asset_count, "manifestation_role_count": plan.manifestation_role_count,
+        "tags_added": list(plan.tags_added), "tags_collapsed": list(plan.tags_collapsed),
+        "roles_moved": [list(item) for item in plan.roles_moved],
+        "roles_collapsed": [list(item) for item in plan.roles_collapsed],
+        "role_collisions": [[c.person_id, c.role_type, c.source_credit, c.target_credit]
+                            for c in plan.role_collisions],
+        "citing_arguments": list(plan.citing_arguments),
+        "citations_collapsed": [list(item) for item in plan.citations_collapsed],
+        "folder": [plan.folder.source, plan.folder.target],
+        "playlist": [plan.playlist.source, plan.playlist.target],
+        "notes": {kind: [side.source, side.target] for kind, side in sorted(plan.notes.items())},
+        "status": [plan.status.source, plan.status.target],
+        "author_text": [plan.author_text.source, plan.author_text.target],
+        "duplicate_decisions": [list(item) for item in plan.duplicate_decisions],
+        "imported_items": list(plan.imported_items),
+        "blocked": list(plan.blocked),
+    }
+
+
+def token(plan: MergePlan) -> str:
+    """The plan's fingerprint: a merge confirmed on one plan never applies another."""
+    text = json.dumps(_plan_facts(plan), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+_WORK_TITLES: LiteralString = """
+SELECT id, title AS name FROM prks.works WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
+_TAG_NAMES: LiteralString = """
+SELECT id, name FROM prks.tags WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
+_PERSON_NAMES: LiteralString = """
+SELECT id, btrim(first_name || ' ' || last_name) AS name FROM prks.persons
+WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
+_FOLDER_TITLES: LiteralString = """
+SELECT id, title AS name FROM prks.folders WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
+_PLAYLIST_TITLES: LiteralString = """
+SELECT id, title AS name FROM prks.playlists WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
+_ARGUMENT_NAMES: LiteralString = """
+SELECT id, name FROM prks.arguments WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+"""
+
+
+def _names(scope: LibraryScope, sql: LiteralString, ids: Iterable[Optional[str]]) -> dict[str, str]:
+    wanted = sorted({value for value in ids if value})
+    if not wanted:
+        return {}
+    return {str(row["id"]): str(row["name"] or "") for row in scope.execute(sql, {"ids": wanted})}
+
+
+def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
+    """The preview the user confirms: the plan with names, its choices and its :func:`token`."""
+    works = _names(scope, _WORK_TITLES, [plan.source_id, plan.target_id])
+    tags = _names(scope, _TAG_NAMES, [*plan.tags_added, *plan.tags_collapsed])
+    people = _names(scope, _PERSON_NAMES, [person for person, _ in (*plan.roles_moved, *plan.roles_collapsed)]
+                    + [c.person_id for c in plan.role_collisions])
+    folder_titles = _names(scope, _FOLDER_TITLES, [plan.folder.source, plan.folder.target])
+    playlist_titles = _names(scope, _PLAYLIST_TITLES, [plan.playlist.source, plan.playlist.target])
+    argument_names = _names(scope, _ARGUMENT_NAMES, plan.citing_arguments)
+
+    def placed(side: Side, titles: dict[str, str]) -> dict[str, Any]:
+        return {name: None if value is None else {"id": value, "title": titles.get(value, "")}
+                for name, value in (("source", side.source), ("target", side.target))}
+
+    def note(side: Side) -> dict[str, Any]:
+        return {name: {"chars": len(value), "excerpt": value[:_EXCERPT_CHARS]}
+                for name, value in (("source", side.source), ("target", side.target))}
+
+    def role(person: str, role_type: str) -> dict[str, Any]:
+        return {"person_id": person, "name": people.get(person, ""), "role_type": role_type}
+
+    return {
+        "source": {"id": plan.source_id, "title": works.get(plan.source_id, "")},
+        "target": {"id": plan.target_id, "title": works.get(plan.target_id, "")},
+        "plan_token": token(plan),
+        "choices": list(plan.choices),
+        "blocked": list(plan.blocked),
+        "versions": {
+            "moved": len(plan.manifestation_ids), "files": plan.asset_count,
+            "version_credits": plan.manifestation_role_count,
+            "frozen": [{"manifestation_id": mid, "field": name, "value": value}
+                       for mid, name, value in plan.frozen],
+            "shows_target": [{"manifestation_id": mid, "field": name} for mid, name in plan.shows_target],
+        },
+        "tags": {"added": [{"id": tag, "name": tags.get(tag, "")} for tag in plan.tags_added],
+                 "collapsed": [{"id": tag, "name": tags.get(tag, "")} for tag in plan.tags_collapsed]},
+        "roles": {"moved": [role(*key) for key in plan.roles_moved],
+                  "collapsed": [role(*key) for key in plan.roles_collapsed],
+                  "collisions": [{**role(c.person_id, c.role_type), "source_credit": c.source_credit,
+                                  "target_credit": c.target_credit} for c in plan.role_collisions]},
+        "citations": {"arguments": [{"id": aid, "name": argument_names.get(aid, "")}
+                                    for aid in plan.citing_arguments],
+                      "collapsed": [{"argument_id": aid, "pages": pages}
+                                    for aid, pages in plan.citations_collapsed]},
+        "folder": placed(plan.folder, folder_titles),
+        "playlist": placed(plan.playlist, playlist_titles),
+        "notes": {kind: note(side) for kind, side in sorted(plan.notes.items())},
+        "status": {"source": plan.status.source, "target": plan.status.target},
+        "author_text": {"source": plan.author_text.source, "target": plan.author_text.target},
+        "declined_duplicates": len(plan.duplicate_decisions),
+        "imported_items": len(plan.imported_items),
+    }
+
+
+def check_choices(choices: object) -> dict[str, str]:
+    """The choices, shaped; raises ``ValueError`` for an unknown name or answer."""
+    return lifecycle_rules.canonical_merge_choices(choices)
+
+
+# -- the merge --------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What the merge leaves on the target."""
+
+    folder_id: Optional[str]
+    playlist_id: Optional[str]
+    notes: dict[str, str]
+    status: str
+    author_text: str
+
+
+def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
+    missing = [name for name in plan.choices if name not in choices]
+    if missing:
+        raise MergeRefused(400, {"code": "MERGE_CHOICE_REQUIRED", "work_id": plan.source_id,
+                                 "target_work_id": plan.target_id, "choices": missing})
+
+    def pick(name: str, side: Side) -> Any:
+        if name in plan.choices:
+            return side.source if choices[name] == "source" else side.target
+        # One side only, or the two agree: what is set is kept.
+        return side.target if side.target not in (None, "") else side.source
+
+    notes: dict[str, str] = {}
+    for kind, side in plan.notes.items():
+        name = "note:" + kind
+        if name in plan.choices and choices[name] == "both":
+            notes[kind] = side.target + NOTE_SEPARATOR + side.source
+        else:
+            notes[kind] = pick(name, side)
+    from backend.domain.works import notes as work_notes
+
+    for kind, body in sorted(notes.items()):
+        try:
+            work_notes.validate(kind, body)
+        except ValueError:
+            raise MergeRefused(400, {"code": "MERGE_NOTE_TOO_LONG", "work_id": plan.source_id,
+                                     "target_work_id": plan.target_id, "note": kind}) from None
+    status = plan.status.source if "status" in plan.choices and choices["status"] == "source" \
+        else plan.status.target
+    return Outcome(folder_id=pick("folder", plan.folder), playlist_id=pick("playlist", plan.playlist),
+                   notes=notes, status=status, author_text=pick("author_text", plan.author_text))
+
+
+def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
+          choices: dict[str, str]) -> dict[str, Any]:
+    """Merge ``source_id`` into ``target_id`` as the user confirmed it; the result fields.
+
+    Raises :class:`MergeRefused`: :func:`prepare`'s refusals; ``MERGE_BLOCKED``
+    (409) for a plan that needs a table PostgreSQL does not have yet
+    (:data:`DEFERRED`); ``MERGE_PLAN_CHANGED`` (409, with the new
+    ``plan_token``) when the plan is no longer the one confirmed;
+    ``MERGE_CHOICE_REQUIRED`` (400) when a decision of the plan has no answer;
+    ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit.
+    """
+    plan = prepare(scope, source_id, target_id)
+    pair = {"work_id": source_id, "target_work_id": target_id}
+    if plan.blocked:
+        raise MergeRefused(409, {"code": "MERGE_BLOCKED", **pair, "blocked": list(plan.blocked)})
+    current = token(plan)
+    if plan_token != current:
+        raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
+    outcome = _decide(plan, choices)  # every refusal comes before the first write
+    _write(scope, plan, outcome)
+    return {**pair, "manifestations_moved": len(plan.manifestation_ids)}
+
+
+_FREEZE: dict[str, LiteralString] = {
+    "title": "UPDATE prks.manifestations SET title = %(value)s, updated_at = now()"
+             " WHERE library_id = %(library_id)s AND id = %(manifestation_id)s AND title IS NULL",
+    "abstract": "UPDATE prks.manifestations SET abstract = %(value)s, updated_at = now()"
+                " WHERE library_id = %(library_id)s AND id = %(manifestation_id)s AND abstract IS NULL",
+}
+MANIFESTATION_FIELD_SCOPE_TYPE = "manifestation-field"
+_MOVE_MANIFESTATIONS: LiteralString = """
+UPDATE prks.manifestations SET work_id = %(target)s, updated_at = now()
+WHERE library_id = %(library_id)s AND work_id = %(source)s
+"""
+_MOVE_TAGS: LiteralString = """
+UPDATE prks.work_tags SET work_id = %(target)s
+WHERE library_id = %(library_id)s AND work_id = %(source)s AND tag_id = ANY(%(tags)s::text[])
+"""
+_SOURCE_ROLES: LiteralString = """
+SELECT person_id, role_type FROM prks.roles
+WHERE library_id = %(library_id)s AND work_id = %(source)s AND manifestation_id IS NULL
+ORDER BY order_index, seq
+"""
+_MOVE_ROLE: LiteralString = """
+UPDATE prks.roles SET work_id = %(target)s, order_index = %(order_index)s
+WHERE library_id = %(library_id)s AND work_id = %(source)s AND manifestation_id IS NULL
+  AND person_id = %(person_id)s AND role_type = %(role_type)s
+"""
+_NEXT_ROLE_ORDER: LiteralString = """
+SELECT COALESCE(max(order_index), -1) + 1 AS n FROM prks.roles
+WHERE library_id = %(library_id)s AND work_id = %(target)s
+"""
+_LOCK_ARGUMENTS: LiteralString = """
+SELECT id FROM prks.arguments WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
+ORDER BY id COLLATE "C" FOR NO KEY UPDATE
+"""
+_COLLAPSE_CITATION: LiteralString = """
+DELETE FROM prks.argument_sources
+WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s AND work_id = %(source)s
+  AND manifestation_id IS NULL AND pages = %(pages)s
+"""
+_MOVE_CITATIONS: LiteralString = """
+UPDATE prks.argument_sources SET work_id = %(target)s
+WHERE library_id = %(library_id)s AND work_id = %(source)s AND manifestation_id IS NULL
+"""
+_MOVE_IMPORTS: LiteralString = """
+UPDATE prks.processing_items SET imported_work_id = %(target)s
+WHERE library_id = %(library_id)s AND imported_work_id = %(source)s
+"""
+_DROP_DECISIONS: LiteralString = """
+DELETE FROM prks.duplicate_decisions
+WHERE library_id = %(library_id)s AND entity_type = 'work' AND (low_id = %(source)s OR high_id = %(source)s)
+"""
+_OPENED: LiteralString = """
+UPDATE prks.works SET last_opened_at = %(opened)s
+WHERE library_id = %(library_id)s AND id = %(target)s
+  AND (last_opened_at IS NULL OR last_opened_at < %(opened)s)
+"""
+_DELETE_SOURCE: tuple[LiteralString, ...] = (
+    "DELETE FROM prks.work_tags WHERE library_id = %(library_id)s AND work_id = %(source)s",
+    "DELETE FROM prks.roles WHERE library_id = %(library_id)s AND work_id = %(source)s",
+    "DELETE FROM prks.work_notes WHERE library_id = %(library_id)s AND work_id = %(source)s",
+    "DELETE FROM prks.works WHERE library_id = %(library_id)s AND id = %(source)s",
+)
+
+
+def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
+    """§10.4 steps 1-6 on the locked pair, after :func:`prepare` read ``plan``.
+
+    The source's primary and citation pointers (step 2) are deferred keys
+    checked at COMMIT, when the source row is gone, so they are not cleared
+    first.
+    """
+    from backend.domain.organization import folders, links, playlists
+    from backend.domain.people import roles
+    from backend.domain.research import arguments, reindex
+    from backend.domain.search import refresh as search_refresh
+    from backend.domain.works import metadata, notes
+
+    source, target = plan.source_id, plan.target_id
+    pair = {"source": source, "target": target}
+    # 1. The source's id is retired.
+    lifecycle.mark_merged(scope, source, target)
+    # 3. Freeze the inherited values that would change, then move the Versions.
+    for manifestation_id, name, value in plan.frozen:
+        scope_id = json.dumps([manifestation_id, name], separators=(",", ":"))
+        revisions.lock(scope, MANIFESTATION_FIELD_SCOPE_TYPE, scope_id)
+        scope.execute(_FREEZE[name], {"manifestation_id": manifestation_id, "value": value})
+        revisions.advance(scope, MANIFESTATION_FIELD_SCOPE_TYPE, scope_id)
+    scope.execute(_MOVE_MANIFESTATIONS, pair)
+    # 4. Re-point the Work-level rows.
+    if plan.tags_added:
+        scope.execute(_MOVE_TAGS, {**pair, "tags": list(plan.tags_added)})
+        _advance_all(scope, [(links.WORK.scope_type, links.WORK.scope_id(target, tag))
+                                        for tag in plan.tags_added])
+    moved_roles = set(plan.roles_moved)
+    if moved_roles:
+        next_row = scope.execute(_NEXT_ROLE_ORDER, pair).fetchone()
+        order = int(next_row["n"]) if next_row is not None else 0
+        for row in scope.execute(_SOURCE_ROLES, pair).fetchall():
+            key = (str(row["person_id"]), str(row["role_type"]))
+            if key in moved_roles:
+                scope.execute(_MOVE_ROLE, {**pair, "person_id": key[0], "role_type": key[1],
+                                           "order_index": order})
+                order += 1
+        _advance_all(scope, [roles.Role(target, person, role_type).revision_scope()
+                                        for person, role_type in moved_roles])
+    if plan.citing_arguments:
+        scope.execute(_LOCK_ARGUMENTS, {"ids": sorted(plan.citing_arguments)}).fetchall()
+        for argument_id, pages in plan.citations_collapsed:
+            scope.execute(_COLLAPSE_CITATION, {**pair, "argument_id": argument_id, "pages": pages})
+        scope.execute(_MOVE_CITATIONS, pair)
+        arguments.advance_sources(scope, sorted(plan.citing_arguments))
+    if plan.imported_items:
+        scope.execute(_MOVE_IMPORTS, pair)
+    if plan.duplicate_decisions:
+        scope.execute(_DROP_DECISIONS, pair)
+    folders.release_work(scope, source)
+    playlists.release_work(scope, source)
+    folders.set_work_folder(scope, target, outcome.folder_id or "")
+    playlists.set_work_playlist(scope, target, outcome.playlist_id or "")
+    for kind, body in sorted(outcome.notes.items()):
+        notes.set_note(scope, target, kind, body)
+    row = metadata.target(scope, target, for_update=True)
+    if row is None:  # pragma: no cover - prepare holds the target FOR UPDATE
+        raise RuntimeError("the merge target vanished under its lock")
+    metadata.set_synced_field(scope, row, "status", outcome.status)
+    metadata.set_synced_field(scope, row, "author_text", outcome.author_text)
+    if plan.last_opened_at is not None:
+        scope.execute(_OPENED, {**pair, "opened": plan.last_opened_at})
+    # 5. Delete the source and tombstone its scopes.
+    for statement in _DELETE_SOURCE:
+        scope.execute(statement, pair)
+    revisions.lock_many(scope, commands.work_scopes(source))
+    revisions.tombstone_work_scopes(scope, source)
+    # 6. Derived state follows once this commits.
+    search_refresh.refresh_work_search(scope, [source, target])
+    reindex.enqueue(scope, source)
+    reindex.enqueue(scope, target)
+
+
+def _advance_all(scope: LibraryScope, scopes: list[tuple[str, str]]) -> None:
+    for scope_type, scope_id in revisions.lock_many(scope, scopes):
+        revisions.advance(scope, scope_type, scope_id)

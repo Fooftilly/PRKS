@@ -333,6 +333,11 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/bibtex/{work_id}": Case(path={"work_id": "@work"}),
     "DELETE /api/works/{work_id}": Case(path={"work_id": "@work"}),
     "POST /api/works/{work_id}/opened": Case(path={"work_id": "@work"}, body={}),
+    "POST /api/works/{work_id}/merge-preview": Case(path={"work_id": "@work"},
+                                                    body={"target_work_id": "@work2"}),
+    # A token no preview gave: the control is refused before any write.
+    "POST /api/works/{work_id}/merge": Case(path={"work_id": "@work"}, body={
+        "target_work_id": "@work2", "plan_token": "0" * 64, "choices": {}}, ok=(409,)),
     "POST /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, body={
         "annotations_json": "[]", "canonical_annotation_set_revision": 1}),
     "POST /api/works/{work_id}/annotations/adopt": Case(path={"work_id": "@paper"},
@@ -679,6 +684,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "POST /api/works/{work_id}/annotations/adopt": {"path.work_id": (404, "work_not_found")},
     "POST /api/works/{work_id}/pdf": {"path.work_id": (404, "Work not found")},
     "POST /api/works/{work_id}/opened": {"path.work_id": (404, "Work not found")},
+    "POST /api/works/{work_id}/merge-preview": {"path.work_id": (404, "ENTITY_NOT_FOUND"),
+                                                "body.target_work_id": (404, "ENTITY_NOT_FOUND")},
+    "POST /api/works/{work_id}/merge": {"path.work_id": (404, "ENTITY_NOT_FOUND"),
+                                        "body.target_work_id": (404, "ENTITY_NOT_FOUND")},
     "PUT /api/arguments/{argument_id}/sources": {
         "body.sources[].manifestation_id": (404, "argument_source_version_not_found"),
         "body.sources[].work_id": (404, "work_not_found"),
