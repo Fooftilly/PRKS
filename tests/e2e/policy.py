@@ -194,8 +194,11 @@ FEATURES = {
         "selectors": ("tests.e2e.test_app.WorkspaceDragDropTests",),
     },
     "workspace-persistence": {
-        "description": "Workspace localStorage persistence",
-        "selectors": ("tests.e2e.test_app.WorkspacePersistenceTests",),
+        "description": "Workspace localStorage persistence and named workspaces",
+        "selectors": (
+            "tests.e2e.test_app.WorkspacePersistenceTests",
+            "tests.e2e.test_named_workspaces",
+        ),
     },
     "graph": {
         "description": "Research Graph UI + offline projection cache",
@@ -603,6 +606,7 @@ AFFECTED_RULES = (
             "frontend/js/workspace-tabs.js",
             "frontend/js/workspace-persistence.js",
             "frontend/js/workspace-tab-menu.js",
+            "frontend-app/src/features/workspaces/**",
             "frontend/js/tab-leave.js",
             "frontend/js/owner-resource.js",
             "frontend/js/editor-recovery.js",

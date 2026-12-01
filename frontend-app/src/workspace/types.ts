@@ -6,14 +6,13 @@
  * tab list, and no second Secondary tree. A future Vue workspace renderer
  * reads this same state; it does not own another copy.
  *
- * Persistable (#58 later, Workspace Persistence v1 today): tab id, route
- * hash, title, icon, mode, mainTabId, secondary topology (axis, ratio, leaf
- * tab ids), and mainSplitRatio. Persistence drops history, historyIndex,
- * focusedTabId, split-node ids, and everything below.
+ * Persisted (`persisted.ts`, shared by the autosave and named workspaces):
+ * tab id, route hash, title, icon, mode, mainTabId, a visible focusedTabId,
+ * secondary topology (axis, ratio, leaf tab ids), and mainSplitRatio.
  *
- * Canonical in memory but not persisted in v1: per-tab history/historyIndex,
- * focusedTabId, and split-node ids (stable per runtime for DOM reuse; fresh
- * ids are assigned on restore).
+ * Canonical in memory but not persisted: per-tab history/historyIndex and
+ * split-node ids (stable per runtime for DOM reuse; fresh ids are assigned
+ * on restore).
  *
  * Ephemeral runtime — never put these in WorkspaceState or serialize them:
  * TabContexts, warm-park hosts, DOM nodes, route generations (`titleRouteGen`),

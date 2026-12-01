@@ -23,7 +23,7 @@ var prksWorkspaceModel = (function(exports) {
 	* Unchanged subtrees are returned by reference so host reconciliation can key
 	* off tab id / split id rather than object identity.
 	*/
-	var AXES = {
+	var AXES$1 = {
 		"left-right": true,
 		"top-bottom": true
 	};
@@ -259,7 +259,7 @@ var prksWorkspaceModel = (function(exports) {
 				if (!record.id) errors.push("split missing id at " + path);
 				else if (seenSplitIds[String(record.id)]) errors.push("duplicate split id " + String(record.id) + " at " + path);
 				else seenSplitIds[String(record.id)] = true;
-				if (!AXES[String(record.axis)]) errors.push("invalid axis " + String(record.axis) + " at " + path);
+				if (!AXES$1[String(record.axis)]) errors.push("invalid axis " + String(record.axis) + " at " + path);
 				const ratio = record.ratio;
 				if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) errors.push("invalid ratio " + String(ratio) + " at " + path);
 				if (!record.first || !record.second) {
@@ -932,8 +932,297 @@ var prksWorkspaceModel = (function(exports) {
 			mainSplitRatio: state.mainSplitRatio
 		};
 	}
+	// src/workspace/persisted.ts
+	/**
+	* The stored workspace layout: tabs, the Secondary split tree, pane ratios,
+	* the split mode and the focused pane. The autosave and every named
+	* workspace store this one shape; `workspace-persistence.js` owns the
+	* storage and `workspace-tabs.js` turns a parsed layout back into live state.
+	*
+	* Parsing never repairs a value: anything it cannot prove is reported as
+	* `malformed` or `unknown-version`, so a caller can refuse it without
+	* touching the layout it already has.
+	*/
+	var PERSISTED_WORKSPACE_VERSION = 1;
+	var NAMED_WORKSPACE_VERSION = 1;
+	var MAX_TITLE = 200;
+	var MAX_ROUTE = 2048;
+	var TAB_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+	var ICON_RE = /^[a-z0-9-]{1,40}$/i;
+	var NAMED_ID_RE = /^ws-[a-z0-9]{4,40}$/;
+	var AXES = {
+		"left-right": "left-right",
+		"top-bottom": "top-bottom"
+	};
+	var RUNTIME_KEYS = {
+		generation: true,
+		mounted: true,
+		controller: true,
+		runtime: true,
+		narrowFallback: true,
+		effectiveRatio: true,
+		history: true,
+		historyIndex: true,
+		titleRouteGen: true
+	};
+	function isPlain(value) {
+		return !!value && typeof value === "object" && !Array.isArray(value);
+	}
+	function isRatio(value) {
+		return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+	}
+	function clampRatio(value, fallback) {
+		const n = Number(value);
+		if (!Number.isFinite(n)) return fallback;
+		return Math.max(0, Math.min(1, n));
+	}
+	function isPersistedTabId(value) {
+		if (typeof value !== "string" || !TAB_ID_RE.test(value)) return false;
+		if (!/^tab-\d+$/.test(value)) return true;
+		const n = Number(value.slice(4));
+		return /^tab-[1-9]\d*$/.test(value) && Number.isSafeInteger(n);
+	}
+	function isPersistedRoute(value) {
+		if (typeof value !== "string") return false;
+		if (value.length < 3 || value.length > MAX_ROUTE) return false;
+		if (!value.startsWith("#/")) return false;
+		return !/[\s\u0000-\u001F]/.test(value);
+	}
+	function cleanTitle(value) {
+		if (typeof value !== "string") return "";
+		return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").slice(0, MAX_TITLE);
+	}
+	function cleanIcon(value) {
+		return typeof value === "string" && ICON_RE.test(value) ? value : "";
+	}
+	function hasRuntimeKey(value) {
+		if (Array.isArray(value)) return value.some(hasRuntimeKey);
+		if (!isPlain(value)) return false;
+		return Object.keys(value).some((key) => RUNTIME_KEYS[key] === true || hasRuntimeKey(value[key]));
+	}
+	function tabOut(id, route, title, icon) {
+		const t = cleanTitle(title);
+		const i = cleanIcon(icon);
+		return {
+			id,
+			route,
+			...t ? { title: t } : {},
+			...i ? { icon: i } : {}
+		};
+	}
+	function treeOut(node) {
+		if (!isPlain(node)) return null;
+		if (node.type === "leaf") return node.tabId ? {
+			type: "leaf",
+			tabId: String(node.tabId)
+		} : null;
+		if (node.type !== "split") return null;
+		const first = treeOut(node.first);
+		const second = treeOut(node.second);
+		if (!first || !second) return null;
+		return {
+			type: "split",
+			axis: node.axis === "top-bottom" ? "top-bottom" : "left-right",
+			ratio: clampRatio(node.ratio, .5),
+			first,
+			second
+		};
+	}
+	function collectPersistedLeafIds(node) {
+		if (!node) return [];
+		if (node.type === "leaf") return [node.tabId];
+		return collectPersistedLeafIds(node.first).concat(collectPersistedLeafIds(node.second));
+	}
+	/** Focus that is still visible in `layout`, else Main. */
+	function visibleFocus(focused, mainTabId, mode, tree) {
+		if (typeof focused !== "string" || focused === mainTabId) return void 0;
+		if (mode !== "tiled" || !collectPersistedLeafIds(tree).includes(focused)) return void 0;
+		return focused;
+	}
+	/**
+	* The stored form of a live workspace, or null when the live state has no
+	* tab, no Main, or a tab this model cannot store.
+	*/
+	function serializePersistedWorkspace(state) {
+		if (!state || !Array.isArray(state.tabs) || !state.tabs.length || !state.mainTabId) return null;
+		const tabs = [];
+		for (const tab of state.tabs) {
+			if (!tab || !isPersistedTabId(tab.id) || !isPersistedRoute(tab.route)) return null;
+			tabs.push(tabOut(tab.id, tab.route, tab.title, tab.icon));
+		}
+		const mainTabId = String(state.mainTabId);
+		const secondaryTree = treeOut(state.secondaryTree);
+		const mode = state.mode === "tiled" ? "tiled" : "stacked";
+		const focusedTabId = visibleFocus(state.focusedTabId, mainTabId, mode, secondaryTree);
+		return {
+			version: 1,
+			tabs,
+			mainTabId,
+			...focusedTabId ? { focusedTabId } : {},
+			secondaryTree,
+			mode,
+			mainSplitRatio: clampRatio(state.mainSplitRatio, DEFAULT_MAIN_SPLIT_RATIO)
+		};
+	}
+	function parseTree(node, seen) {
+		if (!isPlain(node)) return null;
+		if (node.type === "leaf") {
+			if (!isPersistedTabId(node.tabId) || seen.has(node.tabId)) return null;
+			seen.add(node.tabId);
+			return {
+				type: "leaf",
+				tabId: node.tabId
+			};
+		}
+		if (node.type !== "split") return null;
+		const axis = AXES[String(node.axis)];
+		if (!axis || !isRatio(node.ratio)) return null;
+		const first = parseTree(node.first, seen);
+		const second = first ? parseTree(node.second, seen) : null;
+		if (!first || !second) return null;
+		return {
+			type: "split",
+			axis,
+			ratio: node.ratio,
+			first,
+			second
+		};
+	}
+	var MALFORMED = {
+		ok: false,
+		reason: "malformed"
+	};
+	function parsePersistedWorkspace(raw, checks = {}) {
+		if (!isPlain(raw)) return MALFORMED;
+		if (raw.version !== 1) return typeof raw.version === "number" ? {
+			ok: false,
+			reason: "unknown-version"
+		} : MALFORMED;
+		if (!Array.isArray(raw.tabs) || !raw.tabs.length) return MALFORMED;
+		if (!isPersistedTabId(raw.mainTabId)) return MALFORMED;
+		if (raw.mode !== "stacked" && raw.mode !== "tiled") return MALFORMED;
+		if (!isRatio(raw.mainSplitRatio)) return MALFORMED;
+		if (hasRuntimeKey(raw)) return MALFORMED;
+		const byId = /* @__PURE__ */ new Map();
+		for (const tab of raw.tabs) {
+			if (!isPlain(tab) || !isPersistedTabId(tab.id) || byId.has(tab.id)) return MALFORMED;
+			if (!isPersistedRoute(tab.route)) return MALFORMED;
+			if (checks.routeKnown && !checks.routeKnown(tab.route)) return MALFORMED;
+			byId.set(tab.id, tabOut(tab.id, tab.route, tab.title, tab.icon));
+		}
+		const mainTabId = raw.mainTabId;
+		if (!byId.has(mainTabId)) return MALFORMED;
+		let secondaryTree = null;
+		if (raw.secondaryTree != null) {
+			const seen = /* @__PURE__ */ new Set();
+			secondaryTree = parseTree(raw.secondaryTree, seen);
+			if (!secondaryTree || seen.size > 3 || seen.has(mainTabId)) return MALFORMED;
+			for (const id of seen) {
+				const tab = byId.get(id);
+				if (!tab) return MALFORMED;
+				if (checks.routeSupportsTile && !checks.routeSupportsTile(tab.route)) return MALFORMED;
+			}
+		} else if (raw.mode === "tiled") return MALFORMED;
+		let focusedTabId;
+		if (raw.focusedTabId !== void 0) {
+			if (!isPersistedTabId(raw.focusedTabId) || !byId.has(raw.focusedTabId)) return MALFORMED;
+			focusedTabId = visibleFocus(raw.focusedTabId, mainTabId, raw.mode, secondaryTree);
+		}
+		return {
+			ok: true,
+			value: {
+				version: 1,
+				tabs: Array.from(byId.values()),
+				mainTabId,
+				...focusedTabId ? { focusedTabId } : {},
+				secondaryTree,
+				mode: raw.mode,
+				mainSplitRatio: raw.mainSplitRatio
+			}
+		};
+	}
+	function pruneTree(node, drop) {
+		if (!node) return null;
+		if (node.type === "leaf") return drop.has(node.tabId) ? null : node;
+		const first = pruneTree(node.first, drop);
+		const second = pruneTree(node.second, drop);
+		if (!first) return second;
+		if (!second) return first;
+		return first === node.first && second === node.second ? node : {
+			...node,
+			first,
+			second
+		};
+	}
+	/**
+	* `layout` without the tabs in `drop`. A dropped Main is replaced by the
+	* first surviving Secondary leaf, else the first surviving tab. Null when
+	* no tab survives.
+	*/
+	function withoutPersistedTabs(layout, drop) {
+		if (!drop.size) return layout;
+		const tabs = layout.tabs.filter((tab) => !drop.has(tab.id));
+		if (!tabs.length) return null;
+		let secondaryTree = pruneTree(layout.secondaryTree, drop);
+		let mainTabId = layout.mainTabId;
+		if (drop.has(mainTabId)) {
+			const promoted = collectPersistedLeafIds(secondaryTree)[0];
+			if (promoted) {
+				mainTabId = promoted;
+				secondaryTree = pruneTree(secondaryTree, /* @__PURE__ */ new Set([promoted]));
+			} else mainTabId = tabs[0].id;
+		}
+		const mode = secondaryTree ? layout.mode : "stacked";
+		const focusedTabId = visibleFocus(layout.focusedTabId && !drop.has(layout.focusedTabId) ? layout.focusedTabId : void 0, mainTabId, mode, secondaryTree);
+		return {
+			version: 1,
+			tabs,
+			mainTabId,
+			...focusedTabId ? { focusedTabId } : {},
+			secondaryTree,
+			mode,
+			mainSplitRatio: layout.mainSplitRatio
+		};
+	}
+	/** Trimmed, single-spaced, without control characters; '' when nothing is left. */
+	function normalizeWorkspaceName(value) {
+		if (typeof value !== "string") return "";
+		const text = value.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
+		return Array.from(text).slice(0, 80).join("").trim();
+	}
+	function isNamedWorkspaceId(value) {
+		return typeof value === "string" && NAMED_ID_RE.test(value);
+	}
+	function makeNamedWorkspace(id, name, workspace, savedAt) {
+		return {
+			version: 1,
+			id,
+			name,
+			savedAt,
+			workspace
+		};
+	}
+	function parseNamedWorkspace(raw, checks = {}) {
+		if (!isPlain(raw)) return MALFORMED;
+		if (raw.version !== 1) return typeof raw.version === "number" ? {
+			ok: false,
+			reason: "unknown-version"
+		} : MALFORMED;
+		if (!isNamedWorkspaceId(raw.id)) return MALFORMED;
+		const name = normalizeWorkspaceName(raw.name);
+		if (!name || name !== raw.name) return MALFORMED;
+		if (typeof raw.savedAt !== "number" || !Number.isSafeInteger(raw.savedAt) || raw.savedAt < 0) return MALFORMED;
+		const workspace = parsePersistedWorkspace(raw.workspace, checks);
+		if (!workspace.ok) return workspace;
+		return {
+			ok: true,
+			value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt)
+		};
+	}
 	exports.DEFAULT_MAIN_SPLIT_RATIO = DEFAULT_MAIN_SPLIT_RATIO;
 	exports.MAX_VISIBLE_PANES = MAX_VISIBLE_PANES;
+	exports.NAMED_WORKSPACE_VERSION = NAMED_WORKSPACE_VERSION;
+	exports.PERSISTED_WORKSPACE_VERSION = PERSISTED_WORKSPACE_VERSION;
 	exports.WORKSPACE_STATE_VERSION = WORKSPACE_STATE_VERSION;
 	exports.clampMainSplitRatio = clampMainSplitRatio;
 	exports.collectLeafTabIds = collectLeafTabIds;
@@ -943,12 +1232,17 @@ var prksWorkspaceModel = (function(exports) {
 	exports.findNodeById = findNodeById;
 	exports.findSiblingLeafTabId = findSiblingLeafTabId;
 	exports.isLeaf = isLeaf;
+	exports.isNamedWorkspaceId = isNamedWorkspaceId;
 	exports.isSplit = isSplit;
 	exports.leafCount = leafCount;
 	exports.makeLeaf = makeLeaf;
+	exports.makeNamedWorkspace = makeNamedWorkspace;
 	exports.makeSplit = makeSplit;
 	exports.moveLeafRelativeToTarget = moveLeafRelativeToTarget;
 	exports.normalizeTree = normalizeTree;
+	exports.normalizeWorkspaceName = normalizeWorkspaceName;
+	exports.parseNamedWorkspace = parseNamedWorkspace;
+	exports.parsePersistedWorkspace = parsePersistedWorkspace;
 	exports.planActivate = planActivate;
 	exports.planCloseTab = planCloseTab;
 	exports.planFocus = planFocus;
@@ -968,10 +1262,12 @@ var prksWorkspaceModel = (function(exports) {
 	exports.replaceLeaf = replaceLeaf;
 	exports.replaceTabId = replaceTabId;
 	exports.secondaryLeafCapReached = secondaryLeafCapReached;
+	exports.serializePersistedWorkspace = serializePersistedWorkspace;
 	exports.setSplitRatio = setSplitRatio;
 	exports.splitLeaf = splitLeaf;
 	exports.validateTree = validateTree;
 	exports.validateWorkspace = validateWorkspace;
+	exports.withoutPersistedTabs = withoutPersistedTabs;
 	exports.workspaceSnapshot = workspaceSnapshot;
 	return exports;
 })({});

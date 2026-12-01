@@ -286,6 +286,45 @@ async function fetchWorkDetails(id, options = {}) {
         return null;
     }
 }
+/* Record routes a stored workspace may name, and the read that proves the record still exists. */
+const PRKS_WORKSPACE_RECORD_ROUTES = {
+    work: ['workId', '/api/works/'],
+    person: ['personId', '/api/persons/'],
+    'folder-detail': ['folderId', '/api/folders/'],
+    'playlist-detail': ['playlistId', '/api/playlists/'],
+    'person-group-detail': ['groupId', '/api/person-groups/'],
+    'concept-detail': ['conceptId', '/api/concepts/'],
+    'position-detail': ['positionId', '/api/positions/'],
+    'argument-detail': ['argumentId', '/api/arguments/'],
+};
+
+async function prksWorkspaceRouteRecordGone(hash) {
+    const route = typeof prksParseRoute === 'function' ? prksParseRoute(hash) : null;
+    const spec = route ? PRKS_WORKSPACE_RECORD_ROUTES[route.name] : null;
+    const id = spec && route.params ? route.params[spec[0]] : '';
+    if (!id) return false;
+    if (route.name === 'work' && typeof prksResolveWorkLifecycle === 'function') {
+        try {
+            if ((await prksResolveWorkLifecycle(id)) === 'delete') return true;
+        } catch (_e) {}
+    }
+    try {
+        const res = await prksRequest(spec[1] + encodeURIComponent(id));
+        return res.status === 404;
+    } catch (_e) {
+        return false;
+    }
+}
+
+/** The routes in `hashes` whose record was deleted. An unreachable server proves nothing, so it keeps them. */
+async function prksWorkspaceMissingRoutes(hashes) {
+    const list = Array.isArray(hashes) ? hashes.map(String) : [];
+    const gone = await Promise.all(list.map(prksWorkspaceRouteRecordGone));
+    return list.filter(function (_hash, i) {
+        return gone[i];
+    });
+}
+
 async function fetchPersonDetails(id, options = {}) {
     const errorOwner = prksApiErrorOwner(options);
     try {
@@ -1626,6 +1665,7 @@ async function fetchResearchGraph(opts) {
 }
 
 window.fetchFolders = fetchFolders;
+window.prksWorkspaceMissingRoutes = prksWorkspaceMissingRoutes;
 window.fetchTags = fetchTags;
 window.prksMarkResearchGraphCoreChanged = prksMarkResearchGraphCoreChanged;
 window.prksMarkResearchGraphPeopleChanged = prksMarkResearchGraphPeopleChanged;

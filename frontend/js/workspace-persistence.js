@@ -1,8 +1,10 @@
 /**
- * Workspace logical-state persistence. Serializes the existing workspace state
- * machine to localStorage; it is not itself part of that state machine.
+ * Workspace logical-state persistence: the autosaved layout and the named
+ * workspaces, both in the stored model of `frontend-app/src/workspace/persisted.ts`.
+ * Serializes the existing workspace state machine to localStorage; it is not
+ * itself part of that state machine.
  *
- * v1 is last-writer-wins on this browser profile. No storage-event sync,
+ * Storage is last-writer-wins on this browser profile. No storage-event sync,
  * BroadcastChannel, or server-side workspace copy.
  *
  * Other workspace modules must not call localStorage themselves.
@@ -10,33 +12,26 @@
 (function (root) {
     'use strict';
 
-    const SCHEMA_VERSION = 1;
     const STORAGE_KEY = 'prks.workspace.v1';
+    const NAMED_KEY_PREFIX = 'prks.workspace.named.v1:';
     const DEBOUNCE_MS = 200;
-    const MAX_SECONDARY_LEAVES = 3;
-    const MAX_TITLE = 200;
-    const MAX_ROUTE = 2048;
-    const TAB_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-    const ICON_RE = /^[a-z0-9-]{1,40}$/i;
-    const AXES = { 'left-right': true, 'top-bottom': true };
-    const FORBIDDEN_SERIALIZED_KEYS = {
-        generation: true,
-        mounted: true,
-        controller: true,
-        runtime: true,
-        narrowFallback: true,
-        effectiveRatio: true,
-        history: true,
-        historyIndex: true,
-        titleRouteGen: true,
-        focusedTabId: true,
-    };
+
+    function loadWorkspaceModel() {
+        if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
+            return require('./workspace-model.js');
+        }
+        if (!root.prksWorkspaceModel) throw new Error('PRKS workspace model is not loaded');
+        return root.prksWorkspaceModel;
+    }
+
+    const model = loadWorkspaceModel();
 
     let persistDisabled = false;
     let pendingState = null;
     let debounceTimer = null;
     let lastWritten = '';
     let pagehideBound = false;
+    const namedListeners = new Set();
 
     function warnPersist(code) {
         try {
@@ -56,50 +51,12 @@
         return null;
     }
 
-    function isFiniteRatio(value) {
-        return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
-    }
-
     function clampRatio(value, fallback) {
         const n = Number(value);
         if (!Number.isFinite(n)) return fallback;
         if (n < 0) return 0;
         if (n > 1) return 1;
         return n;
-    }
-
-    function sanitizeTitle(value) {
-        if (typeof value !== 'string') return '';
-        let text = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-        if (text.length > MAX_TITLE) text = text.slice(0, MAX_TITLE);
-        return text;
-    }
-
-    function sanitizeIcon(value) {
-        if (typeof value !== 'string') return '';
-        return ICON_RE.test(value) ? value : '';
-    }
-
-    function generatedTabSeq(id) {
-        if (typeof id !== 'string' || !/^tab-\d+$/.test(id)) return undefined;
-        const match = /^tab-([1-9]\d*)$/.exec(id);
-        if (!match) return null;
-        const n = Number(match[1]);
-        if (!Number.isSafeInteger(n) || n < 1) return null;
-        return n;
-    }
-
-    function isTabId(value) {
-        if (typeof value !== 'string' || !TAB_ID_RE.test(value)) return false;
-        return generatedTabSeq(value) !== null;
-    }
-
-    function isRouteString(value) {
-        if (typeof value !== 'string') return false;
-        if (value.length < 3 || value.length > MAX_ROUTE) return false;
-        if (value.charAt(0) !== '#' || value.charAt(1) !== '/') return false;
-        if (/[\s\u0000-\u001F]/.test(value)) return false;
-        return true;
     }
 
     function routeName(hash) {
@@ -129,160 +86,15 @@
         return true;
     }
 
-    function serializeTree(node) {
-        if (!node) return null;
-        if (node.type === 'leaf') {
-            if (!node.tabId) return null;
-            return { type: 'leaf', tabId: String(node.tabId) };
-        }
-        if (node.type === 'split') {
-            const first = serializeTree(node.first);
-            const second = serializeTree(node.second);
-            if (!first || !second) return null;
-            return {
-                type: 'split',
-                axis: node.axis === 'top-bottom' ? 'top-bottom' : 'left-right',
-                ratio: clampRatio(node.ratio, 0.5),
-                first: first,
-                second: second,
-            };
-        }
-        return null;
-    }
-
-    function serializeTab(tab) {
-        if (!tab || !isTabId(tab.id) || !isRouteString(tab.route)) return null;
-        const out = {
-            id: String(tab.id),
-            route: String(tab.route),
-        };
-        const title = sanitizeTitle(tab.title);
-        const icon = sanitizeIcon(tab.icon);
-        if (title) out.title = title;
-        if (icon) out.icon = icon;
-        return out;
-    }
+    const ROUTE_CHECKS = { routeKnown: routeIsKnown, routeSupportsTile: routeSupportsTile };
 
     function prksSerializeWorkspaceSnapshot(state) {
-        if (!state || !Array.isArray(state.tabs) || !state.tabs.length || !state.mainTabId) return null;
-        const tabs = [];
-        for (let i = 0; i < state.tabs.length; i++) {
-            const tab = serializeTab(state.tabs[i]);
-            if (!tab) return null;
-            tabs.push(tab);
-        }
-        const snapshot = {
-            version: SCHEMA_VERSION,
-            tabs: tabs,
-            mainTabId: String(state.mainTabId),
-            secondaryTree: serializeTree(state.secondaryTree),
-            mode: state.mode === 'tiled' ? 'tiled' : 'stacked',
-            mainSplitRatio: clampRatio(state.mainSplitRatio, 0.58),
-        };
-        return snapshot;
-    }
-
-    function validateStoredTree(node, ctx, path) {
-        if (node == null) return;
-        if (typeof node !== 'object' || Array.isArray(node)) {
-            ctx.errors.push('malformed tree at ' + path);
-            return;
-        }
-        if (node.type === 'leaf') {
-            if (!isTabId(node.tabId)) {
-                ctx.errors.push('invalid leaf tabId at ' + path);
-                return;
-            }
-            if (ctx.seenLeaves[node.tabId]) {
-                ctx.errors.push('duplicate tree leaf ' + node.tabId);
-                return;
-            }
-            ctx.seenLeaves[node.tabId] = true;
-            ctx.leafCount += 1;
-            return;
-        }
-        if (node.type === 'split') {
-            if (!AXES[node.axis]) ctx.errors.push('invalid axis at ' + path);
-            if (!isFiniteRatio(node.ratio)) ctx.errors.push('invalid ratio at ' + path);
-            if (!node.first || !node.second) {
-                ctx.errors.push('split missing child at ' + path);
-                return;
-            }
-            validateStoredTree(node.first, ctx, path + '.first');
-            validateStoredTree(node.second, ctx, path + '.second');
-            return;
-        }
-        ctx.errors.push('unknown tree node at ' + path);
-    }
-
-    function snapshotHasForbiddenKeys(value) {
-        if (!value || typeof value !== 'object') return false;
-        if (Array.isArray(value)) {
-            for (let i = 0; i < value.length; i++) {
-                if (snapshotHasForbiddenKeys(value[i])) return true;
-            }
-            return false;
-        }
-        const keys = Object.keys(value);
-        for (let i = 0; i < keys.length; i++) {
-            if (FORBIDDEN_SERIALIZED_KEYS[keys[i]]) return true;
-            if (snapshotHasForbiddenKeys(value[keys[i]])) return true;
-        }
-        return false;
+        return model.serializePersistedWorkspace(state);
     }
 
     function prksValidateWorkspaceSnapshot(raw) {
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-        if (raw.version !== SCHEMA_VERSION) return null;
-        if (!Array.isArray(raw.tabs) || !raw.tabs.length) return null;
-        if (!isTabId(raw.mainTabId)) return null;
-        if (raw.mode !== 'stacked' && raw.mode !== 'tiled') return null;
-        if (!isFiniteRatio(raw.mainSplitRatio)) return null;
-        if (snapshotHasForbiddenKeys(raw)) return null;
-
-        const byId = Object.create(null);
-        const tabs = [];
-        for (let i = 0; i < raw.tabs.length; i++) {
-            const tab = raw.tabs[i];
-            if (!tab || typeof tab !== 'object' || Array.isArray(tab)) return null;
-            if (!isTabId(tab.id) || byId[tab.id]) return null;
-            if (!isRouteString(tab.route) || !routeIsKnown(tab.route)) return null;
-            byId[tab.id] = {
-                id: tab.id,
-                route: tab.route,
-                title: sanitizeTitle(tab.title),
-                icon: sanitizeIcon(tab.icon),
-            };
-            tabs.push(byId[tab.id]);
-        }
-        if (!byId[raw.mainTabId]) return null;
-
-        const treeCtx = { errors: [], seenLeaves: Object.create(null), leafCount: 0 };
-        if (raw.secondaryTree != null) {
-            validateStoredTree(raw.secondaryTree, treeCtx, 'root');
-            if (treeCtx.errors.length) return null;
-            if (treeCtx.leafCount < 1) return null;
-            if (treeCtx.leafCount > MAX_SECONDARY_LEAVES) return null;
-            if (treeCtx.seenLeaves[raw.mainTabId]) return null;
-            const leafIds = Object.keys(treeCtx.seenLeaves);
-            for (let i = 0; i < leafIds.length; i++) {
-                const id = leafIds[i];
-                const tab = byId[id];
-                if (!tab) return null;
-                if (!routeSupportsTile(tab.route)) return null;
-            }
-        } else if (raw.mode === 'tiled') {
-            return null;
-        }
-
-        return {
-            version: SCHEMA_VERSION,
-            tabs: tabs,
-            mainTabId: raw.mainTabId,
-            secondaryTree: raw.secondaryTree == null ? null : raw.secondaryTree,
-            mode: raw.mode,
-            mainSplitRatio: raw.mainSplitRatio,
-        };
+        const result = model.parsePersistedWorkspace(raw, ROUTE_CHECKS);
+        return result.ok ? result.value : null;
     }
 
     function prksRehydrateWorkspaceTree(node) {
@@ -442,6 +254,194 @@
         } catch (_e) {}
     }
 
+    function namedKey(id) {
+        return NAMED_KEY_PREFIX + id;
+    }
+
+    /* A stored value that does not parse is left in place: it is never listed and never overwritten. */
+    function readNamedRaw(store, key) {
+        let text = null;
+        try {
+            text = store.getItem(key);
+        } catch (_e) {
+            return null;
+        }
+        if (!text) return null;
+        let raw = null;
+        try {
+            raw = JSON.parse(text);
+        } catch (_e) {
+            return null;
+        }
+        const result = model.parseNamedWorkspace(raw, ROUTE_CHECKS);
+        return result.ok ? result.value : null;
+    }
+
+    function namedKeys(store) {
+        const keys = [];
+        try {
+            for (let i = 0; i < store.length; i++) {
+                const key = store.key(i);
+                if (typeof key === 'string' && key.indexOf(NAMED_KEY_PREFIX) === 0) keys.push(key);
+            }
+        } catch (_e) {}
+        return keys;
+    }
+
+    function namedRecords(store) {
+        const out = [];
+        const keys = namedKeys(store);
+        for (let i = 0; i < keys.length; i++) {
+            const record = readNamedRaw(store, keys[i]);
+            if (record && namedKey(record.id) === keys[i]) out.push(record);
+        }
+        out.sort(function (a, b) {
+            const byName = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+            return byName || a.savedAt - b.savedAt;
+        });
+        return out;
+    }
+
+    function summary(record) {
+        return {
+            id: record.id,
+            name: record.name,
+            savedAt: record.savedAt,
+            tabCount: record.workspace.tabs.length,
+        };
+    }
+
+    function notifyNamed() {
+        namedListeners.forEach(function (listener) {
+            try {
+                listener();
+            } catch (_e) {}
+        });
+    }
+
+    function nameTaken(store, name, exceptId) {
+        const folded = name.toLocaleLowerCase();
+        return namedRecords(store).some(function (record) {
+            return record.id !== exceptId && record.name.toLocaleLowerCase() === folded;
+        });
+    }
+
+    function newNamedId(store) {
+        for (let attempt = 0; attempt < 8; attempt++) {
+            let id = 'ws-';
+            try {
+                const bytes = new Uint8Array(8);
+                root.crypto.getRandomValues(bytes);
+                for (let i = 0; i < bytes.length; i++) id += (bytes[i] % 36).toString(36);
+            } catch (_e) {
+                id += Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+            }
+            let exists = true;
+            try {
+                exists = store.getItem(namedKey(id)) != null;
+            } catch (_e) {}
+            if (!exists) return id;
+        }
+        return null;
+    }
+
+    function writeNamed(store, record) {
+        if (!model.parseNamedWorkspace(record, ROUTE_CHECKS).ok) return { ok: false, error: 'not_persistable' };
+        try {
+            store.setItem(namedKey(record.id), JSON.stringify(record));
+        } catch (_e) {
+            warnPersist('named_write_failed');
+            return { ok: false, error: 'write_failed' };
+        }
+        notifyNamed();
+        return { ok: true, workspace: summary(record) };
+    }
+
+    function namedStoreOr(error) {
+        const store = getStorage();
+        return store ? { store: store } : { error: { ok: false, error: error || 'unavailable' } };
+    }
+
+    function prksListNamedWorkspaces() {
+        const store = getStorage();
+        return store ? namedRecords(store).map(summary) : [];
+    }
+
+    function prksReadNamedWorkspace(id) {
+        const store = getStorage();
+        if (!store || !model.isNamedWorkspaceId(id)) return null;
+        return readNamedRaw(store, namedKey(id));
+    }
+
+    /** `options.id` updates that workspace with the current layout and keeps its name. */
+    function prksSaveNamedWorkspace(name, state, options) {
+        const opened = namedStoreOr();
+        if (opened.error) return opened.error;
+        const store = opened.store;
+        const layout = prksValidateWorkspaceSnapshot(prksSerializeWorkspaceSnapshot(state));
+        if (!layout) return { ok: false, error: 'not_persistable' };
+        const updateId = options && options.id;
+        if (updateId) {
+            const existing = prksReadNamedWorkspace(updateId);
+            if (!existing) return { ok: false, error: 'not_found' };
+            return writeNamed(store, model.makeNamedWorkspace(existing.id, existing.name, layout, Date.now()));
+        }
+        const clean = model.normalizeWorkspaceName(name);
+        if (!clean) return { ok: false, error: 'name_required' };
+        if (nameTaken(store, clean, null)) return { ok: false, error: 'name_taken' };
+        const id = newNamedId(store);
+        if (!id) return { ok: false, error: 'write_failed' };
+        return writeNamed(store, model.makeNamedWorkspace(id, clean, layout, Date.now()));
+    }
+
+    function prksRenameNamedWorkspace(id, name) {
+        const opened = namedStoreOr();
+        if (opened.error) return opened.error;
+        const existing = prksReadNamedWorkspace(id);
+        if (!existing) return { ok: false, error: 'not_found' };
+        const clean = model.normalizeWorkspaceName(name);
+        if (!clean) return { ok: false, error: 'name_required' };
+        if (nameTaken(opened.store, clean, existing.id)) return { ok: false, error: 'name_taken' };
+        return writeNamed(
+            opened.store,
+            model.makeNamedWorkspace(existing.id, clean, existing.workspace, existing.savedAt)
+        );
+    }
+
+    function prksDuplicateNamedWorkspace(id, name) {
+        const opened = namedStoreOr();
+        if (opened.error) return opened.error;
+        const existing = prksReadNamedWorkspace(id);
+        if (!existing) return { ok: false, error: 'not_found' };
+        const clean = model.normalizeWorkspaceName(name);
+        if (!clean) return { ok: false, error: 'name_required' };
+        if (nameTaken(opened.store, clean, null)) return { ok: false, error: 'name_taken' };
+        const copyId = newNamedId(opened.store);
+        if (!copyId) return { ok: false, error: 'write_failed' };
+        return writeNamed(opened.store, model.makeNamedWorkspace(copyId, clean, existing.workspace, Date.now()));
+    }
+
+    function prksDeleteNamedWorkspace(id) {
+        const opened = namedStoreOr();
+        if (opened.error) return opened.error;
+        if (!prksReadNamedWorkspace(id)) return { ok: false, error: 'not_found' };
+        try {
+            opened.store.removeItem(namedKey(id));
+        } catch (_e) {
+            return { ok: false, error: 'write_failed' };
+        }
+        notifyNamed();
+        return { ok: true };
+    }
+
+    function prksSubscribeNamedWorkspaces(listener) {
+        if (typeof listener !== 'function') return function () {};
+        namedListeners.add(listener);
+        return function () {
+            namedListeners.delete(listener);
+        };
+    }
+
     function bindPagehide() {
         if (pagehideBound) return;
         if (typeof root.addEventListener !== 'function') return;
@@ -461,7 +461,15 @@
         prksScheduleWorkspacePersistence: prksScheduleWorkspacePersistence,
         prksFlushWorkspacePersistence: prksFlushWorkspacePersistence,
         prksClearWorkspaceSnapshot: prksClearWorkspaceSnapshot,
+        prksListNamedWorkspaces: prksListNamedWorkspaces,
+        prksReadNamedWorkspace: prksReadNamedWorkspace,
+        prksSaveNamedWorkspace: prksSaveNamedWorkspace,
+        prksRenameNamedWorkspace: prksRenameNamedWorkspace,
+        prksDuplicateNamedWorkspace: prksDuplicateNamedWorkspace,
+        prksDeleteNamedWorkspace: prksDeleteNamedWorkspace,
+        prksSubscribeNamedWorkspaces: prksSubscribeNamedWorkspaces,
         PRKS_WORKSPACE_PERSISTENCE_KEY: STORAGE_KEY,
+        PRKS_NAMED_WORKSPACE_KEY_PREFIX: NAMED_KEY_PREFIX,
         PRKS_WORKSPACE_PERSISTENCE_DEBOUNCE_MS: DEBOUNCE_MS,
     };
 

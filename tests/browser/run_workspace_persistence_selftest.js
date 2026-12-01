@@ -27,6 +27,13 @@ class MemoryStorage {
     removeItem(k) {
         delete this.store[k];
     }
+    get length() {
+        return Object.keys(this.store).length;
+    }
+    key(i) {
+        const keys = Object.keys(this.store);
+        return i >= 0 && i < keys.length ? keys[i] : null;
+    }
 }
 
 const store = new MemoryStorage();
@@ -784,6 +791,148 @@ async function run() {
     });
     assert('read-time unknown route load null', persist.prksLoadWorkspaceSnapshot() == null);
     assert('read-time unknown route cleared', store.getItem(KEY) == null);
+
+    /* The focused pane is part of the stored layout. */
+    const focusedSnap = Object.assign(validSnapshot(), { focusedTabId: 'tab-3' });
+    const focusHarness = makeHarness({
+        hash: '#/works/WA',
+        loadSnapshot: function () {
+            return persist.prksValidateWorkspaceSnapshot(focusedSnap);
+        },
+    });
+    assertEq('restore keeps focused leaf', focusHarness.ws.snapshot().focusedTabId, 'tab-3');
+    const focusStored = persist.prksSerializeWorkspaceSnapshot(focusHarness.ws.snapshot());
+    assertEq('serialize keeps focused leaf', focusStored.focusedTabId, 'tab-3');
+
+    /* Applying a stored layout replaces every tab after the mounted ones may leave. */
+    let leaveAsked = [];
+    let allowLeave = false;
+    const applyHarness = makeRealPersistHarness({
+        hash: '#/works/WA',
+        loadSnapshot: function () {
+            return persist.prksValidateWorkspaceSnapshot(validSnapshot());
+        },
+        canLeave: function (tabId) {
+            leaveAsked.push(tabId);
+            return allowLeave;
+        },
+    });
+    const beforeApply = JSON.stringify(applyHarness.ws.snapshot());
+    const incoming = persist.prksValidateWorkspaceSnapshot({
+        version: 1,
+        tabs: [
+            { id: 'tab-1', route: '#/recent', title: 'Recent' },
+            { id: 'tab-2', route: '#/works/WZ', title: 'Work Z' },
+        ],
+        mainTabId: 'tab-1',
+        focusedTabId: 'tab-2',
+        secondaryTree: { type: 'leaf', tabId: 'tab-2' },
+        mode: 'tiled',
+        mainSplitRatio: 0.4,
+    });
+    const refused = await applyHarness.ws.applyLayout(incoming);
+    assertEq('apply refused by leave', refused, false);
+    assert('apply asks the mounted tabs', leaveAsked.length > 0);
+    assertEq('refused apply changes nothing', JSON.stringify(applyHarness.ws.snapshot()), beforeApply);
+    allowLeave = true;
+    leaveAsked = [];
+    const applied = await applyHarness.ws.applyLayout(incoming);
+    assertEq('apply approved', applied, true);
+    const afterApply = applyHarness.ws.snapshot();
+    assertEq(
+        'apply replaces tabs',
+        afterApply.tabs.map(function (t) { return t.route; }).join(','),
+        '#/recent,#/works/WZ'
+    );
+    const mainAfter = afterApply.tabs.filter(function (t) { return t.id === afterApply.mainTabId; })[0];
+    assertEq('apply sets main', mainAfter && mainAfter.route, '#/recent');
+    assert(
+        'apply mints fresh tab ids',
+        afterApply.tabs.every(function (t) { return ['tab-1', 'tab-2', 'tab-3', 'tab-4'].indexOf(t.id) === -1; })
+    );
+    assertEq('apply restores mode', afterApply.mode, 'tiled');
+    assertEq('apply restores ratio', afterApply.mainSplitRatio, 0.4);
+    assertEq('apply restores focus', afterApply.focusedTabId, afterApply.secondaryTree.tabId);
+    assertEq('apply moves the URL to Main', applyHarness.hist.getHash(), '#/recent');
+    assertEq('apply refuses nothing', await applyHarness.ws.applyLayout(null), false);
+
+    /* Named workspaces share the stored layout model with the autosave. */
+    persist.prksClearWorkspaceSnapshot();
+    store.store = Object.create(null);
+    const PREFIX = persist.PRKS_NAMED_WORKSPACE_KEY_PREFIX;
+    const liveA = {
+        tabs: [
+            { id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder' },
+            { id: 'tab-2', route: '#/works/W-1', title: 'Paper' },
+        ],
+        mainTabId: 'tab-1',
+        focusedTabId: 'tab-2',
+        secondaryTree: { type: 'leaf', tabId: 'tab-2' },
+        mode: 'tiled',
+        mainSplitRatio: 0.5,
+    };
+    const liveB = {
+        tabs: [{ id: 'tab-1', route: '#/recent', title: 'Recent' }],
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.58,
+    };
+    let namedNotices = 0;
+    const stopNamed = persist.prksSubscribeNamedWorkspaces(function () {
+        namedNotices += 1;
+    });
+    const savedA = persist.prksSaveNamedWorkspace('  Thesis ', liveA);
+    assert('named save ok', savedA.ok && savedA.workspace.name === 'Thesis', JSON.stringify(savedA));
+    assertEq('named save notifies', namedNotices, 1);
+    const recordA = persist.prksReadNamedWorkspace(savedA.workspace.id);
+    assertEq('named save keeps focus', recordA && recordA.workspace.focusedTabId, 'tab-2');
+    assertEq('named save keeps mode', recordA && recordA.workspace.mode, 'tiled');
+    assertEq('named save leaves autosave alone', store.getItem(KEY), null);
+    assertEq('named duplicate name refused', persist.prksSaveNamedWorkspace('thesis', liveB).error, 'name_taken');
+    assertEq('named blank name refused', persist.prksSaveNamedWorkspace('   ', liveB).error, 'name_required');
+    assertEq('named unpersistable refused', persist.prksSaveNamedWorkspace('X', { tabs: [] }).error, 'not_persistable');
+    const savedB = persist.prksSaveNamedWorkspace('Archive', liveB);
+    assert('second named save ok', savedB.ok);
+    assertEq(
+        'named list sorted by name',
+        persist.prksListNamedWorkspaces().map(function (w) { return w.name; }).join(','),
+        'Archive,Thesis'
+    );
+    assertEq('named list counts tabs', persist.prksListNamedWorkspaces()[1].tabCount, 2);
+
+    const renamed = persist.prksRenameNamedWorkspace(savedB.workspace.id, 'Chapter 3');
+    assert('named rename ok', renamed.ok && renamed.workspace.name === 'Chapter 3');
+    assertEq('named rename onto taken name refused', persist.prksRenameNamedWorkspace(savedB.workspace.id, 'THESIS').error, 'name_taken');
+    const dup = persist.prksDuplicateNamedWorkspace(savedA.workspace.id, 'Thesis copy');
+    assert('named duplicate ok', dup.ok && dup.workspace.id !== savedA.workspace.id);
+    assertEq(
+        'named duplicate copies layout',
+        JSON.stringify(persist.prksReadNamedWorkspace(dup.workspace.id).workspace),
+        JSON.stringify(recordA.workspace)
+    );
+    const updated = persist.prksSaveNamedWorkspace('', liveB, { id: savedA.workspace.id });
+    assert('named update ok', updated.ok && updated.workspace.name === 'Thesis');
+    assertEq('named update replaces layout', persist.prksReadNamedWorkspace(savedA.workspace.id).workspace.tabs[0].route, '#/recent');
+    assertEq('named update of missing id', persist.prksSaveNamedWorkspace('', liveB, { id: 'ws-missing1' }).error, 'not_found');
+
+    store.store[PREFIX + 'ws-broken1'] = '{not-json';
+    store.store[PREFIX + 'ws-future1'] = JSON.stringify({ version: 9, id: 'ws-future1', name: 'Future' });
+    const autosaveText = JSON.stringify(persist.prksSerializeWorkspaceSnapshot(liveA));
+    store.store[KEY] = autosaveText;
+    assertEq('unreadable named values are not listed', persist.prksListNamedWorkspaces().length, 3);
+    assertEq('unreadable named value reads null', persist.prksReadNamedWorkspace('ws-future1'), null);
+    persist.prksSaveNamedWorkspace('Another', liveB);
+    assertEq('unreadable named value kept', store.getItem(PREFIX + 'ws-broken1'), '{not-json');
+    assertEq('unknown-version named value kept', JSON.parse(store.getItem(PREFIX + 'ws-future1')).version, 9);
+    assertEq('named reads never touch the autosave', store.getItem(KEY), autosaveText);
+
+    const deleted = persist.prksDeleteNamedWorkspace(dup.workspace.id);
+    assert('named delete ok', deleted.ok && persist.prksReadNamedWorkspace(dup.workspace.id) === null);
+    assertEq('named delete missing', persist.prksDeleteNamedWorkspace(dup.workspace.id).error, 'not_found');
+    stopNamed();
+    store.store = Object.create(null);
+    persist.prksClearWorkspaceSnapshot();
 
     const srcFiles = [
         'workspace-model.js',

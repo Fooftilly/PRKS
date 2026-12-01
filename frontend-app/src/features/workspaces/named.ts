@@ -1,0 +1,149 @@
+/**
+ * Named workspaces: saving, switching and managing the layouts that
+ * `workspace-persistence.js` stores. Storage and the live workspace stay
+ * classic; this module decides what a switch opens and what it reports.
+ */
+import {
+  normalizeWorkspaceName,
+  withoutPersistedTabs,
+  type NamedWorkspace,
+  type PersistedWorkspace,
+} from '../../workspace/persisted'
+
+export interface NamedWorkspaceSummary {
+  readonly id: string
+  readonly name: string
+  readonly savedAt: number
+  readonly tabCount: number
+}
+
+export type NamedWorkspaceError =
+  | 'name_required'
+  | 'name_taken'
+  | 'not_found'
+  | 'not_persistable'
+  | 'unavailable'
+  | 'write_failed'
+
+export type NamedWorkspaceWrite =
+  | { readonly ok: true; readonly workspace?: NamedWorkspaceSummary }
+  | { readonly ok: false; readonly error: NamedWorkspaceError }
+
+export interface NamedWorkspaceStore {
+  list(): NamedWorkspaceSummary[]
+  read(id: string): NamedWorkspace | null
+  saveCurrent(name: string): NamedWorkspaceWrite
+  updateWithCurrent(id: string): NamedWorkspaceWrite
+  rename(id: string, name: string): NamedWorkspaceWrite
+  duplicate(id: string, name: string): NamedWorkspaceWrite
+  remove(id: string): NamedWorkspaceWrite
+  subscribe(listener: () => void): () => void
+}
+
+export interface SwitchDeps {
+  readonly read: (id: string) => NamedWorkspace | null
+  readonly missingRoutes: (routes: string[]) => Promise<string[]>
+  readonly apply: (layout: PersistedWorkspace) => Promise<boolean>
+  readonly notice: (message: string) => void
+}
+
+export type SwitchOutcome =
+  | { readonly status: 'switched'; readonly skipped: readonly string[] }
+  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' }
+
+const UNAVAILABLE: NamedWorkspaceWrite = { ok: false, error: 'unavailable' }
+
+export function browserNamedWorkspaceStore(): NamedWorkspaceStore {
+  return {
+    list: () => window.prksListNamedWorkspaces?.() ?? [],
+    read: (id) => window.prksReadNamedWorkspace?.(id) ?? null,
+    saveCurrent: (name) =>
+      window.prksSaveNamedWorkspace?.(name, window.prksWorkspaceSnapshot?.() ?? null) ?? UNAVAILABLE,
+    updateWithCurrent: (id) =>
+      window.prksSaveNamedWorkspace?.('', window.prksWorkspaceSnapshot?.() ?? null, { id }) ?? UNAVAILABLE,
+    rename: (id, name) => window.prksRenameNamedWorkspace?.(id, name) ?? UNAVAILABLE,
+    duplicate: (id, name) => window.prksDuplicateNamedWorkspace?.(id, name) ?? UNAVAILABLE,
+    remove: (id) => window.prksDeleteNamedWorkspace?.(id) ?? UNAVAILABLE,
+    subscribe: (listener) => window.prksSubscribeNamedWorkspaces?.(listener) ?? (() => {}),
+  }
+}
+
+export function browserSwitchDeps(): SwitchDeps {
+  return {
+    read: (id) => window.prksReadNamedWorkspace?.(id) ?? null,
+    missingRoutes: async (routes) => (await window.prksWorkspaceMissingRoutes?.(routes)) ?? [],
+    apply: async (layout) => (await window.prksWorkspaceApplyLayout?.(layout)) === true,
+    notice: (message) => window.prksWorkspaceNotice?.(message),
+  }
+}
+
+export function namedWorkspaceErrorMessage(error: NamedWorkspaceError, name = ''): string {
+  switch (error) {
+    case 'name_required':
+      return 'Enter a name for the workspace.'
+    case 'name_taken':
+      return `A workspace named “${normalizeWorkspaceName(name)}” already exists. Choose another name.`
+    case 'not_found':
+      return 'That workspace no longer exists.'
+    case 'not_persistable':
+      return 'This layout can’t be saved: a tab is on a page PRKS does not know.'
+    case 'unavailable':
+      return 'Workspaces can’t be saved because this browser blocks local storage.'
+    case 'write_failed':
+      return 'The workspace was not saved. The browser’s local storage may be full.'
+  }
+}
+
+/** “Name copy”, then “Name copy 2”, … until no saved workspace has it. */
+export function duplicateName(name: string, taken: readonly string[]): string {
+  const folded = new Set(taken.map((item) => item.toLocaleLowerCase()))
+  const base = normalizeWorkspaceName(`${name} copy`)
+  if (!folded.has(base.toLocaleLowerCase())) return base
+  for (let n = 2; ; n += 1) {
+    const candidate = normalizeWorkspaceName(`${name} copy ${n}`)
+    if (!folded.has(candidate.toLocaleLowerCase())) return candidate
+  }
+}
+
+function tabLabel(title: string | undefined): string {
+  return title && title.trim() ? title.trim() : 'Untitled tab'
+}
+
+export function switchedMessage(name: string, skipped: readonly string[]): string {
+  const opened = `Opened workspace “${name}”.`
+  if (!skipped.length) return opened
+  const what = skipped.length === 1 ? '1 tab whose item was deleted' : `${skipped.length} tabs whose items were deleted`
+  return `${opened} Skipped ${what}: ${skipped.join(', ')}.`
+}
+
+/**
+ * Opens a named workspace in place of the current layout. Tabs naming a
+ * deleted record are left out and reported. The current layout stays when
+ * the stored value cannot be read, nothing in it survives, or a tab with
+ * unsaved changes refuses to leave.
+ */
+export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = browserSwitchDeps()): Promise<SwitchOutcome> {
+  const record = deps.read(id)
+  if (!record) {
+    deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
+    return { status: 'unreadable' }
+  }
+  const layout = record.workspace
+  const routes = Array.from(new Set(layout.tabs.map((tab) => tab.route)))
+  let missing: Set<string>
+  try {
+    missing = new Set(await deps.missingRoutes(routes))
+  } catch {
+    missing = new Set()
+  }
+  const dropped = layout.tabs.filter((tab) => missing.has(tab.route))
+  const next = withoutPersistedTabs(layout, new Set(dropped.map((tab) => tab.id)))
+  if (!next) {
+    deps.notice(`Workspace “${record.name}” was not opened: every item in it was deleted.`)
+    return { status: 'nothing-left' }
+  }
+  if (!(await deps.apply(next))) return { status: 'cancelled' }
+  const skipped = dropped.map((tab) => tabLabel(tab.title))
+  deps.notice(switchedMessage(record.name, skipped))
+  return { status: 'switched', skipped }
+}
