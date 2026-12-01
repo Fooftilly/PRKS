@@ -413,6 +413,22 @@ def current_sources(scope: LibraryScope, argument_id: str, *, with_versions: boo
     return [{"work_id": citation.work_id, "pages": citation.pages} for citation in _citations(scope, argument_id)]
 
 
+def citation_rows(scope: LibraryScope, argument_id: str) -> list[Citation]:
+    """The Argument's citations in list order."""
+    return _citations(scope, argument_id)
+
+
+def replace_citation_rows(scope: LibraryScope, argument_id: str,
+                          rows: Sequence[tuple[str, Optional[str], str]]) -> None:
+    """Rewrite the list as ``rows`` (work, Version, pages) with contiguous positions.
+
+    The caller holds the Argument and advances its ``argument-sources`` revision
+    (:func:`advance_sources`).
+    """
+    _write_sources(scope, argument_id, [Citation(work_id, manifestation_id, pages)
+                                        for work_id, manifestation_id, pages in rows])
+
+
 def _citations(scope: LibraryScope, argument_id: str) -> list[Citation]:
     return [Citation(str(row["work_id"]), row["manifestation_id"], str(row["pages"]))
             for row in scope.execute(_SOURCE_ROWS_SQL, {"argument_id": argument_id})]

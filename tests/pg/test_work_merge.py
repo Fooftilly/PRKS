@@ -9,7 +9,7 @@ from typing import Any, Optional
 from unittest import mock
 
 from backend.domain.annotations import annotation_commands
-from backend.domain.organization import folder_commands, playlist_commands, tag_commands
+from backend.domain.organization import folder_commands, playlist_commands, playlists, tag_commands
 from backend.domain.people import role_commands
 from backend.domain.research import argument_commands
 from backend.domain.works import merge, metadata, note_rules, work_commands
@@ -202,6 +202,35 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual(self.revision(merge.MANIFESTATION_FIELD_SCOPE_TYPE, json.dumps([inherits, "title"],
                                                                                          separators=(",", ":"))), 0)
 
+    def cited(self, *rows: tuple[str, str]) -> list[dict[str, Any]]:
+        """Work-level citations, ``(work, pages)`` in list order."""
+        return [{"work_id": work_id, "manifestation_id": None, "pages": pages} for work_id, pages in rows]
+
+    def test_a_citation_added_after_the_preview_needs_a_new_preview(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        argument = argument_commands.create(self.db, self.ctx, name="Cites", kind="argument",
+                                            sources=self.cited((source, "1")))["id"]
+        stale = self.preview(source, target)["plan_token"]
+        argument_commands.replace_sources(self.db, self.ctx, argument, self.cited((source, "1"), (source, "2")))
+        before = self.snapshot()
+        status, result = self.merge_refused(source, target, plan_token=stale)
+        self.assertEqual((status, result["code"]), (409, "MERGE_PLAN_CHANGED"))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_collapsed_citation_keeps_the_earlier_position_and_the_list_stays_contiguous(self) -> None:
+        source, target, other, third = self.work("S"), self.work("T"), self.work("O"), self.work("3")
+        source_first = argument_commands.create(self.db, self.ctx, name="Source first", kind="argument", sources=self.cited(
+            (source, "4"), (other, ""), (target, "4"), (third, "")))["id"]
+        target_first = argument_commands.create(self.db, self.ctx, name="Target first", kind="argument", sources=self.cited(
+            (target, "4"), (other, ""), (source, "4"), (third, "")))["id"]
+        self.merge(source, target)
+        for argument in (source_first, target_first):
+            with self.subTest(argument=argument):
+                listed = [(row["order_index"], row["work_id"], row["pages"]) for row in self.sql(
+                    "SELECT order_index, work_id, pages FROM prks.argument_sources WHERE argument_id = %s"
+                    " ORDER BY order_index", (argument,))]
+                self.assertEqual(listed, [(0, target, "4"), (1, other, ""), (2, third, "")])
+
     def test_every_deferred_table_is_refused_until_it_exists(self) -> None:
         # A credit collision needs manifestation_credit_overrides (#60 Slice K).
         self.assertEqual({deferred.table for deferred in merge.DEFERRED}, {"manifestation_credit_overrides"})
@@ -283,6 +312,17 @@ class ReadsFollowTests(WorkMergeTestCase):
 
     def test_a_wiki_link_to_the_merged_away_id_links_the_target(self) -> None:
         source, target, citing = self.work("Source"), self.work("Target title"), self.work("Citing")
+        work_commands.update_metadata(self.db, self.ctx, citing, {"text_content": f"See [[{source}]]."})
+        self.merge(source, target)
+        html = require(work_commands.detail(self.db, self.ctx, citing))["html_content"]
+        self.assertIn(target, html)
+        self.assertIn("Target title", html)
+
+    def test_a_merged_away_id_names_its_target_before_a_work_titled_with_it(self) -> None:
+        source, target = self.work("Source"), self.work("Target title")
+        self.work(source)  # an older-looking rival: its title is the source's id
+        self.sql("UPDATE prks.works SET created_at = '2000-01-01' WHERE title = %s", (source,))
+        citing = self.work("Citing")
         work_commands.update_metadata(self.db, self.ctx, citing, {"text_content": f"See [[{source}]]."})
         self.merge(source, target)
         html = require(work_commands.detail(self.db, self.ctx, citing))["html_content"]
@@ -401,6 +441,47 @@ class ConcurrencyTests(WorkMergeTestCase):
         self.assertEqual(results["tag"], (409, {"code": "WORK_MERGED", "work_id": source, "target_work_id": target}))
         self.assertEqual(self.sql("SELECT * FROM prks.work_tags"), [])
 
+    def test_two_merges_with_playlists_in_opposite_order_never_deadlock(self) -> None:
+        from backend.db import database
+
+        first, second = (playlist_commands.create(self.db, self.ctx, name) for name in ("First", "Second"))
+        pairs = [(self.work("S1"), self.work("T1")), (self.work("S2"), self.work("T2"))]
+        for (source, target), (source_list, target_list) in zip(pairs, ((first, second), (second, first))):
+            playlist_commands.add_item(self.db, self.ctx, source_list, source)
+            playlist_commands.add_item(self.db, self.ctx, target_list, target)
+        ops = [self.merge_op(source, target) for source, target in pairs]
+        refusals: list[str] = []
+        retryable = database.is_retryable
+        paused, resume = threading.Event(), threading.Event()
+        release = playlists.release_work
+
+        def noted(exc: Exception) -> bool:
+            refusals.append(str(getattr(exc, "sqlstate", "")))
+            return retryable(exc)
+
+        def holding(scope: LibraryScope, work_id: str) -> None:
+            release(scope, work_id)
+            if work_id == pairs[0][0] and not paused.is_set():
+                paused.set()
+                resume.wait(30)
+
+        results: dict[str, tuple[int, dict[str, Any]]] = {}
+        with mock.patch.object(database, "is_retryable", noted), \
+                mock.patch.object(playlists, "release_work", holding):
+            one = threading.Thread(target=lambda: results.__setitem__("one", self.send(ops[0])))
+            one.start()
+            self.assertTrue(paused.wait(30))
+            two = threading.Thread(target=lambda: results.__setitem__("two", self.send(ops[1])))
+            two.start()
+            try:
+                self.wait_for_lock_waiter()
+            finally:
+                resume.set()
+                one.join(60)
+                two.join(60)
+        self.assertEqual((results["one"][0], results["two"][0]), (200, 200), results)
+        self.assertNotIn("40P01", refusals)
+
     def test_a_tag_added_after_the_preview_needs_a_new_preview_and_then_moves(self) -> None:
         source, target = self.work("S"), self.work("T")
         tag = tag_commands.create(self.db, self.ctx, "Late")["id"]
@@ -437,6 +518,9 @@ class RouteTests(WorkMergeTestCase):
                 ("merge-preview", {"target_work_id": source}, (400, "MERGE_SAME_WORK")),
                 ("merge-preview", {"target_work_id": missing}, (404, "ENTITY_NOT_FOUND")),
                 ("merge-preview", {}, (400, "invalid_request")),
+                ("merge-preview", {"target_work_id": "W-\x00"}, (400, "invalid_request")),
+                ("merge-preview", {"target_work_id": "Target"}, (400, "invalid_request")),
+                ("merge", {"target_work_id": target + "\x00", "plan_token": "0" * 64}, (400, "invalid_request")),
                 ("merge", {"target_work_id": target, "plan_token": "0" * 64}, (409, "MERGE_PLAN_CHANGED")),
                 ("merge", {"target_work_id": target, "plan_token": "t", "choices": {"x": "y"}},
                  (400, "invalid_request"))):

@@ -223,6 +223,23 @@ class RoleCollision:
     target_credit: Optional[str]
 
 
+# One citation, as (work, Version or None, pages).
+Cited = tuple[str, Optional[str], str]
+
+
+def _repoint(argument_id: str, before: list[Cited], source_id: str, target_id: str,
+             collapsed: list[tuple[str, str]]) -> tuple[Cited, ...]:
+    """The list with the source's rows on the target; a Work-level row equal to an earlier one collapses."""
+    after: list[Cited] = []
+    for work_id, manifestation_id, pages in before:
+        row = (target_id if work_id == source_id else work_id, manifestation_id, pages)
+        if manifestation_id is None and row in after:
+            collapsed.append((argument_id, pages))
+            continue
+        after.append(row)
+    return tuple(after)
+
+
 @dataclass(frozen=True)
 class MergePlan:
     """Everything a merge of ``source_id`` into ``target_id`` would change, read in one snapshot."""
@@ -248,9 +265,12 @@ class MergePlan:
     # Arguments citing the source (any Version): each list changes, so each
     # argument-sources revision advances.
     citing_arguments: tuple[str, ...]
-    # (argument, pages): Work-level citations of the source the target already
-    # has exactly, which collapse.
+    # (argument, pages): Work-level citations of the source that become equal
+    # to an earlier one, which collapse.
     citations_collapsed: tuple[tuple[str, str], ...]
+    # (argument, its list now, its list after): each citing Argument's whole
+    # ordered list, rewritten with contiguous positions.
+    citation_lists: tuple[tuple[str, tuple[Cited, ...], tuple[Cited, ...]], ...]
     folder: Side
     playlist: Side
     notes: dict[str, Side]                          # "research" / "private" -> bodies ("" when absent)
@@ -314,10 +334,11 @@ WHERE library_id = %(library_id)s AND work_id = ANY(ARRAY[%(source)s, %(target)s
   AND manifestation_id IS NULL
 ORDER BY person_id COLLATE "C", role_type COLLATE "C"
 """
-_CITATIONS: LiteralString = """
-SELECT argument_id, manifestation_id, pages, work_id = %(target)s AS on_target FROM prks.argument_sources
-WHERE library_id = %(library_id)s AND work_id = ANY(ARRAY[%(source)s, %(target)s])
-ORDER BY argument_id COLLATE "C", order_index
+_CITING: LiteralString = """
+SELECT argument_id FROM prks.argument_sources
+WHERE library_id = %(library_id)s AND work_id = %(source)s
+GROUP BY argument_id
+ORDER BY argument_id COLLATE "C"
 """
 _FOLDERS: LiteralString = """
 SELECT work_id, folder_id FROM prks.folder_files
@@ -408,14 +429,15 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
                        for (person, role), sides in roles.items()
                        if set(sides) == {False, True} and sides[False] != sides[True])
 
-    citations = scope.execute(_CITATIONS, pair).fetchall()
-    on_target = {(str(row["argument_id"]), str(row["pages"])) for row in citations
-                 if row["on_target"] and row["manifestation_id"] is None}
-    citing = tuple(dict.fromkeys(str(row["argument_id"]) for row in citations if not row["on_target"]))
-    citations_collapsed = tuple(
-        (str(row["argument_id"]), str(row["pages"])) for row in citations
-        if not row["on_target"] and row["manifestation_id"] is None
-        and (str(row["argument_id"]), str(row["pages"])) in on_target)
+    from backend.domain.research import arguments
+
+    citing = tuple(str(row["argument_id"]) for row in scope.execute(_CITING, pair))
+    collapsed_citations: list[tuple[str, str]] = []
+    citation_lists: list[tuple[str, tuple[Cited, ...], tuple[Cited, ...]]] = []
+    for argument_id in citing:
+        before: list[Cited] = [(c.work_id, c.manifestation_id, c.pages) for c in arguments.citation_rows(scope, argument_id)]
+        after = _repoint(argument_id, before, source_id, target_id, collapsed_citations)
+        citation_lists.append((argument_id, tuple(before), after))
 
     def sides(sql: LiteralString, column: str) -> Side:
         found = {str(row["work_id"]): row[column] for row in scope.execute(sql, pair)}
@@ -441,7 +463,8 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
         tags_added=tuple(tag for tag, where in tags.items() if where == {False}),
         tags_collapsed=tuple(tag for tag, where in tags.items() if where == {False, True}),
         roles_moved=moved, roles_collapsed=collapsed, role_collisions=collisions,
-        citing_arguments=citing, citations_collapsed=citations_collapsed,
+        citing_arguments=citing, citations_collapsed=tuple(collapsed_citations),
+        citation_lists=tuple(citation_lists),
         folder=sides(_FOLDERS, "folder_id"), playlist=sides(_PLAYLISTS, "playlist_id"),
         notes={kind: Side(by_work.get(source_id, ""), by_work.get(target_id, ""))
                for kind, by_work in notes.items()},
@@ -481,6 +504,8 @@ def _plan_facts(plan: MergePlan) -> dict[str, Any]:
                             for c in plan.role_collisions],
         "citing_arguments": list(plan.citing_arguments),
         "citations_collapsed": [list(item) for item in plan.citations_collapsed],
+        "citation_lists": [[argument_id, [list(row) for row in before]]
+                           for argument_id, before, _ in plan.citation_lists],
         "folder": [plan.folder.source, plan.folder.target],
         "playlist": [plan.playlist.source, plan.playlist.target],
         "notes": {kind: [side.source, side.target] for kind, side in sorted(plan.notes.items())},
@@ -698,15 +723,6 @@ _LOCK_ARGUMENTS: LiteralString = """
 SELECT id FROM prks.arguments WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
 ORDER BY id COLLATE "C" FOR NO KEY UPDATE
 """
-_COLLAPSE_CITATION: LiteralString = """
-DELETE FROM prks.argument_sources
-WHERE library_id = %(library_id)s AND argument_id = %(argument_id)s AND work_id = %(source)s
-  AND manifestation_id IS NULL AND pages = %(pages)s
-"""
-_MOVE_CITATIONS: LiteralString = """
-UPDATE prks.argument_sources SET work_id = %(target)s
-WHERE library_id = %(library_id)s AND work_id = %(source)s AND manifestation_id IS NULL
-"""
 _MOVE_IMPORTS: LiteralString = """
 UPDATE prks.processing_items SET imported_work_id = %(target)s
 WHERE library_id = %(library_id)s AND imported_work_id = %(source)s
@@ -771,15 +787,15 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
                                         for person, role_type in moved_roles])
     if plan.citing_arguments:
         scope.execute(_LOCK_ARGUMENTS, {"ids": sorted(plan.citing_arguments)}).fetchall()
-        for argument_id, pages in plan.citations_collapsed:
-            scope.execute(_COLLAPSE_CITATION, {**pair, "argument_id": argument_id, "pages": pages})
-        scope.execute(_MOVE_CITATIONS, pair)
+        for argument_id, _, after in plan.citation_lists:
+            arguments.replace_citation_rows(scope, argument_id, after)
         arguments.advance_sources(scope, sorted(plan.citing_arguments))
     if plan.imported_items:
         scope.execute(_MOVE_IMPORTS, pair)
     if plan.duplicate_decisions:
         scope.execute(_DROP_DECISIONS, pair)
     folders.release_work(scope, source)
+    playlists.hold_for_works(scope, (source, target), outcome.playlist_id or "")
     playlists.release_work(scope, source)
     folders.set_work_folder(scope, target, outcome.folder_id or "")
     playlists.set_work_playlist(scope, target, outcome.playlist_id or "")

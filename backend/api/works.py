@@ -557,8 +557,12 @@ def _merge_refused(req: Request, refused: Any) -> Response:
 
 
 def _merge_target(req: Request) -> str:
+    """The target Work id, or ``""`` when it is not one (a client error, not a lookup)."""
+    from backend.domain import entity_ids
+
     target = req.data.get("target_work_id")
-    return target.strip() if isinstance(target, str) else ""
+    target = target.strip() if isinstance(target, str) else ""
+    return target if entity_ids.is_generated(target, "W") else ""
 
 
 def merge_preview(req: Request) -> Response:
@@ -567,7 +571,7 @@ def merge_preview(req: Request) -> Response:
 
     target = _merge_target(req)
     if not target:
-        return json_response(req, 400, {"error": "target_work_id is required", "code": "invalid_request"})
+        return json_response(req, 400, {"error": "target_work_id must be a Work id", "code": "invalid_request"})
     try:
         preview = work_commands.merge_preview(*req.actor, req.params["work_id"], target)
     except merge.MergeRefused as refused:

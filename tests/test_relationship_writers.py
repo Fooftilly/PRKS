@@ -37,7 +37,6 @@ WRITERS: dict[str, dict[str, str]] = {
     },
     "argument_sources": {
         "backend/domain/research/arguments.py": "the citation list advances its one scope with the write",
-        "backend/domain/works/merge.py": "a Work merge re-points citations and advances each citing list",
     },
     "argument_target_positions": {
         "backend/domain/research/arguments.py": "the target list advances its one scope with the write",

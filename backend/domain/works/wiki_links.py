@@ -50,24 +50,25 @@ from backend.domain.identity.library_scope import LibraryScope
 LOOKUP_CHUNK = 400
 
 # One branch per way a row can match, so each probes its own index; DISTINCT ON
-# then keeps the first row per target.
+# then keeps the first row per target. A merged-away id names its target before
+# any title that happens to equal it.
 _WORKS_SQL: LiteralString = """
 SELECT DISTINCT ON (target) target, id, name FROM (
-  SELECT id AS target, id, title AS name, created_at FROM prks.works
+  SELECT id AS target, id, title AS name, created_at, 1 AS rank FROM prks.works
   WHERE library_id = %(library_id)s AND id = ANY(%(targets)s::text[])
   UNION ALL
-  SELECT wanted.target, works.id, works.title, works.created_at
+  SELECT wanted.target, works.id, works.title, works.created_at, 1
   FROM unnest(%(targets)s::text[]) AS wanted(target)
   JOIN prks.works ON works.library_id = %(library_id)s
     AND md5(works.title) = md5(wanted.target) AND works.title = wanted.target
   UNION ALL
-  SELECT merged.work_id, works.id, works.title, works.created_at
+  SELECT merged.work_id, works.id, works.title, works.created_at, 0
   FROM prks.sync_work_lifecycle AS merged
   JOIN prks.works ON works.library_id = merged.library_id AND works.id = merged.target_work_id
   WHERE merged.library_id = %(library_id)s AND merged.state = 'merged'
     AND merged.work_id = ANY(%(targets)s::text[])
 ) AS matched
-ORDER BY target, created_at, id COLLATE "C"
+ORDER BY target, rank, created_at, id COLLATE "C"
 """
 _PERSONS_SQL: LiteralString = """
 SELECT DISTINCT ON (target) target, id, first_name || ' ' || last_name AS name FROM (

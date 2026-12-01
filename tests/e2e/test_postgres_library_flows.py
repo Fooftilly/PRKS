@@ -378,7 +378,11 @@ class WorkMergeRedirectTests(unittest.TestCase):
             const projection = prksGetFocusedTabContext().getResource('workRouteProjection');
             return !!projection && projection.workId === id && projection.availability === 'ready';
         }""", arg=target)
-        page.wait_for_function("t => document.body.innerText.indexOf(t) !== -1", arg=WORK_A_TITLE)
+        page.wait_for_function("""t => {
+            const root = prksGetFocusedTabContext().root;
+            const text = root ? root.innerText : '';
+            return text.trim() !== '' && text.indexOf(t) !== -1;
+        }""", arg=WORK_A_TITLE)
 
 
 class ResearchAckFenceTests(unittest.TestCase):
