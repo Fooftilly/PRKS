@@ -15,6 +15,7 @@ import unittest
 from typing import Any
 
 import psycopg
+from psycopg import sql
 
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database, Transaction
@@ -218,7 +219,9 @@ class LibraryIsolationTests(ScopeTestCase):
             tables = [row[0] for row in conn.execute(LIBRARY_TABLES_SQL).fetchall()]
             for table in tables:
                 with self.subTest(table=table):
-                    self.assertEqual(conn.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,))  # noqa: S608 - catalogue names
+                    schema, name = table.split(".")
+                    query = sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(schema, name))
+                    self.assertEqual(conn.execute(query).fetchone(), (0,))
             conn.rollback()
             with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                 conn.execute(

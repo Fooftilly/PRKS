@@ -90,7 +90,7 @@ instance job).
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, LiteralString, Optional, TypeVar
@@ -196,7 +196,7 @@ class LibraryScope:
         return self._tx.execute(query, params)
 
     @contextmanager
-    def instance_scope(self, reason: InstanceScope) -> Iterator[None]:
+    def instance_scope(self, reason: InstanceScope) -> Generator[None]:
         """Run the block across Libraries (``enter_instance_scope``); the scope ends with it."""
         self._check("")
         with enter_instance_scope(self._tx, reason):
