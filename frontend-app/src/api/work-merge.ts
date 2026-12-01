@@ -42,6 +42,12 @@ export interface MergeRole {
   role_type: string
 }
 
+/** A Work-level citation of the source that equals an earlier one and is dropped. */
+export interface MergeCollapsedCitation {
+  argument_id: string
+  pages: string
+}
+
 export interface MergeNoteSide {
   chars: number
   excerpt: string
@@ -62,7 +68,7 @@ export interface WorkMergePreview {
   }
   tags: { added: MergeNamed[]; collapsed: MergeNamed[] }
   roles: { moved: MergeRole[]; collapsed: MergeRole[]; collisions: MergeRole[] }
-  citations: { arguments: MergeNamed[]; collapsed: number }
+  citations: { arguments: MergeNamed[]; collapsed: MergeCollapsedCitation[] }
   folder: Record<MergeSide, MergePlaced | null>
   playlist: Record<MergeSide, MergePlaced | null>
   notes: Record<string, Record<MergeSide, MergeNoteSide>>
@@ -200,7 +206,10 @@ export function parseWorkMergePreview(payload: unknown): WorkMergePreview {
     },
     citations: {
       arguments: list(citations.arguments, PREVIEW_ERROR, named),
-      collapsed: list(citations.collapsed, PREVIEW_ERROR, (entry) => entry).length,
+      collapsed: list(citations.collapsed, PREVIEW_ERROR, (entry) => {
+        const row = record(entry, PREVIEW_ERROR)
+        return { argument_id: text(row.argument_id, PREVIEW_ERROR), pages: text(row.pages, PREVIEW_ERROR) }
+      }),
     },
     folder: sides(body.folder, placed),
     playlist: sides(body.playlist, placed),

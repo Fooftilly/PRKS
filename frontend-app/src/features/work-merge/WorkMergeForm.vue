@@ -22,16 +22,21 @@ import {
 } from '../../api/work-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
-import { mergeAnswers, mergeDecisions, mergeRefusalMessage, mergeSummary, mergeVersionChoices } from './model'
+import {
+  mergeAnswers,
+  mergeDecisions,
+  mergeRefusalMessage,
+  mergeSummary,
+  mergeVersionChoices,
+  workDetail,
+  type MergeWorkRow,
+} from './model'
 
 const MODAL_ID = 'work-merge-modal'
 const SEARCH_ID = 'work-merge-target-search'
 const RESULTS_ID = 'work-merge-target-results'
 
-interface WorkRow {
-  id: string | number
-  title?: string
-}
+type WorkRow = MergeWorkRow
 
 interface ListResult<T> {
   value?: T[] | null
@@ -83,6 +88,7 @@ function openerMovedOn(): boolean {
 interface TargetOption {
   key: string
   label: string
+  detail: string
 }
 
 const targetRows = ref<TargetOption[]>([])
@@ -91,9 +97,10 @@ function renderTargets(): void {
   const query = fieldValue(SEARCH_ID).toLowerCase()
   const own = source.value?.id
   targetRows.value = works.value
-    .filter((work) => String(work.id) !== own && String(work.title || '').toLowerCase().includes(query))
+    .filter((work) => String(work.id) !== own && (String(work.title || '').toLowerCase().includes(query)
+      || String(work.id).toLowerCase().includes(query)))
     .slice(0, 50)
-    .map((work) => ({ key: String(work.id), label: String(work.title || '') || String(work.id) }))
+    .map((work) => ({ key: String(work.id), label: String(work.title || '') || String(work.id), detail: workDetail(work) }))
   targets.shown()
 }
 
@@ -142,6 +149,12 @@ function onSearchInput(): void {
 
 const decisionList = () => (preview.value ? mergeDecisions(preview.value) : [])
 const versionList = () => (preview.value ? mergeVersionChoices(preview.value) : [])
+
+/** A Work of the pair as the preview names it, with what the catalogue knows of it. */
+function pairRow(work: { id: string, title: string }): { title: string, detail: string } {
+  const row = works.value.find((candidate) => String(candidate.id) === work.id)
+  return { title: work.title || work.id, detail: workDetail(row ?? { id: work.id }) }
+}
 const summary = () => (preview.value ? mergeSummary(preview.value) : [])
 
 function ready(): boolean {
@@ -303,7 +316,10 @@ defineExpose({ openFor, prepare, loadPreview })
           class="result-item"
           :data-work-id="row.key"
           @mousedown.prevent="pickTarget(row)"
-        >{{ row.label }}</div>
+        >
+          <span class="prks-work-merge__label">{{ row.label }}</span>
+          <span class="prks-work-merge__detail">{{ row.detail }}</span>
+        </div>
       </div>
     </div>
 
@@ -311,6 +327,18 @@ defineExpose({ openFor, prepare, loadPreview })
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 
     <template v-if="preview">
+      <dl class="prks-work-merge__pair" data-prks-role="work-merge-pair">
+        <dt>Goes away</dt>
+        <dd data-merge-side="source">
+          <span class="prks-work-merge__label">{{ pairRow(preview.source).title }}</span>
+          <span class="prks-work-merge__detail">{{ pairRow(preview.source).detail }}</span>
+        </dd>
+        <dt>Kept</dt>
+        <dd data-merge-side="target">
+          <span class="prks-work-merge__label">{{ pairRow(preview.target).title }}</span>
+          <span class="prks-work-merge__detail">{{ pairRow(preview.target).detail }}</span>
+        </dd>
+      </dl>
       <ul class="prks-work-merge__summary" data-prks-role="work-merge-summary">
         <li v-for="line in summary()" :key="line">{{ line }}</li>
       </ul>
@@ -335,9 +363,14 @@ defineExpose({ openFor, prepare, loadPreview })
           <span v-if="option.detail" class="prks-work-merge__detail">{{ option.detail }}</span>
         </label>
       </fieldset>
-      <fieldset v-if="versionList().length" class="prks-work-merge__decision">
-        <legend class="prks-field__label">Versions</legend>
-        <label v-for="version in versionList()" :key="version.choice" class="prks-work-merge__option">
+      <fieldset
+        v-for="group in versionList()"
+        :key="group.manifestation_id"
+        class="prks-work-merge__decision"
+        :data-merge-version-group="group.manifestation_id"
+      >
+        <legend class="prks-field__label">{{ group.label }}</legend>
+        <label v-for="version in group.choices" :key="version.choice" class="prks-work-merge__option">
           <input v-model="inherit[version.choice]" type="checkbox" :data-merge-version="version.choice">
           <span>{{ version.inherit }}</span>
           <span class="prks-work-merge__detail">{{ version.keep }}</span>

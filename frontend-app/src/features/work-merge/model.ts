@@ -22,10 +22,29 @@ export interface MergeDecision {
 
 export interface MergeVersionChoice {
   choice: string
+  field: 'title' | 'abstract'
   /** The checkbox: let this Version show the target's value. */
   inherit: string
   /** What happens unchecked. */
   keep: string
+}
+
+/** One moved Version and the values it would freeze, title before abstract. */
+export interface MergeVersionGroup {
+  manifestation_id: string
+  label: string
+  choices: MergeVersionChoice[]
+}
+
+/** A Work as the picker and the preview name it: its title, then what tells two alike apart. */
+export interface MergeWorkRow {
+  id: string | number
+  title?: string | null
+  year?: string | number | null
+  author_text?: string | null
+  linked_authors?: string | null
+  doc_type?: string | null
+  manifestation_count?: number | null
 }
 
 const FIELD_LABELS: Record<string, string> = { title: 'Title', abstract: 'Abstract' }
@@ -73,16 +92,36 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
   })
 }
 
-/** Each Version value that the merge would freeze, and the inherit alternative. */
-export function mergeVersionChoices(preview: WorkMergePreview): MergeVersionChoice[] {
-  return preview.versions.frozen.map((entry) => {
+/** The line under a Work's title: authors, year, type, Versions and its id. */
+export function workDetail(row: MergeWorkRow): string {
+  const authors = String(row.linked_authors || row.author_text || '').trim()
+  const count = typeof row.manifestation_count === 'number' && row.manifestation_count > 1
+    ? plural(row.manifestation_count, 'Version', 'Versions') : ''
+  return [authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count, String(row.id)]
+    .filter(Boolean).join(' · ')
+}
+
+/** Each moved Version whose title or abstract would freeze, with the inherit alternative per value. */
+export function mergeVersionChoices(preview: WorkMergePreview): MergeVersionGroup[] {
+  const groups = new Map<string, MergeVersionGroup>()
+  for (const entry of preview.versions.frozen) {
     const field = (FIELD_LABELS[entry.field] ?? entry.field).toLowerCase()
-    return {
-      choice: entry.choice,
-      inherit: `Show the target’s ${field} ${quoted(entry.target_value)} on a moved Version`,
-      keep: `Unchecked, that Version keeps ${quoted(entry.value)} as its own ${field}.`,
+    let group = groups.get(entry.manifestation_id)
+    if (!group) {
+      group = { manifestation_id: entry.manifestation_id, label: `Version ${entry.manifestation_id}`, choices: [] }
+      groups.set(entry.manifestation_id, group)
     }
-  })
+    group.choices.push({
+      choice: entry.choice,
+      field: entry.field,
+      inherit: `Show the target’s ${field} ${quoted(entry.target_value)}`,
+      keep: `Unchecked, this Version keeps ${quoted(entry.value)} as its own ${field}.`,
+    })
+  }
+  for (const group of groups.values()) {
+    group.choices.sort((a, b) => (a.field === b.field ? 0 : a.field === 'title' ? -1 : 1))
+  }
+  return [...groups.values()]
 }
 
 /** What moves, in short sentences, for the summary list. */
@@ -96,6 +135,13 @@ export function mergeSummary(preview: WorkMergePreview): string[] {
   }
   if (preview.citations.arguments.length) {
     lines.push(`${plural(preview.citations.arguments.length, 'Argument', 'Arguments')} will cite the target.`)
+  }
+  const argumentNames = new Map(preview.citations.arguments.map((row) => [row.id, row.name]))
+  for (const entry of preview.citations.collapsed) {
+    const name = argumentNames.get(entry.argument_id)
+    const pages = entry.pages ? `pages ${quoted(entry.pages)}` : 'no pages'
+    lines.push(`${name ? `${quoted(name)} (${entry.argument_id})` : entry.argument_id} cites both files with ${pages}: `
+      + 'one citation is dropped and the earlier one stays.')
   }
   for (const entry of preview.versions.shows_target) {
     lines.push(`A moved Version has no ${entry.field} of its own, so it will show the target’s ${quoted(entry.target_value)}.`)

@@ -215,6 +215,23 @@ describe('Merge dialog', () => {
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
+  it('tells two files with one title apart and previews the one picked', async () => {
+    const twin = { id: 'W-CCCCCCCC', title: 'Ethics', year: '2001', linked_authors: 'Grace Hopper' }
+    const first = { ...TARGET, year: '1999', linked_authors: 'Ada Lovelace', manifestation_count: 2 }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, first, twin] })
+    await open()
+    const rows = Array.from(document.querySelectorAll('#work-merge-target-results [data-work-id]'))
+    expect(rows.map((row) => row.querySelector('.prks-work-merge__detail')?.textContent)).toEqual([
+      'Ada Lovelace · 1999 · 2 Versions · W-BBBBBBBB', 'Grace Hopper · 2001 · W-CCCCCCCC',
+    ])
+    answers.push({ status: 200, body: previewPayload({ target: { id: twin.id, title: twin.title } }) })
+    await pick(twin.id)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ target_work_id: twin.id })
+    expect(document.querySelector('[data-merge-side="target"]')?.textContent).toContain('Grace Hopper · 2001 · W-CCCCCCCC')
+    expect(document.querySelector('[data-merge-side="source"]')?.textContent).toContain(SOURCE.id)
+  })
+
   it('shows why a blocked merge cannot run, and never enables it', async () => {
     await open()
     answers.push({ status: 200, body: previewPayload({

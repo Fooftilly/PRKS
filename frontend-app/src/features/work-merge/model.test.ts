@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { parseWorkMergePreview } from '../../api/work-merge'
 import { previewPayload } from '../../api/work-merge.fixtures'
-import { mergeAnswers, mergeDecisions, mergeRefusalMessage, mergeSummary, mergeVersionChoices } from './model'
+import {
+  mergeAnswers, mergeDecisions, mergeRefusalMessage, mergeSummary, mergeVersionChoices, workDetail,
+} from './model'
 
 const preview = parseWorkMergePreview(previewPayload())
 
@@ -14,12 +16,55 @@ describe('Work merge model', () => {
     expect(decisions[1]?.options.map((o) => o.value)).toEqual(['target', 'source', 'both'])
   })
 
-  it('offers each frozen Version value the target’s value', () => {
+  it('offers each frozen Version value the target’s value, under the Version it belongs to', () => {
     expect(mergeVersionChoices(preview)).toEqual([{
-      choice: 'version:MF-11111111:title',
-      inherit: 'Show the target’s title “Ethics” on a moved Version',
-      keep: 'Unchecked, that Version keeps “Draft copy” as its own title.',
+      manifestation_id: 'MF-11111111',
+      label: 'Version MF-11111111',
+      choices: [{
+        choice: 'version:MF-11111111:title',
+        field: 'title',
+        inherit: 'Show the target’s title “Ethics”',
+        keep: 'Unchecked, this Version keeps “Draft copy” as its own title.',
+      }],
     }])
+  })
+
+  it('tells apart two Versions that would freeze the same value, and groups a Version’s title and abstract', () => {
+    const frozen = (mid: string, field: string, value: string, target: string) => ({
+      manifestation_id: mid, field, value, target_value: target, choice: `version:${mid}:${field}`,
+    })
+    const groups = mergeVersionChoices(parseWorkMergePreview(previewPayload({
+      versions: {
+        moved: 2, files: 2, version_credits: 0, shows_target: [],
+        frozen: [
+          frozen('MF-11111111', 'abstract', 'Old abstract', 'New abstract'),
+          frozen('MF-22222222', 'title', 'Draft copy', 'Ethics'),
+          frozen('MF-11111111', 'title', 'Draft copy', 'Ethics'),
+        ],
+      },
+    })))
+    expect(groups.map((group) => group.label)).toEqual(['Version MF-11111111', 'Version MF-22222222'])
+    expect(groups[0]?.choices.map((choice) => choice.choice))
+      .toEqual(['version:MF-11111111:title', 'version:MF-11111111:abstract'])
+    expect(groups[1]?.choices.map((choice) => choice.choice)).toEqual(['version:MF-22222222:title'])
+    expect(groups[0]?.choices[0]?.inherit).toBe(groups[1]?.choices[0]?.inherit)
+  })
+
+  it('names a Work by what tells two with one title apart', () => {
+    expect(workDetail({ id: 'W-1', title: 'Ethics', linked_authors: 'Ada Lovelace', year: '1843', doc_type: 'book',
+      manifestation_count: 2 })).toBe('Ada Lovelace · 1843 · book · 2 Versions · W-1')
+    expect(workDetail({ id: 'W-2', title: 'Ethics', author_text: 'Anon' })).toBe('Anon · W-2')
+  })
+
+  it('shows each citation the merge drops, with its Argument and pages', () => {
+    const lines = mergeSummary(parseWorkMergePreview(previewPayload({
+      citations: {
+        arguments: [{ id: 'A-1', name: 'Duty' }, { id: 'A-2', name: 'Care' }],
+        collapsed: [{ argument_id: 'A-1', pages: '12' }, { argument_id: 'A-2', pages: '' }],
+      },
+    })))
+    expect(lines).toContain('“Duty” (A-1) cites both files with pages “12”: one citation is dropped and the earlier one stays.')
+    expect(lines).toContain('“Care” (A-2) cites both files with no pages: one citation is dropped and the earlier one stays.')
   })
 
   it('sends nothing until every decision has an answer, and a Version answer only when it inherits', () => {

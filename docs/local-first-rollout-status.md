@@ -102,7 +102,11 @@ the server — not a claim that the rest of PRKS is read-only offline.
   connection. The browser has no durable `MERGE_WORKS` family yet. After a
   merge, every pending operation that names the merged file is refused
   `WORK_MERGED` once, for every family. Operations that depend on it are
-  blocked, and Sync diagnostics say that the file was merged.
+  blocked, and Sync diagnostics say that the file was merged. Diagnostics
+  links the file that was kept and copies the whole refused change. A
+  discard asks first. A flow that reapplies the change to the kept file
+  against its current revision (§14.2) is not built yet, so the user
+  reapplies it by hand.
 * **Bulk Organize.** `POST /api/works/bulk` (status / folder / tags) stays
   server-backed and guarded; per-Work durable paths cover the same decisions
   one file at a time.

@@ -666,12 +666,52 @@
             link.textContent = describe(op);
             row.append(link, document.createTextNode(
                 ' · ' + op.entity_id + sizeNote(op) + ' · ' + status(op) + conflictDetail(op) + ' '));
+            /* The old file's route now opens the one it was merged into, and
+             * its editor with it: this row is the only full copy left of what
+             * was typed. Reapplying it to the kept file is not offered yet. */
+            const merged = op.status === 'conflict' && op.server_result &&
+                op.server_result.code === 'WORK_MERGED' ? op.server_result.target_work_id : null;
+            if (merged) {
+                row.dataset.prksRole = 'merged-change';
+                const kept = document.createElement('a');
+                kept.href = '#/works/' + encodeURIComponent(merged);
+                kept.dataset.prksRole = 'merged-change-target';
+                kept.textContent = 'Open the file it was merged into';
+                const copy = document.createElement('button');
+                copy.type = 'button';
+                copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+                copy.textContent = 'Copy text';
+                copy.onclick = async () => {
+                    if (scopeRetired()) {
+                        row.remove();
+                        return;
+                    }
+                    try {
+                        await root.prksCopyTextToClipboard(copyableText(op));
+                        copy.textContent = 'Copied';
+                    } catch (_) {
+                        copy.textContent = 'Could not copy; retry';
+                    }
+                };
+                row.append(kept, document.createTextNode(' '), copy, document.createTextNode(' '));
+            }
             if (op.status === 'conflict') {
                 const discard = document.createElement('button');
                 discard.type = 'button';
                 discard.className = 'prks-btn prks-btn--secondary prks-btn--sm';
                 discard.textContent = 'Discard local change';
                 discard.onclick = async () => {
+                    if (merged) {
+                        const confirmed = typeof root.prksConfirmDestructive === 'function' &&
+                            await root.prksConfirmDestructive({
+                                title: 'Discard this change?',
+                                message: 'Its file was merged into another one, so the change was not saved. ' +
+                                    'Discarding removes it from this browser for good. Copy its text first ' +
+                                    'if you want to make the change on the file that was kept.',
+                                confirmLabel: 'Discard change',
+                            });
+                        if (!confirmed) return;
+                    }
                     discard.disabled = true;
                     try {
                         invalidate(op);

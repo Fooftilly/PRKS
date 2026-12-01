@@ -25,6 +25,10 @@ describe('Work merge client', () => {
     expect(preview.folder.target?.title).toBe('Thesis')
     expect(preview.playlist.source).toBeNull()
     expect(preview.notes.research?.target.excerpt).toBe('theirs')
+    const collapsing = parseWorkMergePreview(previewPayload({
+      citations: { arguments: [{ id: 'A-1', name: 'Duty' }], collapsed: [{ argument_id: 'A-1', pages: '12' }] },
+    }))
+    expect(collapsing.citations.collapsed).toEqual([{ argument_id: 'A-1', pages: '12' }])
   })
 
   it.each([
