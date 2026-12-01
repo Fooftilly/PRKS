@@ -69,6 +69,8 @@ interface PrksClassicGlobals {
     committed?: () => void,
   ) => Promise<boolean>
   prksWorkspaceNotice?: (message: string) => void
+  /** `ui.js`: whether any feature modal is open. */
+  prksAnyModalOpen?: () => boolean
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
   prksReportClientError?: (input: { kind: string; source: string; request_id?: string }) => void
   __prksSettingsOpenRequested?: boolean
@@ -757,7 +759,6 @@ interface PrksVueGlobals {
   prksOpenWorkspacesDialog?: () => void
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
-  prksAnyModalOpen?: () => boolean
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
   prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void
