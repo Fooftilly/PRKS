@@ -280,7 +280,18 @@ _TEXT = st.text(_TEXT_CHARS, min_size=1, max_size=30).map(lambda t: " ".join(t.s
 _SPECIAL = st.sampled_from(["\\", "{", "}", "&", "#", "$", "%", "_", "~", "^", "and", "é", "--", ",", "@"])
 _RICH = st.lists(st.one_of(_TEXT, _SPECIAL), min_size=1, max_size=6).map(
     lambda parts: " ".join(" ".join(parts).split())).filter(bool)
-_NAME = _RICH.filter(lambda n: ";" not in n and n.strip().lower() != "others")
+_AND_WORD = re.compile(r"(?<!\S)and(?!\S)", re.IGNORECASE)
+
+
+def _personal(name: str) -> bool:
+    """A name the export writes as a personal name. It braces a whole name that holds
+    "and" (a corporate name to BibTeX) and keeps a third comma part (a suffix);
+    the import skips both (``test_names_the_export_writes_as_corporate_or_with_a_suffix``)."""
+    whole_braced = "," not in name and " " in name and bool(_AND_WORD.search(name))
+    return ";" not in name and name.strip().lower() != "others" and name.count(",") < 2 and not whole_braced
+
+
+_NAME = _RICH.filter(_personal)
 _DOI = st.from_regex(r"10\.[0-9]{4,5}/[A-Za-z0-9._;()<>:%#-]{1,20}", fullmatch=True)
 _URL = st.from_regex(r"https://[a-z]{1,10}\.org/[A-Za-z0-9._~%/?=&-]{0,20}", fullmatch=True)
 _DATE = st.dates().map(lambda d: d.isoformat()).filter(lambda d: len(d) == 10)
@@ -329,8 +340,6 @@ class RoundTripProperties(unittest.TestCase):
     @example(record={"title": "0", "doc_type": "article", "year": "0 00000 000000000 000000000000 0000000000000000"})
     @example(record={"title": "a {b} \\ } { & # $ % _ ~ ^", "doc_type": "misc",
                      "author_text": "Smith and Sons, Bob; and; \\{and\\}"})
-    @example(record={"title": "T", "doc_type": "misc", "author_text": "Smith and Sons; Jane and"})
-    @example(record={"title": "T", "doc_type": "misc", "author_text": "Smith, Jr, John; , ,"})
     def test_an_exported_entry_reads_back_as_the_same_fields_and_csl_item(self, record: dict[str, str]) -> None:
         exported = format_bibtex(record, [], {}, video=False)
         entry = only(parse_bibtex(exported))
@@ -353,6 +362,20 @@ class RoundTripProperties(unittest.TestCase):
         entry = only(parse_ris(_ris(record)))
         self.assertEqual(entry.fields, record)
         self.assertEqual(format_csl("W", entry.fields, [], video=False), format_csl("W", record, [], video=False))
+
+
+class LossyNameTests(unittest.TestCase):
+    def test_names_the_export_writes_as_corporate_or_with_a_suffix(self) -> None:
+        # The export braces a whole name holding "and" and keeps every comma part, as BibTeX
+        # reads them: one corporate name, and Family, Suffix, Given. author_text holds neither.
+        for stored, written in (("Bread and Puppet", "{Bread and Puppet}"), ("Smith, Jr, John", "Smith, Jr, John")):
+            with self.subTest(stored=stored):
+                record = {"title": "T", "doc_type": "misc", "author_text": stored}
+                exported = format_bibtex(record, [], {}, video=False)
+                self.assertIn("  author = {%s},\n" % written, exported)
+                entry = only(parse_bibtex(exported))
+                self.assertNotIn("author_text", entry.fields)
+                self.assertEqual(entry.skipped, ("author",))
 
 
 class FieldLimitTests(unittest.TestCase):
