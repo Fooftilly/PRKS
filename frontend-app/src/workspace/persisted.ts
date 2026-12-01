@@ -14,6 +14,8 @@ import type { SplitAxis, WorkspaceMode } from './types'
 export const PERSISTED_WORKSPACE_VERSION = 1
 export const NAMED_WORKSPACE_VERSION = 1
 export const MAX_WORKSPACE_NAME_LENGTH = 80
+/** The last instant a JavaScript Date can hold. */
+const MAX_DATE_MS = 8_640_000_000_000_000
 
 const MAX_TITLE = 200
 const MAX_ROUTE = 2048
@@ -347,7 +349,14 @@ export function parseNamedWorkspace(raw: unknown, checks: PersistedRouteChecks =
   if (!isNamedWorkspaceId(raw.id)) return MALFORMED
   const name = normalizeWorkspaceName(raw.name)
   if (!name || name !== raw.name) return MALFORMED
-  if (typeof raw.savedAt !== 'number' || !Number.isSafeInteger(raw.savedAt) || raw.savedAt < 0) return MALFORMED
+  if (
+    typeof raw.savedAt !== 'number' ||
+    !Number.isSafeInteger(raw.savedAt) ||
+    raw.savedAt < 0 ||
+    raw.savedAt > MAX_DATE_MS
+  ) {
+    return MALFORMED
+  }
   const workspace = parsePersistedWorkspace(raw.workspace, checks)
   if (!workspace.ok) return workspace
   return { ok: true, value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt) }

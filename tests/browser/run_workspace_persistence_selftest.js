@@ -1000,12 +1000,22 @@ async function run() {
     store.store[PREFIX + 'ws-broken1'] = '{not-json';
     store.store[PREFIX + 'ws-future1'] = JSON.stringify({ version: 9, id: 'ws-future1', name: 'Future' });
     const autosaveText = JSON.stringify(persist.prksSerializeWorkspaceSnapshot(liveA));
+    const farFuture = JSON.parse(store.getItem(PREFIX + savedA.workspace.id));
+    farFuture.id = 'ws-farfut1';
+    farFuture.savedAt = Number.MAX_SAFE_INTEGER;
+    const farFutureText = JSON.stringify(farFuture);
+    store.store[PREFIX + 'ws-farfut1'] = farFutureText;
     store.store[KEY] = autosaveText;
     assertEq('unreadable named values are not listed', persist.prksListNamedWorkspaces().length, 3);
+    assert(
+        'listed times are valid dates',
+        persist.prksListNamedWorkspaces().every(function (w) { return !isNaN(new Date(w.savedAt).getTime()); })
+    );
     assertEq('unreadable named value reads null', persist.prksReadNamedWorkspace('ws-future1'), null);
     persist.prksSaveNamedWorkspace('Another', liveB);
     assertEq('unreadable named value kept', store.getItem(PREFIX + 'ws-broken1'), '{not-json');
     assertEq('unknown-version named value kept', JSON.parse(store.getItem(PREFIX + 'ws-future1')).version, 9);
+    assertEq('out-of-range named value kept', store.getItem(PREFIX + 'ws-farfut1'), farFutureText);
     assertEq('named reads never touch the autosave', store.getItem(KEY), autosaveText);
 
     const deleted = persist.prksDeleteNamedWorkspace(dup.workspace.id);

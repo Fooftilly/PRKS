@@ -255,7 +255,7 @@
       "runtime_files": [
         {
           "path": "/js/workspace-model.js",
-          "sha256": "af7f1d32af1f11535f92acecdc13790d475f545be5c0de81034dcedd0335632b"
+          "sha256": "e033f5cf44d6ff7335ed601a28f52d7b0c9294dcc4bc15116e13a1427358e134"
         }
       ],
       "source_category": "frontend-app:workspace-model",

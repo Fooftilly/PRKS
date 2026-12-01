@@ -945,6 +945,8 @@ var prksWorkspaceModel = (function(exports) {
 	*/
 	var PERSISTED_WORKSPACE_VERSION = 1;
 	var NAMED_WORKSPACE_VERSION = 1;
+	/** The last instant a JavaScript Date can hold. */
+	var MAX_DATE_MS = 864e13;
 	var MAX_TITLE = 200;
 	var MAX_ROUTE = 2048;
 	var TAB_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -1211,7 +1213,7 @@ var prksWorkspaceModel = (function(exports) {
 		if (!isNamedWorkspaceId(raw.id)) return MALFORMED;
 		const name = normalizeWorkspaceName(raw.name);
 		if (!name || name !== raw.name) return MALFORMED;
-		if (typeof raw.savedAt !== "number" || !Number.isSafeInteger(raw.savedAt) || raw.savedAt < 0) return MALFORMED;
+		if (typeof raw.savedAt !== "number" || !Number.isSafeInteger(raw.savedAt) || raw.savedAt < 0 || raw.savedAt > MAX_DATE_MS) return MALFORMED;
 		const workspace = parsePersistedWorkspace(raw.workspace, checks);
 		if (!workspace.ok) return workspace;
 		return {

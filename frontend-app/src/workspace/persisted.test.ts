@@ -227,6 +227,7 @@ describe('named workspaces', () => {
     ['an empty name', { name: '  ' }],
     ['an unnormalized name', { name: ' Thesis' }],
     ['a missing time', { savedAt: undefined }],
+    ['a time past the last valid date', { savedAt: Number.MAX_SAFE_INTEGER }],
     ['a missing workspace', { workspace: undefined }],
     ['a malformed workspace', { workspace: { version: 1 } }],
   ])('refuses %s', (_label, patch) => {
