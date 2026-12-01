@@ -231,6 +231,33 @@ async function reclaimBeforeRecovery() {
     b.runtime.stop();
 }
 
+/* A claim taken by another tab after the recovery scan is still watched:
+ * if that tab dies, its lease lapses and this tab sends the operation. */
+async function claimAfterScanIsWatched() {
+    const w = world();
+    const a = w.tab('A');
+    const b = w.tab('B');
+    const op = await b.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    const list = b.store.listOperations;
+    let claimed = false;
+    b.store.listOperations = async (...args) => {
+        const rows = await list(...args);
+        if (!claimed && /repairTerminalConflictDependents/.test(new Error().stack)) {
+            claimed = true;
+            await a.store.claimOperation(op.op_id, { owner: 'r-dead', until: w.clock.now + 30 });
+        }
+        return rows;
+    };
+    await wakeSettled(b.runtime);
+    assert.ok(claimed, 'the claim lands between the recovery scan and the send loop');
+    assert.equal(b.calls.length, 0, 'the live claim is left alone');
+    w.clock.now += MINUTES;
+    for (let i = 0; i < 150 && b.calls.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(b.calls.length, 1, 'the lapsed claim is recovered without another event');
+    assert.equal(w.sent[0].op_id, op.op_id);
+    b.runtime.stop();
+}
+
 /* A tab waits for its request and its response body, however slow: it sends
  * nothing more meanwhile, and a slow success settles the operation. */
 async function slowExchangeSettles() {
@@ -297,6 +324,7 @@ async function main() {
     await lockedStartupRecoversAll();
     await leaseLapsesDuringSend();
     await reclaimBeforeRecovery();
+    await claimAfterScanIsWatched();
     await slowExchangeSettles();
     await lockHeldThroughSlowRequest();
     console.log('All ' + checks + ' sync claim lease checks passed');

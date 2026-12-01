@@ -140,16 +140,19 @@
         }
         /* Without Web Locks a syncing row may be another tab's live send. It
          * is recovered only once its lease has lapsed. */
+        /** Resolves true when it returned a lapsed claim to pending. */
         async function recoverLapsedClaims() {
-            let next = Infinity;
+            let next = Infinity, freed = false;
             for (const op of await store.listOperations()) {
                 if (!supported(op) || op.status !== 'syncing') continue;
                 const live = op.claim_until > now() ? op.claim_until
                     : await store.recoverLapsedClaim(op.op_id, now());
                 if (live) next = Math.min(next, live);
+                else freed = true;
             }
             clearTimeout(leaseTimer);
             if (next !== Infinity) leaseTimer = setTimeout(leaseDue, next - now() + Math.random() * 500);
+            return freed;
         }
         // wake() drops a call while a drain runs, so a lease that lapses mid-send retries.
         function leaseDue() {
@@ -417,6 +420,8 @@
                     break;
                 }
             }
+            // Another tab may have claimed a row after the first scan.
+            if (owner && await recoverLapsedClaims()) schedule(0);
         }
         /** After an epoch refusal: did a session read find a newer epoch than `op`'s? */
         async function epochMoved(op) {
