@@ -133,11 +133,13 @@ class PdfViewerNavigationTests(unittest.TestCase):
 
         page.keyboard.press("ArrowDown")
         self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Section 1.1.1")
-        page.keyboard.press("Enter")
-        self._wait_page(viewer, 3)
+        # Enter and the measurement share one task: the jump must land before the
+        # next frame, or page reads that follow it would race the scroll.
         # The destination is 400pt below the top of page 3, not the page top.
         offset = handle.evaluate(
             """(root) => {
+                document.activeElement.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
                 const vp = root.querySelector('.prks-pdf-viewport').getBoundingClientRect();
                 const img = root.querySelector('.prks-pdf-render-image[alt="Page 3"]');
                 const pageRect = img.closest('.prks-pdf-page').getBoundingClientRect();
@@ -145,6 +147,7 @@ class PdfViewerNavigationTests(unittest.TestCase):
             }"""
         )
         self.assertAlmostEqual(offset["offset"], offset["expected"], delta=16)
+        self._wait_page(viewer, 3)
         self.assertTrue(panel.is_visible())
         self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Section 1.1.1")
 

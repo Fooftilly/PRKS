@@ -184,7 +184,8 @@ export function OutlinePanel({
         const page = node.pageIndex != null ? doc.pages[node.pageIndex] : undefined;
         const target = outlineScrollTarget(node, page ? page.size.height : 0);
         if (!target) return;
-        scroll.scrollToPage({ ...target, behavior: 'instant' });
+        // 'auto' scrolls synchronously (viewport patch); any other behavior waits a frame.
+        scroll.scrollToPage({ ...target, behavior: 'auto' });
         const viewer = panelRef.current?.closest<HTMLElement>('.prks-pdf-viewer');
         if (viewer && viewer.clientWidth < NARROW_VIEWER_PX) {
             onClose();

@@ -58,7 +58,7 @@ class PdfViewerOutlineTests(unittest.TestCase):
         self.assertIn('role="treeitem"', panel)
         self.assertIn('role="group"', panel)
         self.assertIn("This PDF has no outline.", panel)
-        self.assertIn("behavior: 'instant'", panel)
+        self.assertIn("behavior: 'auto'", panel)
         self.assertNotIn("requestZoom", panel)
         css = (SRC / "styles.css").read_text(encoding="utf-8")
         rule = css[css.index(".prks-pdf-outline {") :]
