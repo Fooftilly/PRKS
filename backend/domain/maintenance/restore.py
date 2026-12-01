@@ -386,9 +386,10 @@ def _replace_rows(conn: psycopg.Connection[Any], schema: str, library_id: str) -
         staged = sql.Identifier(schema, name)
         if table == _CLAIMS_TABLE:
             conn.execute(sql.SQL(
-                "INSERT INTO prks.object_cleanup_claims ({c}) SELECT {c} FROM {s} "
+                "INSERT INTO prks.object_cleanup_claims AS c ({c}) SELECT {c} FROM {s} "
                 "ON CONFLICT (namespace, name) DO UPDATE SET "
-                "hold = prks.object_cleanup_claims.hold OR EXCLUDED.hold").format(c=columns, s=staged))
+                "library_id = coalesce(c.library_id, EXCLUDED.library_id), "
+                "hold = c.hold OR EXCLUDED.hold").format(c=columns, s=staged))
         else:
             conn.execute(sql.SQL("INSERT INTO {t} ({c}) SELECT {c} FROM {s}").format(
                 t=sql.Identifier(*tables.split_name(table)), c=columns, s=staged))
