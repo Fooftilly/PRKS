@@ -20,11 +20,11 @@ data root does not have yet), so nothing it does is visible to the Library:
    with the hashes and sizes the archive carries for them.
 2. **Identities.** ``_map_users``: an archive user that exists here maps to
    itself; any other maps to the restoring owner. ``_map_devices``: a device
-   that exists here and belongs to the mapped user is reused; one that does
-   not exist is marked new (R4 inserts it; staging never writes
-   ``prks.devices``); one that belongs to another user refuses the restore,
-   naming how many ledger operations it carries. Every user and device
-   column of the staged rows is rewritten through the maps.
+   is keyed by its user, so an archive device maps to the same ``device_id``
+   of the mapped user; that device is reused when it exists here and marked
+   new otherwise (R4 inserts it; staging never writes ``prks.devices``).
+   Every staged device key must name an archive device, and every user
+   column of the staged rows is rewritten through the user map.
 3. **Foreign keys.** ``LIKE`` copies no foreign key, so every foreign key of
    every content table is checked with a generated anti-join whose parent is
    where it will be after R4 (:func:`tables.parent_route`): the staged copy of
@@ -230,8 +230,9 @@ def _load_identities(conn: psycopg.Connection[Any], archive: Archive, schema: st
     users = sql.Identifier(schema, "_archive_users")
     devices = sql.Identifier(schema, "_archive_devices")
     conn.execute(sql.SQL("CREATE TABLE {} (archive_user_id text PRIMARY KEY, display_name text)").format(users))
-    conn.execute(sql.SQL("CREATE TABLE {} (device_id uuid PRIMARY KEY, archive_user_id text NOT NULL, "
-                         "label text, first_seen timestamptz NOT NULL)").format(devices))
+    conn.execute(sql.SQL("CREATE TABLE {} (device_id uuid NOT NULL, archive_user_id text NOT NULL, "
+                         "label text, first_seen timestamptz NOT NULL, "
+                         "PRIMARY KEY (archive_user_id, device_id))").format(devices))
     _copy_member(conn, archive, archive.users, users, ["archive_user_id", "display_name"], renew)
     if _count(conn, sql.SQL("SELECT 1 FROM {}").format(users)) != archive.users.rows:
         raise StagingRefused("row_count", "The backup's users do not match its manifest.")
@@ -244,45 +245,45 @@ def _load_identities(conn: psycopg.Connection[Any], archive: Archive, schema: st
         "FROM {users} a LEFT JOIN prks.users u ON u.id = a.archive_user_id").format(
             map=map_users, owner=sql.Literal(owner_user_id), users=users))
     conn.execute(sql.SQL("ALTER TABLE {} ADD PRIMARY KEY (archive_user_id)").format(map_users))
-    conn.execute(sql.SQL(
-        "CREATE TABLE {map} AS SELECT d.device_id, m.user_id, d.label, d.first_seen, "
-        "(live.id IS NULL) AS is_new, (live.id IS NOT NULL AND live.user_id <> m.user_id) AS collides "
-        "FROM {devices} d JOIN {users} m ON m.archive_user_id = d.archive_user_id "
-        "LEFT JOIN prks.devices live ON live.id = d.device_id").format(
-            map=map_devices, devices=devices, users=map_users))
-    conn.execute(sql.SQL("ALTER TABLE {} ADD PRIMARY KEY (device_id)").format(map_devices))
-    mapped = _count(conn, sql.SQL("SELECT 1 FROM {}").format(map_devices))
+    mapped = _count(conn, sql.SQL("SELECT 1 FROM {devices} d JOIN {users} m USING (archive_user_id)").format(
+        devices=devices, users=map_users))
     if mapped != archive.devices.rows:
         raise StagingRefused("identity", "A device in the backup has no user in the backup.")
-    collisions = conn.execute(sql.SQL(
-        "SELECT count(*) FROM {s}.sync_operations o JOIN {map} d ON d.device_id = o.device_id "
-        "WHERE d.collides").format(s=sql.Identifier(schema), map=map_devices)).fetchone()
-    assert collisions is not None
-    colliding_devices = _count(conn, sql.SQL("SELECT 1 FROM {} WHERE collides").format(map_devices))
-    if colliding_devices:
-        raise StagingRefused(
-            "device_collision",
-            f"{colliding_devices} device(s) in the backup belong to another account here; "
-            f"{int(collisions[0])} recorded operation(s) would be attributed to the wrong account.")
-    # Rewrite every user and device column of the staged rows through the maps.
+    # Archive users that map to one user here share its device of the same id.
+    conn.execute(sql.SQL(
+        "CREATE TABLE {map} AS SELECT DISTINCT ON (m.user_id, d.device_id) m.user_id, d.device_id, d.label, "
+        "d.first_seen, (live.id IS NULL) AS is_new "
+        "FROM {devices} d JOIN {users} m USING (archive_user_id) "
+        "LEFT JOIN prks.devices live ON live.user_id = m.user_id AND live.id = d.device_id "
+        "ORDER BY m.user_id, d.device_id, d.first_seen").format(
+            map=map_devices, devices=devices, users=map_users))
+    conn.execute(sql.SQL("ALTER TABLE {} ADD PRIMARY KEY (user_id, device_id)").format(map_devices))
     found = tables.identity_columns(conn)
-    for parent, map_table, source, target in (("prks.users", map_users, "archive_user_id", "user_id"),
-                                              ("prks.devices", map_devices, "device_id", "device_id")):
-        for fk in found[parent]:
-            _, name = tables.split_name(fk.table)
-            (column,) = fk.columns
-            staged = sql.Identifier(schema, name)
-            unmapped = _count(conn, sql.SQL(
-                "SELECT 1 FROM {t} s WHERE s.{c} IS NOT NULL AND NOT EXISTS "
-                "(SELECT 1 FROM {m} m WHERE m.{src} = s.{c})").format(
-                    t=staged, c=sql.Identifier(column), m=map_table, src=sql.Identifier(source)))
-            if unmapped:
-                raise StagingRefused("identity", f"The backup's {fk.table}.{column} names an identity the "
-                                                 "backup does not carry.")
-            if source != target:
-                conn.execute(sql.SQL("UPDATE {t} s SET {c} = m.{dst} FROM {m} m WHERE m.{src} = s.{c}").format(
-                    t=staged, c=sql.Identifier(column), m=map_table, src=sql.Identifier(source),
-                    dst=sql.Identifier(target)))
+    # Checked in archive terms, before the user rewrite below.
+    for fk in found["prks.devices"]:
+        _, name = tables.split_name(fk.table)
+        child = dict(zip(fk.parent_columns, fk.columns))
+        unmapped = _count(conn, sql.SQL(
+            "SELECT 1 FROM {t} s WHERE s.{c} IS NOT NULL AND NOT EXISTS "
+            "(SELECT 1 FROM {d} d WHERE d.archive_user_id = s.{u} AND d.device_id = s.{c})").format(
+                t=sql.Identifier(schema, name), c=sql.Identifier(child["id"]), u=sql.Identifier(child["user_id"]),
+                d=devices))
+        if unmapped:
+            raise StagingRefused("identity", f"The backup's {fk.table}.{child['id']} names an identity the "
+                                             "backup does not carry.")
+    for fk in found["prks.users"]:
+        _, name = tables.split_name(fk.table)
+        (column,) = fk.columns
+        staged = sql.Identifier(schema, name)
+        unmapped = _count(conn, sql.SQL(
+            "SELECT 1 FROM {t} s WHERE s.{c} IS NOT NULL AND NOT EXISTS "
+            "(SELECT 1 FROM {m} m WHERE m.archive_user_id = s.{c})").format(
+                t=staged, c=sql.Identifier(column), m=map_users))
+        if unmapped:
+            raise StagingRefused("identity", f"The backup's {fk.table}.{column} names an identity the "
+                                             "backup does not carry.")
+        conn.execute(sql.SQL("UPDATE {t} s SET {c} = m.user_id FROM {m} m WHERE m.archive_user_id = s.{c}").format(
+            t=staged, c=sql.Identifier(column), m=map_users))
     new = _count(conn, sql.SQL("SELECT 1 FROM {} WHERE is_new").format(map_devices))
     return new
 
@@ -299,8 +300,8 @@ def _check_foreign_keys(conn: psycopg.Connection[Any], schema: str) -> None:
             if route is tables.ParentRoute.STAGED:
                 parent: sql.Composable = sql.Identifier(schema, parent_name)
             elif route is tables.ParentRoute.DEVICES:
-                parent = sql.SQL("(SELECT id FROM prks.devices UNION ALL "
-                                 "SELECT device_id FROM {} WHERE is_new)").format(
+                parent = sql.SQL("(SELECT user_id, id FROM prks.devices UNION ALL "
+                                 "SELECT user_id, device_id FROM {} WHERE is_new)").format(
                     sql.Identifier(schema, "_map_devices"))
             else:
                 parent = sql.Identifier(parent_schema, parent_name)
@@ -309,8 +310,6 @@ def _check_foreign_keys(conn: psycopg.Connection[Any], schema: str) -> None:
             match = sql.SQL(" AND ").join(
                 sql.SQL("p.{} = c.{}").format(sql.Identifier(pc), sql.Identifier(cc))
                 for cc, pc in zip(fk.columns, fk.parent_columns))
-            if route is tables.ParentRoute.DEVICES:
-                match = sql.SQL("p.id = c.{}").format(sql.Identifier(fk.columns[0]))
             broken = _count(conn, sql.SQL(
                 "SELECT 1 FROM {child} c WHERE {not_null} AND NOT EXISTS (SELECT 1 FROM {parent} p WHERE {match})"
             ).format(child=sql.Identifier(schema, name), not_null=not_null, parent=parent, match=match))

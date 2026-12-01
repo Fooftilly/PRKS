@@ -88,16 +88,20 @@ class WorksFacadeTestCase(unittest.TestCase):
 
     def reader_context(self) -> RequestContext:
         """A reader of this test's Library, signed in."""
+        return self.member_context("reader")
+
+    def member_context(self, role: str) -> RequestContext:
+        """Another user, a ``role`` of this test's Library, signed in."""
         from backend.domain.identity import sessions
 
-        reader = provision_actor(self.db, role="reader")
-        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'reader')",
-                 (self.actor.library_id, reader.user_id))
+        member = provision_actor(self.db, role=role)
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, %s)",
+                 (self.actor.library_id, member.user_id, role))
         new = self.db.command(lambda tx: sessions.create_session(
-            tx, user_id=reader.user_id, library_id=self.actor.library_id))
+            tx, user_id=member.user_id, library_id=self.actor.library_id))
         valid = sessions.resolve_session(self.db, new.token.reveal())
         assert valid is not None
-        return RequestContext.for_session(valid, epoch=1, device_id=reader.context.device_id)
+        return RequestContext.for_session(valid, epoch=1, device_id=member.context.device_id)
 
     def core(self, work_id: str) -> dict[str, Any]:
         found = library_query(self.db, self.actor.context, lambda scope: queries.work(scope, work_id))

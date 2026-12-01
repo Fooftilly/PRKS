@@ -286,6 +286,37 @@ describe('applyOwnerAck', () => {
   })
 })
 
+describe('owner corrections', () => {
+  type Held = { id: string; title: string; source: string }
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it('reads again when a write outside the tracker replaces the value under a correction', async () => {
+    const scope = {}
+    const state = { value: { id: 'W', title: 'Old', source: 'a' } as Held }
+    const answers: ((value: Held) => void)[] = []
+    const plan = applyOwnerAck<Held>({ ackRevision: 2 }, {
+      get: () => state.value,
+      set: (value) => { state.value = value },
+      agrees: (value) => value.title === 'Mine',
+      patch: (value) => ({ ...value, title: 'Mine' }),
+      read: () => new Promise((resolve) => answers.push((value) => resolve({ value, source: 'server' }))),
+      merge: (held, fresh) => ({ ...held, title: fresh.title }),
+      correction: { scope, entity: 'W', family: 'metadata', part: 'title' },
+    })
+    expect(plan).toBe('unproven')
+    expect(answers).toHaveLength(1)
+    /* An editor's own base read replaces the Work with its newer source. */
+    state.value = { ...state.value, source: 'b' }
+    answers[0]!({ id: 'W', title: 'Theirs', source: 'a' })
+    await flush()
+    expect(answers).toHaveLength(2)
+    expect(state.value.title).toBe('Mine')
+    answers[1]!({ id: 'W', title: 'Theirs', source: 'b' })
+    await flush()
+    expect(state.value).toEqual({ id: 'W', title: 'Theirs', source: 'b' })
+  })
+})
+
 describe('edit-session bases', () => {
   const shown = { name: 'Group', description: 'old' }
 

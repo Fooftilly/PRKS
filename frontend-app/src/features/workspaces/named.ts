@@ -1,0 +1,187 @@
+/**
+ * Named workspaces: saving, switching and managing the layouts that
+ * `workspace-persistence.js` stores. Storage and the live workspace stay
+ * classic; this module decides what a switch opens and what it reports.
+ */
+import {
+  MAX_WORKSPACE_NAME_LENGTH,
+  normalizeWorkspaceName,
+  withoutPersistedTabs,
+  type NamedWorkspace,
+  type PersistedWorkspace,
+} from '../../workspace/persisted'
+import { parseRoute } from '../../routing/route-model'
+import { savedViewRecords } from '../saved-views/records'
+
+export interface NamedWorkspaceSummary {
+  readonly id: string
+  readonly name: string
+  readonly savedAt: number
+  readonly tabCount: number
+}
+
+export type NamedWorkspaceError =
+  | 'name_required'
+  | 'name_taken'
+  | 'not_found'
+  | 'not_persistable'
+  | 'unavailable'
+  | 'write_failed'
+
+export type NamedWorkspaceWrite =
+  | { readonly ok: true; readonly workspace?: NamedWorkspaceSummary }
+  | { readonly ok: false; readonly error: NamedWorkspaceError }
+
+export interface NamedWorkspaceStore {
+  list(): NamedWorkspaceSummary[]
+  read(id: string): NamedWorkspace | null
+  saveCurrent(name: string): NamedWorkspaceWrite
+  updateWithCurrent(id: string): NamedWorkspaceWrite
+  rename(id: string, name: string): NamedWorkspaceWrite
+  duplicate(id: string, name: string): NamedWorkspaceWrite
+  remove(id: string): NamedWorkspaceWrite
+  subscribe(listener: () => void): () => void
+}
+
+export interface SwitchDeps {
+  readonly read: (id: string) => NamedWorkspace | null
+  readonly missingRoutes: (routes: string[]) => Promise<string[]>
+  /** `current` turns false once a later switch starts; the layout must not commit after that. */
+  readonly apply: (layout: PersistedWorkspace, current: () => boolean) => Promise<boolean>
+  readonly notice: (message: string) => void
+}
+
+export type SwitchOutcome =
+  | { readonly status: 'switched'; readonly skipped: readonly string[] }
+  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' | 'superseded' }
+
+const UNAVAILABLE: NamedWorkspaceWrite = { ok: false, error: 'unavailable' }
+
+export function browserNamedWorkspaceStore(): NamedWorkspaceStore {
+  return {
+    list: () => window.prksListNamedWorkspaces?.() ?? [],
+    read: (id) => window.prksReadNamedWorkspace?.(id) ?? null,
+    saveCurrent: (name) =>
+      window.prksSaveNamedWorkspace?.(name, window.prksWorkspaceSnapshot?.() ?? null) ?? UNAVAILABLE,
+    updateWithCurrent: (id) =>
+      window.prksSaveNamedWorkspace?.('', window.prksWorkspaceSnapshot?.() ?? null, { id }) ?? UNAVAILABLE,
+    rename: (id, name) => window.prksRenameNamedWorkspace?.(id, name) ?? UNAVAILABLE,
+    duplicate: (id, name) => window.prksDuplicateNamedWorkspace?.(id, name) ?? UNAVAILABLE,
+    remove: (id) => window.prksDeleteNamedWorkspace?.(id) ?? UNAVAILABLE,
+    subscribe: (listener) => window.prksSubscribeNamedWorkspaces?.(listener) ?? (() => {}),
+  }
+}
+
+type SavedViewGet = (viewId: string) => Promise<unknown>
+
+/** Saved Views are created online only, so a view the server lacks was deleted. A failed read keeps the tab. */
+export async function missingSavedViewRoutes(routes: readonly string[], get: SavedViewGet): Promise<string[]> {
+  const gone = await Promise.all(
+    routes.map(async (route) => {
+      const parsed = parseRoute(route)
+      if (parsed.name !== 'saved-view-detail') return false
+      try {
+        return (await get(parsed.params.viewId)) === null
+      } catch {
+        return false
+      }
+    }),
+  )
+  return routes.filter((_route, i) => gone[i])
+}
+
+export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => savedViewRecords().get(viewId)): SwitchDeps {
+  return {
+    read: (id) => window.prksReadNamedWorkspace?.(id) ?? null,
+    missingRoutes: async (routes) => {
+      const [records, views] = await Promise.all([
+        window.prksWorkspaceMissingRoutes?.(routes) ?? [],
+        missingSavedViewRoutes(routes, getSavedView),
+      ])
+      return [...records, ...views]
+    },
+    apply: async (layout, current) => (await window.prksWorkspaceApplyLayout?.(layout, current)) === true,
+    notice: (message) => window.prksWorkspaceNotice?.(message),
+  }
+}
+
+export function namedWorkspaceErrorMessage(error: NamedWorkspaceError, name = ''): string {
+  switch (error) {
+    case 'name_required':
+      return 'Enter a name for the workspace.'
+    case 'name_taken':
+      return `A workspace named “${normalizeWorkspaceName(name)}” already exists. Choose another name.`
+    case 'not_found':
+      return 'That workspace no longer exists.'
+    case 'not_persistable':
+      return 'This layout can’t be saved: a tab is on a page PRKS does not know.'
+    case 'unavailable':
+      return 'Workspaces can’t be saved because this browser blocks local storage.'
+    case 'write_failed':
+      return 'The workspace was not saved. The browser’s local storage may be full.'
+  }
+}
+
+/** “Name copy”, then “Name copy 2”, … until no saved workspace has it. */
+export function duplicateName(name: string, taken: readonly string[]): string {
+  const folded = new Set(taken.map((item) => item.toLocaleLowerCase()))
+  const stem = Array.from(normalizeWorkspaceName(name))
+  const withSuffix = (suffix: string): string =>
+    normalizeWorkspaceName(stem.slice(0, MAX_WORKSPACE_NAME_LENGTH - suffix.length).join('').trimEnd() + suffix)
+  const base = withSuffix(' copy')
+  if (!folded.has(base.toLocaleLowerCase())) return base
+  for (let n = 2; ; n += 1) {
+    const candidate = withSuffix(` copy ${n}`)
+    if (!folded.has(candidate.toLocaleLowerCase())) return candidate
+  }
+}
+
+function tabLabel(title: string | undefined): string {
+  return title && title.trim() ? title.trim() : 'Untitled tab'
+}
+
+export function switchedMessage(name: string, skipped: readonly string[]): string {
+  const opened = `Opened workspace “${name}”.`
+  if (!skipped.length) return opened
+  const what = skipped.length === 1 ? '1 tab whose item was deleted' : `${skipped.length} tabs whose items were deleted`
+  return `${opened} Skipped ${what}: ${skipped.join(', ')}.`
+}
+
+let latestSwitch = 0
+
+/**
+ * Opens a named workspace in place of the current layout. Tabs naming a
+ * deleted record are left out and reported. The current layout stays when
+ * the stored value cannot be read, nothing in it survives, a tab with
+ * unsaved changes refuses to leave, or a later switch started meanwhile.
+ */
+export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = browserSwitchDeps()): Promise<SwitchOutcome> {
+  const run = ++latestSwitch
+  const record = deps.read(id)
+  if (!record) {
+    deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
+    return { status: 'unreadable' }
+  }
+  const layout = record.workspace
+  const routes = Array.from(new Set(layout.tabs.map((tab) => tab.route)))
+  let missing: Set<string>
+  try {
+    missing = new Set(await deps.missingRoutes(routes))
+  } catch {
+    missing = new Set()
+  }
+  if (run !== latestSwitch) return { status: 'superseded' }
+  const dropped = layout.tabs.filter((tab) => missing.has(tab.route))
+  const next = withoutPersistedTabs(layout, new Set(dropped.map((tab) => tab.id)))
+  if (!next) {
+    deps.notice(`Workspace “${record.name}” was not opened: every item in it was deleted.`)
+    return { status: 'nothing-left' }
+  }
+  const current = () => run === latestSwitch
+  const applied = await deps.apply(next, current)
+  if (!current()) return { status: 'superseded' }
+  if (!applied) return { status: 'cancelled' }
+  const skipped = dropped.map((tab) => tabLabel(tab.title))
+  deps.notice(switchedMessage(record.name, skipped))
+  return { status: 'switched', skipped }
+}

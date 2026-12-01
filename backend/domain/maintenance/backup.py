@@ -238,25 +238,27 @@ def _table_query(conn: psycopg.Connection[Any], table: str, library_id: str) -> 
 
 
 def _identity_ids(conn: psycopg.Connection[Any], library_id: str) -> tuple[sql.Composable, sql.Composable]:
-    """Subqueries of the user ids and device ids content rows of ``library_id`` name."""
+    """Subqueries of the user ids and the ``(user_id, id)`` device keys content rows of ``library_id`` name."""
     found = tables.identity_columns(conn)
     lib = sql.Literal(library_id)
 
-    def union(parent: str) -> list[sql.Composable]:
+    def union(parent: str, keys: tuple[str, ...]) -> list[sql.Composable]:
         parts: list[sql.Composable] = []
         for fk in found[parent]:
             schema, name = tables.split_name(fk.table)
-            (column,) = fk.columns
-            parts.append(sql.SQL("SELECT {c} FROM {t} WHERE library_id = {lib} AND {c} IS NOT NULL").format(
-                c=sql.Identifier(column), t=sql.Identifier(schema, name), lib=lib))
+            child = dict(zip(fk.parent_columns, fk.columns))
+            parts.append(sql.SQL("SELECT {c} FROM {t} WHERE library_id = {lib} AND {nn}").format(
+                c=sql.SQL(", ").join(sql.Identifier(child[k]) for k in keys),
+                t=sql.Identifier(schema, name), lib=lib,
+                nn=sql.SQL(" AND ").join(sql.SQL("{} IS NOT NULL").format(sql.Identifier(child[k])) for k in keys)))
         return parts
 
-    devices = union("prks.devices") or [sql.SQL("SELECT NULL::uuid WHERE false")]
-    device_ids = sql.SQL(" UNION ").join(devices)
+    devices = union("prks.devices", ("user_id", "id")) or [sql.SQL("SELECT NULL::text, NULL::uuid WHERE false")]
+    device_keys = sql.SQL(" UNION ").join(devices)
     # A device's user is an identity too, so a mapped device always has its user.
-    users = union("prks.users") + [
-        sql.SQL("SELECT user_id FROM prks.devices WHERE id IN ({})").format(device_ids)]
-    return sql.SQL(" UNION ").join(users), device_ids
+    users = union("prks.users", ("id",)) + [
+        sql.SQL("SELECT user_id FROM prks.devices WHERE (user_id, id) IN ({})").format(device_keys)]
+    return sql.SQL(" UNION ").join(users), device_keys
 
 
 def _object_refs(conn: psycopg.Connection[Any], library_id: str) -> list[ObjectRef]:
@@ -535,14 +537,14 @@ def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, libra
                     archive, table_member(table), lambda out, q=query: _copy_to(conn, q, out), lease.tick)
                 table_entries[table] = {"rows": int(count_row[0]), "size": size, "sha256": sha256}
                 lease.tick()
-            user_ids, device_ids = _identity_ids(conn, library_id)
+            user_ids, device_keys = _identity_ids(conn, library_id)
             users = sql.SQL(
                 "SELECT id AS archive_user_id, display_name FROM prks.users WHERE id IN ({}) ORDER BY id"
             ).format(user_ids)
             devices = sql.SQL(
                 "SELECT id AS device_id, user_id AS archive_user_id, label, first_seen "
-                "FROM prks.devices WHERE id IN ({}) ORDER BY id"
-            ).format(device_ids)
+                "FROM prks.devices WHERE (user_id, id) IN ({}) ORDER BY id, user_id"
+            ).format(device_keys)
             for member, kind, query in ((USERS_MEMBER, "users", users), (DEVICES_MEMBER, "devices", devices)):
                 count_row = conn.execute(sql.SQL("SELECT count(*) FROM ({}) q").format(query)).fetchone()
                 assert count_row is not None

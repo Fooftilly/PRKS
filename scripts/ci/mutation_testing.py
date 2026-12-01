@@ -172,6 +172,7 @@ TARGETS: dict[str, Target] = {
         tests=("tests/test_ci_docs_only.py", "tests/test_wiki_source_links.py"),
         deselect=(
             "tests/test_ci_docs_only.py::DocsOnlyCIClassifierTests::test_the_entrypoints_run_as_scripts",
+            "tests/test_ci_docs_only.py::DocsOnlyCIClassifierTests::test_markdown_that_code_names_runs_full_ci",
             "tests/test_wiki_source_links.py::WikiLinkRuleTests::test_the_cli_runs_as_a_script",
         ),
     ),

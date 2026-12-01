@@ -286,6 +286,59 @@ async function fetchWorkDetails(id, options = {}) {
         return null;
     }
 }
+/* Record routes a stored workspace may name, and the read that proves the record still exists. */
+const PRKS_WORKSPACE_RECORD_ROUTES = {
+    work: ['workId', '/api/works/', 'CREATE_WORK'],
+    person: ['personId', '/api/persons/', 'CREATE_PERSON'],
+    'folder-detail': ['folderId', '/api/folders/', 'CREATE_FOLDER'],
+    'playlist-detail': ['playlistId', '/api/playlists/', 'CREATE_PLAYLIST'],
+    'person-group-detail': ['groupId', '/api/person-groups/', 'CREATE_PERSON_GROUP'],
+    'concept-detail': ['conceptId', '/api/concepts/', 'CREATE_CONCEPT'],
+    'position-detail': ['positionId', '/api/positions/', 'CREATE_POSITION'],
+    'argument-detail': ['argumentId', '/api/arguments/', 'CREATE_ARGUMENT'],
+};
+
+async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
+    const route = typeof prksParseRoute === 'function' ? prksParseRoute(hash) : null;
+    const spec = route ? PRKS_WORKSPACE_RECORD_ROUTES[route.name] : null;
+    const id = spec && route.params ? route.params[spec[0]] : '';
+    if (!id || unsyncedCreates.has(spec[2] + ':' + id)) return false;
+    if (route.name === 'work' && typeof prksResolveWorkLifecycle === 'function') {
+        try {
+            const lifecycle = await prksResolveWorkLifecycle(id);
+            if (lifecycle === 'delete') return true;
+            if (lifecycle === 'create') return false;
+        } catch (_e) {}
+    }
+    try {
+        const res = await prksRequest(spec[1] + encodeURIComponent(id));
+        return res.status === 404;
+    } catch (_e) {
+        return false;
+    }
+}
+
+/** The routes in `hashes` whose record was deleted. An unreachable server proves nothing, so it keeps them. */
+async function prksWorkspaceMissingRoutes(hashes) {
+    const list = Array.isArray(hashes) ? hashes.map(String) : [];
+    const ops = typeof prksReadDurableOperations === 'function' ? await prksReadDurableOperations() : null;
+    /* An unsynced create answers 404, so without the queue no 404 proves a deletion. */
+    if (!ops) return [];
+    const unsyncedCreates = new Set();
+    for (const op of ops) {
+        if (op && /^CREATE_/.test(op.operation) && op.status !== 'acknowledged') {
+            unsyncedCreates.add(op.operation + ':' + op.entity_id);
+        }
+    }
+    const gone = await Promise.all(list.map(function (hash) {
+        return prksWorkspaceRouteRecordGone(hash, unsyncedCreates);
+    }));
+    return list.filter(function (_hash, i) {
+        return gone[i];
+    });
+}
+
+
 async function fetchPersonDetails(id, options = {}) {
     const errorOwner = prksApiErrorOwner(options);
     try {
@@ -1626,6 +1679,7 @@ async function fetchResearchGraph(opts) {
 }
 
 window.fetchFolders = fetchFolders;
+window.prksWorkspaceMissingRoutes = prksWorkspaceMissingRoutes;
 window.fetchTags = fetchTags;
 window.prksMarkResearchGraphCoreChanged = prksMarkResearchGraphCoreChanged;
 window.prksMarkResearchGraphPeopleChanged = prksMarkResearchGraphPeopleChanged;

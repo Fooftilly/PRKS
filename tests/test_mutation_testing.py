@@ -54,6 +54,22 @@ def _stats(**overrides: int) -> dict[str, int]:
     return stats
 
 
+def _reads_checkout_git(call: ast.Call) -> bool:
+    """``_git(ROOT, ...)`` or ``subprocess.run(["git", ...], cwd=ROOT)``."""
+    def is_root(node: ast.expr | None) -> bool:
+        return isinstance(node, ast.Name) and node.id == "ROOT"
+
+    name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
+    if name.endswith("git") and call.args and is_root(call.args[0]):
+        return True
+    argv = call.args[0] if call.args else None
+    return (
+        isinstance(argv, ast.List) and bool(argv.elts)
+        and isinstance(argv.elts[0], ast.Constant) and argv.elts[0].value == "git"
+        and any(kw.arg == "cwd" and is_root(kw.value) for kw in call.keywords)
+    )
+
+
 def _test_ids(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     return {
@@ -73,6 +89,25 @@ class MutationTargetTests(unittest.TestCase):
                     file = test.split("::", 1)[0]
                     self.assertIn(file, target.tests)
                     self.assertIn(test, _test_ids(ROOT / file))
+
+    def test_selected_mutmut_tests_never_run_git_in_the_checkout(self):
+        # The workspace is a copy of the tracked files with no .git.
+        for target in TARGETS.values():
+            for file in () if target.stryker else target.tests:
+                tree = ast.parse((ROOT / file).read_text(encoding="utf-8"))
+                classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+                for cls in classes:
+                    for fn in cls.body:
+                        if not isinstance(fn, ast.FunctionDef):
+                            continue
+                        test_id = f"{file}::{cls.name}::{fn.name}"
+                        if test_id in target.deselect:
+                            continue
+                        with self.subTest(test=test_id):
+                            self.assertFalse(any(
+                                isinstance(node, ast.Call) and _reads_checkout_git(node)
+                                for node in ast.walk(fn)
+                            ))
 
     def test_the_workflow_matrix_runs_every_target(self):
         text = WORKFLOW.read_text(encoding="utf-8")

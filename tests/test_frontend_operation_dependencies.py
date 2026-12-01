@@ -16,6 +16,14 @@ class OperationDependencyTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('checks passed', proc.stdout)
 
+    def test_claim_lease_selftests(self):
+        # #1072: without Web Locks a new tab never recovers a live tab's claim.
+        proc = subprocess.run(
+            ['node', str(ROOT / 'tests' / 'browser' / 'run_sync_claim_lease_selftest.js')],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('sync claim lease checks passed', proc.stdout)
+
     def test_success_and_consumption_are_distinguished_in_both_places(self):
         """Two components decide whether a prerequisite is satisfied: the store,
         when it attaches a dependency, and the coordinator, when it decides what

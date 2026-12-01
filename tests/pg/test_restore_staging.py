@@ -13,8 +13,8 @@ live tables and leaves them untouched, recomputes generated keys, maps the
 Library, users and devices (into the same and into a new instance), checks
 every foreign key against the staged parents (a parent missing from the
 archive is refused even when it still exists live), refuses entity IDs held
-by another Library and a device of another account, never writes
-``prks.devices``, and stages objects under ``restore_run_objects``: written
+by another Library, maps a device to the mapped user's device of the same
+id whoever else here uses that id, never writes ``prks.devices``, and stages objects under ``restore_run_objects``: written
 when missing, reused when identical, refused when different.
 """
 
@@ -30,6 +30,7 @@ import shutil
 import tempfile
 import uuid
 import zipfile
+from types import SimpleNamespace
 from unittest import mock
 from collections.abc import Callable
 from typing import Any, Optional
@@ -554,17 +555,30 @@ class StagingTests(StagingTestCase):
         self.addCleanup(self.drop, staged)
         self.assertEqual([r["key"] for r in self.staged(staged, "library_settings")], ["theme"])
 
-    def test_a_device_of_another_account_is_refused_with_its_operation_count(self) -> None:
+    def test_a_device_id_another_account_uses_here_stays_the_mapped_users(self) -> None:
         self.ledger_row(self.actor)
         self.ledger_row(self.actor, "W-2")
         result = self.backup()
-        intruder = self.other_actor()
+        other = self.other_actor()
         self.sql("DELETE FROM prks.sync_operations")
-        self.sql("UPDATE prks.devices SET user_id = %s WHERE id = %s", (intruder.user_id, self.actor.device_id))
+        self.sql("UPDATE prks.devices SET user_id = %s WHERE id = %s", (other.user_id, self.actor.device_id))
+        staged = self.stage(result.path)
+        self.addCleanup(self.drop, staged)
+        self.assertEqual(staged.new_devices, 1)
+        self.assertEqual([(op["user_id"], op["device_id"]) for op in self.staged(staged, "sync_operations")],
+                         [(self.actor.user_id, self.actor.device_id)] * 2)
+
+    def test_a_ledger_row_naming_a_device_of_another_archive_user_is_refused(self) -> None:
+        other = self.other_actor()
+        self.ledger_row(self.actor)
+        self.ledger_row(SimpleNamespace(library_id=self.actor.library_id, device_id=other.device_id,
+                                        user_id=other.user_id), "W-2")
+        result = self.backup()
+        devices = source_text(result.path, "identities/devices.csv").replace(other.user_id, self.actor.user_id)
+        moved = rewrite(result.path, self.path("moved.zip"), change={"identities/devices.csv": devices.encode()})
         with self.assertRaises(ArchiveRefused) as caught:
-            self.stage(result.path)
-        self.assertEqual(caught.exception.reason, "device_collision")
-        self.assertIn("2 recorded operation", caught.exception.message)
+            self.stage(moved)
+        self.assertEqual(caught.exception.reason, "identity")
 
 
     def test_rows_must_name_exactly_the_archives_objects(self) -> None:
@@ -620,11 +634,7 @@ class StagingTests(StagingTestCase):
         self.assertGreater(later, max(r["seq"] for r in rows))  # R4 needs no setval
 
 class NewInstanceTests(StagingTestCase):
-    def test_a_restore_into_a_new_instance_maps_library_users_and_devices(self) -> None:
-        obj = self.put(b"%PDF travelling")
-        work_id = self.create(obj)
-        self.ledger_row(self.actor, work_id)
-        result = self.backup()
+    def target(self) -> tuple[Database, Any, LocalFilesystemStorage, str]:
         name = self.harness.create_database("target")
         self.addCleanup(self.harness.drop_database, name)
         target_db = Database(DatabaseConfig(conninfo=self.harness.conninfo(name), role="test",
@@ -633,7 +643,14 @@ class NewInstanceTests(StagingTestCase):
         target = provision_actor(target_db, name="New")
         root = tempfile.mkdtemp(prefix="prks-pg-target-")
         self.addCleanup(shutil.rmtree, root, True)
-        target_objects = LocalFilesystemStorage(root)
+        return target_db, target, LocalFilesystemStorage(root), name
+
+    def test_a_restore_into_a_new_instance_maps_library_users_and_devices(self) -> None:
+        obj = self.put(b"%PDF travelling")
+        work_id = self.create(obj)
+        self.ledger_row(self.actor, work_id)
+        result = self.backup()
+        target_db, target, target_objects, name = self.target()
         devices_before = target_db.command(lambda tx: tx.execute("SELECT count(*) AS n FROM prks.devices")
                                            .fetchall())[0]["n"]
         staged = self.stage(result.path, conninfo=self.harness.conninfo(name), library_id=target.library_id,
@@ -649,6 +666,21 @@ class NewInstanceTests(StagingTestCase):
         # Staging never writes prks.devices: R4 inserts new devices.
         self.assertEqual(target_db.command(lambda tx: tx.execute("SELECT count(*) AS n FROM prks.devices")
                                            .fetchall())[0]["n"], devices_before)
+
+    def test_archive_users_mapped_to_one_user_share_its_device_of_the_same_id(self) -> None:
+        other = self.other_actor()
+        self.sql("INSERT INTO prks.devices (id, user_id) VALUES (%s, %s)", (self.actor.device_id, other.user_id))
+        self.ledger_row(self.actor)
+        self.ledger_row(SimpleNamespace(library_id=self.actor.library_id, device_id=self.actor.device_id,
+                                        user_id=other.user_id), "W-2")
+        result = self.backup()
+        self.assertEqual(len(self.rows(result, "identities/devices.csv")), 2)
+        target_db, target, target_objects, name = self.target()
+        staged = self.stage(result.path, conninfo=self.harness.conninfo(name), library_id=target.library_id,
+                            owner=target.user_id, db=target_db, storage=target_objects)
+        self.assertEqual(staged.new_devices, 1)
+        self.assertEqual([(op["user_id"], op["device_id"]) for op in self.staged(staged, "sync_operations", target_db)],
+                         [(target.user_id, self.actor.device_id)] * 2)
 
 
 def source_text(path: str, name: str) -> str:

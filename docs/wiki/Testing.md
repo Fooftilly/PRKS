@@ -40,6 +40,10 @@ There is also an opt-in UX interaction tour:
 python run_tests.py --ux-tour
 ```
 
+## Failure output
+
+A failing check MUST name what failed: the test or case, its seed or input when it is generated, and the tool version when the tool decides the result. A failure that cannot be reproduced from its output is a defect of the check.
+
 ## Property-based sync tests (#854)
 
 The property tests are `tests/pg/test_tags_properties.py` and `tests/pg/test_works_metadata_properties.py`. The PostgreSQL job installs the runtime pins plus `openapi-core`, but not Hypothesis, so those sequences are enumerated exhaustively or replayed from named seeds rather than drawn by Hypothesis.

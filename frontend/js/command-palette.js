@@ -44,6 +44,9 @@
                 root.prksOpenSavedViewModalForCurrentView();
             }
         },
+        'workspaces-open': function () {
+            if (typeof root.prksOpenWorkspacesDialog === 'function') root.prksOpenWorkspacesDialog();
+        },
         'workspace-overview': function () {
             /* closePalette({ restoreFocus: true }) already restored the
              * palette opener; pass it through so Overview does not prefer the
@@ -264,6 +267,15 @@
             keywords: ['inbox', 'import', 'drop'],
             icon: 'inbox',
             hash: '#/processing-files',
+            section: 'goto',
+        },
+        {
+            id: 'workspaces',
+            kind: 'context',
+            label: 'Saved workspaces',
+            keywords: ['save workspace', 'switch workspace', 'named', 'layout', 'profile'],
+            icon: 'layout-template',
+            actionId: 'workspaces-open',
             section: 'goto',
         },
         {
@@ -682,6 +694,27 @@
         return out;
     }
 
+    function workspaceRows(q) {
+        if (!q || state.scope === 'create' || state.navigationTarget !== 'current') return [];
+        if (typeof root.prksListNamedWorkspaces !== 'function') return [];
+        const out = [];
+        const list = root.prksListNamedWorkspaces();
+        for (let i = 0; i < list.length; i++) {
+            const item = list[i];
+            if (bestScore([item.name, 'workspace ' + item.name], q) <= 0) continue;
+            out.push({
+                id: 'open-workspace-' + item.id,
+                kind: 'workspace',
+                workspaceId: item.id,
+                label: item.name,
+                subtitle: 'Saved workspace',
+                icon: 'layout-template',
+                section: 'workspaces',
+            });
+        }
+        return out;
+    }
+
     function contextCommands() {
         if (state.scope === 'create') return [];
         const hash = root.location ? root.location.hash : '';
@@ -856,6 +889,7 @@
         if (section === 'search') return 'Search';
         if (section === 'actions') return 'Actions';
         if (section === 'open-tabs') return 'Open tabs';
+        if (section === 'workspaces') return 'Workspaces';
         return '';
     }
 
@@ -1157,6 +1191,7 @@
             for (let i = 0; i < list.length && combined.length < remaining; i++) combined.push(list[i]);
         }
         take(staticCmds, budget);
+        take(workspaceRows(q), budget);
         take(entities, budget);
         take(ctx, budget);
         for (let i = 0; i < search.length; i++) combined.push(search[i]);
@@ -1335,6 +1370,11 @@
             if (!ALLOWED_MODALS[modalId]) return;
             closePalette({ restoreFocus: false });
             if (typeof root.openModal === 'function') root.openModal(modalId);
+            return;
+        }
+        if (kind === 'workspace') {
+            closePalette({ restoreFocus: false });
+            if (typeof root.prksSwitchNamedWorkspace === 'function') void root.prksSwitchNamedWorkspace(String(row.workspaceId || ''));
             return;
         }
         if (kind === 'context') {

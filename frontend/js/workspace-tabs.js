@@ -420,6 +420,62 @@
             applyTabRoute(main, current);
         }
 
+        /* Live state for a stored layout, or null. Builds everything before the caller commits it. */
+        function layoutState(loaded) {
+            if (!loaded || !Array.isArray(loaded.tabs) || !loaded.tabs.length || !loaded.mainTabId) return null;
+            let tabs = null;
+            try {
+                tabs = loaded.tabs.map(restoreTabRecord);
+            } catch (_e) {
+                return null;
+            }
+            if (!tabs.length) return null;
+            let mainFound = false;
+            for (let i = 0; i < tabs.length; i++) {
+                if (tabs[i].id === loaded.mainTabId) mainFound = true;
+            }
+            if (!mainFound) return null;
+            let tree = null;
+            if (loaded.secondaryTree) {
+                try {
+                    tree =
+                        typeof root.prksRehydrateWorkspaceTree === 'function'
+                            ? root.prksRehydrateWorkspaceTree(loaded.secondaryTree)
+                            : null;
+                } catch (_e) {
+                    return null;
+                }
+                if (!tree) return null;
+                if (typeof root.validateTree === 'function') {
+                    const check = root.validateTree(tree);
+                    if (!check || !check.ok) return null;
+                }
+            }
+            const mode = loaded.mode === MODE_TILED ? MODE_TILED : MODE_STACKED;
+            let focusedTabId = loaded.mainTabId;
+            if (mode === MODE_TILED && loaded.focusedTabId && root.containsTab(tree, loaded.focusedTabId)) {
+                focusedTabId = loaded.focusedTabId;
+            }
+            return {
+                tabs: tabs,
+                mainTabId: loaded.mainTabId,
+                secondaryTree: tree,
+                mode: mode,
+                mainSplitRatio: clampUnitRatio(loaded.mainSplitRatio),
+                focusedTabId: focusedTabId,
+            };
+        }
+
+        function adoptLayoutState(next) {
+            state.tabs = next.tabs;
+            adoptSeqFromTabs();
+            state.mainTabId = next.mainTabId;
+            state.secondaryTree = next.secondaryTree;
+            state.mode = next.mode;
+            state.mainSplitRatio = next.mainSplitRatio;
+            state.focusedTabId = next.focusedTabId;
+        }
+
         function tryRestore(hash) {
             let loaded = null;
             try {
@@ -427,45 +483,98 @@
             } catch (_e) {
                 loaded = null;
             }
-            if (!loaded || !Array.isArray(loaded.tabs) || !loaded.tabs.length || !loaded.mainTabId) return false;
-            let tabs = null;
-            try {
-                tabs = loaded.tabs.map(restoreTabRecord);
-            } catch (_e) {
-                return false;
-            }
-            if (!tabs.length) return false;
-            let tree = null;
-            if (loaded.secondaryTree) {
-                if (typeof root.resetSplitIds === 'function') root.resetSplitIds();
-                try {
-                    tree =
-                        typeof root.prksRehydrateWorkspaceTree === 'function'
-                            ? root.prksRehydrateWorkspaceTree(loaded.secondaryTree)
-                            : null;
-                } catch (_e) {
-                    return false;
-                }
-                if (!tree) return false;
-                if (typeof root.validateTree === 'function') {
-                    const check = root.validateTree(tree);
-                    if (!check || !check.ok) return false;
-                }
-            }
-            state.tabs = tabs;
-            adoptSeqFromTabs();
-            state.mainTabId = loaded.mainTabId;
-            state.secondaryTree = tree;
-            state.mode = loaded.mode === MODE_TILED ? MODE_TILED : MODE_STACKED;
-            state.mainSplitRatio = clampUnitRatio(loaded.mainSplitRatio);
-            state.focusedTabId = state.mainTabId;
-            if (!getMainTab()) return false;
+            if (loaded && loaded.secondaryTree && typeof root.resetSplitIds === 'function') root.resetSplitIds();
+            const next = layoutState(loaded);
+            if (!next) return false;
+            adoptLayoutState(next);
             try {
                 reconcileStartupUrl(hash);
             } catch (_e) {
                 return false;
             }
             return !!getMainTab();
+        }
+
+        /**
+         * Replaces every open tab with a stored layout. Mounted tabs pass their
+         * leave checks first; a rejection changes nothing.
+         */
+        /* Fresh tab ids, so no incoming tab reuses the id of a tab it replaces. */
+        function withFreshTabIds(loaded) {
+            if (!loaded || !Array.isArray(loaded.tabs)) return null;
+            const ids = Object.create(null);
+            const tabs = loaded.tabs.map(function (tab) {
+                ids[tab.id] = nextId();
+                return Object.assign({}, tab, { id: ids[tab.id] });
+            });
+            function remapTree(node) {
+                if (!node) return null;
+                if (node.type === 'leaf') return { type: 'leaf', tabId: ids[node.tabId] };
+                return Object.assign({}, node, { first: remapTree(node.first), second: remapTree(node.second) });
+            }
+            return Object.assign({}, loaded, {
+                tabs: tabs,
+                mainTabId: ids[loaded.mainTabId],
+                focusedTabId: loaded.focusedTabId ? ids[loaded.focusedTabId] : undefined,
+                secondaryTree: remapTree(loaded.secondaryTree),
+            });
+        }
+
+        /* `current` answers whether the caller still wants this layout; a
+         * leave preflight can outlast the request that started it. */
+        function applyLayout(loaded, current) {
+            const next = layoutState(withFreshTabIds(loaded));
+            if (!next) return Promise.resolve(false);
+            const preflighted = Object.create(null);
+
+            function mountedAwaitingLeave() {
+                const pending = [];
+                for (let i = 0; i < state.tabs.length; i++) {
+                    const id = state.tabs[i].id;
+                    if (!preflighted[id] && contextMounted(id)) pending.push(id);
+                }
+                return pending;
+            }
+
+            function commitLayout() {
+                if (typeof current === 'function' && !current()) return false;
+                if (mountedAwaitingLeave().length) return preflightThenApply();
+                const oldIds = state.tabs.map(function (tab) {
+                    return tab.id;
+                });
+                for (let i = 0; i < oldIds.length; i++) {
+                    if (contextMounted(oldIds[i])) flushLeaveNotes(oldIds[i]);
+                }
+                for (let i = 0; i < oldIds.length; i++) destroyContext(oldIds[i]);
+                adoptLayoutState(next);
+                if (narrowFallback) state.focusedTabId = state.mainTabId;
+                paint();
+                mountVisibleContexts();
+                const main = getMainTab();
+                if (main) commitUrl(main, 'replace');
+                paintAndRestore(state.focusedTabId);
+                return Promise.all([
+                    main ? invokeRender({ workspaceSwitch: true, tabId: main.id, hash: main.route }) : null,
+                    renderRestoredSecondaries(),
+                ]).then(function () {
+                    refreshFocusedPanel();
+                    return true;
+                });
+            }
+
+            function preflightThenApply() {
+                const pending = mountedAwaitingLeave();
+                if (!pending.length) return Promise.resolve(commitLayout());
+                const entries = [];
+                for (let i = 0; i < pending.length; i++) {
+                    preflighted[pending[i]] = true;
+                    /* commitLayout destroys every old context, so no owner keeps its route. */
+                    entries.push({ tabId: pending[i], nextHash: null });
+                }
+                return runLeaves(entries, 'close', commitLayout, { flush: false });
+            }
+
+            return preflightThenApply();
         }
 
         function mountVisibleContexts() {
@@ -479,18 +588,22 @@
         }
 
         function renderRestoredSecondaries() {
-            if (!visualTiled()) return;
+            if (!visualTiled()) return Promise.resolve();
             const leaves = root.collectLeafTabIds(state.secondaryTree);
+            const renders = [];
             for (let i = 0; i < leaves.length; i++) {
                 const tab = getTab(leaves[i]);
                 if (!tab) continue;
-                invokeRender({
-                    workspaceSwitch: true,
-                    tabId: tab.id,
-                    hash: tab.route,
-                    leaveApproved: true,
-                });
+                renders.push(
+                    invokeRender({
+                        workspaceSwitch: true,
+                        tabId: tab.id,
+                        hash: tab.route,
+                        leaveApproved: true,
+                    })
+                );
             }
+            return Promise.all(renders);
         }
 
         function findTabByRoute(hash, options) {
@@ -1150,6 +1263,7 @@
             if (!plan.ok) return false;
             if (!plan.changed) return true;
             commitCanonical(plan.state);
+            noteCanonicalChange();
             paintFocus();
             refreshFocusedPanel();
             return true;
@@ -2168,6 +2282,7 @@
             closeTab: closeTab,
             closeOtherTabs: closeOtherTabs,
             closeTabsToTheRight: closeTabsToTheRight,
+            applyLayout: applyLayout,
             focusTab: focusTab,
             makeMain: makeMain,
             tileTab: tileTab,
@@ -2261,11 +2376,12 @@
      * `#prks-workspace-live`; this element is visual-only (no aria-live) so the message is not
      * double-announced. Repeated identical calls only refresh the dismiss timer. */
     const WORKSPACE_STATUS_MS = 5000;
+    const WORKSPACE_NOTICE_MS = 12000;
     const NARROW_SPLIT_MESSAGE = 'Split view needs a wider workspace. The tab remains open.';
     let workspaceStatusTimer = null;
     let workspaceLiveRestoreTimer = null;
 
-    function showWorkspaceStatus(message) {
+    function showWorkspaceStatus(message, durationMs) {
         const el = statusEl();
         const text = String(message || '');
         if (!el) return;
@@ -2287,7 +2403,28 @@
                 el.textContent = '';
                 el.hidden = true;
             }
-        }, WORKSPACE_STATUS_MS);
+        }, durationMs || WORKSPACE_STATUS_MS);
+    }
+
+    function announceText(text) {
+        const el = liveEl();
+        if (!el) return;
+        /* Clear then restore on a later task so repeated identical messages (e.g. a second
+         * Show-split while still narrow) are observed by aria-live engines that coalesce
+         * same-tick clear+write of the same string. */
+        el.textContent = '';
+        if (workspaceLiveRestoreTimer) clearTimeout(workspaceLiveRestoreTimer);
+        workspaceLiveRestoreTimer = setTimeout(function () {
+            workspaceLiveRestoreTimer = null;
+            el.textContent = text;
+        }, 0);
+    }
+
+    /** Workspace feedback that is both shown and announced, such as tabs a switch skipped. */
+    function prksWorkspaceNotice(message) {
+        const text = String(message || '');
+        announceText(text);
+        showWorkspaceStatus(text, WORKSPACE_NOTICE_MS);
     }
 
     function paintSplitControl() {
@@ -2326,7 +2463,6 @@
     }
 
     function announce(title, kind) {
-        const el = liveEl();
         const label = String(title || 'page');
         let text = '';
         if (kind === 'promote') {
@@ -2344,17 +2480,7 @@
         } else {
             text = 'Opened ' + label + ' in a new PRKS tab';
         }
-        if (el) {
-            /* Clear then restore on a later task so repeated identical messages (e.g. a second
-             * Show-split while still narrow) are observed by aria-live engines that coalesce
-             * same-tick clear+write of the same string. */
-            el.textContent = '';
-            if (workspaceLiveRestoreTimer) clearTimeout(workspaceLiveRestoreTimer);
-            workspaceLiveRestoreTimer = setTimeout(function () {
-                workspaceLiveRestoreTimer = null;
-                el.textContent = text;
-            }, 0);
-        }
+        announceText(text);
         /* Visible feedback only for the narrow refusal: other announce kinds already have a
          * clear UI outcome (tile appears, tab opens, promotion happens) or remain SR guidance.
          * Layout reconciliation never calls announce('narrow') — only explicit split/Show-split.
@@ -3139,6 +3265,16 @@
         return production.snapshot();
     }
 
+    function prksWorkspaceApplyLayout(layout, current) {
+        if (!productionReady || !production) return Promise.resolve(false);
+        const valid =
+            typeof root.prksValidateWorkspaceSnapshot === 'function' ? root.prksValidateWorkspaceSnapshot(layout) : null;
+        if (!valid) return Promise.resolve(false);
+        return Promise.resolve(production.applyLayout(valid, current)).catch(function () {
+            return false;
+        });
+    }
+
     /**
      * Subscribe to detached workspace projections. The listener is called
      * immediately with the current projection and again after each committed
@@ -3218,6 +3354,8 @@
         prksWorkspaceDefaultSplitRatio: prksWorkspaceDefaultSplitRatio,
         prksWorkspaceAdoptLocation: prksWorkspaceAdoptLocation,
         prksWorkspaceSnapshot: prksWorkspaceSnapshot,
+        prksWorkspaceApplyLayout: prksWorkspaceApplyLayout,
+        prksWorkspaceNotice: prksWorkspaceNotice,
         prksNavigate: prksNavigate,
         /* Test seam for the production announce/status path (Node selftests stub document). */
         prksWorkspaceAnnounceForTest: announce,

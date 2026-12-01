@@ -3,7 +3,7 @@
 :class:`AnswerTests` spells out what each Works operation answers. The
 other tests cover the ledger and its races (§7.3, §7.6): one
 ``op_id`` sent concurrently, the ledger looked up before the epoch, a
-ledger row of another account or Library, the device check, a claim rolled
+ledger row of another account or Library, devices keyed per user, a claim rolled
 back with its exception, concurrent writers through the protocol, and
 ``CREATE_WORK`` with a stand-in for the folder filing the Organization lane
 will provide; then operations queued before a delete, another Library, a
@@ -149,27 +149,28 @@ class LedgerTests(SyncTestCase):
         self.assertEqual(len(self.ledger()), 1)
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["title"], "Mine")
 
-    def test_the_device_must_be_the_users(self) -> None:
+    def test_a_device_is_the_users_own_whoever_else_presents_its_id(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work")
-        other = self.other_actor()
-        with self.assertRaises(AccessRefused) as caught:
-            self.send(self.title_op(work_id, "Stolen", 0, device_id=str(other.context.device_id)))
-        self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
-        self.assertEqual((self.ledger(), require(work_commands.detail(self.db, self.ctx, work_id))["title"]), ([], "Work"))
-
-    def test_a_new_device_is_bound_to_the_user_that_first_presents_it(self) -> None:
-        work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work")
-        device = str(uuid.uuid4())
-        status, _result = self.send(self.title_op(work_id, "From a new browser", 0, device_id=device))
-        self.assertEqual(status, 200)
-        self.assertEqual(self.sql("SELECT user_id FROM prks.devices WHERE id = %s", (device,)),
-                         [{"user_id": self.actor.context.user_id}])
-        other = self.other_actor()
-        with facade_context.acting_as(other.context):
-            other_work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Theirs")
-        with self.assertRaises(AccessRefused) as caught:
-            self.send(self.title_op(other_work, "Stolen", 0, device_id=device), other.context)
-        self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
+        shared = str(uuid.uuid4())
+        editor = self.member_context("editor")
+        theirs = self.title_op(work_id, "By the editor", 0, device_id=shared)
+        self.assertEqual(self.send(theirs, editor)[0], 200)
+        mine = self.title_op(work_id, "By the owner", 1, device_id=shared)
+        self.assertEqual(self.send(mine)[0], 200)
+        self.assertEqual(self.send(self.title_op(work_id, "Again", 2, device_id=shared), editor)[0], 200)
+        self.assertEqual(
+            {row["user_id"] for row in self.sql("SELECT user_id FROM prks.devices WHERE id = %s", (shared,))},
+            {self.actor.user_id, editor.user_id})
+        self.assertEqual([row["user_id"] for row in self.ledger()],
+                         [editor.user_id, self.actor.user_id, editor.user_id])
+        # The op_id stays global: another user's op_id is never replayed or reapplied.
+        self.assertEqual(self.send(mine, editor), (409, {"code": "OP_ID_REUSE"}))
+        # Dependencies are the same user's device.
+        waiting = self.title_op(work_id, "Late", 3, device_id=shared, depends_on=[theirs["op_id"]])
+        self.assertEqual(self.send(waiting), (400, {"code": "UNSATISFIED_DEPENDENCY"}))
+        after = self.title_op(work_id, "After mine", 3, device_id=shared, depends_on=[mine["op_id"]])
+        self.assertEqual(self.send(after)[0], 200)
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["title"], "After mine")
 
     def test_a_reader_cannot_send_operations(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work")

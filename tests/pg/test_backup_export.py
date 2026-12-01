@@ -20,6 +20,7 @@ import tempfile
 import threading
 import uuid
 import zipfile
+from types import SimpleNamespace
 from typing import Any, Optional
 from unittest import mock
 
@@ -167,6 +168,31 @@ class IdentityTests(BackupTestCase):
         self.assertNotIn(b"ana-signs-in", everything)
         self.assertNotIn(b"argon2", everything)
         self.assertEqual(result.manifest["identities"]["users"]["rows"], 1)
+
+    def test_a_device_id_is_exported_once_per_user_the_ledger_names_it_for(self) -> None:
+        other, bystander = self.other_actor(), self.other_actor()
+        for user_id in (other.user_id, bystander.user_id):
+            self.sql("INSERT INTO prks.devices (id, user_id) VALUES (%s, %s)", (self.actor.device_id, user_id))
+        self.ledger_row(self.actor)
+        self.ledger_row(SimpleNamespace(library_id=self.actor.library_id, device_id=self.actor.device_id,
+                                        user_id=other.user_id), "W-2")
+        result = self.backup()
+        self.assertEqual({(d["device_id"], d["archive_user_id"]) for d in self.rows(result, "identities/devices.csv")},
+                         {(str(self.actor.device_id), self.actor.user_id), (str(self.actor.device_id), other.user_id)})
+        self.assertEqual({u["archive_user_id"] for u in self.rows(result, "identities/users.csv")},
+                         {self.actor.user_id, other.user_id})
+
+    def test_identities_named_only_by_another_librarys_rows_are_not_exported(self) -> None:
+        bystander = self.other_actor()
+        self.sql("INSERT INTO prks.devices (id, user_id) VALUES (%s, %s)", (self.actor.device_id, bystander.user_id))
+        self.ledger_row(self.actor)
+        self.ledger_row(SimpleNamespace(library_id=bystander.library_id, device_id=self.actor.device_id,
+                                        user_id=bystander.user_id))
+        result = self.backup()
+        self.assertEqual({(d["device_id"], d["archive_user_id"]) for d in self.rows(result, "identities/devices.csv")},
+                         {(str(self.actor.device_id), self.actor.user_id)})
+        self.assertEqual({u["archive_user_id"] for u in self.rows(result, "identities/users.csv")},
+                         {self.actor.user_id})
 
     def test_a_library_without_attributed_rows_exports_no_identities(self) -> None:
         result = self.backup()

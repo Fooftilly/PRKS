@@ -707,6 +707,7 @@ describe('Folder Reminders protection warning', () => {
     expect(page!.rt.writers.leaveGuardActive()).toBe(true)
     sync.ack(noteRows()[0]!.op_id, 6)
     await waitFor(() => win.prksFolderPrivateNotesRecoveryView(ctx) === null, 'warning cleared on ack')
-    expect(page!.rt.writers.leaveGuardActive()).toBe(false)
+    // Without a queue order the ACK is unproven, so the body is re-read first.
+    await waitFor(() => !page!.rt.writers.leaveGuardActive(), 'leave guard released on ack')
   })
 })
