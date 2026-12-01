@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { makeNamedWorkspace, type PersistedWorkspace } from '../../workspace/persisted'
-import { duplicateName, namedWorkspaceErrorMessage, switchedMessage, switchToNamedWorkspace, type SwitchDeps } from './named'
+import {
+  browserSwitchDeps,
+  duplicateName,
+  missingSavedViewRoutes,
+  namedWorkspaceErrorMessage,
+  switchedMessage,
+  switchToNamedWorkspace,
+  type SwitchDeps,
+} from './named'
 
 const layout: PersistedWorkspace = {
   version: 1,
@@ -80,6 +88,28 @@ describe('switchToNamedWorkspace', () => {
     const d = deps({ apply: async () => false })
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
     expect(d.notices).toEqual([])
+  })
+})
+
+describe('missingSavedViewRoutes', () => {
+  it('reports Saved Views the server no longer has', async () => {
+    const get = vi.fn(async (viewId: string) => {
+      if (viewId === 'SV-ERR') throw new Error('offline')
+      return viewId === 'SV-GONE' ? null : { id: viewId }
+    })
+    const routes = ['#/views/SV-GONE', '#/views/SV-LIVE', '#/views/SV-ERR', '#/works/W-1']
+    expect(await missingSavedViewRoutes(routes, get)).toEqual(['#/views/SV-GONE'])
+    expect(get.mock.calls.map(([viewId]) => viewId)).toEqual(['SV-GONE', 'SV-LIVE', 'SV-ERR'])
+  })
+
+  it('joins deleted Saved Views to the other deleted records', async () => {
+    window.prksWorkspaceMissingRoutes = async () => ['#/works/W-1']
+    try {
+      const deps = browserSwitchDeps(async () => null)
+      expect(await deps.missingRoutes(['#/works/W-1', '#/views/SV-GONE'])).toEqual(['#/works/W-1', '#/views/SV-GONE'])
+    } finally {
+      delete window.prksWorkspaceMissingRoutes
+    }
   })
 })
 

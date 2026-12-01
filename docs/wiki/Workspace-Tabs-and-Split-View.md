@@ -98,7 +98,7 @@ Open the **Saved workspaces** button beside the workspace tabs, or choose **Save
 
 Typing a saved workspace's name in the command palette also offers it under **Workspaces**; Enter opens it.
 
-If a saved workspace names a File, Person, Folder, Playlist, Group, Concept, Position or Argument that has since been deleted, PRKS opens the rest and says which tabs it skipped. When PRKS cannot reach the server it opens every tab, and each page shows its own state. A saved workspace PRKS cannot read (damaged, or saved by another version) is not listed and never replaces the layout you have open.
+If a saved workspace names a File, Person, Folder, Playlist, Group, Concept, Position, Argument or Saved View that has since been deleted, PRKS opens the rest and says which tabs it skipped. When PRKS cannot reach the server it opens every tab, and each page shows its own state. A saved workspace PRKS cannot read (damaged, or saved by another version) is not listed and never replaces the layout you have open.
 
 Saved workspaces stay in this browser profile, like the rest of the workspace; they are not synchronized across devices and are not part of the server backup.
 

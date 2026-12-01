@@ -10,6 +10,8 @@ import {
   type NamedWorkspace,
   type PersistedWorkspace,
 } from '../../workspace/persisted'
+import { parseRoute } from '../../routing/route-model'
+import { savedViewRecords } from '../saved-views/records'
 
 export interface NamedWorkspaceSummary {
   readonly id: string
@@ -69,10 +71,34 @@ export function browserNamedWorkspaceStore(): NamedWorkspaceStore {
   }
 }
 
-export function browserSwitchDeps(): SwitchDeps {
+type SavedViewGet = (viewId: string) => Promise<unknown>
+
+/** Saved Views are created online only, so a view the server lacks was deleted. A failed read keeps the tab. */
+export async function missingSavedViewRoutes(routes: readonly string[], get: SavedViewGet): Promise<string[]> {
+  const gone = await Promise.all(
+    routes.map(async (route) => {
+      const parsed = parseRoute(route)
+      if (parsed.name !== 'saved-view-detail') return false
+      try {
+        return (await get(parsed.params.viewId)) === null
+      } catch {
+        return false
+      }
+    }),
+  )
+  return routes.filter((_route, i) => gone[i])
+}
+
+export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => savedViewRecords().get(viewId)): SwitchDeps {
   return {
     read: (id) => window.prksReadNamedWorkspace?.(id) ?? null,
-    missingRoutes: async (routes) => (await window.prksWorkspaceMissingRoutes?.(routes)) ?? [],
+    missingRoutes: async (routes) => {
+      const [records, views] = await Promise.all([
+        window.prksWorkspaceMissingRoutes?.(routes) ?? [],
+        missingSavedViewRoutes(routes, getSavedView),
+      ])
+      return [...records, ...views]
+    },
     apply: async (layout) => (await window.prksWorkspaceApplyLayout?.(layout)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
   }
