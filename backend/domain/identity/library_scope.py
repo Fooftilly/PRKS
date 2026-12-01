@@ -4,8 +4,9 @@ Every Library-scoped mutation goes through :func:`library_command`, which
 runs the caller's function in **one** transaction. It takes every lock it
 needs first, in one fixed order, and only then decides:
 
-1. ``SET LOCAL prks.library_id`` to ``ctx.library_id`` (``set_config(…,
-   true)``), ready for row-level security later (§9.4; RLS is not enabled).
+1. Enter ``ctx.library_id`` (``backend.db.library_isolation.enter_library``):
+   from here on row-level security shows and accepts only this Library's
+   rows (§9.4).
 2. ``pg_try_advisory_xact_lock_shared`` on the Library maintenance key. A
    restore takes the same key exclusively (R3) before it commits its
    replacement and advances the epoch (R4); if it holds or waits for it
@@ -72,28 +73,25 @@ snapshot, authorized for ``READ_LIBRARY``, and gives the current epoch for
 the response to carry. Reads are not fenced by epoch.
 
 **Trust boundary.** These helpers enforce the authenticated actor, the
-capability, the maintenance lock and the epoch. They do **not** enforce
-that a statement's rows belong to the Library: without row-level security
-(deferred past 0.8, §9.4) nothing in PostgreSQL does. The caller owns its
-SQL predicates. :meth:`LibraryScope.execute` only refuses a statement that
-does not mention ``%(library_id)s`` and binds that parameter from the
-context, which catches a forgotten or caller-chosen Library, not a
-predicate that names the parameter without filtering on it. ``WHERE
-%(library_id)s = %(library_id)s`` and ``WHERE %(library_id)s::text IS NOT
-NULL AND id = %(tag_id)s`` both pass and touch every Library, and
-``scripts/check_invariants.py`` does not refuse them either. Only a
-cross-Library negative test catches them. :meth:`LibraryScope.execute_unscoped`
-bypasses even that check and is for trusted statements on tables without a
-Library column. So every command and query that later lanes build on these
-helpers must filter Library-scoped rows by ``library_id`` itself, have each
-``execute_unscoped`` use reviewed, and come with a cross-Library negative
-test (another Library's rows are neither returned nor changed).
+capability, the maintenance lock and the epoch. Row-level security
+(``backend.db.library_isolation``, §9.4) enforces that a statement's rows
+belong to the Library: a predicate that names ``%(library_id)s`` without
+filtering on it, such as ``%(library_id)s::text IS NOT NULL AND id =
+%(tag_id)s``, still reads and writes only this Library's rows.
+:meth:`LibraryScope.execute` refuses a statement that does not mention
+``%(library_id)s`` and binds that parameter from the context, a fast first
+guard that keeps the predicate explicit. :meth:`LibraryScope.execute_unscoped`
+skips that check, for statements on tables without a Library column.
+:meth:`LibraryScope.instance_scope` is the reviewed way for one block of a
+command to act across Libraries (an object held by another Library, an
+instance job).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, LiteralString, Optional, TypeVar
 
@@ -101,6 +99,7 @@ import psycopg
 from psycopg.rows import DictRow
 
 from backend.db.database import Database, Isolation, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope, enter_library
 from backend.domain.identity.authorization import (
     LIBRARY_CAPABILITIES,
     MUTATION_CAPABILITIES,
@@ -175,10 +174,8 @@ class LibraryScope:
     ) -> psycopg.Cursor[DictRow]:
         """Run a statement that mentions ``%(library_id)s``, with that parameter bound to this Library.
 
-        The check is textual: the caller must use the parameter as a real row
-        filter on every Library-scoped table it touches. A predicate such as
-        ``%(library_id)s::text IS NOT NULL AND id = %(tag_id)s`` passes it and
-        reads every Library; only a cross-Library negative test catches that.
+        The check is textual; row-level security keeps a predicate that does
+        not filter on the parameter inside this Library.
         """
         self._check(query)
         if _SCOPE_PARAMETER not in query:
@@ -190,13 +187,20 @@ class LibraryScope:
     def execute_unscoped(
         self, query: LiteralString, params: Mapping[str, Any] | tuple[Any, ...] | None = None
     ) -> psycopg.Cursor[DictRow]:
-        """Trusted only: run a statement with no Library check at all.
+        """Run a statement without the textual Library check.
 
-        For tables without a Library column (users, devices, instance). Every
-        use is reviewed, and it must never touch a Library-scoped table.
+        For tables without a Library column (users, devices, instance). Row-level
+        security still binds it to this Library.
         """
         self._check(query)
         return self._tx.execute(query, params)
+
+    @contextmanager
+    def instance_scope(self, reason: InstanceScope) -> Generator[None]:
+        """Run the block across Libraries (``enter_instance_scope``); the scope ends with it."""
+        self._check("")
+        with enter_instance_scope(self._tx, reason):
+            yield
 
     def _check(self, query: str) -> None:
         if not self._lifetime.open:
@@ -212,10 +216,6 @@ def _within(tx: Transaction, library_id: str, epoch: int, updates_library: bool,
         return fn(LibraryScope(tx, library_id, epoch, updates_library, lifetime))
     finally:
         lifetime.open = False
-
-
-def _enter_library(tx: Transaction, library_id: str) -> None:
-    tx.execute("SELECT set_config('prks.library_id', %s, true)", (library_id,))
 
 
 def _take_maintenance_lock(tx: Transaction, library_id: str) -> bool:
@@ -259,7 +259,7 @@ def library_command(
         raise AccessRefused(Refusal.LIBRARY_EPOCH_REQUIRED)
 
     def run(tx: Transaction) -> T:
-        _enter_library(tx, library_id)
+        enter_library(tx, library_id)
         locked = _take_maintenance_lock(tx, library_id)
         # Without the maintenance lock, a restore may hold the row: never wait for it.
         current = _current_epoch(tx, library_id, lock=row_lock) if locked else None
@@ -293,7 +293,7 @@ def library_query(
         raise AccessRefused(Refusal.FORBIDDEN)
 
     def run(tx: Transaction) -> T:
-        _enter_library(tx, library_id)
+        enter_library(tx, library_id)
         authorize(tx, ctx, capability)
         current = _current_epoch(tx, library_id, lock=_EPOCH_SQL)
         if current is None:  # authorize() found the membership; only a trusted context gets here
@@ -304,10 +304,17 @@ def library_query(
 
 
 def instance_command(db: Database, ctx: RequestContext, fn: Callable[[Transaction], T]) -> T:
-    """Run an instance-wide administrative mutation (``ADMIN_INSTANCE``); no Library, no epoch."""
+    """Run an instance-wide administrative mutation (``ADMIN_INSTANCE``); no epoch.
+
+    A context that names a Library is authorized in it, so an actor that
+    lacks the capability is refused ``FORBIDDEN``, not ``NOT_AUTHENTICATED``.
+    """
 
     def run(tx: Transaction) -> T:
+        if ctx.library_id is not None:
+            enter_library(tx, ctx.library_id)
         authorize(tx, ctx, Capability.ADMIN_INSTANCE)
-        return fn(tx)
+        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
+            return fn(tx)
 
     return db.command(run)

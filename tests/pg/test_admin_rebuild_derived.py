@@ -35,14 +35,14 @@ class RebuildDerivedTests(RootPairingTestCase):
         return code, out.getvalue(), err.getvalue()
 
     def jobs(self, name: str | None = None) -> list[dict[str, Any]]:
-        with psycopg.connect(self.harness.conninfo(name or self.name)) as conn, \
+        with psycopg.connect(self.harness.fixture_conninfo(name or self.name)) as conn, \
                 conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
             return cur.execute("SELECT j.payload, j.state, j.library_id = l.id AS ours FROM prks.jobs j"
                                 " JOIN prks.libraries l ON true WHERE j.kind = 'derived.rebuild'"
                                 " ORDER BY j.created_at").fetchall()
 
     def library_id(self) -> str:
-        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(self.name)) as conn:
             row = conn.execute("SELECT id FROM prks.libraries").fetchone()
             assert row is not None
             return str(row[0])
@@ -79,7 +79,7 @@ class RebuildDerivedTests(RootPairingTestCase):
         self.assertEqual(self.jobs(name), [])
 
     def test_a_library_in_maintenance_gets_nothing_and_the_command_says_so(self) -> None:
-        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(self.name)) as conn:
             conn.execute("UPDATE prks.libraries SET maintenance = 'restore', maintenance_run = gen_random_uuid()")
         code, out, err = self.run_cli()
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))

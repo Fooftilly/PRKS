@@ -26,6 +26,7 @@ from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
 from backend.storage.objects import LocalFilesystemStorage
 from tests.narrowing import require
+from tests.pg.harness import fixture_rows
 from tests.pg.http_fixtures import HttpAuthTestCase
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_search_text import pdf_bytes
@@ -138,6 +139,5 @@ class SearchHttpTests(HttpAuthTestCase):
         again = self.call("POST", "/api/works/reindex-pdf-text", body={}, cookies=self.cookies,
                           epoch=self.library_epoch())
         self.assertEqual(again.body["queued"], False)
-        rows = self.db.query(lambda tx: tx.execute("SELECT payload FROM prks.jobs WHERE kind = %s",
-                                                   (rebuild.KIND,)).fetchall())
+        rows = fixture_rows(self.db, "SELECT payload FROM prks.jobs WHERE kind = %s", (rebuild.KIND,))
         self.assertEqual([row["payload"] for row in rows], [{"scopes": ["text"]}])

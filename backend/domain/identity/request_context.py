@@ -34,9 +34,10 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
-from backend.db.database import Database
+from backend.db.database import Database, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.sessions import ValidSession
 
 
@@ -159,13 +160,15 @@ class RequestContext:
         Library and epoch are the job's own (``library_epoch`` was recorded at
         enqueue), never the worker's or the Library's current ones.
         """
-        row = db.query(
-            lambda tx: tx.execute(
-                "SELECT library_id, library_epoch, created_by FROM prks.jobs "
-                "WHERE id = %s AND lease_id = %s AND state = 'running' AND locked_until > now()",
-                (job_id, lease_id),
-            ).fetchone()
-        )
+        def read(tx: Transaction) -> Any:
+            with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+                return tx.execute(
+                    "SELECT library_id, library_epoch, created_by FROM prks.jobs "
+                    "WHERE id = %s AND lease_id = %s AND state = 'running' AND locked_until > now()",
+                    (job_id, lease_id),
+                ).fetchone()
+
+        row = db.query(read)
         if row is None:
             return None
         return cls._issue(

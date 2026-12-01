@@ -31,6 +31,7 @@ from backend.storage import root_binding
 from backend.storage.errors import StorageRootRefused
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
 from tests.pg.http_fixtures import HttpAuthTestCase
+from tests.pg.harness import fixture_rows
 from tests.pg.test_jobs_worker import WAIT, WorkerTestCase, wait_until
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -357,11 +358,7 @@ class EndpointTests(HttpAuthTestCase):
         return WebJobs(self.db, worker)
 
     def test_the_owner_sees_the_queue_by_kind_and_nothing_else(self) -> None:
-        self.db.command(
-            lambda tx: tx.execute(
-                "INSERT INTO prks.jobs (kind, payload) VALUES ('test.a', '{\"title\": \"Secret Title\"}')"
-            )
-        )
+        fixture_rows(self.db, "INSERT INTO prks.jobs (kind, payload) VALUES ('test.a', '{\"title\": \"Secret Title\"}')")
         self.serve(jobs=self.jobs())
         res = self.call("GET", "/api/diagnostics/jobs", cookies=self.session_cookie())
         self.assertEqual(res.status, 200, res.raw)

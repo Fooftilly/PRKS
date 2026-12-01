@@ -201,8 +201,10 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("GID", Scope.COMPOSE, "Host group the PRKS containers run as.", "1000", ("compose",)),
     Setting("PRKS_DATA_DIR", Scope.COMPOSE, "Host directory mounted at /data as the data root.", "./data",
             ("compose",)),
-    Setting("PRKS_DB_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the database password (db only).",
-            "./secrets/db_password", ("compose",)),
+    Setting("PRKS_DB_ADMIN_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the PostgreSQL superuser's "
+            "password (db only; never PRKS's).", "./secrets/db_admin_password", ("compose",)),
+    Setting("PRKS_DB_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the password of the prks role PRKS "
+            "connects as (db only).", "./secrets/db_password", ("compose",)),
     Setting("PRKS_DB_URL_FILE", Scope.COMPOSE, "Owner-only file with the database URL (the prks_database_url "
             "secret).", "./secrets/database_url", ("compose",)),
     Setting("PRKS_PUBLISH_HOST", Scope.COMPOSE, "Host address the web port is published on.", "127.0.0.1",

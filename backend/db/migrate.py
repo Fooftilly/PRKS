@@ -6,7 +6,9 @@ database; a database is never upgraded across an in-place edit of one (PG2,
 clean start). :func:`migrate`:
 
 1. opens its **own** connection (never a pooled one) with an empty
-   ``search_path``, so every file must schema-qualify what it names;
+   ``search_path``, so every file must schema-qualify what it names, and
+   refuses a role that row-level security would not bind
+   (``privileged_role``, §9.4);
 2. takes a session-level ``pg_advisory_lock`` on :data:`MIGRATION_LOCK_KEY`
    with a bounded wait, so concurrent runs apply each file once;
 3. creates ``prks.schema_migrations`` when the database is empty, and refuses
@@ -43,6 +45,8 @@ from typing import Any
 
 import psycopg
 from psycopg import sql
+
+from backend.db.library_isolation import PrivilegedRoleError, refuse_privileged_role
 
 SCHEMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema")
 
@@ -216,6 +220,10 @@ def _connect(conninfo: str, lock_timeout_ms: int) -> psycopg.Connection[Any]:
         # managed servers) must not cancel the lock wait or a long file.
         conn.execute("SELECT set_config('statement_timeout', '0', false)")
         conn.execute("SELECT set_config('transaction_timeout', '0', false)")
+        refuse_privileged_role(conn)
+    except PrivilegedRoleError as exc:
+        conn.close()
+        raise MigrationError("privileged_role", str(exc)) from None
     except psycopg.Error:
         conn.close()
         raise MigrationError("database_unavailable", "Cannot configure the database session.") from None

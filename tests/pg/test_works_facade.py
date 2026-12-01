@@ -27,7 +27,7 @@ from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
 from backend.storage.config import StorageConfig
 from tests.pg.facade_context import Actor, provision_actor
-from tests.pg.harness import PostgresHarness, get_harness
+from tests.pg.harness import PostgresHarness, get_harness, instance_scope
 from tests.narrowing import require
 from tests.pg.answers import AnswerAssertions
 from backend.web import etags
@@ -69,6 +69,7 @@ class WorksFacadeTestCase(unittest.TestCase):
 
     def sql(self, query: Any, params: Any = None) -> list[dict[str, Any]]:
         def run(tx: Any) -> list[dict[str, Any]]:
+            instance_scope(tx)
             cursor = tx.execute(query, params)
             return cursor.fetchall() if cursor.description is not None else []
 

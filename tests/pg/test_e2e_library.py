@@ -12,7 +12,7 @@ from backend.db.database import Database
 from backend.domain.identity import passwords
 from backend.domain.identity.errors import RootPairingRefused
 from tests.e2e import postgres_identity
-from tests.pg.harness import get_harness
+from tests.pg.harness import fixture_rows, get_harness
 
 
 class E2ELibraryTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class E2ELibraryTests(unittest.TestCase):
     def rows(self, conninfo: str, query: LiteralString) -> list[dict]:
         db = Database(DatabaseConfig(conninfo=conninfo, role="test", pool_min=0, pool_max=1))
         try:
-            return db.command(lambda tx: tx.execute(query).fetchall())
+            return fixture_rows(db, query)
         finally:
             db.close()
 

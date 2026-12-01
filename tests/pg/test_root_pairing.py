@@ -158,7 +158,7 @@ class RootPairingTestCase(unittest.TestCase):
         return ctx.exception
 
     def instance(self, name: str) -> dict[str, Any] | None:
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
                 cur.execute(
                     "SELECT id, setup_state, start_generation, start_token, prev_start_token "
@@ -228,7 +228,7 @@ class BootstrapTests(RootPairingTestCase):
         result = self.bootstrap(name, root)
         self.assertTrue(result.created)
         self.assert_paired(name, root, 1)
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             row = fetch_one(conn.execute(
                 "SELECT u.login_key, m.role, l.epoch FROM prks.library_memberships m "
                 "JOIN prks.users u ON u.id = m.user_id JOIN prks.libraries l ON l.id = m.library_id"
@@ -243,7 +243,7 @@ class BootstrapTests(RootPairingTestCase):
         name, root = self.database(), self.new_root()
         self.bootstrap(name, root)
         self.refused("already_ready", self.bootstrap, name, root)
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             self.assertEqual(fetch_one(conn.execute("SELECT count(*) FROM prks.users"))[0], 1)
 
     def test_a_login_name_login_would_refuse_is_refused(self) -> None:
@@ -282,7 +282,7 @@ class BootstrapTests(RootPairingTestCase):
         self.assertEqual(len(outcomes), 5)
         self.assertTrue(all(o == "already_ready" for o in outcomes if not isinstance(o, BootstrapResult)), outcomes)
         self.assertEqual({(r.instance_id, r.user_id, r.library_id) for r in results}, {(results[0].instance_id, results[0].user_id, results[0].library_id)})
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             counts = fetch_one(conn.execute(
                 "SELECT (SELECT count(*) FROM prks.users), (SELECT count(*) FROM prks.libraries), "
                 "(SELECT count(*) FROM prks.library_memberships)"
@@ -650,7 +650,7 @@ class StartTests(RootPairingTestCase):
 
     def test_database_more_than_one_ahead_is_refused(self) -> None:
         name, root = self.ready()
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             conn.execute("UPDATE prks.instance SET start_generation = 3")
         before = self.marker_bytes(root)
         self.refused("database_ahead", self.start, name, root)
@@ -658,7 +658,7 @@ class StartTests(RootPairingTestCase):
 
     def test_one_ahead_with_a_foreign_previous_token_is_refused(self) -> None:
         name, root = self.ready()
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             conn.execute(
                 "UPDATE prks.instance SET start_generation = 2, prev_start_token = %s, start_token = %s",
                 ("e" * 32, "f" * 32),
@@ -721,7 +721,7 @@ class StartTests(RootPairingTestCase):
         self.assert_paired(name, root, result.start_generation or 0)
 
     def _start_key_held(self, name: str) -> bool:
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             row = fetch_one(conn.execute(
                 "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = "
                 "(SELECT oid FROM pg_database WHERE datname = current_database()) "
@@ -732,7 +732,7 @@ class StartTests(RootPairingTestCase):
 
     def test_start_key_serializes_starts_and_its_wait_is_bounded(self) -> None:
         name, root = self.ready()
-        holder = psycopg.connect(self.harness.conninfo(name), autocommit=True)
+        holder = psycopg.connect(self.harness.fixture_conninfo(name), autocommit=True)
         self.addCleanup(holder.close)
         holder.execute("SELECT pg_advisory_lock(%s)", (root_pairing.START_LOCK_KEY,))
         self.assertTrue(self._start_key_held(name))
@@ -763,7 +763,7 @@ class StartTests(RootPairingTestCase):
 
     def test_start_key_released_after_every_refusal(self) -> None:
         name, root = self.ready()
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             conn.execute("UPDATE prks.instance SET start_generation = 7")
         self.refused("database_ahead", self.start, name, root)
         self.assertFalse(self._start_key_held(name))
@@ -790,7 +790,7 @@ class StartTests(RootPairingTestCase):
         # Same storage ID, different instance (another database claimed this root).
         doc = dict(self.marker(other_root).document)
         doc["storage_root_id"] = self.marker(root).storage_root_id
-        with psycopg.connect(self.harness.conninfo(other_db)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(other_db)) as conn:
             conn.execute("UPDATE prks.instance SET storage_root_id = %s", (doc["storage_root_id"],))
         error = self.refused("root_claimed_by_other", self.start, other_db, root)
         self.assertIn(self.marker(root).instance_id or "", error.message)

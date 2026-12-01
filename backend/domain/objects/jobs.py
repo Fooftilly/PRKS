@@ -69,6 +69,7 @@ from datetime import timedelta
 from typing import Any, LiteralString, Optional
 
 from backend.db.database import Database, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.objects import lifecycle
 from backend.domain.objects.lifecycle import CLEANUP_KIND, Settled
 from backend.jobs import queue
@@ -135,7 +136,8 @@ def root_refusal(root: str) -> Optional[str]:
 
 
 def _flag(tx: Transaction, sql: LiteralString, params: Mapping[str, Any], column: str) -> bool:
-    row = tx.execute(sql, params).fetchone()
+    with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
+        row = tx.execute(sql, params).fetchone()
     return bool(row is not None and row[column])
 
 

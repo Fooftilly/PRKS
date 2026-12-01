@@ -6,6 +6,7 @@ import dataclasses
 import uuid
 from datetime import datetime, timezone
 
+from backend.db.library_isolation import enter_library
 from backend.db.database import Transaction
 from backend.domain.identity import sessions
 from backend.domain.identity.authorization import (
@@ -27,12 +28,19 @@ from tests.pg.scope_fixtures import Paused, ScopeTestCase, bump, read_all
 ALL = list(Capability)
 
 
+def authorize_in_library(tx: Transaction, ctx: RequestContext, capability: Capability) -> None:
+    """``authorize()`` as the Library helpers run it: after the transaction entered the context's Library."""
+    if ctx.library_id is not None:
+        enter_library(tx, ctx.library_id)
+    authorize(tx, ctx, capability)
+
+
 class CapabilityMatrixTests(ScopeTestCase):
     def granted(self, ctx: RequestContext) -> set[Capability]:
         granted = set()
         for capability in ALL:
             def check(tx: Transaction, capability: Capability = capability) -> None:
-                authorize(tx, ctx, capability)
+                authorize_in_library(tx, ctx, capability)
 
             try:
                 self.db.command(check)
@@ -244,7 +252,7 @@ class EscalationTests(ScopeTestCase):
             with self.subTest(name):
                 for capability in ALL:
                     def check(tx: Transaction, ctx: RequestContext = ctx, capability: Capability = capability) -> None:
-                        authorize(tx, ctx, capability)
+                        authorize_in_library(tx, ctx, capability)
 
                     self.assert_refused(Refusal.NOT_AUTHENTICATED, lambda check=check: self.db.command(check))
                 if scope_id is not None:
@@ -274,7 +282,7 @@ class EscalationTests(ScopeTestCase):
             with self.subTest(name):
                 for capability in ALL:
                     def check(tx: Transaction, ctx: RequestContext = ctx, capability: Capability = capability) -> None:
-                        authorize(tx, ctx, capability)
+                        authorize_in_library(tx, ctx, capability)
 
                     self.assert_refused(Refusal.NOT_AUTHENTICATED, lambda check=check: self.db.command(check))
                 self.assert_refused(
@@ -295,7 +303,7 @@ class EscalationTests(ScopeTestCase):
         for capability in ALL:
             with self.subTest(capability=capability):
                 def check(tx: Transaction, capability: Capability = capability) -> None:
-                    authorize(tx, ctx, capability)
+                    authorize_in_library(tx, ctx, capability)
 
                 self.assert_refused(Refusal.FORBIDDEN, lambda check=check: self.db.command(check))
 

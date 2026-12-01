@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from backend.db.database import Database, Transaction
 from backend.domain.identity import sessions
 from backend.domain.identity.request_context import RequestContext
+from tests.pg.harness import instance_scope
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ def provision_actor(db: Database, *, name: str = "Library", role: str = "owner")
     device_id = uuid.uuid4()
 
     def run(tx: Transaction) -> sessions.NewSession:
+        instance_scope(tx)
         tx.execute("INSERT INTO prks.libraries (id, name) VALUES (%s, %s)", (library_id, name))
         tx.execute(
             "INSERT INTO prks.users (id, login_name, display_name) VALUES (%s, %s, %s)",

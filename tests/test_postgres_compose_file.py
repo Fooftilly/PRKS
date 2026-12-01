@@ -39,6 +39,19 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertNotIn("/var/lib/postgresql/data", db.replace("Never mount at /var/lib/postgresql/data", ""))
         self.assertNotIn("ports:", db)
 
+    def test_prks_connects_as_the_database_owner_not_the_superuser(self) -> None:
+        # A superuser or BYPASSRLS role skips row-level security, so PRKS refuses it (#1601).
+        db = _service(self.text, "db")
+        self.assertIn("POSTGRES_USER: postgres\n", db)
+        self.assertIn("POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_admin_password\n", db)
+        self.assertIn("- ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro\n", db)
+        self.assertIn('entrypoint: ["prks-db-entrypoint.sh"]', db)
+        self.assertNotIn("prks_db_admin_password", self.text[self.text.index("x-prks: &prks"):self.text.index("services:")])
+        init = _read("docker/postgres/initdb/10-prks-role.sh")
+        self.assertIn("CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS", init)
+        self.assertIn('ALTER DATABASE :"db" OWNER TO prks;', init)
+        self.assertRegex(_read(".env.example"), r"(?m)^PRKS_DB_ADMIN_PASSWORD_FILE=./secrets/db_admin_password$")
+
     def test_migrate_is_the_only_schema_runner_and_runs_first(self) -> None:
         self.assertIn('PRKS_MIGRATE_ON_START: "0"', self.text)
         for name in ("web", "worker"):

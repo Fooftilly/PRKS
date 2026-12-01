@@ -52,7 +52,7 @@ class ReadinessTests(RootPairingTestCase):
         return PostgresReadiness(self.db(self.name), instance_id=self.instance_id, root=root or self.root)
 
     def execute(self, sql: str) -> None:
-        with psycopg.connect(self.harness.conninfo(self.name), autocommit=True) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as conn:
             conn.execute(sql)  # type: ignore[arg-type]  # fixed test statements
 
     def test_ready_after_this_process_started(self) -> None:
@@ -262,7 +262,7 @@ class WebProcessTests(RootPairingTestCase):
         proc = self.web(name, root, port)
         try:
             self.assertEqual(_wait_for(port, "/readyz", proc), 200)
-            with psycopg.connect(self.harness.conninfo(name)) as conn:
+            with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
                 instance_id, testing = require(conn.execute("SELECT id, testing FROM prks.instance").fetchone())
             self.assertTrue(testing)
             self.assertEqual(self.marker(root).instance_id, instance_id)
@@ -357,7 +357,7 @@ class WebProcessTests(RootPairingTestCase):
             self.assertEqual(self.request(port, "GET", "/api/works", cookie=cookie)[0], 200)
         finally:
             self.stop(proc)
-        with psycopg.connect(self.harness.conninfo(name)) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name)) as conn:
             self.assertEqual(conn.execute("SELECT testing FROM prks.instance").fetchone(), (False,))
 
         proc = self.serve(name, root, port, home)
@@ -406,7 +406,7 @@ class MigrateOnStartTests(RootPairingTestCase):
         name = self.database("mos")
         db = self.db(name)
         prks_app.migrate_on_start(db, {"PRKS_MIGRATE_ON_START": "0"})  # current: passes
-        with psycopg.connect(self.harness.conninfo(name), autocommit=True) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(name), autocommit=True) as conn:
             conn.execute(
                 "INSERT INTO prks.schema_migrations (version, name, sha256) "
                 "VALUES (999, 'future', repeat('a', 64))"

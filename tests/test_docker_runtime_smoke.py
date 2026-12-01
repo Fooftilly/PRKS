@@ -21,6 +21,7 @@ EXPECTED_TRIGGER_PATHS = (
     "Dockerfile",
     "docker-entrypoint.sh",
     "docker-compose.yml",
+    "docker/postgres/**",
     "requirements.txt",
     "requirements-lock.txt",
     "dependency-inventory.json",

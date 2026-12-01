@@ -60,6 +60,7 @@ from psycopg.types.json import Jsonb
 
 from backend.sync import envelope as rules
 from backend.db.database import Database
+from backend.db.library_isolation import InstanceScope
 from backend.db.errors import ConstraintViolationError
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -216,7 +217,8 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _stored(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any]) -> Optional[dict[str, Any]]:
-    row = scope.execute(_STORED, {"op_id": op["op_id"], "user_id": ctx.user_id}).fetchone()
+    with scope.instance_scope(InstanceScope.SYNC_OP_IDS):
+        row = scope.execute(_STORED, {"op_id": op["op_id"], "user_id": ctx.user_id}).fetchone()
     return None if row is None else dict(row)
 
 

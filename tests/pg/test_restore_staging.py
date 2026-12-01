@@ -44,6 +44,7 @@ from backend.domain.entity_ids import generate
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.storage.objects import LocalFilesystemStorage, StorageKey
 from tests.pg.facade_context import provision_actor
+from tests.pg.harness import fixture_rows
 from tests.pg.test_backup_export import BackupTestCase
 from backend.domain.organization import tag_commands
 from backend.domain.works import work_commands
@@ -117,9 +118,8 @@ class StagingTestCase(BackupTestCase):
         return caught.exception
 
     def run_row(self, db: Optional[Database] = None, library_id: Optional[str] = None) -> uuid.UUID:
-        rows = (db or self.db).command(lambda tx: tx.execute(
-            "INSERT INTO prks.restore_runs (library_id) VALUES (%s) RETURNING id",
-            (library_id or self.actor.library_id,)).fetchall())
+        rows = fixture_rows(db or self.db, "INSERT INTO prks.restore_runs (library_id) VALUES (%s) RETURNING id",
+                            (library_id or self.actor.library_id,))
         return rows[0]["id"]
 
     def stage(self, path: str, *, conninfo: Optional[str] = None, library_id: Optional[str] = None,

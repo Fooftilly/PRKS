@@ -60,6 +60,7 @@ import psycopg
 from psycopg import errors, sql
 
 from backend.db.database import Isolation, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection
@@ -113,6 +114,13 @@ class RestoreResult:
 
 # -- run bookkeeping --------------------------------------------------------------------------
 
+
+@contextmanager
+def _across_libraries(conn: psycopg.Connection[Any]) -> Iterator[None]:
+    with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
+        yield
+
+
 _START_SQL: LiteralString = """
 SELECT l.maintenance, l.epoch,
        EXISTS (SELECT 1 FROM prks.library_memberships m
@@ -135,7 +143,7 @@ _FAIL_RUN_SQL: LiteralString = (
 
 def _start_run(conn: psycopg.Connection[Any], library_id: str, owner_user_id: str,
                lease_seconds: int, expected_epoch: Optional[int]) -> uuid.UUID:
-    with conn.transaction():
+    with _across_libraries(conn):
         row = conn.execute(_START_SQL, {"library_id": library_id, "user_id": owner_user_id}).fetchone()
         if row is None:
             raise RestoreFailed("library_missing", "The Library does not exist.")
@@ -170,7 +178,9 @@ class _Lease:
             self._renew()
 
     def _renew(self) -> None:
-        if self._conn.execute(_RENEW_SQL, (self._seconds, self.phase, self._run_id)).rowcount != 1:
+        with _across_libraries(self._conn):
+            renewed = self._conn.execute(_RENEW_SQL, (self._seconds, self.phase, self._run_id)).rowcount
+        if renewed != 1:
             raise RestoreFailed("lease_lost", "The restore run lost its lease.")
         self._renewed = self._clock()
 
@@ -212,7 +222,7 @@ def _check_epoch(current: int, expected: Optional[int]) -> None:
 def _enter(conn: psycopg.Connection[Any], library_id: str, run_id: uuid.UUID,
            expected_epoch: Optional[int]) -> None:
     params = {"run": run_id, "library_id": library_id}
-    with conn.transaction():
+    with _across_libraries(conn):
         # Wait for the Library row first: a backup's start holds it while it
         # inserts its run, and a statement that waited on the lock still
         # reads its subqueries from the snapshot it began with. The UPDATE
@@ -414,31 +424,37 @@ def _commit(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id:
     params = {"library_id": library_id, "run": run_id}
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-        row = conn.execute(_LOCK_FOR_COMMIT_SQL, params).fetchone()
-        if row is None or conn.execute(_LOCK_RUN_SQL, params).fetchone() is None:
-            raise RestoreFailed("lease_lost", "The restore run lost its lease.")
-        if conn.execute(_STAGED_HELD_ELSEWHERE_SQL, params).fetchone() is not None:
-            raise RestoreFailed("object_in_other_library",
-                                "Another library here holds a stored object of this backup.")
-        old_keys = sql.SQL(_KEYS_SQL).format(s=sql.Identifier("prks"), lib=sql.Literal(library_id))
-        conn.execute(sql.SQL("CREATE TEMP TABLE _restore_old_keys ON COMMIT DROP AS {}").format(old_keys))
-        _replace_rows(conn, schema, library_id)
-        held = _hold_replaced(conn, library_id)
-        conn.execute(_CANCEL_JOBS_SQL, {"library_id": library_id, "error": SUPERSEDED})
-        advanced = conn.execute(_ADVANCE_SQL, params).fetchone()
-        assert advanced is not None
-        epoch = int(advanced[0])
-        tx = Transaction(conn, isolation=Isolation.SERIALIZABLE, read_only=False, attempt=1)
-        try:
-            rebuild.enqueue_for_host(tx, library_id, epoch)
-            object_jobs.enqueue_cleanup(tx)
-            object_jobs.enqueue_sweep(tx)
-            remote_images.enqueue_prune_for_host(tx, library_id, epoch)
-        finally:
-            tx.close()
-        conn.execute(_FORGET_STAGED_SQL, (run_id,))
-        hook()
-        conn.execute(_COMMIT_RUN_SQL, (run_id,))
+        with enter_instance_scope(conn, InstanceScope.RESTORE):
+            return _replace(conn, schema, library_id, run_id, hook, params)
+
+
+def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
+             hook: Callable[[], None], params: dict[str, Any]) -> tuple[int, int]:
+    row = conn.execute(_LOCK_FOR_COMMIT_SQL, params).fetchone()
+    if row is None or conn.execute(_LOCK_RUN_SQL, params).fetchone() is None:
+        raise RestoreFailed("lease_lost", "The restore run lost its lease.")
+    if conn.execute(_STAGED_HELD_ELSEWHERE_SQL, params).fetchone() is not None:
+        raise RestoreFailed("object_in_other_library",
+                            "Another library here holds a stored object of this backup.")
+    old_keys = sql.SQL(_KEYS_SQL).format(s=sql.Identifier("prks"), lib=sql.Literal(library_id))
+    conn.execute(sql.SQL("CREATE TEMP TABLE _restore_old_keys ON COMMIT DROP AS {}").format(old_keys))
+    _replace_rows(conn, schema, library_id)
+    held = _hold_replaced(conn, library_id)
+    conn.execute(_CANCEL_JOBS_SQL, {"library_id": library_id, "error": SUPERSEDED})
+    advanced = conn.execute(_ADVANCE_SQL, params).fetchone()
+    assert advanced is not None
+    epoch = int(advanced[0])
+    tx = Transaction(conn, isolation=Isolation.SERIALIZABLE, read_only=False, attempt=1)
+    try:
+        rebuild.enqueue_for_host(tx, library_id, epoch)
+        object_jobs.enqueue_cleanup(tx)
+        object_jobs.enqueue_sweep(tx)
+        remote_images.enqueue_prune_for_host(tx, library_id, epoch)
+    finally:
+        tx.close()
+    conn.execute(_FORGET_STAGED_SQL, (run_id,))
+    hook()
+    conn.execute(_COMMIT_RUN_SQL, (run_id,))
     return epoch, held
 
 
@@ -468,7 +484,7 @@ _CLEAR_FLAG_SQL: LiteralString = (
 def _finalize_abort(conn: psycopg.Connection[Any], library_id: str, run_id: uuid.UUID, entered: bool,
                     reason: str, message: str) -> None:
     """Abort finalization: clear the flag only if this run owns it, and fail the run (§11.4)."""
-    with conn.transaction():
+    with _across_libraries(conn):
         if entered:
             row = conn.execute(_FINALIZE_LOCK_SQL, {"library_id": library_id, "run": run_id}).fetchone()
             if row is not None and row[0]:
@@ -618,7 +634,7 @@ SELECT EXISTS (SELECT 1 FROM prks.restore_runs WHERE id = %(run)s AND state = 'r
 
 def _expire_restore(conn: psycopg.Connection[Any], run_id: uuid.UUID, library_id: str) -> tuple[bool, bool]:
     """(failed, cleared): fail one expired run, clearing its flag only under the Library's lock."""
-    with conn.transaction():
+    with _across_libraries(conn):
         locked = conn.execute(_TRY_LIBRARY_LOCK_SQL, (library_id,)).fetchone()
         if locked is None or not locked[0]:
             return False, False  # A restore past R3 still holds it: leave the run alone.
@@ -634,16 +650,19 @@ def _expire_restore(conn: psycopg.Connection[Any], run_id: uuid.UUID, library_id
 def recover(conn: psycopg.Connection[Any]) -> Recovered:
     """Startup and maintenance-reaper recovery on an autocommit connection; idempotent."""
     failed = cleared = 0
-    for run_id, library_id in conn.execute(_EXPIRED_RESTORES_SQL).fetchall():
+    with _across_libraries(conn):
+        expired = conn.execute(_EXPIRED_RESTORES_SQL).fetchall()
+    for run_id, library_id in expired:
         did_fail, did_clear = _expire_restore(conn, run_id, library_id)
         failed += did_fail
         cleared += did_clear
-    with conn.transaction():
+    with _across_libraries(conn):
         backups = conn.execute(_EXPIRE_BACKUPS_SQL).rowcount
     dropped = 0
     for (schema,) in conn.execute(_STAGING_SCHEMAS_SQL).fetchall():
         run_id = uuid.UUID(hex=schema[len(STAGING_PREFIX):])
-        live = conn.execute(_LIVE_RUN_SQL, {"run": run_id}).fetchone()
+        with _across_libraries(conn):
+            live = conn.execute(_LIVE_RUN_SQL, {"run": run_id}).fetchone()
         if live is not None and live[0]:
             continue
         drop_staging(conn, run_id)

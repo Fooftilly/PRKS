@@ -20,9 +20,11 @@ project="prkspg${GITHUB_RUN_ID:-$$}${GITHUB_RUN_ATTEMPT:-1}"
 port="${PRKS_PUBLISH_PORT:-18080}"
 
 password="$(openssl rand -hex 32)"
+openssl rand -hex 32 > "$temp/db_admin_password"
 printf '%s\n' "$password" > "$temp/db_password"
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 mkdir -m 700 "$temp/data"
+export PRKS_DB_ADMIN_PASSWORD_FILE="$temp/db_admin_password"
 export PRKS_DB_PASSWORD_FILE="$temp/db_password"
 export PRKS_DB_URL_FILE="$temp/database_url"
 export PRKS_DATA_DIR="$temp/data"
@@ -59,12 +61,13 @@ pass() {
 }
 
 query() {
-  # Over the bridge network with the secret, read inside the container.
+  # As the superuser, over the bridge network with its secret, read inside the
+  # container: copies need CREATEDB, which the prks role has not.
   "${compose[@]}" exec -T db sh -eu -c '
-    PGPASSWORD="$(cat /run/secrets/prks_db_password)"
+    PGPASSWORD="$(cat /run/secrets/prks_db_admin_password)"
     export PGPASSWORD
     exec psql --no-psqlrc --tuples-only --no-align \
-      --set ON_ERROR_STOP=1 --username prks --dbname "${2:-prks}" \
+      --set ON_ERROR_STOP=1 --username postgres --dbname "${2:-prks}" \
       --host db --command "$1"
   ' sh "$1" "${2:-prks}"
 }
@@ -178,6 +181,10 @@ fi
 [[ "$(query "SELECT datlocprovider::text || '|' || datlocale FROM pg_database WHERE datname = current_database()")" \
    == "b|PG_UNICODE_FAST" ]] || fail "db does not use the builtin PG_UNICODE_FAST locale"
 pass "db refuses a wrong password; PostgreSQL 18 with the builtin locale"
+[[ "$(query "SELECT r.rolsuper OR r.rolbypassrls, pg_get_userbyid(d.datdba) FROM pg_roles r, pg_database d \
+            WHERE r.rolname = 'prks' AND d.datname = 'prks'")" == "f|prks" ]] \
+  || fail "PRKS's role is privileged or does not own the database"
+pass "PRKS connects as the database owner, which row-level security binds"
 
 # migrate applied the schema and left the root alone: nothing is set up yet.
 [[ "$(query "SELECT count(*) FROM prks.instance")" == 0 ]] || fail "an instance row before setup"
@@ -212,7 +219,7 @@ pass "migrate runs and bumps under the shared lease while web and worker hold it
 # --- restart; a copy taken before it is refused afterwards --------------------------
 
 "${compose[@]}" stop web worker
-query "CREATE DATABASE prks_copy TEMPLATE prks" >/dev/null
+query "CREATE DATABASE prks_copy TEMPLATE prks OWNER prks" >/dev/null
 "${compose[@]}" down
 "${compose[@]}" up --detach
 # migrate, web and worker each bump once.
@@ -237,7 +244,7 @@ pass "restart of web and worker alone bumps database and marker (generation 12)"
 # A copy taken before the interrupted bump. web and worker come back without
 # migrate (`compose start` would also start the finished migrate again).
 "${compose[@]}" stop web worker
-query "CREATE DATABASE prks_before_bump TEMPLATE prks" >/dev/null
+query "CREATE DATABASE prks_before_bump TEMPLATE prks OWNER prks" >/dev/null
 "${compose[@]}" up --detach --no-deps web worker
 wait_settled 14
 

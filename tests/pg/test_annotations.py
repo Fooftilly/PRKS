@@ -153,7 +153,7 @@ class PersistenceTests(AnnotationTestCase):
             ((self.actor.library_id, asset_id, "x", other_work), psycopg.errors.ForeignKeyViolation),
             ((self.actor.library_id, asset_id, "x" * 201, work_id), psycopg.errors.CheckViolation),
         )
-        with psycopg.connect(self.db_conninfo, autocommit=True) as conn:
+        with psycopg.connect(self.db_conninfo, autocommit=True, options="-c prks.scope=instance") as conn:
             for params, error in refusals:
                 with self.subTest(params=params), self.assertRaises(error):
                     conn.execute(insert, params)

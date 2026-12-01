@@ -162,6 +162,8 @@ class ScopeLifetimeTests(ScopeTestCase):
         instance_command(self.db, RequestContext.for_admin(), kept.append)
         with self.assertRaises(TransactionClosed):
             kept[0].execute("SELECT 1")
+        with self.assertRaises(TransactionClosed):
+            _ = kept[0].transaction_status
         # The handle never hands out its pooled connection at all.
         self.assertFalse(hasattr(kept[0], "connection"))
 

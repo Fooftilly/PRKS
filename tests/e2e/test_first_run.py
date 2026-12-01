@@ -196,7 +196,7 @@ class ChooseFolderSetupTests(unittest.TestCase):
         # psycopg is imported here: the E2E planner discovers this module without it.
         import psycopg
 
-        with psycopg.connect(self.server.library.conninfo) as conn:
+        with psycopg.connect(self.server.library.fixture_conninfo) as conn:
             row = conn.execute("SELECT id, storage_root_id FROM prks.instance").fetchone()
         assert row is not None
         with open(os.path.join(chosen, "prks-root.json"), encoding="utf-8") as handle:

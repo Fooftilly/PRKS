@@ -404,6 +404,7 @@ class DropAllRaceTests(unittest.TestCase):
 
         sweep = object.__new__(pg.PostgresHarness)
         sweep._lock = threading.Lock()
+        sweep._owner_created = False
         sweep._template = "tpl"
         sweep._created = {"tpl", "a", "b"}
         present = {"tpl", "a", "b"}
@@ -428,6 +429,7 @@ class DropAllRaceTests(unittest.TestCase):
 
         sweep = object.__new__(pg.PostgresHarness)
         sweep._lock = threading.Lock()
+        sweep._owner_created = False
         sweep._template = None
         sweep._created = {"a"}
         refusal = pg.HarnessRefusal("the database was not created by this test run")

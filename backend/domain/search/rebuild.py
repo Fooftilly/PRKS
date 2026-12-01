@@ -76,6 +76,7 @@ from datetime import timedelta
 from typing import Any, LiteralString, Optional, TypeVar
 
 from backend.db.database import Database, Transaction
+from backend.db.library_isolation import enter_library
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.research import reindex
@@ -454,6 +455,7 @@ _T = TypeVar("_T")
 def _for_library(db: Database, library_id: str, fn: Callable[[Transaction, int, bool], _T]) -> Optional[_T]:
     """Run ``fn(tx, epoch, folding_due)`` under the Library row lock; None for a gone Library or one in maintenance."""
     def run(tx: Transaction) -> Optional[_T]:
+        enter_library(tx, library_id)
         row = tx.execute(_LOCK_LIBRARY, {"library_id": library_id}).fetchone()
         if row is None or row["in_maintenance"]:
             return None

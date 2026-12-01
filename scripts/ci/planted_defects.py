@@ -12,7 +12,10 @@ module, or the database-free module that owns the rule).
 reported as explained, not as a gap. A Library-scoped Tag or Work id is a
 global primary key, and each command looks it up with a Library-scoped
 query first, so a later statement that drops its ``library_id`` predicate
-can only meet a row of the caller's own Library.
+can only meet a row of the caller's own Library. Row-level security makes
+every dropped ``library_id`` predicate equivalent the same way; the
+``iso-*`` defects of ``backend/db/library_isolation.py`` plant the failures
+that would let one through.
 
 Edit the text here when the code moves: a defect that no longer applies
 fails the run.
@@ -43,6 +46,8 @@ _BACKUP = "backend/domain/maintenance/backup.py"
 _BIB = "backend/domain/works/bibtex_format.py"
 _NEVER = "if False:"
 _GLOBAL_KEY = "equivalent: the global primary key is first locked by a Library-scoped query"
+_RLS = "equivalent: row-level security keeps the statement in the caller's Library (§9.4)"
+_ISOLATION = "backend/db/library_isolation.py"
 
 DEFECTS: tuple[Defect, ...] = (
     # -- authorization ---------------------------------------------------------
@@ -51,7 +56,7 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("auth-user-disabled", _AUTH, "   AND u.disabled_at IS NULL\n", "",
            "tests.pg.test_authorization", high_risk=True),
     Defect("auth-session-other-library", _AUTH, "   AND s.library_id = %(library_id)s\n", "",
-           "tests.pg.test_authorization", high_risk=True),
+           "tests.pg.test_authorization", high_risk=True, equivalent=f"{_RLS} (the session row)"),
     Defect("auth-worker-any-lease", _AUTH, "   AND lease_id = %(lease_id)s\n", "",
            "tests.pg.test_authorization", high_risk=True),
     Defect("auth-worker-not-running", _AUTH, "   AND state = 'running'\n", "",
@@ -100,7 +105,7 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("iso-tag-share-foreign", _TAGS,
            "SELECT id FROM prks.tags WHERE library_id = %(library_id)s AND id = %(tag_id)s FOR SHARE\n",
            "SELECT id FROM prks.tags WHERE %(library_id)s::text IS NOT NULL AND id = %(tag_id)s FOR SHARE\n",
-           "tests.pg.test_tags_sync", high_risk=True),
+           "tests.pg.test_tags_sync", high_risk=True, equivalent=_RLS),
     Defect("iso-tag-color-foreign", _TAGS,
            "UPDATE prks.tags SET color = %(color)s WHERE library_id = %(library_id)s AND id = %(tag_id)s\n",
            "UPDATE prks.tags SET color = %(color)s WHERE %(library_id)s::text IS NOT NULL AND id = %(tag_id)s\n",
@@ -109,7 +114,7 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("iso-work-opened-lock-foreign", _WORKS,
            "FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s\nFOR NO KEY UPDATE\n",
            "FROM prks.works WHERE %(library_id)s::text IS NOT NULL AND id = %(work_id)s\nFOR NO KEY UPDATE\n",
-           "tests.pg.test_works_mutations"),
+           "tests.pg.test_works_mutations", equivalent=_RLS),
     Defect("iso-set-opened-foreign", _WORKS,
            "UPDATE prks.works SET last_opened_at = %(moment)s\nWHERE library_id = %(library_id)s AND id = %(work_id)s\n",
            "UPDATE prks.works SET last_opened_at = %(moment)s\n"
@@ -119,11 +124,21 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("iso-folder-row-foreign", _FOLDERS,
            "FROM prks.folders f WHERE f.library_id = %(library_id)s AND f.id = %(folder_id)s\"",
            "FROM prks.folders f WHERE %(library_id)s::text IS NOT NULL AND f.id = %(folder_id)s\"",
-           "tests.pg.test_folders", high_risk=True),
+           "tests.pg.test_folders", high_risk=True, equivalent=_RLS),
     Defect("iso-folder-exists-foreign", _FOLDERS,
            '"SELECT 1 FROM prks.folders WHERE library_id = %(library_id)s AND id = %(folder_id)s"',
            '"SELECT 1 FROM prks.folders WHERE %(library_id)s::text IS NOT NULL AND id = %(folder_id)s"',
-           "tests.pg.test_folders"),
+           "tests.pg.test_folders", equivalent=_RLS),
+    Defect("iso-library-entered-as-instance", _ISOLATION,
+           "_LIBRARY_SQL = \"SELECT set_config('prks.library_id', %s, true)\"",
+           "_LIBRARY_SQL = \"SELECT set_config('prks.scope', 'instance', true), %s\"",
+           "tests.pg.test_library_isolation", high_risk=True),
+    Defect("iso-instance-scope-kept", _ISOLATION,
+           "            tx.execute(_LEAVE_SQL, (before,))\n", "            pass\n",
+           "tests.pg.test_library_isolation"),
+    Defect("iso-privileged-role-accepted", _ISOLATION,
+           "    if privileged:\n", f"    {_NEVER}\n",
+           "tests.pg.test_migrate", high_risk=True),
     # -- Asset lifecycle -------------------------------------------------------
     Defect("life-held-claim-settled", _LIFE,
            "    if claim[\"hold\"]:\n        return Settled.HELD\n", "",
@@ -154,7 +169,7 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("backup-any-library-rows", _BACKUP,
            'sql.SQL("SELECT {} FROM {} WHERE library_id = {} ORDER BY {}")',
            'sql.SQL("SELECT {} FROM {} WHERE {} IS NOT NULL ORDER BY {}")',
-           "tests.pg.test_backup_export", high_risk=True),
+           "tests.pg.test_backup_export", high_risk=True, equivalent=_RLS),
     Defect("backup-under-maintenance", _BACKUP,
            "        if row[0] is not None:\n            raise BackupFailed(\"MAINTENANCE\"",
            f"        {_NEVER}\n            raise BackupFailed(\"MAINTENANCE\"",

@@ -74,7 +74,8 @@
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
-    "200_derived_search.sql"
+    "200_derived_search.sql",
+    "800_library_isolation.sql"
   ],
   "schemas": [
     "derived",
@@ -119,10 +120,21 @@
         "argument_mentions_start_offset_not_null": "NOT NULL start_offset",
         "argument_mentions_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "argument_mentions_argument": "CREATE INDEX argument_mentions_argument ON derived.argument_mentions USING btree (library_id, argument_id)",
         "argument_mentions_pkey": "CREATE UNIQUE INDEX argument_mentions_pkey ON derived.argument_mentions USING btree (work_id, start_offset)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "derived.asset_text": {
       "columns": [
@@ -191,11 +203,22 @@
         "asset_text_truncated_not_null": "NOT NULL truncated",
         "asset_text_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "asset_text_doc": "CREATE INDEX asset_text_doc ON derived.asset_text USING gin (doc)",
         "asset_text_library": "CREATE INDEX asset_text_library ON derived.asset_text USING btree (library_id, asset_id)",
         "asset_text_pkey": "CREATE UNIQUE INDEX asset_text_pkey ON derived.asset_text USING btree (asset_id, content_sha256)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "derived.concept_mentions": {
       "columns": [
@@ -234,10 +257,21 @@
         "concept_mentions_start_offset_not_null": "NOT NULL start_offset",
         "concept_mentions_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "concept_mentions_concept": "CREATE INDEX concept_mentions_concept ON derived.concept_mentions USING btree (library_id, concept_id)",
         "concept_mentions_pkey": "CREATE UNIQUE INDEX concept_mentions_pkey ON derived.concept_mentions USING btree (work_id, start_offset)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "derived.work_note_state": {
       "columns": [
@@ -264,10 +298,21 @@
         "work_note_state_pkey": "PRIMARY KEY (work_id)",
         "work_note_state_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "work_note_state_library": "CREATE INDEX work_note_state_library ON derived.work_note_state USING btree (library_id, work_id)",
         "work_note_state_pkey": "CREATE UNIQUE INDEX work_note_state_pkey ON derived.work_note_state USING btree (work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "derived.work_search": {
       "columns": [
@@ -318,13 +363,24 @@
         "work_search_updated_at_not_null": "NOT NULL updated_at",
         "work_search_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "work_search_doc": "CREATE INDEX work_search_doc ON derived.work_search USING gin (doc)",
         "work_search_library": "CREATE INDEX work_search_library ON derived.work_search USING btree (library_id, work_id)",
         "work_search_pkey": "CREATE UNIQUE INDEX work_search_pkey ON derived.work_search USING btree (work_id)",
         "work_search_text_trgm": "CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm ext.gin_trgm_ops)",
         "work_search_trgm": "CREATE INDEX work_search_trgm ON derived.work_search USING gin (title_norm ext.gin_trgm_ops, people_norm ext.gin_trgm_ops)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.annotations": {
       "columns": [
@@ -407,11 +463,22 @@
         "annotations_updated_at_not_null": "NOT NULL updated_at",
         "annotations_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "annotations_asset": "CREATE INDEX annotations_asset ON prks.annotations USING btree (library_id, asset_id, work_id)",
         "annotations_pkey": "CREATE UNIQUE INDEX annotations_pkey ON prks.annotations USING btree (asset_id, id)",
         "annotations_work": "CREATE INDEX annotations_work ON prks.annotations USING btree (library_id, work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.argument_sources": {
       "columns": [
@@ -468,12 +535,23 @@
         "argument_sources_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id)",
         "argument_sources_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "argument_sources_citation_key": "CREATE UNIQUE INDEX argument_sources_citation_key ON prks.argument_sources USING btree (argument_id, work_id, manifestation_id, pages) NULLS NOT DISTINCT",
         "argument_sources_manifestation": "CREATE INDEX argument_sources_manifestation ON prks.argument_sources USING btree (library_id, manifestation_id) WHERE (manifestation_id IS NOT NULL)",
         "argument_sources_pkey": "CREATE UNIQUE INDEX argument_sources_pkey ON prks.argument_sources USING btree (argument_id, order_index)",
         "argument_sources_work": "CREATE INDEX argument_sources_work ON prks.argument_sources USING btree (library_id, work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.argument_target_arguments": {
       "columns": [
@@ -524,10 +602,21 @@
         "argument_target_arguments_verdict_id_fkey": "FOREIGN KEY (verdict_id) REFERENCES prks.argument_verdicts(id)",
         "argument_target_arguments_verdict_id_not_null": "NOT NULL verdict_id"
       },
+      "force_row_security": true,
       "indexes": {
         "argument_target_arguments_pkey": "CREATE UNIQUE INDEX argument_target_arguments_pkey ON prks.argument_target_arguments USING btree (argument_id, target_argument_id)",
         "argument_target_arguments_target": "CREATE INDEX argument_target_arguments_target ON prks.argument_target_arguments USING btree (library_id, target_argument_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.argument_target_positions": {
       "columns": [
@@ -577,10 +666,21 @@
         "argument_target_positions_verdict_id_fkey": "FOREIGN KEY (verdict_id) REFERENCES prks.argument_verdicts(id)",
         "argument_target_positions_verdict_id_not_null": "NOT NULL verdict_id"
       },
+      "force_row_security": true,
       "indexes": {
         "argument_target_positions_pkey": "CREATE UNIQUE INDEX argument_target_positions_pkey ON prks.argument_target_positions USING btree (argument_id, position_id)",
         "argument_target_positions_position": "CREATE INDEX argument_target_positions_position ON prks.argument_target_positions USING btree (library_id, position_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.argument_verdicts": {
       "columns": [
@@ -676,10 +776,21 @@
         "arguments_pkey": "PRIMARY KEY (id)",
         "arguments_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "arguments_library_id_id_key": "CREATE UNIQUE INDEX arguments_library_id_id_key ON prks.arguments USING btree (library_id, id)",
         "arguments_pkey": "CREATE UNIQUE INDEX arguments_pkey ON prks.arguments USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.assets": {
       "columns": [
@@ -866,6 +977,7 @@
         "assets_updated_at_not_null": "NOT NULL updated_at",
         "assets_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "assets_derived_from": "CREATE INDEX assets_derived_from ON prks.assets USING btree (library_id, derived_from_asset_id) WHERE (derived_from_asset_id IS NOT NULL)",
         "assets_library_id_id_key": "CREATE UNIQUE INDEX assets_library_id_id_key ON prks.assets USING btree (library_id, id)",
@@ -877,7 +989,17 @@
         "assets_storage_locator": "CREATE INDEX assets_storage_locator ON prks.assets USING btree (storage_locator) WHERE (storage_locator IS NOT NULL)",
         "assets_supersedes": "CREATE INDEX assets_supersedes ON prks.assets USING btree (library_id, supersedes_asset_id, manifestation_id) WHERE (supersedes_asset_id IS NOT NULL)",
         "assets_work": "CREATE INDEX assets_work ON prks.assets USING btree (library_id, work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.backup_runs": {
       "columns": [
@@ -953,11 +1075,22 @@
         "backup_runs_state_check": "CHECK (state = ANY (ARRAY['running'::text, 'published'::text, 'failed'::text]))",
         "backup_runs_state_not_null": "NOT NULL state"
       },
+      "force_row_security": true,
       "indexes": {
         "backup_runs_library": "CREATE INDEX backup_runs_library ON prks.backup_runs USING btree (library_id, started_at)",
         "backup_runs_pkey": "CREATE UNIQUE INDEX backup_runs_pkey ON prks.backup_runs USING btree (id)",
         "backup_runs_running": "CREATE INDEX backup_runs_running ON prks.backup_runs USING btree (library_id) WHERE (state = 'running'::text)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.bootstrap_tokens": {
       "columns": [
@@ -1052,9 +1185,20 @@
         "citation_styles_title_check": "CHECK (char_length(title) >= 1 AND char_length(title) <= 300)",
         "citation_styles_title_not_null": "NOT NULL title"
       },
+      "force_row_security": true,
       "indexes": {
         "citation_styles_pkey": "CREATE UNIQUE INDEX citation_styles_pkey ON prks.citation_styles USING btree (library_id, id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.concept_aliases": {
       "columns": [
@@ -1106,9 +1250,20 @@
         "concept_aliases_library_id_not_null": "NOT NULL library_id",
         "concept_aliases_pkey": "PRIMARY KEY (library_id, concept_id, alias_key)"
       },
+      "force_row_security": true,
       "indexes": {
         "concept_aliases_pkey": "CREATE UNIQUE INDEX concept_aliases_pkey ON prks.concept_aliases USING btree (library_id, concept_id, alias_key)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.concept_keys": {
       "columns": [
@@ -1151,11 +1306,22 @@
         "concept_keys_pkey": "PRIMARY KEY (library_id, key)",
         "concept_keys_ref_key": "UNIQUE (library_id, key, concept_id, kind)"
       },
+      "force_row_security": true,
       "indexes": {
         "concept_keys_one_name": "CREATE UNIQUE INDEX concept_keys_one_name ON prks.concept_keys USING btree (library_id, concept_id) WHERE (alias_key IS NULL)",
         "concept_keys_pkey": "CREATE UNIQUE INDEX concept_keys_pkey ON prks.concept_keys USING btree (library_id, key)",
         "concept_keys_ref_key": "CREATE UNIQUE INDEX concept_keys_ref_key ON prks.concept_keys USING btree (library_id, key, concept_id, kind)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.concept_parents": {
       "columns": [
@@ -1191,10 +1357,21 @@
         "concept_parents_parent_fkey": "FOREIGN KEY (library_id, parent_concept_id) REFERENCES prks.concepts(library_id, id)",
         "concept_parents_pkey": "PRIMARY KEY (child_concept_id, parent_concept_id)"
       },
+      "force_row_security": true,
       "indexes": {
         "concept_parents_parent": "CREATE INDEX concept_parents_parent ON prks.concept_parents USING btree (library_id, parent_concept_id)",
         "concept_parents_pkey": "CREATE UNIQUE INDEX concept_parents_pkey ON prks.concept_parents USING btree (child_concept_id, parent_concept_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.concepts": {
       "columns": [
@@ -1263,10 +1440,21 @@
         "concepts_pkey": "PRIMARY KEY (id)",
         "concepts_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "concepts_library_id_id_key": "CREATE UNIQUE INDEX concepts_library_id_id_key ON prks.concepts USING btree (library_id, id)",
         "concepts_pkey": "CREATE UNIQUE INDEX concepts_pkey ON prks.concepts USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.devices": {
       "columns": [
@@ -1358,9 +1546,20 @@
         "duplicate_decisions_order_check": "CHECK (low_id < (high_id COLLATE \"C\"))",
         "duplicate_decisions_pkey": "PRIMARY KEY (library_id, entity_type, low_id, high_id)"
       },
+      "force_row_security": true,
       "indexes": {
         "duplicate_decisions_pkey": "CREATE UNIQUE INDEX duplicate_decisions_pkey ON prks.duplicate_decisions USING btree (library_id, entity_type, low_id, high_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.entity_revisions": {
       "columns": [
@@ -1401,9 +1600,20 @@
         "entity_revisions_scope_type_not_null": "NOT NULL scope_type",
         "entity_revisions_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "entity_revisions_pkey": "CREATE UNIQUE INDEX entity_revisions_pkey ON prks.entity_revisions USING btree (library_id, scope_type, scope_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.folder_files": {
       "columns": [
@@ -1431,10 +1641,21 @@
         "folder_files_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id)",
         "folder_files_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "folder_files_folder": "CREATE INDEX folder_files_folder ON prks.folder_files USING btree (library_id, folder_id)",
         "folder_files_pkey": "CREATE UNIQUE INDEX folder_files_pkey ON prks.folder_files USING btree (library_id, work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.folder_tags": {
       "columns": [
@@ -1462,10 +1683,21 @@
         "folder_tags_tag_fkey": "FOREIGN KEY (library_id, tag_id) REFERENCES prks.tags(library_id, id)",
         "folder_tags_tag_id_not_null": "NOT NULL tag_id"
       },
+      "force_row_security": true,
       "indexes": {
         "folder_tags_pkey": "CREATE UNIQUE INDEX folder_tags_pkey ON prks.folder_tags USING btree (folder_id, tag_id)",
         "folder_tags_tag": "CREATE INDEX folder_tags_tag ON prks.folder_tags USING btree (library_id, tag_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.folders": {
       "columns": [
@@ -1541,12 +1773,23 @@
         "folders_title_not_null": "NOT NULL title",
         "folders_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "folders_library_id_id_key": "CREATE UNIQUE INDEX folders_library_id_id_key ON prks.folders USING btree (library_id, id)",
         "folders_library_id_parent_id_title_key_key": "CREATE UNIQUE INDEX folders_library_id_parent_id_title_key_key ON prks.folders USING btree (library_id, parent_id, title_key) NULLS NOT DISTINCT",
         "folders_parent": "CREATE INDEX folders_parent ON prks.folders USING btree (library_id, parent_id) WHERE (parent_id IS NOT NULL)",
         "folders_pkey": "CREATE UNIQUE INDEX folders_pkey ON prks.folders USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.instance": {
       "columns": [
@@ -1769,13 +2012,24 @@
         "jobs_state_check": "CHECK (state = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text, 'cancelled'::text]))",
         "jobs_state_not_null": "NOT NULL state"
       },
+      "force_row_security": true,
       "indexes": {
         "jobs_dedupe": "CREATE UNIQUE INDEX jobs_dedupe ON prks.jobs USING btree (kind, dedupe_key) WHERE (state = 'queued'::text)",
         "jobs_expired": "CREATE INDEX jobs_expired ON prks.jobs USING btree (locked_until) WHERE (state = 'running'::text)",
         "jobs_pkey": "CREATE UNIQUE INDEX jobs_pkey ON prks.jobs USING btree (id)",
         "jobs_ready": "CREATE INDEX jobs_ready ON prks.jobs USING btree (priority DESC, run_after) WHERE (state = 'queued'::text)",
         "jobs_singleton": "CREATE UNIQUE INDEX jobs_singleton ON prks.jobs USING btree (singleton_key) WHERE (state = 'running'::text)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.libraries": {
       "columns": [
@@ -1859,9 +2113,20 @@
         "library_memberships_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
         "library_memberships_user_id_not_null": "NOT NULL user_id"
       },
+      "force_row_security": true,
       "indexes": {
         "library_memberships_pkey": "CREATE UNIQUE INDEX library_memberships_pkey ON prks.library_memberships USING btree (library_id, user_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.library_settings": {
       "columns": [
@@ -1897,9 +2162,20 @@
         "library_settings_updated_at_not_null": "NOT NULL updated_at",
         "library_settings_value_not_null": "NOT NULL value"
       },
+      "force_row_security": true,
       "indexes": {
         "library_settings_pkey": "CREATE UNIQUE INDEX library_settings_pkey ON prks.library_settings USING btree (library_id, key)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.login_attempts": {
       "columns": [
@@ -2018,10 +2294,21 @@
         "manifestation_identifiers_scheme_not_null": "NOT NULL scheme",
         "manifestation_identifiers_value_not_null": "NOT NULL value"
       },
+      "force_row_security": true,
       "indexes": {
         "manifestation_identifiers_lookup": "CREATE INDEX manifestation_identifiers_lookup ON prks.manifestation_identifiers USING btree (library_id, scheme, normalized)",
         "manifestation_identifiers_pkey": "CREATE UNIQUE INDEX manifestation_identifiers_pkey ON prks.manifestation_identifiers USING btree (manifestation_id, scheme, normalized)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.manifestation_relations": {
       "columns": [
@@ -2070,11 +2357,22 @@
         "manifestation_relations_to_id_not_null": "NOT NULL to_id",
         "manifestation_relations_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "manifestation_relations_from": "CREATE INDEX manifestation_relations_from ON prks.manifestation_relations USING btree (library_id, from_id, work_id)",
         "manifestation_relations_pkey": "CREATE UNIQUE INDEX manifestation_relations_pkey ON prks.manifestation_relations USING btree (from_id, to_id, relation)",
         "manifestation_relations_to": "CREATE INDEX manifestation_relations_to ON prks.manifestation_relations USING btree (library_id, to_id, work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.manifestations": {
       "columns": [
@@ -2224,13 +2522,24 @@
         "manifestations_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id)",
         "manifestations_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "manifestations_library_id_id_key": "CREATE UNIQUE INDEX manifestations_library_id_id_key ON prks.manifestations USING btree (library_id, id)",
         "manifestations_library_id_id_work_id_key": "CREATE UNIQUE INDEX manifestations_library_id_id_work_id_key ON prks.manifestations USING btree (library_id, id, work_id)",
         "manifestations_pkey": "CREATE UNIQUE INDEX manifestations_pkey ON prks.manifestations USING btree (id)",
         "manifestations_primary_asset": "CREATE INDEX manifestations_primary_asset ON prks.manifestations USING btree (library_id, primary_asset_id, id) WHERE (primary_asset_id IS NOT NULL)",
         "manifestations_work": "CREATE INDEX manifestations_work ON prks.manifestations USING btree (library_id, work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.object_cleanup_claims": {
       "columns": [
@@ -2277,11 +2586,22 @@
         "object_cleanup_claims_pkey": "PRIMARY KEY (namespace, name)",
         "object_cleanup_claims_recorded_at_not_null": "NOT NULL recorded_at"
       },
+      "force_row_security": true,
       "indexes": {
         "object_cleanup_claims_due": "CREATE INDEX object_cleanup_claims_due ON prks.object_cleanup_claims USING btree (last_attempt_at NULLS FIRST, recorded_at) WHERE (NOT hold)",
         "object_cleanup_claims_library": "CREATE INDEX object_cleanup_claims_library ON prks.object_cleanup_claims USING btree (library_id) WHERE (library_id IS NOT NULL)",
         "object_cleanup_claims_pkey": "CREATE UNIQUE INDEX object_cleanup_claims_pkey ON prks.object_cleanup_claims USING btree (namespace, name)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.person_aliases": {
       "columns": [
@@ -2325,11 +2645,22 @@
         "person_aliases_position_check": "CHECK (\"position\" >= 0)",
         "person_aliases_position_not_null": "NOT NULL \"position\""
       },
+      "force_row_security": true,
       "indexes": {
         "person_aliases_library_key": "CREATE INDEX person_aliases_library_key ON prks.person_aliases USING btree (library_id, alias_key)",
         "person_aliases_person_id_alias_key_key": "CREATE UNIQUE INDEX person_aliases_person_id_alias_key_key ON prks.person_aliases USING btree (person_id, alias_key)",
         "person_aliases_pkey": "CREATE UNIQUE INDEX person_aliases_pkey ON prks.person_aliases USING btree (person_id, \"position\")"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.person_group_members": {
       "columns": [
@@ -2357,10 +2688,21 @@
         "person_group_members_person_id_not_null": "NOT NULL person_id",
         "person_group_members_pkey": "PRIMARY KEY (group_id, person_id)"
       },
+      "force_row_security": true,
       "indexes": {
         "person_group_members_person": "CREATE INDEX person_group_members_person ON prks.person_group_members USING btree (library_id, person_id)",
         "person_group_members_pkey": "CREATE UNIQUE INDEX person_group_members_pkey ON prks.person_group_members USING btree (group_id, person_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.person_groups": {
       "columns": [
@@ -2428,12 +2770,23 @@
         "person_groups_pkey": "PRIMARY KEY (id)",
         "person_groups_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "person_groups_library_id_id_key": "CREATE UNIQUE INDEX person_groups_library_id_id_key ON prks.person_groups USING btree (library_id, id)",
         "person_groups_library_id_name_key_key": "CREATE UNIQUE INDEX person_groups_library_id_name_key_key ON prks.person_groups USING btree (library_id, name_key)",
         "person_groups_parent": "CREATE INDEX person_groups_parent ON prks.person_groups USING btree (library_id, parent_id) WHERE (parent_id IS NOT NULL)",
         "person_groups_pkey": "CREATE UNIQUE INDEX person_groups_pkey ON prks.person_groups USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.persons": {
       "columns": [
@@ -2562,12 +2915,23 @@
         "persons_portrait_locator_check": "CHECK (portrait_locator ~ '^[^/\\\\]+$'::text AND portrait_locator !~ '^\\s|\\s$'::text AND (portrait_locator <> ALL (ARRAY['.'::text, '..'::text])) AND octet_length(portrait_locator) <= 255 AND \"left\"(portrait_locator, 6) <> '.prks-'::text AND \"left\"(portrait_locator, 12) <> '.linearized_'::text)",
         "persons_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "persons_library_id_id_key": "CREATE UNIQUE INDEX persons_library_id_id_key ON prks.persons USING btree (library_id, id)",
         "persons_library_last_name": "CREATE INDEX persons_library_last_name ON prks.persons USING btree (library_id, last_name, id)",
         "persons_pkey": "CREATE UNIQUE INDEX persons_pkey ON prks.persons USING btree (id)",
         "persons_portrait_locator": "CREATE INDEX persons_portrait_locator ON prks.persons USING btree (portrait_locator) WHERE (portrait_locator IS NOT NULL)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.playlist_items": {
       "columns": [
@@ -2602,10 +2966,21 @@
         "playlist_items_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id)",
         "playlist_items_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "playlist_items_pkey": "CREATE UNIQUE INDEX playlist_items_pkey ON prks.playlist_items USING btree (library_id, work_id)",
         "playlist_items_playlist": "CREATE INDEX playlist_items_playlist ON prks.playlist_items USING btree (library_id, playlist_id, \"position\", work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.playlists": {
       "columns": [
@@ -2665,10 +3040,21 @@
         "playlists_title_not_null": "NOT NULL title",
         "playlists_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "playlists_library_id_id_key": "CREATE UNIQUE INDEX playlists_library_id_id_key ON prks.playlists USING btree (library_id, id)",
         "playlists_pkey": "CREATE UNIQUE INDEX playlists_pkey ON prks.playlists USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.positions": {
       "columns": [
@@ -2720,10 +3106,21 @@
         "positions_pkey": "PRIMARY KEY (id)",
         "positions_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "positions_library_id_id_key": "CREATE UNIQUE INDEX positions_library_id_id_key ON prks.positions USING btree (library_id, id)",
         "positions_pkey": "CREATE UNIQUE INDEX positions_pkey ON prks.positions USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.processing_item_drafts": {
       "columns": [
@@ -2892,11 +3289,22 @@
         "processing_item_drafts_volume_not_null": "NOT NULL volume",
         "processing_item_drafts_year_not_null": "NOT NULL year"
       },
+      "force_row_security": true,
       "indexes": {
         "processing_item_drafts_library_id_item_id_key": "CREATE UNIQUE INDEX processing_item_drafts_library_id_item_id_key ON prks.processing_item_drafts USING btree (library_id, item_id)",
         "processing_item_drafts_pkey": "CREATE UNIQUE INDEX processing_item_drafts_pkey ON prks.processing_item_drafts USING btree (item_id)",
         "processing_item_drafts_target_folder": "CREATE INDEX processing_item_drafts_target_folder ON prks.processing_item_drafts USING btree (library_id, target_folder_id) WHERE (target_folder_id IS NOT NULL)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.processing_item_roles": {
       "columns": [
@@ -2946,11 +3354,22 @@
         "processing_item_roles_seq_key": "UNIQUE (seq)",
         "processing_item_roles_seq_not_null": "NOT NULL seq"
       },
+      "force_row_security": true,
       "indexes": {
         "processing_item_roles_person": "CREATE INDEX processing_item_roles_person ON prks.processing_item_roles USING btree (library_id, person_id)",
         "processing_item_roles_pkey": "CREATE UNIQUE INDEX processing_item_roles_pkey ON prks.processing_item_roles USING btree (item_id, person_id, role_type)",
         "processing_item_roles_seq_key": "CREATE UNIQUE INDEX processing_item_roles_seq_key ON prks.processing_item_roles USING btree (seq)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.processing_item_roles_seq_seq": {
       "cache": 1,
@@ -2989,10 +3408,21 @@
         "processing_item_tags_tag_fkey": "FOREIGN KEY (library_id, tag_id) REFERENCES prks.tags(library_id, id)",
         "processing_item_tags_tag_id_not_null": "NOT NULL tag_id"
       },
+      "force_row_security": true,
       "indexes": {
         "processing_item_tags_pkey": "CREATE UNIQUE INDEX processing_item_tags_pkey ON prks.processing_item_tags USING btree (item_id, tag_id)",
         "processing_item_tags_tag": "CREATE INDEX processing_item_tags_tag ON prks.processing_item_tags USING btree (library_id, tag_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.processing_items": {
       "columns": [
@@ -3104,6 +3534,7 @@
         "processing_items_upload_key_not_null": "NOT NULL upload_key",
         "processing_items_uploaded_by_fkey": "FOREIGN KEY (uploaded_by) REFERENCES prks.users(id) ON DELETE SET NULL"
       },
+      "force_row_security": true,
       "indexes": {
         "processing_items_imported_work": "CREATE INDEX processing_items_imported_work ON prks.processing_items USING btree (library_id, imported_work_id) WHERE (imported_work_id IS NOT NULL)",
         "processing_items_library_id_id_key": "CREATE UNIQUE INDEX processing_items_library_id_id_key ON prks.processing_items USING btree (library_id, id)",
@@ -3113,7 +3544,17 @@
         "processing_items_pkey": "CREATE UNIQUE INDEX processing_items_pkey ON prks.processing_items USING btree (id)",
         "processing_items_ready": "CREATE INDEX processing_items_ready ON prks.processing_items USING btree (library_id, created_at, id COLLATE \"C\") WHERE (status = 'ready'::text)",
         "processing_items_sha256": "CREATE INDEX processing_items_sha256 ON prks.processing_items USING btree (library_id, sha256) WHERE (status = 'ready'::text)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.publisher_aliases": {
       "columns": [
@@ -3164,11 +3605,22 @@
         "publisher_aliases_publisher_fkey": "FOREIGN KEY (library_id, publisher_id) REFERENCES prks.publishers(library_id, id) ON DELETE CASCADE",
         "publisher_aliases_publisher_id_not_null": "NOT NULL publisher_id"
       },
+      "force_row_security": true,
       "indexes": {
         "publisher_aliases_library_id_id_publisher_id_key": "CREATE UNIQUE INDEX publisher_aliases_library_id_id_publisher_id_key ON prks.publisher_aliases USING btree (library_id, id, publisher_id)",
         "publisher_aliases_pkey": "CREATE UNIQUE INDEX publisher_aliases_pkey ON prks.publisher_aliases USING btree (id)",
         "publisher_aliases_publisher": "CREATE INDEX publisher_aliases_publisher ON prks.publisher_aliases USING btree (library_id, publisher_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.publisher_keys": {
       "columns": [
@@ -3212,13 +3664,24 @@
         "publisher_keys_publisher_fkey": "FOREIGN KEY (library_id, publisher_id) REFERENCES prks.publishers(library_id, id) ON DELETE CASCADE",
         "publisher_keys_publisher_id_not_null": "NOT NULL publisher_id"
       },
+      "force_row_security": true,
       "indexes": {
         "publisher_keys_alias_id_key": "CREATE UNIQUE INDEX publisher_keys_alias_id_key ON prks.publisher_keys USING btree (alias_id)",
         "publisher_keys_alias_ref_key": "CREATE UNIQUE INDEX publisher_keys_alias_ref_key ON prks.publisher_keys USING btree (library_id, key, publisher_id, alias_id)",
         "publisher_keys_name_ref_key": "CREATE UNIQUE INDEX publisher_keys_name_ref_key ON prks.publisher_keys USING btree (library_id, key, publisher_id, kind)",
         "publisher_keys_one_name": "CREATE UNIQUE INDEX publisher_keys_one_name ON prks.publisher_keys USING btree (library_id, publisher_id) WHERE (alias_id IS NULL)",
         "publisher_keys_pkey": "CREATE UNIQUE INDEX publisher_keys_pkey ON prks.publisher_keys USING btree (library_id, key)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.publishers": {
       "columns": [
@@ -3271,10 +3734,21 @@
         "publishers_name_not_null": "NOT NULL name",
         "publishers_pkey": "PRIMARY KEY (id)"
       },
+      "force_row_security": true,
       "indexes": {
         "publishers_library_id_id_key": "CREATE UNIQUE INDEX publishers_library_id_id_key ON prks.publishers USING btree (library_id, id)",
         "publishers_pkey": "CREATE UNIQUE INDEX publishers_pkey ON prks.publishers USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.remote_images": {
       "columns": [
@@ -3324,10 +3798,21 @@
         "remote_images_source_url_check": "CHECK (source_url ~* '^https?://'::text AND octet_length(source_url) <= 2048)",
         "remote_images_source_url_not_null": "NOT NULL source_url"
       },
+      "force_row_security": true,
       "indexes": {
         "remote_images_locator": "CREATE INDEX remote_images_locator ON prks.remote_images USING btree (locator)",
         "remote_images_pkey": "CREATE UNIQUE INDEX remote_images_pkey ON prks.remote_images USING btree (library_id, source_url)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.restore_run_objects": {
       "columns": [
@@ -3430,10 +3915,21 @@
         "restore_runs_state_check": "CHECK (state = ANY (ARRAY['running'::text, 'committed'::text, 'failed'::text]))",
         "restore_runs_state_not_null": "NOT NULL state"
       },
+      "force_row_security": true,
       "indexes": {
         "restore_runs_library": "CREATE INDEX restore_runs_library ON prks.restore_runs USING btree (library_id)",
         "restore_runs_pkey": "CREATE UNIQUE INDEX restore_runs_pkey ON prks.restore_runs USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.roles": {
       "columns": [
@@ -3502,13 +3998,24 @@
         "roles_work_id_not_null": "NOT NULL work_id",
         "roles_work_id_person_id_role_type_manifestation_id_key": "UNIQUE NULLS NOT DISTINCT (work_id, person_id, role_type, manifestation_id)"
       },
+      "force_row_security": true,
       "indexes": {
         "roles_manifestation": "CREATE INDEX roles_manifestation ON prks.roles USING btree (library_id, manifestation_id, work_id) WHERE (manifestation_id IS NOT NULL)",
         "roles_person": "CREATE INDEX roles_person ON prks.roles USING btree (library_id, person_id)",
         "roles_seq_key": "CREATE UNIQUE INDEX roles_seq_key ON prks.roles USING btree (seq)",
         "roles_work": "CREATE INDEX roles_work ON prks.roles USING btree (library_id, work_id, order_index, seq)",
         "roles_work_id_person_id_role_type_manifestation_id_key": "CREATE UNIQUE INDEX roles_work_id_person_id_role_type_manifestation_id_key ON prks.roles USING btree (work_id, person_id, role_type, manifestation_id) NULLS NOT DISTINCT"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.roles_seq_seq": {
       "cache": 1,
@@ -3620,10 +4127,21 @@
         "saved_views_search_tag_not_null": "NOT NULL search_tag",
         "saved_views_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "saved_views_library_id_name_key_key": "CREATE UNIQUE INDEX saved_views_library_id_name_key_key ON prks.saved_views USING btree (library_id, name_key)",
         "saved_views_pkey": "CREATE UNIQUE INDEX saved_views_pkey ON prks.saved_views USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.schema_migrations": {
       "columns": [
@@ -3721,12 +4239,23 @@
         "sessions_token_sha256_not_null": "NOT NULL token_sha256",
         "sessions_user_id_not_null": "NOT NULL user_id"
       },
+      "force_row_security": true,
       "indexes": {
         "sessions_expires_at": "CREATE INDEX sessions_expires_at ON prks.sessions USING btree (expires_at)",
         "sessions_pkey": "CREATE UNIQUE INDEX sessions_pkey ON prks.sessions USING btree (id)",
         "sessions_token_sha256_key": "CREATE UNIQUE INDEX sessions_token_sha256_key ON prks.sessions USING btree (token_sha256)",
         "sessions_user_id": "CREATE INDEX sessions_user_id ON prks.sessions USING btree (user_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.sync_operations": {
       "columns": [
@@ -3810,10 +4339,21 @@
         "sync_operations_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
         "sync_operations_user_id_not_null": "NOT NULL user_id"
       },
+      "force_row_security": true,
       "indexes": {
         "sync_operations_device": "CREATE INDEX sync_operations_device ON prks.sync_operations USING btree (device_id, applied_at)",
         "sync_operations_pkey": "CREATE UNIQUE INDEX sync_operations_pkey ON prks.sync_operations USING btree (op_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.sync_tag_lifecycle": {
       "columns": [
@@ -3857,11 +4397,22 @@
         "sync_tag_lifecycle_target_check": "CHECK (state = 'merged'::text AND target_tag_id IS NOT NULL AND target_tag_id <> tag_id OR state <> 'merged'::text AND target_tag_id IS NULL)",
         "sync_tag_lifecycle_target_fkey": "FOREIGN KEY (library_id, target_tag_id) REFERENCES prks.sync_tag_lifecycle(library_id, tag_id)"
       },
+      "force_row_security": true,
       "indexes": {
         "sync_tag_lifecycle_library_id_tag_id_key": "CREATE UNIQUE INDEX sync_tag_lifecycle_library_id_tag_id_key ON prks.sync_tag_lifecycle USING btree (library_id, tag_id)",
         "sync_tag_lifecycle_pkey": "CREATE UNIQUE INDEX sync_tag_lifecycle_pkey ON prks.sync_tag_lifecycle USING btree (tag_id)",
         "sync_tag_lifecycle_target": "CREATE INDEX sync_tag_lifecycle_target ON prks.sync_tag_lifecycle USING btree (library_id, target_tag_id) WHERE (target_tag_id IS NOT NULL)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.sync_work_lifecycle": {
       "columns": [
@@ -3904,10 +4455,21 @@
         "sync_work_lifecycle_work_id_check": "CHECK (work_id ~ '^W-[0-9A-F]{32}$'::text)",
         "sync_work_lifecycle_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "sync_work_lifecycle_library": "CREATE INDEX sync_work_lifecycle_library ON prks.sync_work_lifecycle USING btree (library_id)",
         "sync_work_lifecycle_pkey": "CREATE UNIQUE INDEX sync_work_lifecycle_pkey ON prks.sync_work_lifecycle USING btree (work_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.tag_aliases": {
       "columns": [
@@ -3959,11 +4521,22 @@
         "tag_aliases_tag_fkey": "FOREIGN KEY (library_id, tag_id) REFERENCES prks.tags(library_id, id) ON DELETE CASCADE",
         "tag_aliases_tag_id_not_null": "NOT NULL tag_id"
       },
+      "force_row_security": true,
       "indexes": {
         "tag_aliases_library_id_id_tag_id_key": "CREATE UNIQUE INDEX tag_aliases_library_id_id_tag_id_key ON prks.tag_aliases USING btree (library_id, id, tag_id)",
         "tag_aliases_pkey": "CREATE UNIQUE INDEX tag_aliases_pkey ON prks.tag_aliases USING btree (id)",
         "tag_aliases_tag": "CREATE INDEX tag_aliases_tag ON prks.tag_aliases USING btree (library_id, tag_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.tag_keys": {
       "columns": [
@@ -4007,13 +4580,24 @@
         "tag_keys_tag_fkey": "FOREIGN KEY (library_id, tag_id) REFERENCES prks.tags(library_id, id) ON DELETE CASCADE",
         "tag_keys_tag_id_not_null": "NOT NULL tag_id"
       },
+      "force_row_security": true,
       "indexes": {
         "tag_keys_alias_id_key": "CREATE UNIQUE INDEX tag_keys_alias_id_key ON prks.tag_keys USING btree (alias_id)",
         "tag_keys_alias_ref_key": "CREATE UNIQUE INDEX tag_keys_alias_ref_key ON prks.tag_keys USING btree (library_id, key, tag_id, alias_id)",
         "tag_keys_name_ref_key": "CREATE UNIQUE INDEX tag_keys_name_ref_key ON prks.tag_keys USING btree (library_id, key, tag_id, kind)",
         "tag_keys_one_name": "CREATE UNIQUE INDEX tag_keys_one_name ON prks.tag_keys USING btree (library_id, tag_id) WHERE (alias_id IS NULL)",
         "tag_keys_pkey": "CREATE UNIQUE INDEX tag_keys_pkey ON prks.tag_keys USING btree (library_id, key)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.tags": {
       "columns": [
@@ -4076,10 +4660,21 @@
         "tags_name_not_null": "NOT NULL name",
         "tags_pkey": "PRIMARY KEY (id)"
       },
+      "force_row_security": true,
       "indexes": {
         "tags_library_id_id_key": "CREATE UNIQUE INDEX tags_library_id_id_key ON prks.tags USING btree (library_id, id)",
         "tags_pkey": "CREATE UNIQUE INDEX tags_pkey ON prks.tags USING btree (id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.users": {
       "columns": [
@@ -4176,9 +4771,20 @@
         "work_notes_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id)",
         "work_notes_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "work_notes_pkey": "CREATE UNIQUE INDEX work_notes_pkey ON prks.work_notes USING btree (work_id, kind)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.work_tags": {
       "columns": [
@@ -4206,10 +4812,21 @@
         "work_tags_work_fkey": "FOREIGN KEY (library_id, work_id) REFERENCES prks.works(library_id, id) ON DELETE CASCADE",
         "work_tags_work_id_not_null": "NOT NULL work_id"
       },
+      "force_row_security": true,
       "indexes": {
         "work_tags_pkey": "CREATE UNIQUE INDEX work_tags_pkey ON prks.work_tags USING btree (work_id, tag_id)",
         "work_tags_tag": "CREATE INDEX work_tags_tag ON prks.work_tags USING btree (library_id, tag_id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     },
     "prks.works": {
       "columns": [
@@ -4302,6 +4919,7 @@
         "works_title_not_null": "NOT NULL title",
         "works_updated_at_not_null": "NOT NULL updated_at"
       },
+      "force_row_security": true,
       "indexes": {
         "works_citation_manifestation": "CREATE INDEX works_citation_manifestation ON prks.works USING btree (library_id, citation_manifestation_id, id) WHERE (citation_manifestation_id IS NOT NULL)",
         "works_library_created": "CREATE INDEX works_library_created ON prks.works USING btree (library_id, created_at DESC, id)",
@@ -4310,7 +4928,17 @@
         "works_library_title_md5": "CREATE INDEX works_library_title_md5 ON prks.works USING btree (library_id, md5(title))",
         "works_pkey": "CREATE UNIQUE INDEX works_pkey ON prks.works USING btree (id)",
         "works_primary_manifestation": "CREATE INDEX works_primary_manifestation ON prks.works USING btree (library_id, primary_manifestation_id, id)"
-      }
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
     }
   },
   "text_search": {

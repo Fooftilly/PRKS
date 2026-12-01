@@ -45,6 +45,7 @@ from datetime import timedelta
 from typing import Any, Optional, TypeVar
 
 from backend.db.database import Database, Isolation, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
@@ -141,7 +142,8 @@ class JobRun:
         self.check()
 
         def run(tx: Transaction) -> T:
-            row = tx.execute(_LEASE_LOCK_SQL, (self.job.id, self.job.lease_id)).fetchone()
+            with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+                row = tx.execute(_LEASE_LOCK_SQL, (self.job.id, self.job.lease_id)).fetchone()
             if row is None:
                 raise LeaseLost()
             live = tx.execute(_LEASE_LIVE_SQL, (row["locked_until"],)).fetchone()

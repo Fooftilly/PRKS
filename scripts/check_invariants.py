@@ -8,10 +8,10 @@ call is almost certainly a regression.
 Keep semantic invariants in tests; add checks here only when the forbidden
 syntax has a clear approved replacement/boundary.
 
-These checks do not read SQL predicates. ``LibraryScope.execute`` accepts any
-statement that names ``%(library_id)s``, also one that does not filter on it,
-such as ``%(library_id)s::text IS NOT NULL AND id = %(tag_id)s``. Only a
-cross-Library negative test catches that.
+These checks do not read SQL predicates: row-level security keeps a statement
+in its Library whatever its predicate (``docs/postgresql-architecture.md``
+§9.4). INV-RLS-001 keeps the settings that choose the Library, and instance
+scope, inside ``backend/db/library_isolation.py``.
 
 The checks live in ``scripts/invariants/`` by topic: ``boundaries`` (the
 reviewed homes of each primitive), ``provenance`` (value tracking),

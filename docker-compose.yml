@@ -32,17 +32,25 @@ services:
   db:
     # Match scripts/test-postgres and the CI PostgreSQL jobs; update together after validation.
     image: postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+    entrypoint: ["prks-db-entrypoint.sh"]
+    command: ["postgres"]
     environment:
       POSTGRES_DB: prks
-      POSTGRES_USER: prks
-      POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_password
+      # The superuser, for the operator only. PRKS connects as `prks`, the
+      # database owner without SUPERUSER or BYPASSRLS that the init script
+      # creates, so row-level security binds it (§9.4).
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_admin_password
       POSTGRES_INITDB_ARGS: "--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST"
     secrets:
+      - prks_db_admin_password
       - prks_db_password
     volumes:
       # PostgreSQL 18 keeps a versioned PGDATA under /var/lib/postgresql.
       # Never mount at /var/lib/postgresql/data (the pre-18 layout).
       - pgdata:/var/lib/postgresql
+      - ./docker/postgres/entrypoint.sh:/usr/local/bin/prks-db-entrypoint.sh:ro
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U prks -d prks"]
       interval: 5s
@@ -114,6 +122,8 @@ volumes:
   pgdata:
 
 secrets:
+  prks_db_admin_password:
+    file: "${PRKS_DB_ADMIN_PASSWORD_FILE:-./secrets/db_admin_password}"
   prks_db_password:
     file: "${PRKS_DB_PASSWORD_FILE:-./secrets/db_password}"
   prks_database_url:

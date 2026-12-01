@@ -368,7 +368,7 @@ class ResearchAckFenceTests(unittest.TestCase):
     """
 
     def hold_reindex(self, server, work_id):
-        conn = psycopg.connect(server.library.conninfo)
+        conn = psycopg.connect(server.library.fixture_conninfo)
         conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended("
             "'prks.research_reindex:' || %s || ':' || %s, 0))",
@@ -517,7 +517,7 @@ cat "$2" > "$3" && printf '%s\\n' '% prks-e2e-linearized' >> "$3"
         self.assertTrue(page.evaluate("() => (%s).viewer === window.__prksViewerBeforeSave" % a._FOCUSED_PDF))
 
         assert server.library is not None
-        with psycopg.connect(server.library.conninfo) as conn:
+        with psycopg.connect(server.library.fixture_conninfo) as conn:
             row = conn.execute(
                 "SELECT content_sha256 FROM prks.assets WHERE library_id = %s AND id = %s",
                 (str(server.library.library_id), canonical.split("/")[3]),

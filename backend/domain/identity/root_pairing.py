@@ -60,6 +60,7 @@ from psycopg.rows import dict_row
 from backend.domain import entity_ids
 from backend.db.database import Database, Isolation, Transaction
 from backend.db.errors import DatabaseError
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_names, passwords
 from backend.domain.identity.bootstrap_tokens import (
     BootstrapToken,
@@ -392,6 +393,10 @@ def finish_bootstrap(
     library_id = entity_ids.generate("LIB")
 
     def step(tx: Transaction) -> BootstrapResult:
+        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
+            return create_owner(tx)
+
+    def create_owner(tx: Transaction) -> BootstrapResult:
         # Lock order instance → tokens, as in bootstrap_tokens.issue_token: an
         # issuer holding SHARE on the instance makes this wait here, before
         # it touches the tokens, instead of deadlocking with it.

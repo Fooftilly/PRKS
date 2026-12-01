@@ -1,7 +1,7 @@
 """Capability boundaries and allowlists the code-invariant rules enforce.
 
-INV-DURABILITY-*, INV-BACKUP-001, INV-STORAGE-*, INV-ADAPTER-* and
-INV-IMPORT-001 name the reviewed homes of each low-level primitive here;
+INV-DURABILITY-*, INV-BACKUP-001, INV-STORAGE-*, INV-ADAPTER-*,
+INV-IMPORT-001 and INV-RLS-001 name the reviewed homes of each low-level primitive here;
 ``code_rules`` reports any use outside them. INV-ALLOWLIST-001 reports an
 entry that names no live code.
 """
@@ -408,3 +408,11 @@ _PROCESS_CALLS = frozenset(
 _LOOP_PROCESS_METHODS = frozenset({"subprocess_exec", "subprocess_shell"})
 # Nested stored partials resolved per call (``p2 = partial(p1, ...)``).
 _MAX_PARTIAL_DEPTH = 4
+
+
+# INV-RLS-001: the Library isolation settings (``prks.scope``, and setting
+# ``prks.library_id``) appear in production Python only in the module that
+# owns them (``docs/postgresql-architecture.md`` §9.4). Everything else enters a
+# scope through its helpers, whose callers tests/pg/test_library_isolation.py
+# lists.
+LIBRARY_ISOLATION_SETTING_HOMES = frozenset({"backend/db/library_isolation.py"})

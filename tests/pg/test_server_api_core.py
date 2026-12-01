@@ -264,7 +264,7 @@ class AtomicCreateTests(ServerApiTestCase):
         before = self.library_rows()
         body = {"title": "Lock Timeout Work", "folder_id": folder,
                 **self.upload_fields("Lock timeout body", "lock_timeout.pdf")}
-        with psycopg.connect(self.harness.conninfo(self.name)) as blocker:
+        with psycopg.connect(self.harness.fixture_conninfo(self.name)) as blocker:
             blocker.execute("BEGIN")
             blocker.execute("SELECT 1 FROM prks.folders WHERE id = %s FOR UPDATE", (folder,))
             res = self.send("POST", "/api/works", body)

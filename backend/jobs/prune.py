@@ -18,6 +18,7 @@ from datetime import timedelta
 from typing import LiteralString
 
 from backend.db.database import Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.jobs.handlers import handler
 from backend.jobs.runner import JobRun
 
@@ -40,7 +41,8 @@ def prune_jobs(run: JobRun) -> None:
     params = {"retention": RETENTION.total_seconds(), "batch": BATCH}
 
     def batch(tx: Transaction) -> int:
-        return tx.execute(_PRUNE_SQL, params).rowcount
+        with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+            return tx.execute(_PRUNE_SQL, params).rowcount
 
     deleted = 0
     while True:

@@ -36,6 +36,7 @@ from backend.domain.identity.web_start import (
 from backend.web.hosts import parse_request_origin
 from backend.storage import root_binding
 from backend.storage.config import StorageConfig
+from tests.pg.harness import fixture_rows
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 from tests.narrowing import require
 
@@ -184,10 +185,7 @@ class StartTests(WebStartTestCase):
         auth = self.web_start(name, root, AuthMode.LOOPBACK_OWNER)
         session = auth.loopback_session()
         assert session is not None
-        owner = self.db(name).query(
-            lambda tx: tx.execute("SELECT user_id, library_id FROM prks.library_memberships").fetchone()
-        )
-        assert owner is not None
+        (owner,) = fixture_rows(self.db(name), "SELECT user_id, library_id FROM prks.library_memberships")
         self.assertEqual((session.user_id, session.library_id), (owner["user_id"], owner["library_id"]))
 
     def test_loopback_owner_needs_exactly_one_owner(self) -> None:

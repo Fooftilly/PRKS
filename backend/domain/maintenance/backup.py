@@ -55,6 +55,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from backend.db.library_isolation import enter_library
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.format import (
     BACKUP_EXTENSION,
@@ -148,6 +149,7 @@ _OBJECTS_LOCK_SHARED_SQL: LiteralString = (
 
 def _start_run(conn: psycopg.Connection[Any], library_id: str, lease_seconds: int) -> uuid.UUID:
     with conn.transaction():
+        enter_library(conn, library_id)
         row = conn.execute(_START_SQL, (library_id,)).fetchone()
         if row is None:
             raise BackupFailed("library_missing", "The Library does not exist.")
@@ -161,9 +163,10 @@ def _start_run(conn: psycopg.Connection[Any], library_id: str, lease_seconds: in
 class _Lease:
     """Renews the run's lease from a second connection while the snapshot transaction is open."""
 
-    def __init__(self, conninfo: str, run_id: uuid.UUID, seconds: int,
+    def __init__(self, conninfo: str, library_id: str, run_id: uuid.UUID, seconds: int,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._conninfo = conninfo
+        self._library_id = library_id
         self._run_id = run_id
         self._seconds = seconds
         self._clock = clock
@@ -172,17 +175,19 @@ class _Lease:
     def tick(self) -> None:
         if self._clock() - self._renewed < self._seconds / 3:
             return
-        with psycopg.connect(self._conninfo, autocommit=True) as conn:
+        with psycopg.connect(self._conninfo, autocommit=True) as conn, conn.transaction():
+            enter_library(conn, self._library_id)
             updated = conn.execute(_RENEW_SQL, (self._seconds, self._run_id)).rowcount
         if updated != 1:
             raise BackupFailed("lease_lost", "The backup run lost its lease.")
         self._renewed = self._clock()
 
 
-def _fail_run(conninfo: str, run_id: uuid.UUID, reason: str, message: str) -> None:
+def _fail_run(conninfo: str, library_id: str, run_id: uuid.UUID, reason: str, message: str) -> None:
     """Mark the run failed on a fresh connection; best effort, recovery handles the rest."""
     try:
-        with psycopg.connect(conninfo, autocommit=True) as conn:
+        with psycopg.connect(conninfo, autocommit=True) as conn, conn.transaction():
+            enter_library(conn, library_id)
             conn.execute(_FAIL_SQL, (reason[:64], message, run_id))
     except psycopg.Error:
         pass
@@ -396,7 +401,9 @@ def _verify_by_staging(conn: psycopg.Connection[Any], path: str, run_id: uuid.UU
     try:
         with open_archive(path, staging_dir=None, renew=renew) as archive:  # tables only: no object space
             check_schema(conn, archive)
-            owner = conn.execute(_OWNER_SQL, (library_id,)).fetchone()
+            with conn.transaction():
+                enter_library(conn, library_id)
+                owner = conn.execute(_OWNER_SQL, (library_id,)).fetchone()
             if owner is None:
                 raise BackupFailed("verify", "The Library has no owner to map unknown identities to.")
             stage(conn, archive, run_id=run_id, target_library_id=library_id, owner_user_id=owner[0],
@@ -459,7 +466,7 @@ def write_backup(
                 reason, message = "io", "The backup archive could not be written."
             else:
                 reason, message = "internal", "The backup failed."
-            _fail_run(conninfo, run_id, reason, message)
+            _fail_run(conninfo, library_id, run_id, reason, message)
             try:
                 os.unlink(path)
             except FileNotFoundError:
@@ -482,7 +489,7 @@ def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, 
         if hook is not None:
             hook()
 
-    lease = _Lease(conninfo, run_id, lease_seconds)
+    lease = _Lease(conninfo, library_id, run_id, lease_seconds)
     conn.execute(_OBJECTS_LOCK_SHARED_SQL, (library_id,))
     reach(PHASE_LOCKED)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -499,6 +506,7 @@ def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, 
     _verify_by_staging(conn, path, run_id, library_id, lease.tick)
     size, sha256 = _hash_file(path, lease.tick)
     with conn.transaction():
+        enter_library(conn, library_id)
         if conn.execute(_PUBLISH_SQL, (size, sha256, run_id)).rowcount != 1:
             raise BackupFailed("lease_lost", "The backup run lost its lease.")
     return BackupResult(run_id=run_id, path=path, size=size, sha256=sha256, manifest=manifest)
@@ -512,6 +520,7 @@ def _write_archive(conn: psycopg.Connection[Any], storage: StorageBackend, libra
         identity_entries: dict[str, dict[str, Any]] = {}
         with conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            enter_library(conn, library_id)
             pin_interchange_settings(conn)
             reach(PHASE_SNAPSHOT)
             instance = conn.execute("SELECT id FROM prks.instance").fetchone()

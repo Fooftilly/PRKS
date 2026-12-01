@@ -106,7 +106,7 @@ class ObjectJobsTestCase(ObjectsTestCase):
 
     def raw(self) -> psycopg.Connection[Any]:
         name = self.sql("SELECT current_database() AS name")[0]["name"]
-        conn = psycopg.connect(self.harness.conninfo(name), autocommit=True)
+        conn = psycopg.connect(self.harness.fixture_conninfo(name), autocommit=True)
         self.addCleanup(conn.close)
         return conn
 

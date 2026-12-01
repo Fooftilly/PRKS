@@ -207,7 +207,7 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         return code, out.getvalue(), err.getvalue()
 
     def sql(self, statement: str, params: Any = None) -> list[Any]:
-        with psycopg.connect(self.harness.conninfo(self.name), autocommit=True) as conn:
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as conn:
             cursor = conn.execute(statement.encode(), params)
             return cursor.fetchall() if cursor.description else []
 

@@ -63,6 +63,13 @@ class E2ELibrary:
         """
         return {"PRKS_AUTH": self.auth, "PRKS_DATABASE_URL": self.conninfo}
 
+    @property
+    def fixture_conninfo(self) -> str:
+        """As :attr:`conninfo`, in instance scope: test setup and inspection, never the server."""
+        from psycopg.conninfo import make_conninfo
+
+        return make_conninfo(self.conninfo, options="-c prks.scope=instance")
+
     def drop(self) -> None:
         from tests.pg.harness import get_harness
 
@@ -250,10 +257,12 @@ def issue_setup_token(library: E2ELibrary) -> str:
 def _add_member(db, library_id: str, login: str) -> str:
     """One more editor of the Library, signing in with :data:`PASSWORD`."""
     from backend.domain import entity_ids
+    from tests.pg.harness import instance_scope
 
     user_id = entity_ids.generate("U")
 
     def add(tx) -> None:
+        instance_scope(tx)
         tx.execute(
             "INSERT INTO prks.users (id, login_name, display_name, password_hash) VALUES (%s, %s, %s, %s)",
             (user_id, login, login, _password_hash()),

@@ -22,9 +22,10 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Any, Optional
 
 from backend.db.database import Database, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.secret_tokens import SessionToken
 
 IDLE_ENV = "PRKS_SESSION_IDLE_DAYS"
@@ -76,11 +77,12 @@ def create_session(
 ) -> NewSession:
     """Insert a session for an existing membership, inside the caller's transaction."""
     token = SessionToken.new()
-    row = tx.execute(
-        "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
-        "VALUES (%s, %s, %s, now() + make_interval(secs => %s)) RETURNING id, expires_at",
-        (token.digest, user_id, library_id, idle.total_seconds()),
-    ).fetchone()
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        row = tx.execute(
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
+            "VALUES (%s, %s, %s, now() + make_interval(secs => %s)) RETURNING id, expires_at",
+            (token.digest, user_id, library_id, idle.total_seconds()),
+        ).fetchone()
     if row is None:  # pragma: no cover - INSERT … RETURNING always returns the row
         raise RuntimeError("session insert returned no row")
     return NewSession(row["id"], token, user_id, library_id, row["expires_at"])
@@ -139,6 +141,10 @@ def resolve_session(
         return None
 
     def run(tx: Transaction) -> Optional[ValidSession]:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            return _resolve(tx)
+
+    def _resolve(tx: Transaction) -> Optional[ValidSession]:
         row = tx.execute(
             _LOOKUP_SQL, {"digest": token.digest, "renew_after": RENEW_AFTER}
         ).fetchone()
@@ -169,28 +175,31 @@ def revoke_session(db: Database, cookie: object) -> bool:
     token = SessionToken.parse(cookie)
     if token is None:
         return False
-    row = db.command(
-        lambda tx: tx.execute(
-            "UPDATE prks.sessions SET revoked_at = now() "
-            "WHERE token_sha256 = %s AND revoked_at IS NULL RETURNING id",
-            (token.digest,),
-        ).fetchone()
-    )
-    return row is not None
+    def run(tx: Transaction) -> Any:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            return tx.execute(
+                "UPDATE prks.sessions SET revoked_at = now() "
+                "WHERE token_sha256 = %s AND revoked_at IS NULL RETURNING id",
+                (token.digest,),
+            ).fetchone()
+
+    return db.command(run) is not None
 
 
 def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
     """Revoke every live session of ``user_id`` (a password change, a disabled account)."""
-    cursor = tx.execute(
-        "UPDATE prks.sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
-        (user_id,),
-    )
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        cursor = tx.execute(
+            "UPDATE prks.sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
+            (user_id,),
+        )
     return cursor.rowcount
 
 
 def prune_sessions(tx: Transaction) -> int:
     """Delete expired and revoked sessions (the ``sessions.prune`` job)."""
-    cursor = tx.execute(
-        "DELETE FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
-    )
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        cursor = tx.execute(
+            "DELETE FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
+        )
     return cursor.rowcount

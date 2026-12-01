@@ -114,12 +114,15 @@ The `web` container binds **0.0.0.0:8080** so Docker port forwarding can reach i
 install -d -m 700 secrets data
 umask 077
 # Refuse an existing file: PostgreSQL reads the password only when it creates the database.
+( set -C; openssl rand -hex 32 > secrets/db_admin_password ) || exit 1
 ( set -C; openssl rand -hex 32 > secrets/db_password ) || exit 1
 printf 'postgresql://prks:%s@db:5432/prks\n' "$(cat secrets/db_password)" > secrets/database_url
 cp .env.example .env   # then set UID/GID to `id -u`/`id -g`
 ```
 
 **Do not regenerate `secrets/db_password` on an initialized volume:** changing the file does not change the `prks` role's password. Rotate it with an authenticated `ALTER ROLE` and update both secret files together.
+
+`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates `prks`, a role without `SUPERUSER` or `BYPASSRLS`, as the owner of the `prks` database, and every PRKS service connects as it: row-level security keeps each Library's rows apart only for such a role, so `migrate`, `web` and `worker` refuse a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
 
 **2. Start and set up.**
 

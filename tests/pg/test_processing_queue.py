@@ -31,6 +31,7 @@ from backend.domain.processing import commands, imports, items, uploads
 from backend.domain.works import merge
 from tests import acting_context as facade_context
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
+from tests.pg.harness import instance_scope
 from tests.pg.test_works_mutations import MutationTestCase
 from tests.narrowing import require
 from backend.domain.identity.library_scope import library_query
@@ -696,7 +697,7 @@ class DeleteTests(QueueTestCase):
         item = self.ready()
         key = StorageKey(NAMESPACE_ASSET_OBJECTS, self.row(item["id"])["object_locator"])
         self.assertEqual(self.sweep(), 0)
-        self.assertIs(self.db.query(lambda tx: lifecycle.references(tx, key)), True)
+        self.assertIs(self.db.query(lambda tx: (instance_scope(tx), lifecycle.references(tx, key))[1]), True)
         self.sql("INSERT INTO prks.object_cleanup_claims (namespace, name) VALUES (%s, %s)", (key.namespace, key.name))
         self.assertIs(lifecycle.settle(self.db, self.objects, key), Settled.REFERENCED)
         self.assertEqual(self.names(), {key.name})

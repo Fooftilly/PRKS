@@ -20,6 +20,26 @@ class EngineeringInvariantTests(unittest.TestCase):
         )
         self.assertEqual([f.code for f in findings], ["INV-STORAGE-001"])
 
+    def test_library_isolation_settings_live_only_in_their_module(self):
+        """INV-RLS-001: scope settings go through backend/db/library_isolation.py (#1601)."""
+        cases = {
+            "instance scope": "X = \"SELECT set_config('prks.scope', 'instance', true)\"\n",
+            "connection option": "X = '-c prks.scope=instance'\n",
+            "library by set_config": "X = \"SELECT set_config('prks.library_id', %s, true)\"\n",
+            "library by SET LOCAL": "X = 'SET LOCAL prks.library_id = 1'\n",
+            "library connection option": "X = '-c prks.library_id=L-a'\n",
+        }
+        for label, source in cases.items():
+            with self.subTest(case=label):
+                codes = [f.code for f in checker.check_source(source, "backend/new_feature.py")]
+                self.assertEqual(codes, ["INV-RLS-001"])
+                self.assertEqual(checker.check_source(source, "backend/db/library_isolation.py"), [])
+        allowed = (
+            '"""Entered with prks.scope through enter_instance_scope."""\n'
+            "X = \"SELECT current_setting('prks.library_id', true)\"\n"
+        )
+        self.assertEqual(checker.check_source(allowed, "backend/new_feature.py"), [])
+
     def test_blocks_banned_callables_stored_on_attributes(self):
         """``self.cp = shutil.copy2; self.cp(...)`` keeps the callable's identity."""
         cases = {

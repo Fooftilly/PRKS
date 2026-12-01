@@ -110,7 +110,7 @@ class ScopeTestCase(IdentityTestCase):
             conn.execute("SELECT pg_advisory_unlock_all()")
 
     def connect(self) -> psycopg.Connection[Any]:
-        return psycopg.connect(self.harness.conninfo(self.name), autocommit=True)
+        return psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True)
 
     # -- assertions -------------------------------------------------------------
 

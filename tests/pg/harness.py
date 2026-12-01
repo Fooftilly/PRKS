@@ -17,6 +17,10 @@ The harness refuses:
 - any database name that already exists (it never adopts or reuses one);
 - handing out, cloning or dropping a database whose marker is not this run's.
 
+Each run creates one ``NOSUPERUSER NOBYPASSRLS`` login role that owns every
+database of the run, and tests connect as it, so row-level security binds
+them as it binds PRKS (§9.4); the role is dropped with the run's databases.
+
 Every database uses the builtin ``PG_UNICODE_FAST`` locale (§8.2). Each run
 creates ``prks_test_<run>_template`` once, migrated from
 ``backend/db/schema/`` by the PRKS runner, and every test class gets its own
@@ -62,6 +66,22 @@ def fetch_one(cursor: psycopg.Cursor[Any]) -> Any:
     return row
 
 
+def instance_scope(conn: Any) -> None:
+    """Fixture setup or inspection across Libraries: the open transaction of ``conn`` (or a
+    ``Transaction``) skips Library isolation until it ends."""
+    conn.execute("SELECT set_config('prks.scope', 'instance', true)")
+
+
+def fixture_rows(db: Any, query: Any, params: Any = None) -> list[Any]:
+    """The rows of a fixture query through ``db`` (a ``Database``), in instance scope."""
+    def run(tx: Any) -> list[Any]:
+        instance_scope(tx)
+        cursor = tx.execute(query, params)
+        return cursor.fetchall() if cursor.description is not None else []
+
+    return db.command(run)
+
+
 def compose(*parts: sql.Composable) -> sql.Composed:
     """One statement from SQL keywords and psycopg-quoted identifiers/literals."""
     return sql.Composed(list(parts))
@@ -98,10 +118,34 @@ class PostgresHarness:
         self._counter = 0
         self._created: set[str] = set()
         self._template: str | None = None
+        self.owner = f"{DATABASE_PREFIX}{self.run_id}_owner"
+        self._owner_password = secrets.token_hex(16)
+        self._owner_created = False
         with self._admin() as conn:
             row = conn.execute("SELECT current_setting('server_version_num')::int").fetchone()
             if row is None or int(row[0]) < MIN_SERVER_VERSION_NUM:
                 raise HarnessRefusal("the test server must be PostgreSQL 18 or newer")
+
+    def _ensure_owner(self) -> None:
+        with self._lock:
+            if self._owner_created:
+                return
+            with self._admin() as conn:
+                if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (self.owner,)).fetchone():
+                    raise HarnessRefusal("refusing to use a pre-existing role")
+                conn.execute(
+                    compose(
+                        sql.SQL("CREATE ROLE "), sql.Identifier(self.owner),
+                        sql.SQL(" LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD "),
+                        sql.Literal(self._owner_password),
+                    )
+                )
+            self._owner_created = True
+
+    def admin_conninfo(self, name: str) -> str:
+        """A superuser connection string for a database this run owns (setup no PRKS role could do)."""
+        self.verify_owned(name)
+        return make_conninfo(self._admin_conninfo, dbname=name)
 
     # -- admin connection ---------------------------------------------------
 
@@ -142,20 +186,23 @@ class PostgresHarness:
     # -- lifecycle -----------------------------------------------------------
 
     def _create(self, name: str, template: str) -> None:
+        self._ensure_owner()
         with self._admin() as conn:
             if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
                 raise HarnessRefusal("refusing to use a pre-existing database")
             create = compose(
                 sql.SQL("CREATE DATABASE "), sql.Identifier(name),
                 sql.SQL(" TEMPLATE "), sql.Identifier(template),
+                sql.SQL(" OWNER "), sql.Identifier(self.owner),
             )
             if template == "template0":
                 create = compose(
                     sql.SQL("CREATE DATABASE "), sql.Identifier(name),
                     sql.SQL(
                         " TEMPLATE template0 ENCODING 'UTF8' "
-                        "LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST'"
+                        "LOCALE_PROVIDER builtin BUILTIN_LOCALE 'PG_UNICODE_FAST' OWNER "
                     ),
+                    sql.Identifier(self.owner),
                 )
             try:
                 conn.execute(create)
@@ -207,9 +254,16 @@ class PostgresHarness:
         return name
 
     def conninfo(self, name: str) -> str:
-        """Connection string for a database this run owns."""
+        """Connection string for a database this run owns, as the run's owner role."""
         self.verify_owned(name)
-        return make_conninfo(self._admin_conninfo, dbname=name)
+        return make_conninfo(
+            self._admin_conninfo, dbname=name, user=self.owner, password=self._owner_password
+        )
+
+    def fixture_conninfo(self, name: str) -> str:
+        """As :meth:`conninfo`, in instance scope for the whole session: fixture setup and
+        inspection only, never a connection the code under test uses."""
+        return make_conninfo(self.conninfo(name), options="-c prks.scope=instance")
 
     def drop_database(self, name: str) -> None:
         self.verify_owned(name)
@@ -243,6 +297,11 @@ class PostgresHarness:
                 self._created.discard(name)
         if template is not None and template in self._created:
             self.drop_database(template)
+        with self._lock:
+            owner_created, self._owner_created = self._owner_created, False
+        if owner_created and not self._created:
+            with self._admin() as conn:
+                conn.execute(compose(sql.SQL("DROP ROLE IF EXISTS "), sql.Identifier(self.owner)))
 
 
 _HARNESS: PostgresHarness | None = None
@@ -287,7 +346,8 @@ class PostgresTestCase(unittest.TestCase):
         cls.database_conninfo = cls.harness.conninfo(cls.database_name)
 
     def connect(self, **kwargs: Any) -> psycopg.Connection[Any]:
-        """A direct connection to this class's database, closed after the test."""
-        conn = psycopg.connect(self.harness.conninfo(self.database_name), **kwargs)
+        """A direct fixture connection to this class's database, in instance scope, closed after
+        the test."""
+        conn = psycopg.connect(self.harness.fixture_conninfo(self.database_name), **kwargs)
         self.addCleanup(conn.close)
         return conn

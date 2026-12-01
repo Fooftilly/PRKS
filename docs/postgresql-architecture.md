@@ -79,7 +79,7 @@ the questions that needed an explicit choice.
 | PG13 | Process-local state | Nothing that correctness depends on stays in process memory. The access gate, save-confirm tokens, path and materialization locks, backup staging tokens and the cleanup runner move to rows, row locks or advisory locks (§7.5). |
 | PG14 | Managed objects | Object bytes become **immutable per storage key**. Linearization, materialization and replacement write a new key and switch the Asset's locator in the catalogue transaction. The old key is released through the existing cleanup-claim model (§11.2). |
 | PG15 | Jobs and outbox | One PostgreSQL `jobs` table, enqueued in the same transaction as the mutation that needs it, claimed with `FOR UPDATE SKIP LOCKED`, woken by `LISTEN/NOTIFY`. The jobs table **is** the internal outbox. No Redis, no broker, no separate event table until an external subscriber exists (§12.1). |
-| PG16 | Authentication | One owner account per instance in 0.8, Argon2id password hashes (`argon2-cffi`), opaque server-side sessions in PostgreSQL, HttpOnly SameSite cookies, and the existing Origin checks hardened for HTTPS and proxies (§9). Row-level security is not used in 0.8. |
+| PG16 | Authentication | One owner account per instance in 0.8, Argon2id password hashes (`argon2-cffi`), opaque server-side sessions in PostgreSQL, HttpOnly SameSite cookies, and the existing Origin checks hardened for HTTPS and proxies (§9). Row-level security backs Library isolation (§9.4, #1601). |
 | PG17 | Library selection | A request's Library comes from the authenticated session in 0.8 (one Library). It travels in an explicit request context, so a later path- or header-based selector is a routing change, not a domain change (§9.4). |
 | PG18 | Sync protocol | The durable-operation protocol, its conflict units, revisions, ACK shapes and the browser stores keep their semantics. Only the server mechanics move to PostgreSQL. Browser databases become scoped to instance, Library and user (§10). |
 | PG19 | Backup | A PRKS-owned logical archive (format 2): a consistent snapshot of the Library's canonical rows in text `COPY` with a typed interchange contract, credential-free attribution identities, and every object the rows reference, verified before publishing. Restore drains writers behind a committed maintenance flag, commits in **one PostgreSQL transaction** that also enqueues its follow-up jobs, and advances a per-Library **epoch** that fences pre-restore jobs, requests and browser outboxes (§11.4). `pg_dump` stays an operator tool for whole-cluster disaster recovery, not the library backup. |
@@ -1359,12 +1359,40 @@ authenticated owner of a `ready` instance (§11.4).
 - Every query filters by `ctx.library_id`; composite FKs make it impossible
   to reach another Library through a join. A test creates two Libraries
   and asserts that no API route returns or mutates the other's data (§13.3).
-- **Row-level security** is not enabled in 0.8. It would duplicate the
-  explicit checks, complicate pooling (the Library would have to be set per
-  transaction) and make migrations and backups run as a bypass role. It stays
-  a post-1.0 defense-in-depth option (#310 says the same). The request
-  context sets `SET LOCAL prks.library_id`, so enabling RLS later needs
-  policies, not plumbing.
+- **Row-level security (#1601)** backs the explicit checks. Every table
+  with a `library_id` column has `ENABLE` and `FORCE ROW LEVEL SECURITY` and
+  one policy, `library_isolation` (`800_library_isolation.sql`): a row is
+  visible and writable when its `library_id` equals the transaction-local
+  `prks.library_id`, or when the transaction-local `prks.scope` is
+  `instance`. A transaction that sets neither sees no rows and can write
+  none; rows with a NULL `library_id` (instance jobs, instance object
+  claims) are visible only in instance scope. A wrong or missing predicate
+  in a Library command therefore stays inside that Library.
+  - PRKS connects as the database owner, a role without `SUPERUSER` or
+    `BYPASSRLS`; `FORCE` binds the owner. Migrate, web and worker refuse to
+    start as a superuser or `BYPASSRLS` role, or when the role, database or
+    connection string sets `prks.scope` or `prks.library_id` for the
+    session (`refuse_privileged_role`).
+  - Both settings are written only by `backend/db/library_isolation.py`
+    (check_invariants `INV-RLS-001`). `enter_library(tx, library_id)` is
+    called by `LibraryScope` for every Library command and query, and by
+    backup and the search rebuild. `enter_instance_scope(tx, reason)` widens
+    one block of one transaction and restores the previous scope after it;
+    its `InstanceScope` reasons are session resolution, identity bootstrap,
+    the job queue, object claims, retired Work ids, sync `op_id`s (global
+    keys), backup bookkeeping and restore.
+    `tests/pg/test_library_isolation.py` allowlists each
+    calling module with the reasons it may use, so a new caller is a
+    reviewed change.
+  - Cost: each scanned row of a Library table is also checked against the
+    policy, which reads each setting once per statement (a scalar
+    subquery). Every statement still names `library_id`, so plans keep
+    their indexes, and a request runs the same number of statements. With
+    two Libraries of 5,000 Works each, the catalogue and any-mode search
+    statements took about 9% more server time (14% with a plain
+    `current_setting` in the policy), within the run-to-run spread of the
+    request times; the read profile (`scripts/test-postgres --profile`)
+    moved by about as much.
 - **API shape (#45).** 0.8 keeps current paths; the Library comes from the
   session. The versioned API decides whether `/api/v1/libraries/{id}/…`
   becomes explicit before multi-Library UI exists.
@@ -2474,13 +2502,18 @@ embeds the worker.
 services:
   db:
     image: postgres:18
+    entrypoint: ["prks-db-entrypoint.sh"]   # reads prks_db_password as root for the init script
+    command: ["postgres"]
     environment:
       POSTGRES_DB: prks
-      POSTGRES_USER: prks
-      POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_password
+      POSTGRES_USER: postgres                # the superuser, for the operator only
+      POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_admin_password
       POSTGRES_INITDB_ARGS: "--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST"
-    volumes: [pgdata:/var/lib/postgresql]   # postgres:18 keeps PGDATA in /var/lib/postgresql/18/docker
-    secrets: [prks_db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql   # postgres:18 keeps PGDATA in /var/lib/postgresql/18/docker
+      - ./docker/postgres/entrypoint.sh:/usr/local/bin/prks-db-entrypoint.sh:ro
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro   # creates prks, the database owner without SUPERUSER or BYPASSRLS (§9.4)
+    secrets: [prks_db_admin_password, prks_db_password]
     healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U prks -d prks"], interval: 5s, retries: 20}
   migrate:
     image: prks:latest
@@ -2510,6 +2543,7 @@ services:
     depends_on: {migrate: {condition: service_completed_successfully}}
 volumes: {pgdata: {}}
 secrets:
+  prks_db_admin_password: {file: ./secrets/db_admin_password}
   prks_db_password: {file: ./secrets/db_password}
   prks_database_url: {file: ./secrets/database_url}
 ```
@@ -2613,6 +2647,10 @@ The job counters and queue depth are served to the Library owner at
   creates `prks_test_<run>` databases itself and marks them
   `instance.testing = true`, so a misconfigured URL cannot touch a real
   library. This is the PostgreSQL equivalent of `PRKS_TESTING` containment.
+  The URL's role must be able to create roles and databases: each run
+  creates `prks_test_<run>_owner`, a role without `SUPERUSER` or
+  `BYPASSRLS`, makes it the owner of every database it creates, connects as
+  it so row-level security applies, and drops it with the last database.
 - **Template database**: the run creates `prks_test_template` from the schema
   files once; each test class gets `CREATE DATABASE … TEMPLATE
   prks_test_template` (tens of milliseconds) and drops it afterwards. Tests
@@ -2638,7 +2676,7 @@ The job counters and queue depth are served to the Library owner at
 | Revision ownership | discussion #583 option (a) | DML on revisioned tables only in `backend/domain/`; FKs into revision-owning rows are not `ON DELETE CASCADE` unless listed with the command that tombstones them |
 | Isolation declared | (new) | every command declares its isolation level; no command that adds rows to a listed peer table declares READ COMMITTED (§7.1); a tag added to the source during a tag merge either lands on the target or makes the merge retry |
 | Text identity vectors | (new) | Python, SQL and TypeScript agree on every vector |
-| Library isolation | (new) | two-Library API sweep (§13.3) |
+| Library isolation | (new) | two-Library API sweep (§13.3); every `library_id` table forces the `library_isolation` policy; instance-scope callers are allowlisted (§9.4) |
 | Correlated catalogue counts | kept, re-justified | PostgreSQL often decorrelates, but not always; keep the ratchet and re-baseline its allowlist with `EXPLAIN` evidence during the family ports |
 
 
@@ -2859,7 +2897,7 @@ so concurrent changes to different families do not touch the same files:
 
 | Family | Domain package | Schema | Routes |
 | --- | --- | --- | --- |
-| Foundation | `backend/db/**` | `000_*`–`010_*` | |
+| Foundation | `backend/db/**` | `000_*`–`010_*`, `800_library_isolation.sql` | |
 | Identity | `backend/domain/identity/**` (incl. `root_pairing.py`, §11.1); `claim_root`, `bump_start_generation` in `backend/storage/root_marker.py` | `020_identity.sql` | `api/session.py` |
 | Jobs | `backend/jobs/**` (handlers belong to their families) | `030_jobs.sql` | |
 | Works | `backend/domain/works/**` | `100_works.sql` | `api/works.py` |

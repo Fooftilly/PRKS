@@ -40,15 +40,18 @@ import enum
 import json
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, TypeVar
 
 from backend.db.database import Database, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.db.errors import UNIQUE_VIOLATION, DatabaseError
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.identity.library_scope import LibraryScope
+
+T = TypeVar("T")
 
 # The channel every enqueue notifies at COMMIT; workers LISTEN on it.
 NOTIFY_CHANNEL = "prks_jobs"
@@ -113,6 +116,16 @@ class ClaimedJob:
 
     def __repr__(self) -> str:  # payloads can name Library content; keep them out of logs
         return f"ClaimedJob(id={self.id!r}, kind={self.kind!r}, attempts={self.attempts})"
+
+
+def _across_libraries(fn: Callable[[Transaction], T]) -> Callable[[Transaction], T]:
+    """``fn`` in instance scope: the queue's own bookkeeping reads and writes every Library's jobs."""
+
+    def run(tx: Transaction) -> T:
+        with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+            return fn(tx)
+
+    return run
 
 
 def check_kind(kind: str) -> str:
@@ -223,7 +236,8 @@ def enqueue(
         kind=kind, payload=payload, dedupe_key=dedupe_key, singleton_key=singleton_key,
         priority=priority, delay=delay, max_attempts=max_attempts, created_by=created_by,
     )
-    row = tx.execute(_INSERT_SQL, {**params, "library_id": None, "library_epoch": None}).fetchone()
+    with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+        row = tx.execute(_INSERT_SQL, {**params, "library_id": None, "library_epoch": None}).fetchone()
     if row is None:
         return None
     tx.execute(_NOTIFY_SQL)
@@ -276,14 +290,17 @@ def enqueue_instance_job_for_library(
     object cleanup pass (cleanup claims span Libraries, §11.2): the job
     commits with the command, like :func:`enqueue_library_job`, but no
     restore fences it, because it acts on no Library's rows. The row has no
-    ``library_id``, so the insert is reviewed as unscoped. Returns ``None``
+    ``library_id``, so the insert runs in instance scope. Returns ``None``
     on a dedupe hit.
     """
     params = _job_params(
         kind=kind, payload=payload, dedupe_key=dedupe_key, singleton_key=singleton_key,
         priority=priority, delay=delay, max_attempts=max_attempts, created_by=None,
     )
-    row = scope.execute_unscoped(_INSERT_SQL, {**params, "library_id": None, "library_epoch": None}).fetchone()
+    with scope.instance_scope(InstanceScope.JOB_QUEUE):
+        row = scope.execute_unscoped(
+            _INSERT_SQL, {**params, "library_id": None, "library_epoch": None}
+        ).fetchone()
     if row is None:
         return None
     scope.execute_unscoped(_NOTIFY_SQL)
@@ -314,7 +331,10 @@ def enqueue_library_job_for_host(
         kind=kind, payload=payload, dedupe_key=dedupe_key, singleton_key=singleton_key,
         priority=priority, delay=timedelta(0), max_attempts=max_attempts, created_by=None,
     )
-    row = tx.execute(_INSERT_SQL, {**params, "library_id": library_id, "library_epoch": library_epoch}).fetchone()
+    with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+        row = tx.execute(
+            _INSERT_SQL, {**params, "library_id": library_id, "library_epoch": library_epoch}
+        ).fetchone()
     if row is None:
         return None
     tx.execute(_NOTIFY_SQL)
@@ -375,7 +395,7 @@ def claim(db: Database, worker: str, *, lease: timedelta = DEFAULT_LEASE) -> Opt
     params = {"worker": worker, "lease": _seconds(lease)}
     for _ in range(_RACE_RETRIES):
         try:
-            row = db.command(lambda tx: tx.execute(_CLAIM_SQL, params).fetchone())
+            row = db.command(_across_libraries(lambda tx: tx.execute(_CLAIM_SQL, params).fetchone()))
         except DatabaseError as exc:
             if _lost_race(exc, SINGLETON_INDEX):
                 continue  # another worker took this singleton key first; nothing changed
@@ -421,7 +441,7 @@ def heartbeat(
         "lease": _seconds(lease),
         "progress": None if progress is None else json.dumps(dict(progress), allow_nan=False),
     }
-    return db.command(lambda tx: tx.execute(_HEARTBEAT_SQL, params).fetchone()) is not None
+    return db.command(_across_libraries(lambda tx: tx.execute(_HEARTBEAT_SQL, params).fetchone())) is not None
 
 
 _COMPLETE_SQL: LiteralString = """
@@ -436,7 +456,7 @@ RETURNING id
 def complete(db: Database, job: ClaimedJob) -> bool:
     """Mark the job ``succeeded``; ``False`` (nothing changed) when the lease is lost."""
     params = {"id": job.id, "lease_id": job.lease_id}
-    return db.command(lambda tx: tx.execute(_COMPLETE_SQL, params).fetchone()) is not None
+    return db.command(_across_libraries(lambda tx: tx.execute(_COMPLETE_SQL, params).fetchone())) is not None
 
 
 # A Library job whose epoch moved on (a restore) can never be claimed again,
@@ -540,7 +560,7 @@ def release(db: Database, job: ClaimedJob) -> Optional[JobState]:
 def _settle(db: Database, statement: LiteralString, params: Mapping[str, Any]) -> Optional[JobState]:
     for _ in range(_RACE_RETRIES):
         try:
-            row = db.command(lambda tx: tx.execute(statement, params).fetchone())
+            row = db.command(_across_libraries(lambda tx: tx.execute(statement, params).fetchone()))
         except DatabaseError as exc:
             if _lost_race(exc, DEDUPE_INDEX):
                 continue  # a twin committed after the check; it is visible now
@@ -571,7 +591,7 @@ def reap(db: Database) -> int:
     moved on ends ``cancelled``. This frees their singleton keys, and a
     worker that resumes afterwards matches no row (its lease is gone).
     """
-    return len(db.command(lambda tx: tx.execute(_REAP_SQL).fetchall()))
+    return len(db.command(_across_libraries(lambda tx: tx.execute(_REAP_SQL).fetchall())))
 
 
 # --- reads --------------------------------------------------------------------------
@@ -591,11 +611,11 @@ class JobStatus:
 
 def job_status(db: Database, job_id: uuid.UUID) -> Optional[JobStatus]:
     row = db.query(
-        lambda tx: tx.execute(
+        _across_libraries(lambda tx: tx.execute(
             "SELECT id, kind, state, attempts, max_attempts, run_after, finished_at, last_error "
             "FROM prks.jobs WHERE id = %s",
             (job_id,),
-        ).fetchone()
+        ).fetchone())
     )
     if row is None:
         return None

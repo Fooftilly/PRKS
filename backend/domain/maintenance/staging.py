@@ -57,6 +57,7 @@ from typing import Any, LiteralString, Optional
 import psycopg
 from psycopg import sql
 
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Member
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references
@@ -367,7 +368,7 @@ def _stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid
                    storage: StorageBackend, renew: Callable[[], None]) -> tuple[int, int]:
     written = reused = 0
     for obj_key, member in sorted(archive.objects.items(), key=lambda item: str(item[0])):
-        with conn.transaction():
+        with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
             conn.execute(OBJECT_LOCK_SQL, (str(obj_key),))
             # adopt()'s rule: a key another Library names, released or is
             # restoring is never this Library's, even with the same bytes.
@@ -448,7 +449,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
     are not staged (a backup's own verification).
     """
     schema = staging_schema(run_id)
-    with conn.transaction():
+    with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
         pin_interchange_settings(conn)
         _create_tables(conn, schema)
         for table in tables.BACKUP_CONTENT_TABLES:

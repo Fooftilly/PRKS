@@ -43,6 +43,7 @@ from argon2 import PasswordHasher
 
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.db.testing_guard import TestingDatabaseRefused, prove_testing_database
 from backend.domain.identity import bootstrap_tokens, passwords, root_pairing, sessions
 from backend.domain.identity.errors import RootPairingRefused
@@ -157,7 +158,8 @@ SELECT m.user_id, m.library_id
 
 def _bootstrap_owner(tx: Transaction) -> Optional[tuple[str, str]]:
     """The one owner membership a 0.8 instance has; ``None`` unless there is exactly one."""
-    rows = tx.execute(_OWNER_SQL).fetchall()
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        rows = tx.execute(_OWNER_SQL).fetchall()
     if len(rows) != 1:
         return None
     return rows[0]["user_id"], rows[0]["library_id"]

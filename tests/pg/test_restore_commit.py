@@ -37,6 +37,7 @@ from backend.domain.objects.lifecycle import Settled
 from backend.domain.processing import commands as processing
 from backend.storage.objects import LocalFilesystemStorage, StorageKey
 from tests.pg.facade_context import provision_actor
+from tests.pg.harness import fixture_rows, instance_scope
 from tests.pg.test_backup_export import BackupTestCase
 from backend.domain.organization import tag_commands
 from backend.domain.works import work_commands
@@ -239,7 +240,7 @@ class CommitTests(RestoreTestCase):
         self.assertEqual(result.new_devices, 1)
 
         def read(statement: str) -> list[dict[str, Any]]:
-            return target_db.command(lambda tx: tx.execute(statement.encode()).fetchall())
+            return fixture_rows(target_db, statement.encode())
 
         self.assertEqual(read("SELECT id, library_id FROM prks.works"),
                          [{"id": work_id, "library_id": target.library_id}])
@@ -338,6 +339,7 @@ class RefusalTests(RestoreTestCase):
 
         def backup_starts() -> None:
             # A backup's _start_run, held open: the Library row is locked and its run inserted.
+            instance_scope(starting)
             starting.execute(backup_module._START_SQL, (self.actor.library_id,))
             starting.execute(backup_module._INSERT_RUN_SQL, (self.actor.library_id, 300))
             committer.start()
