@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../..');
 
@@ -884,6 +885,41 @@ async function run() {
     global.confirm = realConfirm;
     assertEq('same-Work apply asks about pending PDF sync', syncConfirms, 1);
     assertEq('declined PDF sync keeps the workspace', sameWorkApplied, false);
+
+    /* A record created offline is not on the server yet; its 404 is not a deletion. */
+    const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
+    const probeBegin = apiSource.indexOf('const PRKS_WORKSPACE_RECORD_ROUTES');
+    const probeEnd = apiSource.indexOf('\n}', apiSource.indexOf('async function prksWorkspaceMissingRoutes(')) + 2;
+    let durableOps = [];
+    const probed = [];
+    const probeContext = {
+        prksParseRoute: nav.prksParseRoute,
+        prksReadDurableOperations: async function () { return durableOps; },
+        prksResolveWorkLifecycle: async function (id) {
+            return id === 'W-NEW' ? 'create' : id === 'W-GONE' ? 'delete' : null;
+        },
+        prksRequest: async function (url) {
+            probed.push(url);
+            return { status: 404 };
+        },
+    };
+    vm.runInNewContext(apiSource.slice(probeBegin, probeEnd), probeContext);
+    const probeMissing = function (routes) {
+        return vm.runInNewContext('prksWorkspaceMissingRoutes(routes)', Object.assign(probeContext, { routes: routes }));
+    };
+    durableOps = [
+        { operation: 'CREATE_PERSON', entity_id: 'P-NEW', status: 'pending' },
+        { operation: 'CREATE_FOLDER', entity_id: 'F-NEW', status: 'conflict' },
+        { operation: 'CREATE_CONCEPT', entity_id: 'C-OLD', status: 'acknowledged' },
+    ];
+    assertEq(
+        'unsynced creates are not reported missing',
+        (await probeMissing(['#/works/W-NEW', '#/works/W-GONE', '#/people/P-NEW', '#/folders/F-NEW', '#/concepts/C-OLD'])).join(','),
+        '#/works/W-GONE,#/concepts/C-OLD'
+    );
+    assert('unsynced creates are not probed', probed.every(function (url) { return !/W-NEW|P-NEW|F-NEW/.test(url); }));
+    durableOps = null;
+    assertEq('unreadable queue reports nothing missing', (await probeMissing(['#/people/P-X'])).length, 0);
 
     /* Named workspaces share the stored layout model with the autosave. */
     persist.prksClearWorkspaceSnapshot();
