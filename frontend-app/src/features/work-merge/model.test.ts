@@ -83,6 +83,19 @@ describe('Work merge model', () => {
     expect(mergeDecisions(preview)[1]?.compare).toBeUndefined()
   })
 
+  it('compares notes cut at 200 code points, not 200 UTF-16 units', () => {
+    const start = '😀'.repeat(200)
+    const note = mergeDecisions(parseWorkMergePreview(previewPayload({ notes: {
+      research: {
+        source: { chars: 201, excerpt: start, text: `${start}a` },
+        target: { chars: 201, excerpt: start, text: `${start}b` },
+      },
+      private: { source: { chars: 0, excerpt: '', text: '' }, target: { chars: 0, excerpt: '', text: '' } },
+    } })))[1]
+    expect(note?.compare).toEqual({ source: `${start}a`, target: `${start}b` })
+    expect(note?.options[0]?.detail).toBe(`${start}… (the first 200 of 201 characters)`)
+  })
+
   it('sends nothing until every decision has an answer, and a Version answer only when it inherits', () => {
     expect(mergeAnswers(preview, { folder: 'target' }, {})).toBeNull()
     expect(mergeAnswers(preview, { folder: 'target', 'note:research': 'both' }, {})).toEqual({

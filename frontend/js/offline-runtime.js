@@ -3002,12 +3002,19 @@
             const source = result && result.work_id;
             const target = result && result.target_work_id;
             if (!source || !target) return false;
+            const kinds = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
+                'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-notes-state'];
+            // A read of either Work begun before the merge must not refill
+            // what is dropped below, so both move past it first.
+            [source, target].forEach(function (id) {
+                kinds.forEach(function (kind) {
+                    entityCoherence.set(entityKey(kind, id), currentEntityGeneration(kind, id) + 1);
+                });
+            });
             const gone = await reconcileDeletedWork({ work_id: source });
             prksOfflineMarkRecentChanged();
             if (!store || !await store.isAvailable()) return false;
-            const kept = await dropStaleEntities(['work', 'work-metadata-state', 'work-source-state',
-                'work-tag-options', 'work-people-state', 'work-folder-state', 'work-playlist-state',
-                'work-notes-state'].map(kind => [kind, target]));
+            const kept = await dropStaleEntities(kinds.map(kind => [kind, target]));
             return gone && kept;
         }
 

@@ -788,6 +788,29 @@ async function argumentPeopleGraphOptional() {
     'a failed people Graph label does not keep the row');
 }
 
+/* A merge MUST fence both Works before it drops them: a GET of either begun
+ * before the merge answered MUST NOT publish its pre-merge value after it. */
+async function mergedWorkReadOrdering() {
+    const ok = body => ({ ok: true, status: 200, json: async () => body });
+    for (const [kind, id] of [['work', 'T'], ['work-notes-state', 'T'], ['work', 'W']]) {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+            indexedDB: createFakeIndexedDBFactory() }));
+        let answer;
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            setTimeout: () => 0, clearTimeout: () => {},
+            prksRequest: () => new Promise(resolve => { answer = resolve; }) });
+        await cache.putEntity(kind, id, { id, private_notes: 'Before the merge' });
+        const read = offline.readThroughEntity(kind, id, '/api/test/' + id, {});
+        await later();
+        assert.equal(await offline.reconcileMergedWork({ work_id: 'W', target_work_id: 'T' }), true);
+        answer(ok({ id, private_notes: 'Before the merge' }));
+        await read;
+        await later();
+        assert.equal(await value(cache, kind, id), null,
+            kind + ' ' + id + ': a GET begun before the merge does not publish its older value');
+    }
+}
+
 /* A Playlist field ACK MUST fence the body before it reads it. A GET begun
  * before the server applied the edit MUST NOT publish its older body once the
  * ACK retires, and a body published after the ACK's read MUST NOT be
@@ -878,6 +901,7 @@ async function main() {
     await editBaseFence();
     await argumentPeopleGraphOptional();
     await playlistBodyOrdering();
+    await mergedWorkReadOrdering();
     console.log('All ' + runs + ' ACK projection write cases and ' + REPLAYS.length +
         ' replays passed (' + checks + ' checks)');
 }

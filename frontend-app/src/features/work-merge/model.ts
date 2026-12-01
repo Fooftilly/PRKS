@@ -82,13 +82,13 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
     }
     const kind = name.startsWith('note:') ? name.slice(5) : name
     const note = preview.notes[kind]
+    // The server counts code points, so the excerpt is measured the same way.
     const excerpt = (side: 'source' | 'target') => {
       if (!note) return ''
-      const { chars, excerpt: start } = note[side]
-      return chars > start.length ? `${start}… (the first ${start.length} of ${chars} characters)` : start
+      const { chars, excerpt: start, text } = note[side]
+      return start !== text ? `${start}… (the first ${Array.from(start).length} of ${chars} characters)` : start
     }
-    const partial = !!note && (note.source.chars > note.source.excerpt.length
-      || note.target.chars > note.target.excerpt.length)
+    const partial = !!note && (note.source.excerpt !== note.source.text || note.target.excerpt !== note.target.text)
     return {
       name,
       label: noteLabel(kind),
