@@ -2570,9 +2570,18 @@ function initWorkDetailRightPanelActions(work, ownerCtx) {
     const mergeBtn = panel.querySelector('.merge-work-btn');
     if (mergeBtn) {
         mergeBtn.addEventListener('click', () => {
-            if (typeof window.prksOpenWorkMerge === 'function') {
-                window.prksOpenWorkMerge({ id: String(work.id), title: work.title || '' }, { returnFocus: mergeBtn });
-            }
+            if (typeof window.prksOpenWorkMerge !== 'function') return;
+            const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
+            const generation = ctx && ctx.generation;
+            window.prksOpenWorkMerge({ id: String(work.id), title: work.title || '' }, {
+                returnFocus: mergeBtn,
+                opener: {
+                    tabId: ctx ? ctx.tabId : undefined,
+                    /* As deleteWork: the merge acts for this tab while it still shows this Work. */
+                    owns: () => typeof prksTabContextOwnsEntityRoute !== 'function' ||
+                        prksTabContextOwnsEntityRoute(ctx, generation, 'work', work.id, 'work'),
+                },
+            });
         });
     }
     const delBtn = panel.querySelector('.delete-work-btn');

@@ -452,6 +452,19 @@ const CASES = [
             for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
         },
     },
+    {
+        name: 'reconcileMergedWork',
+        targets: ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options', 'work-people-state',
+            'work-folder-state', 'work-playlist-state', 'work-notes-state']
+            .flatMap(kind => [[kind, 'W', 'drop'], [kind, 'T', 'drop']]),
+        async seed(cache) {
+            for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
+        },
+        run: offline => offline.reconcileMergedWork({ work_id: 'W', target_work_id: 'T' }),
+        async after(cache) {
+            for (const [kind, id] of this.targets) assert.equal(await value(cache, kind, id), null);
+        },
+    },
     /* ---- People and Person Groups ---- */
     {
         name: 'reconcileDeletedPerson',

@@ -43,6 +43,7 @@ interface MergeWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
+  prksOfflineReconcileMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
 }
 
 function runtime(): MergeWindow {
@@ -62,6 +63,22 @@ const busy = ref(false)
 let opening = 0
 let request = 0
 let pendingSource: { id: string, title: string } | null = null
+
+/** The tab that opened the dialog, and whether it still shows the source as it did then. */
+interface MergeOpener {
+  tabId?: string
+  owns: () => boolean
+}
+
+let opener: MergeOpener | null = null
+let pendingOpener: MergeOpener | null = null
+
+/** Whether the opening tab moved on; the dialog then closes and sends nothing. */
+function openerMovedOn(): boolean {
+  if (!opener || opener.owns()) return false
+  runtime().closeModals?.()
+  return true
+}
 
 interface TargetOption {
   key: string
@@ -92,7 +109,7 @@ function clearPreview(): void {
 
 async function loadPreview(targetId: string, keepNotice = false): Promise<void> {
   const from = source.value
-  if (!from) return
+  if (!from || openerMovedOn()) return
   clearPreview()
   if (!keepNotice) notice.value = ''
   error.value = ''
@@ -141,15 +158,23 @@ async function onMerge(): Promise<void> {
     error.value = mergeRefusalMessage('MERGE_CHOICE_REQUIRED')
     return
   }
+  if (openerMovedOn()) return
   const mine = opening
+  const owner = opener
   busy.value = true
   error.value = ''
   try {
     const merged = await mergeWork(from.id, plan.target.id, plan.plan_token, answers)
+    // Both Works' cached snapshots and every collection that shows them are
+    // stale now, whether or not this dialog is still open.
+    await runtime().prksOfflineReconcileMergedWork?.(merged).catch(() => false)
     if (mine !== opening) return
     busy.value = false
     runtime().closeModals?.()
-    runtime().prksNavigate?.(`#/works/${encodeURIComponent(merged.target_work_id)}`, { replace: true })
+    if (owner && !owner.owns()) return
+    runtime().prksNavigate?.(`#/works/${encodeURIComponent(merged.target_work_id)}`, {
+      replace: true, ...(owner?.tabId ? { tabId: owner.tabId } : {}),
+    })
   } catch (failure) {
     if (mine !== opening) return
     const code = failure instanceof PrksApiError ? failure.code : null
@@ -187,7 +212,9 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   opening += 1
   const mine = opening
   source.value = pendingSource
+  opener = pendingOpener
   pendingSource = null
+  pendingOpener = null
   setFieldValue(SEARCH_ID, '')
   clearPreview()
   error.value = ''
@@ -209,10 +236,18 @@ function closed(): void {
   clearPreview()
 }
 
-/** Opens the dialog for `work`, the file that goes away. */
-function openFor(work: { id: string, title?: string }, options?: { returnFocus?: HTMLElement | null }): void {
+/**
+ * Opens the dialog for `work`, the file that goes away. `opener` is the tab
+ * that asks: the preview and the merge are sent only while it still shows
+ * the source, and only that tab is navigated to the file kept.
+ */
+function openFor(
+  work: { id: string, title?: string },
+  options?: { returnFocus?: HTMLElement | null, opener?: MergeOpener },
+): void {
   pendingSource = { id: String(work.id), title: String(work.title || '') }
-  runtime().openModal?.(MODAL_ID, options)
+  pendingOpener = options?.opener ?? null
+  runtime().openModal?.(MODAL_ID, options?.returnFocus === undefined ? undefined : { returnFocus: options.returnFocus })
 }
 
 onMounted(() => {

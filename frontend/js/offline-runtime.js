@@ -2992,6 +2992,26 @@
         }
 
         /**
+         * A Work merged into another (the online merge route).
+         *
+         * The source is gone as a deleted Work is. The target took its
+         * Versions, tags, people, notes, Folder, Playlist and opened time,
+         * so its snapshots are dropped too and Recent is staled.
+         */
+        async function reconcileMergedWork(result) {
+            const source = result && result.work_id;
+            const target = result && result.target_work_id;
+            if (!source || !target) return false;
+            const gone = await reconcileDeletedWork({ work_id: source });
+            prksOfflineMarkRecentChanged();
+            if (!store || !await store.isAvailable()) return false;
+            const kept = await dropStaleEntities(['work', 'work-metadata-state', 'work-source-state',
+                'work-tag-options', 'work-people-state', 'work-folder-state', 'work-playlist-state',
+                'work-notes-state'].map(kind => [kind, target]));
+            return gone && kept;
+        }
+
+        /**
          * A Work this device constructed that the server has accepted.
          *
          * Mirrors the online create coherence publish: folders always, browse
@@ -3965,6 +3985,7 @@
             reconcileMergedTag,
             reconcileCreatedWork,
             reconcileDeletedWork,
+            reconcileMergedWork,
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
@@ -4261,6 +4282,7 @@
         prksOfflineReconcileMergedTag: result => production.reconcileMergedTag(result),
         prksOfflineReconcileCreatedWork: result => production.reconcileCreatedWork(result),
         prksOfflineReconcileDeletedWork: result => production.reconcileDeletedWork(result),
+        prksOfflineReconcileMergedWork: result => production.reconcileMergedWork(result),
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),

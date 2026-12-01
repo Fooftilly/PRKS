@@ -610,6 +610,8 @@ interface PrksClassicGlobals {
   prksOfflineNoteRequestSuccess?: unknown
   prksOfflinePeopleFetch?: unknown
   prksOfflineRuntimeGeneration?: unknown
+  /** Published by `offline-runtime.js`: drops both merged Works' snapshots and stales what shows them. */
+  prksOfflineReconcileMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
   prksOfflineWorksBrowseFetch?: unknown
   prksPersonCanonicalName?: (person: import('./src/features/create-forms/new-file/runtime').PersonRow) => string
@@ -749,7 +751,10 @@ interface PrksVueGlobals {
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail. */
-  prksOpenWorkMerge?: (work: { id: string, title?: string }, options?: { returnFocus?: HTMLElement | null }) => void
+  prksOpenWorkMerge?: (
+    work: { id: string, title?: string },
+    options?: { returnFocus?: HTMLElement | null, opener?: { tabId?: string, owns: () => boolean } },
+  ) => void
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
   prksCitations?: import('./src/features/citations/session').CitationsBridge

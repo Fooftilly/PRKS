@@ -415,6 +415,39 @@ class WorkMergeRedirectTests(unittest.TestCase):
         }""", arg=WORK_A_TITLE)
 
 
+    def test_a_merge_dialog_whose_tab_went_back_sends_nothing(self):
+        server, page, context = _start(self, seed_library)
+        source, target = server.ids["work_b"], server.ids["work_a"]
+        page.wait_for_function("() => typeof window.prksOpenWorkMerge === 'function'")
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", target)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=source)
+        a._open_details_drawer_if_tiled(page)
+        advanced = page.locator(".work-details-advanced")
+        if advanced.get_attribute("open") is None:
+            advanced.locator("summary").click()
+        page.locator(".merge-work-btn").click()
+        page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
+        sent = []
+        page.on("request", lambda request: sent.append(request.url) if "/merge" in request.url else None)
+
+        page.evaluate("() => history.back()")
+        page.wait_for_function("""id => {
+            const ctx = prksGetFocusedTabContext();
+            const work = ctx && ctx.getEntity('work');
+            return location.hash === '#/works/' + encodeURIComponent(id) && !!work && work.id === id;
+        }""", arg=target)
+        page.evaluate("""id => {
+            const row = document.querySelector('#work-merge-target-results [data-work-id="' + id + '"]');
+            row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        }""", target)
+        page.wait_for_function("() => document.getElementById('work-merge-modal').classList.contains('hidden')")
+        self.assertEqual(sent, [])
+        status = _api(page, "GET", "/api/works/%s" % source)
+        self.assertEqual((status["status"], status["body"]["id"]), (200, source))
+
+
 class ResearchAckFenceTests(unittest.TestCase):
     """The ACK says the references are pending while the reindex is held (§8.4).
 

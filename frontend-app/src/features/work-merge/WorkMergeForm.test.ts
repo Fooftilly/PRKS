@@ -11,6 +11,7 @@ interface StubWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: unknown) => void
   prksNavigate?: (hash: string, options?: unknown) => void
+  prksOfflineReconcileMergedWork?: (result: unknown) => Promise<boolean>
 }
 
 const SOURCE = { id: 'W-AAAAAAAA', title: 'Draft copy' }
@@ -32,9 +33,9 @@ function confirm(): HTMLButtonElement {
   return document.getElementById('work-merge-confirm-btn') as HTMLButtonElement
 }
 
-async function open(): Promise<void> {
+async function open(opener?: { tabId?: string, owns: () => boolean }): Promise<void> {
   const form = wrapper!.vm as unknown as Form
-  window.prksOpenWorkMerge?.(SOURCE)
+  window.prksOpenWorkMerge?.(SOURCE, opener ? { opener } : undefined)
   await form.prepare(() => true)
   const search = document.getElementById('work-merge-target-search') as HTMLInputElement
   search.dispatchEvent(new Event('focus'))
@@ -69,6 +70,7 @@ beforeEach(() => {
   w.closeModals = vi.fn()
   w.openModal = vi.fn()
   w.prksNavigate = vi.fn()
+  w.prksOfflineReconcileMergedWork = vi.fn(async () => true)
   wrapper = mount(WorkMergeForm, { attachTo: '#host' })
 })
 
@@ -81,6 +83,7 @@ afterEach(() => {
   delete w.closeModals
   delete w.openModal
   delete w.prksNavigate
+  delete w.prksOfflineReconcileMergedWork
   document.body.innerHTML = ''
 })
 
@@ -116,6 +119,9 @@ describe('Merge dialog', () => {
       plan_token: 'a'.repeat(64),
       choices: { folder: 'target', 'note:research': 'both', 'version:MF-11111111:title': 'target' },
     })
+    expect(stubs().prksOfflineReconcileMergedWork).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    })
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
   })
@@ -133,6 +139,79 @@ describe('Merge dialog', () => {
     expect(document.querySelector('.prks-work-merge')?.textContent).toContain('changed since this preview')
     expect(document.querySelector('[data-merge-choice="folder"]')).not.toBeNull()
     expect(confirm().disabled).toBe(true)
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('reconciles both Works after a merge even when the dialog was opened again meanwhile', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    await open()
+    answer(new Response(JSON.stringify({
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    }), { status: 200 }))
+    await flush()
+    expect(stubs().prksOfflineReconcileMergedWork).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    })
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('navigates only the tab that opened it, while it still shows the source', async () => {
+    await open({ tabId: 'tab-2', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 200, body: {
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-2' })
+  })
+
+  it('sends no preview once the opening tab moved on', async () => {
+    let owns = true
+    await open({ tabId: 'tab-1', owns: () => owns })
+    owns = false
+    await pick(TARGET.id)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(stubs().closeModals).toHaveBeenCalled()
+  })
+
+  it('sends no merge once the opening tab moved on during the preview', async () => {
+    let owns = true
+    await open({ tabId: 'tab-1', owns: () => owns })
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    await pick(TARGET.id)
+    owns = false
+    answer(new Response(JSON.stringify(previewPayload({ choices: [] })), { status: 200 }))
+    await flush()
+    confirm().click()
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(stubs().closeModals).toHaveBeenCalled()
+  })
+
+  it('reconciles but navigates nothing when the opening tab moved on during the merge', async () => {
+    let owns = true
+    await open({ tabId: 'tab-1', owns: () => owns })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    owns = false
+    answer(new Response(JSON.stringify({
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    }), { status: 200 }))
+    await flush()
+    expect(stubs().prksOfflineReconcileMergedWork).toHaveBeenCalled()
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
