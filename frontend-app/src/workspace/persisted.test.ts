@@ -50,6 +50,12 @@ describe('parsePersistedWorkspace', () => {
     expect(layout.secondaryTree).toEqual(stored().secondaryTree)
   })
 
+  it('refuses a deeply nested value without overflowing the stack', () => {
+    let deep: Record<string, unknown> = { type: 'leaf', tabId: 'tab-2' }
+    for (let i = 0; i < 100_000; i += 1) deep = { type: 'split', axis: 'left-right', ratio: 0.5, first: deep, second: { type: 'leaf', tabId: 'tab-3' } }
+    expect(parsePersistedWorkspace({ ...stored(), secondaryTree: deep })).toEqual({ ok: false, reason: 'malformed' })
+  })
+
   it('accepts a layout without a focused pane', () => {
     const raw = stored()
     delete raw.focusedTabId

@@ -1005,6 +1005,14 @@ async function run() {
     farFuture.savedAt = Number.MAX_SAFE_INTEGER;
     const farFutureText = JSON.stringify(farFuture);
     store.store[PREFIX + 'ws-farfut1'] = farFutureText;
+    const deepRecord = JSON.parse(farFutureText);
+    deepRecord.id = 'ws-deep001';
+    deepRecord.savedAt = 1;
+    let deepTree = '{"type":"leaf","tabId":"tab-2"}';
+    for (let i = 0; i < 20000; i++) deepTree = '{"type":"split","first":' + deepTree + '}';
+    deepRecord.workspace.secondaryTree = '@TREE@';
+    const deepText = JSON.stringify(deepRecord).replace('"@TREE@"', deepTree);
+    store.store[PREFIX + 'ws-deep001'] = deepText;
     store.store[KEY] = autosaveText;
     assertEq('unreadable named values are not listed', persist.prksListNamedWorkspaces().length, 3);
     assert(
@@ -1012,10 +1020,15 @@ async function run() {
         persist.prksListNamedWorkspaces().every(function (w) { return !isNaN(new Date(w.savedAt).getTime()); })
     );
     assertEq('unreadable named value reads null', persist.prksReadNamedWorkspace('ws-future1'), null);
-    persist.prksSaveNamedWorkspace('Another', liveB);
+    assert('save works beside a deeply nested value', persist.prksSaveNamedWorkspace('Another', liveB).ok);
+    assert(
+        'list works beside a deeply nested value',
+        persist.prksListNamedWorkspaces().some(function (w) { return w.name === 'Another'; })
+    );
     assertEq('unreadable named value kept', store.getItem(PREFIX + 'ws-broken1'), '{not-json');
     assertEq('unknown-version named value kept', JSON.parse(store.getItem(PREFIX + 'ws-future1')).version, 9);
     assertEq('out-of-range named value kept', store.getItem(PREFIX + 'ws-farfut1'), farFutureText);
+    assertEq('deeply nested named value kept', store.getItem(PREFIX + 'ws-deep001'), deepText);
     assertEq('named reads never touch the autosave', store.getItem(KEY), autosaveText);
 
     const deleted = persist.prksDeleteNamedWorkspace(dup.workspace.id);

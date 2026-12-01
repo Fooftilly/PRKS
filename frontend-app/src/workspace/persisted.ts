@@ -137,10 +137,22 @@ function cleanIcon(value: unknown): string {
   return typeof value === 'string' && ICON_RE.test(value) ? value : ''
 }
 
-function hasRuntimeKey(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(hasRuntimeKey)
-  if (!isPlain(value)) return false
-  return Object.keys(value).some((key) => RUNTIME_KEYS[key] === true || hasRuntimeKey(value[key]))
+/** A stored layout nests a few levels per pane; anything deeper did not come from this model. */
+const MAX_STORED_DEPTH = 64
+
+/** True for a runtime key at any depth, or nesting deeper than any stored layout. */
+function unstorableShape(value: unknown): boolean {
+  const pending: [unknown, number][] = [[value, 0]]
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const [node, depth] = next
+    if (!Array.isArray(node) && !isPlain(node)) continue
+    if (depth > MAX_STORED_DEPTH) return true
+    for (const [key, child] of Object.entries(node)) {
+      if (!Array.isArray(node) && RUNTIME_KEYS[key] === true) return true
+      pending.push([child, depth + 1])
+    }
+  }
+  return false
 }
 
 function tabOut(id: string, route: string, title: unknown, icon: unknown): PersistedTab {
@@ -236,7 +248,7 @@ export function parsePersistedWorkspace(raw: unknown, checks: PersistedRouteChec
   if (!isPersistedTabId(raw.mainTabId)) return MALFORMED
   if (raw.mode !== 'stacked' && raw.mode !== 'tiled') return MALFORMED
   if (!isRatio(raw.mainSplitRatio)) return MALFORMED
-  if (hasRuntimeKey(raw)) return MALFORMED
+  if (unstorableShape(raw)) return MALFORMED
 
   const byId = new Map<string, PersistedTab>()
   for (const tab of raw.tabs as unknown[]) {

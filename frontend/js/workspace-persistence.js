@@ -93,8 +93,12 @@
     }
 
     function prksValidateWorkspaceSnapshot(raw) {
-        const result = model.parsePersistedWorkspace(raw, ROUTE_CHECKS);
-        return result.ok ? result.value : null;
+        try {
+            const result = model.parsePersistedWorkspace(raw, ROUTE_CHECKS);
+            return result.ok ? result.value : null;
+        } catch (_e) {
+            return null;
+        }
     }
 
     function prksRehydrateWorkspaceTree(node) {
@@ -273,8 +277,12 @@
         } catch (_e) {
             return null;
         }
-        const result = model.parseNamedWorkspace(raw, ROUTE_CHECKS);
-        return result.ok ? result.value : null;
+        try {
+            const result = model.parseNamedWorkspace(raw, ROUTE_CHECKS);
+            return result.ok ? result.value : null;
+        } catch (_e) {
+            return null;
+        }
     }
 
     function namedKeys(store) {
