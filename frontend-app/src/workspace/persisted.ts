@@ -22,7 +22,6 @@ const MAX_ROUTE = 2048
 const TAB_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 const ICON_RE = /^[a-z0-9-]{1,40}$/i
 const NAMED_ID_RE = /^ws-[a-z0-9]{4,40}$/
-const AXES: Readonly<Record<string, SplitAxis>> = { 'left-right': 'left-right', 'top-bottom': 'top-bottom' }
 // Runtime-only fields. A stored value carrying one did not come from this model.
 const RUNTIME_KEYS: Readonly<Record<string, true>> = {
   generation: true,
@@ -229,8 +228,8 @@ function parseTree(node: unknown, seen: Set<string>): PersistedPaneNode | null {
     return { type: 'leaf', tabId: node.tabId }
   }
   if (node.type !== 'split') return null
-  const axis = AXES[String(node.axis)]
-  if (!axis || !isRatio(node.ratio)) return null
+  const axis = node.axis
+  if ((axis !== 'left-right' && axis !== 'top-bottom') || !isRatio(node.ratio)) return null
   const first = parseTree(node.first, seen)
   const second = first ? parseTree(node.second, seen) : null
   if (!first || !second) return null

@@ -1031,6 +1031,49 @@ async function run() {
     assertEq('deeply nested named value kept', store.getItem(PREFIX + 'ws-deep001'), deepText);
     assertEq('named reads never touch the autosave', store.getItem(KEY), autosaveText);
 
+    /* A split axis is one of two strings; nothing else reaches the list. */
+    function axisRecordText(id, name, axis) {
+        return JSON.stringify({
+            version: 1,
+            id: id,
+            name: name,
+            savedAt: 1,
+            workspace: {
+                version: 1,
+                tabs: [
+                    { id: 'tab-1', route: '#/folders', title: 'Folders' },
+                    { id: 'tab-2', route: '#/works/W-1', title: 'Paper' },
+                    { id: 'tab-3', route: '#/works/W-2', title: 'Book' },
+                ],
+                mainTabId: 'tab-1',
+                secondaryTree: {
+                    type: 'split',
+                    axis: axis,
+                    ratio: 0.5,
+                    first: { type: 'leaf', tabId: 'tab-2' },
+                    second: { type: 'leaf', tabId: 'tab-3' },
+                },
+                mode: 'tiled',
+                mainSplitRatio: 0.5,
+            },
+        });
+    }
+    const axisTexts = {
+        'ws-axisok1': axisRecordText('ws-axisok1', 'Axis ok', 'top-bottom'),
+        'ws-axisbad1': axisRecordText('ws-axisbad1', 'Axis inherited', 'constructor'),
+        'ws-axisbad2': axisRecordText('ws-axisbad2', 'Axis array', ['top-bottom']),
+    };
+    Object.keys(axisTexts).forEach(function (id) {
+        store.store[PREFIX + id] = axisTexts[id];
+    });
+    const axisNames = persist.prksListNamedWorkspaces().map(function (w) { return w.name; });
+    assert('a valid axis is listed', axisNames.indexOf('Axis ok') !== -1, axisNames.join(','));
+    assert('an inherited-name axis is not listed', axisNames.indexOf('Axis inherited') === -1);
+    assert('a non-string axis is not listed', axisNames.indexOf('Axis array') === -1);
+    assertEq('inherited-name axis value kept', store.getItem(PREFIX + 'ws-axisbad1'), axisTexts['ws-axisbad1']);
+    assertEq('non-string axis value kept', store.getItem(PREFIX + 'ws-axisbad2'), axisTexts['ws-axisbad2']);
+    delete store.store[PREFIX + 'ws-axisok1'];
+
     const deleted = persist.prksDeleteNamedWorkspace(dup.workspace.id);
     assert('named delete ok', deleted.ok && persist.prksReadNamedWorkspace(dup.workspace.id) === null);
     assertEq('named delete missing', persist.prksDeleteNamedWorkspace(dup.workspace.id).error, 'not_found');

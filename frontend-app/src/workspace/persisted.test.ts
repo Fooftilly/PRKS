@@ -98,6 +98,8 @@ describe('parsePersistedWorkspace', () => {
     ['a leaf that is not a tab', { secondaryTree: { type: 'leaf', tabId: 'tab-9' } }],
     ['a ratio above one', { mainSplitRatio: 1.5 }],
     ['an unknown axis', { secondaryTree: { ...(stored().secondaryTree as object), axis: 'diagonal' } }],
+    ['an inherited property name as axis', { secondaryTree: { ...(stored().secondaryTree as object), axis: 'constructor' } }],
+    ['a non-string axis', { secondaryTree: { ...(stored().secondaryTree as object), axis: ['top-bottom'] } }],
     ['a focus that is not a tab', { focusedTabId: 'tab-9' }],
     ['runtime state', { tabs: [{ id: 'tab-1', route: '#/folders', history: ['#/folders'] }] }],
   ])('refuses %s', (_label, patch) => {

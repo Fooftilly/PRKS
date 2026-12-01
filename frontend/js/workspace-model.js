@@ -23,7 +23,7 @@ var prksWorkspaceModel = (function(exports) {
 	* Unchanged subtrees are returned by reference so host reconciliation can key
 	* off tab id / split id rather than object identity.
 	*/
-	var AXES$1 = {
+	var AXES = {
 		"left-right": true,
 		"top-bottom": true
 	};
@@ -259,7 +259,7 @@ var prksWorkspaceModel = (function(exports) {
 				if (!record.id) errors.push("split missing id at " + path);
 				else if (seenSplitIds[String(record.id)]) errors.push("duplicate split id " + String(record.id) + " at " + path);
 				else seenSplitIds[String(record.id)] = true;
-				if (!AXES$1[String(record.axis)]) errors.push("invalid axis " + String(record.axis) + " at " + path);
+				if (!AXES[String(record.axis)]) errors.push("invalid axis " + String(record.axis) + " at " + path);
 				const ratio = record.ratio;
 				if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) errors.push("invalid ratio " + String(ratio) + " at " + path);
 				if (!record.first || !record.second) {
@@ -952,10 +952,6 @@ var prksWorkspaceModel = (function(exports) {
 	var TAB_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 	var ICON_RE = /^[a-z0-9-]{1,40}$/i;
 	var NAMED_ID_RE = /^ws-[a-z0-9]{4,40}$/;
-	var AXES = {
-		"left-right": "left-right",
-		"top-bottom": "top-bottom"
-	};
 	var RUNTIME_KEYS = {
 		generation: true,
 		mounted: true,
@@ -1088,8 +1084,8 @@ var prksWorkspaceModel = (function(exports) {
 			};
 		}
 		if (node.type !== "split") return null;
-		const axis = AXES[String(node.axis)];
-		if (!axis || !isRatio(node.ratio)) return null;
+		const axis = node.axis;
+		if (axis !== "left-right" && axis !== "top-bottom" || !isRatio(node.ratio)) return null;
 		const first = parseTree(node.first, seen);
 		const second = first ? parseTree(node.second, seen) : null;
 		if (!first || !second) return null;
