@@ -149,7 +149,12 @@
                 else await store.recoverLapsedClaim(op.op_id, now());
             }
             clearTimeout(leaseTimer);
-            if (next !== Infinity) leaseTimer = setTimeout(wake, next - now() + Math.random() * 500);
+            if (next !== Infinity) leaseTimer = setTimeout(leaseDue, next - now() + Math.random() * 500);
+        }
+        // wake() drops a call while a drain runs, so a lease that lapses mid-send retries.
+        function leaseDue() {
+            if (running) { leaseTimer = setTimeout(leaseDue, 250); return; }
+            void wake();
         }
         /* The server's `sync_operations` ledger is the durable idempotency
          * history; the browser keeps no record of completed operations. A

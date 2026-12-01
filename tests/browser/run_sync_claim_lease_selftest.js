@@ -178,12 +178,36 @@ async function lockedStartupRecoversAll() {
     assert.equal(await a.store.getOperation(op.op_id), null);
 }
 
+/* A lease that lapses while the tab is busy sending something else is still
+ * recovered once that send settles. */
+async function leaseLapsesDuringSend() {
+    const w = world();
+    const a = w.tab('A');
+    const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+    a.runtime.stop();
+    w.clock.now = (await a.store.getOperation(op.op_id)).claim_until - 20;
+    const b = w.tab('B');
+    const person = await b.store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    void b.runtime.wake();
+    await waitFor(() => b.calls.length === 1, 'B sends the Person');
+    w.clock.now += MINUTES;
+    await new Promise(resolve => setTimeout(resolve, 700));
+    b.calls[0].resolve(ok(personAck(person)));
+    for (let i = 0; i < 150 && b.calls.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(b.calls.length, 2, 'the lapsed claim is recovered after the busy send');
+    assert.equal(w.sent[2].op_id, op.op_id);
+    b.runtime.stop();
+}
+
 async function main() {
     await liveClaimIsNotTaken();
     await deadClaimIsRecovered();
     await lostClaimAcksLate();
     await lostClaimFailsLate();
     await lockedStartupRecoversAll();
+    await leaseLapsesDuringSend();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
 
