@@ -379,34 +379,29 @@
                         // Sent under the epoch it was made under, never the page's latest.
                         const headers = { 'Content-Type': 'application/json' };
                         if (op.library_epoch) headers[EPOCH_HEADER] = op.library_epoch;
-                        const sending = deps.request('/api/sync/operations', {
+                        const exchange = deps.request('/api/sync/operations', {
                             method: 'POST', headers,
                             body: JSON.stringify(Object.fromEntries(fields.map(k => [k, op[k]]))), signal: controller.signal,
+                        }).then(async res => ({ res, body: res.status >= 500 ? null : await res.json().catch(() => null) }));
+                        let sent = false;
+                        void exchange.then(() => {}, () => {}).then(async () => {
+                            sent = true;
+                            if (abandoned !== exchange) return;
+                            abandoned = null;
+                            try {
+                                await store.updateOperationSyncState(op.op_id,
+                                    { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
+                            } catch (_) {
+                                // The next drain re-arms the lease scan for the claim left behind.
+                                if (!stopped) schedule(5000);
+                                return;
+                            }
+                            emit();
+                            if (!stopped) schedule(0);
                         });
-                        let live = null;
-                        const watch = work => {
-                            live = work;
-                            void work.then(() => {}, () => {}).then(async () => {
-                                if (live === work) live = null;
-                                if (abandoned !== work) return;
-                                abandoned = null;
-                                try {
-                                    await store.updateOperationSyncState(op.op_id,
-                                        { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
-                                } catch (_) {
-                                    // The next drain re-arms the lease scan for the claim left behind.
-                                    if (!stopped) schedule(5000);
-                                    return;
-                                }
-                                emit();
-                                if (!stopped) schedule(0);
-                            });
-                            return work;
-                        };
-                        deadline.catch(() => { abandoned = live; });
-                        response = await Promise.race([watch(sending), deadline]);
+                        deadline.catch(() => { if (!sent) abandoned = exchange; });
+                        ({ res: response, body: data } = await Promise.race([exchange, deadline]));
                         if (response.status >= 500) throw new Error('server_unavailable');
-                        data = await Promise.race([watch(response.json().catch(() => null)), deadline]);
                     } finally { clearTimeout(timeout); }
                     const heldBy = admissionHold(response, data);
                     if (heldBy) {

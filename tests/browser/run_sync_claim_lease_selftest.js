@@ -322,6 +322,33 @@ async function oneStalledBodyAtATime() {
     } finally { globalThis.setTimeout = realSetTimeout; }
 }
 
+/* Headers that arrive after the deadline still leave their body outstanding. */
+async function lateHeadersStalledBody() {
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
+    try {
+        const w = world();
+        const a = w.tab('A');
+        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+        void a.runtime.wake();
+        await waitFor(() => a.calls.length === 1, 'A sends');
+        await new Promise(resolve => realSetTimeout(resolve, 100));
+        let finishBody;
+        a.calls[0].resolve({ ok: true, status: 200, json: () => new Promise(resolve => { finishBody = resolve; }) });
+        for (let i = 0; i < 3; i++) {
+            w.clock.now += 10 * 1000;
+            await wakeSettled(a.runtime);
+        }
+        assert.equal(a.calls.length, 1, 'no second POST while the late body is outstanding');
+        assert.equal(typeof finishBody, 'function', 'the late response body is read');
+        finishBody(tagAck);
+        await waitFor(() => a.calls.length === 2, 'A retries once the late body settles');
+        a.calls[1].resolve(ok(tagAck));
+        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+        a.runtime.stop();
+    } finally { globalThis.setTimeout = realSetTimeout; }
+}
+
 /* A failed write when the stalled request settles still leaves a wake that
  * recovers the claim. */
 async function lateSettlementWriteFails() {
@@ -402,6 +429,7 @@ async function main() {
     await stalledTransport();
     await oneStalledRequestAtATime();
     await oneStalledBodyAtATime();
+    await lateHeadersStalledBody();
     await lateSettlementWriteFails();
     await lockHeldThroughSlowRequest();
     console.log('All ' + checks + ' sync claim lease checks passed');
