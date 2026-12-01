@@ -294,6 +294,34 @@ async function oneStalledRequestAtATime() {
     } finally { globalThis.setTimeout = realSetTimeout; }
 }
 
+/* A response whose body never arrives counts as outstanding too. */
+async function oneStalledBodyAtATime() {
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
+    try {
+        const w = world();
+        const a = w.tab('A');
+        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+        void a.runtime.wake();
+        await waitFor(() => a.calls.length === 1, 'A sends');
+        let finishBody;
+        a.calls[0].resolve({ ok: true, status: 200, json: () => new Promise(resolve => { finishBody = resolve; }) });
+        await new Promise(resolve => realSetTimeout(resolve, 100));
+        for (let i = 0; i < 3; i++) {
+            w.clock.now += 10 * 1000;
+            await wakeSettled(a.runtime);
+        }
+        assert.equal(a.calls.length, 1, 'no second POST while the first body is outstanding');
+        assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing', 'the stalled body keeps the claim');
+        finishBody(tagAck);
+        await waitFor(() => a.calls.length === 2, 'A retries once the stalled body settles');
+        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id]);
+        a.calls[1].resolve(ok(tagAck));
+        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+        a.runtime.stop();
+    } finally { globalThis.setTimeout = realSetTimeout; }
+}
+
 /* The Web Lock is held while a request is live, however slow: releasing it
  * would let another tab send the same operation beside it. */
 async function lockHeldThroughSlowRequest() {
@@ -339,6 +367,7 @@ async function main() {
     await reclaimBeforeRecovery();
     await stalledTransport();
     await oneStalledRequestAtATime();
+    await oneStalledBodyAtATime();
     await lockHeldThroughSlowRequest();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
