@@ -45,12 +45,24 @@ class BibtexTests(unittest.TestCase):
         self.assertEqual(entry.fields, {
             "title": "The DNA of Östberg & Co",
             "author_text": "Doe, Jane; World Health Organization; Smíth, John",
-            "journal": "Nature", "year": "2020", "published_date": "2020-03", "volume": "3",
+            "journal": "Nature", "year": "2020", "volume": "3",
             "issue": "4", "pages": "1--10", "doi": "10.1000/ABC_x",
             "source_url": "https://example.org/a%20b", "urldate": "2024-05-06",
             "abstract": "First line wrapped.\n\nSecond paragraph.", "doc_type": "article",
         })
-        self.assertEqual(entry.skipped, ("keywords",))
+        self.assertEqual(entry.skipped, ("keywords", "month"))
+
+    def test_a_whole_date_is_the_published_date_and_a_partial_one_the_year(self) -> None:
+        for date, year, fields in (("2020-03-05", None, {"published_date": "2020-03-05"}),
+                                   ("2020-03-05", "2020", {"published_date": "2020-03-05", "year": "2020"}),
+                                   ("2020-03", None, {"year": "2020-03"}),
+                                   ("2020/2021", None, {"year": "2020/2021"}),
+                                   ("2020-02-30", None, {"year": "2020-02-30"})):
+            with self.subTest(date=date, year=year):
+                written = f"@misc{{k, title={{T}}, date={{{date}}}" + (f", year={{{year}}}" if year else "") + "}"
+                entry = only(parse_bibtex(written))
+                self.assertEqual({k: v for k, v in entry.fields.items() if k not in ("title", "doc_type")}, fields)
+        self.assertEqual(only(parse_bibtex("@misc{k, title={T}, year=2020, date={2020-03}}")).skipped, ("date",))
 
     def test_strings_quotes_concatenation_and_parentheses(self) -> None:
         entry = only(parse_bibtex(
@@ -179,6 +191,10 @@ class RisTests(unittest.TestCase):
         self.assertIn("no ER line before the next TY", result.errors[1].message)
         self.assertEqual(result.errors[2].message, "The entry has no title.")
         self.assertIn("file ends inside it", result.errors[3].message)
+
+    def test_only_a_whole_day_is_a_published_date(self) -> None:
+        entry = only(parse_ris("TY  - GEN\nTI  - T\nPY  - 2020/05//\nDA  - 2020/13/01\nER  -\n"))
+        self.assertEqual((entry.fields, entry.skipped), ({"title": "T", "year": "2020", "doc_type": "misc"}, ("DA",)))
 
     def test_crlf_bom_and_blank_lines(self) -> None:
         entry = only(parse_ris("﻿TY  - GEN\r\n\r\nTI  - T\r\nER  - \r\n"))

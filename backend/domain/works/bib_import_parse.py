@@ -108,11 +108,17 @@ _MONTHS = {name.lower(): index for index, name in enumerate(calendar.month_name)
 _MONTHS.update({name.lower(): index for index, name in enumerate(calendar.month_abbr) if name})
 
 
-def _month(text: str) -> Optional[int]:
-    text = text.strip().rstrip(".").lower()
-    if text.isdigit() and 1 <= int(text) <= 12:
-        return int(text)
-    return _MONTHS.get(text)
+_ISO_DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+
+def _full_date(year: str, month: str, day: str) -> str:
+    """``YYYY-MM-DD`` when the parts name a calendar day, else ""."""
+    if not (year.isdigit() and len(year) == 4 and month.isdigit() and day.isdigit()):
+        return ""
+    y, m, d = int(year), int(month), int(day)
+    if not 1 <= m <= 12 or not 1 <= d <= calendar.monthrange(y, m)[1]:
+        return ""
+    return f"{y:04d}-{m:02d}-{d:02d}"
 
 
 # -- TeX text -------------------------------------------------------------------------
@@ -252,7 +258,7 @@ _BIB_DOC_TYPES = {
     "suppcollection": "incollection", "inreference": "incollection", "mvproceedings": "proceedings",
 }
 _BIB_TEXT_FIELDS = {
-    "title": "title", "year": "year", "date": "published_date", "publisher": "publisher",
+    "title": "title", "year": "year", "publisher": "publisher",
     "edition": "edition", "journal": "journal", "journaltitle": "journal", "volume": "volume",
     "number": "issue", "issue": "issue", "pages": "pages", "isbn": "isbn", "urldate": "urldate",
     "abstract": "abstract",
@@ -415,14 +421,16 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
         if target is None or target in fields:
             continue
         fields[target] = text(name)
-    if "month" in seen and "published_date" not in fields:
-        used.add("month")
-        month = _month(_tex_text(seen["month"], keep_paragraphs=False))
-        year = fields.get("year", "")
-        if month and re.fullmatch(r"\d{4}", year):
-            fields["published_date"] = f"{year}-{month:02d}"
-        else:
-            used.discard("month")
+    if "date" in seen:
+        # A whole day is the published date; a year, a month or a range is what Year holds.
+        date = _tex_text(seen["date"], keep_paragraphs=False)
+        whole = _ISO_DATE_RE.fullmatch(date)
+        if whole and _full_date(*whole.groups()):
+            used.add("date")
+            fields["published_date"] = date
+        elif "year" not in fields and re.match(r"\d{4}", date):
+            used.add("date")
+            fields["year"] = date
     if entry_type.lower() == "thesis" and "type" in seen:
         used.add("type")
     fields["doc_type"] = _bib_doc_type(entry_type, _tex_text(seen.get("type", ""), keep_paragraphs=False))
@@ -522,16 +530,12 @@ _RIS_DATE_RE = re.compile(r"^(\d{4})(?:/(\d{0,2})(?:/(\d{0,2})(?:/.*)?)?)?$")
 
 
 def _ris_date(value: str) -> tuple[str, str]:
-    """``(year, ISO date or "")`` of a ``YYYY/MM/DD/other`` RIS date."""
+    """``(year, YYYY-MM-DD or "")`` of a ``YYYY/MM/DD/other`` RIS date."""
     match = _RIS_DATE_RE.match(value.strip())
     if not match:
         return value.strip(), ""
-    year, month, day = match.group(1), match.group(2) or "", match.group(3) or ""
-    if not month or not 1 <= int(month) <= 12:
-        return year, ""
-    if not day or not 1 <= int(day) <= calendar.monthrange(int(year), int(month))[1]:
-        return year, f"{year}-{int(month):02d}"
-    return year, f"{year}-{int(month):02d}-{int(day):02d}"
+    year = match.group(1)
+    return year, _full_date(year, match.group(2) or "", match.group(3) or "")
 
 
 @dataclass
@@ -572,7 +576,11 @@ def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
             if date:
                 fields.setdefault("published_date", date)
         elif tag == "DA":
-            fields["published_date"] = _ris_date(first)[1] or first
+            date = _ris_date(first)[1]
+            if date:
+                fields["published_date"] = date
+            else:
+                skipped.append(tag)
         elif tag == "Y2":
             fields["urldate"] = _ris_date(first)[1] or first
         elif tag in ("AB", "N2"):
