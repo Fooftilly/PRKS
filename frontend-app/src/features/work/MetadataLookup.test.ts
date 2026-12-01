@@ -84,6 +84,27 @@ describe('MetadataLookup', () => {
     expect(wrapper.find('[data-metadata-lookup-review]').exists()).toBe(false)
   })
 
+  it('drops an answer, or a review, once the identifier changes', async () => {
+    let release: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve })))
+    const wrapper = mountLookup()
+    await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+    await wrapper.setProps({ value: '10.1000/other' })
+    release(answer(200, FOUND))
+    await flushPromises()
+    expect(wrapper.find('[data-metadata-lookup-review]').exists()).toBe(false)
+    expect(wrapper.find('[data-metadata-lookup-error]').exists()).toBe(false)
+    expect(wrapper.get('[data-metadata-lookup-run]').attributes('disabled')).toBeUndefined()
+
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, FOUND)))
+    await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-metadata-lookup-review]').exists()).toBe(true)
+    await wrapper.setProps({ value: '10.1000/third' })
+    expect(wrapper.find('[data-metadata-lookup-review]').exists()).toBe(false)
+    expect(wrapper.emitted('apply')).toBeUndefined()
+  })
+
   it('shows the server refusal', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(404, { error: 'Crossref has no record of this DOI.', code: 'LOOKUP_NOT_FOUND' })))
     const wrapper = mountLookup()

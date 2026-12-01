@@ -570,12 +570,13 @@ def lookup(req: Request) -> Response:
     value = data.get("value") if isinstance(data, dict) else None
     if not isinstance(kind, str) or not isinstance(value, str):
         return json_response(req, 400, {"error": "Send kind and value.", "code": "invalid_request"})
+    label = kind if kind in metadata_lookup.SERVICES else "other"  # the body is the person's text
     try:
         found = metadata_lookup.lookup(kind, value)
     except metadata_lookup.LookupRefused as refused:
-        LOGGER.info("works_lookup kind=%s outcome=%s", safe_log_label(kind), safe_log_label(refused.code))
+        LOGGER.info("works_lookup kind=%s outcome=%s", label, refused.code)
         return json_response(req, refused.http_status, {"error": str(refused), "code": refused.code})
-    LOGGER.info("works_lookup kind=%s outcome=found", safe_log_label(kind))
+    LOGGER.info("works_lookup kind=%s outcome=found", label)
     return json_response(req, 200, found)
 
 

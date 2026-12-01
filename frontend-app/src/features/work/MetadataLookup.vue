@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError } from '../../api/http'
@@ -40,26 +40,39 @@ const label = computed(() => (props.kind === 'doi' ? 'DOI' : 'ISBN'))
 async function run(): Promise<void> {
   if (busy.value || !props.value.trim()) return
   controller?.abort()
-  controller = new AbortController()
+  const mine = new AbortController()
+  controller = mine
   busy.value = true
   error.value = ''
   result.value = null
   try {
-    const found = await lookupMetadata(props.kind, props.value, controller.signal)
+    const found = await lookupMetadata(props.kind, props.value, mine.signal)
+    if (mine.signal.aborted) return
     const accepted = LOOKUP_FIELDS.filter((field) => props.accepts.includes(field))
     result.value = found
     rows.value = lookupRows(found.fields, props.current, accepted)
     chosen.value = new Set(rows.value.filter((row) => row.preselected).map((row) => row.field))
     if (!rows.value.length) error.value = `${service.value.name} found nothing that differs from this file.`
   } catch (caught) {
-    if (caught instanceof DOMException && caught.name === 'AbortError') return
+    if (mine.signal.aborted) return
     error.value = caught instanceof PrksApiError && caught.status > 0 && caught.message
       ? caught.message
       : 'The lookup needs a connection to PRKS. Nothing was changed.'
   } finally {
-    busy.value = false
+    if (controller === mine) busy.value = false
   }
 }
+
+/** An answer, or a review, is for the identifier it was asked with: a new one drops both. */
+function forget(): void {
+  controller?.abort()
+  controller = null
+  busy.value = false
+  error.value = ''
+  close()
+}
+
+watch(() => [props.kind, props.value.trim()], forget)
 
 function toggle(field: LookupField, on: boolean): void {
   const next = new Set(chosen.value)

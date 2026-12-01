@@ -40,6 +40,14 @@ class LookupRouteTests(ServerApiTestCase):
                 self.assertEqual(self.refused(self.send("POST", "/api/works/lookup", body), status)["code"], code)
                 self.assertEqual(sent.call_count, 0 if fetch is None else 1)
 
+    def test_the_log_names_only_a_known_kind(self) -> None:
+        with self.assertLogs("prks.server", "INFO") as logs:
+            self.refused(self.send("POST", "/api/works/lookup", {"kind": "jane.doe@example.org", "value": "x"}), 400)
+            self.refused(self.send("POST", "/api/works/lookup", {"kind": "isbn", "value": "x"}), 400)
+        lines = [line.split("works_lookup ", 1)[1] for line in logs.output if "works_lookup" in line]
+        self.assertEqual(lines, ["kind=other outcome=LOOKUP_INVALID", "kind=isbn outcome=LOOKUP_INVALID"])
+        self.assertNotIn("jane.doe", "\n".join(logs.output))
+
     def test_a_reader_sends_no_lookup(self) -> None:
         self.user("Reader", library=self.lib, role="reader")
         with mock.patch.object(lookup, "fetch") as fetch:
