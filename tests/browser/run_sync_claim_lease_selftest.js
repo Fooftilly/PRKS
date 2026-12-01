@@ -231,9 +231,9 @@ async function reclaimBeforeRecovery() {
     b.runtime.stop();
 }
 
-/* A request still live past its deadline keeps its claim: another tab sends
- * the operation only after the lease lapses. */
-async function stalledTransport() {
+/* A tab waits for its request and its response body, however slow: it sends
+ * nothing more meanwhile, and a slow success settles the operation. */
+async function slowExchangeSettles() {
     const realSetTimeout = globalThis.setTimeout;
     globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
     try {
@@ -243,179 +243,50 @@ async function stalledTransport() {
         void a.runtime.wake();
         await waitFor(() => a.calls.length === 1, 'A sends');
         await new Promise(resolve => realSetTimeout(resolve, 100));
-        const claimed = await a.store.getOperation(op.op_id);
-        assert.equal(claimed.status, 'syncing', 'the deadline keeps the claim');
-        assert.ok(claimed.claim_owner);
-        a.runtime.stop();
-        globalThis.setTimeout = realSetTimeout;
-        w.clock.now += MINUTES;
-        const b = w.tab('B');
-        await wakeSettled(b.runtime);
-        assert.equal(b.calls.length, 0, 'B sends nothing beside the live request');
-        w.clock.now += 2 * MINUTES;
-        void b.runtime.wake();
-        await waitFor(() => b.calls.length === 1, 'B sends once the lease lapses');
-        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id], 'the retry keeps the op_id');
-        a.calls[0].resolve(ok(tagAck));
-        await settle();
-        assert.equal((await b.store.getOperation(op.op_id)).status, 'syncing', "the stalled answer leaves B's claim alone");
-        assert.deepEqual(w.acked, []);
-        b.calls[0].resolve(ok(tagAck));
-        await waitFor(async () => (await b.store.getOperation(op.op_id)) === null, 'B retires its ACK');
-        assert.deepEqual(w.acked, [{ tab: 'B', op_id: op.op_id }]);
-        b.runtime.stop();
-    } finally { globalThis.setTimeout = realSetTimeout; }
-}
-
-/* A tab that gave up waiting on a stalled request sends nothing more until
- * that request settles; then it gives the claim back and retries. */
-async function oneStalledRequestAtATime() {
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
-    try {
-        const w = world();
-        const a = w.tab('A');
-        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
-        void a.runtime.wake();
-        await waitFor(() => a.calls.length === 1, 'A sends');
-        await new Promise(resolve => realSetTimeout(resolve, 100));
-        for (let i = 0; i < 3; i++) {
-            w.clock.now += 10 * 1000;
-            await wakeSettled(a.runtime);
-        }
-        assert.equal(a.calls.length, 1, 'no second POST while the first is outstanding');
-        assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing');
-        a.calls[0].reject(new Error('network'));
-        await waitFor(() => a.calls.length === 2, 'A retries once the stalled request settles');
-        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id]);
-        a.calls[1].resolve(ok(tagAck));
-        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
-        a.runtime.stop();
-    } finally { globalThis.setTimeout = realSetTimeout; }
-}
-
-/* A response whose body never arrives counts as outstanding too. */
-async function oneStalledBodyAtATime() {
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
-    try {
-        const w = world();
-        const a = w.tab('A');
-        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
-        void a.runtime.wake();
-        await waitFor(() => a.calls.length === 1, 'A sends');
-        let finishBody;
-        a.calls[0].resolve({ ok: true, status: 200, json: () => new Promise(resolve => { finishBody = resolve; }) });
-        await new Promise(resolve => realSetTimeout(resolve, 100));
-        for (let i = 0; i < 3; i++) {
-            w.clock.now += 10 * 1000;
-            await wakeSettled(a.runtime);
-        }
-        assert.equal(a.calls.length, 1, 'no second POST while the first body is outstanding');
-        assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing', 'the stalled body keeps the claim');
-        finishBody(tagAck);
-        await waitFor(() => a.calls.length === 2, 'A retries once the stalled body settles');
-        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id]);
-        a.calls[1].resolve(ok(tagAck));
-        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
-        a.runtime.stop();
-    } finally { globalThis.setTimeout = realSetTimeout; }
-}
-
-/* Headers that arrive after the deadline still leave their body outstanding. */
-async function lateHeadersStalledBody() {
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
-    try {
-        const w = world();
-        const a = w.tab('A');
-        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
-        void a.runtime.wake();
-        await waitFor(() => a.calls.length === 1, 'A sends');
-        await new Promise(resolve => realSetTimeout(resolve, 100));
+        w.clock.now += 25 * 1000;
         let finishBody;
         a.calls[0].resolve({ ok: true, status: 200, json: () => new Promise(resolve => { finishBody = resolve; }) });
         for (let i = 0; i < 3; i++) {
-            w.clock.now += 10 * 1000;
+            w.clock.now += 25 * 1000;
             await wakeSettled(a.runtime);
         }
-        assert.equal(a.calls.length, 1, 'no second POST while the late body is outstanding');
-        assert.equal(typeof finishBody, 'function', 'the late response body is read');
+        assert.equal(a.calls.length, 1, 'no second POST while the body is outstanding');
+        assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing', 'the claim is kept');
         finishBody(tagAck);
-        await waitFor(() => a.calls.length === 2, 'A retries once the late body settles');
-        a.calls[1].resolve(ok(tagAck));
-        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'the slow ACK settles the operation');
+        assert.deepEqual(w.acked, [{ tab: 'A', op_id: op.op_id }]);
+        assert.equal(a.calls.length, 1);
         a.runtime.stop();
     } finally { globalThis.setTimeout = realSetTimeout; }
-}
-
-/* A failed write when the stalled request settles still leaves a wake that
- * recovers the claim. */
-async function lateSettlementWriteFails() {
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 || ms === 5000 ? 30 : ms, ...rest);
-    const unhandled = [];
-    const onUnhandled = reason => unhandled.push(reason);
-    process.on('unhandledRejection', onUnhandled);
-    try {
-        const w = world();
-        const a = w.tab('A');
-        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
-        void a.runtime.wake();
-        await waitFor(() => a.calls.length === 1, 'A sends');
-        await new Promise(resolve => realSetTimeout(resolve, 100));
-        const update = a.store.updateOperationSyncState;
-        a.store.updateOperationSyncState = (...args) => {
-            a.store.updateOperationSyncState = update;
-            return Promise.reject(new Error('transaction aborted'));
-        };
-        w.clock.now += 3 * MINUTES;
-        a.calls[0].reject(new Error('network'));
-        await waitFor(() => a.calls.length === 2, 'A recovers the claim and retries');
-        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id]);
-        assert.deepEqual(unhandled, []);
-        a.calls[1].resolve(ok(tagAck));
-        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
-        a.runtime.stop();
-    } finally {
-        process.off('unhandledRejection', onUnhandled);
-        globalThis.setTimeout = realSetTimeout;
-    }
 }
 
 /* The Web Lock is held while a request is live, however slow: releasing it
  * would let another tab send the same operation beside it. */
 async function lockHeldThroughSlowRequest() {
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
-    try {
-        const w = world();
-        let held = false;
-        const lock = async fn => {
-            if (held) return undefined;
-            held = true;
-            try { return await fn(); } finally { held = false; }
-        };
-        const a = w.tab('A', lock);
-        const b = w.tab('B', lock);
-        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
-        void a.runtime.wake();
-        await waitFor(() => a.calls.length === 1, 'A sends');
-        await new Promise(resolve => realSetTimeout(resolve, 100));
-        for (let i = 0; i < 3; i++) {
-            w.clock.now += 10 * MINUTES;
-            await wakeSettled(b.runtime);
-        }
-        assert.ok(held, 'A keeps the lock while its request is live');
-        assert.equal(b.calls.length, 0, 'B sends nothing beside the live request');
-        assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing');
-        a.calls[0].resolve(ok(tagAck));
-        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
-        assert.deepEqual(w.acked, [{ tab: 'A', op_id: op.op_id }]);
-        assert.deepEqual(w.sent.map(s => s.tab), ['A']);
-        a.runtime.stop();
-        b.runtime.stop();
-    } finally { globalThis.setTimeout = realSetTimeout; }
+    const w = world();
+    let held = false;
+    const lock = async fn => {
+        if (held) return undefined;
+        held = true;
+        try { return await fn(); } finally { held = false; }
+    };
+    const a = w.tab('A', lock);
+    const b = w.tab('B', lock);
+    const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+    for (let i = 0; i < 3; i++) {
+        w.clock.now += 10 * MINUTES;
+        await wakeSettled(b.runtime);
+    }
+    assert.ok(held, 'A keeps the lock while its request is live');
+    assert.equal(b.calls.length, 0, 'B sends nothing beside the live request');
+    a.calls[0].resolve(ok(tagAck));
+    await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+    assert.deepEqual(w.acked, [{ tab: 'A', op_id: op.op_id }]);
+    assert.deepEqual(w.sent.map(s => s.tab), ['A']);
+    a.runtime.stop();
+    b.runtime.stop();
 }
 
 async function main() {
@@ -426,11 +297,7 @@ async function main() {
     await lockedStartupRecoversAll();
     await leaseLapsesDuringSend();
     await reclaimBeforeRecovery();
-    await stalledTransport();
-    await oneStalledRequestAtATime();
-    await oneStalledBodyAtATime();
-    await lateHeadersStalledBody();
-    await lateSettlementWriteFails();
+    await slowExchangeSettles();
     await lockHeldThroughSlowRequest();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }

@@ -40,13 +40,8 @@
         epoch: 'Waiting for the Library to be confirmed.',
     };
     const EPOCH_HEADER = 'PRKS-Library-Epoch';
-    // The sync POST does not forward its abort signal to the transport, so
-    // the attempt deadline stops the wait instead of the request. Lease mode
-    // only: under a Web Lock, giving up the wait would release the lock while
-    // the request is still live.
-    const ATTEMPT_MS = 20000;
-    // Well past ATTEMPT_MS plus a hidden tab's throttled timer delay: a live
-    // sender settles its attempt before another tab may recover the claim.
+    // Not renewed: a request still live when the lease lapses may be sent again
+    // by the tab that recovers the claim, and the server applies it once.
     const CLAIM_LEASE_MS = 120000;
     function admissionHold(response, data) {
         const code = data && (data.code || data.error);
@@ -72,8 +67,6 @@
         const PERMANENT = ['changed', 'logged_out', 'unbound'];
         let held = null;
         let running = false, timer = null, recovered = false, leaseTimer = null;
-        // A request whose attempt deadline passed but whose transport never settled.
-        let abandoned = null, stopped = false;
         const now = deps.now || Date.now;
         // Web Locks make this runtime the only sender; without them every tab
         // sends, and a claim names its sender.
@@ -320,9 +313,6 @@
                 const backoff = Math.min(60000, 1000 * 2 ** Math.min(candidate.attempt_count, 6));
                 const elapsed = now() - Date.parse(candidate.last_attempt_at || '1970-01-01');
                 if (candidate.attempt_count && elapsed < backoff) { schedule(backoff - elapsed + Math.random() * 500); break; }
-                // The request coordinator serializes mutations, so another POST
-                // would only queue behind the stalled one.
-                if (abandoned) break;
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
                 if (!await sessionAllowsSend()) break;
@@ -367,42 +357,19 @@
                 emit();
                 try {
                     const controller = new AbortController();
-                    let timeout;
-                    const deadline = new Promise((_resolve, reject) => {
-                        if (owner) timeout = setTimeout(() => {
-                            controller.abort();
-                            reject(new Error('attempt_timeout'));
-                        }, ATTEMPT_MS);
-                    });
-                    let response, data;
+                    const timeout = setTimeout(() => controller.abort(), 20000);
+                    let response;
                     try {
                         // Sent under the epoch it was made under, never the page's latest.
                         const headers = { 'Content-Type': 'application/json' };
                         if (op.library_epoch) headers[EPOCH_HEADER] = op.library_epoch;
-                        const exchange = deps.request('/api/sync/operations', {
+                        response = await deps.request('/api/sync/operations', {
                             method: 'POST', headers,
                             body: JSON.stringify(Object.fromEntries(fields.map(k => [k, op[k]]))), signal: controller.signal,
-                        }).then(async res => ({ res, body: res.status >= 500 ? null : await res.json().catch(() => null) }));
-                        let sent = false;
-                        void exchange.then(() => {}, () => {}).then(async () => {
-                            sent = true;
-                            if (abandoned !== exchange) return;
-                            abandoned = null;
-                            try {
-                                await store.updateOperationSyncState(op.op_id,
-                                    { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
-                            } catch (_) {
-                                // The next drain re-arms the lease scan for the claim left behind.
-                                if (!stopped) schedule(5000);
-                                return;
-                            }
-                            emit();
-                            if (!stopped) schedule(0);
                         });
-                        deadline.catch(() => { if (!sent) abandoned = exchange; });
-                        ({ res: response, body: data } = await Promise.race([exchange, deadline]));
-                        if (response.status >= 500) throw new Error('server_unavailable');
                     } finally { clearTimeout(timeout); }
+                    if (response.status >= 500) throw new Error('server_unavailable');
+                    const data = await response.json().catch(() => null);
                     const heldBy = admissionHold(response, data);
                     if (heldBy) {
                         // An admission refusal proves this attempt never ran,
@@ -444,10 +411,6 @@
                         await settle(op, family.terminal(data, op));
                     }
                 } catch (_) {
-                    // A request still live past its deadline keeps its claim
-                    // until it settles or the lease lapses, so no tab sends
-                    // the operation beside it.
-                    if (abandoned) break;
                     await store.updateOperationSyncState(op.op_id, { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
                     emit();
                     schedule(backoff + Math.random() * 500);
@@ -481,7 +444,7 @@
         }
         return { wake, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, changed() { emit(); void wake(); },
-            stop() { stopped = true; clearTimeout(timer); clearTimeout(leaseTimer); },
+            stop() { clearTimeout(timer); clearTimeout(leaseTimer); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a
