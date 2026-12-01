@@ -4,6 +4,7 @@
  * classic; this module decides what a switch opens and what it reports.
  */
 import {
+  MAX_WORKSPACE_NAME_LENGTH,
   normalizeWorkspaceName,
   withoutPersistedTabs,
   type NamedWorkspace,
@@ -97,10 +98,13 @@ export function namedWorkspaceErrorMessage(error: NamedWorkspaceError, name = ''
 /** “Name copy”, then “Name copy 2”, … until no saved workspace has it. */
 export function duplicateName(name: string, taken: readonly string[]): string {
   const folded = new Set(taken.map((item) => item.toLocaleLowerCase()))
-  const base = normalizeWorkspaceName(`${name} copy`)
+  const stem = Array.from(normalizeWorkspaceName(name))
+  const withSuffix = (suffix: string): string =>
+    normalizeWorkspaceName(stem.slice(0, MAX_WORKSPACE_NAME_LENGTH - suffix.length).join('').trimEnd() + suffix)
+  const base = withSuffix(' copy')
   if (!folded.has(base.toLocaleLowerCase())) return base
   for (let n = 2; ; n += 1) {
-    const candidate = normalizeWorkspaceName(`${name} copy ${n}`)
+    const candidate = withSuffix(` copy ${n}`)
     if (!folded.has(candidate.toLocaleLowerCase())) return candidate
   }
 }

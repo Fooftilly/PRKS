@@ -89,6 +89,12 @@ describe('named workspace copy', () => {
     expect(duplicateName('Thesis', ['Thesis', 'thesis COPY', 'Thesis copy 2'])).toBe('Thesis copy 3')
   })
 
+  it('keeps the copy suffix within the name limit', () => {
+    const long = 'x'.repeat(80)
+    expect(duplicateName(long, [long])).toBe(`${'x'.repeat(75)} copy`)
+    expect(duplicateName(long, [long, `${'x'.repeat(75)} copy`])).toBe(`${'x'.repeat(73)} copy 2`)
+  })
+
   it('pluralizes skipped tabs', () => {
     expect(switchedMessage('A', ['x', 'y'])).toBe('Opened workspace “A”. Skipped 2 tabs whose items were deleted: x, y.')
   })
