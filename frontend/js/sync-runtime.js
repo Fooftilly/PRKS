@@ -145,8 +145,9 @@
             let next = Infinity;
             for (const op of await store.listOperations()) {
                 if (!supported(op) || op.status !== 'syncing') continue;
-                if (op.claim_until > now()) next = Math.min(next, op.claim_until);
-                else await store.recoverLapsedClaim(op.op_id, now());
+                const live = op.claim_until > now() ? op.claim_until
+                    : await store.recoverLapsedClaim(op.op_id, now());
+                if (live) next = Math.min(next, live);
             }
             clearTimeout(leaseTimer);
             if (next !== Infinity) leaseTimer = setTimeout(leaseDue, next - now() + Math.random() * 500);

@@ -201,6 +201,35 @@ async function leaseLapsesDuringSend() {
     b.runtime.stop();
 }
 
+/* The sender renews between the scan that saw its lease lapse and the
+ * recovery transaction: the refused recovery still schedules the next check. */
+async function renewalBeforeRecovery() {
+    const w = world();
+    const a = w.tab('A');
+    const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+    a.runtime.stop();
+    w.clock.now += 3 * MINUTES;
+    const b = w.tab('B');
+    const recover = b.store.recoverLapsedClaim;
+    let renewed = false;
+    b.store.recoverLapsedClaim = async (opId, at) => {
+        if (!renewed) {
+            renewed = true;
+            await a.store.renewClaim(await a.store.getOperation(opId), w.clock.now + 30);
+        }
+        return recover(opId, at);
+    };
+    await wakeSettled(b.runtime);
+    assert.equal(b.calls.length, 0, 'a renewed claim is not recovered');
+    w.clock.now += MINUTES;
+    for (let i = 0; i < 150 && b.calls.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(b.calls.length, 1, 'the renewed lease is checked again when it lapses');
+    assert.equal(w.sent[1].op_id, op.op_id);
+    b.runtime.stop();
+}
+
 async function main() {
     await liveClaimIsNotTaken();
     await deadClaimIsRecovered();
@@ -208,6 +237,7 @@ async function main() {
     await lostClaimFailsLate();
     await lockedStartupRecoversAll();
     await leaseLapsesDuringSend();
+    await renewalBeforeRecovery();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
 

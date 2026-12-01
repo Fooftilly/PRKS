@@ -4904,15 +4904,18 @@
 
         /* A syncing row whose lease has lapsed, or that never had one, has no
          * live sender. */
+        /* Resolves to the live lease deadline when the claim was renewed in
+         * the meantime, else to null. */
         function recoverLapsedClaim(opId, at) {
             return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
-                if (!row || row.status !== STATUS_SYNCING || row.claim_until > at) { setResult(false); return; }
+                if (!row || row.status !== STATUS_SYNCING) { setResult(null); return; }
+                if (row.claim_until > at) { setResult(row.claim_until); return; }
                 const next = Object.assign({}, row, { status: STATUS_PENDING });
                 delete next.claim_owner;
                 delete next.claim_until;
                 await request(STORE_OPERATIONS, s => s.put(next));
-                setResult(true);
+                setResult(null);
             });
         }
 
