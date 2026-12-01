@@ -1,7 +1,8 @@
-"""AST rules over production Python (INV-DURABILITY/BACKUP/STORAGE/ADAPTER/IMPORT)."""
+"""AST rules over production Python (INV-DURABILITY/BACKUP/STORAGE/ADAPTER/IMPORT/RLS)."""
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -10,6 +11,7 @@ from .findings import Finding, REPO_ROOT
 from .boundaries import (
     BANNED_SHUTIL_COPY_CALLS,
     BANNED_ZIPFILE_METHOD,
+    LIBRARY_ISOLATION_SETTING_HOMES,
     MANAGED_PATH_FS_CALLS,
     MANAGED_PATH_FS_METHODS,
     MANAGED_PATH_UNBOUND_FS,
@@ -1080,6 +1082,35 @@ class _InvariantVisitor(ast.NodeVisitor):
         return dynamic_import_findings(call, callees, self.relpath)
 
 
+_ISOLATION_SETTING = re.compile(
+    r"prks\.scope\b|set_config\s*\(\s*'prks\.library_id'|\bSET\s+(?:LOCAL\s+|SESSION\s+)?prks\.library_id\b",
+    re.IGNORECASE,
+)
+
+
+def _isolation_setting_findings(tree: ast.AST, relpath: str) -> list[Finding]:
+    """INV-RLS-001: a string (not a docstring) that sets a Library isolation setting."""
+    if relpath in LIBRARY_ISOLATION_SETTING_HOMES:
+        return []
+    docstrings = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
+    return [
+        Finding(
+            "INV-RLS-001",
+            relpath,
+            node.lineno,
+            "Library isolation settings belong to backend/db/library_isolation.py; "
+            "use enter_library or enter_instance_scope",
+        )
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and id(node) not in docstrings and _ISOLATION_SETTING.search(node.value)
+    ]
+
+
 def check_source(source: str, relpath: str) -> list[Finding]:
     try:
         tree = ast.parse(source, filename=relpath)
@@ -1108,7 +1139,7 @@ def check_source(source: str, relpath: str) -> list[Finding]:
         if snapshot == previous:
             break
         previous = snapshot
-    return findings
+    return findings + _isolation_setting_findings(tree, relpath)
 
 
 _MAX_ANALYSIS_PASSES = 10

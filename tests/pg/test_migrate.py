@@ -45,7 +45,7 @@ class EmptyDatabaseTestCase(unittest.TestCase):
         self.conninfo = self.harness.conninfo(self.name)
 
     def query(self, statement: str, params: tuple[object, ...] | None = None) -> list[tuple[object, ...]]:
-        with psycopg.connect(self.conninfo, autocommit=True) as conn:
+        with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:
             cursor = conn.execute(statement.encode(), params)
             return list(cursor.fetchall()) if cursor.description is not None else []
 
@@ -302,7 +302,8 @@ class MigrateTests(EmptyDatabaseTestCase):
 
     def test_non_empty_databases_are_refused_untouched(self) -> None:
         for setup, cleanup in (
-            ("CREATE SCHEMA prks", "DROP SCHEMA prks"),
+            # Owned by the role PRKS connects as, which may then create its tables in it.
+            (f"CREATE SCHEMA prks AUTHORIZATION {self.harness.owner}", "DROP SCHEMA prks"),
             ("CREATE SCHEMA derived", "DROP SCHEMA derived"),
             ("CREATE SCHEMA library_data", "DROP SCHEMA library_data"),
             ("CREATE TABLE public.precious (v text)", "DROP TABLE public.precious"),
@@ -353,6 +354,26 @@ class MigrateTests(EmptyDatabaseTestCase):
         )
         self.query("DROP SCHEMA public")
         self.assertEqual(len(migrate(self.conninfo).applied), len(load_schema_files()))
+
+    def test_a_role_or_session_that_skips_library_isolation_is_refused(self) -> None:
+        bypass = f"prks_bypass_{secrets.token_hex(4)}"
+        password = secrets.token_hex(16)
+        self.query(
+            sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER BYPASSRLS PASSWORD {}")
+            .format(sql.Identifier(bypass), sql.Literal(password))
+            .as_string()
+        )
+        self.addCleanup(self.query, sql.SQL("DROP ROLE {}").format(sql.Identifier(bypass)).as_string())
+        for label, conninfo in (
+            ("superuser", self.harness.admin_conninfo(self.name)),
+            ("bypassrls", make_conninfo(self.conninfo, user=bypass, password=password)),
+            ("scope", make_conninfo(self.conninfo, options="-c prks.scope=instance")),
+            ("library", make_conninfo(self.conninfo, options="-c prks.library_id=LIB-x")),
+        ):
+            with self.subTest(label):
+                self.assert_refused("privileged_role", migrate, conninfo)
+                self.assert_refused("privileged_role", verify_schema, conninfo)
+        self.assertEqual(self.query("SELECT to_regclass('prks.schema_migrations') IS NULL"), [(True,)])
 
     def test_non_superuser_database_owner_initializes_and_is_refused_like_anyone(self) -> None:
         # createuser prks; createdb -O prks prks: the owner cannot read
@@ -427,7 +448,8 @@ class SchemaFileLoadingTests(unittest.TestCase):
             [f.filename for f in load_schema_files()],
             ["000_extensions.sql", "010_instance.sql", "020_identity.sql", "030_jobs.sql", "040_sync.sql",
              "100_works.sql", "110_people.sql", "120_organization.sql", "130_research.sql",
-             "140_annotations.sql", "150_objects.sql", "160_processing.sql", "170_backup.sql", "200_derived_search.sql"],
+             "140_annotations.sql", "150_objects.sql", "160_processing.sql", "170_backup.sql", "200_derived_search.sql",
+             "800_library_isolation.sql"],
         )
 
 
