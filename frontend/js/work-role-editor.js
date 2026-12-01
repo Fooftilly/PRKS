@@ -20,6 +20,41 @@
 
     function panelOf() { return document.getElementById('panel-content'); }
 
+    /* Looked up at use: tests may load the core after this file. */
+    function reconcileCore() {
+        return root.prksSyncReconcile ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./sync-reconcile.js') : null);
+    }
+    const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
+        ? root.prksOfflineOperationOrder(op) : null;
+
+    /* One role ACK into this owner's Work under `applyOwnerAck`. An unproven
+     * Work takes only its roles from a fresh read, so another family's newer
+     * value on the held Work survives. */
+    function applyRoleAck(ctx, ack, op, heldRevision) {
+        return reconcileCore().applyOwnerAck({
+            ackRevision: ack.server_revision,
+            heldRevision,
+            operationOrder: operationOrder(op),
+        }, {
+            get: () => {
+                const work = ctx.getEntity('work');
+                return work && work.id === ack.work_id ? work : null;
+            },
+            set: value => ctx.setEntity('work', value),
+            agrees: work => !root.prksPatchWorkDetailRoles(work, ack) ||
+                JSON.stringify(root.prksPatchWorkDetailRoles(work, ack)) === JSON.stringify(work),
+            patch: work => root.prksPatchWorkDetailRoles(work, ack) || Object.assign({}, work),
+            /* Fresh, never joined: an older in-flight GET could hold the
+             * roles from before another device's save. */
+            read: () => root.prksOfflineReadEntity('work', ack.work_id,
+                '/api/works/' + encodeURIComponent(ack.work_id),
+                { validate: value => !!value && value.id === ack.work_id, requestPolicy: { dedupe: false } }),
+            merge: (held, read) => Object.assign({}, held, { roles: read.roles }),
+        });
+    }
+
     function live(ctx, state) {
         return ctx && !ctx.destroyed && ctx.generation === state.generation &&
             ctx.getEntity('work') && ctx.getEntity('work').id === state.workId &&
@@ -102,19 +137,19 @@
      * revision the first already superseded, and the user conflicts with their
      * own previous edit on a link nobody else touched.
      */
-    function acceptAck(ctx, state, ack) {
+    function acceptAck(ctx, state, ack, op) {
         if (!live(ctx, state) || ack.work_id !== state.workId) return;
         if (!Number.isSafeInteger(ack.server_revision) || !state.observed) return;
-        const scopes = state.observed.scopes.filter(s =>
-            !(s.person_id === ack.person_id && s.role_type === ack.role_type));
-        scopes.push({ person_id: ack.person_id, role_type: ack.role_type,
-            revision: ack.server_revision, present: !!ack.present });
-        state.observed = Object.assign({}, state.observed, { scopes });
+        const held = state.observed.scopes.find(s =>
+            s.person_id === ack.person_id && s.role_type === ack.role_type);
         /* The tab's own Work is what the panel renders from, and the cache
          * reconciliation cannot reach it. Patched through the SAME helper, so
          * the panel and the cached Work cannot disagree about this link. */
-        const patched = root.prksPatchWorkDetailRoles(ctx.getEntity('work'), ack);
-        if (patched) ctx.setEntity('work', patched);
+        if (applyRoleAck(ctx, ack, op, held ? held.revision : null) === 'superseded') return;
+        const scopes = state.observed.scopes.filter(s => s !== held);
+        scopes.push({ person_id: ack.person_id, role_type: ack.role_type,
+            revision: ack.server_revision, present: !!ack.present });
+        state.observed = Object.assign({}, state.observed, { scopes });
     }
 
     function statusText(operations) {
@@ -184,10 +219,8 @@
         const op = event.operation;
         if ((root.PRKS_WORK_ROLE_OPERATION_TYPES || []).indexOf(op) !== -1) {
             if (ctx.getResource('workRoleEditor')) return;
-            const work = ctx.getEntity('work');
-            if (!work || work.id !== ack.work_id || typeof root.prksPatchWorkDetailRoles !== 'function') return;
-            const patched = root.prksPatchWorkDetailRoles(work, ack);
-            if (patched) ctx.setEntity('work', patched);
+            if (!Number.isSafeInteger(ack.server_revision) || typeof root.prksPatchWorkDetailRoles !== 'function') return;
+            applyRoleAck(ctx, ack, event.op, null);
             return;
         }
         if (op === 'ADD_WORK_TAG' || op === 'REMOVE_WORK_TAG') {
@@ -253,7 +286,7 @@
                     (root.PRKS_WORK_ROLE_OPERATION_TYPES || []).indexOf(event.operation) === -1) {
                     return;
                 }
-                if (event && event.acknowledged) acceptAck(ctx, next, event.acknowledged);
+                if (event && event.acknowledged) acceptAck(ctx, next, event.acknowledged, event.op);
                 void safePaint(ctx, next);
             });
             stops.connectivity = root.prksOfflineRuntimeSubscribe(() => {

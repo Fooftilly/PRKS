@@ -946,7 +946,7 @@
          * an exact node from an acknowledgement alone, so those are left for
          * the next read rather than drawn approximately.
          */
-        async function reconcileGraphAuthorEdge(result) {
+        async function reconcileGraphAuthorEdge(result, op) {
             if (result.role_type !== 'Author') return true;
             const kind = DOMAIN_RESEARCH_GRAPH_PEOPLE;
             const token = advanceDomainGeneration(kind);
@@ -966,6 +966,13 @@
             const hasPerson = snapshot.nodes.some(n => n && n.id === source);
             const present = snapshot.edges.some(e => e && e.id === edgeId);
             if (!hasWork) return true;
+            const plan = reconcileCore.planAck({
+                ackRevision: result.server_revision,
+                agrees: present === !!result.present,
+                observedOrder: readOrderOf(cached),
+                operationOrder: operationOrderOf(op),
+            });
+            if (plan === 'unproven') return dropUnprovenEntity(kind, 'snapshot');
             let edges = snapshot.edges;
             if (result.present && !present) {
                 if (!hasPerson) return true;          // no exact node to attach it to
@@ -1023,8 +1030,9 @@
             return cacheEntityIfCurrent('person-metadata-state', personId, next, token);
         }
 
-        async function reconcileWorkRole(result) {
+        async function reconcileWorkRole(result, op) {
             if (!store || !await store.isAvailable()) return false;
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
             const id = result.work_id;
             /* The relationship-state projection carries the base the NEXT edit
              * is measured against. Left behind, a second change is created
@@ -1039,22 +1047,33 @@
             const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
             const work = snapshots[0] && snapshots[0].value;
             const state = snapshots[1] && snapshots[1].value;
+            const scope = state && Array.isArray(state.scopes) ? state.scopes.find(entry => entry &&
+                entry.person_id === result.person_id && entry.role_type === result.role_type) : null;
+            if (scope && superseded(result.server_revision, scope.revision)) return true;
+            /* The Work entity carries BOTH shapes: the browse-style
+             * `linked_people[]` and the detail's `roles[]`. Patch each that
+             * is present, so the panel and the cards cannot disagree. */
+            const withRole = row => {
+                const patched = patchedWithRole(row, result) || row;
+                return patchedDetailRoles(patched, result) || patched;
+            };
+            const holdsRole = row => JSON.stringify(withRole(row)) === JSON.stringify(row);
             if (work) {
-                /* The Work entity carries BOTH shapes: the browse-style
-                 * `linked_people[]` and the detail's `roles[]`. Patch each that
-                 * is present, so the panel and the cards cannot disagree. */
-                let patched = patchedWithRole(work, result) || work;
-                patched = patchedDetailRoles(patched, result) || patched;
-                if (patched !== work &&
-                    !await cacheEntityIfCurrent('work', id, patched, tokens[0], readOrderOf(snapshots[0]))) {
+                const plan = reconcileCore.planAck({
+                    ackRevision: result.server_revision,
+                    agrees: holdsRole(work),
+                    observedOrder: readOrderOf(snapshots[0]),
+                    operationOrder: operationOrderOf(op),
+                });
+                if (plan === 'unproven') {
+                    if (!await dropUnprovenEntity('work', id)) return false;
+                } else if (plan === 'apply' &&
+                    !await cacheEntityIfCurrent('work', id, withRole(work), tokens[0], readOrderOf(snapshots[0]))) {
                     return false;
                 }
             }
-            if (state && Array.isArray(state.scopes) &&
-                Number.isSafeInteger(result.server_revision)) {
-                const scopes = state.scopes.filter(scope => !(scope &&
-                    scope.person_id === result.person_id &&
-                    scope.role_type === result.role_type));
+            if (state && Array.isArray(state.scopes)) {
+                const scopes = state.scopes.filter(entry => entry !== scope);
                 scopes.push({ person_id: result.person_id, role_type: result.role_type,
                     revision: result.server_revision, present: !!result.present });
                 scopes.sort((a, b) => (a.person_id + a.role_type)
@@ -1064,27 +1083,20 @@
                     return false;
                 }
             }
+            const named = row => !!row && row.id === id;
+            const rowHolds = row => !named(row) ||
+                JSON.stringify(patchedWithRole(row, result) || row) === JSON.stringify(row);
             for (const [domain, listKey] of Object.entries(FIELD_PROJECTION_LISTS)) {
-                const token = advanceDomainGeneration(domain);
-                const cached = await store.getList(listKey).catch(function () { return null; });
-                if (!cached) continue;   // a missing snapshot is nothing to patch
-                const rows = cached.value;
-                if (!Array.isArray(rows)) return false;
-                let touched = false;
-                const merged = rows.map(row => {
-                    if (!row || row.id !== id) return row;
-                    const patched = patchedWithRole(row, result);
-                    if (!patched) return row;
-                    touched = true;
-                    return patched;
-                });
-                if (!touched) continue;
-                if (!await cacheListForDomain(listKey, merged, domain, token,
-                    readOrderOf(cached))) return false;
+                if (!await patchProvenList(listKey, domain, result.server_revision, op,
+                    rows => rows.every(rowHolds),
+                    function (rows) {
+                        if (!rows.some(named)) return null;
+                        return rows.map(row => (named(row) ? patchedWithRole(row, result) || row : row));
+                    })) return false;
             }
             for (const spec of SUMMARY_ENTITIES) {
                 if (typeof store.getEntitiesByKind !== 'function') continue;
-                const token = advanceDomainGeneration(spec.domain);
+                advanceDomainGeneration(spec.domain);
                 const cached = await store.getEntitiesByKind(spec.kind)
                     .catch(function () { return null; });
                 // Nothing cached of this kind is nothing to reconcile; a FAILED
@@ -1093,21 +1105,15 @@
                 for (const row of cached) {
                     if (!row || !row.value) continue;
                     const summaries = spec.rows(row.value);
-                    if (!Array.isArray(summaries)) continue;
-                    let touched = false;
-                    summaries.forEach(function (summary, index) {
-                        if (!summary || summary.id !== id) return;
-                        const patched = patchedWithRole(summary, result);
-                        if (!patched) return;
-                        summaries[index] = patched;
-                        touched = true;
-                    });
-                    if (!touched) continue;
-                    const entityToken = currentEntityGeneration(spec.kind, row.id) + 1;
-                    entityCoherence.set(entityKey(spec.kind, row.id), entityToken);
-                    if (!await cacheEntityIfCurrent(spec.kind, row.id, row.value, entityToken, readOrderOf(row))) {
-                        return false;
-                    }
+                    if (!Array.isArray(summaries) || !summaries.some(named)) continue;
+                    if (!await patchEmbeddingEntity(spec.kind, row, result, op,
+                        held => spec.rows(held).every(rowHolds),
+                        function (held) {
+                            const rows = spec.rows(held);
+                            rows.forEach(function (summary, index) {
+                                if (named(summary)) rows[index] = patchedWithRole(summary, result) || summary;
+                            });
+                        })) return false;
                 }
             }
             /* The Person's own cached detail lists the Works they are credited
@@ -1128,7 +1134,7 @@
                     result.person_id, result.aliases_revision)) {
                 return false;
             }
-            if (!await reconcileGraphAuthorEdge(result)) return false;
+            if (!await reconcileGraphAuthorEdge(result, op)) return false;
             /* The remaining dependencies, through the ONE helper that owns what
              * a role change stales -- Person Groups, and for an Author the
              * cached Argument source authors. Those render a credit from
@@ -4205,7 +4211,7 @@
         prksOfflineReconcileWorkNote: (result, op) => production.reconcileWorkNote(result, op),
         prksOfflineReconcilePrivateNote: (result, op) =>
             production.reconcilePrivateNote(result, op),
-        prksOfflineReconcileWorkRole: result => production.reconcileWorkRole(result),
+        prksOfflineReconcileWorkRole: (result, op) => production.reconcileWorkRole(result, op),
         prksOfflineReconcilePdfAnnotation: (result, op) => production.reconcilePdfAnnotation(result, op),
         prksOfflineReconcileRecentOpen: result => production.reconcileRecentOpen(result),
         prksOfflineReconcileCreatedFolder: (result, op) => production.reconcileCreatedFolder(result, op),

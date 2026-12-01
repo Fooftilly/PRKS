@@ -7,6 +7,10 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+const readOrder = require('./lib/read_order.js');
+readOrder.install();
+/* An operation created after every cached read so far. */
+const opNow = () => readOrder.operation();
 require('../../frontend/js/work-role-state.js');
 require('../../frontend/js/work-metadata-state.js');
 require('../../frontend/js/person-metadata-state.js');
@@ -302,7 +306,7 @@ function graphOverlay() {
 
 /* ---- the acknowledgement patches the cached Graph ---- */
 async function graphReconciliation() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const snapshot = {
         meta: { people_included: true, node_count: 2, edge_count: 0 },
         nodes: [
@@ -318,14 +322,14 @@ async function graphReconciliation() {
         prksRequest: async () => { throw new Error('no reads'); } });
 
     assert.equal(await offline.reconcileWorkRole({ work_id: 'W-1', person_id: ED,
-        role_type: 'Author', present: true, credit_name: '', server_revision: 1 }), true);
+        role_type: 'Author', present: true, credit_name: '', server_revision: 1 }, opNow()), true);
     let edges = (await cache.getEntity('research-graph-people', 'snapshot')).value.edges;
     assert.equal(edges.length, 1);
     assert.equal(edges[0].id, 'work_author:person:P-ED>work:W-1');
 
     // ... and removing it takes the edge away again.
     assert.equal(await offline.reconcileWorkRole({ work_id: 'W-1', person_id: ED,
-        role_type: 'Author', present: false, credit_name: '', server_revision: 2 }), true);
+        role_type: 'Author', present: false, credit_name: '', server_revision: 2 }, opNow()), true);
     edges = (await cache.getEntity('research-graph-people', 'snapshot')).value.edges;
     assert.equal(edges.length, 0);
 
@@ -341,7 +345,7 @@ async function graphReconciliation() {
     const blocked = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
     assert.equal(await blocked.reconcileWorkRole({ work_id: 'W-1', person_id: ED,
-        role_type: 'Author', present: true, credit_name: '', server_revision: 4 }), false);
+        role_type: 'Author', present: true, credit_name: '', server_revision: 4 }, opNow()), false);
 
     /* A role that produces no edge leaves the snapshot alone entirely, and a
      * Person the snapshot does not hold cannot gain an exact node from an
@@ -351,7 +355,7 @@ async function graphReconciliation() {
         { person_id: 'P-UNKNOWN', role_type: 'Author', present: true },
     ]) {
         assert.equal(await offline.reconcileWorkRole(Object.assign({ work_id: 'W-1',
-            credit_name: '', server_revision: 3 }, result)), true);
+            credit_name: '', server_revision: 3 }, result), opNow()), true);
         assert.equal((await cache.getEntity('research-graph-people', 'snapshot'))
             .value.edges.length, 0);
     }
@@ -497,7 +501,7 @@ function handlerContract() {
 
 /* ---- acknowledgement reaches every cached representation ---- */
 async function reconciliation() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const row = () => ({ id: 'W-1', title: 'Paper',
         linked_people: [link(JANE, 'Author', 'Jane Doe')],
         linked_authors: 'Jane Doe', primary_author: 'Jane Doe', primary_editor: '' });
@@ -514,7 +518,7 @@ async function reconciliation() {
 
     assert.equal(await offline.reconcileWorkRole({ work_id: 'W-1', person_id: ED,
         role_type: 'Editor', present: true, credit_name: '', server_revision: 1,
-        canonical_name: 'Ed Smith', first_name: 'Ed', last_name: 'Smith' }), true);
+        canonical_name: 'Ed Smith', first_name: 'Ed', last_name: 'Smith' }, opNow()), true);
 
     const coherent = r => {
         assert.equal(r.linked_people.length, 2);
@@ -539,7 +543,7 @@ async function reconciliation() {
 
     // A removal drops the element and re-derives the columns.
     await offline.reconcileWorkRole({ work_id: 'W-1', person_id: JANE, role_type: 'Author',
-        present: false, credit_name: '', server_revision: 2 });
+        present: false, credit_name: '', server_revision: 2 }, opNow());
     const after = (await cache.getEntity('work', 'W-1')).value;
     assert.equal(after.linked_authors, '');
     assert.equal(after.primary_author, '');
@@ -553,12 +557,12 @@ async function reconciliation() {
     const blocked = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
     assert.equal(await blocked.reconcileWorkRole({ work_id: 'W-1', person_id: ED,
-        role_type: 'Reviewer', present: true, credit_name: '', server_revision: 3 }), false);
+        role_type: 'Reviewer', present: true, credit_name: '', server_revision: 3 }, opNow()), false);
 }
 
 /* ---- credit promotion patches person-metadata-state aliases revision ---- */
 async function aliasesRevisionReconciliation() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const fields = {};
     for (const name of globalThis.PRKS_PERSON_METADATA_FIELDS) {
         fields[name] = { revision: 0 };
@@ -573,7 +577,7 @@ async function aliasesRevisionReconciliation() {
         work_id: 'W-1', person_id: JANE, role_type: 'Author', present: true,
         credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane',
         last_name: 'Doe', aliases_revision: 1,
-    }), true);
+    }, opNow()), true);
     const state = (await cache.getEntity('person-metadata-state', JANE)).value;
     assert.equal(state.fields.aliases.revision, 1,
         'ACK aliases_revision must become the offline aliases base');
@@ -584,7 +588,7 @@ async function aliasesRevisionReconciliation() {
         work_id: 'W-1', person_id: JANE, role_type: 'Author', present: true,
         credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane',
         last_name: 'Doe',
-    }), true);
+    }, opNow()), true);
     assert.equal((await cache.getEntity('person-metadata-state', JANE))
         .value.fields.aliases.revision, 1);
 
@@ -609,7 +613,7 @@ async function aliasesRevisionReconciliation() {
 
 /* ---- a GET that began before the acknowledgement must lose ---- */
 async function staleRead() {
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     const stale = [{ id: 'W-1', linked_people: [], linked_authors: '', primary_author: '',
         primary_editor: '' }];
     await cache.putList('works-browse:index', JSON.parse(JSON.stringify(stale)), '');
@@ -624,12 +628,88 @@ async function staleRead() {
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1));
     assert.equal(await offline.reconcileWorkRole({ work_id: 'W-1', person_id: JANE,
         role_type: 'Author', present: true, credit_name: '', server_revision: 1,
-        canonical_name: 'Jane Doe' }), true);
+        canonical_name: 'Jane Doe' }, opNow()), true);
     release();
     await reading;
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1));
     const row = (await cache.getList('works-browse:index')).value.find(r => r.id === 'W-1');
     assert.equal(row.primary_author, 'Jane Doe', 'a stale response cannot beat the acknowledgement');
+}
+
+/* #1425: a delayed role ACK never rewrites a newer read. The link is added
+ * (revision 2), another device removes it (revision 3), and this browser
+ * reads that before the revision-2 ACK arrives. */
+async function delayedAcknowledgement() {
+    const core = require('../../frontend/js/sync-reconcile.js');
+    const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+    const ack = { work_id: 'W-1', person_id: ED, role_type: 'Editor', present: true, credit_name: '',
+        first_name: 'Ed', last_name: 'Smith', server_revision: 2 };
+    const detail = () => ({ id: 'W-1', title: 'Paper', roles: [] });
+    const scopes = revision => ({ work_id: 'W-1', scopes: [{ person_id: ED, role_type: 'Editor', revision, present: false }] });
+    const newCache = () => readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+    const runtime = cache => createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    {
+        const cache = newCache();
+        const offline = runtime(cache);
+        const op = opNow();
+        await cache.putEntity('work', 'W-1', detail());
+        await cache.putEntity('work-people-state', 'W-1', scopes(3));
+        assert.equal(await offline.reconcileWorkRole(ack, op), true, 'the operation retires');
+        assert.deepEqual((await cache.getEntity('work-people-state', 'W-1')).value, scopes(3),
+            'the relationship state never moves back');
+        assert.deepEqual((await cache.getEntity('work', 'W-1')).value.roles, [], 'the Work keeps the newer roles');
+    }
+    {
+        const cache = newCache();
+        const offline = runtime(cache);
+        const op = opNow();
+        await cache.putEntity('work', 'W-1', detail());
+        await cache.putList('works-browse:index', [{ id: 'W-1', title: 'Paper', linked_people: [] }], '');
+        await cache.putEntity('folder', 'F', { id: 'F', works: [{ id: 'W-1', title: 'Paper', linked_people: [] }] });
+        assert.equal(await offline.reconcileWorkRole(ack, op), true);
+        assert.equal(await cache.getEntity('work', 'W-1'), null, 'an unproven Work is dropped, not rewritten');
+        assert.equal(await cache.getList('works-browse:index'), null, 'so is an unproven browse list');
+        assert.equal(await cache.getEntity('folder', 'F'), null, 'and an unproven Folder summary');
+    }
+    {
+        const cache = newCache();
+        const offline = runtime(cache);
+        await cache.putEntity('work', 'W-1', detail());
+        await cache.putEntity('work-people-state', 'W-1', scopes(1));
+        await cache.putList('works-browse:index', [{ id: 'W-1', title: 'Paper', linked_people: [] }], '');
+        const op = opNow();
+        assert.equal(await offline.reconcileWorkRole(ack, op), true);
+        assert.equal((await cache.getEntity('work', 'W-1')).value.roles[0].person_id, ED, 'a proven ACK applies');
+        assert.equal((await cache.getList('works-browse:index')).value[0].linked_people[0].person_id, ED);
+        assert.equal((await cache.getEntity('work-people-state', 'W-1')).value.scopes[0].revision, 2);
+    }
+    /* A parked owner follows the same rule. */
+    {
+        let reads = 0;
+        globalThis.prksOfflineReadEntity = async () => {
+            reads += 1;
+            return { value: core.observe({ id: 'W-1', title: 'Fresh', roles: [] },
+                readOrder.watermark()), source: 'server', cachedAt: Date.now() };
+        };
+        let listener = null;
+        globalThis.prksSync = { subscribe: fn => { listener = fn; return () => {}; } };
+        require('../../frontend/js/work-role-editor.js');
+        const owner = work => {
+            const ctx = { destroyed: false, mounted: true, entity: work,
+                getEntity: () => ctx.entity, setEntity: (_type, value) => { ctx.entity = value; },
+                getResource: () => null, registerCleanup: () => {} };
+            return ctx;
+        };
+        const op = opNow();
+        const newer = owner(core.observe({ id: 'W-1', title: 'Held', roles: [] }, readOrder.watermark()));
+        globalThis.prksBindOwnerWorkAcknowledgement(newer);
+        listener({ acknowledged: ack, operation: 'ADD_WORK_PERSON_ROLE', op });
+        await settle();
+        assert.equal(reads, 1, 'an unproven parked role ACK re-reads the Work');
+        assert.deepEqual(newer.entity.roles, [], 'the parked owner ends on the newer roles');
+        assert.equal(newer.entity.title, 'Held', 'and keeps every other field it held');
+    }
 }
 
 async function main() {
@@ -647,7 +727,8 @@ async function main() {
     graphOverlay();
     await graphReconciliation();
     await staleRead();
+    await delayedAcknowledgement();
     console.log('All ' + checks + ' Work role checks passed');
 }
 
-main().catch(error => { console.error(error); process.exit(1); });
+main().then(() => process.exit(0)).catch(error => { console.error(error); process.exit(1); });

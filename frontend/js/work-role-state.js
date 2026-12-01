@@ -491,7 +491,7 @@
     const handler = {
         isResult,
         terminal,
-        reconcile: data => root.prksOfflineReconcileWorkRole({
+        reconcile: (data, op) => root.prksOfflineReconcileWorkRole({
             work_id: data.work_id,
             person_id: data.person_id,
             role_type: data.role_type,
@@ -501,7 +501,7 @@
             last_name: data.last_name,
             server_revision: data.server_revision,
             aliases_revision: data.aliases_revision,
-        }),
+        }, op),
     };
 
     Object.assign(root, {
