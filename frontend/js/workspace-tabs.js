@@ -520,7 +520,9 @@
             });
         }
 
-        function applyLayout(loaded) {
+        /* `current` answers whether the caller still wants this layout; a
+         * leave preflight can outlast the request that started it. */
+        function applyLayout(loaded, current) {
             const next = layoutState(withFreshTabIds(loaded));
             if (!next) return Promise.resolve(false);
             const preflighted = Object.create(null);
@@ -535,6 +537,7 @@
             }
 
             function commitLayout() {
+                if (typeof current === 'function' && !current()) return false;
                 if (mountedAwaitingLeave().length) return preflightThenApply();
                 const oldIds = state.tabs.map(function (tab) {
                     return tab.id;
@@ -3262,12 +3265,12 @@
         return production.snapshot();
     }
 
-    function prksWorkspaceApplyLayout(layout) {
+    function prksWorkspaceApplyLayout(layout, current) {
         if (!productionReady || !production) return Promise.resolve(false);
         const valid =
             typeof root.prksValidateWorkspaceSnapshot === 'function' ? root.prksValidateWorkspaceSnapshot(layout) : null;
         if (!valid) return Promise.resolve(false);
-        return Promise.resolve(production.applyLayout(valid)).catch(function () {
+        return Promise.resolve(production.applyLayout(valid, current)).catch(function () {
             return false;
         });
     }

@@ -873,6 +873,25 @@ async function run() {
     assertEq('apply moves the URL to Main', applyHarness.hist.getHash(), '#/recent');
     assertEq('apply refuses nothing', await applyHarness.ws.applyLayout(null), false);
 
+    /* A request withdrawn while its tabs are still deciding to leave commits nothing. */
+    let releaseLeave = null;
+    const withdrawnHarness = makeRealPersistHarness({
+        hash: '#/folders',
+        canLeave: function () {
+            return new Promise(function (resolve) { releaseLeave = resolve; });
+        },
+    });
+    const beforeWithdrawn = JSON.stringify(withdrawnHarness.ws.snapshot());
+    let wanted = true;
+    const withdrawn = withdrawnHarness.ws.applyLayout(incoming, function () { return wanted; });
+    for (let i = 0; i < 20 && !releaseLeave; i++) await Promise.resolve();
+    assert('withdrawn apply waits on leave', typeof releaseLeave === 'function');
+    wanted = false;
+    releaseLeave(true);
+    assertEq('withdrawn apply reports false', await withdrawn, false);
+    assertEq('withdrawn apply keeps the layout', JSON.stringify(withdrawnHarness.ws.snapshot()), beforeWithdrawn);
+    assertEq('withdrawn apply keeps the URL', withdrawnHarness.hist.getHash(), '#/folders');
+
     /* A layout whose Main names the same Work still destroys the mounted PDF context. */
     const pdfRt = require(path.join(rootDir, 'frontend/js/pdf-work-runtime.js'));
     const realPending = global.prksHasPendingWorkAnnotationSync;

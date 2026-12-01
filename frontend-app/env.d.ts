@@ -57,7 +57,10 @@ interface PrksClassicGlobals {
   /** `api.js`: the routes whose record the server reports deleted. */
   prksWorkspaceMissingRoutes?: (routes: string[]) => Promise<string[]>
   /** `workspace-tabs.js`: replaces the open layout after the leave checks; false when refused. */
-  prksWorkspaceApplyLayout?: (layout: import('./src/workspace/persisted').PersistedWorkspace) => Promise<boolean>
+  prksWorkspaceApplyLayout?: (
+    layout: import('./src/workspace/persisted').PersistedWorkspace,
+    current?: () => boolean,
+  ) => Promise<boolean>
   prksWorkspaceNotice?: (message: string) => void
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
   prksReportClientError?: (input: { kind: string; source: string; request_id?: string }) => void

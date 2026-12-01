@@ -130,6 +130,29 @@ describe('overlapping switches', () => {
   })
 })
 
+describe('a switch overtaken by one that opens nothing', () => {
+  it('commits nothing once its tabs agree to leave', async () => {
+    let leave: () => void = () => {}
+    let leaveStarted = false
+    const d = deps({
+      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      missingRoutes: async (routes) => (leaveStarted ? routes : []),
+      apply: async (next, current) => {
+        await new Promise<void>((resolve) => { leave = resolve; leaveStarted = true })
+        if (!current()) return false
+        d.applied.push(next)
+        return true
+      },
+    })
+    const a = switchToNamedWorkspace('ws-aaaaaa', d)
+    await vi.waitFor(() => expect(leaveStarted).toBe(true))
+    expect(await switchToNamedWorkspace('ws-bbbbbb', d)).toEqual({ status: 'nothing-left' })
+    leave()
+    expect(await a).toEqual({ status: 'superseded' })
+    expect(d.applied).toEqual([])
+  })
+})
+
 describe('missingSavedViewRoutes', () => {
   it('reports Saved Views the server no longer has', async () => {
     const get = vi.fn(async (viewId: string) => {

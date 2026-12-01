@@ -46,7 +46,8 @@ export interface NamedWorkspaceStore {
 export interface SwitchDeps {
   readonly read: (id: string) => NamedWorkspace | null
   readonly missingRoutes: (routes: string[]) => Promise<string[]>
-  readonly apply: (layout: PersistedWorkspace) => Promise<boolean>
+  /** `current` turns false once a later switch starts; the layout must not commit after that. */
+  readonly apply: (layout: PersistedWorkspace, current: () => boolean) => Promise<boolean>
   readonly notice: (message: string) => void
 }
 
@@ -99,7 +100,7 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       ])
       return [...records, ...views]
     },
-    apply: async (layout) => (await window.prksWorkspaceApplyLayout?.(layout)) === true,
+    apply: async (layout, current) => (await window.prksWorkspaceApplyLayout?.(layout, current)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
   }
 }
@@ -176,8 +177,10 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
     deps.notice(`Workspace “${record.name}” was not opened: every item in it was deleted.`)
     return { status: 'nothing-left' }
   }
-  if (!(await deps.apply(next))) return { status: 'cancelled' }
-  if (run !== latestSwitch) return { status: 'superseded' }
+  const current = () => run === latestSwitch
+  const applied = await deps.apply(next, current)
+  if (!current()) return { status: 'superseded' }
+  if (!applied) return { status: 'cancelled' }
   const skipped = dropped.map((tab) => tabLabel(tab.title))
   deps.notice(switchedMessage(record.name, skipped))
   return { status: 'switched', skipped }
