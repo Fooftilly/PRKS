@@ -322,6 +322,40 @@ async function oneStalledBodyAtATime() {
     } finally { globalThis.setTimeout = realSetTimeout; }
 }
 
+/* A failed write when the stalled request settles still leaves a wake that
+ * recovers the claim. */
+async function lateSettlementWriteFails() {
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 || ms === 5000 ? 30 : ms, ...rest);
+    const unhandled = [];
+    const onUnhandled = reason => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        const w = world();
+        const a = w.tab('A');
+        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+        void a.runtime.wake();
+        await waitFor(() => a.calls.length === 1, 'A sends');
+        await new Promise(resolve => realSetTimeout(resolve, 100));
+        const update = a.store.updateOperationSyncState;
+        a.store.updateOperationSyncState = (...args) => {
+            a.store.updateOperationSyncState = update;
+            return Promise.reject(new Error('transaction aborted'));
+        };
+        w.clock.now += 3 * MINUTES;
+        a.calls[0].reject(new Error('network'));
+        await waitFor(() => a.calls.length === 2, 'A recovers the claim and retries');
+        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id]);
+        assert.deepEqual(unhandled, []);
+        a.calls[1].resolve(ok(tagAck));
+        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+        a.runtime.stop();
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+        globalThis.setTimeout = realSetTimeout;
+    }
+}
+
 /* The Web Lock is held while a request is live, however slow: releasing it
  * would let another tab send the same operation beside it. */
 async function lockHeldThroughSlowRequest() {
@@ -368,6 +402,7 @@ async function main() {
     await stalledTransport();
     await oneStalledRequestAtATime();
     await oneStalledBodyAtATime();
+    await lateSettlementWriteFails();
     await lockHeldThroughSlowRequest();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }

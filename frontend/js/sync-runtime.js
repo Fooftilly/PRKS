@@ -390,8 +390,14 @@
                                 if (live === work) live = null;
                                 if (abandoned !== work) return;
                                 abandoned = null;
-                                await store.updateOperationSyncState(op.op_id,
-                                    { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
+                                try {
+                                    await store.updateOperationSyncState(op.op_id,
+                                        { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
+                                } catch (_) {
+                                    // The next drain re-arms the lease scan for the claim left behind.
+                                    if (!stopped) schedule(5000);
+                                    return;
+                                }
                                 emit();
                                 if (!stopped) schedule(0);
                             });
