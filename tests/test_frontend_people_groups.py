@@ -381,6 +381,7 @@ savePersonGroupEditor(ctx, 'g1', {
         src = _read(_GROUPS)
         script = "\n".join((
             _extract_function(src, "renderPersonGroupSummarySidebarHtml"),
+            _extract_function(src, "prksPersonGroupEditNoticeHtml"),
             r"""
 function prksEscapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 const g = { id: 'g1', members: [], children: [] };
@@ -388,14 +389,17 @@ const conflict = renderPersonGroupSummarySidebarHtml(g, { groupId: 'g1', kind: '
 if (!conflict.includes('data-prks-edit-status="conflict"') || !conflict.includes('>Conflict</span>'))
   throw new Error('a conflict notice is not marked as a conflict: ' + conflict);
 if (!conflict.includes('Held &lt;b>')) throw new Error('the notice text is not escaped');
-if (conflict.indexOf('Edit group</button>') > conflict.indexOf('group-edit-notice'))
+if (conflict.indexOf('Edit group</button>') > conflict.indexOf('data-prks-role="group-edit-notice"'))
   throw new Error('the notice is not under the Edit button');
 const error = renderPersonGroupSummarySidebarHtml(g, { groupId: 'g1', kind: 'error', message: 'Try again.' });
 if (!error.includes('data-prks-edit-status="error"') || error.includes('Conflict'))
   throw new Error('an error notice is shown as a conflict');
-if (renderPersonGroupSummarySidebarHtml(g, { groupId: 'g2', kind: 'error', message: 'Other' }).includes('group-edit-notice'))
+if (renderPersonGroupSummarySidebarHtml(g, { groupId: 'g2', kind: 'error', message: 'Other' }).includes('data-prks-role="group-edit-notice"'))
   throw new Error('another group notice is shown');
-if (renderPersonGroupSummarySidebarHtml(g, null).includes('prks-edit-status')) throw new Error('an empty notice is shown');
+const empty = renderPersonGroupSummarySidebarHtml(g, null);
+if (empty.includes('data-prks-role="group-edit-notice"')) throw new Error('an empty notice is shown');
+if (!empty.includes('<div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="g1"></div>'))
+  throw new Error('the live region is not mounted before a notice: ' + empty);
 process.stdout.write('ok');
 """,
         ))

@@ -454,15 +454,7 @@ function prksCollectDescendantIds(groupId, allList) {
 function renderPersonGroupSummarySidebarHtml(g, notice) {
     const nMem = Array.isArray(g.members) ? g.members.length : 0;
     const nSub = Array.isArray(g.children) ? g.children.length : 0;
-    const shown = notice && String(notice.groupId) === String(g.id) ? String(notice.message || '') : '';
-    const conflict = !!(notice && notice.kind === 'conflict');
-    const noticeHtml = shown
-        ? `<p class="prks-inline-message${conflict ? '' : ' prks-inline-message--error'}" role="status" `
-            + `data-prks-role="group-edit-notice" data-prks-edit-status="${conflict ? 'conflict' : 'error'}">`
-            + `<span class="${conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger'}">`
-            + `<span class="prks-status__dot" aria-hidden="true"></span>${conflict ? 'Conflict' : 'Error'}</span> `
-            + `<span data-prks-edit-status-message>${prksEscapeHtml(shown)}</span></p>`
-        : '';
+    const shown = notice && String(notice.groupId) === String(g.id) ? notice : null;
     return `
         <div class="group-sidebar-pane">
             <p class="saved-view-detail__kicker">Group</p>
@@ -471,16 +463,35 @@ function renderPersonGroupSummarySidebarHtml(g, notice) {
                 <li>${nSub} subgroup${nSub === 1 ? '' : 's'}</li>
             </ul>
             <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">Edit group</button>
-            ${noticeHtml ? `<div class="prks-edit-status">${noticeHtml}</div>` : ''}
+            <div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="${prksEscapeHtml(String(g.id))}">${prksPersonGroupEditNoticeHtml(shown)}</div>
             <p class="route-sidebar__action"><a href="#/people/groups" class="route-sidebar__link">All groups</a></p>
         </div>`;
 }
 
-/* Why Edit did not open, shown under the Edit group button. */
+function prksPersonGroupEditNoticeHtml(notice) {
+    const message = notice ? String(notice.message || '') : '';
+    if (!message) return '';
+    const conflict = notice.kind === 'conflict';
+    return `<p class="prks-inline-message${conflict ? '' : ' prks-inline-message--error'}" `
+        + `data-prks-role="group-edit-notice" data-prks-edit-status="${conflict ? 'conflict' : 'error'}">`
+        + `<span class="${conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger'}">`
+        + `<span class="prks-status__dot" aria-hidden="true"></span>${conflict ? 'Conflict' : 'Error'}</span> `
+        + `<span data-prks-edit-status-message>${prksEscapeHtml(message)}</span></p>`;
+}
+
+/* Why Edit did not open, shown under the Edit group button. The region is
+ * already mounted, so filling it in place is what screen readers announce. */
 function prksShowPersonGroupEditNotice(ctx, groupId, kind, message) {
     if (!ctx || !ctx.ui) return;
-    ctx.ui.personGroupEditNotice = { groupId: String(groupId), kind: kind, message: message };
-    if (typeof updatePanelContent === 'function') updatePanelContent('details');
+    const notice = { groupId: String(groupId), kind: kind, message: message };
+    ctx.ui.personGroupEditNotice = notice;
+    const focused = typeof prksTabContextIsFocused !== 'function' || prksTabContextIsFocused(ctx);
+    const region = focused && typeof document !== 'undefined'
+        ? Array.from(document.querySelectorAll('#panel-content [data-prks-group-edit-notice]'))
+            .find(el => el.getAttribute('data-prks-group-edit-notice') === notice.groupId)
+        : null;
+    if (region) region.innerHTML = prksPersonGroupEditNoticeHtml(notice);
+    else if (typeof updatePanelContent === 'function') updatePanelContent('details');
 }
 
 function openPersonGroupEdit(owner) {

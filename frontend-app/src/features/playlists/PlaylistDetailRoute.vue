@@ -228,6 +228,7 @@ async function onSave(): Promise<void> {
   const draftSnapshot = { ...draft.value }
   const baselineSnapshot = { ...fieldBaseline.value }
   await withBusy('save', async () => {
+    status.value = null
     submitted.value = draftSnapshot
     let result: PlaylistSaveResult | undefined
     try {
