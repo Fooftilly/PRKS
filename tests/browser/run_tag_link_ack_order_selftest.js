@@ -191,13 +191,17 @@ async function parkedWorkOwner() {
     assert.deepEqual(core.observedOrder(after.entity), core.observedOrder(fresh),
         'the merged Work carries the re-read order');
 
-    /* A Work replaced while the re-read was in flight keeps its replacement. */
+    /* A Work replaced while the re-read was in flight keeps its replacement;
+     * the links are read again after it. */
     const raced = owner({ id: 'W', tags: [] });
+    const readsBefore = reads;
     apply(raced, ack, op);
-    const replacement = { id: 'W', tags: [], replaced: true };
+    const replacement = { id: 'W', tags: [], replaced: true, folder_id: 'NEWER' };
     raced.entity = replacement;
-    await flush();
-    assert.equal(raced.entity, replacement, 'a late re-read never undoes a newer owner change');
+    await flush(); await flush();
+    assert.equal(raced.entity.replaced, true, 'a late re-read never undoes a newer owner change');
+    assert.equal(raced.entity.folder_id, 'NEWER');
+    assert.equal(reads, readsBefore + 2, 'the links are read again after the replacement');
 
     /* Another Work, or an ACK without a revision, is ignored. */
     const other = owner({ id: 'OTHER', tags: [] });

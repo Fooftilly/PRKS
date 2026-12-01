@@ -61,6 +61,8 @@
 
     const META_DEVICE_ID = 'device_id';
     const META_SEQUENCE = 'op_sequence';
+    /* The highest sequence ever claimed for sending. */
+    const META_DISPATCHED = 'op_dispatched';
     /* Per-Work CREATE/DELETE tombstone. Keyed separately so a cached Work open
      * can ask about ONE id without scanning the durable operations queue.
      * Written in the same transaction as the CREATE_WORK / DELETE_WORK row.
@@ -1290,30 +1292,45 @@
          * local state removes it.
          */
         function getOrCreateDeviceId() {
-            return runTransaction(STORE_METADATA, 'readwrite', function (request, setResult) {
-                return resolveDeviceIdIn(request).then(function (value) {
-                    setResult(value);
-                });
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                const value = await resolveDeviceIdIn(request);
+                await dispatchedIn(request);
+                setResult(value);
             });
         }
 
+        /* The dispatch mark, started at the sequence when it is missing: an
+         * operation queued before the mark existed may already have been sent. */
+        async function dispatchedIn(request) {
+            const row = await request(STORE_METADATA, s => s.get(META_DISPATCHED));
+            if (row && Number.isSafeInteger(row.value)) return row.value;
+            const sequence = await request(STORE_METADATA, s => s.get(META_SEQUENCE));
+            const value = sequence && Number.isSafeInteger(sequence.value) ? sequence.value : 0;
+            await request(STORE_METADATA, s => s.put({ key: META_DISPATCHED, value }));
+            return value;
+        }
+
         /**
-         * Ordering evidence for a server read: the durable operation sequence,
-         * read (never advanced) after the response was validated, with what
-         * fences it. An operation whose sequence is higher was created in a
-         * readwrite transaction that started after this one, so after the
-         * response. A reset replaces the device id; a restore moves the
-         * epoch. Resolves null when there is nothing to fence with.
+         * Ordering evidence for a server read: the highest operation sequence
+         * claimed for sending, read (never advanced) after the response was
+         * validated, with what fences it. An operation whose sequence is
+         * higher was claimed in a readwrite transaction that started after
+         * this one, so the server applied it after the response. Before the
+         * mark exists, the last queued sequence stands in. A reset replaces
+         * the device id; a restore moves the epoch. Resolves null when there
+         * is nothing to fence with.
          */
         function readWatermark() {
             return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
-                const [sequence, device, stored] = await Promise.all([
+                const [sequence, dispatched, device, stored] = await Promise.all([
                     request(STORE_METADATA, s => s.get(META_SEQUENCE)),
+                    request(STORE_METADATA, s => s.get(META_DISPATCHED)),
                     request(STORE_METADATA, s => s.get(META_DEVICE_ID)),
                     storeEpochIn(request),
                 ]);
                 const epoch = epochOf(pageEpoch());
-                const value = sequence && Number.isSafeInteger(sequence.value) ? sequence.value : 0;
+                const mark = dispatched && Number.isSafeInteger(dispatched.value) ? dispatched : sequence;
+                const value = mark && Number.isSafeInteger(mark.value) ? mark.value : 0;
                 if (!orderScope || !epoch || (stored && compareEpochs(epoch, stored) !== 0) ||
                     !device || !isNonBlankString(device.value)) {
                     setResult(null);
@@ -4866,7 +4883,7 @@
          * Web Locks, another tab may only recover the claim once `until` has
          * passed. */
         function claimOperation(opId, lease) {
-            return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
+            return runTransaction([STORE_OPERATIONS, STORE_METADATA], 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
                 if (!row || row.status !== STATUS_PENDING) { setResult(null); return; }
                 row.status = STATUS_SYNCING;
@@ -4880,6 +4897,10 @@
                     delete row.claim_until;
                 }
                 await request(STORE_OPERATIONS, s => s.put(row));
+                const dispatched = await dispatchedIn(request);
+                if (Number.isSafeInteger(row.sequence) && row.sequence > dispatched) {
+                    await request(STORE_METADATA, s => s.put({ key: META_DISPATCHED, value: row.sequence }));
+                }
                 setResult(row);
             });
         }

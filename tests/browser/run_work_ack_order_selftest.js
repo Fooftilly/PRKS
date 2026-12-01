@@ -174,6 +174,37 @@ async function parkedSourceOwner() {
     assert.equal(older.entity.provider_id, 'AAA', 'a proven ACK applies');
 }
 
+/* A parked owner's Work metadata field ACK follows the same rule (#1425). */
+async function parkedMetadataOwner() {
+    let reads = 0;
+    const policies = [];
+    globalThis.prksOfflineReadEntity = async (_kind, _id, _path, options) => {
+        reads += 1;
+        policies.push(options && options.requestPolicy && options.requestPolicy.dedupe);
+        return { value: core.observe({ id: 'W', title: 'Theirs', year: '2001' }, readOrder.watermark()),
+            source: 'server', cachedAt: Date.now() };
+    };
+    require('../../frontend/js/work-metadata-editor.js');
+    const apply = globalThis.prksApplyWorkMetadataEntityAck;
+    const ack = { work_id: 'W', field: 'title', value: 'Mine', server_revision: 2 };
+    const op = createdNow();
+    await later();
+    const newer = ownerCtx(core.observe({ id: 'W', title: 'Theirs', year: '1999' }, readOrder.watermark()));
+    apply(newer, ack, op);
+    await flush();
+    assert.equal(reads, 1, 'an unproven parked field ACK re-reads the Work');
+    assert.deepEqual(policies, [false], 'without joining an older GET');
+    assert.equal(newer.entity.title, 'Theirs', 'the parked owner ends on the newer title');
+    assert.equal(newer.entity.year, '1999', 'and keeps every other field it held');
+
+    const older = ownerCtx(core.observe({ id: 'W', title: 'Old', year: '1999' }, readOrder.watermark()));
+    await later();
+    apply(older, ack, createdNow());
+    await flush();
+    assert.equal(reads, 1, 'a proven ACK needs no re-read');
+    assert.equal(older.entity.title, 'Mine', 'a proven ACK applies');
+}
+
 async function notesOwner() {
     const listeners = [];
     globalThis.prksSync = { subscribe: fn => { listeners.push(fn); return () => {}; } };
@@ -411,7 +442,7 @@ async function cacheEdges() {
         globalThis.prksProjectionFieldPatch = (_domain, field, value) => ({ [field]: value });
         globalThis.prksWorkFieldToEntity = (_field, value) => value;
         await cache.putList('works-browse:index', [browseRow('AAA')], '', readAt);
-        assert(await offline.reconcileWorkField({ work_id: 'W', field: 'title', value: 'New', server_revision: 1 }));
+        assert(await offline.reconcileWorkField({ work_id: 'W', field: 'title', value: 'New', server_revision: 1 }, createdNow()));
         const after = await cache.getList('works-browse:index');
         assert.equal(after.value[0].title, 'New', 'the browse row is patched');
         assert.deepEqual(after.readOrder, readAt, 'a patched browse list keeps the order of its read');
@@ -482,6 +513,38 @@ async function mountedSourceCorrectiveRead() {
         assert.equal(ctx.entity.provider_id, 'CCC', 'the mounted owner shows the server video');
         assert.equal(ctx.entity.thumb_url, 'https://img/CCC.jpg');
         assert.equal(ctx.entity.text_content, 'note', 'only the source columns move');
+        listeners.length = 0;
+    }
+    /* An unproven title ACK is waiting for its re-read when an unproven
+     * source ACK lands: the editor's own base read replaces the Work first,
+     * and the title correction must still arrive. */
+    {
+        const { ctx } = await mounted('ZZZ');
+        require('../../frontend/js/work-metadata-editor.js');
+        const gates = [];
+        globalThis.prksReadWorkMetadataState = () => new Promise(resolve => gates.push(() =>
+            resolve({ source: 'server', value: { work_id: 'W', fields: { title: { revision: 3 } } } })));
+        globalThis.prksOfflineReadEntity = answer(kind => (kind === 'work-source-state'
+            ? serverState(2, 'CCC')
+            : { value: core.observe({ id: 'W', title: 'Theirs', text_content: 'note', ...video('CCC') },
+                readOrder.watermark()), source: 'server' }));
+        const titleOp = createdNow();
+        const sourceOp = createdNow();
+        await later();
+        ctx.entity = core.observe({ ...ctx.entity }, readOrder.watermark());
+        globalThis.prksApplyWorkMetadataEntityAck(ctx,
+            { work_id: 'W', field: 'title', value: 'Mine', server_revision: 3 }, titleOp);
+        listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op: sourceOp }));
+        for (let i = 0; i < 6; i += 1) await flush();
+        assert.equal(ctx.entity.provider_id, 'CCC', 'the source base read replaced the Work');
+        assert.equal(ctx.entity.title, 'Mine', 'while the title correction still waits');
+        for (let i = 0; i < 10; i += 1) {
+            gates.splice(0).forEach(open => open());
+            await flush();
+        }
+        assert.equal(ctx.entity.title, 'Theirs', 'the displaced title correction lands');
+        assert.equal(ctx.entity.provider_id, 'CCC', 'over the source the editor read');
+        delete globalThis.prksReadWorkMetadataState;
         listeners.length = 0;
     }
     /* The same corrective read through the real runtime: each answer passes
@@ -1049,6 +1112,7 @@ async function main() {
     await sourceCache();
     await notesCache();
     await parkedSourceOwner();
+    await parkedMetadataOwner();
     await notesOwner();
     await notesOwnerCorrectiveRead();
     await sourceRereadKeepsOtherFamilies();

@@ -1252,14 +1252,16 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   superseded and nothing is written; an equal or newer one applies.
 - A held value without that revision (a Work or Folder detail, a browse row)
   is proven by **its place in the durable queue**. After a server response is
-  validated, the offline read path takes a read-only watermark: the queue's
-  last operation sequence, fenced by the queue database, the Library epoch and
-  the device id (`readWatermark` in `local-store.js`). IndexedDB runs a
-  read-only and a read-write transaction over the same store in creation
-  order, so an operation with a higher sequence was created after the
+  validated, the offline read path takes a read-only watermark: the highest
+  operation sequence ever claimed for sending, fenced by the queue database,
+  the Library epoch and the device id (`readWatermark` in `local-store.js`).
+  IndexedDB runs a read-only and a read-write transaction over the same store
+  in creation order, so an operation with a higher sequence was sent after the
   response and every revision that could supersede its ACK was committed
-  later. Coalescing keeps a row and its sequence, or replaces it with a later
-  one; retries keep it. A reset creates a new device id and a restore moves
+  later. A read on reconnect, before the queue drains, therefore still proves
+  the ACKs of the edits made offline. Until a device first records the mark,
+  the last queued sequence stands in. Coalescing keeps a row and its
+  sequence, or replaces it with a later one; retries keep it. A reset creates a new device id and a restore moves
   the epoch, so sequences from before either are never compared. No clock is
   compared. Cache envelopes record the watermark as `readOrder` (kept when an
   ACK patches the value); a value cached without one proves nothing. Live

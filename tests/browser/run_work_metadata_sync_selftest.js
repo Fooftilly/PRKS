@@ -7,6 +7,10 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+const readOrder = require('./lib/read_order.js');
+readOrder.install();
+/* An operation created after every cached read so far. */
+const opNow = () => readOrder.operation();
 require('../../frontend/js/doc-types.js');
 require('../../frontend/js/work-tag-state.js');
 require('../../frontend/js/work-metadata-state.js');
@@ -461,7 +465,9 @@ async function overlay() {
 async function acknowledgement() {
     const factory = createFakeIndexedDBFactory();
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    readOrder.useQueue(store);
+    await store.getOrCreateDeviceId();
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     await cache.putEntity('work', 'W-M', { id: 'W-M', title: 'Paper', doi: 'old', isbn: 'keep' });
     await cache.putEntity('work-metadata-state', 'W-M', { work_id: 'W-M', fields: base({ doi: { value: 'old', revision: 3 } }) });
     const readAt = (await cache.getEntity('work', 'W-M')).observedAt;
@@ -476,7 +482,7 @@ async function acknowledgement() {
     const runtime = metaRuntime(store, async (path, init) => {
         sent.push(JSON.parse(init.body).op_id);
         return { ok: true, status: 200, json: async () => ack('doi', 'new', 4) };
-    }, async result => cacheWorks && offline.reconcileWorkField(result));
+    }, async (result, op) => cacheWorks && offline.reconcileWorkField(result, op));
 
     /* The server committed but the cache write failed: the durable operation
      * must survive with its identity intact so the replay can finish the job. */
@@ -503,13 +509,14 @@ async function acknowledgement() {
     assert.deepEqual(state.isbn, { value: '', revision: 0 }, 'other fields are untouched');
 
     // A superseded acknowledgement must not move the field backwards.
-    assert.equal(await offline.reconcileWorkField(ack('doi', 'stale', 2)), true);
+    assert.equal(await offline.reconcileWorkField(ack('doi', 'stale', 2), opNow()), true);
     assert.equal((await cache.getEntity('work', 'W-M')).value.doi, 'new');
 
     // No cached base: nothing to reconcile, and nothing invented either.
     await cache.clearAll();
-    assert.equal(await offline.reconcileWorkField(ack('doi', 'new', 5)), true);
+    assert.equal(await offline.reconcileWorkField(ack('doi', 'new', 5), opNow()), true);
     assert.equal(await cache.getEntity('work', 'W-M'), null);
+    readOrder.install();
 }
 
 /* ---- a lost response must replay the same envelope ----
@@ -561,7 +568,7 @@ async function lostResponse() {
 /* ---- a read that began before the ACK cannot publish over it ---- */
 async function staleReads() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const stale = { id: 'W-M', title: 'Paper', doi: 'old' };
     await cache.putEntity('work', 'W-M', { id: 'W-M', title: 'Paper', doi: 'old' });
     await cache.putEntity('work-metadata-state', 'W-M', { work_id: 'W-M', fields: base({ doi: { value: 'old', revision: 1 } }) });
@@ -578,7 +585,7 @@ async function staleReads() {
         { validate: v => globalThis.prksIsWorkMetadataStateShape(v, 'W-M') });
     await settle();
 
-    assert.equal(await offline.reconcileWorkField(ack('doi', 'new', 2)), true);
+    assert.equal(await offline.reconcileWorkField(ack('doi', 'new', 2), opNow()), true);
     release();
     await detail; await projection;
     await settle();
@@ -736,7 +743,7 @@ async function crossProjection() {
 async function abstractAcknowledgement() {
     const factory = createFakeIndexedDBFactory();
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     globalThis.prksSync = { store };
     await cache.putEntity('work', 'W-X', { id: 'W-X', title: 'Paper', abstract: 'old' });
     await cache.putEntity('work-metadata-state', 'W-X', { work_id: 'W-X', fields: base() });
@@ -757,7 +764,7 @@ async function abstractAcknowledgement() {
         // scenario's cache rather than the production singleton.
         handlers: { SET_WORK_METADATA_FIELD: Object.assign({}, globalThis.prksWorkMetadataSyncHandler, {
             reconcile: (data, op) => offline.reconcileWorkField(
-                globalThis.prksEffectiveMetadataAck(data, op)),
+                globalThis.prksEffectiveMetadataAck(data, op), opNow()),
         }) } });
     await runtime.wake(); await settle(); runtime.stop();
 
@@ -780,7 +787,7 @@ async function abstractAcknowledgement() {
 async function projectionReconciliation() {
     const factory = createFakeIndexedDBFactory();
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     await cache.putEntity('work', 'W-M', { id: 'W-M', title: 'Paper', publisher: 'Elsevier' });
     await cache.putEntity('work-metadata-state', 'W-M',
         { work_id: 'W-M', fields: base({ publisher: { value: 'Elsevier', revision: 2 } }) });
@@ -793,7 +800,7 @@ async function projectionReconciliation() {
 
     const acknowledgement = { code: 'ACKNOWLEDGED', work_id: 'W-M', field: 'publisher',
         value: 'Springer', server_revision: 3, changed: true };
-    assert.equal(await offline.reconcileWorkField(acknowledgement), true);
+    assert.equal(await offline.reconcileWorkField(acknowledgement, opNow()), true);
     assert.equal((await cache.getEntity('work', 'W-M')).value.publisher, 'Springer');
     assert.deepEqual((await cache.getEntity('work-metadata-state', 'W-M')).value.fields.publisher,
         { value: 'Springer', revision: 3 });
@@ -807,19 +814,19 @@ async function projectionReconciliation() {
     const locationAck = { code: 'ACKNOWLEDGED', work_id: 'W-M', field: 'location',
         value: 'Amsterdam', server_revision: 1, changed: true };
     const generationBefore = offline.currentDomainGeneration('recently-added');
-    assert.equal(await offline.reconcileWorkField(locationAck), true);
+    assert.equal(await offline.reconcileWorkField(locationAck, opNow()), true);
     assert.equal(offline.currentDomainGeneration('recently-added'), generationBefore,
         'Location leaves the Recently Added domain completely alone');
     assert.equal((await cache.getEntity('work', 'W-M')).value.location, 'Amsterdam');
 
     // A Work the projection does not carry is not a failure, and adds nothing.
     assert.equal(await offline.reconcileWorkField(
-        { ...acknowledgement, work_id: 'W-ABSENT', server_revision: 1 }), true);
+        { ...acknowledgement, work_id: 'W-ABSENT', server_revision: 1 }, opNow()), true);
     assert.equal((await cache.getList('recently-added:index')).value.length, 2);
 
     // No cached projection at all: nothing to reconcile, nothing invented.
     await cache.deleteList('recently-added:index');
-    assert.equal(await offline.reconcileWorkField({ ...acknowledgement, server_revision: 4 }), true);
+    assert.equal(await offline.reconcileWorkField({ ...acknowledgement, server_revision: 4 }, opNow()), true);
     assert.equal(await cache.getList('recently-added:index'), null);
 }
 
@@ -1401,7 +1408,7 @@ function statusMembership() {
 /* ---- acknowledgement reaches every cached representation ---- */
 async function embeddedReconciliation() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const summary = extra => Object.assign({ id: 'W-Y', title: 'Paper', year: '2020' }, extra || {});
     await cache.putEntity('work', 'W-Y', { id: 'W-Y', title: 'Paper', year: '2020' });
     await cache.putEntity('work-metadata-state', 'W-Y', { work_id: 'W-Y', fields: base() });
@@ -1419,7 +1426,7 @@ async function embeddedReconciliation() {
     const ack = { code: 'ACKNOWLEDGED', work_id: 'W-Y', field: 'year',
         value: '1998', server_revision: 1, changed: true };
     const beforeYear = embeddedDomains.map(d => offline.currentDomainGeneration(d));
-    assert.equal(await offline.reconcileWorkField(ack), true);
+    assert.equal(await offline.reconcileWorkField(ack, opNow()), true);
     assert.ok(embeddedDomains.every((d, i) =>
         offline.currentDomainGeneration(d) > beforeYear[i]),
         'year reconciliation advances embedded domains');
@@ -1434,7 +1441,7 @@ async function embeddedReconciliation() {
      * Status-specific reconciliation code anywhere. */
     const beforeStatus = embeddedDomains.map(d => offline.currentDomainGeneration(d));
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-Y',
-        field: 'status', value: 'Completed', server_revision: 1, changed: true }), true);
+        field: 'status', value: 'Completed', server_revision: 1, changed: true }, opNow()), true);
     assert.ok(embeddedDomains.every((d, i) =>
         offline.currentDomainGeneration(d) > beforeStatus[i]),
         'status reconciliation advances embedded domains');
@@ -1451,7 +1458,7 @@ async function embeddedReconciliation() {
     const beforeAuthorText = embeddedDomains.map(d => offline.currentDomainGeneration(d));
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-Y',
         field: 'author_text', value: 'Acknowledged Author', server_revision: 1,
-        changed: true }), true);
+        changed: true }, opNow()), true);
     assert.ok(embeddedDomains.every((d, i) =>
         offline.currentDomainGeneration(d) > beforeAuthorText[i]),
         'author_text reconciliation advances embedded domains');
@@ -1477,14 +1484,14 @@ async function embeddedReconciliation() {
      * reconciliation -- DOI is the control case. */
     const before = embeddedDomains.map(d => offline.currentDomainGeneration(d));
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-Y',
-        field: 'doi', value: '10.1/x', server_revision: 1, changed: true }), true);
+        field: 'doi', value: '10.1/x', server_revision: 1, changed: true }, opNow()), true);
     assert.deepEqual(embeddedDomains.map(d => offline.currentDomainGeneration(d)),
         before, 'a detail-only field leaves embedded domains completely alone');
 
     // Nothing cached of a kind is nothing to reconcile, not a failure.
     await cache.deleteEntity('person', 'P1');
     assert.equal(await offline.reconcileWorkField(
-        Object.assign({}, ack, { value: '1997', server_revision: 2 })), true);
+        Object.assign({}, ack, { value: '1997', server_revision: 2 }), opNow()), true);
     assert.equal(await cache.getEntity('person', 'P1'), null, 'and nothing is fabricated');
 }
 
@@ -1492,7 +1499,7 @@ async function embeddedReconciliation() {
  * unreadable: the durable operation stays, and the next attempt reconciles. */
 async function unreadableSummariesBlockRetirement() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     await cache.putEntity('work', 'W-Y', { id: 'W-Y', year: '2020' });
     await cache.putEntity('folder', 'F1', { id: 'F1', works: [{ id: 'W-Y', year: '2020' }] });
     const unreadable = Object.assign(Object.create(Object.getPrototypeOf(cache)), cache, {
@@ -1503,7 +1510,7 @@ async function unreadableSummariesBlockRetirement() {
     const offline = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-Y',
-        field: 'year', value: '1998', server_revision: 1, changed: true }), false,
+        field: 'year', value: '1998', server_revision: 1, changed: true }, opNow()), false,
         'reconciliation reports failure, so the caller keeps the operation');
     assert.equal((await cache.getEntity('folder', 'F1')).value.works[0].year, '2020',
         'and nothing was half-written');
@@ -1514,7 +1521,7 @@ async function unreadableSummariesBlockRetirement() {
  * cannot publish over it. */
 async function graphReferenceReconciliation() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const snapshot = () => ({ nodes: [
         { id: 'work:W-G', record_id: 'W-G', type: 'work', doc_type: 'article', label: 'Paper' },
         { id: 'work:W-OTHER', record_id: 'W-OTHER', type: 'work', doc_type: 'article' },
@@ -1527,7 +1534,7 @@ async function graphReferenceReconciliation() {
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
 
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-G',
-        field: 'doc_type', value: 'book', server_revision: 1, changed: true }), true);
+        field: 'doc_type', value: 'book', server_revision: 1, changed: true }, opNow()), true);
     for (const kind of ['research-graph-core', 'research-graph-people']) {
         const nodes = (await cache.getEntity(kind, 'snapshot')).value.nodes;
         assert.equal(nodes[0].doc_type, 'book', kind + ' Work node was patched');
@@ -1541,7 +1548,7 @@ async function graphReferenceReconciliation() {
     const before = ['research-graph-core', 'research-graph-people']
         .map(d => offline.currentDomainGeneration(d));
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-G',
-        field: 'doi', value: '10.1/x', server_revision: 1, changed: true }), true);
+        field: 'doi', value: '10.1/x', server_revision: 1, changed: true }, opNow()), true);
     assert.deepEqual(['research-graph-core', 'research-graph-people']
         .map(d => offline.currentDomainGeneration(d)), before,
         'a field the Graph does not render leaves both graph domains alone');
@@ -1549,7 +1556,7 @@ async function graphReferenceReconciliation() {
     // A missing snapshot is nothing to reconcile, not a failure.
     await cache.deleteEntity('research-graph-people', 'snapshot');
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-G',
-        field: 'doc_type', value: 'online', server_revision: 2, changed: true }), true);
+        field: 'doc_type', value: 'online', server_revision: 2, changed: true }, opNow()), true);
     assert.equal(await cache.getEntity('research-graph-people', 'snapshot'), null,
         'and nothing is fabricated');
 }
@@ -1557,7 +1564,7 @@ async function graphReferenceReconciliation() {
 /* A Title acknowledgement reaches Concept and Argument caches too. */
 async function titleReferenceReconciliation() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     await cache.putEntity('work', 'W-T', { id: 'W-T', title: 'Old' });
     await cache.putEntity('concept', 'C1', { id: 'C1', mentions: [
         { work_id: 'W-T', title: 'Old' }, { work_id: 'W-OTHER', title: 'Other' }] });
@@ -1571,7 +1578,7 @@ async function titleReferenceReconciliation() {
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
 
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-T',
-        field: 'title', value: 'New Title', server_revision: 1, changed: true }), true);
+        field: 'title', value: 'New Title', server_revision: 1, changed: true }, opNow()), true);
 
     const concept = (await cache.getEntity('concept', 'C1')).value;
     assert.equal(concept.mentions[0].title, 'New Title', 'the Concept backlink was patched');
@@ -1588,7 +1595,7 @@ async function titleReferenceReconciliation() {
      * reconciliation. */
     const before = ['concepts', 'arguments'].map(d => offline.currentDomainGeneration(d));
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-T',
-        field: 'doi', value: '10.1/x', server_revision: 1, changed: true }), true);
+        field: 'doi', value: '10.1/x', server_revision: 1, changed: true }, opNow()), true);
     assert.deepEqual(['concepts', 'arguments'].map(d => offline.currentDomainGeneration(d)),
         before, 'a DOI reaches no Concept or Argument');
 
@@ -1600,13 +1607,13 @@ async function titleReferenceReconciliation() {
     const blocked = createPrksOfflineRuntime({ store: unreadable, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
     assert.equal(await blocked.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-T',
-        field: 'title', value: 'Later', server_revision: 2, changed: true }), false);
+        field: 'title', value: 'Later', server_revision: 2, changed: true }, opNow()), false);
 }
 
 /* A graph GET that began before the acknowledgement must lose. */
 async function staleGraphRead() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const stale = { nodes: [{ id: 'work:W-G', record_id: 'W-G', type: 'work',
         doc_type: 'article', label: 'Paper' }], edges: [] };
     await cache.putEntity('research-graph-core', 'snapshot', JSON.parse(JSON.stringify(stale)));
@@ -1622,7 +1629,7 @@ async function staleGraphRead() {
         '/api/research-graph', { domain: 'research-graph-core' });
     await settle();
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-G',
-        field: 'doc_type', value: 'book', server_revision: 1, changed: true }), true);
+        field: 'doc_type', value: 'book', server_revision: 1, changed: true }, opNow()), true);
     release();
     await reading;
     await settle();
@@ -1633,7 +1640,7 @@ async function staleGraphRead() {
 /* An embedded-entity GET that began before the acknowledgement must lose. */
 async function staleEmbeddedRead() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const stale = { id: 'F1', works: [{ id: 'W-Y', title: 'Paper', year: '2020' }] };
     await cache.putEntity('folder', 'F1', JSON.parse(JSON.stringify(stale)));
     await cache.putEntity('work', 'W-Y', { id: 'W-Y', year: '2020' });
@@ -1647,7 +1654,7 @@ async function staleEmbeddedRead() {
     const reading = offline.readThroughEntity('folder', 'F1', '/api/folders/F1', { domain: 'folders' });
     await settle();
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-Y',
-        field: 'year', value: '1998', server_revision: 1, changed: true }), true);
+        field: 'year', value: '1998', server_revision: 1, changed: true }, opNow()), true);
     release();
     await reading;
     await settle();
@@ -1658,7 +1665,7 @@ async function staleEmbeddedRead() {
 /* A GET that began before the acknowledgement cannot publish over it. */
 async function staleProjectionRead() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const stale = [{ id: 'W-M', title: 'Paper', publisher: 'Elsevier' }];
     await cache.putEntity('work', 'W-M', { id: 'W-M', title: 'Paper', publisher: 'Elsevier' });
     await cache.putList('recently-added:index', stale, '');
@@ -1673,7 +1680,7 @@ async function staleProjectionRead() {
         { domain: 'recently-added', validate: rows => Array.isArray(rows) });
     await settle();
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-M',
-        field: 'publisher', value: 'Springer', server_revision: 3, changed: true }), true);
+        field: 'publisher', value: 'Springer', server_revision: 3, changed: true }, opNow()), true);
     release();
     await reading;
     await settle();
@@ -1687,7 +1694,7 @@ async function staleProjectionRead() {
  * are not. */
 async function staleReadCannotRestoreTheOldGroup() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     const stale = [{ id: 'W-G', title: 'Paper', status: 'Planned' },
                    { id: 'W-OTHER', title: 'Other', status: 'Planned' }];
     await cache.putEntity('work', 'W-G', { id: 'W-G', status: 'Planned' });
@@ -1703,7 +1710,7 @@ async function staleReadCannotRestoreTheOldGroup() {
         { domain: 'works-browse', validate: rows => Array.isArray(rows) });
     await settle();
     assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-G',
-        field: 'status', value: 'Completed', server_revision: 2, changed: true }), true);
+        field: 'status', value: 'Completed', server_revision: 2, changed: true }, opNow()), true);
     release();
     await reading;
     await settle();
@@ -2220,6 +2227,51 @@ function backgroundSaveBaselineCommit() {
     }
 }
 
+/* #1425: a delayed field ACK never rewrites a newer read. The operation is
+ * created, another device saves revision 3, and this browser reads that
+ * before the revision-2 ACK arrives. */
+async function delayedAcknowledgement() {
+    const ack2 = { code: 'ACKNOWLEDGED', work_id: 'W-D', field: 'title', value: 'Mine', server_revision: 2, changed: true };
+    const graph = () => ({ nodes: [{ id: 'work:W-D', record_id: 'W-D', type: 'work', doc_type: 'article', label: 'Theirs' }], edges: [] });
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+        const op = opNow();
+        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Theirs' });
+        await cache.putList('works-browse:index', [{ id: 'W-D', title: 'Theirs' }], '');
+        await cache.putEntity('folder', 'F', { id: 'F', works: [{ id: 'W-D', title: 'Theirs' }] });
+        await cache.putEntity('research-graph-core', 'snapshot', graph());
+        assert.equal(await offline.reconcileWorkField(ack2, op), true, 'the operation retires');
+        assert.equal(await cache.getEntity('work', 'W-D'), null, 'an unproven Work is dropped, not rewritten');
+        assert.equal(await cache.getList('works-browse:index'), null, 'so is an unproven browse list');
+        assert.equal(await cache.getEntity('folder', 'F'), null, 'and an unproven Folder summary');
+        assert.equal(await cache.getEntity('research-graph-core', 'snapshot'), null, 'and an unproven Graph node');
+    }
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+        const op = opNow();
+        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Theirs' });
+        await cache.putEntity('work-metadata-state', 'W-D', { work_id: 'W-D', fields: base({ title: { revision: 3 } }) });
+        assert.equal(await offline.reconcileWorkField(ack2, op), true);
+        assert.equal((await cache.getEntity('work', 'W-D')).value.title, 'Theirs', 'a newer revision keeps the newer Work');
+        assert.deepEqual((await cache.getEntity('work-metadata-state', 'W-D')).value.fields.title, { revision: 3 });
+    }
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+        const op = opNow();
+        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Mine' });
+        await cache.putList('works-browse:index', [{ id: 'W-D', title: 'Mine' }], '');
+        assert.equal(await offline.reconcileWorkField(ack2, op), true);
+        assert.equal((await cache.getEntity('work', 'W-D')).value.title, 'Mine', 'a Work that shows the ACK is kept');
+        assert.equal((await cache.getList('works-browse:index')).value[0].title, 'Mine');
+    }
+}
+
 async function main() {
     backgroundSaveBaselineCommit();
     await coalescing();
@@ -2256,6 +2308,7 @@ async function main() {
     await graphReferenceReconciliation();
     await titleReferenceReconciliation();
     await staleGraphRead();
+    await delayedAcknowledgement();
     console.log('All ' + checks + ' Work metadata checks passed');
 }
 

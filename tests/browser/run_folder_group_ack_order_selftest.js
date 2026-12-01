@@ -1,6 +1,6 @@
 'use strict';
-/* #1081 / #1079 / #1425: a delayed or replayed Folder field, Work filing or
- * Person Group ACK must never replace newer cached values, and a membership
+/* #1081 / #1079 / #1425: a delayed or replayed Folder field, Work filing,
+ * Person field or Person Group ACK must never replace newer cached values, and a membership
  * ACK must never count a change twice. */
 const strict = require('assert/strict');
 let checks = 0;
@@ -12,6 +12,7 @@ const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/folder-state.js');
 require('../../frontend/js/person-group-state.js');
+require('../../frontend/js/person-metadata-state.js');
 
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
 const readOrder = require('./lib/read_order.js');
@@ -567,13 +568,57 @@ async function failuresAndReplays() {
     }
 }
 
+const PERSON_FIELDS = globalThis.PRKS_PERSON_METADATA_FIELDS;
+const personAck = revision => ({ code: 'ACKNOWLEDGED', person_id: 'P', field: 'about', server_revision: revision });
+
+async function personField() {
+    /* Another device saved revision 2 and this browser read it; the revision-1 ACK is late. */
+    {
+        const { cache, offline } = setup();
+        const op = createdNow({ payload: { field: 'about', value: 'old' } });
+        await later();
+        await cache.putEntity('person-metadata-state', 'P', { person_id: 'P', fields: fields(PERSON_FIELDS, 0, { about: 2 }) });
+        await cache.putEntity('person', 'P', { id: 'P', about: 'new' });
+        await cache.putList('people:index', [{ id: 'P', about: 'new' }], '');
+        assert.equal(await offline.reconcilePersonField(personAck(1), op), true, 'the operation retires');
+        assert.equal((await cache.getEntity('person', 'P')).value.about, 'new', 'detail keeps the newer value');
+        assert.equal((await cache.getList('people:index')).value[0].about, 'new', 'index keeps the newer value');
+        assert.equal((await cache.getEntity('person-metadata-state', 'P')).value.fields.about.revision, 2);
+    }
+    /* No revision projection: the newer reads cannot be proven and are dropped. */
+    {
+        const { cache, offline } = setup();
+        const op = createdNow({ payload: { field: 'about', value: 'old' } });
+        await later();
+        await cache.putEntity('person', 'P', { id: 'P', about: 'new' });
+        await cache.putList('people:index', [{ id: 'P', about: 'new' }], '');
+        assert.equal(await offline.reconcilePersonField(personAck(1), op), true);
+        assert.equal(await cache.getEntity('person', 'P'), null, 'an unproven detail is dropped, not rewritten');
+        assert.equal(await cache.getList('people:index'), null, 'and so is an unproven index');
+    }
+    /* Reads that predate the operation take the ACK. */
+    {
+        const { cache, offline } = setup();
+        await cache.putEntity('person-metadata-state', 'P', { person_id: 'P', fields: fields(PERSON_FIELDS, 0) });
+        await cache.putEntity('person', 'P', { id: 'P', about: 'before' });
+        await cache.putList('people:index', [{ id: 'P', about: 'before' }], '');
+        await later();
+        const op = createdNow({ payload: { field: 'about', value: 'mine' } });
+        assert.equal(await offline.reconcilePersonField(personAck(1), op), true);
+        assert.equal((await cache.getEntity('person', 'P')).value.about, 'mine');
+        assert.equal((await cache.getList('people:index')).value[0].about, 'mine');
+        assert.equal((await cache.getEntity('person-metadata-state', 'P')).value.fields.about.revision, 1);
+    }
+}
+
 async function main() {
     await folderField();
     await workFiling();
     await groupField();
     await groupMembership();
+    await personField();
     await failuresAndReplays();
-    console.log('All ' + checks + ' Folder and Person Group ACK ordering checks passed');
+    console.log('All ' + checks + ' Folder, Person and Person Group ACK ordering checks passed');
 }
 
 main().then(() => process.exit(0)).catch(error => { console.error(error); process.exit(1); });
