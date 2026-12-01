@@ -11,7 +11,7 @@ The rule this module carries: **an operation naming a merged-away Work is
 refused with ``WORK_MERGED`` and the target, never applied to the target**.
 The source's revisions say nothing about the target's, so a redirect would
 either accept a stale write or report a false conflict. Reads may follow the
-redirect; that belongs to the merge command that exposes merges, not here.
+redirect (``work_commands.detail``, ``wiki_links``).
 
 :func:`resolve` follows a chain of merges to its end, as the Tag lifecycle
 does. :func:`mark_merged` flattens the Works merged into the source earlier,
@@ -48,8 +48,8 @@ _LOCK_LIVE: LiteralString = (
 _LOCK_LIVE_FOR_UPDATE: LiteralString = (
     "SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s FOR UPDATE"
 )
-# The operations whose handler locks the Work FOR UPDATE (commands.delete_work).
-LOCKS_FOR_UPDATE = frozenset({"DELETE_WORK"})
+# The operations whose handler locks the Work FOR UPDATE (commands.delete_work, merge.prepare).
+LOCKS_FOR_UPDATE = frozenset({"DELETE_WORK", "MERGE_WORKS"})
 _LIVE: LiteralString = "SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 # Unscoped on purpose: Work ids are unique across Libraries, and so is this
 # table's key. Only existence is read, and it is answered FORBIDDEN, as a

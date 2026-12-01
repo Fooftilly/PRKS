@@ -150,6 +150,8 @@ register("SET_WORK_METADATA_FIELD")
 register("SET_WORK_SOURCE")
 register("CREATE_WORK")
 register("DELETE_WORK")
+# The source is the entity; the payload names the target and the confirmed plan.
+register("MERGE_WORKS")
 # Work-Person roles are ELEMENTS, not an ordered aggregate: see
 # role_rules's module docstring for the schema evidence behind that.
 register("ADD_WORK_PERSON_ROLE")

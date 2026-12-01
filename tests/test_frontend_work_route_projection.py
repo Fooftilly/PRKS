@@ -52,6 +52,12 @@ class WorkRouteProjectionContractTests(unittest.TestCase):
         self.assertIn("sourcePrepared: true", body)
         self.assertIn("ctx.setEntity('work', null)", body)
         self.assertIn("prksWorkOpenShouldRecord(internalRefresh, offlineWork.value)", body)
+        redirect_at = body.index("prksMergedWorkTarget(workId, offlineWork && offlineWork.value)")
+        self.assertLess(redirect_at, publish_at)
+        self.assertLess(redirect_at, body.index("void prksRecordWorkOpened(offlineWork.value)"))
+        # A reconnect refresh that lands on a merged-away id must not record an open of the target.
+        redirect = body[redirect_at: body.index("return;", redirect_at)]
+        self.assertIn("internalRefresh: internalRefresh", redirect)
         self.assertIn("void prksRecordWorkOpened(offlineWork.value)", body)
         self.assertNotIn("await prksRecordWorkOpened(", body)
         for helper in (
@@ -153,6 +159,7 @@ class WorkRouteProjectionContractTests(unittest.TestCase):
         self.assertIn("features/work/panel-session", main)
         built = _BUILT.read_text(encoding="utf-8")
         for name in (
+            "prksMergedWorkTarget",
             "prksProjectWorkRoute",
             "prksPublishWorkRouteProjection",
             "prksReplaceWorkRoutePlacement",

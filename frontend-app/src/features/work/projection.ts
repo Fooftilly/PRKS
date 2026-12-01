@@ -143,6 +143,18 @@ export function replaceWorkRoutePlacement(
 }
 
 /** Genuine foreground open only. internalRefresh must not record another open. */
+/**
+ * The Work a merged-away route id now reads as, or null. The read of a
+ * merged-away id answers with the target and `merged_from`; the route then
+ * moves to the target instead of projecting a Work of another id.
+ */
+export function mergedWorkTarget(workId: string, workValue: unknown): string | null {
+  if (!workValue || typeof workValue !== 'object') return null
+  const { id, merged_from: mergedFrom } = workValue as { id?: unknown, merged_from?: unknown }
+  if (mergedFrom !== workId || typeof id !== 'string' || !id || id === workId) return null
+  return id
+}
+
 export function workOpenShouldRecord(internalRefresh: boolean, workValue: unknown): boolean {
   return !internalRefresh && !!workValue
 }
