@@ -33,7 +33,7 @@ class BibtexTests(unittest.TestCase):
         entry = only(parse_bibtex(
             "@Article{Doe2020,\n"
             "  title = {The {DNA} of \\\"{O}stberg \\& Co},\n"
-            "  author = {Doe, Jane and {World Health Organization} and Sm\\'ith, John and others},\n"
+            "  author = {Doe, Jane and {van Gogh}, Vincent and Sm\\'ith, John and others},\n"
             "  journaltitle = {Nature},\n"
             "  year = 2020, month = mar,\n"
             "  volume = {3}, number = {4}, pages = {1--10},\n"
@@ -44,13 +44,29 @@ class BibtexTests(unittest.TestCase):
         self.assertEqual((entry.number, entry.line, entry.key, entry.entry_type), (1, 1, "Doe2020", "Article"))
         self.assertEqual(entry.fields, {
             "title": "The DNA of Östberg & Co",
-            "author_text": "Doe, Jane; World Health Organization; Smíth, John",
+            "author_text": "Doe, Jane; van Gogh, Vincent; Smíth, John",
             "journal": "Nature", "year": "2020", "volume": "3",
             "issue": "4", "pages": "1--10", "doi": "10.1000/ABC_x",
             "source_url": "https://example.org/a%20b", "urldate": "2024-05-06",
             "abstract": "First line wrapped.\n\nSecond paragraph.", "doc_type": "article",
         })
         self.assertEqual(entry.skipped, ("keywords", "month"))
+
+    def test_a_corporate_author_is_skipped_not_read_as_a_person(self) -> None:
+        # author_text holds personal names: the CSL item would cite "World Health" "Organization".
+        for author in ("{World Health Organization}", "Doe, Jane and {World Health Organization}",
+                       "{{World Health Organization}}"):
+            with self.subTest(author=author):
+                entry = only(parse_bibtex("@book{who, title = {Report}, author = {%s}}" % author))
+                self.assertEqual(entry.fields, {"title": "Report", "doc_type": "book"})
+                self.assertEqual(entry.skipped, ("author",))
+                self.assertNotIn("author", format_csl("W", entry.fields, [], video=False))
+                self.assertNotIn("author =", format_bibtex(entry.fields, [], {}, video=False))
+        for author, stored in (("{Aristotle}", "Aristotle"), ("{\\'E}mile Zola", "\u00c9mile Zola"),
+                               ("Smith {and} Sons", "Smith and Sons")):
+            with self.subTest(author=author):
+                entry = only(parse_bibtex("@book{k, title = {T}, author = {%s}}" % author))
+                self.assertEqual(entry.fields["author_text"], stored)
 
     def test_a_whole_date_is_the_published_date_and_a_partial_one_the_year(self) -> None:
         for date, year, fields in (("2020-03-05", None, {"published_date": "2020-03-05"}),
@@ -293,6 +309,7 @@ class RoundTripProperties(unittest.TestCase):
     @example(record={"title": "0", "doc_type": "article", "year": "0 00000 000000000 000000000000 0000000000000000"})
     @example(record={"title": "a {b} \\ } { & # $ % _ ~ ^", "doc_type": "misc",
                      "author_text": "Smith and Sons, Bob; and; \\{and\\}"})
+    @example(record={"title": "T", "doc_type": "misc", "author_text": "Smith and Sons; Jane and"})
     def test_an_exported_entry_reads_back_as_the_same_fields_and_csl_item(self, record: dict[str, str]) -> None:
         exported = format_bibtex(record, [], {}, video=False)
         entry = only(parse_bibtex(exported))

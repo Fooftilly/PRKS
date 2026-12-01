@@ -119,6 +119,7 @@ _TEXT_REPLACEMENTS = {
     "^": r"\textasciicircum{}",
 }
 _NAME_AND_RE = re.compile(r"(?:^|\s)and(?:\s|$)", re.IGNORECASE)
+_NAME_AND_WORD_RE = re.compile(r"(?<!\S)and(?!\S)", re.IGNORECASE)
 # Characters a verbatim field cannot hold as they are: a brace would end the
 # field, and whitespace or a backslash is no part of a URL.
 _VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\s]")
@@ -166,7 +167,9 @@ def _bibtex_place(value: Any) -> str:
 
 def _bibtex_name(value: Any) -> str:
     """One name of a name list. Each comma part ("Family", "Given") that holds
-    the word "and" is braced on its own, so the name keeps its parts."""
+    the word "and" is braced on its own, so the name keeps its parts. In a
+    name with no comma only the word "and" is braced: a whole braced name is
+    a corporate name, which ``author_text`` cannot hold."""
     text = _bibtex_text(value)
     parts: List[str] = []
     depth = start = 0
@@ -179,6 +182,8 @@ def _bibtex_name(value: Any) -> str:
             parts.append(text[start:index])
             start = index + 1
     parts.append(text[start:])
+    if len(parts) == 1:
+        return _NAME_AND_WORD_RE.sub(r"{\g<0>}", text)
     return ",".join(_brace_name_part(part) if _NAME_AND_RE.search(part) else part for part in parts)
 
 

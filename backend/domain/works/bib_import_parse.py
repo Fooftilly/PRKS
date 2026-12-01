@@ -13,7 +13,9 @@ characters, styling commands give their text, a command PRKS does not know
 is kept as written, and whitespace runs are one space. ``url`` and ``doi`` are
 verbatim. Name lists (``author``) and place lists (``location``,
 ``address``) are split at ``and`` outside braces and stored ``;``-separated,
-as ``author_text`` and ``location`` are.
+as ``author_text`` and ``location`` are. ``author_text`` holds only personal
+names, so an author list with a corporate name (``{World Health
+Organization}``) is skipped, not read as a person.
 
 Both readers are pure: no store, no network.
 """
@@ -270,6 +272,12 @@ def _split_top_level_and(raw: str) -> list[str]:
     return parts
 
 
+def _corporate_name(raw: str) -> bool:
+    """A name wholly in one brace group, of more than one word: BibTeX's corporate name."""
+    raw = raw.strip()
+    return _group_end(raw, 0) == len(raw) - 1 and " " in _tex_text(raw, keep_paragraphs=False)
+
+
 def _tex_list(raw: str, *, names: bool) -> list[str]:
     """The items of a list field; in a name list, ``others`` (et al.) is no name."""
     items = [_tex_text(part, keep_paragraphs=False) for part in _split_top_level_and(raw)]
@@ -465,8 +473,9 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
             fields["location"] = "; ".join(_tex_list(seen[name], names=False))
             continue
         if name == "author":
-            used.add(name)
-            fields["author_text"] = "; ".join(_tex_list(seen[name], names=True))
+            if not any(_corporate_name(part) for part in _split_top_level_and(seen[name])):
+                used.add(name)
+                fields["author_text"] = "; ".join(_tex_list(seen[name], names=True))
             continue
         if name == "url":
             fields["source_url"] = text(name)
