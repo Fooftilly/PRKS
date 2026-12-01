@@ -32,7 +32,8 @@
     /* A Work the operation names was merged into another. The answer is the
      * same for every family and forever, so it is settled here: the family
      * only says whether its outcome is worth a conflict or a discard. */
-    const WORK_ID = /^W-[0-9A-F]{32}$/;
+    /* Either generator form (entity_ids.is_generated): legacy 8-hex or 32-hex. */
+    const WORK_ID = /^W-[0-9A-F]{8}(?:[0-9A-F]{24})?$/;
     function workMerged(response, data) {
         return response.status === 409 && !!data && data.code === 'WORK_MERGED' &&
             typeof data.work_id === 'string' && WORK_ID.test(data.work_id) &&

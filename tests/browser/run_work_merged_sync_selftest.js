@@ -114,11 +114,29 @@ async function activityIsDiscarded() {
     assert.equal(blocked.server_result.code, 'DEPENDENCY_FAILED');
 }
 
+/* ---- a legacy 8-hex Work id settles the same way ---- */
+async function legacyIdsSettle() {
+    const legacy = 'W-' + 'D'.repeat(8);
+    const store = newStore();
+    const op = await store.enqueueOperation(tagOp(legacy, 'T-1'));
+    const answer = { code: 'WORK_MERGED', work_id: legacy, target_work_id: 'W-' + 'E'.repeat(8) };
+    const sent = [];
+    const run = runtime(store, () => [409, answer], sent);
+    await run.wake();
+    await settle();
+    run.stop();
+    const row = await store.getOperation(op.op_id);
+    assert.equal(row.status, 'conflict', 'a legacy id is a Work id too');
+    assert.deepEqual(row.server_result, answer);
+    assert.equal(row.attempt_count, 1);
+}
+
 /* ---- only a well-formed WORK_MERGED settles; anything else keeps the old retry path ---- */
 async function malformedIsRetried() {
     for (const [status, data] of [
         [409, { code: 'WORK_MERGED', work_id: SOURCE }],
         [409, { code: 'WORK_MERGED', work_id: SOURCE, target_work_id: 'W-1' }],
+        [409, { code: 'WORK_MERGED', work_id: SOURCE, target_work_id: 'W-' + 'B'.repeat(16) }],
         [400, MERGED],
     ]) {
         const store = newStore();
@@ -164,6 +182,7 @@ async function repairAfterRestart() {
     await editsBecomeConflicts();
     await activityIsDiscarded();
     await malformedIsRetried();
+    await legacyIdsSettle();
     await repairAfterRestart();
     console.log(`work merged sync checks passed (${checks})`);
 })().catch(error => { console.error(error); process.exit(1); });
