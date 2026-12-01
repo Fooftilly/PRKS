@@ -451,7 +451,7 @@ function renderPersonGroupSummarySidebarHtml(g, notice) {
     const shown = notice && String(notice.groupId) === String(g.id) ? String(notice.message || '') : '';
     const conflict = !!(notice && notice.kind === 'conflict');
     const noticeHtml = shown
-        ? `<p class="prks-inline-message prks-inline-message--${conflict ? 'warning' : 'error'}" role="status" `
+        ? `<p class="prks-inline-message${conflict ? '' : ' prks-inline-message--error'}" role="status" `
             + `data-prks-role="group-edit-notice" data-prks-edit-status="${conflict ? 'conflict' : 'error'}">`
             + `<span class="${conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger'}">`
             + `<span class="prks-status__dot" aria-hidden="true"></span>${conflict ? 'Conflict' : 'Error'}</span> `

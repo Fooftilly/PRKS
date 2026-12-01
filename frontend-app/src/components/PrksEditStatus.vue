@@ -11,7 +11,7 @@ defineProps<{
     <p
       v-if="status && status.message"
       class="prks-inline-message"
-      :class="status.kind === 'conflict' ? 'prks-inline-message--warning' : 'prks-inline-message--error'"
+      :class="{ 'prks-inline-message--error': status.kind === 'error' }"
       :data-prks-edit-status="status.kind"
     >
       <span v-if="status.kind === 'conflict'" class="prks-op-conflict">

@@ -10,12 +10,12 @@ describe('PrksEditStatus', () => {
     expect(region.find('p').exists()).toBe(false)
   })
 
-  it('shows a conflict as warning text with a dot and the word Conflict', () => {
+  it('leads a calm conflict message with the warning dot and the word Conflict', () => {
     const wrapper = mount(PrksEditStatus, {
       props: { status: { kind: 'conflict', message: 'This group changed in another tab.' } },
     })
     const message = wrapper.get('p')
-    expect(message.classes()).toContain('prks-inline-message--warning')
+    expect(message.classes()).toEqual(['prks-inline-message'])
     expect(message.attributes('data-prks-edit-status')).toBe('conflict')
     expect(wrapper.get('.prks-op-conflict').text()).toBe('Conflict')
     expect(wrapper.get('[data-prks-edit-status-message]').text()).toBe('This group changed in another tab.')
