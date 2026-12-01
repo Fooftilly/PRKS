@@ -483,6 +483,62 @@ async function tagsModeUpdatesClassicHost() {
     prksDestroyAllTabContexts();
 }
 
+/* An unproven role ACK's corrective read lands with no later sync event:
+ * the mounted panel shows the server's roles and its base moves with them. */
+async function correctedRolesRepaintMountedPanel() {
+    focus('main');
+    const listeners = [];
+    const subscribe = prksSync.subscribe;
+    const read = global.prksOfflineReadEntity;
+    prksSync.subscribe = function (fn) { listeners.push(fn); return function () {}; };
+    const ada = { id: 'person-1', role_type: 'Author', credit_name: '',
+        first_name: 'Ada', last_name: 'Lovelace', order_index: 0 };
+    try {
+        const main = prksMountTabContext('main', document.getElementById('main-host'));
+        showWork(main, 'work-a', [ada]);
+        main.ui.workDetailsMode = 'tags';
+        ownPanel(main);
+        const node = panel();
+        node.innerHTML = '<div class="work-linked-persons-by-role">OLD</div>';
+        prksMountWorkRoleEditor(main, 'work-a', { editable: false });
+        const state = main.getResource('workRoleEditor');
+        await state.preparing;
+        const answers = [];
+        global.prksOfflineReadEntity = function (kind) {
+            return new Promise(function (resolve) { answers.push({ kind: kind, resolve: resolve }); });
+        };
+        const ack = { work_id: 'work-a', person_id: 'person-2', role_type: 'Editor', present: true,
+            credit_name: '', first_name: 'Grace', last_name: 'Hopper', server_revision: 2 };
+        listeners.forEach(function (fn) {
+            fn({ acknowledged: ack, operation: 'ADD_WORK_PERSON_ROLE', op: null });
+        });
+        const shown = function () {
+            const host = node.querySelector('.work-linked-persons-by-role');
+            return host ? host.innerHTML : '';
+        };
+        await until(function () { return shown().indexOf('Hopper') !== -1; });
+        for (let i = 0; i < 30; i += 1) {
+            answers.splice(0).forEach(function (answer) {
+                answer.resolve(answer.kind === 'work-people-state'
+                    ? { source: 'server', value: { work_id: 'work-a', scopes: [
+                        { person_id: 'person-2', role_type: 'Editor', revision: 3, present: false }] } }
+                    : { source: 'server', value: { id: 'work-a', title: 'work-a', roles: [ada] } });
+            });
+            if (shown().indexOf('Hopper') === -1) break;
+            await new Promise(function (resolve) { setTimeout(resolve, 0); });
+        }
+        assert('a corrected role reaches the mounted panel', shown().indexOf('Hopper') === -1 &&
+            shown().indexOf('Ada') !== -1, shown().slice(0, 180));
+        const scope = state.observed.scopes.find(function (s) { return s.person_id === 'person-2'; });
+        assert('and its base moves to the revision read with it',
+            !!scope && scope.revision === 3 && scope.present === false, JSON.stringify(scope));
+    } finally {
+        prksSync.subscribe = subscribe;
+        global.prksOfflineReadEntity = read;
+        prksDestroyAllTabContexts();
+    }
+}
+
 void (async function () {
     try {
         await openedOnAThenOwnerChangesBeforeSave();
@@ -494,6 +550,7 @@ void (async function () {
         await mountedSaveRefusesReplacedOwner();
         ownedReadPublishesEffectiveRoles();
         await tagsModeUpdatesClassicHost();
+        await correctedRolesRepaintMountedPanel();
     } catch (error) {
         failed += 1;
         console.log('FAIL  runtime harness ' + (error && error.stack ? error.stack : error));

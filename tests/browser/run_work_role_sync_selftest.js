@@ -687,8 +687,8 @@ async function delayedAcknowledgement() {
     /* A parked owner follows the same rule. */
     {
         let reads = 0;
-        globalThis.prksOfflineReadEntity = async () => {
-            reads += 1;
+        globalThis.prksOfflineReadEntity = async kind => {
+            if (kind === 'work') reads += 1;
             return { value: core.observe({ id: 'W-1', title: 'Fresh', roles: [] },
                 readOrder.watermark()), source: 'server', cachedAt: Date.now() };
         };

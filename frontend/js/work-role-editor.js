@@ -29,6 +29,48 @@
     const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
         ? root.prksOfflineOperationOrder(op) : null;
 
+    /* The relationship state read just before each corrective Work answer,
+     * keyed by that answer: its revisions never run ahead of those roles. */
+    const readScopes = new WeakMap();
+
+    /* Fresh, never joined: an older in-flight GET could hold the roles from
+     * before another device's save. */
+    async function correctiveRead(workId) {
+        const fresh = { requestPolicy: { dedupe: false } };
+        let scopes = null;
+        try {
+            const state = await root.prksOfflineReadEntity('work-people-state', workId,
+                '/api/works/' + encodeURIComponent(workId) + '/people-state',
+                Object.assign({ validate: shape(workId) }, fresh));
+            scopes = state && state.source === 'server' && state.value ? state.value.scopes : null;
+        } catch (_) {
+            scopes = null;
+        }
+        const read = await root.prksOfflineReadEntity('work', workId,
+            '/api/works/' + encodeURIComponent(workId),
+            Object.assign({ validate: value => !!value && value.id === workId }, fresh));
+        if (read && read.value && typeof read.value === 'object' && scopes) readScopes.set(read.value, scopes);
+        return read;
+    }
+
+    /* Repaint the mounted panel with the corrected roles, and move each base
+     * to the revision read with them unless it already holds a later one. */
+    function adoptRoles(ctx, workId, own) {
+        const state = ctx.getResource('workRoleEditor');
+        if (!state || !live(ctx, state) || state.workId !== workId) return;
+        const scopes = readScopes.get(own);
+        if (scopes && state.observed) {
+            const next = state.observed.scopes.slice();
+            scopes.forEach(scope => {
+                const at = next.findIndex(s => s.person_id === scope.person_id && s.role_type === scope.role_type);
+                if (at === -1) next.push(scope);
+                else if (next[at].revision < scope.revision) next[at] = scope;
+            });
+            state.observed = Object.assign({}, state.observed, { scopes: next });
+        }
+        void safePaint(ctx, state);
+    }
+
     /* One role ACK into this owner's Work under `applyOwnerAck`. An unproven
      * Work takes only its roles from a fresh read, so another family's newer
      * value on the held Work survives. */
@@ -46,12 +88,9 @@
             agrees: work => !root.prksPatchWorkDetailRoles(work, ack) ||
                 JSON.stringify(root.prksPatchWorkDetailRoles(work, ack)) === JSON.stringify(work),
             patch: work => root.prksPatchWorkDetailRoles(work, ack) || Object.assign({}, work),
-            /* Fresh, never joined: an older in-flight GET could hold the
-             * roles from before another device's save. */
-            read: () => root.prksOfflineReadEntity('work', ack.work_id,
-                '/api/works/' + encodeURIComponent(ack.work_id),
-                { validate: value => !!value && value.id === ack.work_id, requestPolicy: { dedupe: false } }),
+            read: () => correctiveRead(ack.work_id),
             merge: (held, read) => Object.assign({}, held, { roles: read.roles }),
+            adopted: (_value, _fresh, own) => adoptRoles(ctx, ack.work_id, own),
             correction: { scope: ctx, entity: ack.work_id, family: 'work', part: 'roles' },
         });
     }
