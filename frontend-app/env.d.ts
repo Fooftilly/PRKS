@@ -54,6 +54,7 @@ interface PrksClassicGlobals {
   prksDuplicateNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
   prksDeleteNamedWorkspace?: (id: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
   prksSubscribeNamedWorkspaces?: (listener: () => void) => () => void
+  prksFlushWorkspacePersistence?: () => void
   prksSetNamedWorkspaceArchived?: (
     id: string,
     archived: boolean,

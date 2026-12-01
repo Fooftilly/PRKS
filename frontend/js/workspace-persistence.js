@@ -134,7 +134,53 @@
         } catch (_e) {}
     }
 
+    /** The active link holds only with the autosave it was written beside; another page or a fallback breaks it. */
+    function layoutTag(text) {
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < text.length; i++) {
+            hash ^= text.charCodeAt(i);
+            hash = Math.imul(hash, 0x01000193);
+        }
+        return text.length + ':' + (hash >>> 0).toString(16);
+    }
+
+    function storeActive(store) {
+        try {
+            if (activeId) store.setItem(ACTIVE_KEY, JSON.stringify({ id: activeId, layout: layoutTag(lastWritten) }));
+            else store.removeItem(ACTIVE_KEY);
+        } catch (_e) {
+            warnPersist('active_write_failed');
+        }
+    }
+
+    function readStoredActive(store) {
+        try {
+            const autosave = store.getItem(STORAGE_KEY);
+            const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
+            if (!autosave || !link || typeof link !== 'object') return null;
+            if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
+            return link.id;
+        } catch (_e) {
+            return null;
+        }
+    }
+
     function prksLoadWorkspaceSnapshot() {
+        activeLoaded = true;
+        activeId = null;
+        const loaded = loadSnapshot();
+        const store = getStorage();
+        if (loaded && store) {
+            activeId = readStoredActive(store);
+        } else if (store) {
+            try {
+                store.removeItem(ACTIVE_KEY);
+            } catch (_e) {}
+        }
+        return loaded;
+    }
+
+    function loadSnapshot() {
         if (persistDisabled) return null;
         const store = getStorage();
         if (!store) return null;
@@ -161,6 +207,7 @@
             warnPersist('rejected');
             return null;
         }
+        lastWritten = rawText;
         return valid;
     }
 
@@ -191,6 +238,7 @@
              * scheduled (it is not globally disabled). */
             try {
                 store.removeItem(STORAGE_KEY);
+                store.removeItem(ACTIVE_KEY);
             } catch (_e) {}
             lastWritten = '';
             warnPersist('live_rejected');
@@ -216,6 +264,8 @@
             warnPersist('write_failed');
             return;
         }
+        prksActiveNamedWorkspaceId();
+        storeActive(store);
         saveToActive(store, valid);
     }
 
@@ -360,11 +410,7 @@
         if (!activeLoaded) {
             activeLoaded = true;
             const store = getStorage();
-            let stored = null;
-            try {
-                stored = store ? store.getItem(ACTIVE_KEY) : null;
-            } catch (_e) {}
-            activeId = model.isNamedWorkspaceId(stored) ? stored : null;
+            activeId = store ? readStoredActive(store) : null;
         }
         return activeId;
     }
@@ -374,12 +420,13 @@
         activeLoaded = true;
         if (activeId === next) return;
         activeId = next;
-        try {
-            if (next) store.setItem(ACTIVE_KEY, next);
-            else store.removeItem(ACTIVE_KEY);
-        } catch (_e) {
-            warnPersist('active_write_failed');
+        if (next && lastWritten) {
+            /* The link must sit beside this page's layout, not one another page wrote since. */
+            try {
+                if (store.getItem(STORAGE_KEY) !== lastWritten) store.setItem(STORAGE_KEY, lastWritten);
+            } catch (_e) {}
         }
+        storeActive(store);
         notifyNamed();
     }
 

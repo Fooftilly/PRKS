@@ -219,6 +219,22 @@ describe('missingSavedViewRoutes', () => {
     expect(get.mock.calls.map(([viewId]) => viewId)).toEqual(['SV-GONE', 'SV-LIVE', 'SV-ERR'])
   })
 
+  it('flushes pending changes before reading the workspace to open', () => {
+    const calls: string[] = []
+    window.prksFlushWorkspacePersistence = () => calls.push('flush')
+    window.prksReadNamedWorkspace = () => {
+      calls.push('read')
+      return null
+    }
+    try {
+      browserSwitchDeps().read('ws-abcd12')
+      expect(calls).toEqual(['flush', 'read'])
+    } finally {
+      delete window.prksFlushWorkspacePersistence
+      delete window.prksReadNamedWorkspace
+    }
+  })
+
   it('joins deleted Saved Views to the other deleted records', async () => {
     window.prksWorkspaceMissingRoutes = async () => ['#/works/W-1']
     try {

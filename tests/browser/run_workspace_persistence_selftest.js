@@ -1121,7 +1121,7 @@ async function run() {
     assertEq('the last save is active', persist.prksActiveNamedWorkspaceId(),
         persist.prksListNamedWorkspaces().filter(function (w) { return w.name === 'Another'; })[0].id);
     persist.prksSetActiveNamedWorkspace(savedA.workspace.id);
-    assertEq('active id is stored', store.getItem(ACTIVE), savedA.workspace.id);
+    assertEq('active id is stored', JSON.parse(store.getItem(ACTIVE)).id, savedA.workspace.id);
     const listedActive = persist.prksListNamedWorkspaces().filter(function (w) { return w.active; });
     assertEq('one listed workspace is active', listedActive.map(function (w) { return w.id; }).join(','), savedA.workspace.id);
     persist.prksScheduleWorkspacePersistence(liveA);
@@ -1177,6 +1177,72 @@ async function run() {
     assert('restore ok', restoredRes.ok && restoredRes.workspace.archived === false);
     assert('restored record drops the flag', !('archived' in JSON.parse(store.getItem(PREFIX + savedA.workspace.id))));
     assertEq('archive of missing id', persist.prksSetNamedWorkspaceArchived('ws-missing1', true).error, 'not_found');
+
+    /* The active link holds only beside the autosave it was written with. */
+    const persistSource = fs.readFileSync(path.join(rootDir, 'frontend/js/workspace-persistence.js'), 'utf8');
+    const modelForPages = require(path.join(rootDir, 'frontend/js/workspace-model.js'));
+    function page() {
+        const ctx = {
+            localStorage: store,
+            prksWorkspaceModel: modelForPages,
+            setTimeout: setTimeout,
+            clearTimeout: clearTimeout,
+            console: { warn: function () {} },
+            crypto: globalThis.crypto,
+            prksParseRoute: globalThis.prksParseRoute,
+            prksRouteSupportsTile: globalThis.prksRouteSupportsTile,
+        };
+        ctx.window = ctx;
+        vm.runInNewContext(persistSource, ctx);
+        return ctx;
+    }
+    const liveC = {
+        tabs: [{ id: 'tab-1', route: '#/people', title: 'People' }],
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.58,
+    };
+    store.store = Object.create(null);
+    const pageA = page();
+    const pageB = page();
+    const wsA = pageA.prksSaveNamedWorkspace('Page A', liveA).workspace.id;
+    pageB.prksScheduleWorkspacePersistence(liveB);
+    pageB.prksFlushWorkspacePersistence();
+    const wsB = pageB.prksSaveNamedWorkspace('Page B', liveB).workspace.id;
+    const bText = store.getItem(PREFIX + wsB);
+    pageA.prksScheduleWorkspacePersistence(liveC);
+    pageA.prksFlushWorkspacePersistence();
+    const pageFresh = page();
+    pageFresh.prksLoadWorkspaceSnapshot();
+    assertEq('fresh page links the page that wrote the autosave', pageFresh.prksActiveNamedWorkspaceId(), wsA);
+    pageFresh.prksScheduleWorkspacePersistence(liveA);
+    pageFresh.prksFlushWorkspacePersistence();
+    assertEq('another page\'s workspace is never overwritten', store.getItem(PREFIX + wsB), bText);
+    pageB.prksSetActiveNamedWorkspace(null);
+    pageB.prksSetActiveNamedWorkspace(wsB);
+    const afterRelink = page();
+    afterRelink.prksLoadWorkspaceSnapshot();
+    assertEq('relinking writes the link beside its own layout', afterRelink.prksActiveNamedWorkspaceId(), wsB);
+    assertEq('relinking rewrites its own layout',
+        JSON.parse(store.getItem(persist.PRKS_WORKSPACE_PERSISTENCE_KEY)).tabs[0].route, '#/recent');
+
+    /* A layout that cannot persist drops the link, so a fresh fallback never writes into the workspace. */
+    const aText = store.getItem(PREFIX + wsA);
+    const pageLost = page();
+    pageLost.prksLoadWorkspaceSnapshot();
+    pageLost.prksSetActiveNamedWorkspace(wsA);
+    const unknownRoute = JSON.parse(JSON.stringify(liveC));
+    unknownRoute.tabs[0].route = '#/not-a-route';
+    pageLost.prksScheduleWorkspacePersistence(unknownRoute);
+    pageLost.prksFlushWorkspacePersistence();
+    assertEq('an unpersistable layout removes the link', store.getItem(ACTIVE), null);
+    const pageFallback = page();
+    assertEq('a fallback start restores nothing', pageFallback.prksLoadWorkspaceSnapshot(), null);
+    assertEq('a fallback start has no active workspace', pageFallback.prksActiveNamedWorkspaceId(), null);
+    pageFallback.prksScheduleWorkspacePersistence(liveC);
+    pageFallback.prksFlushWorkspacePersistence();
+    assertEq('a fallback autosave leaves the workspace intact', store.getItem(PREFIX + wsA), aText);
 
     /* Archiving within the debounce window keeps the newest layout. */
     const oneTab = persist.prksSaveNamedWorkspace('Pending', liveB);

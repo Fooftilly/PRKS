@@ -103,7 +103,11 @@ export async function missingSavedViewRoutes(routes: readonly string[], get: Sav
 
 export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => savedViewRecords().get(viewId)): SwitchDeps {
   return {
-    read: (id) => window.prksReadNamedWorkspace?.(id) ?? null,
+    read: (id) => {
+      // A pending change to the open workspace must land before its stored layout is read and reapplied.
+      window.prksFlushWorkspacePersistence?.()
+      return window.prksReadNamedWorkspace?.(id) ?? null
+    },
     missingRoutes: async (routes) => {
       const [records, views] = await Promise.all([
         window.prksWorkspaceMissingRoutes?.(routes) ?? [],
