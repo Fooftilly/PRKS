@@ -314,6 +314,7 @@ def instance_command(db: Database, ctx: RequestContext, fn: Callable[[Transactio
         if ctx.library_id is not None:
             enter_library(tx, ctx.library_id)
         authorize(tx, ctx, Capability.ADMIN_INSTANCE)
-        return fn(tx)
+        with enter_instance_scope(tx, InstanceScope.IDENTITY_ADMIN):
+            return fn(tx)
 
     return db.command(run)

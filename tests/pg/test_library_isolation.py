@@ -22,7 +22,8 @@ from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope, enter_library
 from backend.domain.identity.authorization import Capability
-from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
+from backend.domain.identity.library_scope import LibraryScope, instance_command, library_command, library_query
+from backend.domain.identity.request_context import RequestContext
 from tests.pg.harness import PostgresTestCase
 from tests.pg.scope_fixtures import ScopeTestCase
 
@@ -53,6 +54,7 @@ SELECT p.polname, p.polcmd, p.polpermissive, p.polroles = '{0}'::oid[] AS public
 # caller or reason is a reviewed change to this list (§9.4).
 INSTANCE_SCOPE_CALLERS: dict[str, set[InstanceScope]] = {
     "backend/domain/identity/authorization.py": {InstanceScope.JOB_QUEUE},
+    "backend/domain/identity/library_scope.py": {InstanceScope.IDENTITY_ADMIN},
     "backend/domain/identity/login.py": {InstanceScope.SESSION},
     "backend/domain/identity/request_context.py": {InstanceScope.JOB_QUEUE},
     "backend/domain/identity/root_pairing.py": {InstanceScope.IDENTITY_ADMIN},
@@ -269,6 +271,9 @@ class InstanceScopeTests(ScopeTestCase):
             return int(inside["n"]), int(after["n"])
 
         self.assertEqual(library_command(self.db, self.ctx_a, EDIT, run), (3, 2))
+
+    def test_an_instance_command_sees_every_library(self) -> None:
+        self.assertEqual(instance_command(self.db, RequestContext.for_admin(), self.count), 3)
 
     def test_a_library_bound_transaction_sees_only_that_library(self) -> None:
         def run(tx: Transaction) -> int:
