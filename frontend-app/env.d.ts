@@ -66,6 +66,7 @@ interface PrksClassicGlobals {
   prksWorkspaceApplyLayout?: (
     layout: import('./src/workspace/persisted').PersistedWorkspace,
     current?: () => boolean,
+    committed?: () => void,
   ) => Promise<boolean>
   prksWorkspaceNotice?: (message: string) => void
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */

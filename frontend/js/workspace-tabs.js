@@ -522,7 +522,7 @@
 
         /* `current` answers whether the caller still wants this layout; a
          * leave preflight can outlast the request that started it. */
-        function applyLayout(loaded, current) {
+        function applyLayout(loaded, current, committed) {
             const next = layoutState(withFreshTabIds(loaded));
             if (!next) return Promise.resolve(false);
             const preflighted = Object.create(null);
@@ -547,6 +547,11 @@
                 }
                 for (let i = 0; i < oldIds.length; i++) destroyContext(oldIds[i]);
                 adoptLayoutState(next);
+                if (typeof committed === 'function') {
+                    try {
+                        committed();
+                    } catch (_e) {}
+                }
                 if (narrowFallback) state.focusedTabId = state.mainTabId;
                 paint();
                 mountVisibleContexts();
@@ -3268,12 +3273,13 @@
         return production.snapshot();
     }
 
-    function prksWorkspaceApplyLayout(layout, current) {
+    /** `committed` runs once the new layout replaces the old one, before its routes finish rendering. */
+    function prksWorkspaceApplyLayout(layout, current, committed) {
         if (!productionReady || !production) return Promise.resolve(false);
         const valid =
             typeof root.prksValidateWorkspaceSnapshot === 'function' ? root.prksValidateWorkspaceSnapshot(layout) : null;
         if (!valid) return Promise.resolve(false);
-        return Promise.resolve(production.applyLayout(valid, current)).catch(function () {
+        return Promise.resolve(production.applyLayout(valid, current, committed)).catch(function () {
             return false;
         });
     }

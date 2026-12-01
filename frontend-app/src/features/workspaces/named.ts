@@ -50,8 +50,11 @@ export interface NamedWorkspaceStore {
 export interface SwitchDeps {
   readonly read: (id: string) => NamedWorkspace | null
   readonly missingRoutes: (routes: string[]) => Promise<string[]>
-  /** `current` turns false once a later switch starts; the layout must not commit after that. */
-  readonly apply: (layout: PersistedWorkspace, current: () => boolean) => Promise<boolean>
+  /**
+   * `current` turns false once a later switch starts; the layout must not commit after that.
+   * `committed` runs when the new layout replaces the old one, which can be well before routes render.
+   */
+  readonly apply: (layout: PersistedWorkspace, current: () => boolean, committed: () => void) => Promise<boolean>
   readonly notice: (message: string) => void
   readonly activeId: () => string | null
   /** Pending changes go to the previous active workspace first. */
@@ -108,7 +111,8 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       ])
       return [...records, ...views]
     },
-    apply: async (layout, current) => (await window.prksWorkspaceApplyLayout?.(layout, current)) === true,
+    apply: async (layout, current, committed) =>
+      (await window.prksWorkspaceApplyLayout?.(layout, current, committed)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
     activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
     setActive: (id) => window.prksSetActiveNamedWorkspace?.(id),
@@ -202,7 +206,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   if (activeBeforeSwitch === undefined) activeBeforeSwitch = deps.activeId()
   // Nothing may autosave into either workspace while the layout is replaced.
   deps.setActive(null)
-  const applied = await deps.apply(next, current)
+  const applied = await deps.apply(next, current, () => settleActive(deps, record.id))
   if (!current()) return { status: 'superseded' }
   settleActive(deps, applied ? record.id : undefined)
   if (!applied) return { status: 'cancelled' }

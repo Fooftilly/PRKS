@@ -172,6 +172,24 @@ describe('a switch overtaken by one that opens nothing', () => {
     expect(d.activeId()).toBe('ws-before')
   })
 
+  it('keeps a committed workspace active while its routes still render', async () => {
+    let rendered: (ok: boolean) => void = () => {}
+    const d = deps({
+      read: (id) => (id === 'ws-bbbbbb' ? makeNamedWorkspace(id, 'B', layout, 1) : makeNamedWorkspace(id, 'C', layout, 1)),
+      missingRoutes: async (routes) => (d.activeId() === 'ws-bbbbbb' ? routes : []),
+      apply: (_next, _current, committed) => {
+        committed()
+        return new Promise<boolean>((resolve) => { rendered = resolve })
+      },
+    }, 'ws-aaaaaa')
+    const b = switchToNamedWorkspace('ws-bbbbbb', d)
+    await vi.waitFor(() => expect(d.activeId()).toBe('ws-bbbbbb'))
+    expect(await switchToNamedWorkspace('ws-cccccc', d)).toEqual({ status: 'nothing-left' })
+    rendered(true)
+    expect(await b).toEqual({ status: 'superseded' })
+    expect(d.active).toEqual(['ws-aaaaaa', null, 'ws-bbbbbb'])
+  })
+
   it('relinks the previous workspace when the later switch is unreadable', async () => {
     let leave: (ok: boolean) => void = () => {}
     const d = deps({
