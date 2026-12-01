@@ -1,7 +1,7 @@
 """Conservative docs-only PR scope for required CI checks (#643).
 
-Only A/M changes to an explicit audited set of documentation Markdown, or to an
-explicit audited set of external analysis-tool config files, qualify. Missing/invalid baselines,
+Only A/M changes to Markdown that no code reads, or to an explicit audited set
+of external analysis-tool config files, qualify. Missing/invalid baselines,
 renames, deletes, workflow or test changes, and unreadable diffs fail closed to
 ordinary full validation across the required CI workflows.
 
@@ -33,43 +33,43 @@ import re
 import subprocess
 from pathlib import Path
 
-# Documentation pages audited as documentation-only: no source file, test,
-# script or workflow reads them (tests/test_ci_docs_only.py enforces this: no
-# code outside comments and docstrings names them), so a change cannot alter
-# any suite's outcome. Their relative links,
-# anchors and fences are checked by the docs validator instead. README,
-# licensing/agent guidance, agent rules and every docs page that a test reads
-# as a fixture are absent and keep full validation; so are new pages.
-AUDITED_DOC_FILES = frozenset({
-    "SECURITY.md",
-    "docs/agent-workflows/agent-queue.md",
-    "docs/agent-workflows/github-discussions.md",
-    "docs/agent-workflows/project3-assignment-dispatch.md",
-    "docs/agent-workflows/project3-assignment-request.md",
-    "docs/agent-workflows/project3-triage.md",
-    "docs/b5-browser-baselines/comparison-1033.md",
-    "docs/classic-script-distribution.md",
-    "docs/e2e-performance.md",
-    "docs/job-worker.md",
-    "docs/mutation-coordinator-stall-design.md",
-    "docs/research/pragmatic-dnd-234.md",
-    "docs/storage-architecture.md",
-    "docs/wiki/Architecture.md",
-    "docs/wiki/Configuration-and-Operations.md",
-    "docs/wiki/Dependencies-and-Vendoring.md",
-    "docs/wiki/Developer-Reference.md",
-    "docs/wiki/Development-Workflow.md",
-    "docs/wiki/Domain-Model.md",
-    "docs/wiki/Getting-Started.md",
-    "docs/wiki/Glossary.md",
-    "docs/wiki/Offline-and-Sync.md",
-    "docs/wiki/PDFs-and-Annotations.md",
-    "docs/wiki/Security-and-Operations.md",
-    "docs/wiki/Storage-Backup-and-Restore.md",
-    "docs/wiki/Testing.md",
-    "docs/wiki/Troubleshooting.md",
-    "docs/wiki/_Sidebar.md",
+# Markdown that code, tests or build steps read: a change to one can alter a
+# suite's outcome, so it runs full CI. tests/test_ci_docs_only.py fails when
+# code names a Markdown file these sets do not cover, and run_tests.py fails
+# when the unit suite opens one. Every other A/M Markdown file is docs-only;
+# the docs validator checks its links, anchors and fences instead.
+READ_MARKDOWN_FILES = frozenset({
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "DESIGN.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/admin-bootstrap.md",
+    "docs/agent-context/sync-map.md",
+    "docs/agent-rules/offline-browse-protocol.md",
+    "docs/agent-rules/offline-entity-coherence.md",
+    "docs/agent-rules/offline-entity-surfaces.md",
+    "docs/agent-rules/offline-folder-tag-coherence.md",
+    "docs/agent-rules/offline-foundations.md",
+    "docs/agent-rules/offline-pwa.md",
+    "docs/agent-rules/offline-work-sync.md",
+    "docs/b5-browser-baselines.md",
+    "docs/configuration-reference.md",
+    "docs/frontend-migration-boundaries.md",
+    "docs/local-first-rollout-status.md",
+    "docs/local-first-sync.md",
+    "docs/postgresql-architecture.md",
+    "docs/wiki/Research-Network.md",
+    "docs/wiki/User-Guide.md",
+    "docs/wiki/Workspace-Tabs-and-Split-View.md",
+    "frontend-app/THIRD_PARTY_LICENSES.md",
+    "frontend/vue/THIRD_PARTY_LICENSES.md",
+    "tests/PDF_VIEWER_MANUAL.md",
+    "tests/PDF_VIEWER_PARITY.md",
 })
+# Code finds these by file name in any folder.
+READ_MARKDOWN_NAMES = frozenset({"AGENTS.md", "README.md"})
+# Tests read every file under these folders.
+READ_MARKDOWN_DIRS = ("frontend-app/src/", "frontend/vendor/")
 # Root config files read only by external services (Codacy, PR-Agent,
 # CodeRabbit). Audited: no test, script, runtime module or build step reads
 # them, so a change cannot alter any CI suite's outcome. Mergify and Greptile
@@ -95,9 +95,18 @@ def _is_plain_relative(path: str) -> bool:
     )
 
 
+def is_read_markdown(path: str) -> bool:
+    """A Markdown file that code, tests or build steps read."""
+    return (
+        path in READ_MARKDOWN_FILES
+        or path.rsplit("/", 1)[-1] in READ_MARKDOWN_NAMES
+        or path.startswith(READ_MARKDOWN_DIRS)
+    )
+
+
 def is_approved_markdown(path: str) -> bool:
-    """An exact audited page; the set holds only plain paths and no AGENTS.md (tested)."""
-    return path in AUDITED_DOC_FILES
+    """A plain Markdown path that no code reads."""
+    return _is_plain_relative(path) and path.endswith(".md") and not is_read_markdown(path)
 
 
 def is_audited_config(path: str) -> bool:
