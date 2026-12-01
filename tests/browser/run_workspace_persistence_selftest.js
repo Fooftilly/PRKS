@@ -1177,6 +1177,15 @@ async function run() {
     assert('restore ok', restoredRes.ok && restoredRes.workspace.archived === false);
     assert('restored record drops the flag', !('archived' in JSON.parse(store.getItem(PREFIX + savedA.workspace.id))));
     assertEq('archive of missing id', persist.prksSetNamedWorkspaceArchived('ws-missing1', true).error, 'not_found');
+
+    /* Archiving within the debounce window keeps the newest layout. */
+    const oneTab = persist.prksSaveNamedWorkspace('Pending', liveB);
+    persist.prksScheduleWorkspacePersistence(liveA);
+    const archivedPending = persist.prksSetNamedWorkspaceArchived(oneTab.workspace.id, true);
+    assert('archive with pending autosave ok', archivedPending.ok);
+    assertEq('archive keeps the pending layout',
+        persist.prksReadNamedWorkspace(oneTab.workspace.id).workspace.tabs.length, 2);
+    assertEq('archive with pending autosave unlinks', persist.prksActiveNamedWorkspaceId(), null);
     stopNamed();
     store.store = Object.create(null);
     persist.prksClearWorkspaceSnapshot();

@@ -169,6 +169,24 @@ describe('a switch overtaken by one that opens nothing', () => {
     leave()
     expect(await a).toEqual({ status: 'superseded' })
     expect(d.applied).toEqual([])
+    expect(d.activeId()).toBe('ws-before')
+  })
+
+  it('relinks the previous workspace when the later switch is unreadable', async () => {
+    let leave: (ok: boolean) => void = () => {}
+    const d = deps({
+      read: (id) => (id === 'ws-aaaaaa' ? makeNamedWorkspace(id, 'A', layout, 1) : null),
+      apply: () => new Promise<boolean>((resolve) => { leave = resolve }),
+    })
+    const a = switchToNamedWorkspace('ws-aaaaaa', d)
+    await vi.waitFor(() => expect(d.activeId()).toBeNull())
+    expect(await switchToNamedWorkspace('ws-bbbbbb', d)).toEqual({ status: 'unreadable' })
+    leave(false)
+    expect(await a).toEqual({ status: 'superseded' })
+    expect(d.activeId()).toBe('ws-before')
+    expect(await switchToNamedWorkspace('ws-aaaaaa', deps({ apply: async () => false }, 'ws-other'))).toEqual({
+      status: 'cancelled',
+    })
   })
 })
 

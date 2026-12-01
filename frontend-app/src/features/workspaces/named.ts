@@ -158,8 +158,15 @@ export function switchedMessage(name: string, skipped: readonly string[]): strin
 }
 
 let latestSwitch = 0
-/** The active workspace before the first of overlapping switches; a cancelled switch returns to it. */
+/** The active workspace before the first of overlapping switches; a failed switch returns to it. */
 let activeBeforeSwitch: string | null | undefined
+
+/** Only the latest switch settles the link: to its workspace, or back to the one before. */
+function settleActive(deps: SwitchDeps, id?: string): void {
+  if (activeBeforeSwitch === undefined) return
+  deps.setActive(id ?? activeBeforeSwitch)
+  activeBeforeSwitch = undefined
+}
 
 /**
  * Opens a named workspace in place of the current layout. Tabs naming a
@@ -172,6 +179,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   const record = deps.read(id)
   if (!record) {
     deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
+    settleActive(deps)
     return { status: 'unreadable' }
   }
   const layout = record.workspace
@@ -187,6 +195,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   const next = withoutPersistedTabs(layout, new Set(dropped.map((tab) => tab.id)))
   if (!next) {
     deps.notice(`Workspace “${record.name}” was not opened: every item in it was deleted.`)
+    settleActive(deps)
     return { status: 'nothing-left' }
   }
   const current = () => run === latestSwitch
@@ -195,8 +204,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   deps.setActive(null)
   const applied = await deps.apply(next, current)
   if (!current()) return { status: 'superseded' }
-  deps.setActive(applied ? record.id : activeBeforeSwitch)
-  activeBeforeSwitch = undefined
+  settleActive(deps, applied ? record.id : undefined)
   if (!applied) return { status: 'cancelled' }
   const skipped = dropped.map((tab) => tabLabel(tab.title))
   deps.notice(switchedMessage(record.name, skipped))

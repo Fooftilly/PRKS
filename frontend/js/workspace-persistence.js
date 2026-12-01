@@ -203,7 +203,11 @@
             warnPersist('serialize_failed');
             return;
         }
-        if (!text || text === lastWritten) return;
+        if (!text) return;
+        if (text === lastWritten) {
+            saveToActive(store, valid);
+            return;
+        }
         try {
             store.setItem(STORAGE_KEY, text);
             lastWritten = text;
@@ -530,13 +534,15 @@
     function prksSetNamedWorkspaceArchived(id, archived) {
         const opened = namedStoreOr();
         if (opened.error) return opened.error;
+        prksFlushWorkspacePersistence();
         const existing = prksReadNamedWorkspace(id);
         if (!existing) return { ok: false, error: 'not_found' };
-        if (archived && prksActiveNamedWorkspaceId() === id) prksSetActiveNamedWorkspace(null);
-        return writeNamed(
+        const result = writeNamed(
             opened.store,
             model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived)
         );
+        if (result.ok && archived && prksActiveNamedWorkspaceId() === id) setActive(opened.store, null);
+        return result;
     }
 
     function prksSubscribeNamedWorkspaces(listener) {
