@@ -128,7 +128,11 @@ var prksSyncReconcile = (function(exports) {
 		}
 		return held;
 	}
-	function correct(parts, owner, expected) {
+	var correcting = /* @__PURE__ */ new WeakMap();
+	var CORRECTION_RETRIES = 3;
+	function correct(parts, owner, expected, retries = 0) {
+		const run = (correcting.get(parts) ?? 0) + 1;
+		correcting.set(parts, run);
 		const answers = /* @__PURE__ */ new Map();
 		const read = async () => {
 			const reads = /* @__PURE__ */ new Map();
@@ -144,12 +148,18 @@ var prksSyncReconcile = (function(exports) {
 			}
 			return last ?? null;
 		};
-		adoptFresh(read, owner.get, expected, (fresh) => {
+		read().then((fresh) => {
+			if (!fresh) return;
+			const current = owner.get();
+			if (current !== expected) {
+				if (current && parts.size && correcting.get(parts) === run && retries < CORRECTION_RETRIES) correct(parts, owner, current, retries + 1);
+				return;
+			}
 			const taken = Array.from(parts.values());
 			parts.clear();
-			const value = carryObservation(fresh, taken.reduce((held, part) => part.merge(held, fresh), expected));
+			const value = carryObservation(fresh.value, taken.reduce((held, part) => part.merge(held, fresh.value), expected));
 			owner.set(value);
-			taken.forEach((part) => part.adopted?.(value, fresh, answers.get(part.family) ?? fresh));
+			taken.forEach((part) => part.adopted?.(value, fresh.value, answers.get(part.family) ?? fresh.value));
 		}).catch(() => false);
 	}
 	/**

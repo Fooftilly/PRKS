@@ -515,6 +515,38 @@ async function mountedSourceCorrectiveRead() {
         assert.equal(ctx.entity.text_content, 'note', 'only the source columns move');
         listeners.length = 0;
     }
+    /* An unproven title ACK is waiting for its re-read when an unproven
+     * source ACK lands: the editor's own base read replaces the Work first,
+     * and the title correction must still arrive. */
+    {
+        const { ctx } = await mounted('ZZZ');
+        require('../../frontend/js/work-metadata-editor.js');
+        const gates = [];
+        globalThis.prksReadWorkMetadataState = () => new Promise(resolve => gates.push(() =>
+            resolve({ source: 'server', value: { work_id: 'W', fields: { title: { revision: 3 } } } })));
+        globalThis.prksOfflineReadEntity = answer(kind => (kind === 'work-source-state'
+            ? serverState(2, 'CCC')
+            : { value: core.observe({ id: 'W', title: 'Theirs', text_content: 'note', ...video('CCC') },
+                readOrder.watermark()), source: 'server' }));
+        const titleOp = createdNow();
+        const sourceOp = createdNow();
+        await later();
+        ctx.entity = core.observe({ ...ctx.entity }, readOrder.watermark());
+        globalThis.prksApplyWorkMetadataEntityAck(ctx,
+            { work_id: 'W', field: 'title', value: 'Mine', server_revision: 3 }, titleOp);
+        listeners.forEach(fn => fn({ operation: 'SET_WORK_SOURCE', acknowledged: ackAAA, op: sourceOp }));
+        for (let i = 0; i < 6; i += 1) await flush();
+        assert.equal(ctx.entity.provider_id, 'CCC', 'the source base read replaced the Work');
+        assert.equal(ctx.entity.title, 'Mine', 'while the title correction still waits');
+        for (let i = 0; i < 10; i += 1) {
+            gates.splice(0).forEach(open => open());
+            await flush();
+        }
+        assert.equal(ctx.entity.title, 'Theirs', 'the displaced title correction lands');
+        assert.equal(ctx.entity.provider_id, 'CCC', 'over the source the editor read');
+        delete globalThis.prksReadWorkMetadataState;
+        listeners.length = 0;
+    }
     /* The same corrective read through the real runtime: each answer passes
      * its own validator, and the Work it re-reads lands in the offline cache
      * (the tab keeps its own copy). */

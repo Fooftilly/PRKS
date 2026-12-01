@@ -298,13 +298,26 @@ function correctionsOf(key: OwnerCorrection) {
   return held
 }
 
+/* The latest re-read started for each set of corrections. */
+const correcting = new WeakMap<object, number>()
+/* Re-reads one set of corrections may start after a write outside the
+ * tracker replaced the value under them. */
+const CORRECTION_RETRIES = 3
+
 /* One re-read for every waiting correction, each family's read once. The
- * last read is the newest, so it serves them all. */
+ * last read is the newest, so it serves them all. A value replaced while the
+ * read was in flight is read again, unless a later re-read already covers it:
+ * a write outside the tracker (an editor's own base read, a route reload)
+ * would otherwise leave the corrections waiting for an ACK that may never
+ * come. */
 function correct<T extends object>(
   parts: Map<string, Correction<T>>,
   owner: OwnerValue<T>,
   expected: T,
+  retries = 0,
 ): void {
+  const run = (correcting.get(parts) ?? 0) + 1
+  correcting.set(parts, run)
   /* Each family's answer in THIS re-read: another re-read in flight has its own. */
   const answers = new Map<string, T>()
   const read = async (): Promise<FreshRead<T> | null> => {
@@ -321,12 +334,21 @@ function correct<T extends object>(
     }
     return last ?? null
   }
-  adoptFresh(read, owner.get, expected, (fresh) => {
+  void read().then((fresh) => {
+    if (!fresh) return
+    const current = owner.get()
+    if (current !== expected) {
+      if (current && parts.size && correcting.get(parts) === run && retries < CORRECTION_RETRIES) {
+        correct(parts, owner, current, retries + 1)
+      }
+      return
+    }
     const taken = Array.from(parts.values())
     parts.clear()
-    const value = carryObservation(fresh, taken.reduce((held, part) => part.merge(held, fresh), expected))
+    const value = carryObservation(fresh.value as T,
+      taken.reduce((held, part) => part.merge(held, fresh.value as T), expected))
     owner.set(value)
-    taken.forEach((part) => part.adopted?.(value, fresh, answers.get(part.family) ?? fresh))
+    taken.forEach((part) => part.adopted?.(value, fresh.value as T, answers.get(part.family) ?? (fresh.value as T)))
   }).catch(() => false)
 }
 
