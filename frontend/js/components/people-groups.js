@@ -408,7 +408,10 @@ async function prksRerenderPersonGroupDetail(ctx, groupId, options) {
     if (!group || ctx.destroyed || ctx.generation !== generation) return;
     const stillLive = ctx.getEntity ? ctx.getEntity('personGroup') : null;
     if (!stillLive || String(stillLive.id) !== String(groupId)) return;
-    if (fresh && ctx.ui && ctx.ui.personGroupStale === String(groupId)) ctx.ui.personGroupStale = null;
+    if (fresh && ctx.ui && ctx.ui.personGroupStale === String(groupId)) {
+        ctx.ui.personGroupStale = null;
+        ctx.ui.personGroupEditNotice = null;
+    }
     ctx.setEntity('personGroup', group);
     prksRefreshPersonGroupMain(ctx);
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
@@ -426,7 +429,10 @@ function prksRepaintPersonGroupLocally(ctx, groupId) {
     const read = { groupId: id, promise: null };
     read.promise = prksRerenderPersonGroupDetail(ctx, id).then((painted) => {
         if (ctx.ui && ctx.ui.personGroupLocalRead === read) ctx.ui.personGroupLocalRead = null;
-        if (painted && ctx.ui && ctx.ui.personGroupLocalRefresh === id) ctx.ui.personGroupLocalRefresh = null;
+        if (painted && ctx.ui && ctx.ui.personGroupLocalRefresh === id) {
+            ctx.ui.personGroupLocalRefresh = null;
+            ctx.ui.personGroupEditNotice = null;
+        }
         return !!painted;
     });
     ctx.ui.personGroupLocalRead = read;
