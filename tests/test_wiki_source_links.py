@@ -49,14 +49,14 @@ class WikiSourceLinkTests(unittest.TestCase):
 class WikiLinkRuleTests(unittest.TestCase):
     def test_sibling_page_links_become_wiki_urls(self) -> None:
         self.assertEqual(
-            rewrite_page("See [Testing](Testing.md#gates).", WIKI_BASE + "/"),
-            f"See [Testing]({WIKI_BASE}/Testing#gates).",
+            rewrite_page("See [Sibling](Sibling.md#gates).", WIKI_BASE + "/"),
+            f"See [Sibling]({WIKI_BASE}/Sibling#gates).",
         )
 
     def test_any_relative_md_link_left_after_the_rewrite_is_rejected(self) -> None:
         for link in (
             "../admin-bootstrap.md",
-            "./Testing.md",
+            "./Sibling.md",
             "docs/admin-bootstrap.md",
             "Manuals/admin-bootstrap.md",
         ):
@@ -69,14 +69,14 @@ class WikiLinkRuleTests(unittest.TestCase):
         self.assertEqual(unresolved_links(rewrite_page(text, WIKI_BASE)), [])
 
     def test_code_examples_are_neither_rewritten_nor_rejected(self) -> None:
-        text = "Use `[guide](../admin-bootstrap.md)` here.\n```\n[Testing](Testing.md)\n```\n"
+        text = "Use `[guide](../admin-bootstrap.md)` here.\n```\n[Sibling](Sibling.md)\n```\n"
         self.assertEqual(rewrite_page(text, WIKI_BASE), text)
         self.assertEqual(unresolved_links(text), [])
 
     def test_a_sibling_link_without_an_anchor_keeps_none(self) -> None:
         self.assertEqual(
-            rewrite_page("[Testing](Testing.md)", WIKI_BASE),
-            f"[Testing]({WIKI_BASE}/Testing)",
+            rewrite_page("[Sibling](Sibling.md)", WIKI_BASE),
+            f"[Sibling]({WIKI_BASE}/Sibling)",
         )
 
     def test_prose_after_a_closed_or_indented_fence_is_still_checked(self) -> None:
@@ -93,7 +93,7 @@ class WikiLinkRuleTests(unittest.TestCase):
         # In-process, so mutation testing can judge main().
         with tempfile.TemporaryDirectory() as tmp:
             good = Path(tmp, "Good.md")
-            good.write_text("[Testing](Testing.md)", encoding="utf-8")
+            good.write_text("[Sibling](Sibling.md)", encoding="utf-8")
             Path(tmp, "Bad.md").write_text(
                 "[guide](docs/admin-bootstrap.md)", encoding="utf-8"
             )
@@ -114,7 +114,7 @@ class WikiLinkRuleTests(unittest.TestCase):
             )
             Path(tmp, "Worse.md").unlink()
             self.assertEqual(
-                good.read_text(encoding="utf-8"), f"[Testing]({WIKI_BASE}/Testing)"
+                good.read_text(encoding="utf-8"), f"[Sibling]({WIKI_BASE}/Sibling)"
             )
             Path(tmp, "Bad.md").unlink()
             with mock.patch.dict(os.environ, {"WIKI_BASE_URL": WIKI_BASE}), redirect_stderr(io.StringIO()):

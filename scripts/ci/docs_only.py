@@ -34,12 +34,14 @@ import subprocess
 from pathlib import Path
 
 # Documentation pages audited as documentation-only: no source file, test,
-# script or workflow reads them (tests/test_ci_docs_only.py enforces this by
-# name), so a change cannot alter any suite's outcome. Their relative links,
+# script or workflow reads them (tests/test_ci_docs_only.py enforces this: no
+# code outside comments and docstrings names them), so a change cannot alter
+# any suite's outcome. Their relative links,
 # anchors and fences are checked by the docs validator instead. README,
 # licensing/agent guidance, agent rules and every docs page that a test reads
 # as a fixture are absent and keep full validation; so are new pages.
 AUDITED_DOC_FILES = frozenset({
+    "SECURITY.md",
     "docs/agent-workflows/agent-queue.md",
     "docs/agent-workflows/github-discussions.md",
     "docs/agent-workflows/project3-assignment-dispatch.md",
@@ -64,6 +66,7 @@ AUDITED_DOC_FILES = frozenset({
     "docs/wiki/PDFs-and-Annotations.md",
     "docs/wiki/Security-and-Operations.md",
     "docs/wiki/Storage-Backup-and-Restore.md",
+    "docs/wiki/Testing.md",
     "docs/wiki/Troubleshooting.md",
     "docs/wiki/_Sidebar.md",
 })

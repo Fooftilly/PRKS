@@ -1090,12 +1090,12 @@ class AffectedMappingTests(unittest.TestCase):
 
     def test_full_e2e_ci_skips_docs_only(self):
         needed, reason = policy.full_e2e_ci_needed(
-            ["docs/wiki/Testing.md", "AGENTS.md", "README.md"]
+            ["docs/wiki/Example.md", "AGENTS.md", "README.md"]
         )
         self.assertFalse(needed)
         self.assertIn("skipping", reason)
         plan = policy.plan_ci_e2e(
-            ["docs/wiki/Testing.md", "AGENTS.md", "README.md"]
+            ["docs/wiki/Example.md", "AGENTS.md", "README.md"]
         )
         self.assertFalse(plan["run"])
         self.assertEqual(plan["mode"], "skip")
@@ -1422,7 +1422,7 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertIn("unmapped", plan["reason"])
 
     def test_plan_ci_force_full_and_master_dispatch_shape(self):
-        plan = policy.plan_ci_e2e(["docs/wiki/Testing.md"], force_full=True)
+        plan = policy.plan_ci_e2e(["docs/wiki/Example.md"], force_full=True)
         self.assertEqual(plan["mode"], "full")
         self.assertTrue(plan["run"])
         self.assertEqual(plan["external_shards"], policy.FULL_GATE_EXTERNAL_SHARDS)

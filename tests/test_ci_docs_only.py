@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -10,7 +11,9 @@ import re
 import subprocess  # nosec B404 - fixed local test fixture commands
 import sys
 import tempfile
+import tokenize
 import unittest
+import warnings
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -31,6 +34,44 @@ from scripts.ci.docs_only import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+_HASH_COMMENTS = {".sh", ".toml", ".cfg", ".yml", ".yaml"}
+_SLASH_COMMENTS = {".js", ".mjs", ".ts", ".vue"}
+
+
+def _code_text(suffix: str, text: str) -> str:
+    """Text that can read a file: comments and docstrings removed.
+
+    Python that does not parse or tokenize is kept whole, so a mention still counts.
+    """
+    if suffix == ".py":
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(text)
+            docstrings = {
+                (node.lineno, node.col_offset)
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Expr)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            }
+            tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+        except (SyntaxError, tokenize.TokenError):
+            return text
+        return " ".join(
+            token.string for token in tokens
+            if token.type != tokenize.COMMENT
+            and not (token.type == tokenize.STRING and token.start in docstrings)
+        )
+    if suffix in _HASH_COMMENTS:
+        prefixes: tuple[str, ...] = ("#",)
+    elif suffix in _SLASH_COMMENTS:
+        prefixes = ("//", "/*", "*")
+    else:
+        return text
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(prefixes))
 
 
 def _git(root: Path, *args: str) -> str:
@@ -105,11 +146,11 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
             "docs/wiki/Getting-Started.md", "docs/wiki/Glossary.md",
             "docs/wiki/Offline-and-Sync.md", "docs/wiki/Troubleshooting.md",
             "docs/wiki/Architecture.md", "docs/e2e-performance.md",
-            "docs/agent-workflows/agent-queue.md",
+            "docs/agent-workflows/agent-queue.md", "SECURITY.md", "docs/wiki/Testing.md",
         )
         rejected = (
             "AGENTS.md", "docs/AGENTS.md", "DESIGN.md", "README.md",
-            "CONTRIBUTING.md", "SECURITY.md", "docs/agent-rules/offline-pwa.md",
+            "CONTRIBUTING.md", "docs/agent-rules/offline-pwa.md",
             "docs/local-first-rollout-status.md", "docs/guide.md", "docs/wiki/Home.md", "docs/wiki/User-Guide.md",
             "backend/notes.md",
             ".github/workflows/test-gate.yml", "requirements.txt",
@@ -231,7 +272,8 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
     def test_audited_docs_exist_and_are_read_by_no_suite_or_runtime(self):
         # A docs page may skip the unit job only while no code, test, script
         # or workflow reads it. A new reader must remove it from
-        # AUDITED_DOC_FILES. Its own name or full path counts as a read.
+        # AUDITED_DOC_FILES. Its name or path in code counts as a read;
+        # comments and docstrings cannot read a file, so they do not count.
         readers = (".github", "backend", "frontend", "frontend-app", "scripts", "tests", "tools")
         suffixes = {".py", ".js", ".mjs", ".ts", ".vue", ".sh", ".json", ".toml", ".cfg", ".yml", ".yaml"}
         allowed = {ROOT / "scripts/ci/docs_only.py", Path(__file__).resolve()}
@@ -243,11 +285,12 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
                     and "node_modules" not in path.parts and path.suffix in suffixes
                 ):
                     try:
-                        texts[str(path.relative_to(ROOT))] = path.read_text(encoding="utf-8")
+                        text = path.read_text(encoding="utf-8")
                     except (OSError, UnicodeError):
                         continue
+                    texts[str(path.relative_to(ROOT))] = _code_text(path.suffix, text)
         for script in ("run_tests.py", "prks_app.py", "Dockerfile", "docker-compose.yml"):
-            texts[script] = (ROOT / script).read_text(encoding="utf-8")
+            texts[script] = _code_text(Path(script).suffix, (ROOT / script).read_text(encoding="utf-8"))
         for name in sorted(AUDITED_DOC_FILES):
             with self.subTest(doc=name):
                 self.assertTrue((ROOT / name).is_file(), "audited page is missing")
