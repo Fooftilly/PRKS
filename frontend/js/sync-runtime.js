@@ -422,7 +422,7 @@
                 try { rows = await store.listOperations(); } catch (_) { return; }
                 if (!rows.some(op => supported(op) && (op.status === 'pending' || op.status === 'syncing'))) return;
                 if (Date.now() >= deadline) return;
-                await new Promise(resolve => setTimeout(resolve, SETTLE_POLL_MS));
+                await new Promise(resolve => { setTimeout(resolve, SETTLE_POLL_MS); });
             }
         }
         return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
