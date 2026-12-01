@@ -68,7 +68,7 @@ def _code_text(suffix: str, text: str) -> str:
     if suffix in _HASH_COMMENTS:
         prefixes: tuple[str, ...] = ("#",)
     elif suffix in _SLASH_COMMENTS:
-        prefixes = ("//", "/*", "*")
+        prefixes = ("//",)
     else:
         return text
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(prefixes))
