@@ -54,6 +54,11 @@ class WorkMergeTestCase(MergeTestCase):
             "target_work_id": target, "plan_token": plan_token or preview["plan_token"],
             "choices": self.answers(preview) if choices is None else choices})
 
+    def acting(self, ctx: Any) -> Any:
+        from tests import acting_context
+
+        return acting_context.acting_as(ctx)
+
     def primary(self, work_id: str) -> str:
         return str(self.sql("SELECT primary_manifestation_id AS m FROM prks.works WHERE id = %s",
                             (work_id,))[0]["m"])
@@ -264,11 +269,6 @@ class MergeWritesTests(WorkMergeTestCase):
                     self.preview(source, target)
                 self.assertEqual((caught.exception.status, caught.exception.result["work_id"]), (404, theirs))
 
-    def acting(self, ctx: Any) -> Any:
-        from tests import acting_context
-
-        return acting_context.acting_as(ctx)
-
 
 class ReadsFollowTests(WorkMergeTestCase):
     def test_the_merged_away_id_reads_as_the_target(self) -> None:
@@ -288,6 +288,18 @@ class ReadsFollowTests(WorkMergeTestCase):
         html = require(work_commands.detail(self.db, self.ctx, citing))["html_content"]
         self.assertIn(target, html)
         self.assertIn("Target title", html)
+
+    def test_another_library_never_follows_this_librarys_merge(self) -> None:
+        source, target = self.work("Source"), self.work("Target title")
+        self.merge(source, target)
+        other = self.other_actor()
+        with self.acting(other.context):
+            citing = self.work("Citing")
+            work_commands.update_metadata(self.db, self.ctx, citing, {"text_content": f"See [[{source}]]."})
+            self.assertIsNone(work_commands.detail(self.db, self.ctx, source, follow=True))
+            html = require(work_commands.detail(self.db, self.ctx, citing))["html_content"]
+        self.assertNotIn(target, html)
+        self.assertNotIn("Target title", html)
 
 
 class SyncTests(WorkMergeTestCase):

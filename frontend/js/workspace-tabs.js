@@ -1533,7 +1533,7 @@
             return Promise.resolve(performSplit(targetLeaf, 'left-right', tab));
         }
 
-        function applyCurrentNavigation(tab, route, replace) {
+        function applyCurrentNavigation(tab, route, replace, internalRefresh) {
             const same = tab.route === route;
             let routeStateCaptured = false;
             if (!same && typeof root.prksCaptureCurrentRouteState === 'function' && typeof root.prksGetTabContext === 'function') {
@@ -1553,6 +1553,8 @@
                     tabId: tab.id,
                     hash: tab.route,
                     routeStateCaptured: routeStateCaptured,
+                    // A route PRKS replaced during its own refresh is still not an open.
+                    internalRefresh: internalRefresh === true,
                 })
             );
         }
@@ -1578,6 +1580,7 @@
                 return Promise.resolve(invokeRender({ workspaceSwitch: false }));
             }
             const replace = !!opts.replace;
+            const internalRefresh = opts.internalRefresh === true;
             if (tab.id !== state.mainTabId && !routeSupportsTile(route)) {
                 const leavingId = tab.id;
                 const entries = [{ tabId: leavingId, nextHash: route }];
@@ -1594,7 +1597,7 @@
                     announce('', 'promote');
                     const promoted = getMainTab();
                     if (!promoted || promoted.id !== leavingId) return false;
-                    pendingPromotion = applyCurrentNavigation(promoted, route, replace);
+                    pendingPromotion = applyCurrentNavigation(promoted, route, replace, internalRefresh);
                     return true;
                 }).then(function (ok) {
                     if (!ok) return false;
@@ -1604,7 +1607,7 @@
             let pendingRender = null;
             return runLeave(tab.id, route, 'route-replace', function () {
                 if (!getTab(tab.id)) return false;
-                pendingRender = applyCurrentNavigation(tab, route, replace);
+                pendingRender = applyCurrentNavigation(tab, route, replace, internalRefresh);
                 return true;
             }).then(function (ok) {
                 if (!ok) return false;

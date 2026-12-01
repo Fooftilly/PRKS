@@ -3817,7 +3817,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const mergedInto = typeof prksMergedWorkTarget === 'function'
                     ? prksMergedWorkTarget(workId, offlineWork && offlineWork.value) : null;
                 if (mergedInto && typeof prksNavigate === 'function') {
-                    prksNavigate('#/works/' + encodeURIComponent(mergedInto), { replace: true, tabId: ctx.tabId });
+                    prksNavigate('#/works/' + encodeURIComponent(mergedInto),
+                        { replace: true, tabId: ctx.tabId, internalRefresh: internalRefresh });
                     return;
                 }
                 workDeleted = liveDeleted ||
