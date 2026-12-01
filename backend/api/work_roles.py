@@ -7,8 +7,7 @@ the revision state ``GET /api/works/:id/people-state``. ``order_index`` is
 validated as an integer and otherwise ignored: a role is named by Work,
 Person and role type. A domain refusal (``ValueError``) is ``400`` with its
 message; a role that does not exist is ``404 role link not found``.
-:func:`missing_initial_person_ids` and :func:`insert_initial` serve the
-Work create route.
+:func:`missing_initial_person_ids` serves the Work create route.
 
 The calls go to ``backend/domain/people/role_commands`` for the admitted
 request's context on the served Library's database. The commands open the
@@ -36,13 +35,6 @@ def missing_initial_person_ids(req: Request, initial_roles: Any) -> list[str]:
     from backend.domain.people import role_commands
 
     return role_commands.missing_initial_person_ids(*req.actor, initial_roles)
-
-
-def insert_initial(req: Request, work_id: str, initial_roles: Any) -> int:
-    """The roles a new Work is born with, in one transaction; ``MissingPersonError`` on a missing Person."""
-    from backend.domain.people import role_commands
-
-    return role_commands.insert_initial(*req.actor, work_id, initial_roles)
 
 
 def people_state(req: Request) -> Response:

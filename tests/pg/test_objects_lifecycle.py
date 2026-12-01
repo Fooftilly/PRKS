@@ -175,14 +175,6 @@ class ClaimTests(ObjectsTestCase):
         self.assertEqual(set(self.claims()), {primary.key.name, attachment.key.name, pristine.key.name})
         self.assertEqual(lifecycle.retry_claims(self.db, self.objects), {Settled.REMOVED: 3})
 
-    def test_undoing_a_create_that_adopted_existing_bytes_claims_nothing(self) -> None:
-        obj = self.put()
-        work_id = self.work_with(obj)
-        work_commands.delete(self.db, self.ctx, work_id, claim_pdf=False)
-        self.assertEqual(self.count("works"), 0)
-        self.assertEqual(self.claims(), {})
-        self.assertTrue(self.stored(obj.key.name))
-
     def test_names_no_key_could_have_are_refused(self) -> None:
         for name in (" paper.pdf", "paper.pdf ", "a/b.pdf", "..", ".prks-write-1.tmp"):
             with self.subTest(name=name):

@@ -3,17 +3,22 @@
 The first block of ``tests/test_server_api.py``, served from PostgreSQL:
 request ids on success and on an internal error, the client error log, the
 settings, the Work, Folder, Person and Person Group routes, and the create
-route's refusals. A create that is refused after the Work exists is undone:
-no Work, no text and no role remain, and an upload's bytes are left to the
-orphan sweep (§11.2), never removed by the request.
+route's refusals. A create refused or failed inside its transaction leaves
+no Work, filing, text or role, and an upload's bytes are left to the orphan
+sweep (§11.2), never removed by the request.
 """
 
 from __future__ import annotations
 
 import os
+import threading
+import time
+from datetime import timedelta
 from typing import Any
 from unittest import mock
 from urllib.parse import quote
+
+import psycopg
 
 from backend.api import folders as folders_api
 from backend.api import playlists as playlists_api
@@ -23,8 +28,12 @@ from tests.pg.server_api_fixtures import ServerApiTestCase
 from backend.domain.organization import folder_commands
 from tests.acting_context import current_context
 from backend.domain.identity.library_scope import library_query
+from backend.db.errors import LockTimeoutError
+from backend.domain.organization import folders
 from backend.domain.people import roles
+from backend.storage.objects import LocalFilesystemStorage
 from tests import works_fixtures
+from tests.narrowing import require
 
 
 class RequestIdTests(ServerApiTestCase):
@@ -145,17 +154,6 @@ class CreateRefusalTests(ServerApiTestCase):
         self.assert_no_work("Stale Folder Work")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.assets"), objects)
 
-    def test_a_filing_refused_after_the_create_undoes_the_work_and_its_text(self) -> None:
-        term = "RollbackPartialWorkTextZed"
-        with mock.patch.object(folders_api, "file_work",
-                               side_effect=ValueError("This file is already in another folder.")):
-            res = self.send("POST", "/api/works", {"title": "Rollback Partial Work",
-                                                  **self.upload_fields(f"Body contains {term}", "rollback.pdf")})
-        self.refused(res, 409)
-        self.assert_no_work("Rollback Partial Work")
-        self.assertEqual(self.sql("SELECT asset_id FROM derived.asset_text"), [])
-        self.assertEqual(self.sql("SELECT id FROM prks.assets"), [])
-
     def test_the_domain_refuses_filing_into_a_missing_folder_or_a_missing_work(self) -> None:
         folder = self.ok(self.send("POST", "/api/folders", {"title": "Filing Target", "description": ""}))["id"]
         with self.acting():
@@ -204,7 +202,7 @@ class CreateRefusalTests(ServerApiTestCase):
         self.assert_no_work("Playlist Race Work")
 
 
-    def test_undoing_a_create_never_claims_a_pdf_it_only_adopted(self) -> None:
+    def test_a_refused_create_never_claims_a_pdf_it_only_adopted(self) -> None:
         """A refused create that adopted an existing managed PDF records no cleanup claim for it."""
         def adopted(name: str) -> tuple[str, str]:
             """Another Work's content URL and the stored file it reads."""
@@ -220,9 +218,9 @@ class CreateRefusalTests(ServerApiTestCase):
                 "roles": [{"person_id": "P-deleted-meanwhile", "role_type": "Author"}]})
         self.refused(res, 409)
         folder = self.ok(self.send("POST", "/api/folders", {"title": "Adopt Folder Race", "description": ""}))["id"]
+        self.ok(self.send("DELETE", f"/api/folders/{folder}"))
         folder_url, folder_pdf = adopted("adopt-then-folder-race.pdf")
-        with mock.patch.object(folders_api, "file_work",
-                               side_effect=ValueError("The folder no longer exists.")):
+        with mock.patch.object(folders_api, "exists", return_value=True):
             res = self.send("POST", "/api/works", {"title": "Adopt Folder Race", "folder_id": folder,
                                                   "file_path": folder_url})
         self.refused(res, 409)
@@ -231,6 +229,120 @@ class CreateRefusalTests(ServerApiTestCase):
                 self.assert_no_work(title)
                 self.assertTrue(os.path.isfile(path))
         self.assertEqual(self.sql("SELECT name FROM prks.object_cleanup_claims"), [])
+
+
+class AtomicCreateTests(ServerApiTestCase):
+    """A create that fails after the Work row is written leaves nothing behind (#1540)."""
+
+    def person(self, first: str, last: str) -> str:
+        return self.ok(self.send("POST", "/api/persons", {"first_name": first, "last_name": last}))["id"]
+
+    def folder(self, title: str) -> str:
+        return self.ok(self.send("POST", "/api/folders", {"title": title, "description": ""}))["id"]
+
+    def library_rows(self) -> dict[str, Any]:
+        return {table: self.sql(f"SELECT count(*) AS n FROM {table}")[0]["n"]
+                for table in ("prks.works", "prks.manifestations", "prks.assets", "prks.folder_files",
+                              "prks.roles", "derived.work_search")}
+
+    def assert_unchanged(self, before: dict[str, Any], title: str) -> None:
+        self.assertEqual(self.library_rows(), before)
+        self.assertEqual(self.sql("SELECT id FROM prks.works WHERE title = %s", (title,)), [])
+
+    def assert_orphans_are_swept(self) -> None:
+        from backend.domain.objects import lifecycle
+
+        objects = LocalFilesystemStorage.for_config(require(self.storage))
+        self.assertGreater(lifecycle.sweep(self.db, objects, grace=timedelta(0), now=time.time() + 60), 0)
+
+    def filed_in(self, work_id: str) -> list[str]:
+        return [row["folder_id"] for row in self.sql(
+            "SELECT folder_id FROM prks.folder_files WHERE work_id = %s", (work_id,))]
+
+    def test_a_folder_lock_timeout_leaves_no_work_and_the_retry_creates_one(self) -> None:
+        folder = self.folder("Locked Target")
+        before = self.library_rows()
+        body = {"title": "Lock Timeout Work", "folder_id": folder,
+                **self.upload_fields("Lock timeout body", "lock_timeout.pdf")}
+        with psycopg.connect(self.harness.conninfo(self.name)) as blocker:
+            blocker.execute("BEGIN")
+            blocker.execute("SELECT 1 FROM prks.folders WHERE id = %s FOR UPDATE", (folder,))
+            res = self.send("POST", "/api/works", body)
+            blocker.execute("ROLLBACK")
+        self.assertEqual(self.refused(res, 503)["code"], "LOCK_TIMEOUT")
+        self.assert_unchanged(before, "Lock Timeout Work")
+        self.assert_orphans_are_swept()
+        work = self.create_work(**body)
+        self.assertEqual([row["id"] for row in self.sql(
+            "SELECT id FROM prks.works WHERE title = %s", ("Lock Timeout Work",))], [work["id"]])
+        self.assertEqual(self.filed_in(work["id"]), [folder])
+
+    def test_a_database_failure_while_filing_rolls_back_the_create(self) -> None:
+        before = self.library_rows()
+        with mock.patch.object(folders, "set_work_folder", side_effect=LockTimeoutError()):
+            res = self.send("POST", "/api/works", {
+                "title": "Filing Failure Work", **self.upload_fields("Filing failure body", "filing.pdf")})
+        self.assertEqual(self.refused(res, 503)["code"], "LOCK_TIMEOUT")
+        self.assert_unchanged(before, "Filing Failure Work")
+        self.assertEqual(self.sql("SELECT asset_id FROM derived.asset_text"), [])
+
+    def test_a_database_failure_while_crediting_rolls_back_the_filing_and_the_aliases(self) -> None:
+        folder = self.folder("Credit Target")
+        person = self.person("Rolled", "Back")
+        before_person = self.ok(self.get(f"/api/persons/{person}"))
+        before = self.library_rows()
+        with mock.patch.object(roles, "insert_initial_roles", side_effect=LockTimeoutError()):
+            res = self.send("POST", "/api/works", {
+                "title": "Credit Failure Work", "folder_id": folder,
+                "roles": [{"person_id": person, "role_type": "Author", "credit_name": "R. Back"}],
+                **self.upload_fields("Credit failure body", "credit.pdf")})
+        self.assertEqual(self.refused(res, 503)["code"], "LOCK_TIMEOUT")
+        self.assert_unchanged(before, "Credit Failure Work")
+        after_person = self.ok(self.get(f"/api/persons/{person}"))
+        self.assertEqual((after_person.get("aliases"), after_person.get("revision")),
+                         (before_person.get("aliases"), before_person.get("revision")))
+        self.assert_orphans_are_swept()
+
+    def test_a_folder_deleted_after_the_check_refuses_the_create(self) -> None:
+        folder = self.folder("Deleted Meanwhile")
+        self.ok(self.send("DELETE", f"/api/folders/{folder}"))
+        before = self.library_rows()
+        with mock.patch.object(folders_api, "exists", return_value=True):
+            res = self.send("POST", "/api/works", {"title": "Late Folder Work", "folder_id": folder,
+                                                  **self.upload_fields("Late folder body", "late.pdf")})
+        self.assertEqual(self.refused(res, 409)["error"], "The selected folder no longer exists.")
+        self.assert_unchanged(before, "Late Folder Work")
+
+    def test_concurrent_creates_with_no_folder_share_one_uncategorized(self) -> None:
+        person = self.person("Shared", "Author")
+        barrier = threading.Barrier(4)
+        results: list[Any] = []
+
+        def create(n: int) -> None:
+            barrier.wait()
+            results.append(self.send("POST", "/api/works", {
+                "title": f"Concurrent {n}",
+                "roles": [{"person_id": person, "role_type": "Author", "credit_name": f"S. Author {n}"}]}))
+
+        threads = [threading.Thread(target=create, args=(n,)) for n in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        ids = [self.ok(res)["id"] for res in results]
+        self.assertEqual(len(ids), 4)
+        uncategorized = self.sql("SELECT id FROM prks.folders WHERE title = 'Uncategorized'")
+        self.assertEqual(len(uncategorized), 1)
+        for work_id in ids:
+            self.assertEqual(self.filed_in(work_id), [uncategorized[0]["id"]])
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.roles WHERE person_id = %s",
+                                  (person,))[0]["n"], 4)
+
+    def test_filing_at_create_advances_the_work_folder_revision(self) -> None:
+        folder = self.folder("Filing Revision")
+        work = self.create_work("Filed Revision Work", folder_id=folder)
+        self.assertEqual(self.ok(self.get(f"/api/works/{work['id']}/folder-state")),
+                         {"work_id": work["id"], "folder_id": folder, "revision": 1})
 
 
 class InitialRoleTests(ServerApiTestCase):

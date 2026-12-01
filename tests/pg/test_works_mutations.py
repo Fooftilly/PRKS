@@ -625,5 +625,5 @@ class AnswerTests(WorksAnswerTestCase):
         self.answer(work_commands.detail(self.db, self.ctx, second), {
             "file_path": works_fixtures.content_url("<AS second>", _PDF_BYTES), "file_size_bytes": 32, "asset_count": 1,
             "primary_asset_id": "<AS second>", "source_kind": "pdf"})
-        self.answer(require(work_commands.delete(self.db, self.ctx, second, claim_pdf=False)).__dict__, {
+        self.answer(require(work_commands.delete(self.db, self.ctx, second)).__dict__, {
             "file_path": works_fixtures.content_url("<AS second>", _PDF_BYTES), "managed_pdf_still_referenced": False, "work_id": "<W second>"})

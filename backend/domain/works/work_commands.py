@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, TypeVar
 
@@ -288,8 +289,21 @@ def _authorize_edit(db: Database, ctx: RequestContext) -> None:
     library_query(db, ctx, lambda scope: None, capability=Capability.EDIT_LIBRARY)
 
 
+@dataclass(frozen=True)
+class Filing:
+    """Where a new Work goes: its Folder (empty: the root "Uncategorized") and its initial roles."""
+
+    folder_id: str = ""
+    roles: Any = ()
+
+
+class FolderGone(ValueError):
+    """The Folder a new Work names was deleted after the caller checked it."""
+
+
 def create(db: Database, ctx: RequestContext, objects: StorageBackend,
-           fields: dict[str, Any], upload: Optional[tuple[str, Writer]] = None) -> str:
+           fields: dict[str, Any], upload: Optional[tuple[str, Writer]] = None,
+           filing: Optional[Filing] = None) -> str:
     """Create a Work; its id.
 
     ``fields`` are :func:`new_work_fields`. The source is decided by SQLite's
@@ -309,6 +323,11 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     - source presentation fields (``source_mime``, ``thumb_*``) belong to the
       Asset, so a Work created with no file and no stream does not keep
       them, and a ``"pdf"`` kind without a file reads back as no source.
+
+    With ``filing``, the same transaction files the Work and inserts its
+    initial roles, so a failure leaves no Work. The Folder is held before
+    the Work is created. A Folder deleted since the caller's check raises
+    :class:`FolderGone`; a missing Person raises ``MissingPersonError``.
 
     The caller's edit right is checked before any file is read or written.
     """
@@ -353,10 +372,40 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
         private_note=(fields["private_notes"] or "").strip() or None,
     )
     adopting = objects if asset is not None and isinstance(asset.source, commands.ManagedFile) else None
-    created = _command(db, ctx, lambda scope: commands.create_work(scope, new, objects=adopting), serializable=True)
-    if created is None:  # pragma: no cover - only an ``if_absent`` create answers None
-        raise RuntimeError("the Work create returned no id")
-    return created
+    uncategorized_id = generate("F")
+
+    def run(scope: LibraryScope) -> str:
+        folder_id = _filing_folder(scope, filing, uncategorized_id) if filing is not None else ""
+        created = commands.create_work(scope, new, objects=adopting)
+        if created is None:  # pragma: no cover - only an ``if_absent`` create answers None
+            raise RuntimeError("the Work create returned no id")
+        if filing is not None:
+            _file_new(scope, created, folder_id, filing.roles)
+        return created
+
+    return _command(db, ctx, run, serializable=True)
+
+
+def _filing_folder(scope: LibraryScope, filing: Filing, uncategorized_id: str) -> str:
+    from backend.domain.organization import folders
+
+    folder_id = filing.folder_id.strip()
+    if not folder_id:
+        return folders.ensure_uncategorized(scope, uncategorized_id)
+    if not folders.share(scope, folder_id):
+        raise FolderGone("The selected folder no longer exists.")
+    return folder_id
+
+
+def _file_new(scope: LibraryScope, work_id: str, folder_id: str, initial_roles: Any) -> None:
+    from backend.domain.organization import folders
+    from backend.domain.people import roles
+    from backend.domain.people.rules import eligible_initial_roles
+
+    folders.lock_work(scope, work_id)
+    folders.set_work_folder(scope, work_id, folder_id)
+    wanted = [roles.InitialRole(p, t, i, c) for i, p, t, c in eligible_initial_roles(initial_roles)]
+    roles.insert_initial_roles(scope, work_id, wanted, skip_invalid=True)
 
 
 def _new_asset(objects: StorageBackend, kind: Optional[str], stored_key: str, url: Optional[str],
@@ -502,20 +551,17 @@ def _patch_work(scope: LibraryScope, work_id: str, synced: dict[str, str],
         metadata.set_synced_field(scope, row, field, wire)
 
 
-def delete(db: Database, ctx: RequestContext, work_id: str, *, claim_pdf: bool = True) -> Any:
+def delete(db: Database, ctx: RequestContext, work_id: str) -> Any:
     """Delete the Work and what it owns; a ``DeletedWorkRecord``, or ``None`` for a missing Work.
 
     The delete records the cleanup claims of the stored files no other Asset
     names in its own transaction (``objects.lifecycle.release``); the bytes
     stay until a settle finds nothing naming them (L-A-1, §11.2).
-    ``claim_pdf=False`` (undoing a create that adopted existing bytes)
-    records none; bytes nothing names are still orphans to the sweep after
-    its grace period.
     """
     from backend.domain.works import commands
     from backend.domain.works.rules import DeletedWorkRecord
 
-    deleted = _command(db, ctx, lambda scope: commands.delete_work(scope, work_id, claim_files=claim_pdf))
+    deleted = _command(db, ctx, lambda scope: commands.delete_work(scope, work_id))
     if deleted is None:
         return None
     return DeletedWorkRecord(work_id=deleted.work_id, file_path=deleted.file_path,

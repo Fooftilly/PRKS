@@ -5,9 +5,8 @@
 fields, answering the member Works a rename stales; DELETE an empty one),
 ``POST /api/folders/:id/works`` (file a Work), the revision states
 ``GET /api/folders/:id/sync-state`` and ``GET /api/works/:id/folder-state``,
-and ``GET /api/works/:id/related_folders``. The Work routes file a Work
-through :func:`file_work`, :func:`ensure_uncategorized`, :func:`exists` and
-:func:`move_work`.
+and ``GET /api/works/:id/related_folders``. The Work routes use
+:func:`exists` and :func:`move_work`.
 
 The calls go to ``backend/domain/organization/folder_commands`` for the
 admitted request's context on the served Library's database. The commands
@@ -49,12 +48,6 @@ def exists(req: Request, folder_id: Optional[str]) -> bool:
     from backend.domain.organization import folder_commands
 
     return folder_commands.exists(*req.actor, folder_id)
-
-
-def ensure_uncategorized(req: Request) -> str:
-    from backend.domain.organization import folder_commands
-
-    return folder_commands.ensure_uncategorized(*req.actor)
 
 
 def file_work(req: Request, folder_id: Optional[str], work_id: Optional[str]) -> None:

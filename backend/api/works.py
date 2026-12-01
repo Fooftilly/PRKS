@@ -29,7 +29,7 @@ import binascii
 import json
 import logging
 import time
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import quote, urlparse
 from urllib.request import Request as UrlRequest
 from urllib.request import urlopen
@@ -63,6 +63,9 @@ from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_la
 from backend.web.dispatch import not_ported
 from backend.web.http import Request, Response, bytes_response, error_response, json_response
 from backend.web.routing import route
+
+if TYPE_CHECKING:
+    from backend.domain.works import work_commands
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -191,10 +194,12 @@ def fetch_youtube_oembed(url: str) -> Optional[dict[str, Any]]:
         return None
 
 
-def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]], fields: dict[str, Any]) -> str:
-    """Create a Work from an upload, another Asset's managed PDF, a stream or no file; its id.
+def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]], fields: dict[str, Any],
+              filing: work_commands.Filing) -> str:
+    """Create and file a Work from an upload, another Asset's managed PDF, a stream or no file; its id.
 
-    ``fields`` are the create's other fields (``work_commands.NEW_WORK_DEFAULTS``).
+    ``fields`` are the create's other fields (``work_commands.NEW_WORK_DEFAULTS``);
+    ``filing`` is its ``work_commands.Filing``.
     No adoption lock: the command checks an existing file for an actor who
     may edit and adopts it in the create's transaction, and the settle that
     removes bytes re-checks every Asset under the per-object lock (§7.4,
@@ -230,7 +235,7 @@ def _new_work(req: Request, file_path: str, upload: Optional[tuple[str, bytes]],
         if not stored_key:
             raise ValueError("file_path is not a managed PDF")
     return work_commands.create(*req.actor, objects(req),
-                                work_commands.new_work_fields(stored_key=stored_key, **fields), writing)
+                                work_commands.new_work_fields(stored_key=stored_key, **fields), writing, filing)
 
 
 def create(req: Request) -> Response:
@@ -238,6 +243,7 @@ def create(req: Request) -> Response:
     from backend.api import folders as folders_api
     from backend.api import playlists as playlists_api
     from backend.api import work_roles as work_roles_api
+    from backend.domain.works import work_commands
 
     data = dict(req.data)
     raw_file_path = data.get("file_path", "")
@@ -358,38 +364,19 @@ def create(req: Request) -> Response:
     # under the actor's edit right, and bytes a refused create stored are
     # the orphan sweep's (§11.2).
     try:
-        w_id = _new_work(req, file_path, upload, work_fields)
-    except ValueError as e:
-        return json_response(req, 400, {"error": str(e)})
-
-    # Undo this create: a PDF this request uploaded goes with it; existing
-    # bytes it only adopted were never its to remove.
-    def undo_create() -> None:
-        delete_work(req, w_id, keep_managed_pdf=not upload)
-
-    try:
-        folder_id = requested_folder or folders_api.ensure_uncategorized(req)
-        folders_api.file_work(req, folder_id, w_id)
-    except ValueError as e:
-        undo_create()
+        w_id = _new_work(req, file_path, upload, work_fields,
+                         work_commands.Filing(requested_folder, data.get("roles", [])))
+    except work_commands.FolderGone as e:
         return json_response(req, 409, {"error": str(e)})
-
-    # Link persons/roles provided during upload: all of them in one
-    # transaction, which also re-checks every Person under the write lock,
-    # so a refusal leaves no role and no alias change behind.
-    try:
-        work_roles_api.insert_initial(req, w_id, data.get("roles", []))
     except MissingPersonError:
-        # Deleted after the up-front check: same outcome as that check,
-        # through the existing compensation.
-        undo_create()
         return json_response(req, 409, {
             "error": "A person on this file no longer exists.",
             "code": "PERSON_NOT_FOUND",
         })
+    except ValueError as e:
+        return json_response(req, 400, {"error": str(e)})
 
-    # Optionally attach to playlist. Last: it writes playlist revisions that
-    # the refusals above could not undo.
+    # Optionally attach to playlist, best effort, after the create committed.
     playlist_id = text_field(data, "playlist_id")
     if playlist_id:
         try:
@@ -409,7 +396,7 @@ def create(req: Request) -> Response:
 # -- writes -------------------------------------------------------------------------
 
 
-def delete_work(req: Request, work_id: str, *, keep_managed_pdf: bool = False) -> None:
+def delete_work(req: Request, work_id: str) -> None:
     """Delete a Work, then its thumbnails (derived files under the root), best effort.
 
     The delete records its files' cleanup claims in its own transaction and
@@ -419,7 +406,7 @@ def delete_work(req: Request, work_id: str, *, keep_managed_pdf: bool = False) -
     from backend.media.derived_caches import prks_delete_pdf_thumbnails_for_work_id
     from backend.domain.works import work_commands
 
-    deleted = work_commands.delete(*req.actor, work_id, claim_pdf=not keep_managed_pdf)
+    deleted = work_commands.delete(*req.actor, work_id)
     storage = req.library.storage
     thumbs_dir = storage.thumbs_dir if storage is not None else None
     if deleted is None or not thumbs_dir:
