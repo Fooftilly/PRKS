@@ -2237,6 +2237,15 @@ body.prks-workspace-dragging * {
     color: var(--text-warning);
 }
 
+/* Editor refusal (PrksEditStatus): marker and message on one line. */
+.prks-edit-status .prks-inline-message {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-xs) var(--space-sm);
+    padding: var(--space-sm) 0;
+}
+
 /* Reserved PWA/workspace operational markers (visual contract only). */
 .prks-op-offline,
 .prks-op-stale,

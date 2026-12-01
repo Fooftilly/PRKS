@@ -862,6 +862,15 @@ Only implement operational states that exist today. Offline connectivity uses
 use `queued` / `syncing` / `conflict` on editors and in Settings → Diagnostics
 (`prks-local-v2:<scope>` outbox). Do not invent a parallel visual system for sync UI.
 
+An editor shows a refused Save or Delete in its own status region below its
+actions (`PrksEditStatus`), never in a modal alert: `conflict` (another edit or
+delete got there first) is warning text with the `.prks-op-conflict` dot and
+“Conflict”; any other refusal is danger text with the danger dot and “Error”.
+The region stays mounted as a polite live region and is cleared when the
+editor opens again or the next Save starts. The Person Group and Playlist
+editors use it. When Edit itself cannot open, the same line shows under the
+Edit button.
+
 Rules:
 
 - icon + text when important

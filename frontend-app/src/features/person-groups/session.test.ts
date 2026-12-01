@@ -279,4 +279,53 @@ describe('Person Groups session', () => {
     expect(closed).toEqual(['origin'])
     expect(toggled).toEqual(['origin'])
   })
+
+  it('shows a refused Save inline and keeps the editor open', async () => {
+    const alerts: string[] = []
+    vi.stubGlobal('prksAlertMessage', (message: string) => { alerts.push(message) })
+    const refusal = {
+      ok: false,
+      kind: 'conflict' as const,
+      message: 'This group changed in another tab or on another device after you started editing.',
+    }
+    const save = vi.fn(async () => refusal)
+    vi.stubGlobal('savePersonGroupEditor', save)
+    const pane = owner('main')
+    pane.ui.personGroupEditing = true
+    pane.ui.personGroupEditSession = 1
+    pane.ui.personGroupFieldBaseline = {
+      groupId: 'G1',
+      name: 'Parent Branch',
+      description: '',
+      parent_id: '',
+      parent_name: '',
+    }
+    pane.getEntity = () => ({ id: 'G1', name: 'Parent Branch' })
+    const paneHost = host()
+    const detail = { id: 'G1', name: 'Parent Branch', description: '', parent: null, children: [], members: [] }
+    presentPersonGroupDetail({ owner: pane, host: paneHost, group: detail, editing: true, generation: 4 })
+    await flushView()
+    ;(paneHost.querySelector('#gd-save-btn') as HTMLButtonElement).click()
+    await flushView()
+    expect(save).toHaveBeenCalledTimes(1)
+    const status = paneHost.querySelector('[data-prks-role="group-edit-status"]')
+    expect(status?.getAttribute('aria-live')).toBe('polite')
+    expect(status?.querySelector('[data-prks-edit-status="conflict"] .prks-op-conflict')?.textContent?.trim()).toBe('Conflict')
+    expect(status?.querySelector('[data-prks-edit-status-message]')?.textContent).toBe(refusal.message)
+    expect(alerts).toEqual([])
+    expect(paneHost.querySelector('.group-sidebar-pane--edit')).not.toBeNull()
+
+    save.mockResolvedValueOnce({ ok: false, kind: 'error' as const, message: 'Name is required.' } as never)
+    ;(paneHost.querySelector('#gd-save-btn') as HTMLButtonElement).click()
+    await flushView()
+    expect(status?.querySelector('[data-prks-edit-status="error"] [data-prks-edit-status-message]')?.textContent)
+      .toBe('Name is required.')
+
+    presentPersonGroupDetail({ owner: pane, host: paneHost, group: detail, editing: false, generation: 4 })
+    await flushView()
+    pane.ui.personGroupEditSession = 2
+    presentPersonGroupDetail({ owner: pane, host: paneHost, group: detail, editing: true, generation: 4 })
+    await flushView()
+    expect(paneHost.querySelector('[data-prks-edit-status]')).toBeNull()
+  })
 })

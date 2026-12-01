@@ -91,7 +91,7 @@ function shown(): Draft {
 }
 
 function statusText(): string {
-  return (ctx.root.querySelector('#prks-playlist-edit-status')?.textContent ?? '').trim()
+  return (ctx.root.querySelector('#prks-playlist-edit-status [data-prks-edit-status-message]')?.textContent ?? '').trim()
 }
 
 function heading(): string {

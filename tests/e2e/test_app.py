@@ -6393,12 +6393,12 @@ class TabContextHostRootTests(_BrowserE2E):
             # guess, and guessing is what a base revision exists to prevent.
             fail_repin["value"] = True
             held.pop().fulfill(status=500, content_type="application/json", body='{"error": "stub failure"}')
-            page.wait_for_selector("#prks-modal-confirm:not(.hidden)")
+            status = page.locator('[data-prks-role="group-edit-status"] [data-prks-edit-status="error"]')
+            status.wait_for()
             self.assertFalse(fail_repin["value"], "Save did not re-read the base it could not pin")
-            self.assertIn("cannot be edited offline yet",
-                          page.locator("#prks-modal-confirm-desc").inner_text())
-            page.locator("#prks-modal-confirm-ok").click()
-            page.wait_for_selector("#prks-modal-confirm", state="hidden")
+            self.assertIn("cannot be edited offline yet", status.inner_text())
+            self.assertFalse(page.locator("#prks-modal-confirm:not(.hidden)").is_visible(),
+                             "the refusal is inline, not a modal")
             # The stub 500 was deliberate -- don't fail teardown's assert_clean on it.
             collector.http_5xx.clear()
             collector.console_errors.clear()

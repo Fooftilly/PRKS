@@ -171,7 +171,7 @@ describe('Playlist intents', () => {
       base: Promise.resolve(pinAll(shown)),
     }
     const refused = await intents.saveFields('PL-1', { ...shown, title: 'Workshops' }, shown)
-    expect(refused).toEqual({ ok: false, message: 'Another tab on this device has an unsent change here.' })
+    expect(refused).toEqual({ ok: false, kind: 'conflict', message: 'Another tab on this device has an unsent change here.' })
     expect(pane.ui!.playlistStale).toBe('PL-1')
     intents.cancelEdit('PL-1')
     expect(window.prksReloadPlaylistDetail).toHaveBeenCalledWith(pane, 'PL-1')
@@ -212,6 +212,7 @@ describe('Playlist intents', () => {
     const refused = await intents.saveFields('PL-1', { ...shown, description: 'Mine' }, shown)
     expect(refused.ok).toBe(false)
     expect(refused.message).toContain('changed in another tab')
+    expect(refused.kind).toBe('conflict')
     expect(window.updatePlaylist).not.toHaveBeenCalled()
     expect(pane.ui?.playlistEditing).toBe(true)
 
@@ -223,6 +224,7 @@ describe('Playlist intents', () => {
     const unavailable = await intents.saveFields('PL-1', { ...shown, title: 'Mine' }, shown)
     expect(unavailable.ok).toBe(false)
     expect(unavailable.message).toContain('cannot be changed offline yet')
+    expect(unavailable.kind).toBe('error')
     expect(window.prksPinPlaylistEdit).toHaveBeenLastCalledWith('PL-1', shown)
 
     pane.ui!.playlistEditPin = { playlistId: 'PL-1', session: 0, base: Promise.resolve(null) }
