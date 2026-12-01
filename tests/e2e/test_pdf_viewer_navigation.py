@@ -163,6 +163,9 @@ class PdfViewerNavigationTests(unittest.TestCase):
         button.click()
         panel.wait_for(state="visible")
         self.assertEqual(handle.evaluate(_VISIBLE_ROWS), _FULL_OUTLINE)
+        self._wait_focus(page, "Chapter 1.2")
+        page.keyboard.press("ArrowDown")
+        self._wait_focus(page, "Part Two")
 
     def test_outline_in_a_narrow_split_pane_and_the_empty_outline(self):
         server, page = self._start(width=1600)

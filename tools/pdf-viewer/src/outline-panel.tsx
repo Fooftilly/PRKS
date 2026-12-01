@@ -171,7 +171,7 @@ export function OutlinePanel({
             ? treeRef.current?.querySelector<HTMLElement>(`[data-outline-id="${focusId}"]`)
             : null;
         if (item && item !== active) item.focus();
-    }, [focusId, expanded, load]);
+    }, [open, focusId, expanded, load]);
 
     const close = () => {
         onClose();
