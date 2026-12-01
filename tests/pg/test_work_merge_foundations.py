@@ -328,7 +328,7 @@ class PrepareRefusalTests(MergeTestCase):
 
     def test_a_deleted_work_reads_as_missing(self) -> None:
         deleted, target = works_fixtures.add_work(self.db, self.ctx, self.storage, "Deleted"), works_fixtures.add_work(self.db, self.ctx, self.storage, "Target")
-        work_commands.delete(self.db, self.ctx, deleted, claim_pdf=False)
+        work_commands.delete(self.db, self.ctx, deleted)
         self.assertEqual(self.refused(deleted, target), (404, {"code": "ENTITY_NOT_FOUND", "work_id": deleted}))
 
     def test_it_runs_only_serializable(self) -> None:

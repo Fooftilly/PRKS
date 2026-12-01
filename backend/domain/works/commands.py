@@ -335,7 +335,7 @@ def work_scopes(work_id: str) -> list[tuple[str, str]]:
             (playlist_rules.WORK_SCOPE_TYPE, work_id)]
 
 
-def delete_work(scope: LibraryScope, work_id: str, *, claim_files: bool = True) -> Optional[DeletedWork]:
+def delete_work(scope: LibraryScope, work_id: str) -> Optional[DeletedWork]:
     """Delete a Work and everything it owns; None when there is no such Work.
 
     The Work row is locked first (the order every Works command uses), the
@@ -356,9 +356,7 @@ def delete_work(scope: LibraryScope, work_id: str, *, claim_files: bool = True) 
     Every stored key of the Work's Assets (working and pristine) that no
     other Asset of the Library names gets a cleanup claim in this
     transaction (``objects.lifecycle.release``, §11.2); the bytes are
-    removed later, by a settle that finds nothing naming them.
-    ``claim_files=False`` (undoing a create that adopted existing bytes,
-    ``work_deletion.delete_work(keep_managed_pdf=True)``) records none. The
+    removed later, by a settle that finds nothing naming them. The
     record reports the Work's content URL and whether another Asset
     of the Library still names the same storage key.
     """
@@ -402,9 +400,8 @@ def delete_work(scope: LibraryScope, work_id: str, *, claim_files: bool = True) 
     revisions.tombstone_work_scopes(scope, work_id)
     still_used = locator is not None and scope.execute(
         _LOCATOR_STILL_USED, {"locator": locator}).fetchone() is not None
-    if claim_files:
-        for name in stored:
-            lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name))
+    for name in stored:
+        lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name))
     return DeletedWork(work_id=work_id,
                        file_path=asset_content_url(row["asset_id"], row["content_sha256"]) if locator else "",
                        managed_pdf_still_referenced=still_used)

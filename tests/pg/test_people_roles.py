@@ -30,6 +30,8 @@ from tests import works_fixtures
 from backend.web import etags
 
 _MISSING_PERSON = "P-" + "0" * 32
+_ROW_COUNTS = ("SELECT (SELECT count(*) FROM prks.works) AS works, (SELECT count(*) FROM prks.folders) AS folders, "
+               "(SELECT count(*) FROM prks.roles) AS roles, (SELECT count(*) FROM prks.entity_revisions) AS revisions")
 
 
 class RoleTestCase(PeopleFacadeTestCase):
@@ -106,6 +108,22 @@ class IsolationTests(RoleTestCase):
                     call()
                 self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
         self.assertEqual(self.count("roles"), 0)
+
+    def test_a_create_filed_with_another_librarys_folder_or_person_leaves_both_unchanged(self) -> None:
+        from backend.domain.organization import folder_commands
+
+        folder = folder_commands.create(self.db, self.ctx, "Mine")
+        ann = person_commands.detail(self.db, self.ctx, self.ann)
+        with facade_context.acting_as(self.other_actor().context):
+            before = self.sql(_ROW_COUNTS)
+            fields = work_commands.new_work_fields(title="Crossing")
+            with self.assertRaises(work_commands.FolderGone):
+                work_commands.create(self.db, self.ctx, works_fixtures.objects(self.storage), fields, filing=work_commands.Filing(folder))
+            with self.assertRaises(MissingPersonError):
+                work_commands.create(self.db, self.ctx, works_fixtures.objects(self.storage), fields, filing=work_commands.Filing(
+                    roles=[{"person_id": self.ann, "role_type": "Author", "credit_name": "Taken"}]))
+            self.assertEqual(self.sql(_ROW_COUNTS), before)
+        self.assertEqual(person_commands.detail(self.db, self.ctx, self.ann), ann)
 
     def test_another_librarys_works_and_people_are_out_of_reach(self) -> None:
         role_commands.add(self.db, self.ctx, self.ann, self.work, "Author", "A. Lee")
