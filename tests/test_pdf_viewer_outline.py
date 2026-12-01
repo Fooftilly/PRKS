@@ -51,8 +51,12 @@ class PdfViewerOutlineTests(unittest.TestCase):
         button = toolbar[toolbar.index("ref={outlineButtonRef}") :]
         button = button[: button.index("</button>")]
         self.assertIn('aria-label="Outline"', button)
-        self.assertIn("aria-expanded={outlineOpen}", button)
-        self.assertIn("aria-controls=", button)
+        # The panel mounts only for a loaded document, so the control waits for it.
+        self.assertIn("useDocumentState(documentId)?.status === 'loaded'", toolbar)
+        self.assertIn("disabled={!outlineAvailable}", button)
+        self.assertIn("aria-expanded={outlineShown}", button)
+        self.assertIn("aria-controls={outlineShown ? outlinePanelId : undefined}", button)
+        self.assertIn("const outlineShown = outlineAvailable && outlineOpen", toolbar)
         panel = (SRC / "outline-panel.tsx").read_text(encoding="utf-8")
         self.assertIn('role="tree"', panel)
         self.assertIn('role="treeitem"', panel)

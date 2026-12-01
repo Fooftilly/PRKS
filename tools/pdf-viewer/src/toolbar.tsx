@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { useDocumentState } from '@embedpdf/core/react';
 import { ZoomMode, useZoom } from '@embedpdf/plugin-zoom/react';
 import { useScroll } from '@embedpdf/plugin-scroll/react';
 import { usePan } from '@embedpdf/plugin-pan/react';
@@ -218,6 +219,8 @@ export function Toolbar({
     const { provides: historyCap } = useHistoryCapability();
     const { provides: interaction } = useInteractionManager(documentId);
     const history = historyCap?.forDocument(documentId);
+    const outlineAvailable = useDocumentState(documentId)?.status === 'loaded';
+    const outlineShown = outlineAvailable && outlineOpen;
     const work = mode === 'work';
     const pct = Math.round((zoomState?.currentZoomLevel || 1) * 100);
     const page = (scroll && scroll.getCurrentPage()) || scrollState.currentPage || 1;
@@ -318,11 +321,12 @@ export function Toolbar({
                 <button
                     ref={outlineButtonRef}
                     type="button"
-                    className={outlineOpen ? 'is-active' : ''}
+                    className={outlineShown ? 'is-active' : ''}
                     title="Outline"
                     aria-label="Outline"
-                    aria-expanded={outlineOpen}
-                    aria-controls={outlineOpen ? outlinePanelId : undefined}
+                    disabled={!outlineAvailable}
+                    aria-expanded={outlineShown}
+                    aria-controls={outlineShown ? outlinePanelId : undefined}
                     onClick={() => {
                         closeMenus();
                         onOutlineToggle();
