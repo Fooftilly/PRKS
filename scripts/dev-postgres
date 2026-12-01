@@ -10,6 +10,11 @@
 # the first `--testing` start bootstraps its owner and Library and pairs it
 # with data_testing/, and a non-testing process refuses it.
 #
+# PRKS connects as `prks`, the database owner, which has no SUPERUSER or
+# BYPASSRLS, so row-level security binds it (docs/postgresql-architecture.md
+# §9.4); the container's superuser is `postgres`. The role and its ownership
+# are made by docker/postgres/initdb, as in Compose, when the volume is new.
+#
 # Never use it for a real Library, and never point it at data/.
 #
 # Usage:
@@ -22,6 +27,7 @@
 # testing database and data_testing/ together and keep the container, run
 # `python prks_app.py --testing --reset-db` instead.
 set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 PG_IMAGE="postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336"
 CONTAINER="prks-dev-postgres"
@@ -39,9 +45,11 @@ case "${1:-start}" in
     if [[ -z "$(docker ps -aq --filter "name=^${CONTAINER}$")" ]]; then
       docker run -d --name "$CONTAINER" \
         -p "127.0.0.1:${PORT}:5432" \
-        -e POSTGRES_USER=prks \
-        -e POSTGRES_PASSWORD=prks \
+        -e POSTGRES_USER=postgres \
+        -e POSTGRES_PASSWORD=postgres \
+        -e PRKS_DB_PASSWORD=prks \
         -e POSTGRES_DB=prks_testing \
+        -v "${ROOT}/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
         -e POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \
         -v "${VOLUME}:/var/lib/postgresql" \
         "$PG_IMAGE" >/dev/null
@@ -53,6 +61,13 @@ case "${1:-start}" in
         # The testing mark --testing requires (backend/db/testing_guard.py).
         # This container exists only for --testing, so its database is
         # always marked; nothing else ever sets this comment.
+        privileged="$(docker exec "$CONTAINER" psql --no-psqlrc -qAt -v ON_ERROR_STOP=1 -U prks -d prks_testing \
+          -c "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")"
+        if [[ "$privileged" != f ]]; then
+          echo "dev-postgres: the prks role of this server is a superuser or has BYPASSRLS, which PRKS refuses." >&2
+          echo "Run scripts/dev-postgres reset, delete data_testing/, then start again." >&2
+          exit 1
+        fi
         docker exec "$CONTAINER" psql --no-psqlrc -q -v ON_ERROR_STOP=1 -U prks -d prks_testing \
           -c "COMMENT ON DATABASE prks_testing IS 'prks-testing'" >/dev/null
         echo "$URL"

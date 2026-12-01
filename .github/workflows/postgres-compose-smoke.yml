@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - docker-compose.yml
+      - docker/postgres/**
       - docker-entrypoint.sh
       - .dockerignore
       - Dockerfile
@@ -29,6 +30,7 @@ on:
       - master
     paths:
       - docker-compose.yml
+      - docker/postgres/**
       - docker-entrypoint.sh
       - .dockerignore
       - Dockerfile

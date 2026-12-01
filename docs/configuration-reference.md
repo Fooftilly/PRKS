@@ -51,7 +51,8 @@ Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a pass
 | `UID` | 1000 | Host user the PRKS containers run as. |
 | `GID` | 1000 | Host group the PRKS containers run as. |
 | `PRKS_DATA_DIR` | ./data | Host directory mounted at /data as the data root. |
-| `PRKS_DB_PASSWORD_FILE` | ./secrets/db_password | Owner-only file with the database password (db only). |
+| `PRKS_DB_ADMIN_PASSWORD_FILE` | ./secrets/db_admin_password | Owner-only file with the PostgreSQL superuser's password (db only; never PRKS's). |
+| `PRKS_DB_PASSWORD_FILE` | ./secrets/db_password | Owner-only file with the password of the prks role PRKS connects as (db only). |
 | `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the database URL (the prks_database_url secret). |
 | `PRKS_PUBLISH_HOST` | 127.0.0.1 | Host address the web port is published on. |
 | `PRKS_PUBLISH_PORT` | 8080 | Host port the web port is published on. |
