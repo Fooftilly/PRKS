@@ -46,6 +46,9 @@ type SearchChrome = {
     /** Display-only. Must not emit another query intent. */
     setQuery?: (query: string) => void;
     applySettlement?: (result: PrksPdfSearchSettled) => void;
+    isOpen?: () => boolean;
+    /** Closes the bar the way its Close button does. */
+    requestClose?: () => void;
 };
 
 export class ViewerController {
@@ -68,6 +71,7 @@ export class ViewerController {
         setQuery: () => {},
         applySettlement: () => {},
     };
+    private outlineChrome: { onSearchPresented: () => void } = { onSearchPresented: () => {} };
     private drawerOpen = false;
     private drawerChrome: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
     /**
@@ -130,8 +134,21 @@ export class ViewerController {
         this.drawerChrome.setOpen(this.drawerOpen);
     }
 
+    bindOutlineChrome(chrome: { onSearchPresented: () => void }) {
+        this.outlineChrome = chrome;
+    }
+
     presentSearch() {
         this.searchChrome.open();
+        this.outlineChrome.onSearchPresented();
+    }
+
+    isSearchOpen() {
+        return typeof this.searchChrome.isOpen === 'function' && this.searchChrome.isOpen();
+    }
+
+    requestSearchClose() {
+        if (typeof this.searchChrome.requestClose === 'function') this.searchChrome.requestClose();
     }
 
     dismissSearch() {

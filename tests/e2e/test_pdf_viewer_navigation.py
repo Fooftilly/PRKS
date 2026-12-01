@@ -230,6 +230,18 @@ class PdfViewerNavigationTests(unittest.TestCase):
         )
         self.assertEqual(self._current_page(main), 1)
 
+        # The outline and the find bar would overlap here, so each closes the other.
+        search = secondary.locator('[data-prks-role="pdf-search"]')
+        button.click()
+        panel.wait_for(state="visible")
+        page.keyboard.press("Control+f")
+        search.wait_for(state="visible")
+        panel.wait_for(state="hidden")
+        self.assertEqual(button.get_attribute("aria-expanded"), "false")
+        button.click()
+        panel.wait_for(state="visible")
+        search.wait_for(state="hidden")
+
         main.locator(_OUTLINE_BUTTON).click()
         empty = main.locator('[data-prks-role="pdf-outline"] [role="status"]')
         empty.filter(has_text="This PDF has no outline.").wait_for()

@@ -25,7 +25,7 @@ import { PageView } from './page-view';
 import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
 import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
-import { OutlinePanel } from './outline-panel';
+import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { WheelZoom } from './gestures';
 import type {
     PrksAnnotation,
@@ -55,6 +55,11 @@ function normalizeAnnotation(raw: PdfAnnotationObject): PrksAnnotation {
         comment,
         raw,
     };
+}
+
+function isNarrowViewer(inside: Element | null) {
+    const viewer = inside?.closest<HTMLElement>('.prks-pdf-viewer');
+    return !!viewer && viewer.clientWidth < NARROW_VIEWER_PX;
 }
 
 function ApiBinder({
@@ -409,6 +414,16 @@ function ViewerTree({
     const outlinePanelId = useId();
 
     useEffect(() => {
+        // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
+        controller.bindOutlineChrome({
+            onSearchPresented: () => {
+                if (isNarrowViewer(outlineButtonRef.current)) setOutlineOpen(false);
+            },
+        });
+        return () => controller.bindOutlineChrome({ onSearchPresented: () => {} });
+    }, [controller]);
+
+    useEffect(() => {
         if (error) {
             controller.fail(error instanceof Error ? error : new Error(String(error)));
             options.onError?.(error instanceof Error ? error : new Error(String(error)));
@@ -447,7 +462,12 @@ function ViewerTree({
                             outlineOpen={outlineOpen}
                             outlinePanelId={outlinePanelId}
                             outlineButtonRef={outlineButtonRef}
-                            onOutlineToggle={() => setOutlineOpen((open) => !open)}
+                            onOutlineToggle={() => {
+                                if (!outlineOpen && controller.isSearchOpen() && isNarrowViewer(outlineButtonRef.current)) {
+                                    controller.requestSearchClose();
+                                }
+                                setOutlineOpen((open) => !open);
+                            }}
                         />
                     ) : null}
                     <div className="prks-pdf-stage">

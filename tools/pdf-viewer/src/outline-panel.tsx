@@ -6,7 +6,7 @@ import { useScroll } from '@embedpdf/plugin-scroll/react';
 import { buildOutline, outlineKey, outlineScrollTarget, visibleOutline, type OutlineNode } from './outline';
 import { Icon, ICONS } from './icons';
 
-const NARROW_VIEWER_PX = 640;
+export const NARROW_VIEWER_PX = 640;
 
 type LoadState =
     | { status: 'idle' }
