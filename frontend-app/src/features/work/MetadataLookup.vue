@@ -152,38 +152,59 @@ onBeforeUnmount(() => controller?.abort())
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-2, 0.5rem);
-  margin-top: var(--space-1, 0.25rem);
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
 }
 
 .prks-metadata-lookup__review {
   flex-basis: 100%;
-  border: 1px solid var(--border-color);
-  padding: var(--space-2, 0.5rem);
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm);
 }
 
 .prks-metadata-lookup__rows {
   list-style: none;
-  margin: 0;
+  margin: 0 0 var(--space-sm);
   padding: 0;
   display: grid;
-  gap: var(--space-1, 0.25rem);
+  gap: var(--space-sm);
 }
 
 .prks-metadata-lookup__row {
   display: grid;
-  grid-template-columns: minmax(7rem, auto) 1fr;
-  column-gap: var(--space-2, 0.5rem);
+  min-width: 0;
 }
 
-.prks-metadata-lookup__found {
+.prks-metadata-lookup__choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+}
+
+/* The form's text-input sizing must not reach the checkbox. */
+.prks-metadata-lookup__choice input {
+  width: auto;
+  min-height: 0;
+  margin: 0.2em 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.prks-metadata-lookup__name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.prks-metadata-lookup__found,
+.prks-metadata-lookup__current {
+  padding-left: calc(13px + var(--space-sm));
   overflow-wrap: anywhere;
 }
 
 .prks-metadata-lookup__current {
-  grid-column: 2;
   color: var(--text-tertiary);
-  font-size: var(--text-xs, 0.75rem);
-  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
 }
 </style>
