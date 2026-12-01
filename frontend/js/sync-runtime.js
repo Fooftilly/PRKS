@@ -52,6 +52,7 @@
         if (a.length !== b.length) return a.length > b.length;
         return a > b;
     }
+    const SETTLE_POLL_MS = 100;
     function createRuntime(deps) {
         const store = deps.store;
         const handlers = deps.handlers || {};
@@ -411,7 +412,20 @@
             } catch (_) { schedule(5000); }
             finally { running = false; }
         }
-        return { wake, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+        /* Resolves once no operation this page can send is waiting or in
+         * flight, or after `timeoutMs`: a read taken after it sees the
+         * acknowledged state instead of racing the acknowledgements. */
+        async function settled(timeoutMs) {
+            const deadline = Date.now() + (Number.isFinite(timeoutMs) ? timeoutMs : 0);
+            for (;;) {
+                let rows;
+                try { rows = await store.listOperations(); } catch (_) { return; }
+                if (!rows.some(op => supported(op) && (op.status === 'pending' || op.status === 'syncing'))) return;
+                if (Date.now() >= deadline) return;
+                await new Promise(resolve => setTimeout(resolve, SETTLE_POLL_MS));
+            }
+        }
+        return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, changed() { emit(); void wake(); }, stop() { clearTimeout(timer); },
             discarded: () => discarded.slice(), held: () => held };
     }
