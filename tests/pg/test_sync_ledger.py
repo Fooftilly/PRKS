@@ -15,7 +15,7 @@ The precedence ``process_operation`` keeps, pinned by
 3. the ledger lookup: read-authorized, not fenced by epoch, so a stored
    ``op_id`` replays for a reader, in maintenance and after a restore;
 4. edit authorization, then maintenance, then the epoch;
-5. device ownership (the first presentation binds the device);
+5. device registration (a user's first operation from a ``device_id``);
 6. the claim, then ``WORK_MERGED``, then dependencies, then the handler.
 """
 
@@ -57,7 +57,7 @@ from tests.pg.test_works_sync import SyncTestCase
 Rows = dict[str, Counter[str]]
 Revisions = dict[tuple[str, str, str], int]
 
-# Compared on their own: the ledger by row, revisions by value, devices by id.
+# Compared on their own: the ledger by row, revisions by value, devices by id and user.
 _APART = frozenset({"sync_operations", "entity_revisions", "devices"})
 _NOW = datetime(2026, 9, 11, 10, tzinfo=timezone.utc)
 _SCHEMA = Path(__file__).resolve().parents[2] / "backend" / "db" / "schema"
@@ -75,7 +75,7 @@ class State:
     rows: Rows
     revisions: Revisions
     ledger: dict[str, str]
-    devices: dict[str, tuple[str, str]]
+    devices: dict[tuple[str, str], str]
 
 
 @dataclass(frozen=True)
@@ -85,8 +85,8 @@ class Effect:
     """Each revision that changed, by ``(library_id, scope_type, scope_id)``."""
     new_ledger: frozenset[str]
     changed_ledger: frozenset[str]
-    devices: frozenset[tuple[str, Optional[str]]]
-    """Each added, changed or removed device, with its user afterwards (None once removed)."""
+    devices: frozenset[tuple[str, str]]
+    """Each added, changed or removed device, as ``(device_id, user_id)``."""
 
     @property
     def empty(self) -> bool:
@@ -119,7 +119,7 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
                      for row in self.sql("SELECT library_id, scope_type, scope_id, revision FROM prks.entity_revisions")}
         ledger = {row["op_id"]: row["h"] for row in self.sql(
             "SELECT op_id::text AS op_id, md5(x::text) AS h FROM prks.sync_operations x")}
-        devices = {row["id"]: (row["user_id"], row["h"]) for row in self.sql(
+        devices = {(row["id"], row["user_id"]): row["h"] for row in self.sql(
             "SELECT id::text AS id, user_id, md5(x::text) AS h FROM prks.devices x")}
         return State(rows, revisions, ledger, devices)
 
@@ -129,8 +129,7 @@ class LedgerTestCase(SyncTestCase, OrganizationTestCase):  # pyright: ignore[rep
         moved = {key: (before.revisions.get(key, 0), after.revisions.get(key, 0))
                  for key in set(before.revisions) | set(after.revisions)
                  if before.revisions.get(key, 0) != after.revisions.get(key, 0)}
-        devices = frozenset((device, after.devices[device][0] if device in after.devices else None)
-                            for device in set(before.devices) | set(after.devices)
+        devices = frozenset(device for device in set(before.devices) | set(after.devices)
                             if before.devices.get(device) != after.devices.get(device))
         return Effect(tables, moved, frozenset(set(after.ledger) - set(before.ledger)),
                       frozenset(op for op in before.ledger if after.ledger.get(op) != before.ledger[op]),
@@ -272,12 +271,10 @@ class OutcomeTests(LedgerTestCase):
 
     def test_an_access_refusal_writes_nothing(self) -> None:
         reader, signed_out, job = self.member("reader"), self.signed_out(), self.job()
-        stranger = str(provision_actor(self.db, name="Stranger").device_id)
         refusals: list[tuple[str, Refusal, Callable[[Envelope], Any]]] = [
             ("job actor", Refusal.FORBIDDEN, lambda data: self.send(data, job)),
             ("signed out", Refusal.NOT_AUTHENTICATED, lambda data: self.send(data, signed_out)),
             ("reader", Refusal.FORBIDDEN, lambda data: self.send(data, reader)),
-            ("another user's device", Refusal.FORBIDDEN, lambda data: self.send(dict(data, device_id=stranger))),
             ("maintenance", Refusal.MAINTENANCE, self.in_maintenance),
             ("restored epoch", Refusal.LIBRARY_EPOCH_CHANGED, self.after_restore),
         ]
@@ -421,19 +418,16 @@ class PrecedenceTests(LedgerTestCase):
             self.assert_untouched(effect)
         self.refused_as(lambda: self.send(fresh), Refusal.FORBIDDEN)
 
-    def test_authorization_then_maintenance_then_epoch_then_device(self) -> None:
-        reader, stranger = self.member("reader"), str(provision_actor(self.db, name="Stranger").device_id)
-        data = self.title()
+    def test_authorization_then_maintenance_then_epoch(self) -> None:
+        reader, data = self.member("reader"), dict(self.title(), device_id=str(uuid.uuid4()))
         self.set_library(maintenance="restore", epoch=2)
         try:
-            self.refused_as(lambda: self.send(dict(data, device_id=stranger), reader), Refusal.FORBIDDEN)
-            self.refused_as(lambda: self.send(dict(data, device_id=stranger)), Refusal.MAINTENANCE)
+            self.refused_as(lambda: self.send(data, reader), Refusal.FORBIDDEN)
+            self.refused_as(lambda: self.send(data), Refusal.MAINTENANCE)
             self.set_library(maintenance=None)
-            self.refused_as(lambda: self.send(dict(data, device_id=stranger)), Refusal.LIBRARY_EPOCH_CHANGED)
+            self.refused_as(lambda: self.send(data), Refusal.LIBRARY_EPOCH_CHANGED)
         finally:
             self.set_library(maintenance=None, epoch=1)
-        missing = str(uuid.uuid4())
-        self.refused_as(lambda: self.send(dict(data, device_id=stranger, depends_on=[missing])), Refusal.FORBIDDEN)
 
     def test_a_merged_work_precedes_dependencies_and_dependencies_precede_the_handler(self) -> None:
         missing = str(uuid.uuid4())
@@ -480,7 +474,7 @@ class CatalogTests(LedgerTestCase):
 
 
 class PermittedWriteTests(LedgerTestCase):
-    def test_the_first_presentation_of_a_device_binds_it_and_nothing_else_outside_the_case(self) -> None:
+    def test_a_users_first_operation_from_a_device_registers_it_and_nothing_else_outside_the_case(self) -> None:
         for case, build in self.cases("change"):
             with self.subTest(operation=case.operation):
                 device = str(uuid.uuid4())
@@ -490,7 +484,7 @@ class PermittedWriteTests(LedgerTestCase):
                 self.assertEqual(effect.devices, frozenset({(device, self.actor.user_id)}))
                 self.assertLessEqual(effect.tables, case.writes)
 
-    def test_an_unledgered_refusal_does_not_bind_the_device(self) -> None:
+    def test_an_unledgered_refusal_does_not_register_the_device(self) -> None:
         w = self.world()
         data = w.field_op(w.work(), "title", "Waiting", 0, device_id=str(uuid.uuid4()),
                           depends_on=[str(uuid.uuid4())])

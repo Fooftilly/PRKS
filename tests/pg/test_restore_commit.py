@@ -169,6 +169,31 @@ class CommitTests(RestoreTestCase):
         self.assertEqual(self.settle(replaced.key), Settled.HELD)
         self.assertTrue(self.stored(replaced.key.name))
 
+    def restore_over_orphan_claim(self, *, archived_hold: bool, orphan_hold: bool) -> None:
+        """An archived Library claim whose key an orphan claim names on the target (#1541)."""
+        self.create(self.put(b"%PDF archived"))
+        claimed = self.put(b"%PDF claimed")
+        self.claim(claimed.key, self.actor.library_id, hold=archived_hold)
+        archive = self.backup().path
+        self.sql("UPDATE prks.object_cleanup_claims SET library_id = NULL, hold = %s WHERE name = %s",
+                 (orphan_hold, claimed.key.name))
+        self.restore(archive)
+        claim = self.claims()[claimed.key.name]
+        self.assertEqual((claim["library_id"], claim["hold"]),
+                         (self.actor.library_id, archived_hold or orphan_hold))
+        exported = self.rows(self.backup(), backup.table_member("prks.object_cleanup_claims"))
+        self.assertEqual([(row["name"], row["hold"]) for row in exported],
+                         [(claimed.key.name, "t" if archived_hold or orphan_hold else "f")])
+
+    def test_an_archived_claim_takes_over_an_orphan_claim(self) -> None:
+        self.restore_over_orphan_claim(archived_hold=False, orphan_hold=False)
+
+    def test_an_archived_hold_takes_over_an_orphan_claim(self) -> None:
+        self.restore_over_orphan_claim(archived_hold=True, orphan_hold=False)
+
+    def test_an_orphan_hold_stays_held_when_an_archived_claim_takes_it_over(self) -> None:
+        self.restore_over_orphan_claim(archived_hold=False, orphan_hold=True)
+
     def test_a_staged_object_unlinked_before_the_drain_is_written_again(self) -> None:
         obj = self.put(b"%PDF reused")
         self.create(obj)

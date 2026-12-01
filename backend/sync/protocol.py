@@ -7,7 +7,7 @@ function, so the request hash of an operation is the same bytes it was; a malfor
 before the ledger and never burns an ``op_id``; an exception is never
 ledgered; an ``op_id`` seen before replays its stored status and body, or is
 ``OP_ID_REUSE`` when the request differs; dependencies must be acknowledged
-operations of the same device. One refusal is new: a NUL, a lone surrogate,
+operations of the same device (same user and ``device_id``). One refusal is new: a NUL, a lone surrogate,
 ``NaN`` or an infinity anywhere in the envelope is ``INVALID_ENVELOPE``,
 because PostgreSQL text and ``jsonb`` cannot hold them (SQLite stores them).
 
@@ -39,9 +39,11 @@ single writer:
    and its reads now see the winner, so it ledgers the domain refusal or
    convergence instead of failing.
 
-A ledger row records the Library and the user. An ``op_id`` stored for
-another Library or account is ``OP_ID_REUSE`` and never discloses its
-result, and the envelope's device must be one of the user's devices.
+A ledger row records the Library, the user and the user's device. An
+``op_id`` stored for another Library or account is ``OP_ID_REUSE`` and never
+discloses its result. Devices are keyed by ``(user_id, device_id)``: the
+first operation of a ``device_id`` registers it for the session's user, and
+the same ``device_id`` under another user is another device.
 
 Only the operations registered at the bottom run; any other well-formed
 operation raises :class:`~backend.library.NotPortedError` (answered 501).
@@ -108,14 +110,11 @@ UPDATE prks.sync_operations SET status = %(status)s, http_status = %(http_status
 WHERE library_id = %(library_id)s AND op_id = %(op_id)s
 """
 _DEPENDENCIES: LiteralString = """
-SELECT op_id::text AS op_id, device_id::text AS device_id, status FROM prks.sync_operations
+SELECT op_id::text AS op_id, user_id, device_id::text AS device_id, status FROM prks.sync_operations
 WHERE library_id = %(library_id)s AND op_id = ANY(%(op_ids)s::uuid[])
 """
-_OWN_DEVICE: LiteralString = "SELECT 1 FROM prks.devices WHERE id = %s AND user_id = %s"
-# A device belongs to the user that first presented it (§9.1): the first
-# operation from a new device_id registers it; another user's stays theirs.
-_BIND_DEVICE: LiteralString = (
-    "INSERT INTO prks.devices (id, user_id) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING"
+_REGISTER_DEVICE: LiteralString = (
+    "INSERT INTO prks.devices (id, user_id) VALUES (%s, %s) ON CONFLICT (user_id, id) DO NOTHING"
 )
 
 
@@ -125,7 +124,7 @@ def process_operation(database: Database, ctx: RequestContext, data: object,
 
     Returns ``(http_status, result)`` as ``envelope.process_operation``
     does. Raises :class:`AccessRefused` (nothing written) when the actor may
-    not edit the Library, the epoch changed or the device is not the user's.
+    not edit the Library or the epoch changed.
     """
     checked = validate_operation(data)
     if not isinstance(checked, dict):
@@ -229,9 +228,7 @@ def _replay(seen: dict[str, Any], digest: bytes) -> Result:
 
 def _claim_and_apply(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any], digest: bytes,
                      handler: Handler, received_at: datetime, env: Environment) -> Result:
-    scope.execute_unscoped(_BIND_DEVICE, (op["device_id"], ctx.user_id))
-    if scope.execute_unscoped(_OWN_DEVICE, (op["device_id"], ctx.user_id)).fetchone() is None:
-        raise AccessRefused(Refusal.FORBIDDEN)
+    scope.execute_unscoped(_REGISTER_DEVICE, (op["device_id"], ctx.user_id))
     claimed = scope.execute(_CLAIM, {
         "op_id": op["op_id"], "device_id": op["device_id"], "user_id": ctx.user_id,
         "operation": op["operation"], "entity_type": op["entity_type"],
@@ -261,7 +258,7 @@ def _claim_and_apply(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any
             merged = lifecycle.guard(scope, work_id, op["operation"])
             if merged is not None:
                 break
-    if merged is None and not _dependencies_satisfied(scope, op):
+    if merged is None and not _dependencies_satisfied(scope, ctx, op):
         raise _NotLedgered(400, {"code": "UNSATISFIED_DEPENDENCY"})
     if merged is not None:
         # Never applied to the merge target (docs/work-identity-model.md §14.2).
@@ -277,14 +274,14 @@ def _claim_and_apply(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any
     return status, result
 
 
-def _dependencies_satisfied(scope: LibraryScope, op: dict[str, Any]) -> bool:
+def _dependencies_satisfied(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any]) -> bool:
     wanted: list[str] = op["depends_on"]
     if not wanted:
         return True
     rows = scope.execute(_DEPENDENCIES, {"op_ids": wanted}).fetchall()
     found = {str(row["op_id"]): row for row in rows}
     return all(
-        dep in found and found[dep]["device_id"] == op["device_id"]
+        dep in found and found[dep]["user_id"] == ctx.user_id and found[dep]["device_id"] == op["device_id"]
         and found[dep]["status"] == rules.ACKNOWLEDGED
         for dep in wanted
     )
