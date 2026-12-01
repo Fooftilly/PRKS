@@ -244,7 +244,7 @@
       "runtime_files": [
         {
           "path": "/js/work-route-projection.js",
-          "sha256": "ca9d75c912fe2b308f2de11fd45329ac033c1c3380c69f495528f69b06f6cbe7"
+          "sha256": "42aef7499ac14df86dfd3c78bb7933ee411291b0f589536bc6426703b983d31f"
         }
       ],
       "source_category": "frontend-app:work-route-projection",

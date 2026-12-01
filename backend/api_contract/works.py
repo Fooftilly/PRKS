@@ -225,6 +225,7 @@ class WorkDetail(BaseModel):
     annotations: str = Field(description="The Work's annotations as a JSON array, in text.")
     arguments: list[Any] = Field(description="Always empty: the linked Arguments are in research_refs.")
     research_refs: ResearchRefs
+    merged_from: str = omittable("The id asked for, when it was merged into this Work; left out otherwise.")
 
 
 class MetadataFieldRevision(BaseModel):
@@ -472,3 +473,188 @@ class TextRebuildQueued(BaseModel):
     skipped: int
     fts_rebuilt: bool
     extractor_unavailable: bool
+
+
+# -- merge ------------------------------------------------------------------------
+
+MergeChoiceName = Literal["folder", "playlist", "status", "author_text", "note:research", "note:private"]
+
+
+class WorkMergePreviewRequest(BaseModel):
+    model_config = _IGNORE
+
+    target_work_id: str
+
+
+class WorkMergeRequest(BaseModel):
+    """``POST /api/works/:id/merge``: the plan the user confirmed, and an answer per decision."""
+
+    model_config = _IGNORE
+
+    target_work_id: str
+    plan_token: str = Field(description="The preview's ``plan_token``.")
+    choices: dict[str, Literal["source", "target", "both"]] = Field(
+        default_factory=dict,
+        description="One answer per name in the preview's ``choices``; ``both`` joins the two notes. "
+                    "A frozen Version value's ``choice`` may also be answered: ``target`` lets the Version "
+                    "inherit the target's value, ``source`` (the default) keeps its own.")
+
+
+class MergeWorkRef(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    title: str
+
+
+class MergeFrozenValue(BaseModel):
+    model_config = _FORBID
+
+    manifestation_id: str
+    field: Literal["title", "abstract"]
+    value: str
+    target_value: str
+    choice: str = Field(description="Optional choice name; ``target`` lets the Version inherit ``target_value``.")
+
+
+class MergeShownValue(BaseModel):
+    model_config = _FORBID
+
+    manifestation_id: str
+    field: Literal["title", "abstract"]
+    target_value: str
+
+
+class MergeVersions(BaseModel):
+    model_config = _FORBID
+
+    moved: int
+    files: int
+    version_credits: int
+    frozen: list[MergeFrozenValue] = Field(description="Inherited values each moved Version keeps as its own.")
+    shows_target: list[MergeShownValue] = Field(description="Empty inherited values: the Version shows the target's.")
+
+
+class MergeNamed(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    name: str
+
+
+class MergeTags(BaseModel):
+    model_config = _FORBID
+
+    added: list[MergeNamed]
+    collapsed: list[MergeNamed]
+
+
+class MergeRole(BaseModel):
+    model_config = _FORBID
+
+    person_id: str
+    name: str
+    role_type: str
+
+
+class MergeRoleCollision(MergeRole):
+    source_credit: Optional[str]
+    target_credit: Optional[str]
+
+
+class MergeRoles(BaseModel):
+    model_config = _FORBID
+
+    moved: list[MergeRole]
+    collapsed: list[MergeRole]
+    collisions: list[MergeRoleCollision]
+
+
+class MergeCollapsedCitation(BaseModel):
+    model_config = _FORBID
+
+    argument_id: str
+    pages: str
+
+
+class MergeCitations(BaseModel):
+    model_config = _FORBID
+
+    arguments: list[MergeNamed]
+    collapsed: list[MergeCollapsedCitation]
+
+
+class MergePlace(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    title: str
+
+
+class MergePlaces(BaseModel):
+    model_config = _FORBID
+
+    source: Optional[MergePlace]
+    target: Optional[MergePlace]
+
+
+class MergeNote(BaseModel):
+    model_config = _FORBID
+
+    chars: int
+    excerpt: str = Field(description="The first 200 characters.")
+
+
+class MergeNotes(BaseModel):
+    model_config = _FORBID
+
+    source: MergeNote
+    target: MergeNote
+
+
+class MergeSides(BaseModel):
+    model_config = _FORBID
+
+    source: str
+    target: str
+
+
+class WorkMergePreview(BaseModel):
+    """What merging the source into the target changes, as the user confirms it."""
+
+    model_config = _FORBID
+
+    source: MergeWorkRef
+    target: MergeWorkRef
+    plan_token: str
+    choices: list[MergeChoiceName] = Field(description="The decisions the merge needs an answer for.")
+    blocked: list[str] = Field(description="Why the merge cannot run yet; empty when it can.")
+    versions: MergeVersions
+    tags: MergeTags
+    roles: MergeRoles
+    citations: MergeCitations
+    folder: MergePlaces
+    playlist: MergePlaces
+    notes: dict[Literal["research", "private"], MergeNotes]
+    status: MergeSides
+    author_text: MergeSides
+    declined_duplicates: int
+    imported_items: int
+
+
+class WorkMerged(BaseModel):
+    model_config = _FORBID
+
+    status: Literal["merged"]
+    work_id: str
+    target_work_id: str
+    manifestations_moved: int
+
+
+class WorkMergeRefusal(BaseModel):
+    """A refused merge: its ``code`` and the pair."""
+
+    model_config = ConfigDict(extra="allow")
+
+    error: str
+    code: str
