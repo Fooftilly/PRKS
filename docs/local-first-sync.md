@@ -334,9 +334,12 @@ The coordinator names no family: adding one is a registration.
   an older read never moves it back. A session's own queued row is cleared
   only by that row's exact acknowledgement, never by another pane's.
 - A device ID is an identity for synchronization, never authentication or trust.
+  The server keys a device by the signed-in user and its ID, so the same ID
+  under another account is another device.
 - Editor state and observed projections belong to the Work's TabContext.
   The sync coordinator owns transport and retry policy, with one in-flight
-  operation. Web Locks coordinate browser tabs; IDB claims arbitrate edits.
+  operation. Web Locks coordinate browser tabs, or claim leases where they are
+  absent; IDB claims arbitrate edits.
 
 ## Canonical server state
 
@@ -1208,7 +1211,14 @@ local display snapshot preserves the intent's label after catalog changes.
 
 Startup recovers interrupted `syncing` rows to pending under the coordinator
 lock, then retries the same ID, and clears `acknowledged` residue a crash left
-behind rather than resending it. Sending waits for an **observed** connectivity
+behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
+claim carries its runtime as owner and a two-minute lease. A sender waits for its
+request and its response body, however slow, and sends nothing more meanwhile.
+A Web Lock leader holds the lock for that wait. A request still live when the
+lease lapses is the one case where two requests for one operation can be in
+flight; server idempotency applies it once. Another tab recovers a `syncing` row only after its lease
+has lapsed, or when it has none; a sender that lost its claim leaves the row to
+the tab that holds it, so its late ACK or failure changes nothing. Sending waits for an **observed** connectivity
 result. The offline runtime starts in a provisional `online` state and
 `navigator.onLine` reports link state, not PRKS reachability; claiming on
 either would move a never-sent operation's attempt count off zero, and a
@@ -1242,14 +1252,16 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   superseded and nothing is written; an equal or newer one applies.
 - A held value without that revision (a Work or Folder detail, a browse row)
   is proven by **its place in the durable queue**. After a server response is
-  validated, the offline read path takes a read-only watermark: the queue's
-  last operation sequence, fenced by the queue database, the Library epoch and
-  the device id (`readWatermark` in `local-store.js`). IndexedDB runs a
-  read-only and a read-write transaction over the same store in creation
-  order, so an operation with a higher sequence was created after the
+  validated, the offline read path takes a read-only watermark: the highest
+  operation sequence ever claimed for sending, fenced by the queue database,
+  the Library epoch and the device id (`readWatermark` in `local-store.js`).
+  IndexedDB runs a read-only and a read-write transaction over the same store
+  in creation order, so an operation with a higher sequence was sent after the
   response and every revision that could supersede its ACK was committed
-  later. Coalescing keeps a row and its sequence, or replaces it with a later
-  one; retries keep it. A reset creates a new device id and a restore moves
+  later. A read on reconnect, before the queue drains, therefore still proves
+  the ACKs of the edits made offline. Until a device first records the mark,
+  the last queued sequence stands in. Coalescing keeps a row and its
+  sequence, or replaces it with a later one; retries keep it. A reset creates a new device id and a restore moves
   the epoch, so sequences from before either are never compared. No clock is
   compared. Cache envelopes record the watermark as `readOrder` (kept when an
   ACK patches the value); a value cached without one proves nothing. Live

@@ -40,6 +40,9 @@
         epoch: 'Waiting for the Library to be confirmed.',
     };
     const EPOCH_HEADER = 'PRKS-Library-Epoch';
+    // Not renewed: a request still live when the lease lapses may be sent again
+    // by the tab that recovers the claim, and the server applies it once.
+    const CLAIM_LEASE_MS = 120000;
     function admissionHold(response, data) {
         const code = data && (data.code || data.error);
         if (response.status === 401) return 'signed_out';
@@ -52,6 +55,7 @@
         if (a.length !== b.length) return a.length > b.length;
         return a > b;
     }
+    const SETTLE_POLL_MS = 100;
     function createRuntime(deps) {
         const store = deps.store;
         const handlers = deps.handlers || {};
@@ -63,7 +67,11 @@
         // no longer signed in here.
         const PERMANENT = ['changed', 'logged_out', 'unbound'];
         let held = null;
-        let running = false, timer = null, recovered = false;
+        let running = false, timer = null, recovered = false, leaseTimer = null;
+        const now = deps.now || Date.now;
+        // Web Locks make this runtime the only sender; without them every tab
+        // sends, and a claim names its sender.
+        const owner = deps.lock ? null : 'r-' + Math.random().toString(36).slice(2) + now().toString(36);
         function hold(reason) {
             const changed = held !== reason;
             held = reason;
@@ -126,10 +134,31 @@
         async function recover() {
             for (const op of await store.listOperations()) {
                 if (!supported(op)) continue;
-                if (op.status === 'syncing') await store.updateOperationSyncState(op.op_id, { status: 'pending' });
+                if (op.status === 'syncing' && !owner) await store.updateOperationSyncState(op.op_id, { status: 'pending' });
                 else if (op.status === 'acknowledged') await retire(op.op_id);
             }
             recovered = true;
+        }
+        /* Without Web Locks a syncing row may be another tab's live send. It
+         * is recovered only once its lease has lapsed. */
+        /** Resolves true when it returned a lapsed claim to pending. */
+        async function recoverLapsedClaims() {
+            let next = Infinity, freed = false;
+            for (const op of await store.listOperations()) {
+                if (!supported(op) || op.status !== 'syncing') continue;
+                const live = op.claim_until > now() ? op.claim_until
+                    : await store.recoverLapsedClaim(op.op_id, now());
+                if (live) next = Math.min(next, live);
+                else freed = true;
+            }
+            clearTimeout(leaseTimer);
+            if (next !== Infinity) leaseTimer = setTimeout(leaseDue, next - now() + Math.random() * 500);
+            return freed;
+        }
+        // wake() drops a call while a drain runs, so a lease that lapses mid-send retries.
+        function leaseDue() {
+            if (running) { leaseTimer = setTimeout(leaseDue, 250); return; }
+            void wake();
         }
         /* The server's `sync_operations` ledger is the durable idempotency
          * history; the browser keeps no record of completed operations. A
@@ -161,8 +190,8 @@
         async function settle(op, disposition) {
             const outcome = disposition || {};
             if (outcome.conflict) {
-                await store.updateOperationSyncState(op.op_id, {
-                    status: 'conflict', server_result: outcome.conflict, last_error: null });
+                if (!await store.updateOperationSyncState(op.op_id, {
+                    status: 'conflict', server_result: outcome.conflict, last_error: null }, op)) return;
                 // A terminal construction refusal cannot satisfy its
                 // dependents. The family's policy also drives crash recovery.
                 if (handlers[op.operation].failDependentsOnConflict === true) {
@@ -180,9 +209,9 @@
              * looked exactly like a successful one, so a link to a Person
              * whose creation the server refused became eligible to send, and
              * the server then refused that too. */
-            await store.updateOperationSyncState(op.op_id, {
+            if (!await store.updateOperationSyncState(op.op_id, {
                 status: 'acknowledged', last_error: null,
-                server_result: { code: String(outcome.discard || 'unknown') } });
+                server_result: { code: String(outcome.discard || 'unknown') } }, op)) return;
             /* Anything waiting on it can never succeed now. Surfaced as a
              * conflict rather than left silently stuck: the user's intent is
              * still real, and Diagnostics is where they can discard it. */
@@ -276,6 +305,7 @@
             }
             await fenceEpoch();
             if (!recovered) await recover();
+            if (owner) await recoverLapsedClaims();
             await repairTerminalConflictDependents();
             while (deps.online()) {
                 const all = (await store.listOperations()).filter(supported);
@@ -285,7 +315,7 @@
                 const candidate = pending.find(op => dependenciesReady(op, byId));
                 if (!candidate) break;
                 const backoff = Math.min(60000, 1000 * 2 ** Math.min(candidate.attempt_count, 6));
-                const elapsed = Date.now() - Date.parse(candidate.last_attempt_at || '1970-01-01');
+                const elapsed = now() - Date.parse(candidate.last_attempt_at || '1970-01-01');
                 if (candidate.attempt_count && elapsed < backoff) { schedule(backoff - elapsed + Math.random() * 500); break; }
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
@@ -310,7 +340,8 @@
                     sequence: candidate.sequence,
                     created_at: candidate.created_at,
                 };
-                const op = await store.claimOperation(candidate.op_id);
+                const op = await store.claimOperation(candidate.op_id,
+                    owner ? { owner, until: now() + CLAIM_LEASE_MS } : undefined);
                 if (!op) continue;
                 // The IDB claim may finish after connectivity closes. At this
                 // boundary NO transport has started, so restoring the exact
@@ -348,9 +379,9 @@
                         // An admission refusal proves this attempt never ran,
                         // so the claim's attempt is given back: a never-sent
                         // row can still be revised or cancelled locally.
-                        await store.updateOperationSyncState(op.op_id, {
+                        if (!await store.updateOperationSyncState(op.op_id, {
                             status: 'pending', attempt_count: priorAttempts, last_error: HOLD_LABELS[heldBy],
-                        });
+                        }, op)) continue;
                         // Another epoch: the session names the Library's, and
                         // a newer one sends this row to review on the next pass.
                         if (heldBy === 'epoch' && await epochMoved(op)) continue;
@@ -366,8 +397,12 @@
                         throw new Error('invalid_response');
                     }
                     if (response.ok && data.code === 'ACKNOWLEDGED') {
+                        // A sender whose lease lapsed answers late: the tab
+                        // that recovered the claim settles it.
+                        if (op.claim_owner && !await store.holdsClaim(op)) continue;
                         if (!await family.reconcile(data, op)) throw new Error('cache_write_failed');
-                        await store.updateOperationSyncState(op.op_id, { status: 'acknowledged', last_error: null, server_revision: data.server_revision });
+                        if (!await store.updateOperationSyncState(op.op_id,
+                            { status: 'acknowledged', last_error: null, server_revision: data.server_revision }, op)) continue;
                         // The operation travels with its acknowledgement: a
                         // family whose ACK deliberately omits part of the
                         // result reconstructs it from the immutable envelope,
@@ -380,12 +415,14 @@
                         await settle(op, family.terminal(data, op));
                     }
                 } catch (_) {
-                    await store.updateOperationSyncState(op.op_id, { status: 'pending', last_error: 'Sync failed; retry scheduled.' });
+                    await store.updateOperationSyncState(op.op_id, { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
                     emit();
                     schedule(backoff + Math.random() * 500);
                     break;
                 }
             }
+            // Another tab may have claimed a row after the first scan.
+            if (owner && await recoverLapsedClaims()) schedule(0);
         }
         /** After an epoch refusal: did a session read find a newer epoch than `op`'s? */
         async function epochMoved(op) {
@@ -411,8 +448,22 @@
             } catch (_) { schedule(5000); }
             finally { running = false; }
         }
-        return { wake, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-            store, changed() { emit(); void wake(); }, stop() { clearTimeout(timer); },
+        /* Resolves once no operation this page can send is waiting or in
+         * flight, or after `timeoutMs`: a read taken after it sees the
+         * acknowledged state instead of racing the acknowledgements. */
+        async function settled(timeoutMs) {
+            const deadline = Date.now() + (Number.isFinite(timeoutMs) ? timeoutMs : 0);
+            for (;;) {
+                let rows;
+                try { rows = await store.listOperations(); } catch (_) { return; }
+                if (!rows.some(op => supported(op) && (op.status === 'pending' || op.status === 'syncing'))) return;
+                if (Date.now() >= deadline) return;
+                await new Promise(resolve => { setTimeout(resolve, SETTLE_POLL_MS); });
+            }
+        }
+        return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+            store, changed() { emit(); void wake(); },
+            stop() { clearTimeout(timer); clearTimeout(leaseTimer); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a

@@ -61,6 +61,8 @@
 
     const META_DEVICE_ID = 'device_id';
     const META_SEQUENCE = 'op_sequence';
+    /* The highest sequence ever claimed for sending. */
+    const META_DISPATCHED = 'op_dispatched';
     /* Per-Work CREATE/DELETE tombstone. Keyed separately so a cached Work open
      * can ask about ONE id without scanning the durable operations queue.
      * Written in the same transaction as the CREATE_WORK / DELETE_WORK row.
@@ -1290,30 +1292,45 @@
          * local state removes it.
          */
         function getOrCreateDeviceId() {
-            return runTransaction(STORE_METADATA, 'readwrite', function (request, setResult) {
-                return resolveDeviceIdIn(request).then(function (value) {
-                    setResult(value);
-                });
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                const value = await resolveDeviceIdIn(request);
+                await dispatchedIn(request);
+                setResult(value);
             });
         }
 
+        /* The dispatch mark, started at the sequence when it is missing: an
+         * operation queued before the mark existed may already have been sent. */
+        async function dispatchedIn(request) {
+            const row = await request(STORE_METADATA, s => s.get(META_DISPATCHED));
+            if (row && Number.isSafeInteger(row.value)) return row.value;
+            const sequence = await request(STORE_METADATA, s => s.get(META_SEQUENCE));
+            const value = sequence && Number.isSafeInteger(sequence.value) ? sequence.value : 0;
+            await request(STORE_METADATA, s => s.put({ key: META_DISPATCHED, value }));
+            return value;
+        }
+
         /**
-         * Ordering evidence for a server read: the durable operation sequence,
-         * read (never advanced) after the response was validated, with what
-         * fences it. An operation whose sequence is higher was created in a
-         * readwrite transaction that started after this one, so after the
-         * response. A reset replaces the device id; a restore moves the
-         * epoch. Resolves null when there is nothing to fence with.
+         * Ordering evidence for a server read: the highest operation sequence
+         * claimed for sending, read (never advanced) after the response was
+         * validated, with what fences it. An operation whose sequence is
+         * higher was claimed in a readwrite transaction that started after
+         * this one, so the server applied it after the response. Before the
+         * mark exists, the last queued sequence stands in. A reset replaces
+         * the device id; a restore moves the epoch. Resolves null when there
+         * is nothing to fence with.
          */
         function readWatermark() {
             return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
-                const [sequence, device, stored] = await Promise.all([
+                const [sequence, dispatched, device, stored] = await Promise.all([
                     request(STORE_METADATA, s => s.get(META_SEQUENCE)),
+                    request(STORE_METADATA, s => s.get(META_DISPATCHED)),
                     request(STORE_METADATA, s => s.get(META_DEVICE_ID)),
                     storeEpochIn(request),
                 ]);
                 const epoch = epochOf(pageEpoch());
-                const value = sequence && Number.isSafeInteger(sequence.value) ? sequence.value : 0;
+                const mark = dispatched && Number.isSafeInteger(dispatched.value) ? dispatched : sequence;
+                const value = mark && Number.isSafeInteger(mark.value) ? mark.value : 0;
                 if (!orderScope || !epoch || (stored && compareEpochs(epoch, stored) !== 0) ||
                     !device || !isNonBlankString(device.value)) {
                     setResult(null);
@@ -4862,15 +4879,54 @@
             });
         }
 
-        function claimOperation(opId) {
-            return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
+        /* `lease` ({owner, until}) marks the claim as one sender's: without
+         * Web Locks, another tab may only recover the claim once `until` has
+         * passed. */
+        function claimOperation(opId, lease) {
+            return runTransaction([STORE_OPERATIONS, STORE_METADATA], 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
                 if (!row || row.status !== STATUS_PENDING) { setResult(null); return; }
                 row.status = STATUS_SYNCING;
                 row.attempt_count += 1;
                 row.last_attempt_at = nowIso();
+                if (lease) {
+                    row.claim_owner = lease.owner;
+                    row.claim_until = lease.until;
+                } else {
+                    delete row.claim_owner;
+                    delete row.claim_until;
+                }
                 await request(STORE_OPERATIONS, s => s.put(row));
+                const dispatched = await dispatchedIn(request);
+                if (Number.isSafeInteger(row.sequence) && row.sequence > dispatched) {
+                    await request(STORE_METADATA, s => s.put({ key: META_DISPATCHED, value: row.sequence }));
+                }
                 setResult(row);
+            });
+        }
+
+        function claimHeld(row, claim) {
+            return !!row && row.status === STATUS_SYNCING && row.claim_owner === claim.claim_owner &&
+                row.attempt_count === claim.attempt_count;
+        }
+
+        function holdsClaim(claim) {
+            return getOperation(claim.op_id).then(row => claimHeld(row, claim));
+        }
+
+        /* A syncing row whose lease has lapsed, or that never had one, has no
+         * live sender. Resolves to the live lease deadline when the row was
+         * claimed again in the meantime, else to null. */
+        function recoverLapsedClaim(opId, at) {
+            return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
+                const row = await request(STORE_OPERATIONS, s => s.get(opId));
+                if (!row || row.status !== STATUS_SYNCING) { setResult(null); return; }
+                if (row.claim_until > at) { setResult(row.claim_until); return; }
+                const next = Object.assign({}, row, { status: STATUS_PENDING });
+                delete next.claim_owner;
+                delete next.claim_until;
+                await request(STORE_OPERATIONS, s => s.put(next));
+                setResult(null);
             });
         }
 
@@ -4899,11 +4955,14 @@
                     setResult(false);
                     return;
                 }
-                await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                const next = Object.assign({}, row, {
                     status: STATUS_PENDING,
                     attempt_count: before.attempt_count,
                     last_attempt_at: before.last_attempt_at,
-                })));
+                });
+                delete next.claim_owner;
+                delete next.claim_until;
+                await request(STORE_OPERATIONS, s => s.put(next));
                 setResult(true);
             });
         }
@@ -4953,7 +5012,9 @@
          * would make a partially-synced queue unreconstructable. Coalescing, if
          * introduced, must be an explicit transaction that writes new rows.
          */
-        function updateOperationSyncState(opId, patch) {
+        /* With a leased `claim`, writes only while that claim is still held,
+         * and resolves null otherwise. */
+        function updateOperationSyncState(opId, patch, claim) {
             const changes = isPlainObject(patch) ? patch : {};
             if (Object.prototype.hasOwnProperty.call(changes, 'status') &&
                 STATUSES.indexOf(changes.status) === -1) {
@@ -4963,6 +5024,10 @@
                 return request(STORE_OPERATIONS, function (store) {
                     return store.get(String(opId));
                 }).then(function (row) {
+                    if (claim && claim.claim_owner && !claimHeld(row, claim)) {
+                        setResult(null);
+                        return null;
+                    }
                     if (!row) {
                         throw localStoreError('not_found', 'No such operation.');
                     }
@@ -5001,6 +5066,10 @@
                     }
                     if (changes.status === STATUS_ACKNOWLEDGED) {
                         next.acknowledged_at = nowIso();
+                    }
+                    if (next.status !== STATUS_SYNCING) {
+                        delete next.claim_owner;
+                        delete next.claim_until;
                     }
                     return request(STORE_OPERATIONS, function (store) {
                         return store.put(next);
@@ -5209,7 +5278,7 @@
             savePersonGroupFields: savePersonGroupFields,
             setPersonGroupMember: setPersonGroupMember,
             deletePersonGroup: deletePersonGroup,
-            resolveConflict, claimOperation, releaseClaimBeforeDispatch,
+            resolveConflict, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
             markDependentsFailed: markDependentsFailed,
             getOperation: getOperation,
             listOperations: listOperations,

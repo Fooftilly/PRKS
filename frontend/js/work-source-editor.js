@@ -324,6 +324,7 @@
                 { validate: value => !!value && value.id === ack.work_id,
                     requestPolicy: { dedupe: false } }) : Promise.resolve(null)),
             merge: (held, fresh) => adoptSourceOf(held, fresh),
+            correction: { scope: ctx, entity: ack.work_id, family: 'work', part: reread ? 'source' : undefined },
         });
     }
 

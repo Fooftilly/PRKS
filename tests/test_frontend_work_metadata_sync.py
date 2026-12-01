@@ -448,9 +448,9 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         requires an integer, and the cached row is discarded as corrupt."""
         runtime = (FRONTEND / 'offline-runtime.js').read_text()
         # The two sites that write an acknowledged value into entity-shaped rows.
-        self.assertIn("work[result.field] = root.prksWorkFieldToEntity(result.field, result.value)",
-                      runtime)
-        self.assertIn('root.prksWorkFieldToEntity(result.field, result.value) }', runtime)
+        self.assertIn('const entityValue = root.prksWorkFieldToEntity(result.field, result.value);', runtime)
+        self.assertIn('work[result.field] = entityValue;', runtime)
+        self.assertIn('const value = root.prksWorkFieldToEntity(result.field, result.value);', runtime)
         self.assertNotIn('work[result.field] = result.value;', runtime)
         # Projection rows convert through the transform, not by assignment.
         self.assertIn('root.prksProjectionFieldPatch(domain, result.field, result.value)', runtime)

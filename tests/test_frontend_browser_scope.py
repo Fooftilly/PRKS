@@ -100,7 +100,7 @@ class BrowserScopeStructure(unittest.TestCase):
     def test_sync_runtime_checks_the_session_before_each_claim(self) -> None:
         code = _code(_read(_JS, "sync-runtime.js"))
         check = code.find("await sessionAllowsSend()")
-        claim = code.find("await store.claimOperation(candidate.op_id)")
+        claim = code.find("await store.claimOperation(candidate.op_id")
         self.assertGreater(check, 0)
         self.assertLess(check, claim)
         self.assertIn("session: root.prksBrowserScope", code)

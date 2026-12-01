@@ -560,7 +560,32 @@ async function roleSaveRejectsAFailedCreation() {
         'an acknowledged creation needs no dependency and must not keep the row alive');
 }
 
+/* A read on reconnect waits for the queue: one taken between sending an
+ * edit and its acknowledgement cannot prove that ACK. */
+async function settledWaitsForTheQueue() {
+    const rows = [{ op_id: 'a', operation: 'CREATE_PERSON', status: 'pending' },
+        { op_id: 'b', operation: 'UNKNOWN_FAMILY', status: 'pending' }];
+    const store = { listOperations: async () => rows.slice() };
+    const runtime = globalThis.createPrksSyncRuntime({ store, online: () => false,
+        handlers: { CREATE_PERSON: globalThis.prksPersonSyncHandler } });
+    let done = false;
+    const waiting = runtime.settled(5000).then(() => { done = true; });
+    await settle();
+    assert.equal(done, false, 'an operation still to send keeps the queue unsettled');
+    rows[0].status = 'syncing';
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.equal(done, false, 'and so does one in flight');
+    rows.splice(0, 1);
+    await waiting;
+    assert.equal(done, true, 'an operation no handler sends does not hold it');
+    rows.unshift({ op_id: 'c', operation: 'CREATE_PERSON', status: 'pending' });
+    const started = Date.now();
+    await runtime.settled(200);
+    assert(Date.now() - started >= 200, 'a queue that cannot send waits out the timeout');
+}
+
 async function main() {
+    await settledWaitsForTheQueue();
     await ordering();
     await retention();
     await failedPrerequisite();
