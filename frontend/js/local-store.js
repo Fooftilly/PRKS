@@ -4862,15 +4862,57 @@
             });
         }
 
-        function claimOperation(opId) {
+        /* `lease` ({owner, until}) marks the claim as one sender's while that
+         * sender keeps renewing it: without Web Locks, another tab may only
+         * recover the claim once `until` has passed. */
+        function claimOperation(opId, lease) {
             return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
                 if (!row || row.status !== STATUS_PENDING) { setResult(null); return; }
                 row.status = STATUS_SYNCING;
                 row.attempt_count += 1;
                 row.last_attempt_at = nowIso();
+                if (lease) {
+                    row.claim_owner = lease.owner;
+                    row.claim_until = lease.until;
+                } else {
+                    delete row.claim_owner;
+                    delete row.claim_until;
+                }
                 await request(STORE_OPERATIONS, s => s.put(row));
                 setResult(row);
+            });
+        }
+
+        function claimHeld(row, claim) {
+            return !!row && row.status === STATUS_SYNCING && row.claim_owner === claim.claim_owner &&
+                row.attempt_count === claim.attempt_count;
+        }
+
+        function holdsClaim(claim) {
+            return getOperation(claim.op_id).then(row => claimHeld(row, claim));
+        }
+
+        function renewClaim(claim, until) {
+            return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
+                const row = await request(STORE_OPERATIONS, s => s.get(claim.op_id));
+                if (!claimHeld(row, claim)) { setResult(false); return; }
+                await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { claim_until: until })));
+                setResult(true);
+            });
+        }
+
+        /* A syncing row whose lease has lapsed, or that never had one, has no
+         * live sender. */
+        function recoverLapsedClaim(opId, at) {
+            return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
+                const row = await request(STORE_OPERATIONS, s => s.get(opId));
+                if (!row || row.status !== STATUS_SYNCING || row.claim_until > at) { setResult(false); return; }
+                const next = Object.assign({}, row, { status: STATUS_PENDING });
+                delete next.claim_owner;
+                delete next.claim_until;
+                await request(STORE_OPERATIONS, s => s.put(next));
+                setResult(true);
             });
         }
 
@@ -4899,11 +4941,14 @@
                     setResult(false);
                     return;
                 }
-                await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                const next = Object.assign({}, row, {
                     status: STATUS_PENDING,
                     attempt_count: before.attempt_count,
                     last_attempt_at: before.last_attempt_at,
-                })));
+                });
+                delete next.claim_owner;
+                delete next.claim_until;
+                await request(STORE_OPERATIONS, s => s.put(next));
                 setResult(true);
             });
         }
@@ -4953,7 +4998,9 @@
          * would make a partially-synced queue unreconstructable. Coalescing, if
          * introduced, must be an explicit transaction that writes new rows.
          */
-        function updateOperationSyncState(opId, patch) {
+        /* With a leased `claim`, writes only while that claim is still held,
+         * and resolves null otherwise. */
+        function updateOperationSyncState(opId, patch, claim) {
             const changes = isPlainObject(patch) ? patch : {};
             if (Object.prototype.hasOwnProperty.call(changes, 'status') &&
                 STATUSES.indexOf(changes.status) === -1) {
@@ -4963,6 +5010,10 @@
                 return request(STORE_OPERATIONS, function (store) {
                     return store.get(String(opId));
                 }).then(function (row) {
+                    if (claim && claim.claim_owner && !claimHeld(row, claim)) {
+                        setResult(null);
+                        return null;
+                    }
                     if (!row) {
                         throw localStoreError('not_found', 'No such operation.');
                     }
@@ -5001,6 +5052,10 @@
                     }
                     if (changes.status === STATUS_ACKNOWLEDGED) {
                         next.acknowledged_at = nowIso();
+                    }
+                    if (next.status !== STATUS_SYNCING) {
+                        delete next.claim_owner;
+                        delete next.claim_until;
                     }
                     return request(STORE_OPERATIONS, function (store) {
                         return store.put(next);
@@ -5209,7 +5264,7 @@
             savePersonGroupFields: savePersonGroupFields,
             setPersonGroupMember: setPersonGroupMember,
             deletePersonGroup: deletePersonGroup,
-            resolveConflict, claimOperation, releaseClaimBeforeDispatch,
+            resolveConflict, claimOperation, releaseClaimBeforeDispatch, holdsClaim, renewClaim, recoverLapsedClaim,
             markDependentsFailed: markDependentsFailed,
             getOperation: getOperation,
             listOperations: listOperations,

@@ -1,0 +1,192 @@
+'use strict';
+/* #1072: two sync runtimes over one IndexedDB queue with no Web Locks -- two
+ * tabs on a LAN origin. A new tab never takes a claim whose sender is alive;
+ * a dead sender's claim is recovered under its original op_id once its lease
+ * lapses; a late answer from a sender that lost its claim changes nothing. */
+const strict = require('assert/strict');
+let checks = 0;
+const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
+    { get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); } });
+const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
+require('../../frontend/js/sync-runtime.js');
+require('../../frontend/js/work-tag-state.js');
+require('../../frontend/js/person-state.js');
+require('../../frontend/js/work-role-state.js');
+
+let sequence = 0;
+const uuid = () => '00000000-0000-4000-8000-' + (++sequence).toString(16).padStart(12, '0');
+const tick = () => new Promise(resolve => setTimeout(resolve, 1));
+async function settle() { for (let i = 0; i < 20; i++) await tick(); }
+async function waitFor(predicate, label) {
+    for (let i = 0; i < 300; i++) {
+        if (await predicate()) return;
+        await tick();
+    }
+    throw new Error('timed out waiting for: ' + label);
+}
+/* A wake that sends waits on its request; the checks only need its effects. */
+function wakeSettled(runtime) {
+    return Promise.race([runtime.wake(), new Promise(resolve => setTimeout(resolve, 200))]);
+}
+const MINUTES = 60 * 1000;
+const tag = { id: 'T-A', name: 'Existing', color: '#123456', aliases: [] };
+const tagAck = { code: 'ACKNOWLEDGED', work_id: 'W-R', tag_id: tag.id, present: true, server_revision: 1, tag };
+const personAck = op => ({ code: 'ACKNOWLEDGED', person_id: op.entity_id, changed: true,
+    person: { id: op.entity_id, first_name: 'Jane', last_name: 'Doe' } });
+const ok = data => ({ ok: true, status: 200, json: async () => data });
+
+function world() {
+    const factory = createFakeIndexedDBFactory();
+    const clock = { now: Date.parse('2020-01-01T00:00:00Z') };
+    const now = () => clock.now;
+    const sent = [];
+    const acked = [];
+    const reconciled = [];
+    function tab(name) {
+        const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid, now });
+        const calls = [];
+        const handler = base => Object.assign({}, base,
+            { reconcile: async () => { reconciled.push(name); return true; } });
+        const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true, now,
+            request: (_path, init) => new Promise((resolve, reject) => {
+                sent.push({ tab: name, op_id: JSON.parse(init.body).op_id });
+                calls.push({ resolve, reject });
+            }),
+            handlers: {
+                ADD_WORK_TAG: handler(globalThis.prksWorkTagSyncHandler),
+                CREATE_PERSON: handler(globalThis.prksPersonSyncHandler),
+                ADD_WORK_PERSON_ROLE: handler(globalThis.prksWorkRoleSyncHandler),
+            } });
+        runtime.subscribe(event => { if (event.acknowledged) acked.push({ tab: name, op_id: event.op.op_id }); });
+        return { store, runtime, calls };
+    }
+    return { clock, sent, acked, reconciled, tab };
+}
+
+async function liveClaimIsNotTaken() {
+    const w = world();
+    const a = w.tab('A');
+    const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+
+    const b = w.tab('B');
+    await wakeSettled(b.runtime);
+    const row = await b.store.getOperation(op.op_id);
+    assert.equal(row.status, 'syncing', "a new tab leaves a live tab's claim alone");
+    assert.deepEqual(w.sent.map(s => s.tab), ['A'], 'a live claim is sent once');
+    assert.equal(row.attempt_count, 1, 'and does not count another attempt');
+
+    a.calls[0].resolve(ok(tagAck));
+    await waitFor(async () => (await b.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+    assert.deepEqual(w.acked, [{ tab: 'A', op_id: op.op_id }]);
+    a.runtime.stop(); b.runtime.stop();
+}
+
+async function deadClaimIsRecovered() {
+    const w = world();
+    const a = w.tab('A');
+    const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+    const b = w.tab('B');
+    await wakeSettled(b.runtime);
+    assert.equal(b.calls.length, 0);
+
+    // A's page is gone: its request never answers and its timers never run.
+    a.runtime.stop();
+    w.clock.now += 10 * MINUTES;
+    await wakeSettled(b.runtime);
+    await waitFor(() => b.calls.length === 1, 'B recovers the abandoned claim');
+    assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id], 'recovery resends the original op_id');
+    assert.equal((await b.store.getOperation(op.op_id)).attempt_count, 2);
+    b.calls[0].resolve(ok(tagAck));
+    await waitFor(async () => (await b.store.getOperation(op.op_id)) === null, 'B retires its ACK');
+    assert.deepEqual(w.acked, [{ tab: 'B', op_id: op.op_id }]);
+    b.runtime.stop();
+}
+
+/* A frozen tab is not a dead one: its lease lapses, another tab recovers the
+ * claim, and then the frozen tab's request answers after all. A Work role
+ * waits on the Person, which keeps the acknowledged Person row queued. */
+async function lapsedPersonClaim() {
+    const w = world();
+    const a = w.tab('A');
+    const person = await a.store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    const role = await a.store.saveWorkPersonRole('W-1',
+        { person_id: person.entity_id, role_type: 'Author', state: '' }, { state: null, revision: 0 }, null);
+    assert.deepEqual(role.depends_on, [person.op_id]);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends the Person');
+    a.runtime.stop();
+    w.clock.now += 10 * MINUTES;
+    const b = w.tab('B');
+    void b.runtime.wake();
+    await waitFor(() => b.calls.length === 1, 'B recovers the Person');
+    assert.deepEqual(w.sent.map(s => s.op_id), [person.op_id, person.op_id]);
+    return { w, a, b, person: await b.store.getOperation(person.op_id) };
+}
+
+async function lostClaimAcksLate() {
+    const { w, a, b, person } = await lapsedPersonClaim();
+    a.calls[0].resolve(ok(personAck(person)));
+    await settle();
+    assert.equal((await b.store.getOperation(person.op_id)).status, 'syncing', "a lost claim's ACK leaves the new claim alone");
+    assert.deepEqual(w.reconciled, [], 'and is not reconciled');
+    assert.deepEqual(w.acked, [], 'nor shown as acknowledged');
+    b.calls[0].resolve(ok(personAck(person)));
+    await waitFor(() => b.calls.length === 2, 'B sends the role');
+    assert.equal((await b.store.getOperation(person.op_id)).status, 'acknowledged');
+    assert.deepEqual(w.reconciled, ['B']);
+    assert.deepEqual(w.acked, [{ tab: 'B', op_id: person.op_id }], 'one acknowledgement');
+    b.runtime.stop();
+}
+
+async function lostClaimFailsLate() {
+    const { w, a, b, person } = await lapsedPersonClaim();
+    b.calls[0].resolve(ok(personAck(person)));
+    await waitFor(() => b.calls.length === 2, 'B sends the role');
+    a.calls[0].reject(new Error('network'));
+    await settle();
+    assert.equal((await b.store.getOperation(person.op_id)).status, 'acknowledged',
+        'a late failure cannot resurrect an acknowledged row');
+    assert.equal(w.sent.length, 3, 'nothing is sent again');
+    assert.deepEqual(w.acked, [{ tab: 'B', op_id: person.op_id }]);
+    b.runtime.stop();
+}
+
+/* With Web Locks the lock holder is the only sender, so startup recovers
+ * every interrupted claim at once. */
+async function lockedStartupRecoversAll() {
+    const w = world();
+    const a = w.tab('A');
+    const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+    a.runtime.stop();
+    const sent = [];
+    const locked = globalThis.createPrksSyncRuntime({ store: a.store, online: () => true,
+        now: () => w.clock.now, lock: fn => fn(),
+        request: async (_path, init) => { sent.push(JSON.parse(init.body).op_id); return ok(tagAck); },
+        handlers: { ADD_WORK_TAG: Object.assign({}, globalThis.prksWorkTagSyncHandler, { reconcile: async () => true }) } });
+    await locked.wake();
+    w.clock.now += 10 * MINUTES;
+    await locked.wake();
+    locked.stop();
+    assert.deepEqual(sent, [op.op_id]);
+    assert.equal(await a.store.getOperation(op.op_id), null);
+}
+
+async function main() {
+    await liveClaimIsNotTaken();
+    await deadClaimIsRecovered();
+    await lostClaimAcksLate();
+    await lostClaimFailsLate();
+    await lockedStartupRecoversAll();
+    console.log('All ' + checks + ' sync claim lease checks passed');
+}
+
+main()
+    .then(() => process.exit(0))
+    .catch(error => { console.error(error); process.exit(1); });
