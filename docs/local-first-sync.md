@@ -338,7 +338,8 @@ The coordinator names no family: adding one is a registration.
   under another account is another device.
 - Editor state and observed projections belong to the Work's TabContext.
   The sync coordinator owns transport and retry policy, with one in-flight
-  operation. Web Locks coordinate browser tabs; IDB claims arbitrate edits.
+  operation. Web Locks coordinate browser tabs, or claim leases where they are
+  absent; IDB claims arbitrate edits.
 
 ## Canonical server state
 
@@ -1210,7 +1211,14 @@ local display snapshot preserves the intent's label after catalog changes.
 
 Startup recovers interrupted `syncing` rows to pending under the coordinator
 lock, then retries the same ID, and clears `acknowledged` residue a crash left
-behind rather than resending it. Sending waits for an **observed** connectivity
+behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
+claim carries its runtime as owner and a two-minute lease. A sender waits for its
+request and its response body, however slow, and sends nothing more meanwhile.
+A Web Lock leader holds the lock for that wait. A request still live when the
+lease lapses is the one case where two requests for one operation can be in
+flight; server idempotency applies it once. Another tab recovers a `syncing` row only after its lease
+has lapsed, or when it has none; a sender that lost its claim leaves the row to
+the tab that holds it, so its late ACK or failure changes nothing. Sending waits for an **observed** connectivity
 result. The offline runtime starts in a provisional `online` state and
 `navigator.onLine` reports link state, not PRKS reachability; claiming on
 either would move a never-sent operation's attempt count off zero, and a
