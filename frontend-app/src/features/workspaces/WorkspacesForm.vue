@@ -157,10 +157,19 @@ function typingTarget(target: EventTarget | null): boolean {
   return !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .CodeMirror')
 }
 
+function dialogOpen(): boolean {
+  return !!(
+    window.prksAnyModalOpen?.() ||
+    window.prksIsModalConfirmOpen?.() ||
+    window.prksIsModalUnsavedConfirmOpen?.() ||
+    document.querySelector('[aria-modal="true"]:not([hidden]):not(.hidden)')
+  )
+}
+
 function onShortcut(event: KeyboardEvent): void {
   const direction = cycleShortcutDirection(event)
   if (!direction || event.defaultPrevented || event.repeat || event.isComposing) return
-  if (typingTarget(event.target) || window.prksAnyModalOpen?.()) return
+  if (typingTarget(event.target) || dialogOpen()) return
   event.preventDefault()
   void cycle(direction)
 }

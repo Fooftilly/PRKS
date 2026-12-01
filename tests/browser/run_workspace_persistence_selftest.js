@@ -1227,6 +1227,26 @@ async function run() {
     assertEq('relinking rewrites its own layout',
         JSON.parse(store.getItem(persist.PRKS_WORKSPACE_PERSISTENCE_KEY)).tabs[0].route, '#/recent');
 
+    /* A switch publishes its link beside the layout it commits, never the outgoing one. */
+    const pageSwitch = page();
+    pageSwitch.prksLoadWorkspaceSnapshot();
+    let switchLive = liveB;
+    pageSwitch.prksWorkspaceSnapshot = function () { return switchLive; };
+    pageSwitch.prksSetActiveNamedWorkspace(wsB);
+    pageSwitch.prksScheduleWorkspacePersistence(liveB);
+    pageSwitch.prksFlushWorkspacePersistence();
+    const bBeforeSwitch = store.getItem(PREFIX + wsB);
+    pageSwitch.prksSetActiveNamedWorkspace(null);
+    switchLive = liveC;
+    pageSwitch.prksSetActiveNamedWorkspace(wsA);
+    const pageMid = page();
+    const midLayout = pageMid.prksLoadWorkspaceSnapshot();
+    assertEq('a page loaded at switch commit sees the new layout', midLayout.tabs[0].route, '#/people');
+    assertEq('a page loaded at switch commit links the new workspace', pageMid.prksActiveNamedWorkspaceId(), wsA);
+    pageMid.prksScheduleWorkspacePersistence(midLayout);
+    pageMid.prksFlushWorkspacePersistence();
+    assertEq('the outgoing workspace keeps its layout', store.getItem(PREFIX + wsB), bBeforeSwitch);
+
     /* A layout that cannot persist drops the link, so a fresh fallback never writes into the workspace. */
     const aText = store.getItem(PREFIX + wsA);
     const pageLost = page();

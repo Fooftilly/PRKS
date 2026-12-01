@@ -438,6 +438,12 @@
         const store = getStorage();
         if (!store) return;
         prksFlushWorkspacePersistence();
+        /* A switch links its workspace as the layout commits, before that layout is written. */
+        if (id && !activeId && typeof root.prksWorkspaceSnapshot === 'function') {
+            try {
+                writeSnapshot(root.prksWorkspaceSnapshot());
+            } catch (_e) {}
+        }
         setActive(store, id);
     }
 
