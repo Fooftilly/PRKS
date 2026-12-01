@@ -585,6 +585,58 @@ class ConcurrencyTests(WorkMergeTestCase):
         self.assertEqual([(row["work_id"], row["pages"]) for row in self.rows("argument_sources", "argument_id", argument)],
                          [(target, "1")])
 
+    def test_disjoint_merges_whose_sources_one_argument_cites_never_deadlock(self) -> None:
+        from backend.db import database
+        from backend.domain.works import lifecycle
+
+        pairs = [(self.work("S1"), self.work("T1")), (self.work("S2"), self.work("T2"))]
+        other = self.work("Other")
+        argument = argument_commands.create(self.db, self.ctx, name="Cites", kind="argument", sources=self.cited(
+            (pairs[0][0], "1"), (other, "2"), (pairs[1][0], "3")))["id"]
+        ops = [self.merge_op(source, target) for source, target in pairs]
+        refusals: list[str] = []
+        retryable = database.is_retryable
+        mark_merged = lifecycle.mark_merged
+        # Both hold their pair before either writes a citation.
+        barrier = threading.Barrier(2)
+        first_calls: list[str] = []
+
+        def noted(exc: Exception) -> bool:
+            refusals.append(str(getattr(exc, "sqlstate", "")))
+            return retryable(exc)
+
+        def together(scope: LibraryScope, source: str, target: str) -> None:
+            mark_merged(scope, source, target)
+            if source not in first_calls:
+                first_calls.append(source)
+                barrier.wait(30)
+
+        results: dict[str, Any] = {}
+
+        def send(name: str, data: dict[str, Any]) -> None:
+            try:
+                results[name] = self.send(data)
+            except Exception as exc:  # the failure is what the test reports
+                results[name] = (type(exc).__name__, {})
+
+        with mock.patch.object(database, "is_retryable", noted), \
+                mock.patch.object(lifecycle, "mark_merged", together):
+            threads = [threading.Thread(target=send, args=(name, op)) for name, op in zip(("one", "two"), ops)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+        self.assertNotIn("40P01", refusals)
+        codes = sorted((status, body.get("code")) for status, body in results.values())
+        self.assertIn(codes, ([(200, "ACKNOWLEDGED"), (200, "ACKNOWLEDGED")],
+                              [(200, "ACKNOWLEDGED"), (409, "MERGE_PLAN_CHANGED")]), results)
+        merged = {source: target for (source, target), (status, _) in zip(pairs, (results["one"], results["two"]))
+                  if status == 200}
+        self.assertEqual(self.sql("SELECT order_index, work_id FROM prks.argument_sources WHERE argument_id = %s"
+                                  " ORDER BY order_index", (argument,)),
+                         [{"order_index": i, "work_id": work_id} for i, work_id in enumerate(
+                             (merged.get(pairs[0][0], pairs[0][0]), other, merged.get(pairs[1][0], pairs[1][0])))])
+
     def test_a_merge_without_two_playlists_locks_no_empty_order_scope(self) -> None:
         playlist = playlist_commands.create(self.db, self.ctx, "Queue")
         unfiled = (self.work("S1"), self.work("T1"))

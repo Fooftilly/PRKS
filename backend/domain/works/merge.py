@@ -228,16 +228,18 @@ Cited = tuple[str, Optional[str], str]
 
 
 def _repoint(argument_id: str, before: list[Cited], source_id: str, target_id: str,
-             collapsed: list[tuple[str, str]]) -> tuple[Cited, ...]:
-    """The list with the source's rows on the target; a Work-level row equal to an earlier one collapses."""
+             collapsed: list[tuple[str, str]]) -> tuple[int, ...]:
+    """The positions that stay once the source's rows are the target's: a Work-level row equal to an earlier one collapses."""
     after: list[Cited] = []
-    for work_id, manifestation_id, pages in before:
+    kept: list[int] = []
+    for position, (work_id, manifestation_id, pages) in enumerate(before):
         row = (target_id if work_id == source_id else work_id, manifestation_id, pages)
         if manifestation_id is None and row in after:
             collapsed.append((argument_id, pages))
             continue
         after.append(row)
-    return tuple(after)
+        kept.append(position)
+    return tuple(kept)
 
 
 @dataclass(frozen=True)
@@ -268,9 +270,9 @@ class MergePlan:
     # (argument, pages): Work-level citations of the source that become equal
     # to an earlier one, which collapse.
     citations_collapsed: tuple[tuple[str, str], ...]
-    # (argument, its list now, its list after): each citing Argument's whole
-    # ordered list, rewritten with contiguous positions.
-    citation_lists: tuple[tuple[str, tuple[Cited, ...], tuple[Cited, ...]], ...]
+    # (argument, its list now, the positions that stay): each citing
+    # Argument's whole ordered list.
+    citation_lists: tuple[tuple[str, tuple[Cited, ...], tuple[int, ...]], ...]
     folder: Side
     playlist: Side
     notes: dict[str, Side]                          # "research" / "private" -> bodies ("" when absent)
@@ -433,11 +435,11 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
 
     citing = tuple(str(row["argument_id"]) for row in scope.execute(_CITING, pair))
     collapsed_citations: list[tuple[str, str]] = []
-    citation_lists: list[tuple[str, tuple[Cited, ...], tuple[Cited, ...]]] = []
+    citation_lists: list[tuple[str, tuple[Cited, ...], tuple[int, ...]]] = []
     for argument_id in citing:
         before: list[Cited] = [(c.work_id, c.manifestation_id, c.pages) for c in arguments.citation_rows(scope, argument_id)]
-        after = _repoint(argument_id, before, source_id, target_id, collapsed_citations)
-        citation_lists.append((argument_id, tuple(before), after))
+        kept = _repoint(argument_id, before, source_id, target_id, collapsed_citations)
+        citation_lists.append((argument_id, tuple(before), kept))
 
     def sides(sql: LiteralString, column: str) -> Side:
         found = {str(row["work_id"]): row[column] for row in scope.execute(sql, pair)}
@@ -762,12 +764,8 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     # 1. The source's id is retired.
     lifecycle.mark_merged(scope, source, target)
     # Moving a Version cascades into its pinned citations, so the citing
-    # Arguments are locked first, as every citation list writer does, and the
-    # Works and Versions their lists name before them, as a Work delete does.
+    # Arguments are locked first, as every citation list writer does.
     if plan.citing_arguments:
-        arguments.share_works(scope, [{"work_id": work_id, "manifestation_id": manifestation_id}
-                                      for _, before, _ in plan.citation_lists
-                                      for work_id, manifestation_id, _ in before])
         scope.execute(_LOCK_ARGUMENTS, {"ids": sorted(plan.citing_arguments)}).fetchall()
     # 3. Freeze the inherited values that would change, then move the Versions.
     for manifestation_id, name, value in outcome.frozen:
@@ -794,8 +792,8 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         _advance_all(scope, [roles.Role(target, person, role_type).revision_scope()
                                         for person, role_type in moved_roles])
     if plan.citing_arguments:
-        for argument_id, _, after in plan.citation_lists:
-            arguments.replace_citation_rows(scope, argument_id, after)
+        for argument_id, _, kept in plan.citation_lists:
+            arguments.repoint_citations(scope, argument_id, source, target, kept)
         arguments.advance_sources(scope, sorted(plan.citing_arguments))
     if plan.imported_items:
         scope.execute(_MOVE_IMPORTS, pair)
