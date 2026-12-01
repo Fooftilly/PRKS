@@ -445,6 +445,8 @@
   "tests.e2e.test_modal_lifecycle.ModalLifecycleTests.test_dirty_escape_confirms_and_does_not_fall_through": 4.465,
   "tests.e2e.test_modal_lifecycle.ModalLifecycleTests.test_new_person_create_reopens_blank_and_edit_keeps_existing": 3.359,
   "tests.e2e.test_modal_lifecycle.ModalLifecycleTests.test_pristine_escape_closes_and_restores_focus": 4.286,
+  "tests.e2e.test_named_workspaces.*": 6.0,
+  "tests.e2e.test_named_workspaces.NamedWorkspacesTests.test_save_switch_reload_rename_delete_and_skip_deleted_work": 6.08,
   "tests.e2e.test_offline.*": 5.0,
   "tests.e2e.test_offline.OfflineArgumentCoherenceTests.test_a_rename_reconciles_arguments_and_concepts_but_not_positions": 5.178,
   "tests.e2e.test_offline.OfflineArgumentCoherenceTests.test_argument_create_update_and_delete_invalidate_arguments": 5.794,
