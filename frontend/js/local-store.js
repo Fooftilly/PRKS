@@ -4862,9 +4862,9 @@
             });
         }
 
-        /* `lease` ({owner, until}) marks the claim as one sender's while that
-         * sender keeps renewing it: without Web Locks, another tab may only
-         * recover the claim once `until` has passed. */
+        /* `lease` ({owner, until}) marks the claim as one sender's: without
+         * Web Locks, another tab may only recover the claim once `until` has
+         * passed. */
         function claimOperation(opId, lease) {
             return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
@@ -4893,19 +4893,9 @@
             return getOperation(claim.op_id).then(row => claimHeld(row, claim));
         }
 
-        function renewClaim(claim, until) {
-            return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
-                const row = await request(STORE_OPERATIONS, s => s.get(claim.op_id));
-                if (!claimHeld(row, claim)) { setResult(false); return; }
-                await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { claim_until: until })));
-                setResult(true);
-            });
-        }
-
         /* A syncing row whose lease has lapsed, or that never had one, has no
-         * live sender. */
-        /* Resolves to the live lease deadline when the claim was renewed in
-         * the meantime, else to null. */
+         * live sender. Resolves to the live lease deadline when the row was
+         * claimed again in the meantime, else to null. */
         function recoverLapsedClaim(opId, at) {
             return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
@@ -5267,7 +5257,7 @@
             savePersonGroupFields: savePersonGroupFields,
             setPersonGroupMember: setPersonGroupMember,
             deletePersonGroup: deletePersonGroup,
-            resolveConflict, claimOperation, releaseClaimBeforeDispatch, holdsClaim, renewClaim, recoverLapsedClaim,
+            resolveConflict, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
             markDependentsFailed: markDependentsFailed,
             getOperation: getOperation,
             listOperations: listOperations,

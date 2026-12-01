@@ -201,9 +201,9 @@ async function leaseLapsesDuringSend() {
     b.runtime.stop();
 }
 
-/* The sender renews between the scan that saw its lease lapse and the
- * recovery transaction: the refused recovery still schedules the next check. */
-async function renewalBeforeRecovery() {
+/* Another tab claims the row between the scan that saw its lease lapse and
+ * the recovery transaction: the refused recovery still schedules the next check. */
+async function reclaimBeforeRecovery() {
     const w = world();
     const a = w.tab('A');
     const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
@@ -213,21 +213,52 @@ async function renewalBeforeRecovery() {
     w.clock.now += 3 * MINUTES;
     const b = w.tab('B');
     const recover = b.store.recoverLapsedClaim;
-    let renewed = false;
+    let reclaimed = false;
     b.store.recoverLapsedClaim = async (opId, at) => {
-        if (!renewed) {
-            renewed = true;
-            await a.store.renewClaim(await a.store.getOperation(opId), w.clock.now + 30);
+        if (!reclaimed) {
+            reclaimed = true;
+            await a.store.recoverLapsedClaim(opId, at);
+            await a.store.claimOperation(opId, { owner: 'r-other', until: w.clock.now + 30 });
         }
         return recover(opId, at);
     };
     await wakeSettled(b.runtime);
-    assert.equal(b.calls.length, 0, 'a renewed claim is not recovered');
+    assert.equal(b.calls.length, 0, 'a live claim is not recovered');
     w.clock.now += MINUTES;
     for (let i = 0; i < 150 && b.calls.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal(b.calls.length, 1, 'the renewed lease is checked again when it lapses');
+    assert.equal(b.calls.length, 1, 'the new lease is checked again when it lapses');
     assert.equal(w.sent[1].op_id, op.op_id);
     b.runtime.stop();
+}
+
+/* A live tab whose request never answers gives the claim up at the attempt
+ * deadline, so another tab can send it. */
+async function stalledTransport() {
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
+    try {
+        const w = world();
+        const a = w.tab('A');
+        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+        void a.runtime.wake();
+        await waitFor(() => a.calls.length === 1, 'A sends');
+        await waitFor(async () => (await a.store.getOperation(op.op_id)).status === 'pending',
+            'A gives up the stalled attempt');
+        a.runtime.stop();
+        w.clock.now += MINUTES;
+        const b = w.tab('B');
+        void b.runtime.wake();
+        await waitFor(() => b.calls.length === 1, 'B sends');
+        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id], 'the retry keeps the op_id');
+        a.calls[0].resolve(ok(tagAck));
+        await settle();
+        assert.equal((await b.store.getOperation(op.op_id)).status, 'syncing', "the stalled answer leaves B's claim alone");
+        assert.deepEqual(w.acked, []);
+        b.calls[0].resolve(ok(tagAck));
+        await waitFor(async () => (await b.store.getOperation(op.op_id)) === null, 'B retires its ACK');
+        assert.deepEqual(w.acked, [{ tab: 'B', op_id: op.op_id }]);
+        b.runtime.stop();
+    } finally { globalThis.setTimeout = realSetTimeout; }
 }
 
 async function main() {
@@ -237,7 +268,8 @@ async function main() {
     await lostClaimFailsLate();
     await lockedStartupRecoversAll();
     await leaseLapsesDuringSend();
-    await renewalBeforeRecovery();
+    await reclaimBeforeRecovery();
+    await stalledTransport();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
 

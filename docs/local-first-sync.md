@@ -1210,8 +1210,9 @@ local display snapshot preserves the intent's label after catalog changes.
 Startup recovers interrupted `syncing` rows to pending under the coordinator
 lock, then retries the same ID, and clears `acknowledged` residue a crash left
 behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
-claim carries its runtime as owner and a two-minute lease the sender renews
-every 30 seconds. Another tab recovers a `syncing` row only after its lease
+claim carries its runtime as owner and a two-minute lease. A sender stops
+waiting for its request after 20 seconds, even when the transport stalls, so
+a live sender settles its attempt well within its lease. Another tab recovers a `syncing` row only after its lease
 has lapsed, or when it has none; a sender that lost its claim leaves the row to
 the tab that holds it, so its late ACK or failure changes nothing. Sending waits for an **observed** connectivity
 result. The offline runtime starts in a provisional `online` state and

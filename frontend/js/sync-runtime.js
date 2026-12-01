@@ -40,10 +40,12 @@
         epoch: 'Waiting for the Library to be confirmed.',
     };
     const EPOCH_HEADER = 'PRKS-Library-Epoch';
-    // Longer than a hidden tab's throttled timer interval, so a live sender's
-    // renewal lands before its lease lapses.
+    // The sync POST does not forward its abort signal to the transport, so
+    // the attempt deadline stops the wait instead of the request.
+    const ATTEMPT_MS = 20000;
+    // Well past ATTEMPT_MS plus a hidden tab's throttled timer delay: a live
+    // sender settles its attempt before another tab may recover the claim.
     const CLAIM_LEASE_MS = 120000;
-    const CLAIM_RENEW_MS = 30000;
     function admissionHold(response, data) {
         const code = data && (data.code || data.error);
         if (response.status === 401) return 'signed_out';
@@ -67,7 +69,7 @@
         // no longer signed in here.
         const PERMANENT = ['changed', 'logged_out', 'unbound'];
         let held = null;
-        let running = false, timer = null, recovered = false, leaseTimer = null, renewal = null;
+        let running = false, timer = null, recovered = false, leaseTimer = null;
         const now = deps.now || Date.now;
         // Web Locks make this runtime the only sender; without them every tab
         // sends, and a claim names its sender.
@@ -140,7 +142,7 @@
             recovered = true;
         }
         /* Without Web Locks a syncing row may be another tab's live send. It
-         * is recovered only once its sender stopped renewing its lease. */
+         * is recovered only once its lease has lapsed. */
         async function recoverLapsedClaims() {
             let next = Infinity;
             for (const op of await store.listOperations()) {
@@ -356,24 +358,27 @@
                 }
                 const family = handlers[op.operation];
                 emit();
-                if (owner) renewal = setInterval(() => {
-                    store.renewClaim(op, now() + CLAIM_LEASE_MS).catch(() => {});
-                }, CLAIM_RENEW_MS);
                 try {
                     const controller = new AbortController();
-                    const timeout = setTimeout(() => controller.abort(), 20000);
-                    let response;
+                    let timeout;
+                    const deadline = new Promise((_resolve, reject) => {
+                        timeout = setTimeout(() => {
+                            controller.abort();
+                            reject(new Error('attempt_timeout'));
+                        }, ATTEMPT_MS);
+                    });
+                    let response, data;
                     try {
                         // Sent under the epoch it was made under, never the page's latest.
                         const headers = { 'Content-Type': 'application/json' };
                         if (op.library_epoch) headers[EPOCH_HEADER] = op.library_epoch;
-                        response = await deps.request('/api/sync/operations', {
+                        response = await Promise.race([deps.request('/api/sync/operations', {
                             method: 'POST', headers,
                             body: JSON.stringify(Object.fromEntries(fields.map(k => [k, op[k]]))), signal: controller.signal,
-                        });
+                        }), deadline]);
+                        if (response.status >= 500) throw new Error('server_unavailable');
+                        data = await Promise.race([response.json().catch(() => null), deadline]);
                     } finally { clearTimeout(timeout); }
-                    if (response.status >= 500) throw new Error('server_unavailable');
-                    const data = await response.json().catch(() => null);
                     const heldBy = admissionHold(response, data);
                     if (heldBy) {
                         // An admission refusal proves this attempt never ran,
@@ -419,7 +424,7 @@
                     emit();
                     schedule(backoff + Math.random() * 500);
                     break;
-                } finally { clearInterval(renewal); }
+                }
             }
         }
         /** After an epoch refusal: did a session read find a newer epoch than `op`'s? */
@@ -448,7 +453,7 @@
         }
         return { wake, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, changed() { emit(); void wake(); },
-            stop() { clearTimeout(timer); clearTimeout(leaseTimer); clearInterval(renewal); },
+            stop() { clearTimeout(timer); clearTimeout(leaseTimer); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a
