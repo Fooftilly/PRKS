@@ -41,7 +41,9 @@
     };
     const EPOCH_HEADER = 'PRKS-Library-Epoch';
     // The sync POST does not forward its abort signal to the transport, so
-    // the attempt deadline stops the wait instead of the request.
+    // the attempt deadline stops the wait instead of the request. Lease mode
+    // only: under a Web Lock, giving up the wait would release the lock while
+    // the request is still live.
     const ATTEMPT_MS = 20000;
     // Well past ATTEMPT_MS plus a hidden tab's throttled timer delay: a live
     // sender settles its attempt before another tab may recover the claim.
@@ -367,7 +369,7 @@
                     const controller = new AbortController();
                     let timeout;
                     const deadline = new Promise((_resolve, reject) => {
-                        timeout = setTimeout(() => {
+                        if (owner) timeout = setTimeout(() => {
                             controller.abort();
                             reject(new Error('attempt_timeout'));
                         }, ATTEMPT_MS);

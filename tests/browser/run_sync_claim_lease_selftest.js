@@ -43,12 +43,12 @@ function world() {
     const sent = [];
     const acked = [];
     const reconciled = [];
-    function tab(name) {
+    function tab(name, lock) {
         const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid, now });
         const calls = [];
         const handler = base => Object.assign({}, base,
             { reconcile: async () => { reconciled.push(name); return true; } });
-        const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true, now,
+        const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true, now, lock,
             request: (_path, init) => new Promise((resolve, reject) => {
                 sent.push({ tab: name, op_id: JSON.parse(init.body).op_id });
                 calls.push({ resolve, reject });
@@ -288,6 +288,41 @@ async function oneStalledRequestAtATime() {
     } finally { globalThis.setTimeout = realSetTimeout; }
 }
 
+/* The Web Lock is held while a request is live, however slow: releasing it
+ * would let another tab send the same operation beside it. */
+async function lockHeldThroughSlowRequest() {
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
+    try {
+        const w = world();
+        let held = false;
+        const lock = async fn => {
+            if (held) return undefined;
+            held = true;
+            try { return await fn(); } finally { held = false; }
+        };
+        const a = w.tab('A', lock);
+        const b = w.tab('B', lock);
+        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+        void a.runtime.wake();
+        await waitFor(() => a.calls.length === 1, 'A sends');
+        await new Promise(resolve => realSetTimeout(resolve, 100));
+        for (let i = 0; i < 3; i++) {
+            w.clock.now += 10 * MINUTES;
+            await wakeSettled(b.runtime);
+        }
+        assert.ok(held, 'A keeps the lock while its request is live');
+        assert.equal(b.calls.length, 0, 'B sends nothing beside the live request');
+        assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing');
+        a.calls[0].resolve(ok(tagAck));
+        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+        assert.deepEqual(w.acked, [{ tab: 'A', op_id: op.op_id }]);
+        assert.deepEqual(w.sent.map(s => s.tab), ['A']);
+        a.runtime.stop();
+        b.runtime.stop();
+    } finally { globalThis.setTimeout = realSetTimeout; }
+}
+
 async function main() {
     await liveClaimIsNotTaken();
     await deadClaimIsRecovered();
@@ -298,6 +333,7 @@ async function main() {
     await reclaimBeforeRecovery();
     await stalledTransport();
     await oneStalledRequestAtATime();
+    await lockHeldThroughSlowRequest();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
 
