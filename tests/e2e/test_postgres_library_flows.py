@@ -384,6 +384,36 @@ class WorkMergeRedirectTests(unittest.TestCase):
             return text.trim() !== '' && text.indexOf(t) !== -1;
         }""", arg=WORK_A_TITLE)
 
+    def test_a_merge_from_work_detail_previews_confirms_and_the_old_link_opens_the_kept_file(self):
+        server, page, context = _start(self, seed_library)
+        source, target = server.ids["work_b"], server.ids["work_a"]
+        page.wait_for_function("() => typeof window.prksOpenWorkMerge === 'function'")
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        a._open_details_drawer_if_tiled(page)
+        advanced = page.locator(".work-details-advanced")
+        if advanced.get_attribute("open") is None:
+            advanced.locator("summary").click()
+        page.locator(".merge-work-btn").click()
+        page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
+        page.locator("#work-merge-target-search").fill(WORK_A_TITLE[:8])
+        page.locator('#work-merge-target-results [data-work-id="%s"]' % target).click()
+        summary = page.locator('[data-prks-role="work-merge-summary"]')
+        summary.wait_for()
+        self.assertIn(WORK_A_TITLE, summary.inner_text())
+        for decision in page.locator("#work-merge-modal fieldset[data-merge-choice]").all():
+            decision.locator('input[value="target"]').check()
+        page.locator("#work-merge-confirm-btn:not([disabled])").click()
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("() => document.getElementById('work-merge-modal').classList.contains('hidden')")
+
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("""t => {
+            const root = prksGetFocusedTabContext().root;
+            const text = root ? root.innerText : '';
+            return text.trim() !== '' && text.indexOf(t) !== -1;
+        }""", arg=WORK_A_TITLE)
+
 
 class ResearchAckFenceTests(unittest.TestCase):
     """The ACK says the references are pending while the reindex is held (§8.4).

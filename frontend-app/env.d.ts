@@ -748,6 +748,8 @@ interface PrksVueGlobals {
   prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
+  /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail. */
+  prksOpenWorkMerge?: (work: { id: string, title?: string }, options?: { returnFocus?: HTMLElement | null }) => void
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
   prksCitations?: import('./src/features/citations/session').CitationsBridge
