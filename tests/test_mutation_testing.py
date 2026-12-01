@@ -95,10 +95,13 @@ class MutationTargetTests(unittest.TestCase):
         for target in TARGETS.values():
             for file in () if target.stryker else target.tests:
                 tree = ast.parse((ROOT / file).read_text(encoding="utf-8"))
-                for cls in tree.body:
-                    for fn in cls.body if isinstance(cls, ast.ClassDef) else ():
-                        test_id = f"{file}::{cls.name}::{getattr(fn, 'name', '')}"
-                        if not isinstance(fn, ast.FunctionDef) or test_id in target.deselect:
+                classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+                for cls in classes:
+                    for fn in cls.body:
+                        if not isinstance(fn, ast.FunctionDef):
+                            continue
+                        test_id = f"{file}::{cls.name}::{fn.name}"
+                        if test_id in target.deselect:
                             continue
                         with self.subTest(test=test_id):
                             self.assertFalse(any(
