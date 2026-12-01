@@ -479,6 +479,25 @@ function prksPersonGroupEditNoticeHtml(notice) {
         + `<span data-prks-edit-status-message>${prksEscapeHtml(message)}</span></p>`;
 }
 
+function prksPersonGroupEditNoticeNode(notice) {
+    const conflict = notice.kind === 'conflict';
+    const p = document.createElement('p');
+    p.className = conflict ? 'prks-inline-message' : 'prks-inline-message prks-inline-message--error';
+    p.setAttribute('data-prks-role', 'group-edit-notice');
+    p.setAttribute('data-prks-edit-status', conflict ? 'conflict' : 'error');
+    const marker = document.createElement('span');
+    marker.className = conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger';
+    const dot = document.createElement('span');
+    dot.className = 'prks-status__dot';
+    dot.setAttribute('aria-hidden', 'true');
+    marker.append(dot, conflict ? 'Conflict' : 'Error');
+    const text = document.createElement('span');
+    text.setAttribute('data-prks-edit-status-message', '');
+    text.textContent = String(notice.message || '');
+    p.append(marker, ' ', text);
+    return p;
+}
+
 /* Why Edit did not open, shown under the Edit group button. The region is
  * already mounted, so filling it in place is what screen readers announce. */
 function prksShowPersonGroupEditNotice(ctx, groupId, kind, message) {
@@ -490,7 +509,7 @@ function prksShowPersonGroupEditNotice(ctx, groupId, kind, message) {
         ? Array.from(document.querySelectorAll('#panel-content [data-prks-group-edit-notice]'))
             .find(el => el.getAttribute('data-prks-group-edit-notice') === notice.groupId)
         : null;
-    if (region) region.innerHTML = prksPersonGroupEditNoticeHtml(notice);
+    if (region) region.replaceChildren(prksPersonGroupEditNoticeNode(notice));
     else if (typeof updatePanelContent === 'function') updatePanelContent('details');
 }
 
