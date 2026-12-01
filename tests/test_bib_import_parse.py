@@ -208,6 +208,13 @@ class RisTests(unittest.TestCase):
         self.assertEqual(book.fields, {"title": "The Book", "isbn": "978-0-306-40615-7", "publisher": "Pub",
                                        "location": "London; Paris", "edition": "2", "doc_type": "book"})
         self.assertEqual(book.skipped, ("T2",))
+        for tags, skipped in (("TI  - The Book\nBT  - The Book\n", ()),
+                              ("T1  - The Book\nBT  - Another Book\nBT  - The Book\n", ("BT",))):
+            with self.subTest(tags=tags):
+                book = only(parse_ris(f"TY  - BOOK\n{tags}ER  -\n"))
+                self.assertEqual(book.fields, {"title": "The Book", "doc_type": "book"})
+                self.assertEqual(book.skipped, skipped)
+                self.assertNotIn("container-title", format_csl("W", book.fields, [], video=False))
         chapter = only(parse_ris("TY  - CHAP\nTI  - Ch\nT2  - The Book\nER  -\n"))
         self.assertEqual((chapter.fields["journal"], chapter.fields["doc_type"]), ("The Book", "incollection"))
         self.assertEqual(only(parse_ris("TY  - NONSUCH\nTI  - X\nER  -\n")).fields["doc_type"], "misc")

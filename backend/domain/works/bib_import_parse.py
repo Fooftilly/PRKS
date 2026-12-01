@@ -670,8 +670,12 @@ def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
         else:
             skipped.append(tag)
     book = entry.entry_type in ("BOOK", "EBOOK", "EDBOOK")
-    if book and "title" not in fields and "BT" in values:
-        fields["title"] = values.pop("BT")[0]
+    if book and "BT" in values:
+        # On a book BT is the book's own title, never a container.
+        titles = values.pop("BT")
+        if "title" not in fields:
+            fields["title"] = titles[0]
+        skipped.extend("BT" for title in titles if title != fields["title"])
     for tag in _RIS_JOURNAL_TAGS:
         if tag not in values:
             continue
