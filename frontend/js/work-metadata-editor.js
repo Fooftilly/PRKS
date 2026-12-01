@@ -446,6 +446,8 @@
             if (clean && typeof root.prksVueAcceptWorkMetadataField === 'function') {
                 root.prksVueAcceptWorkMetadataField(ctx, field, text);
             }
+            /* A focused field refuses the correction. */
+            clean = clean && shownText(draft[field]) === text;
         } else {
             const input = panel && panel.querySelector('[data-prks-work-field="' + field + '"]');
             if (input) {

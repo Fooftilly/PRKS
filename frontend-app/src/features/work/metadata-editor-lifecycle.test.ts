@@ -734,6 +734,21 @@ describe('work metadata ACK corrections (#1425)', () => {
     expect((state.observed as { fields: Fields }).fields.title).toEqual({ value: 'Mine', revision: 2 })
   })
 
+  it('leaves the base of a focused field the correction did not reach', async () => {
+    const { ctx, state, deliver } = await openEditor()
+    serverFields = { title: { value: 'Theirs', revision: 3 } }
+    deliver({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    const input = document.querySelector<HTMLInputElement>('[data-prks-work-field="title"]')
+    if (!input) throw new Error('title input missing')
+    input.focus()
+    input.dispatchEvent(new FocusEvent('focus'))
+    await settle()
+    workReads[0]!.resolve({ source: 'server', value: { ...work(), title: 'Theirs' } })
+    await settle()
+    expect(ctx.ui.workMetaDraft?.title).toBe('Mine')
+    expect((state.observed as { fields: Fields }).fields.title).toEqual({ value: 'Mine', revision: 2 })
+  })
+
   it('pairs a correction only with the revisions read before its own answer', async () => {
     const { ctx, state, deliver } = await openEditor()
     type StateRead = { source: string; value: { work_id: string; fields: Fields } }
