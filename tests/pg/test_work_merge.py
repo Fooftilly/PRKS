@@ -482,6 +482,59 @@ class ConcurrencyTests(WorkMergeTestCase):
         self.assertEqual((results["one"][0], results["two"][0]), (200, 200), results)
         self.assertNotIn("40P01", refusals)
 
+    def test_deleting_an_argument_that_pins_a_moving_version_never_deadlocks(self) -> None:
+        from backend.db import database
+
+        source, target = self.work("S"), self.work("T")
+        pinned = self.add_manifestation(source)
+        argument = argument_commands.create(self.db, self.ctx, name="Pins", kind="argument", sources=[
+            {"work_id": source, "manifestation_id": pinned, "pages": ""}])["id"]
+        # A tag only the source has: its revision advances after the Versions move.
+        tag_commands.tag_work(self.db, self.ctx, source, tag_commands.create(self.db, self.ctx, "Only")["id"])
+        op = self.merge_op(source, target)
+        refusals: list[str] = []
+        retryable = database.is_retryable
+        paused, resume = threading.Event(), threading.Event()
+        advance_all = merge._advance_all
+
+        def noted(exc: Exception) -> bool:
+            refusals.append(str(getattr(exc, "sqlstate", "")))
+            return retryable(exc)
+
+        def holding(scope: LibraryScope, scopes: list[tuple[str, str]]) -> None:
+            if not paused.is_set():
+                paused.set()
+                resume.wait(30)
+            advance_all(scope, scopes)
+
+        ctx = self.ctx
+
+        def delete() -> None:
+            try:
+                with self.acting(ctx):
+                    argument_commands.delete(self.db, ctx, argument)
+                results["delete"] = "deleted"
+            except Exception as exc:  # the failure is what the test reports
+                results["delete"] = str(getattr(exc, "sqlstate", "")) or type(exc).__name__
+
+        results: dict[str, Any] = {}
+        with mock.patch.object(database, "is_retryable", noted), \
+                mock.patch.object(merge, "_advance_all", holding):
+            merging = threading.Thread(target=lambda: results.__setitem__("merge", self.send(op)))
+            merging.start()
+            self.assertTrue(paused.wait(30))
+            deleting = threading.Thread(target=delete)
+            deleting.start()
+            try:
+                self.wait_for_lock_waiter()
+            finally:
+                resume.set()
+                merging.join(60)
+                deleting.join(60)
+        self.assertEqual((results["merge"][0], results["delete"]), (200, "deleted"), results)
+        self.assertNotIn("40P01", refusals)
+        self.assertEqual(self.sql("SELECT 1 FROM prks.argument_sources"), [])
+
     def test_a_tag_added_after_the_preview_needs_a_new_preview_and_then_moves(self) -> None:
         source, target = self.work("S"), self.work("T")
         tag = tag_commands.create(self.db, self.ctx, "Late")["id"]

@@ -761,6 +761,10 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     pair = {"source": source, "target": target}
     # 1. The source's id is retired.
     lifecycle.mark_merged(scope, source, target)
+    # Moving a Version cascades into its pinned citations, so the citing
+    # Arguments are locked first, as every citation list writer does.
+    if plan.citing_arguments:
+        scope.execute(_LOCK_ARGUMENTS, {"ids": sorted(plan.citing_arguments)}).fetchall()
     # 3. Freeze the inherited values that would change, then move the Versions.
     for manifestation_id, name, value in outcome.frozen:
         scope_id = json.dumps([manifestation_id, name], separators=(",", ":"))
@@ -786,7 +790,6 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
         _advance_all(scope, [roles.Role(target, person, role_type).revision_scope()
                                         for person, role_type in moved_roles])
     if plan.citing_arguments:
-        scope.execute(_LOCK_ARGUMENTS, {"ids": sorted(plan.citing_arguments)}).fetchall()
         for argument_id, _, after in plan.citation_lists:
             arguments.replace_citation_rows(scope, argument_id, after)
         arguments.advance_sources(scope, sorted(plan.citing_arguments))
