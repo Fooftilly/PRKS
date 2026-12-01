@@ -1083,7 +1083,8 @@ class _InvariantVisitor(ast.NodeVisitor):
 
 
 _ISOLATION_SETTING = re.compile(
-    r"prks\.scope\b|set_config\s*\(\s*'prks\.library_id'|\bSET\s+(?:LOCAL\s+|SESSION\s+)?prks\.library_id\b",
+    r"prks\.scope\b|set_config\s*\(\s*'prks\.library_id'|\bSET\s+(?:LOCAL\s+|SESSION\s+)?prks\.library_id\b"
+    r"|-c\s*prks\.library_id\s*=",
     re.IGNORECASE,
 )
 

@@ -45,7 +45,13 @@ class EmptyDatabaseTestCase(unittest.TestCase):
         self.conninfo = self.harness.conninfo(self.name)
 
     def query(self, statement: str, params: tuple[object, ...] | None = None) -> list[tuple[object, ...]]:
-        with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:
+        return self._query(self.conninfo, statement, params)
+
+    def admin_query(self, statement: str, params: tuple[object, ...] | None = None) -> list[tuple[object, ...]]:
+        return self._query(self.harness.admin_conninfo(self.name), statement, params)
+
+    def _query(self, conninfo: str, statement: str, params: tuple[object, ...] | None) -> list[tuple[object, ...]]:
+        with psycopg.connect(conninfo, autocommit=True) as conn:
             cursor = conn.execute(statement.encode(), params)
             return list(cursor.fetchall()) if cursor.description is not None else []
 
@@ -302,8 +308,7 @@ class MigrateTests(EmptyDatabaseTestCase):
 
     def test_non_empty_databases_are_refused_untouched(self) -> None:
         for setup, cleanup in (
-            # Owned by the role PRKS connects as, which may then create its tables in it.
-            (f"CREATE SCHEMA prks AUTHORIZATION {self.harness.owner}", "DROP SCHEMA prks"),
+            ("CREATE SCHEMA prks", "DROP SCHEMA prks"),
             ("CREATE SCHEMA derived", "DROP SCHEMA derived"),
             ("CREATE SCHEMA library_data", "DROP SCHEMA library_data"),
             ("CREATE TABLE public.precious (v text)", "DROP TABLE public.precious"),
@@ -332,15 +337,17 @@ class MigrateTests(EmptyDatabaseTestCase):
                 "ALTER SUBSCRIPTION foreign_sub SET (slot_name = NONE); DROP SUBSCRIPTION foreign_sub",
             ),
         ):
+            # Only a superuser may create a subscription.
+            run = self.admin_query if setup.startswith("CREATE SUBSCRIPTION") else self.query
             with self.subTest(setup):
-                self.query(setup)
+                run(setup)
                 try:
                     self.assert_refused("foreign_schema", migrate, self.conninfo)
                     self.assertEqual(
                         self.query("SELECT to_regclass('prks.schema_migrations') IS NULL"), [(True,)]
                     )
                 finally:
-                    self.query(cleanup)
+                    run(cleanup)
         self.assertEqual(len(migrate(self.conninfo).applied), len(load_schema_files()))
 
     def test_empty_database_without_public_or_with_old_temp_namespaces_is_initialized(self) -> None:
@@ -358,12 +365,12 @@ class MigrateTests(EmptyDatabaseTestCase):
     def test_a_role_or_session_that_skips_library_isolation_is_refused(self) -> None:
         bypass = f"prks_bypass_{secrets.token_hex(4)}"
         password = secrets.token_hex(16)
-        self.query(
+        self.admin_query(
             sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER BYPASSRLS PASSWORD {}")
             .format(sql.Identifier(bypass), sql.Literal(password))
             .as_string()
         )
-        self.addCleanup(self.query, sql.SQL("DROP ROLE {}").format(sql.Identifier(bypass)).as_string())
+        self.addCleanup(self.admin_query, sql.SQL("DROP ROLE {}").format(sql.Identifier(bypass)).as_string())
         for label, conninfo in (
             ("superuser", self.harness.admin_conninfo(self.name)),
             ("bypassrls", make_conninfo(self.conninfo, user=bypass, password=password)),
@@ -380,7 +387,7 @@ class MigrateTests(EmptyDatabaseTestCase):
         # pg_user_mapping, and the baseline's extensions are trusted.
         role = f"prks_owner_{secrets.token_hex(4)}"
         password = secrets.token_hex(16)
-        self.query(
+        self.admin_query(
             sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER PASSWORD {}")
             .format(sql.Identifier(role), sql.Literal(password))
             .as_string()
@@ -388,21 +395,21 @@ class MigrateTests(EmptyDatabaseTestCase):
 
         def drop_role() -> None:
             ident = sql.Identifier(role)
-            self.query(sql.SQL("REASSIGN OWNED BY {} TO CURRENT_USER").format(ident).as_string())
-            self.query(sql.SQL("DROP OWNED BY {}").format(ident).as_string())
-            self.query(sql.SQL("DROP ROLE {}").format(ident).as_string())
+            self.admin_query(sql.SQL("REASSIGN OWNED BY {} TO CURRENT_USER").format(ident).as_string())
+            self.admin_query(sql.SQL("DROP OWNED BY {}").format(ident).as_string())
+            self.admin_query(sql.SQL("DROP ROLE {}").format(ident).as_string())
 
         self.addCleanup(drop_role)
-        self.query(
+        self.admin_query(
             sql.SQL("ALTER DATABASE {} OWNER TO {}")
             .format(sql.Identifier(self.name), sql.Identifier(role))
             .as_string()
         )
         owner = make_conninfo(self.conninfo, user=role, password=password)
 
-        self.query("CREATE COLLATION public.foreign (provider = builtin, locale = 'C.UTF-8')")
+        self.admin_query("CREATE COLLATION public.foreign (provider = builtin, locale = 'C.UTF-8')")
         self.assert_refused("foreign_schema", migrate, owner)
-        self.query("DROP COLLATION public.foreign")
+        self.admin_query("DROP COLLATION public.foreign")
 
         self.assertEqual(len(migrate(owner).applied), len(load_schema_files()))
         verify_schema(owner)

@@ -311,8 +311,7 @@ class PostgresLibraryStartTests(RootPairingTestCase):
             status, _body, _headers = self.call(port, "DELETE", f"/api/works/{work_id}", None, headers)
             self.assertEqual(status, 200)
             db = self.db(name)
-            self.assertEqual(require(db.query(lambda tx: tx.execute("SELECT count(*) AS n FROM prks.works").fetchone()))["n"],
-                             0)
+            self.assertEqual(fixture_rows(db, "SELECT count(*) AS n FROM prks.works")[0]["n"], 0)
 
     def pdf(self, port: int, path: str) -> bytes:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)

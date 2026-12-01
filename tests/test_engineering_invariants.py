@@ -27,6 +27,7 @@ class EngineeringInvariantTests(unittest.TestCase):
             "connection option": "X = '-c prks.scope=instance'\n",
             "library by set_config": "X = \"SELECT set_config('prks.library_id', %s, true)\"\n",
             "library by SET LOCAL": "X = 'SET LOCAL prks.library_id = 1'\n",
+            "library connection option": "X = '-c prks.library_id=L-a'\n",
         }
         for label, source in cases.items():
             with self.subTest(case=label):

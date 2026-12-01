@@ -109,6 +109,7 @@ class Transaction:
 
     @property
     def transaction_status(self) -> psycopg.pq.TransactionStatus:
+        self._check_open()
         return self._connection.info.transaction_status
 
     def execute(self, query: QueryNoTemplate, params: Params | None = None) -> psycopg.Cursor[DictRow]:

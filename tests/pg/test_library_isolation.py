@@ -87,11 +87,17 @@ def _scope_calls(tree: ast.AST) -> tuple[set[str], int, int]:
     """(reasons named, calls with another argument, ``enter_library`` calls) in one module."""
     reasons: set[str] = set()
     other = libraries = 0
+    aliases = {
+        alias.asname: alias.name
+        for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+        for alias in node.names if alias.asname
+    }
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
         name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        name = aliases.get(name, name)
         if name == "enter_library":
             libraries += 1
         if name not in ("enter_instance_scope", "instance_scope"):
@@ -132,6 +138,15 @@ class InstanceScopeCallersTests(unittest.TestCase):
         self.assertEqual(library_callers, ENTER_LIBRARY_CALLERS)
         used = set().union(*INSTANCE_SCOPE_CALLERS.values())
         self.assertEqual(used, set(InstanceScope), "every reason names a reviewed use")
+
+
+    def test_an_aliased_helper_is_still_counted(self) -> None:
+        source = (
+            "from backend.db.library_isolation import enter_instance_scope as scope, enter_library as bind\n"
+            "scope(tx, InstanceScope.BACKUP)\n"
+            "bind(tx, 'L-a')\n"
+        )
+        self.assertEqual(_scope_calls(ast.parse(source)), ({"BACKUP"}, 0, 1))
 
 
 class PolicySchemaTests(PostgresTestCase):

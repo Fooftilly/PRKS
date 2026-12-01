@@ -212,7 +212,7 @@ Extraction and linearization each run on a watchdog thread, so a case that hangs
 
 ## Library isolation (#1601)
 
-The `tests/pg` harness creates one role per run, `prks_test_<run>_owner`, without `SUPERUSER` or `BYPASSRLS`, makes it the owner of every database it creates and connects as it, so row-level security binds every test as it binds PRKS. The role of `PRKS_TEST_DATABASE_URL` only creates and drops roles and databases. Fixtures that seed rows across Libraries connect with `fixture_conninfo` or call `instance_scope`; product code never does.
+The `tests/pg` harness creates one role per run, `prks_test_<run>_owner`, without `SUPERUSER` or `BYPASSRLS`, makes it the owner of every database it creates and connects as it, so row-level security binds every test as it binds PRKS. The role of `PRKS_TEST_DATABASE_URL` only creates and drops roles and databases. Fixtures that seed rows across Libraries connect with `fixture_conninfo` or call `instance_scope`; product code never does. That scope lasts for the whole connection or transaction, so a statement run there sees every Library and does not test isolation.
 
 `tests/pg/test_library_isolation.py` checks that every `library_id` table forces the one `library_isolation` policy, that a planted wrong predicate cannot read, change or delete another Library's rows, and that each module calling `enter_instance_scope` uses only the reasons `INSTANCE_SCOPE_CALLERS` allows it.
 

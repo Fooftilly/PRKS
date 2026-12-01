@@ -608,8 +608,7 @@ class WorkerStartTests(RootPairingTestCase):
             wait_until(lambda: self.job_state(name, job_id) == "succeeded", "the job to finish")
             self.assertTrue(state["worker"].idle.wait(WAIT))
         self.assertIn("object_maintenance_disabled reason=sqlite_catalogue", "\n".join(logs.output))
-        kinds = self.db(name).query(lambda tx: tx.execute(
-            "SELECT kind FROM prks.jobs WHERE kind LIKE 'objects.%%'").fetchall())
+        kinds = fixture_rows(self.db(name), "SELECT kind FROM prks.jobs WHERE kind LIKE 'objects.%%'")
         self.assertEqual(kinds, [])
         self.assertIsNotNone(LocalFilesystemStorage(root).stat(stored))
         self.assertEqual(self.finish(state), EXIT_OK)
