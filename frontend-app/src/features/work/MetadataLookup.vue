@@ -4,7 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError } from '../../api/http'
 import { LOOKUP_FIELDS, LOOKUP_SERVICES, lookupMetadata, type LookupField, type LookupKind, type LookupResult } from '../../api/metadata-lookup'
-import { lookupRows, type LookupRow } from './metadata-lookup'
+import { lookupRows } from './metadata-lookup'
 
 /**
  * "Look up" for one DOI or ISBN field, and the review of what came back.
@@ -30,12 +30,24 @@ const emit = defineEmits<{
 const busy = ref(false)
 const error = ref('')
 const result = ref<LookupResult | null>(null)
-const rows = ref<LookupRow[]>([])
 const chosen = ref<Set<LookupField>>(new Set())
 let controller: AbortController | null = null
 
 const service = computed(() => LOOKUP_SERVICES[props.kind])
 const label = computed(() => (props.kind === 'doi' ? 'DOI' : 'ISBN'))
+/** The review follows the form: a row shows the field as it is now. */
+const rows = computed(() => result.value
+  ? lookupRows(result.value.fields, props.current, LOOKUP_FIELDS.filter((field) => props.accepts.includes(field)))
+  : [])
+
+// A field typed in after the answer came is no longer chosen: replacing it takes a new choice.
+watch(() => LOOKUP_FIELDS.map((field) => props.current[field] ?? ''), (now, before) => {
+  const next = new Set(chosen.value)
+  LOOKUP_FIELDS.forEach((field, index) => {
+    if (now[index] !== before[index]) next.delete(field)
+  })
+  if (next.size !== chosen.value.size) chosen.value = next
+})
 
 async function run(): Promise<void> {
   if (busy.value || !props.value.trim()) return
@@ -48,9 +60,7 @@ async function run(): Promise<void> {
   try {
     const found = await lookupMetadata(props.kind, props.value, mine.signal)
     if (mine.signal.aborted) return
-    const accepted = LOOKUP_FIELDS.filter((field) => props.accepts.includes(field))
     result.value = found
-    rows.value = lookupRows(found.fields, props.current, accepted)
     chosen.value = new Set(rows.value.filter((row) => row.preselected).map((row) => row.field))
     if (!rows.value.length) error.value = `${service.value.name} found nothing that differs from this file.`
   } catch (caught) {
@@ -90,7 +100,6 @@ function apply(): void {
 
 function close(): void {
   result.value = null
-  rows.value = []
   chosen.value = new Set()
 }
 

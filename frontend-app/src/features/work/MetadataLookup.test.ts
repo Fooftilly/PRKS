@@ -105,6 +105,20 @@ describe('MetadataLookup', () => {
     expect(wrapper.emitted('apply')).toBeUndefined()
   })
 
+  it('shows a field typed in after the answer and no longer chooses it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, FOUND)))
+    const wrapper = mountLookup({ title: '' })
+    await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+    await flushPromises()
+    const title = () => wrapper.get('[data-metadata-lookup-field="title"]')
+    expect((title().get('input').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.setProps({ current: { title: 'Typed meanwhile' } })
+    expect(title().text()).toContain('Now: Typed meanwhile')
+    expect((title().get('input').element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get('[data-metadata-lookup-apply]').trigger('click')
+    expect(wrapper.emitted('apply')?.[0]?.[0]).not.toHaveProperty('title')
+  })
+
   it('shows the server refusal', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(404, { error: 'Crossref has no record of this DOI.', code: 'LOOKUP_NOT_FOUND' })))
     const wrapper = mountLookup()
