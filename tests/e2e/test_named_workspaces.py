@@ -1,4 +1,5 @@
-"""Named workspaces: save, switch, reload, rename, delete, and a deleted Work.
+"""Named workspaces: save, switch, reload, rename, delete, a deleted Work,
+autosave into the open workspace, the cycle shortcut, archive and restore.
 
 Parsing, pruning, naming and the storage operations are proven in Vitest
 (`frontend-app/src/workspace/persisted.test.ts`, `features/workspaces/`) and
@@ -125,13 +126,7 @@ class NamedWorkspacesTests(unittest.TestCase):
         self.save_as(page, "Thesis")
         self.close_dialog(page)
 
-        # Reading: only Work B. Saved from the command palette.
-        person_tab = page.evaluate(
-            "(route) => window.prksWorkspaceSnapshot().tabs.find((t) => t.route === route).id", person
-        )
-        page.evaluate("(id) => window.prksWorkspaceCloseTab(id)", person_tab)
-        page.evaluate("(hash) => prksNavigate(hash)", work_b)
-        self.wait_main(page, work_b)
+        # Reading starts as a copy saved from the command palette, then autosaves to only Work B.
         page.keyboard.press("Control+k")
         page.wait_for_selector("#prks-command-palette:not([hidden])")
         page.locator("#prks-command-palette-input").fill("Saved workspaces")
@@ -143,6 +138,15 @@ class NamedWorkspacesTests(unittest.TestCase):
         )
         self.save_as(page, "Reading")
         self.assertEqual(self.saved_names(page), ["Reading", "Thesis"])
+        self.close_dialog(page)
+        person_tab = page.evaluate(
+            "(route) => window.prksWorkspaceSnapshot().tabs.find((t) => t.route === route).id", person
+        )
+        page.evaluate("(id) => window.prksWorkspaceCloseTab(id)", person_tab)
+        page.evaluate("(hash) => prksNavigate(hash)", work_b)
+        self.wait_main(page, work_b)
+        page.evaluate("() => window.prksFlushWorkspacePersistence()")
+        self.open_dialog(page)
 
         # Switch to Thesis from the dialog.
         page.get_by_role("button", name="Open workspace Thesis").click()
@@ -216,6 +220,93 @@ class NamedWorkspacesTests(unittest.TestCase):
             page, "Opened workspace “Thesis”. Skipped 1 tab whose item was deleted: %s." % WORK_A_TITLE
         )
         page.locator(".prks-tile--main", has_text="%s %s" % (PERSON_FIRST, PERSON_LAST)).first.wait_for()
+
+    def stored_routes(self, page, name):
+        return page.evaluate(
+            """(name) => {
+                const item = window.prksListNamedWorkspaces().find((w) => w.name === name);
+                return item ? window.prksReadNamedWorkspace(item.id).workspace.tabs.map((t) => t.route) : null;
+            }""",
+            name,
+        )
+
+    def cycle(self, page, key):
+        page.locator("body").focus()
+        page.keyboard.press("Control+Alt+" + key)
+
+    def test_autosave_cycle_archive_and_restore(self):
+        server, page = self.start()
+        work_a = "#/works/" + server.ids["work_a"]
+        work_b = "#/works/" + server.ids["work_b"]
+        person = "#/people/" + server.ids["person"]
+
+        page.evaluate("(hash) => prksNavigate(hash)", work_a)
+        self.wait_main(page, work_a)
+        self.open_dialog(page)
+        self.save_as(page, "Alpha")
+        self.save_as(page, "Beta")
+        self.assertEqual(
+            page.locator("#workspaces-modal [aria-current='true']").get_attribute("aria-label"),
+            "Open workspace Beta",
+        )
+        self.close_dialog(page)
+
+        # Changes save into the open workspace, Beta, and leave Alpha alone.
+        page.evaluate("(hash) => prksNavigate(hash)", work_b)
+        self.wait_main(page, work_b)
+        page.evaluate("() => window.prksFlushWorkspacePersistence()")
+        self.assertEqual(self.stored_routes(page, "Beta"), [work_b])
+        self.assertEqual(self.stored_routes(page, "Alpha"), [work_a])
+
+        # Next wraps from Beta to Alpha.
+        self.cycle(page, "BracketRight")
+        self.wait_main(page, work_a)
+        self.assert_notice(page, "Opened workspace “Alpha”.")
+
+        # A tile opened in Alpha is still there after a round trip.
+        page.evaluate("(hash) => prksNavigate(hash, { target: 'tile' })", person)
+        page.wait_for_function("() => window.prksTabContextDebugSnapshot().mountedCount === 2")
+        self.cycle(page, "BracketLeft")
+        self.wait_main(page, work_b)
+        self.assert_notice(page, "Opened workspace “Beta”.")
+        self.cycle(page, "BracketRight")
+        self.wait_main(page, work_a)
+        page.wait_for_function("() => window.prksTabContextDebugSnapshot().mountedCount === 2")
+        self.assertEqual(self.layout(page)["leaves"], [person])
+
+        # The open workspace survives a reload.
+        page.evaluate("() => window.prksFlushWorkspacePersistence()")
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("() => window.__prksWorkspaceReady === true")
+        self.wait_main(page, work_a)
+        page.wait_for_function(
+            """() => document.getElementById('prks-workspaces-btn').getAttribute('aria-label')
+                === 'Saved workspaces (open: Alpha)'"""
+        )
+
+        # Archive Alpha: it leaves the list and the cycle, and keeps its layout.
+        self.open_dialog(page)
+        page.get_by_role("button", name="Archive Alpha").click()
+        page.locator("#workspaces-modal .prks-workspaces__archived summary", has_text="Archived (1)").wait_for()
+        self.assertEqual(self.saved_names(page), ["Beta"])
+        self.close_dialog(page)
+        self.cycle(page, "BracketRight")
+        self.wait_main(page, work_b)
+        self.cycle(page, "BracketRight")
+        self.assert_notice(page, "No other saved workspace to switch to.")
+        self.assertEqual(self.stored_routes(page, "Alpha"), [work_a, person])
+
+        # Restore after a reload.
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function("() => window.__prksWorkspaceReady === true")
+        self.open_dialog(page)
+        page.locator("#workspaces-modal .prks-workspaces__archived summary").click()
+        page.get_by_role("button", name="Restore Alpha").click()
+        page.wait_for_function(
+            "() => document.querySelectorAll('#workspaces-modal .prks-workspaces__name').length === 2"
+        )
+        self.assertEqual(self.saved_names(page), ["Alpha", "Beta"])
+        self.assertEqual(page.locator("#workspaces-modal .prks-workspaces__archived").count(), 0)
 
 
 if __name__ == "__main__":

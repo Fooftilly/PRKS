@@ -18,6 +18,9 @@ export interface NamedWorkspaceSummary {
   readonly name: string
   readonly savedAt: number
   readonly tabCount: number
+  readonly archived: boolean
+  /** The open layout autosaves into this workspace. */
+  readonly active: boolean
 }
 
 export type NamedWorkspaceError =
@@ -40,6 +43,7 @@ export interface NamedWorkspaceStore {
   rename(id: string, name: string): NamedWorkspaceWrite
   duplicate(id: string, name: string): NamedWorkspaceWrite
   remove(id: string): NamedWorkspaceWrite
+  setArchived(id: string, archived: boolean): NamedWorkspaceWrite
   subscribe(listener: () => void): () => void
 }
 
@@ -49,6 +53,9 @@ export interface SwitchDeps {
   /** `current` turns false once a later switch starts; the layout must not commit after that. */
   readonly apply: (layout: PersistedWorkspace, current: () => boolean) => Promise<boolean>
   readonly notice: (message: string) => void
+  readonly activeId: () => string | null
+  /** Pending changes go to the previous active workspace first. */
+  readonly setActive: (id: string | null) => void
 }
 
 export type SwitchOutcome =
@@ -68,6 +75,7 @@ export function browserNamedWorkspaceStore(): NamedWorkspaceStore {
     rename: (id, name) => window.prksRenameNamedWorkspace?.(id, name) ?? UNAVAILABLE,
     duplicate: (id, name) => window.prksDuplicateNamedWorkspace?.(id, name) ?? UNAVAILABLE,
     remove: (id) => window.prksDeleteNamedWorkspace?.(id) ?? UNAVAILABLE,
+    setArchived: (id, archived) => window.prksSetNamedWorkspaceArchived?.(id, archived) ?? UNAVAILABLE,
     subscribe: (listener) => window.prksSubscribeNamedWorkspaces?.(listener) ?? (() => {}),
   }
 }
@@ -102,6 +110,8 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
     },
     apply: async (layout, current) => (await window.prksWorkspaceApplyLayout?.(layout, current)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
+    activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
+    setActive: (id) => window.prksSetActiveNamedWorkspace?.(id),
   }
 }
 
@@ -148,6 +158,8 @@ export function switchedMessage(name: string, skipped: readonly string[]): strin
 }
 
 let latestSwitch = 0
+/** The active workspace before the first of overlapping switches; a cancelled switch returns to it. */
+let activeBeforeSwitch: string | null | undefined
 
 /**
  * Opens a named workspace in place of the current layout. Tabs naming a
@@ -178,10 +190,51 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
     return { status: 'nothing-left' }
   }
   const current = () => run === latestSwitch
+  if (activeBeforeSwitch === undefined) activeBeforeSwitch = deps.activeId()
+  // Nothing may autosave into either workspace while the layout is replaced.
+  deps.setActive(null)
   const applied = await deps.apply(next, current)
   if (!current()) return { status: 'superseded' }
+  deps.setActive(applied ? record.id : activeBeforeSwitch)
+  activeBeforeSwitch = undefined
   if (!applied) return { status: 'cancelled' }
   const skipped = dropped.map((tab) => tabLabel(tab.title))
   deps.notice(switchedMessage(record.name, skipped))
   return { status: 'switched', skipped }
+}
+
+/** Ctrl/Cmd+Alt+] is next and Ctrl/Cmd+Alt+[ is previous; 0 for any other key. */
+export function cycleShortcutDirection(event: KeyboardEvent): 1 | -1 | 0 {
+  if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey) return 0
+  if (event.code === 'BracketRight') return 1
+  if (event.code === 'BracketLeft') return -1
+  return 0
+}
+
+/** The next active saved workspace in list order, wrapping; null when there is none to go to. */
+export function cycleTarget(
+  items: readonly NamedWorkspaceSummary[],
+  activeId: string | null,
+  direction: 1 | -1,
+): NamedWorkspaceSummary | null {
+  const open = items.filter((item) => !item.archived)
+  const at = open.findIndex((item) => item.id === activeId)
+  if (at < 0) return (direction === 1 ? open[0] : open[open.length - 1]) ?? null
+  if (open.length < 2) return null
+  return open[(at + direction + open.length) % open.length] ?? null
+}
+
+export async function cycleNamedWorkspace(
+  direction: 1 | -1,
+  store: NamedWorkspaceStore = browserNamedWorkspaceStore(),
+  deps: SwitchDeps = browserSwitchDeps(),
+): Promise<SwitchOutcome | null> {
+  const items = store.list()
+  const target = cycleTarget(items, deps.activeId(), direction)
+  if (!target) {
+    const saved = items.some((item) => !item.archived)
+    deps.notice(saved ? 'No other saved workspace to switch to.' : 'No saved workspaces yet.')
+    return null
+  }
+  return switchToNamedWorkspace(target.id, deps)
 }

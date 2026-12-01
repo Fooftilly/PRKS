@@ -74,6 +74,8 @@ export interface NamedWorkspace {
   readonly name: string
   /** Epoch milliseconds of the last save or update. */
   readonly savedAt: number
+  /** Absent means active. Archived workspaces are kept but not listed, offered or cycled. */
+  readonly archived?: true
   readonly workspace: PersistedWorkspace
 }
 
@@ -348,8 +350,14 @@ export function isNamedWorkspaceId(value: unknown): value is string {
   return typeof value === 'string' && NAMED_ID_RE.test(value)
 }
 
-export function makeNamedWorkspace(id: string, name: string, workspace: PersistedWorkspace, savedAt: number): NamedWorkspace {
-  return { version: NAMED_WORKSPACE_VERSION, id, name, savedAt, workspace }
+export function makeNamedWorkspace(
+  id: string,
+  name: string,
+  workspace: PersistedWorkspace,
+  savedAt: number,
+  archived = false,
+): NamedWorkspace {
+  return { version: NAMED_WORKSPACE_VERSION, id, name, savedAt, ...(archived ? { archived: true as const } : {}), workspace }
 }
 
 export function parseNamedWorkspace(raw: unknown, checks: PersistedRouteChecks = {}): ParseResult<NamedWorkspace> {
@@ -368,7 +376,8 @@ export function parseNamedWorkspace(raw: unknown, checks: PersistedRouteChecks =
   ) {
     return MALFORMED
   }
+  if (raw.archived !== undefined && raw.archived !== true) return MALFORMED
   const workspace = parsePersistedWorkspace(raw.workspace, checks)
   if (!workspace.ok) return workspace
-  return { ok: true, value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt) }
+  return { ok: true, value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt, raw.archived === true) }
 }

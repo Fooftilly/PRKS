@@ -2,11 +2,16 @@ import { describe, expect, it, vi } from 'vitest'
 import { makeNamedWorkspace, type PersistedWorkspace } from '../../workspace/persisted'
 import {
   browserSwitchDeps,
+  cycleNamedWorkspace,
+  cycleShortcutDirection,
+  cycleTarget,
   duplicateName,
   missingSavedViewRoutes,
   namedWorkspaceErrorMessage,
   switchedMessage,
   switchToNamedWorkspace,
+  type NamedWorkspaceStore,
+  type NamedWorkspaceSummary,
   type SwitchDeps,
 } from './named'
 
@@ -30,12 +35,18 @@ const layout: PersistedWorkspace = {
   mainSplitRatio: 0.6,
 }
 
-function deps(overrides: Partial<SwitchDeps> = {}): SwitchDeps & { notices: string[]; applied: PersistedWorkspace[] } {
+type TestDeps = SwitchDeps & { notices: string[]; applied: PersistedWorkspace[]; active: (string | null)[] }
+
+function deps(overrides: Partial<SwitchDeps> = {}, startActive: string | null = 'ws-before'): TestDeps {
   const notices: string[] = []
   const applied: PersistedWorkspace[] = []
+  const active: (string | null)[] = [startActive]
   return {
     notices,
     applied,
+    active,
+    activeId: () => active[active.length - 1] ?? null,
+    setActive: (id) => active.push(id),
     read: () => makeNamedWorkspace('ws-abcd12', 'Thesis', layout, 1),
     missingRoutes: async () => [],
     apply: async (next) => {
@@ -53,6 +64,7 @@ describe('switchToNamedWorkspace', () => {
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'switched', skipped: [] })
     expect(d.applied).toEqual([layout])
     expect(d.notices).toEqual(['Opened workspace “Thesis”.'])
+    expect(d.active).toEqual(['ws-before', null, 'ws-abcd12'])
   })
 
   it('opens what still exists and reports the tabs it skipped', async () => {
@@ -88,6 +100,13 @@ describe('switchToNamedWorkspace', () => {
     const d = deps({ apply: async () => false })
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
     expect(d.notices).toEqual([])
+    expect(d.active).toEqual(['ws-before', null, 'ws-before'])
+  })
+
+  it('keeps the active workspace when nothing is applied', async () => {
+    const d = deps({ read: () => null })
+    await switchToNamedWorkspace('ws-abcd12', d)
+    expect(d.active).toEqual(['ws-before'])
   })
 })
 
@@ -195,5 +214,51 @@ describe('named workspace copy', () => {
     expect(namedWorkspaceErrorMessage('name_taken', '  Thesis ')).toBe(
       'A workspace named “Thesis” already exists. Choose another name.',
     )
+  })
+})
+
+function summary(id: string, extra: Partial<NamedWorkspaceSummary> = {}): NamedWorkspaceSummary {
+  return { id, name: id, savedAt: 1, tabCount: 1, archived: false, active: false, ...extra }
+}
+
+describe('cycling saved workspaces', () => {
+  const items = [summary('ws-aaaaaa'), summary('ws-bbbbbb', { archived: true }), summary('ws-cccccc'), summary('ws-dddddd')]
+
+  it('moves through active workspaces in list order and wraps', () => {
+    expect(cycleTarget(items, 'ws-aaaaaa', 1)?.id).toBe('ws-cccccc')
+    expect(cycleTarget(items, 'ws-dddddd', 1)?.id).toBe('ws-aaaaaa')
+    expect(cycleTarget(items, 'ws-aaaaaa', -1)?.id).toBe('ws-dddddd')
+  })
+
+  it('starts at an end when no workspace is active', () => {
+    expect(cycleTarget(items, null, 1)?.id).toBe('ws-aaaaaa')
+    expect(cycleTarget(items, 'ws-bbbbbb', -1)?.id).toBe('ws-dddddd')
+  })
+
+  it('has nowhere to go with one or no workspace', () => {
+    expect(cycleTarget([summary('ws-aaaaaa')], 'ws-aaaaaa', 1)).toBeNull()
+    expect(cycleTarget([summary('ws-bbbbbb', { archived: true })], null, 1)).toBeNull()
+  })
+
+  it('reads Ctrl or Cmd with Alt and a bracket key', () => {
+    const key = (init: KeyboardEventInit) => cycleShortcutDirection(new KeyboardEvent('keydown', init))
+    expect(key({ code: 'BracketRight', ctrlKey: true, altKey: true })).toBe(1)
+    expect(key({ code: 'BracketLeft', metaKey: true, altKey: true })).toBe(-1)
+    expect(key({ code: 'BracketRight', ctrlKey: true })).toBe(0)
+    expect(key({ code: 'BracketRight', ctrlKey: true, altKey: true, shiftKey: true })).toBe(0)
+    expect(key({ code: 'KeyK', ctrlKey: true, altKey: true })).toBe(0)
+  })
+
+  it('switches to the target or says why it cannot', async () => {
+    const store = { list: () => items } as unknown as NamedWorkspaceStore
+    const d = deps({ read: (id) => makeNamedWorkspace(id, id, layout, 1) }, 'ws-cccccc')
+    expect(await cycleNamedWorkspace(1, store, d)).toEqual({ status: 'switched', skipped: [] })
+    expect(d.activeId()).toBe('ws-dddddd')
+    const empty = deps()
+    expect(await cycleNamedWorkspace(1, { list: () => [] } as unknown as NamedWorkspaceStore, empty)).toBeNull()
+    expect(empty.notices).toEqual(['No saved workspaces yet.'])
+    const single = deps({}, 'ws-aaaaaa')
+    expect(await cycleNamedWorkspace(-1, { list: () => [summary('ws-aaaaaa')] } as unknown as NamedWorkspaceStore, single)).toBeNull()
+    expect(single.notices).toEqual(['No other saved workspace to switch to.'])
   })
 })

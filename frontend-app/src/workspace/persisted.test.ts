@@ -230,6 +230,13 @@ describe('named workspaces', () => {
     expect(result).toEqual({ ok: true, value: record })
   })
 
+  it('round-trips an archived record and omits the flag when active', () => {
+    const archived = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, true)
+    expect(archived.archived).toBe(true)
+    expect(parseNamedWorkspace(JSON.parse(JSON.stringify(archived)))).toEqual({ ok: true, value: archived })
+    expect('archived' in makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1)).toBe(false)
+  })
+
   it.each([
     ['a bad id', { id: 'nope' }],
     ['an empty name', { name: '  ' }],
@@ -238,6 +245,8 @@ describe('named workspaces', () => {
     ['a time past the last valid date', { savedAt: Number.MAX_SAFE_INTEGER }],
     ['a missing workspace', { workspace: undefined }],
     ['a malformed workspace', { workspace: { version: 1 } }],
+    ['a false archived flag', { archived: false }],
+    ['a string archived flag', { archived: 'yes' }],
   ])('refuses %s', (_label, patch) => {
     const raw = { ...makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1), ...patch }
     expect(parseNamedWorkspace(raw)).toEqual({ ok: false, reason: 'malformed' })

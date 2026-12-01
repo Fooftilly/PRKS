@@ -1202,12 +1202,13 @@ var prksWorkspaceModel = (function(exports) {
 	function isNamedWorkspaceId(value) {
 		return typeof value === "string" && NAMED_ID_RE.test(value);
 	}
-	function makeNamedWorkspace(id, name, workspace, savedAt) {
+	function makeNamedWorkspace(id, name, workspace, savedAt, archived = false) {
 		return {
 			version: 1,
 			id,
 			name,
 			savedAt,
+			...archived ? { archived: true } : {},
 			workspace
 		};
 	}
@@ -1221,11 +1222,12 @@ var prksWorkspaceModel = (function(exports) {
 		const name = normalizeWorkspaceName(raw.name);
 		if (!name || name !== raw.name) return MALFORMED;
 		if (typeof raw.savedAt !== "number" || !Number.isSafeInteger(raw.savedAt) || raw.savedAt < 0 || raw.savedAt > MAX_DATE_MS) return MALFORMED;
+		if (raw.archived !== void 0 && raw.archived !== true) return MALFORMED;
 		const workspace = parsePersistedWorkspace(raw.workspace, checks);
 		if (!workspace.ok) return workspace;
 		return {
 			ok: true,
-			value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt)
+			value: makeNamedWorkspace(raw.id, name, workspace.value, raw.savedAt, raw.archived === true)
 		};
 	}
 	exports.DEFAULT_MAIN_SPLIT_RATIO = DEFAULT_MAIN_SPLIT_RATIO;

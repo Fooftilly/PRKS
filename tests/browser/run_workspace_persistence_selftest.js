@@ -984,7 +984,8 @@ async function run() {
     });
     const savedA = persist.prksSaveNamedWorkspace('  Thesis ', liveA);
     assert('named save ok', savedA.ok && savedA.workspace.name === 'Thesis', JSON.stringify(savedA));
-    assertEq('named save notifies', namedNotices, 1);
+    assertEq('named save notifies for the record and the active link', namedNotices, 2);
+    assertEq('named save becomes active', persist.prksActiveNamedWorkspaceId(), savedA.workspace.id);
     const recordA = persist.prksReadNamedWorkspace(savedA.workspace.id);
     assertEq('named save keeps focus', recordA && recordA.workspace.focusedTabId, 'tab-2');
     assertEq('named save keeps mode', recordA && recordA.workspace.mode, 'tiled');
@@ -1114,6 +1115,68 @@ async function run() {
     const deleted = persist.prksDeleteNamedWorkspace(dup.workspace.id);
     assert('named delete ok', deleted.ok && persist.prksReadNamedWorkspace(dup.workspace.id) === null);
     assertEq('named delete missing', persist.prksDeleteNamedWorkspace(dup.workspace.id).error, 'not_found');
+
+    /* The active workspace follows autosaved changes. */
+    const ACTIVE = persist.PRKS_ACTIVE_WORKSPACE_KEY;
+    assertEq('the last save is active', persist.prksActiveNamedWorkspaceId(),
+        persist.prksListNamedWorkspaces().filter(function (w) { return w.name === 'Another'; })[0].id);
+    persist.prksSetActiveNamedWorkspace(savedA.workspace.id);
+    assertEq('active id is stored', store.getItem(ACTIVE), savedA.workspace.id);
+    const listedActive = persist.prksListNamedWorkspaces().filter(function (w) { return w.active; });
+    assertEq('one listed workspace is active', listedActive.map(function (w) { return w.id; }).join(','), savedA.workspace.id);
+    persist.prksScheduleWorkspacePersistence(liveA);
+    persist.prksFlushWorkspacePersistence();
+    assertEq('autosave writes the active workspace',
+        persist.prksReadNamedWorkspace(savedA.workspace.id).workspace.tabs[1].route, '#/works/W-1');
+    assertEq('autosave leaves other workspaces alone',
+        persist.prksReadNamedWorkspace(savedB.workspace.id).workspace.tabs[0].route, '#/recent');
+    const beforeUnchanged = store.getItem(PREFIX + savedA.workspace.id);
+    persist.prksScheduleWorkspacePersistence(liveB);
+    persist.prksSetActiveNamedWorkspace(savedB.workspace.id);
+    assertEq('pending changes go to the previous active workspace',
+        persist.prksReadNamedWorkspace(savedA.workspace.id).workspace.tabs[0].route, '#/recent');
+    assert('previous workspace changed once', store.getItem(PREFIX + savedA.workspace.id) !== beforeUnchanged);
+    const savedBText = store.getItem(PREFIX + savedB.workspace.id);
+    persist.prksScheduleWorkspacePersistence(liveB);
+    persist.prksFlushWorkspacePersistence();
+    assertEq('an unchanged layout is not rewritten', store.getItem(PREFIX + savedB.workspace.id), savedBText);
+    persist.prksSetActiveNamedWorkspace(null);
+    assertEq('unlinking removes the stored id', store.getItem(ACTIVE), null);
+    persist.prksScheduleWorkspacePersistence(liveA);
+    persist.prksFlushWorkspacePersistence();
+    assertEq('no active workspace, no named write', store.getItem(PREFIX + savedB.workspace.id), savedBText);
+
+    /* A damaged active value is never overwritten; a deleted one ends the link. */
+    store.store[PREFIX + 'ws-hurt0001'] = '{damaged';
+    persist.prksSetActiveNamedWorkspace('ws-hurt0001');
+    persist.prksScheduleWorkspacePersistence(liveB);
+    persist.prksFlushWorkspacePersistence();
+    assertEq('damaged active value kept', store.getItem(PREFIX + 'ws-hurt0001'), '{damaged');
+    assertEq('damaged active value stays linked', persist.prksActiveNamedWorkspaceId(), 'ws-hurt0001');
+    delete store.store[PREFIX + 'ws-hurt0001'];
+    persist.prksScheduleWorkspacePersistence(liveA);
+    persist.prksFlushWorkspacePersistence();
+    assertEq('a deleted active workspace is unlinked', persist.prksActiveNamedWorkspaceId(), null);
+    persist.prksSetActiveNamedWorkspace(savedB.workspace.id);
+    persist.prksDeleteNamedWorkspace(savedB.workspace.id);
+    assertEq('deleting the active workspace unlinks it', persist.prksActiveNamedWorkspaceId(), null);
+
+    /* Archive keeps the record and stops autosave into it. */
+    persist.prksSetActiveNamedWorkspace(savedA.workspace.id);
+    const archivedRes = persist.prksSetNamedWorkspaceArchived(savedA.workspace.id, true);
+    assert('archive ok', archivedRes.ok && archivedRes.workspace.archived === true);
+    assertEq('archiving the active workspace unlinks it', persist.prksActiveNamedWorkspaceId(), null);
+    assertEq('archived record is stored with the flag',
+        JSON.parse(store.getItem(PREFIX + savedA.workspace.id)).archived, true);
+    assert('archived workspace still listed with its flag',
+        persist.prksListNamedWorkspaces().some(function (w) { return w.id === savedA.workspace.id && w.archived; }));
+    assertEq('archived name stays taken', persist.prksSaveNamedWorkspace('thesis', liveB).error, 'name_taken');
+    const renamedArchived = persist.prksRenameNamedWorkspace(savedA.workspace.id, 'Old thesis');
+    assert('rename keeps archived', renamedArchived.ok && renamedArchived.workspace.archived === true);
+    const restoredRes = persist.prksSetNamedWorkspaceArchived(savedA.workspace.id, false);
+    assert('restore ok', restoredRes.ok && restoredRes.workspace.archived === false);
+    assert('restored record drops the flag', !('archived' in JSON.parse(store.getItem(PREFIX + savedA.workspace.id))));
+    assertEq('archive of missing id', persist.prksSetNamedWorkspaceArchived('ws-missing1', true).error, 'not_found');
     stopNamed();
     store.store = Object.create(null);
     persist.prksClearWorkspaceSnapshot();

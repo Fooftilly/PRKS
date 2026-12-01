@@ -54,6 +54,12 @@ interface PrksClassicGlobals {
   prksDuplicateNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
   prksDeleteNamedWorkspace?: (id: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
   prksSubscribeNamedWorkspaces?: (listener: () => void) => () => void
+  prksSetNamedWorkspaceArchived?: (
+    id: string,
+    archived: boolean,
+  ) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  prksActiveNamedWorkspaceId?: () => string | null
+  prksSetActiveNamedWorkspace?: (id: string | null) => void
   /** `api.js`: the routes whose record the server reports deleted. */
   prksWorkspaceMissingRoutes?: (routes: string[]) => Promise<string[]>
   /** `workspace-tabs.js`: replaces the open layout after the leave checks; false when refused. */
@@ -749,6 +755,8 @@ interface PrksVueGlobals {
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
+  prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
+  prksAnyModalOpen?: () => boolean
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
   prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void

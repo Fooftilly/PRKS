@@ -14,6 +14,7 @@
 
     const STORAGE_KEY = 'prks.workspace.v1';
     const NAMED_KEY_PREFIX = 'prks.workspace.named.v1:';
+    const ACTIVE_KEY = 'prks.workspace.active.v1';
     const DEBOUNCE_MS = 200;
 
     function loadWorkspaceModel() {
@@ -31,6 +32,8 @@
     let debounceTimer = null;
     let lastWritten = '';
     let pagehideBound = false;
+    let activeLoaded = false;
+    let activeId = null;
     const namedListeners = new Set();
 
     function warnPersist(code) {
@@ -207,7 +210,31 @@
         } catch (_e) {
             persistDisabled = true;
             warnPersist('write_failed');
+            return;
         }
+        saveToActive(store, valid);
+    }
+
+    function saveToActive(store, layout) {
+        const id = prksActiveNamedWorkspaceId();
+        if (!id) return;
+        const key = namedKey(id);
+        const record = readNamedRaw(store, key);
+        if (!record) {
+            let present = true;
+            try {
+                present = store.getItem(key) != null;
+            } catch (_e) {}
+            /* A damaged value stays in place and is not overwritten; a deleted one ends the link. */
+            if (!present) setActive(store, null);
+            return;
+        }
+        if (record.archived) {
+            setActive(store, null);
+            return;
+        }
+        if (JSON.stringify(record.workspace) === JSON.stringify(layout)) return;
+        writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now()));
     }
 
     function clearTimer() {
@@ -250,11 +277,14 @@
         persistDisabled = false;
         pendingState = null;
         lastWritten = '';
+        activeLoaded = false;
+        activeId = null;
         clearTimer();
         const store = getStorage();
         if (!store) return;
         try {
             store.removeItem(STORAGE_KEY);
+            store.removeItem(ACTIVE_KEY);
         } catch (_e) {}
     }
 
@@ -317,7 +347,47 @@
             name: record.name,
             savedAt: record.savedAt,
             tabCount: record.workspace.tabs.length,
+            archived: !!record.archived,
+            active: record.id === prksActiveNamedWorkspaceId(),
         };
+    }
+
+    function prksActiveNamedWorkspaceId() {
+        if (!activeLoaded) {
+            activeLoaded = true;
+            const store = getStorage();
+            let stored = null;
+            try {
+                stored = store ? store.getItem(ACTIVE_KEY) : null;
+            } catch (_e) {}
+            activeId = model.isNamedWorkspaceId(stored) ? stored : null;
+        }
+        return activeId;
+    }
+
+    function setActive(store, id) {
+        const next = id && model.isNamedWorkspaceId(id) ? id : null;
+        activeLoaded = true;
+        if (activeId === next) return;
+        activeId = next;
+        try {
+            if (next) store.setItem(ACTIVE_KEY, next);
+            else store.removeItem(ACTIVE_KEY);
+        } catch (_e) {
+            warnPersist('active_write_failed');
+        }
+        notifyNamed();
+    }
+
+    /**
+     * Links the open layout to a named workspace, or to none with `null`.
+     * Changes still pending go to the previous link first.
+     */
+    function prksSetActiveNamedWorkspace(id) {
+        const store = getStorage();
+        if (!store) return;
+        prksFlushWorkspacePersistence();
+        setActive(store, id);
     }
 
     function notifyNamed() {
@@ -382,8 +452,12 @@
         return readNamedRaw(store, namedKey(id));
     }
 
-    /** `options.id` updates that workspace with the current layout and keeps its name. */
+    /**
+     * Saves the layout as a new workspace, or with `options.id` updates that one and keeps its name.
+     * Either way the saved workspace becomes the active one that later changes save to.
+     */
     function prksSaveNamedWorkspace(name, state, options) {
+        prksFlushWorkspacePersistence();
         const opened = namedStoreOr();
         if (opened.error) return opened.error;
         const store = opened.store;
@@ -393,14 +467,22 @@
         if (updateId) {
             const existing = prksReadNamedWorkspace(updateId);
             if (!existing) return { ok: false, error: 'not_found' };
-            return writeNamed(store, model.makeNamedWorkspace(existing.id, existing.name, layout, Date.now()));
+            return linked(
+                store,
+                writeNamed(store, model.makeNamedWorkspace(existing.id, existing.name, layout, Date.now()))
+            );
         }
         const clean = model.normalizeWorkspaceName(name);
         if (!clean) return { ok: false, error: 'name_required' };
         if (nameTaken(store, clean, null)) return { ok: false, error: 'name_taken' };
         const id = newNamedId(store);
         if (!id) return { ok: false, error: 'write_failed' };
-        return writeNamed(store, model.makeNamedWorkspace(id, clean, layout, Date.now()));
+        return linked(store, writeNamed(store, model.makeNamedWorkspace(id, clean, layout, Date.now())));
+    }
+
+    function linked(store, result) {
+        if (result.ok) setActive(store, result.workspace.id);
+        return result;
     }
 
     function prksRenameNamedWorkspace(id, name) {
@@ -413,7 +495,7 @@
         if (nameTaken(opened.store, clean, existing.id)) return { ok: false, error: 'name_taken' };
         return writeNamed(
             opened.store,
-            model.makeNamedWorkspace(existing.id, clean, existing.workspace, existing.savedAt)
+            model.makeNamedWorkspace(existing.id, clean, existing.workspace, existing.savedAt, !!existing.archived)
         );
     }
 
@@ -439,8 +521,22 @@
         } catch (_e) {
             return { ok: false, error: 'write_failed' };
         }
+        if (prksActiveNamedWorkspaceId() === id) setActive(opened.store, null);
         notifyNamed();
         return { ok: true };
+    }
+
+    /** Archiving keeps the workspace but hides it from the list, the palette and cycling; the open tabs stay. */
+    function prksSetNamedWorkspaceArchived(id, archived) {
+        const opened = namedStoreOr();
+        if (opened.error) return opened.error;
+        const existing = prksReadNamedWorkspace(id);
+        if (!existing) return { ok: false, error: 'not_found' };
+        if (archived && prksActiveNamedWorkspaceId() === id) prksSetActiveNamedWorkspace(null);
+        return writeNamed(
+            opened.store,
+            model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived)
+        );
     }
 
     function prksSubscribeNamedWorkspaces(listener) {
@@ -476,9 +572,13 @@
         prksRenameNamedWorkspace: prksRenameNamedWorkspace,
         prksDuplicateNamedWorkspace: prksDuplicateNamedWorkspace,
         prksDeleteNamedWorkspace: prksDeleteNamedWorkspace,
+        prksSetNamedWorkspaceArchived: prksSetNamedWorkspaceArchived,
+        prksActiveNamedWorkspaceId: prksActiveNamedWorkspaceId,
+        prksSetActiveNamedWorkspace: prksSetActiveNamedWorkspace,
         prksSubscribeNamedWorkspaces: prksSubscribeNamedWorkspaces,
         PRKS_WORKSPACE_PERSISTENCE_KEY: STORAGE_KEY,
         PRKS_NAMED_WORKSPACE_KEY_PREFIX: NAMED_KEY_PREFIX,
+        PRKS_ACTIVE_WORKSPACE_KEY: ACTIVE_KEY,
         PRKS_WORKSPACE_PERSISTENCE_DEBOUNCE_MS: DEBOUNCE_MS,
     };
 
