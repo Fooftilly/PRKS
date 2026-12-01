@@ -856,6 +856,35 @@ async function run() {
     assertEq('apply moves the URL to Main', applyHarness.hist.getHash(), '#/recent');
     assertEq('apply refuses nothing', await applyHarness.ws.applyLayout(null), false);
 
+    /* A layout whose Main names the same Work still destroys the mounted PDF context. */
+    const pdfRt = require(path.join(rootDir, 'frontend/js/pdf-work-runtime.js'));
+    const realPending = global.prksHasPendingWorkAnnotationSync;
+    const realConfirm = global.confirm;
+    let syncConfirms = 0;
+    global.prksHasPendingWorkAnnotationSync = function () { return true; };
+    global.confirm = function () { syncConfirms += 1; return false; };
+    const sameWorkHarness = makeRealPersistHarness({
+        hash: '#/works/WA',
+        canLeave: function (tabId, nextHash) {
+            const tab = sameWorkHarness.ws.snapshot().tabs.filter(function (t) { return t.id === tabId; })[0];
+            return pdfRt.prksAssessPendingPdfSyncLeave({ lastResolvedRoute: nav.prksParseRoute(tab.route) }, nextHash);
+        },
+    });
+    const sameWork = persist.prksValidateWorkspaceSnapshot({
+        version: 1,
+        tabs: [{ id: 'tab-1', route: '#/works/WA', title: 'The Culture Industry' }],
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.5,
+    });
+    assert('same-Work layout validates', !!sameWork);
+    const sameWorkApplied = await sameWorkHarness.ws.applyLayout(sameWork);
+    global.prksHasPendingWorkAnnotationSync = realPending;
+    global.confirm = realConfirm;
+    assertEq('same-Work apply asks about pending PDF sync', syncConfirms, 1);
+    assertEq('declined PDF sync keeps the workspace', sameWorkApplied, false);
+
     /* Named workspaces share the stored layout model with the autosave. */
     persist.prksClearWorkspaceSnapshot();
     store.store = Object.create(null);

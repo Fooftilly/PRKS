@@ -523,10 +523,6 @@
         function applyLayout(loaded) {
             const next = layoutState(withFreshTabIds(loaded));
             if (!next) return Promise.resolve(false);
-            let nextMainRoute = homeHash;
-            for (let i = 0; i < next.tabs.length; i++) {
-                if (next.tabs[i].id === next.mainTabId) nextMainRoute = next.tabs[i].route;
-            }
             const preflighted = Object.create(null);
 
             function mountedAwaitingLeave() {
@@ -569,7 +565,8 @@
                 const entries = [];
                 for (let i = 0; i < pending.length; i++) {
                     preflighted[pending[i]] = true;
-                    entries.push({ tabId: pending[i], nextHash: nextMainRoute });
+                    /* commitLayout destroys every old context, so no owner keeps its route. */
+                    entries.push({ tabId: pending[i], nextHash: null });
                 }
                 return runLeaves(entries, 'close', commitLayout, { flush: false });
             }
