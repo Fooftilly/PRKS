@@ -103,6 +103,8 @@ class BibtexTests(unittest.TestCase):
             ("{\\\"\\i}", "ï"), ("\\ss{}", "ß"), ("\\o", "ø"), ("a~b", "a b"),
             ("\\emph{x}", "x"), ("\\textbackslash{}x", "\\x"), ("\\textasciitilde{}", "~"),
             ("{\\textbraceleft}", "{"), ("\\{x\\}", "{x}"), ("\\$5", "$5"), ("$x$", "x"),
+            ("Measurement of $\\alpha$ and $\\beta$ decay", "Measurement of \\alpha and \\beta decay"),
+            ("\\textit{in vivo} \\unknown{x}", "in vivo \\unknown{x}"),
         ):
             with self.subTest(written=written):
                 self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
@@ -166,6 +168,12 @@ class RisTests(unittest.TestCase):
             "urldate": "2024-01-02", "abstract": "An abstract wrapped here.", "doc_type": "article",
         })
         self.assertEqual(entry.skipped, ("JO", "KW", "SN", "UR"))
+
+    def test_authors_and_places_keep_their_order_across_tags(self) -> None:
+        entry = only(parse_ris("TY  - GEN\nTI  - T\nAU  - One\nA1  - Two\nAU  - Three\n"
+                               "PP  - Paris\nCY  - London\nPP  - Rome\nER  -\n"))
+        self.assertEqual(entry.fields["author_text"], "One; Two; Three")
+        self.assertEqual(entry.fields["location"], "Paris; London; Rome")
 
     def test_books_and_chapters(self) -> None:
         book = only(parse_ris("TY  - BOOK\nBT  - The Book\nT2  - A Series\nSN  - 978-0-306-40615-7\n"
@@ -236,7 +244,8 @@ def _records(draw: st.DrawFn) -> dict[str, str]:
     record = {"title": draw(_RICH), "doc_type": draw(st.sampled_from(DOC_TYPES))}
     for name in ("year", "publisher", "edition", "journal", "volume", "issue", "pages", "isbn", "abstract"):
         if draw(st.booleans()):
-            record[name] = draw(_RICH)
+            # Within every field's stored limit; Year's is the smallest (50).
+            record[name] = draw(_RICH.filter(lambda t: len(t) <= 50))
     if draw(st.booleans()):
         record["author_text"] = "; ".join(draw(st.lists(_NAME, min_size=1, max_size=3)))
     if draw(st.booleans()):

@@ -9,7 +9,8 @@ for is listed in :attr:`ParsedEntry.skipped` rather than dropped unseen.
 
 BibTeX text is read as TeX: braces group, ``\\&`` and the other escapes
 ``bibtex_format`` writes are their characters, accents are combined
-characters, and whitespace runs are one space. ``url`` and ``doi`` are
+characters, styling commands give their text, a command PRKS does not know
+is kept as written, and whitespace runs are one space. ``url`` and ``doi`` are
 verbatim. Name lists (``author``) and place lists (``location``,
 ``address``) are split at ``and`` outside braces and stored ``;``-separated,
 as ``author_text`` and ``location`` are.
@@ -138,6 +139,13 @@ _ACCENTS = {
     ".": "\u0307", "c": "\u0327", "v": "\u030c", "u": "\u0306", "H": "\u030b", "k": "\u0328",
     "r": "\u030a", "d": "\u0323", "b": "\u0331",
 }
+# Commands that only style their argument: the argument is the text.
+_FORMAT_COMMANDS = frozenset({
+    "emph", "textit", "textbf", "textsc", "texttt", "textrm", "textsf", "textup", "textsl", "textmd",
+    "textnormal", "mbox", "hbox", "mkbibquote", "mkbibemph", "enquote", "uppercase", "lowercase",
+    "MakeUppercase", "MakeLowercase", "NoCaseChange", "protect", "relax", "url", "nolinkurl",
+    "it", "bf", "sc", "tt", "rm", "sf", "em", "normalfont",
+})
 _ESCAPED = set("&#$%_{}")
 _COMMAND_RE = re.compile(r"[A-Za-z]+")
 _SPACE_RE = re.compile(r"[ \t\r\n\f\v]+")
@@ -163,6 +171,23 @@ def _accent_argument(raw: str, i: int) -> tuple[str, int]:
     return "", i
 
 
+def _group_end(raw: str, start: int) -> Optional[int]:
+    """The index of the brace closing the group opened at ``start``; None when none opens there."""
+    if not raw.startswith("{", start):
+        return None
+    depth = 0
+    i = start
+    while i < len(raw):
+        if raw[i] == "\\":
+            i += 2
+            continue
+        depth += {"{": 1, "}": -1}.get(raw[i], 0)
+        if depth == 0:
+            return i
+        i += 1
+    return None
+
+
 def _tex_text(raw: str, *, keep_paragraphs: bool) -> str:
     """Plain text of a TeX field value."""
     out: list[str] = []
@@ -186,6 +211,15 @@ def _tex_text(raw: str, *, keep_paragraphs: bool) -> str:
                 letter, after = _accent_argument(raw, after)
                 out.append(unicodedata.normalize("NFC", letter[:1] + _ACCENTS[name]) + letter[1:]
                            if letter else "")
+                i = after
+                continue
+            if command and name not in _SYMBOL_COMMANDS and name not in _FORMAT_COMMANDS:
+                # Kept as written: a command PRKS cannot show is not deleted.
+                out.append("\\" + name)
+                close = _group_end(raw, after)
+                if close is not None:
+                    out.append("{" + _tex_text(raw[after + 1:close], keep_paragraphs=False) + "}")
+                    after = close + 1
                 i = after
                 continue
             if command:
@@ -549,19 +583,17 @@ class _RisEntry:
 def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
     fields: dict[str, str] = {"doc_type": _RIS_DOC_TYPES.get(entry.entry_type, "misc")}
     skipped: list[str] = []
-    authors: list[str] = []
-    places: list[str] = []
+    authors = [value for tag, value in entry.tags if tag in ("AU", "A1")]
+    places = [value for tag, value in entry.tags if tag in ("CY", "PP")]
     key = ""
     values: dict[str, list[str]] = {}
     for tag, value in entry.tags:
         values.setdefault(tag, []).append(value)
     for tag, found in values.items():
         first = found[0]
-        if tag in ("AU", "A1"):
-            authors.extend(found)
-        elif tag in ("CY", "PP"):
-            places.extend(found)
-        elif tag in ("TI", "T1"):
+        if tag in ("AU", "A1", "CY", "PP"):
+            continue
+        if tag in ("TI", "T1"):
             if "title" in fields:
                 skipped.append(tag)
             else:
