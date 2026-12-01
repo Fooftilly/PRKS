@@ -15563,12 +15563,23 @@
           "value": {
             "title": "Value",
             "type": "string"
+          },
+          "target_value": {
+            "title": "Target Value",
+            "type": "string"
+          },
+          "choice": {
+            "description": "Optional choice name; ``target`` lets the Version inherit ``target_value``.",
+            "title": "Choice",
+            "type": "string"
           }
         },
         "required": [
           "manifestation_id",
           "field",
-          "value"
+          "value",
+          "target_value",
+          "choice"
         ],
         "type": "object"
       },
@@ -15789,11 +15800,16 @@
             ],
             "title": "Field",
             "type": "string"
+          },
+          "target_value": {
+            "title": "Target Value",
+            "type": "string"
           }
         },
         "required": [
           "manifestation_id",
-          "field"
+          "field",
+          "target_value"
         ],
         "type": "object"
       },
@@ -23963,17 +23979,7 @@
               ],
               "type": "string"
             },
-            "description": "One answer per name in the preview's ``choices``; ``both`` joins the two notes.",
-            "propertyNames": {
-              "enum": [
-                "folder",
-                "playlist",
-                "status",
-                "author_text",
-                "note:research",
-                "note:private"
-              ]
-            },
+            "description": "One answer per name in the preview's ``choices``; ``both`` joins the two notes. A frozen Version value's ``choice`` may also be answered: ``target`` lets the Version inherit the target's value, ``source`` (the default) keeps its own.",
             "title": "Choices",
             "type": "object"
           }

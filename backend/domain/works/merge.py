@@ -231,10 +231,13 @@ class MergePlan:
     target_id: str
     # Moved to the target (§10.4 step 3), with their Assets and Manifestation-scoped roles.
     manifestation_ids: tuple[str, ...]
-    # (Manifestation, field, value): inherited values written as overrides before the move.
-    frozen: tuple[tuple[str, str, str], ...]
-    # (Manifestation, field): the source's value is empty, so the Version will show the target's.
-    shows_target: tuple[tuple[str, str], ...]
+    # (Manifestation, field, source value, target value): inherited values that
+    # change with the move, written as overrides unless the user lets the
+    # Version inherit the target's (:func:`version_choice`).
+    frozen: tuple[tuple[str, str, str, str], ...]
+    # (Manifestation, field, target value): the source's value is empty, so the
+    # Version will show the target's.
+    shows_target: tuple[tuple[str, str, str], ...]
     asset_count: int
     manifestation_role_count: int
     tags_added: tuple[str, ...]
@@ -375,8 +378,8 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
     pair = {"source": source_id, "target": target_id}
 
     manifestations = scope.execute(_MANIFESTATIONS, {"work_id": source_id}).fetchall()
-    frozen: list[tuple[str, str, str]] = []
-    shows_target: list[tuple[str, str]] = []
+    frozen: list[tuple[str, str, str, str]] = []
+    shows_target: list[tuple[str, str, str]] = []
     for row in manifestations:
         for name in ("title", "abstract"):
             if row[name] is not None:
@@ -385,9 +388,9 @@ def prepare(scope: LibraryScope, source_id: str, target_id: str) -> MergePlan:
             if inherited == after:
                 continue
             if inherited:
-                frozen.append((str(row["id"]), name, inherited))
+                frozen.append((str(row["id"]), name, inherited, after))
             else:
-                shows_target.append((str(row["id"]), name))
+                shows_target.append((str(row["id"]), name, after))
     counts = scope.execute(_COUNTS, {"work_id": source_id}).fetchone()
     assert counts is not None
 
@@ -553,9 +556,11 @@ def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
         "versions": {
             "moved": len(plan.manifestation_ids), "files": plan.asset_count,
             "version_credits": plan.manifestation_role_count,
-            "frozen": [{"manifestation_id": mid, "field": name, "value": value}
-                       for mid, name, value in plan.frozen],
-            "shows_target": [{"manifestation_id": mid, "field": name} for mid, name in plan.shows_target],
+            "frozen": [{"manifestation_id": mid, "field": name, "value": value, "target_value": after,
+                        "choice": version_choice(mid, name)}
+                       for mid, name, value, after in plan.frozen],
+            "shows_target": [{"manifestation_id": mid, "field": name, "target_value": after}
+                             for mid, name, after in plan.shows_target],
         },
         "tags": {"added": [{"id": tag, "name": tags.get(tag, "")} for tag in plan.tags_added],
                  "collapsed": [{"id": tag, "name": tags.get(tag, "")} for tag in plan.tags_collapsed]},
@@ -577,6 +582,11 @@ def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
     }
 
 
+def version_choice(manifestation_id: str, name: str) -> str:
+    """The optional choice that lets a moved Version inherit the target's ``name``."""
+    return f"version:{manifestation_id}:{name}"
+
+
 def check_choices(choices: object) -> dict[str, str]:
     """The choices, shaped; raises ``ValueError`` for an unknown name or answer."""
     return lifecycle_rules.canonical_merge_choices(choices)
@@ -589,6 +599,7 @@ def check_choices(choices: object) -> dict[str, str]:
 class Outcome:
     """What the merge leaves on the target."""
 
+    frozen: tuple[tuple[str, str, str], ...]        # (Manifestation, field, value) to write
     folder_id: Optional[str]
     playlist_id: Optional[str]
     notes: dict[str, str]
@@ -625,7 +636,9 @@ def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
                                      "target_work_id": plan.target_id, "note": kind}) from None
     status = plan.status.source if "status" in plan.choices and choices["status"] == "source" \
         else plan.status.target
-    return Outcome(folder_id=pick("folder", plan.folder), playlist_id=pick("playlist", plan.playlist),
+    frozen = tuple((mid, name, value) for mid, name, value, _ in plan.frozen
+                   if choices.get(version_choice(mid, name), "source") == "source")
+    return Outcome(frozen=frozen, folder_id=pick("folder", plan.folder), playlist_id=pick("playlist", plan.playlist),
                    notes=notes, status=status, author_text=pick("author_text", plan.author_text))
 
 
@@ -733,7 +746,7 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     # 1. The source's id is retired.
     lifecycle.mark_merged(scope, source, target)
     # 3. Freeze the inherited values that would change, then move the Versions.
-    for manifestation_id, name, value in plan.frozen:
+    for manifestation_id, name, value in outcome.frozen:
         scope_id = json.dumps([manifestation_id, name], separators=(",", ":"))
         revisions.lock(scope, MANIFESTATION_FIELD_SCOPE_TYPE, scope_id)
         scope.execute(_FREEZE[name], {"manifestation_id": manifestation_id, "value": value})

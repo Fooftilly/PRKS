@@ -23,6 +23,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 WRITERS: dict[str, dict[str, str]] = {
     "work_tags": {
         "backend/domain/organization/links.py": "the Work-Tag boundary advances the scope with the write",
+        "backend/domain/works/merge.py": "a Work merge advances each target link it moves and tombstones the source",
     },
     "folder_tags": {
         "backend/domain/organization/links.py": "the Folder-Tag boundary advances the scope with the write",
@@ -36,6 +37,7 @@ WRITERS: dict[str, dict[str, str]] = {
     },
     "argument_sources": {
         "backend/domain/research/arguments.py": "the citation list advances its one scope with the write",
+        "backend/domain/works/merge.py": "a Work merge re-points citations and advances each citing list",
     },
     "argument_target_positions": {
         "backend/domain/research/arguments.py": "the target list advances its one scope with the write",

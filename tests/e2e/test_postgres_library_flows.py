@@ -17,6 +17,8 @@ worker. They are deterministic: each waits on an observable state
 - Research-ACK fence: a Research Note's ACK carries ``research_refs`` and
   fences the cached Research Graph; the Concept the note now names lists the
   Work once the worker's ``research.reindex_work`` has run.
+- Work merge: after a merge through the API, opening the merged-away id
+  moves the route to the Work it was merged into.
 """
 from __future__ import annotations
 
@@ -357,6 +359,27 @@ class ProcessingQueueTests(unittest.TestCase):
         with page.expect_event("close", timeout=10000):
             page.close(run_before_unload=True)
         self.assertEqual(dialogs, [])
+
+class WorkMergeRedirectTests(unittest.TestCase):
+    def test_the_old_link_of_a_merged_work_opens_the_work_it_was_merged_into(self):
+        server, page, context = _start(self, seed_library)
+        source, target = server.ids["work_b"], server.ids["work_a"]
+        page.wait_for_function("() => typeof prksMergedWorkTarget === 'function' && !!window.prksSync")
+        preview = _api(page, "POST", "/api/works/%s/merge-preview" % source, {"target_work_id": target})
+        self.assertEqual(preview["status"], 200, preview)
+        merged = _api(page, "POST", "/api/works/%s/merge" % source, {
+            "target_work_id": target, "plan_token": preview["body"]["plan_token"],
+            "choices": {name: "target" for name in preview["body"]["choices"]}})
+        self.assertEqual(merged["status"], 200, merged)
+
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("""id => {
+            const projection = prksGetFocusedTabContext().getResource('workRouteProjection');
+            return !!projection && projection.workId === id && projection.availability === 'ready';
+        }""", arg=target)
+        page.wait_for_function("t => document.body.innerText.indexOf(t) !== -1", arg=WORK_A_TITLE)
+
 
 class ResearchAckFenceTests(unittest.TestCase):
     """The ACK says the references are pending while the reindex is held (§8.4).

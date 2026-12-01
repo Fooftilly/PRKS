@@ -162,6 +162,9 @@ MERGE_CHOICES: dict[str, frozenset[str]] = {
     "note:research": frozenset({"source", "target", "both"}),
     "note:private": frozenset({"source", "target", "both"}),
 }
+# A moved Version keeps its inherited value ("source", the default) or inherits the target's.
+_VERSION_CHOICE = re.compile(r"^version:MF-([0-9A-F]{8}|[0-9A-F]{32}):(title|abstract)$")
+_VERSION_ANSWERS = frozenset({"source", "target"})
 _WORK_ID = re.compile(r"^W-[0-9A-F]{32}$")
 _PLAN_TOKEN = re.compile(r"^[0-9a-f]{64}$")
 
@@ -172,7 +175,9 @@ def canonical_merge_choices(choices: object) -> dict[str, str]:
         raise ValueError("INVALID_ENVELOPE")
     out: dict[str, str] = {}
     for name, value in choices.items():
-        if name not in MERGE_CHOICES or not isinstance(value, str) or value not in MERGE_CHOICES[name]:
+        answers = _VERSION_ANSWERS if isinstance(name, str) and _VERSION_CHOICE.fullmatch(name) \
+            else MERGE_CHOICES.get(name, frozenset())
+        if not isinstance(value, str) or value not in answers:
             raise ValueError("INVALID_ENVELOPE")
         out[name] = value
     return out

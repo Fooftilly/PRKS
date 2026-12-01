@@ -493,9 +493,11 @@ class WorkMergeRequest(BaseModel):
 
     target_work_id: str
     plan_token: str = Field(description="The preview's ``plan_token``.")
-    choices: dict[MergeChoiceName, Literal["source", "target", "both"]] = Field(
+    choices: dict[str, Literal["source", "target", "both"]] = Field(
         default_factory=dict,
-        description="One answer per name in the preview's ``choices``; ``both`` joins the two notes.")
+        description="One answer per name in the preview's ``choices``; ``both`` joins the two notes. "
+                    "A frozen Version value's ``choice`` may also be answered: ``target`` lets the Version "
+                    "inherit the target's value, ``source`` (the default) keeps its own.")
 
 
 class MergeWorkRef(BaseModel):
@@ -511,6 +513,8 @@ class MergeFrozenValue(BaseModel):
     manifestation_id: str
     field: Literal["title", "abstract"]
     value: str
+    target_value: str
+    choice: str = Field(description="Optional choice name; ``target`` lets the Version inherit ``target_value``.")
 
 
 class MergeShownValue(BaseModel):
@@ -518,6 +522,7 @@ class MergeShownValue(BaseModel):
 
     manifestation_id: str
     field: Literal["title", "abstract"]
+    target_value: str
 
 
 class MergeVersions(BaseModel):

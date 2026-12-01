@@ -3814,6 +3814,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         if (stale()) return;
                     }
                 }
+                const mergedInto = typeof prksMergedWorkTarget === 'function'
+                    ? prksMergedWorkTarget(workId, offlineWork && offlineWork.value) : null;
+                if (mergedInto && typeof prksNavigate === 'function') {
+                    prksNavigate('#/works/' + encodeURIComponent(mergedInto), { replace: true, tabId: ctx.tabId });
+                    return;
+                }
                 workDeleted = liveDeleted ||
                     (typeof prksPendingWorkDeletions === 'function' &&
                         prksPendingWorkDeletions(workOps).has(workId));

@@ -378,8 +378,9 @@ class PlanTests(MergeTestCase):
         self.assertEqual((plan.source_id, plan.target_id), (source, target))
         self.assertEqual(set(plan.manifestation_ids), {self.primary(source), own_title})
         # The inherited title is frozen; the empty inherited abstract cannot be.
-        self.assertEqual(plan.frozen, ((self.primary(source), "title", "Source title"),))
-        self.assertEqual(set(plan.shows_target), {(self.primary(source), "abstract"), (own_title, "abstract")})
+        self.assertEqual(plan.frozen, ((self.primary(source), "title", "Source title", "Target title"),))
+        self.assertEqual(set(plan.shows_target), {(self.primary(source), "abstract", "Target abstract"),
+                                                  (own_title, "abstract", "Target abstract")})
         self.assertEqual((plan.tags_added, plan.tags_collapsed), ((only_source,), (shared,)))
         self.assertEqual(plan.roles_moved, ((moved, "Editor"),))
         self.assertEqual(plan.roles_collapsed, ((same, "Author"),))

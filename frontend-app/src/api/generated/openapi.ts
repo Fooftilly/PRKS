@@ -3513,12 +3513,19 @@ export interface components {
         };
         MergeFrozenValue: {
             /**
+             * Choice
+             * @description Optional choice name; ``target`` lets the Version inherit ``target_value``.
+             */
+            choice: string;
+            /**
              * Field
              * @enum {string}
              */
             field: "title" | "abstract";
             /** Manifestation Id */
             manifestation_id: string;
+            /** Target Value */
+            target_value: string;
             /** Value */
             value: string;
         };
@@ -3587,6 +3594,8 @@ export interface components {
             field: "title" | "abstract";
             /** Manifestation Id */
             manifestation_id: string;
+            /** Target Value */
+            target_value: string;
         };
         MergeSides: {
             /** Source */
@@ -6271,7 +6280,7 @@ export interface components {
         WorkMergeRequest: {
             /**
              * Choices
-             * @description One answer per name in the preview's ``choices``; ``both`` joins the two notes.
+             * @description One answer per name in the preview's ``choices``; ``both`` joins the two notes. A frozen Version value's ``choice`` may also be answered: ``target`` lets the Version inherit the target's value, ``source`` (the default) keeps its own.
              */
             choices?: {
                 [key: string]: "source" | "target" | "both";

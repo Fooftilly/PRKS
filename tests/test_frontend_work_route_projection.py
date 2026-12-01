@@ -52,6 +52,9 @@ class WorkRouteProjectionContractTests(unittest.TestCase):
         self.assertIn("sourcePrepared: true", body)
         self.assertIn("ctx.setEntity('work', null)", body)
         self.assertIn("prksWorkOpenShouldRecord(internalRefresh, offlineWork.value)", body)
+        redirect_at = body.index("prksMergedWorkTarget(workId, offlineWork && offlineWork.value)")
+        self.assertLess(redirect_at, publish_at)
+        self.assertLess(redirect_at, body.index("void prksRecordWorkOpened(offlineWork.value)"))
         self.assertIn("void prksRecordWorkOpened(offlineWork.value)", body)
         self.assertNotIn("await prksRecordWorkOpened(", body)
         for helper in (
@@ -153,6 +156,7 @@ class WorkRouteProjectionContractTests(unittest.TestCase):
         self.assertIn("features/work/panel-session", main)
         built = _BUILT.read_text(encoding="utf-8")
         for name in (
+            "prksMergedWorkTarget",
             "prksProjectWorkRoute",
             "prksPublishWorkRouteProjection",
             "prksReplaceWorkRoutePlacement",

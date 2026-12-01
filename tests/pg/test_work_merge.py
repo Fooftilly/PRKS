@@ -54,6 +54,10 @@ class WorkMergeTestCase(MergeTestCase):
             "target_work_id": target, "plan_token": plan_token or preview["plan_token"],
             "choices": self.answers(preview) if choices is None else choices})
 
+    def primary(self, work_id: str) -> str:
+        return str(self.sql("SELECT primary_manifestation_id AS m FROM prks.works WHERE id = %s",
+                            (work_id,))[0]["m"])
+
     def rows(self, table: str, column: str, work_id: str) -> list[dict[str, Any]]:
         return self.sql(f"SELECT * FROM prks.{table} WHERE {column} = %s", (work_id,))
 
@@ -164,6 +168,34 @@ class MergeWritesTests(WorkMergeTestCase):
         work_commands.mark_opened(self.db, self.ctx, source)
         self.merge(source, target, plan_token=token)
         self.assertIsNotNone(require(work_commands.detail(self.db, self.ctx, target))["last_opened_at"])
+
+    def test_a_target_value_a_moved_version_will_show_needs_a_new_preview(self) -> None:
+        for field, target_title, target_fields, edit in (
+                ("abstract", "S", {"abstract": "A"}, {"abstract": "B"}),
+                ("title", "T", {}, {"title": "Renamed"})):
+            with self.subTest(field=field):
+                source, target = self.work("S"), self.work(target_title, **target_fields)
+                stale = self.preview(source, target)
+                self.assertEqual(len(stale["versions"]["frozen"] + stale["versions"]["shows_target"]), 1)
+                work_commands.update_metadata(self.db, self.ctx, target, edit)
+                before = self.snapshot()
+                status, result = self.merge_refused(source, target, plan_token=stale["plan_token"])
+                self.assertEqual((status, result["code"]), (409, "MERGE_PLAN_CHANGED"))
+                self.assertEqual(self.snapshot(), before)
+
+    def test_a_moved_version_keeps_its_inherited_value_unless_the_user_lets_it_inherit_the_targets(self) -> None:
+        source, target = self.work("Source title"), self.work("Target title")
+        kept, inherits = sorted((self.primary(source), self.add_manifestation(source)))
+        preview = self.preview(source, target)
+        frozen = {entry["manifestation_id"]: entry for entry in preview["versions"]["frozen"]}
+        self.assertEqual({mid: (e["value"], e["target_value"]) for mid, e in frozen.items()},
+                         {kept: ("Source title", "Target title"), inherits: ("Source title", "Target title")})
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {frozen[inherits]["choice"]: "target"})
+        titles = {row["id"]: row["title"] for row in self.rows("manifestations", "work_id", target)}
+        self.assertEqual((titles[kept], titles[inherits]), ("Source title", None))
+        self.assertEqual(self.revision(merge.MANIFESTATION_FIELD_SCOPE_TYPE, json.dumps([inherits, "title"],
+                                                                                         separators=(",", ":"))), 0)
 
     def test_every_deferred_table_is_refused_until_it_exists(self) -> None:
         # A credit collision needs manifestation_credit_overrides (#60 Slice K).
@@ -408,3 +440,9 @@ class RouteTests(WorkMergeTestCase):
 
         with self.assertRaises(AccessRefused):
             work_commands.merge_preview(self.db, self.reader_context(), source, target)
+        token = self.preview(source, target)["plan_token"]
+        before = self.snapshot()
+        with self.assertRaises(AccessRefused):
+            work_commands.merge_works(self.db, self.reader_context(), source, target, token, {})
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(len(self.rows("works", "id", source)), 1)

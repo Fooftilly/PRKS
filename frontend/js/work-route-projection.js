@@ -108,6 +108,17 @@ var prksWorkRoute = (function(exports) {
 		}));
 	}
 	/** Genuine foreground open only. internalRefresh must not record another open. */
+	/**
+	* The Work a merged-away route id now reads as, or null. The read of a
+	* merged-away id answers with the target and `merged_from`; the route then
+	* moves to the target instead of projecting a Work of another id.
+	*/
+	function mergedWorkTarget(workId, workValue) {
+		if (!workValue || typeof workValue !== "object") return null;
+		const { id, merged_from: mergedFrom } = workValue;
+		if (mergedFrom !== workId || typeof id !== "string" || !id || id === workId) return null;
+		return id;
+	}
 	function workOpenShouldRecord(internalRefresh, workValue) {
 		return !internalRefresh && !!workValue;
 	}
@@ -117,10 +128,12 @@ var prksWorkRoute = (function(exports) {
 	* The Vue application does not import this module. No Vue mount, Pinia, or Vue Router.
 	*/
 	var root = globalThis;
+	root.prksMergedWorkTarget = mergedWorkTarget;
 	root.prksProjectWorkRoute = projectWorkRoute;
 	root.prksPublishWorkRouteProjection = publishWorkRouteProjection;
 	root.prksReplaceWorkRoutePlacement = replaceWorkRoutePlacement;
 	root.prksWorkOpenShouldRecord = workOpenShouldRecord;
+	exports.mergedWorkTarget = mergedWorkTarget;
 	exports.projectWorkRoute = projectWorkRoute;
 	exports.publishWorkRouteProjection = publishWorkRouteProjection;
 	exports.replaceWorkRoutePlacement = replaceWorkRoutePlacement;

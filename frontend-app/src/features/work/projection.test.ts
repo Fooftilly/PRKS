@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  mergedWorkTarget,
   projectWorkRoute,
   publishWorkRouteProjection,
   replaceWorkRoutePlacement,
@@ -230,6 +231,23 @@ describe('work open recording', () => {
     expect(workOpenShouldRecord(false, null)).toBe(false)
     const projection = projectWorkRoute(input({ workId: 'w1', recordOpen: true }))
     expect(projection.recordOpen).toBe(true)
+  })
+})
+
+describe('merged-away route ids', () => {
+  const source = 'W-' + 'A'.repeat(32)
+  const target = 'W-' + 'B'.repeat(32)
+
+  it('moves the route to the Work the old id was merged into', () => {
+    expect(mergedWorkTarget(source, { id: target, merged_from: source })).toBe(target)
+  })
+
+  it('keeps every other read on its own route', () => {
+    expect(mergedWorkTarget(source, { id: source })).toBeNull()
+    expect(mergedWorkTarget(source, { id: target })).toBeNull()
+    expect(mergedWorkTarget(source, { id: target, merged_from: 'W-' + 'C'.repeat(32) })).toBeNull()
+    expect(mergedWorkTarget(source, { id: source, merged_from: source })).toBeNull()
+    expect(mergedWorkTarget(source, null)).toBeNull()
   })
 })
 
