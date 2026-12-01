@@ -76,6 +76,20 @@ def _code_text(suffix: str, text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(prefixes))
 
 
+def _read_set_errors(code: str, tracked: list[str]) -> list[str]:
+    errors = [
+        f"code names {path}, which the read sets do not cover"
+        for path in tracked
+        if (path in code or path.rsplit("/", 1)[-1] in code) and docs_only.is_approved_markdown(path)
+    ]
+    errors.extend(
+        f"READ_MARKDOWN_FILES lists {path}, which is not tracked Markdown"
+        for path in sorted(docs_only.READ_MARKDOWN_FILES)
+        if path not in tracked
+    )
+    return errors
+
+
 def _git(root: Path, *args: str) -> str:
     result = subprocess.run(  # nosec B603,B607 - fixture git, shell=False
         ["git", *args],
@@ -298,20 +312,27 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
         for script in ("run_tests.py", "prks_app.py", "Dockerfile", "docker-compose.yml"):
             texts.append(_code_text(Path(script).suffix, (ROOT / script).read_text(encoding="utf-8")))
         code = "\n".join(texts)
-        tracked = _git(ROOT, "ls-files", "-z", "--", "*.md").split("\0")
-        named = set()
-        for path in filter(None, tracked):
-            basename = path.rsplit("/", 1)[-1]
-            if path in code or basename in code:
-                named.add(path)
-                with self.subTest(named=path):
-                    self.assertFalse(is_approved_markdown(path))
-        for path in sorted(READ_MARKDOWN_FILES):
-            with self.subTest(listed=path):
-                self.assertIn(path, named, "listed file is missing or no code names it")
+        tracked = [path for path in _git(ROOT, "ls-files", "-z", "--", "*.md").split("\0") if path]
+        self.assertEqual(_read_set_errors(code, tracked), [])
         for name in sorted(READ_MARKDOWN_NAMES):
             with self.subTest(name=name):
                 self.assertIn(name, code)
+
+    def test_a_listed_file_that_code_finds_by_glob_needs_no_name_in_code(self):
+        # The unit runner asks for an opened file to be listed; a folder
+        # reader has no literal name to point at.
+        tracked = ["docs/found-by-glob.md", "docs/named.md"]
+        with mock.patch.object(docs_only, "READ_MARKDOWN_FILES", frozenset({"docs/found-by-glob.md"})):
+            self.assertEqual(_read_set_errors('open("docs/other.txt")', tracked), [])
+            self.assertEqual(
+                _read_set_errors('open("docs/named.md")', tracked),
+                ["code names docs/named.md, which the read sets do not cover"],
+            )
+        with mock.patch.object(docs_only, "READ_MARKDOWN_FILES", frozenset({"docs/gone.md"})):
+            self.assertEqual(
+                _read_set_errors("", tracked),
+                ["READ_MARKDOWN_FILES lists docs/gone.md, which is not tracked Markdown"],
+            )
 
     def test_audited_config_git_changes_fail_closed(self):
         cases = (
