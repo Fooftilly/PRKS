@@ -54,6 +54,10 @@ class WorkMergeTestCase(MergeTestCase):
             "target_work_id": target, "plan_token": plan_token or preview["plan_token"],
             "choices": self.answers(preview) if choices is None else choices})
 
+    def cited(self, *rows: tuple[str, str]) -> list[dict[str, Any]]:
+        """Work-level citations, ``(work, pages)`` in list order."""
+        return [{"work_id": work_id, "manifestation_id": None, "pages": pages} for work_id, pages in rows]
+
     def acting(self, ctx: Any) -> Any:
         from tests import acting_context
 
@@ -201,10 +205,6 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual((titles[kept], titles[inherits]), ("Source title", None))
         self.assertEqual(self.revision(merge.MANIFESTATION_FIELD_SCOPE_TYPE, json.dumps([inherits, "title"],
                                                                                          separators=(",", ":"))), 0)
-
-    def cited(self, *rows: tuple[str, str]) -> list[dict[str, Any]]:
-        """Work-level citations, ``(work, pages)`` in list order."""
-        return [{"work_id": work_id, "manifestation_id": None, "pages": pages} for work_id, pages in rows]
 
     def test_a_citation_added_after_the_preview_needs_a_new_preview(self) -> None:
         source, target = self.work("S"), self.work("T")
@@ -534,6 +534,67 @@ class ConcurrencyTests(WorkMergeTestCase):
         self.assertEqual((results["merge"][0], results["delete"]), (200, "deleted"), results)
         self.assertNotIn("40P01", refusals)
         self.assertEqual(self.sql("SELECT 1 FROM prks.argument_sources"), [])
+
+    def test_deleting_another_work_the_same_argument_cites_never_deadlocks(self) -> None:
+        from backend.db import database
+
+        source, target, other = self.work("S"), self.work("T"), self.work("Other")
+        argument = argument_commands.create(self.db, self.ctx, name="Cites", kind="argument",
+                                            sources=self.cited((source, "1"), (other, "2")))["id"]
+        # A tag only the source has: its revision advances after the Arguments are held.
+        tag_commands.tag_work(self.db, self.ctx, source, tag_commands.create(self.db, self.ctx, "Only")["id"])
+        op = self.merge_op(source, target)
+        refusals: list[str] = []
+        retryable = database.is_retryable
+        paused, resume = threading.Event(), threading.Event()
+        advance_all = merge._advance_all
+
+        def noted(exc: Exception) -> bool:
+            refusals.append(str(getattr(exc, "sqlstate", "")))
+            return retryable(exc)
+
+        def holding(scope: LibraryScope, scopes: list[tuple[str, str]]) -> None:
+            if not paused.is_set():
+                paused.set()
+                resume.wait(30)
+            advance_all(scope, scopes)
+
+        results: dict[str, Any] = {}
+
+        def send(name: str, data: dict[str, Any]) -> None:
+            try:
+                results[name] = self.send(data)
+            except Exception as exc:  # the failure is what the test reports
+                results[name] = (type(exc).__name__, {})
+
+        with mock.patch.object(database, "is_retryable", noted), \
+                mock.patch.object(merge, "_advance_all", holding):
+            merging = threading.Thread(target=send, args=("merge", op))
+            merging.start()
+            self.assertTrue(paused.wait(30))
+            deleting = threading.Thread(target=send, args=("delete", self.envelope("DELETE_WORK", other, {})))
+            deleting.start()
+            try:
+                self.wait_for_lock_waiter()
+            finally:
+                resume.set()
+                merging.join(60)
+                deleting.join(60)
+        self.assertEqual((results["merge"][0], results["delete"][0]), (200, 200), results)
+        self.assertNotIn("40P01", refusals)
+        self.assertEqual([(row["work_id"], row["pages"]) for row in self.rows("argument_sources", "argument_id", argument)],
+                         [(target, "1")])
+
+    def test_a_merge_without_two_playlists_locks_no_empty_order_scope(self) -> None:
+        playlist = playlist_commands.create(self.db, self.ctx, "Queue")
+        unfiled = (self.work("S1"), self.work("T1"))
+        one = (self.work("S2"), self.work("T2"))
+        playlist_commands.add_item(self.db, self.ctx, playlist, one[0])
+        for source, target in (unfiled, one):
+            self.merge(source, target)
+        self.assertEqual(self.sql("SELECT scope_id FROM prks.entity_revisions WHERE scope_type = %s AND scope_id = ''",
+                                  (playlists.ORDER_SCOPE_TYPE,)), [])
+        self.assertEqual(self.rows("playlist_items", "work_id", one[1])[0]["playlist_id"], playlist)
 
     def test_a_tag_added_after_the_preview_needs_a_new_preview_and_then_moves(self) -> None:
         source, target = self.work("S"), self.work("T")

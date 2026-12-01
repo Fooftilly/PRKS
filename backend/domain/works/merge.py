@@ -762,8 +762,12 @@ def _write(scope: LibraryScope, plan: MergePlan, outcome: Outcome) -> None:
     # 1. The source's id is retired.
     lifecycle.mark_merged(scope, source, target)
     # Moving a Version cascades into its pinned citations, so the citing
-    # Arguments are locked first, as every citation list writer does.
+    # Arguments are locked first, as every citation list writer does, and the
+    # Works and Versions their lists name before them, as a Work delete does.
     if plan.citing_arguments:
+        arguments.share_works(scope, [{"work_id": work_id, "manifestation_id": manifestation_id}
+                                      for _, before, _ in plan.citation_lists
+                                      for work_id, manifestation_id, _ in before])
         scope.execute(_LOCK_ARGUMENTS, {"ids": sorted(plan.citing_arguments)}).fetchall()
     # 3. Freeze the inherited values that would change, then move the Versions.
     for manifestation_id, name, value in outcome.frozen:

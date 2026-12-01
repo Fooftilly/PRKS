@@ -415,7 +415,7 @@ def hold_for_works(scope: LibraryScope, work_ids: Sequence[str], desired: str) -
     by id, before either step, so two such commands never wait on each
     other's Playlists in opposite orders.
     """
-    affected = sorted({work_playlist(scope, work_id) for work_id in work_ids} | {desired} - {""})
+    affected = sorted(({work_playlist(scope, work_id) for work_id in work_ids} | {desired}) - {""})
     for playlist_id in affected:
         lock(scope, playlist_id)
     revisions.lock_many(scope, [(ORDER_SCOPE_TYPE, playlist_id) for playlist_id in affected])
