@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksEditStatus from '../../components/PrksEditStatus.vue'
+import type { EditStatus } from '../../components/edit-status'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -18,7 +20,7 @@ const { actionBusy, actionBlocked, resetPending, withBusy } = usePlaylistPending
 const rootEl = ref<HTMLElement | null>(null)
 const draft = ref<PlaylistFieldDraft>({ title: '', description: '', original_url: '' })
 const fieldBaseline = ref<PlaylistFieldDraft>({ title: '', description: '', original_url: '' })
-const status = ref('')
+const status = ref<EditStatus | null>(null)
 const addQuery = ref('')
 const addStatus = ref('')
 const addOpen = ref(false)
@@ -59,10 +61,13 @@ function alertMessage(message: string, title: string): void {
   if (typeof alert === 'function') void alert(message, title)
 }
 
+function refusal(result: PlaylistSaveResult): EditStatus | null {
+  return result.ok || !result.message ? null : { kind: result.kind ?? 'error', message: result.message }
+}
+
 function report(result: PlaylistSaveResult | void, title: string): void {
   if (!result || result.ok) return
-  if (title === 'Save') status.value = result.message
-  else alertMessage(result.message, title)
+  alertMessage(result.message, title)
 }
 
 function isRenaming(id: string): boolean {
@@ -92,7 +97,7 @@ watch(
     draft.value = { ...session }
     fieldBaseline.value = { ...session }
     intents?.pinEditBase(playlist.value.id, session)
-    status.value = ''
+    status.value = null
     addStatus.value = ''
     addQuery.value = ''
     addOpen.value = false
@@ -208,7 +213,7 @@ function viewStill(identity: { id: string; generation: number; editSession: numb
 function onCancel(): void {
   const id = playlist.value?.id
   if (!id) return
-  status.value = ''
+  status.value = null
   intents?.cancelEdit(id)
 }
 
@@ -217,12 +222,13 @@ async function onSave(): Promise<void> {
   const identity = viewIdentity()
   if (!current || !identity) return
   if (!draft.value.title.trim()) {
-    status.value = 'Title is required.'
+    status.value = { kind: 'error', message: 'Title is required.' }
     return
   }
   const draftSnapshot = { ...draft.value }
   const baselineSnapshot = { ...fieldBaseline.value }
   await withBusy('save', async () => {
+    status.value = null
     submitted.value = draftSnapshot
     let result: PlaylistSaveResult | undefined
     try {
@@ -231,8 +237,7 @@ async function onSave(): Promise<void> {
       if (submitted.value === draftSnapshot) submitted.value = null
     }
     if (!viewStill(identity) || !result) return
-    if (!result.ok) status.value = result.message
-    else status.value = ''
+    status.value = refusal(result)
   })
 }
 
@@ -466,7 +471,7 @@ function onAddBlur(): void {
             Save
           </PrksButton>
         </div>
-        <p id="prks-playlist-edit-status" class="meta-row meta-row--spaced" aria-live="polite">{{ status }}</p>
+        <PrksEditStatus id="prks-playlist-edit-status" :status="status" />
       </div>
       <div v-if="editing" class="doc-meta-card prks-playlist-detail__add">
         <h3>Add video</h3>

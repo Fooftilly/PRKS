@@ -1087,9 +1087,9 @@ async function saveGroup(device, tab, name, choose) {
     }
     if (!result.ok) {
         const code = refusal && refusal.prksLocalStoreCode;
-        if (result.message === 'Could not save' && code !== 'pending_elsewhere' && code !== 'scope_busy') throw refusal;
+        if (result.reason === 'save_failed' && code !== 'pending_elsewhere' && code !== 'scope_busy') throw refusal;
         await assertQueueUnchanged(device, EDITORS.group, before);
-        if (result.message === 'Changed elsewhere') return 'changed elsewhere';
+        if (result.reason === 'changed_elsewhere') return 'changed elsewhere';
         return code === 'scope_busy' ? 'busy' : 'pending elsewhere';
     }
     device.groupTabs[tab] = null;

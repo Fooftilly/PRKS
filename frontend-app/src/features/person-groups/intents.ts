@@ -1,4 +1,5 @@
 import type { InjectionKey } from 'vue'
+import type { EditStatus } from '../../components/edit-status'
 import type { PersonGroupFieldDraft } from './types'
 
 /** Owning TabContext fields Person Group intents need. Not a second route model. */
@@ -24,6 +25,7 @@ export interface PersonGroupIntentOwner {
 export interface PersonGroupSaveResult {
   ok: boolean
   quiet?: boolean
+  kind?: EditStatus['kind']
   message?: string
 }
 
@@ -39,7 +41,7 @@ export interface PersonGroupIntents {
   memberSession(): number
   capturedBaseline(groupId: string): PersonGroupFieldDraft | null
   save(groupId: string, draft: PersonGroupFieldDraft, baseline: PersonGroupFieldDraft, session: number): Promise<PersonGroupSaveResult>
-  remove(groupId: string, session: number): Promise<void>
+  remove(groupId: string, session: number): Promise<PersonGroupSaveResult>
   bindChrome(): void
   indexChrome(): { query: string; expandedIds: string[] }
   writeIndexChrome(query: string, expandedIds: readonly string[]): void
@@ -121,14 +123,14 @@ export function browserPersonGroupIntents(owner: PersonGroupIntentOwner | null |
 
     async save(groupId, draft, baseline, session) {
       const save = window.savePersonGroupEditor
-      if (typeof save !== 'function') return { ok: false, message: 'Could not save this group.' }
+      if (typeof save !== 'function') return { ok: false, kind: 'error', message: 'Could not save this group.' }
       return save(owner, groupId, draft, baseline, session)
     },
 
     async remove(groupId, session) {
       const remove = window.deletePersonGroupEditor
-      if (typeof remove !== 'function') return
-      await remove(owner, groupId, session)
+      if (typeof remove !== 'function') return { ok: false, kind: 'error', message: 'Could not delete this group.' }
+      return (await remove(owner, groupId, session)) ?? { ok: true, quiet: true }
     },
 
     bindChrome() {

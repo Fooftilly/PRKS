@@ -1,4 +1,5 @@
 import type { InjectionKey } from 'vue'
+import type { EditStatus } from '../../components/edit-status'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
 import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
@@ -39,6 +40,8 @@ export interface PlaylistSaveToken {
 
 export interface PlaylistSaveResult {
   ok: boolean
+  /** Set on a refusal the form shows: `conflict` when another edit got there first. */
+  kind?: EditStatus['kind']
   message: string
 }
 
@@ -256,8 +259,8 @@ export function browserPlaylistIntents(
       const token: PlaylistSaveToken = { session, cancelled: false }
       owner.ui.playlistSaves = [...(owner.ui.playlistSaves ?? []), token]
       const accepted = () => !token.cancelled
-      const refused = (message: string): PlaylistSaveResult => {
-        if (sessionCurrent()) return { ok: false, message }
+      const refused = (message: string, kind: EditStatus['kind'] = 'error'): PlaylistSaveResult => {
+        if (sessionCurrent()) return { ok: false, kind, message }
         // The form that would show the refusal is gone: say so, never drop the draft silently.
         const alert = window.prksAlertMessage
         if (typeof alert === 'function') void alert(message, 'Playlist changes not saved')
@@ -290,17 +293,19 @@ export function browserPlaylistIntents(
           if (sessionCurrent() && owner.ui) owner.ui.playlistStale = playlistId
           return refused(
             'This playlist changed in another tab or on another device after you started editing. Cancel and edit it again to see the current version.',
+            'conflict',
           )
         }
         try {
           await update(playlistId, edits.changes, { base: edits.base, still: accepted })
         } catch (err) {
           // The form does not show the other session's unsent edit; Cancel rereads it.
-          const elsewhere = (err as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode === 'pending_elsewhere'
-          if (elsewhere && sessionCurrent() && owner.ui) {
+          const code = (err as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode
+          if (code === 'pending_elsewhere' && sessionCurrent() && owner.ui) {
             owner.ui.playlistStale = playlistId
           }
-          return refused(messageOf(err, 'Could not save this playlist.'))
+          const conflict = code === 'pending_elsewhere' || code === 'entity_deleted'
+          return refused(messageOf(err, 'Could not save this playlist.'), conflict ? 'conflict' : 'error')
         }
       } finally {
         release()

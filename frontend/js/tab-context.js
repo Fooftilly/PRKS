@@ -53,6 +53,7 @@
             personWorksEditing: false,
             personGroupEditing: false,
             personGroupMembersEditing: false,
+            personGroupEditNotice: null,
             personGroupIndex: { query: '', expandedIds: [] },
             playlistEditing: false,
             playlistRename: {},
@@ -77,6 +78,7 @@
         ui.personWorksEditing = false;
         ui.personGroupEditing = false;
         ui.personGroupMembersEditing = false;
+        ui.personGroupEditNotice = null;
         ui.playlistEditing = false;
         ui.playlistRename = {};
         ui.argumentEditing = false;

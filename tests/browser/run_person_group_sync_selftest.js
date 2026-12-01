@@ -982,7 +982,9 @@ async function aFailedPinIsTakenAgainOnTheNextSave() {
         failing = true;
         const refused = await globalThis.savePersonGroupEditor(r, "PG-R", next, shown, r.ui.personGroupEditSession);
         assert.equal(refused && refused.ok, false, "a Save that cannot pin is refused");
-        assert.ok(alerts.some(m => m.indexOf("cannot be edited offline yet") !== -1));
+        assert.match(refused.message, /cannot be edited offline yet/);
+        assert.equal(refused.kind, "error", "shown inline as an error");
+        assert.deepEqual(alerts, [], "with no modal");
         /* Readable now (from the cache after a disconnect, say): the same
          * Save pins again against what the form showed and goes through. */
         failing = false;
@@ -1041,8 +1043,10 @@ async function aGroupDeletedElsewhereSaysSo() {
             const shown = d.ui.personGroupFieldBaseline;
             const refused = await globalThis.savePersonGroupEditor(d, "PG-D", next, shown, d.ui.personGroupEditSession);
             assert.equal(refused && refused.ok, false, where + ": the Save is refused");
-            assert.ok(alerts.some(m => m.indexOf("was deleted") !== -1), where + ": it says the group was deleted");
-            assert.ok(!alerts.some(m => m.indexOf("offline") !== -1), where + ": not that it is offline");
+            assert.match(refused.message, /was deleted/, where + ": it says the group was deleted");
+            assert.doesNotMatch(refused.message, /offline/, where + ": not that it is offline");
+            assert.equal(refused.kind, "conflict", where + ": shown inline as a conflict");
+            assert.deepEqual(alerts, [], where + ": with no modal");
             assert.deepEqual(await store.listOperations(), [], where + ": nothing is queued");
         }
     } finally {
@@ -1098,7 +1102,8 @@ async function aRefusedSaveReopensOnTheOtherTabsEdit() {
         const refused = await globalThis.savePersonGroupEditor(y, "PG-O", rename("From Y"),
             y.ui.personGroupFieldBaseline, y.ui.personGroupEditSession);
         assert.equal(refused && refused.ok, false, "tab Y's Save is refused");
-        assert.ok(alerts.some(m => m.indexOf("unsent change") !== -1), "and says another tab has an unsent change");
+        assert.match(refused.message, /unsent change/, "and says another tab has an unsent change");
+        assert.equal(refused.kind, "conflict", "shown inline as a conflict");
         assert.equal(y.ui.personGroupStale, undefined, "the refusal needs no server reread");
         assert.deepEqual((await rowsFor(store, "SET_PERSON_GROUP_FIELD")).map(r => r.payload.value), ["From X"]);
 
@@ -1201,7 +1206,8 @@ async function aSaveUsesTheRevisionsPinnedWhenEditOpened() {
             { name: "Group B", description: "mine", parent_id: "", parent_name: "" },
             c.ui.personGroupFieldBaseline, c.ui.personGroupEditSession);
         assert.equal(refused && refused.ok, false, "an unknown base refuses the changed field");
-        assert.match(alerts.join(" "), /changed in another tab/);
+        assert.match(refused.message, /changed in another tab/);
+        assert.equal(refused.kind, "conflict");
         assert.deepEqual((await store2.listOperations()).filter(r => r.entity_id === "PG-B"), [],
             "nothing is queued for a field whose base is unknown");
         const renamed = await globalThis.savePersonGroupEditor(c, "PG-B",
@@ -1247,9 +1253,11 @@ async function aSaveUsesTheRevisionsPinnedWhenEditOpened() {
         globalThis.openPersonGroupEdit(c);
         assert.equal(c.ui.personGroupEditing, false, "Edit does not open on the held version");
         assert.equal(c.ui.personGroupFieldBaseline, null, "and captures no baseline");
-        await until(() => alerts.length > alertsBefore);
-        assert.equal(alerts.length, alertsBefore + 1, "the user is told why Edit did not open");
-        assert.match(alerts[alerts.length - 1], /could not load the current version/);
+        await until(() => !!c.ui.personGroupEditNotice);
+        assert.equal(c.ui.personGroupEditNotice.groupId, "PG-B", "the user is told why Edit did not open");
+        assert.match(c.ui.personGroupEditNotice.message, /could not load the current version/);
+        assert.equal(c.ui.personGroupEditNotice.kind, "conflict");
+        assert.equal(alerts.length, alertsBefore, "beside the Edit button, not in a modal");
 
         reachable = true;
         const painted = nextPaint();
@@ -1259,6 +1267,7 @@ async function aSaveUsesTheRevisionsPinnedWhenEditOpened() {
         globalThis.prksOfflineReadEntity = serverRead;
         assert.equal(c.ui.personGroupStale, null, "the stale mark is spent");
         assert.equal(c.ui.personGroupEditing, true, "and Edit then opens");
+        assert.equal(c.ui.personGroupEditNotice, null, "and the notice is spent");
         assert.equal(c.ui.personGroupFieldBaseline.description, "from A", "on the current version");
         globalThis.closePersonGroupEdit(c);
 
@@ -1321,7 +1330,9 @@ async function aRefusedGroupUpdateDoesNotLeaveTheTypedParent() {
             ctx.ui.personGroupEditSession);
         assert.equal(result && result.ok, false, "a busy field save is refused");
         assert.notEqual(result && result.quiet, true, "the editor still owns the refusal");
-        assert.equal(alerts.length, 1, "the refusal is shown");
+        assert.equal(result && result.kind, "error", "the refusal is shown inline");
+        assert.match(result.message, /syncing/);
+        assert.deepEqual(alerts, [], "with no modal");
         const after = await store.listOperations();
         assert.equal(operationFingerprint(after), before,
             "a refused field save rolls the typed parent back with it");

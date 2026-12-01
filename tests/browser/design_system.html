@@ -335,6 +335,12 @@
                 <span class="prks-op-queued"><span class="prks-status__dot" aria-hidden="true"></span> 3 changes queued</span>
                 <span class="prks-op-syncing"><span class="prks-status__dot" aria-hidden="true"></span> Syncing…</span>
                 <span class="prks-op-conflict"><span class="prks-status__dot" aria-hidden="true"></span> Conflict</span>
+                <div class="prks-edit-status" aria-live="polite" data-gallery-example="edit-status-conflict">
+                    <p class="prks-inline-message" data-prks-edit-status="conflict"><span class="prks-op-conflict"><span class="prks-status__dot" aria-hidden="true"></span>Conflict</span> <span data-prks-edit-status-message>This group changed in another tab or on another device after you started editing. Cancel and edit it again to see the current version.</span></p>
+                </div>
+                <div class="prks-edit-status" aria-live="polite" data-gallery-example="edit-status-error">
+                    <p class="prks-inline-message prks-inline-message--error" data-prks-edit-status="error"><span class="prks-status prks-status--danger"><span class="prks-status__dot" aria-hidden="true"></span>Error</span> <span data-prks-edit-status-message>Name is required.</span></p>
+                </div>
             </div>
         </section>
 

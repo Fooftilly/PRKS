@@ -237,8 +237,12 @@ interface PrksClassicGlobals {
     draft: { name: string; description: string; parent_id: string; parent_name: string },
     baseline: { name: string; description: string; parent_id: string; parent_name: string },
     session: number,
-  ) => Promise<{ ok: boolean; quiet?: boolean; message?: string }>
-  deletePersonGroupEditor?: (owner: object | null | undefined, groupId: string, session: number) => Promise<void>
+  ) => Promise<{ ok: boolean; quiet?: boolean; kind?: 'conflict' | 'error'; message?: string }>
+  deletePersonGroupEditor?: (
+    owner: object | null | undefined,
+    groupId: string,
+    session: number,
+  ) => Promise<{ ok: boolean; quiet?: boolean; kind?: 'conflict' | 'error'; message?: string } | undefined>
   prksTabContextIsFocused?: (ctx: unknown) => boolean
   prksApplyPersonOfflineState?: (container: ParentNode | null) => void
   personDateToDisplayFormat?: (stored: string) => string

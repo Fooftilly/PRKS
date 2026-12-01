@@ -4490,7 +4490,8 @@ function updatePanelContent(tabId) {
             const g = _cpg;
             let topHtml;
             if (typeof renderPersonGroupSummarySidebarHtml === 'function') {
-                topHtml = renderPersonGroupSummarySidebarHtml(g);
+                topHtml = renderPersonGroupSummarySidebarHtml(g,
+                    focusedCtx && focusedCtx.ui ? focusedCtx.ui.personGroupEditNotice : null);
             } else {
                 topHtml = '<p class="meta-row">Group panel unavailable.</p>';
             }

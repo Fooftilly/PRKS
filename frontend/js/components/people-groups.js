@@ -121,6 +121,12 @@ function prksPersonGroupSaveMessage(error, action) {
     }
 }
 
+/** Another edit or delete got there first: the editor shows it as a conflict. */
+function prksPersonGroupRefusalKind(error) {
+    const code = error && error.prksLocalStoreCode;
+    return code === 'pending_elsewhere' || code === 'entity_deleted' ? 'conflict' : 'error';
+}
+
 /**
  * Add or remove one membership durably. Returns true when it was recorded.
  *
@@ -402,7 +408,10 @@ async function prksRerenderPersonGroupDetail(ctx, groupId, options) {
     if (!group || ctx.destroyed || ctx.generation !== generation) return;
     const stillLive = ctx.getEntity ? ctx.getEntity('personGroup') : null;
     if (!stillLive || String(stillLive.id) !== String(groupId)) return;
-    if (fresh && ctx.ui && ctx.ui.personGroupStale === String(groupId)) ctx.ui.personGroupStale = null;
+    if (fresh && ctx.ui && ctx.ui.personGroupStale === String(groupId)) {
+        ctx.ui.personGroupStale = null;
+        ctx.ui.personGroupEditNotice = null;
+    }
     ctx.setEntity('personGroup', group);
     prksRefreshPersonGroupMain(ctx);
     if (typeof updatePanelContent === 'function') updatePanelContent('details');
@@ -420,7 +429,10 @@ function prksRepaintPersonGroupLocally(ctx, groupId) {
     const read = { groupId: id, promise: null };
     read.promise = prksRerenderPersonGroupDetail(ctx, id).then((painted) => {
         if (ctx.ui && ctx.ui.personGroupLocalRead === read) ctx.ui.personGroupLocalRead = null;
-        if (painted && ctx.ui && ctx.ui.personGroupLocalRefresh === id) ctx.ui.personGroupLocalRefresh = null;
+        if (painted && ctx.ui && ctx.ui.personGroupLocalRefresh === id) {
+            ctx.ui.personGroupLocalRefresh = null;
+            ctx.ui.personGroupEditNotice = null;
+        }
         return !!painted;
     });
     ctx.ui.personGroupLocalRead = read;
@@ -439,9 +451,10 @@ function prksCollectDescendantIds(groupId, allList) {
     return out;
 }
 
-function renderPersonGroupSummarySidebarHtml(g) {
+function renderPersonGroupSummarySidebarHtml(g, notice) {
     const nMem = Array.isArray(g.members) ? g.members.length : 0;
     const nSub = Array.isArray(g.children) ? g.children.length : 0;
+    const shown = notice && String(notice.groupId) === String(g.id) ? notice : null;
     return `
         <div class="group-sidebar-pane">
             <p class="saved-view-detail__kicker">Group</p>
@@ -450,8 +463,54 @@ function renderPersonGroupSummarySidebarHtml(g) {
                 <li>${nSub} subgroup${nSub === 1 ? '' : 's'}</li>
             </ul>
             <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">Edit group</button>
+            <div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="${prksEscapeHtml(String(g.id))}">${prksPersonGroupEditNoticeHtml(shown)}</div>
             <p class="route-sidebar__action"><a href="#/people/groups" class="route-sidebar__link">All groups</a></p>
         </div>`;
+}
+
+function prksPersonGroupEditNoticeHtml(notice) {
+    const message = notice ? String(notice.message || '') : '';
+    if (!message) return '';
+    const conflict = notice.kind === 'conflict';
+    return `<p class="prks-inline-message${conflict ? '' : ' prks-inline-message--error'}" `
+        + `data-prks-role="group-edit-notice" data-prks-edit-status="${conflict ? 'conflict' : 'error'}">`
+        + `<span class="${conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger'}">`
+        + `<span class="prks-status__dot" aria-hidden="true"></span>${conflict ? 'Conflict' : 'Error'}</span> `
+        + `<span data-prks-edit-status-message>${prksEscapeHtml(message)}</span></p>`;
+}
+
+function prksPersonGroupEditNoticeNode(notice) {
+    const conflict = notice.kind === 'conflict';
+    const p = document.createElement('p');
+    p.className = conflict ? 'prks-inline-message' : 'prks-inline-message prks-inline-message--error';
+    p.setAttribute('data-prks-role', 'group-edit-notice');
+    p.setAttribute('data-prks-edit-status', conflict ? 'conflict' : 'error');
+    const marker = document.createElement('span');
+    marker.className = conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger';
+    const dot = document.createElement('span');
+    dot.className = 'prks-status__dot';
+    dot.setAttribute('aria-hidden', 'true');
+    marker.append(dot, conflict ? 'Conflict' : 'Error');
+    const text = document.createElement('span');
+    text.setAttribute('data-prks-edit-status-message', '');
+    text.textContent = String(notice.message || '');
+    p.append(marker, ' ', text);
+    return p;
+}
+
+/* Why Edit did not open, shown under the Edit group button. The region is
+ * already mounted, so filling it in place is what screen readers announce. */
+function prksShowPersonGroupEditNotice(ctx, groupId, kind, message) {
+    if (!ctx || !ctx.ui) return;
+    const notice = { groupId: String(groupId), kind: kind, message: message };
+    ctx.ui.personGroupEditNotice = notice;
+    const focused = typeof prksTabContextIsFocused !== 'function' || prksTabContextIsFocused(ctx);
+    const region = focused && typeof document !== 'undefined'
+        ? Array.from(document.querySelectorAll('#panel-content [data-prks-group-edit-notice]'))
+            .find(el => el.getAttribute('data-prks-group-edit-notice') === notice.groupId)
+        : null;
+    if (region) region.replaceChildren(prksPersonGroupEditNoticeNode(notice));
+    else if (typeof updatePanelContent === 'function') updatePanelContent('details');
 }
 
 function openPersonGroupEdit(owner) {
@@ -467,8 +526,8 @@ function openPersonGroupEdit(owner) {
             const shown = ctx.getEntity ? ctx.getEntity('personGroup') : null;
             if (ctx.destroyed || ctx.generation !== generation || !shown || String(shown.id) !== String(g.id)) return;
             if (ctx.ui && ctx.ui.personGroupStale === String(g.id)) {
-                void prksAlertMessage('PRKS could not load the current version of this group. '
-                    + 'Try again when the server is reachable.', 'Changed elsewhere');
+                prksShowPersonGroupEditNotice(ctx, g.id, 'conflict', 'PRKS could not load the current version of this group. '
+                    + 'Try again when the server is reachable.');
             } else {
                 openPersonGroupEdit(ctx);
             }
@@ -483,12 +542,13 @@ function openPersonGroupEdit(owner) {
             if (painted) {
                 openPersonGroupEdit(ctx);
             } else {
-                void prksAlertMessage('PRKS could not load this group on this device. Try again.',
-                    'Changed elsewhere');
+                prksShowPersonGroupEditNotice(ctx, g.id, 'error',
+                    'PRKS could not load this group on this device. Try again.');
             }
         });
         return;
     }
+    ctx.ui.personGroupEditNotice = null;
     const same = !!(ctx.ui.personGroupEditing && ctx.ui.personGroupFieldBaseline &&
         String(ctx.ui.personGroupFieldBaseline.groupId) === String(g.id));
     if (ctx.ui.personGroupMembersEditing) prksBumpPersonGroupMemberSession(ctx);
@@ -564,10 +624,7 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
     const stillOwns = () => prksPersonGroupEditSessionStill(ctx, groupId, session);
     if (!stillOwns()) return { ok: true, quiet: true };
     const name = String(draft && draft.name || '').trim();
-    if (!name) {
-        await prksAlertMessage('Name is required.', 'Validation');
-        return { ok: false, message: 'Name is required.' };
-    }
+    if (!name) return { ok: false, kind: 'error', reason: 'invalid', message: 'Name is required.' };
     let pinned = await prksPersonGroupEditPin(ctx, groupId, session);
     if (!stillOwns()) return { ok: true, quiet: true };
     if (!pinned) {
@@ -586,15 +643,13 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
         if (!stillOwns()) return { ok: true, quiet: true };
     }
     if (pinned && pinned.prksDeleted) {
-        await prksAlertMessage('This group was deleted in another tab or on another device. '
-            + 'Your changes were not saved.', 'Group deleted');
-        return { ok: false, message: 'Group deleted' };
+        return { ok: false, kind: 'conflict', reason: 'deleted',
+            message: 'This group was deleted in another tab or on another device. Your changes were not saved.' };
     }
     if (!pinned) {
-        await prksAlertMessage(
-            'This group cannot be edited offline yet. Open it once while connected to PRKS '
-            + 'so its synchronization state is prepared.', 'Unavailable');
-        return { ok: false, message: 'Unavailable' };
+        return { ok: false, kind: 'error', reason: 'unavailable',
+            message: 'This group cannot be edited offline yet. Open it once while connected to PRKS '
+                + 'so its synchronization state is prepared.' };
     }
     const baseFields = baseline || {};
     const parentDraftId = String(draft && draft.parent_id || '').trim();
@@ -630,10 +685,9 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
     if (!Object.keys(changes).length && !createParent) return { ok: true };
     if (edits.unknown.length || (createParent && !base.parent_id)) {
         if (ctx && ctx.ui) ctx.ui.personGroupStale = String(groupId);
-        await prksAlertMessage(
-            'This group changed in another tab or on another device after you started editing. '
-            + 'Cancel and edit it again to see the current version.', 'Changed elsewhere');
-        return { ok: false, message: 'Changed elsewhere' };
+        return { ok: false, kind: 'conflict', reason: 'changed_elsewhere',
+            message: 'This group changed in another tab or on another device after you started editing. '
+                + 'Cancel and edit it again to see the current version.' };
     }
     try {
         await prksSavePersonGroupFieldsDurably(groupId, changes, base, stillOwns, createParent);
@@ -642,8 +696,8 @@ async function savePersonGroupEditor(ctx, groupId, draft, baseline, session) {
         if (error && error.prksLocalStoreCode === 'pending_elsewhere' && ctx && ctx.ui) {
             ctx.ui.personGroupLocalRefresh = String(groupId);
         }
-        await prksAlertMessage(prksPersonGroupSaveMessage(error, 'save this group'), 'Could not save');
-        return { ok: false, message: 'Could not save' };
+        return { ok: false, kind: prksPersonGroupRefusalKind(error), reason: 'save_failed',
+            message: prksPersonGroupSaveMessage(error, 'save this group') };
     }
     if (!stillOwns()) return { ok: true, quiet: true };
     return { ok: true };
@@ -652,7 +706,7 @@ window.savePersonGroupEditor = savePersonGroupEditor;
 
 async function deletePersonGroupEditor(ctx, groupId, session) {
     const stillOwns = () => prksPersonGroupEditSessionStill(ctx, groupId, session);
-    if (!stillOwns()) return;
+    if (!stillOwns()) return { ok: true, quiet: true };
     const group = ctx && ctx.getEntity ? ctx.getEntity('personGroup') : null;
     const name = group && group.name ? group.name : 'this group';
     const confirmed = await prksConfirmDestructive({
@@ -660,19 +714,19 @@ async function deletePersonGroupEditor(ctx, groupId, session) {
         message: 'Members stay in the database; subgroups become children of this group’s parent (or top-level).',
         confirmLabel: 'Delete group',
     });
-    if (!confirmed || !stillOwns()) return;
+    if (!confirmed || !stillOwns()) return { ok: true, quiet: true };
     try {
         await prksDeletePersonGroupDurably(groupId);
     } catch (error) {
-        if (stillOwns()) {
-            await prksAlertMessage(prksPersonGroupSaveMessage(error, 'delete this group'), 'Could not delete');
-        }
-        return;
+        if (!stillOwns()) return { ok: true, quiet: true };
+        return { ok: false, kind: prksPersonGroupRefusalKind(error), reason: 'delete_failed',
+            message: prksPersonGroupSaveMessage(error, 'delete this group') };
     }
-    if (!stillOwns()) return;
+    if (!stillOwns()) return { ok: true, quiet: true };
     if (typeof prksNavigate === 'function') {
         prksNavigate('#/people/groups', { tabId: ctx.tabId });
     }
+    return { ok: true };
 }
 window.deletePersonGroupEditor = deletePersonGroupEditor;
 

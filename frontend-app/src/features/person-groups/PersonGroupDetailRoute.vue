@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksEditStatus from '../../components/PrksEditStatus.vue'
+import type { EditStatus } from '../../components/edit-status'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { personGroupIntentsKey } from './intents'
+import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
 import { usePersonGroupPendingAction } from './pending-action'
 import type { PersonGroupDetailProjection } from './projection'
 import type { PersonGroupFieldDraft, PersonGroupMemberItem } from './types'
@@ -16,6 +18,7 @@ const intents = inject(personGroupIntentsKey)
 const { actionBusy, resetPending, withBusy } = usePersonGroupPendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const fieldBaseline = ref<PersonGroupFieldDraft | null>(null)
+const status = ref<EditStatus | null>(null)
 
 const group = computed(() => props.projection.group)
 const editing = computed(() => props.projection.editing && !!group.value)
@@ -30,6 +33,9 @@ watch(
     resetPending()
   },
 )
+watch([() => group.value?.id || '', editing], () => {
+  status.value = null
+})
 const parentHint = computed(() =>
   typeof window.prksHintBtnHtml === 'function'
     ? window.prksHintBtnHtml('group-edit-parent', 'About parent group', 'group-sidebar__hint-btn')
@@ -69,6 +75,11 @@ function viewStill(groupId: string, session: number): boolean {
   return group.value?.id === groupId && (intents?.editSession() ?? 0) === session && props.projection.editing
 }
 
+function report(result: PersonGroupSaveResult | undefined, groupId: string, session: number): void {
+  if (!result || result.ok || result.quiet || !viewStill(groupId, session)) return
+  status.value = { kind: result.kind ?? 'error', message: result.message || 'Could not save this group.' }
+}
+
 async function onSave(): Promise<void> {
   const root = rootEl.value
   const current = group.value
@@ -78,9 +89,11 @@ async function onSave(): Promise<void> {
   const session = intents.editSession()
   const draft = readDraft(root)
   const busy = window.prksSetButtonBusy
+  status.value = null
   if (typeof busy === 'function') busy(btn, true, { busyLabel: 'Saving…' })
   try {
     const result = await intents.save(current.id, draft, baseline, session)
+    report(result, current.id, session)
     if (!result || !result.ok || result.quiet || !viewStill(current.id, session)) return
     intents.cancelEdit()
   } finally {
@@ -92,8 +105,9 @@ async function onDelete(): Promise<void> {
   const current = group.value
   if (!current || !intents) return
   const session = intents.editSession()
+  status.value = null
   await withBusy('delete', async () => {
-    await intents.remove(current.id, session)
+    report(await intents.remove(current.id, session), current.id, session)
   })
 }
 
@@ -222,6 +236,7 @@ onUpdated(stampEditor)
               <PrksButton data-prks-group-edit-cancel @click="onCancel">Cancel</PrksButton>
               <PrksButton id="gd-save-btn" variant="primary">Save changes</PrksButton>
             </div>
+            <PrksEditStatus id="gd-edit-status" data-prks-role="group-edit-status" :status="status" />
             <details class="group-sidebar__advanced">
               <summary>Advanced</summary>
               <PrksButton

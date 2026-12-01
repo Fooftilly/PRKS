@@ -343,6 +343,7 @@ process.stdout.write('ok');
                          "Save is measured against the base pinned at Edit, not one read at Save (#783)")
         script = "\n".join((
             _extract_function(src, "prksMatchPersonGroupParent"),
+            _extract_function(src, "prksPersonGroupRefusalKind"),
             _extract_function(src, "savePersonGroupEditor"),
             r"""
 let created = 0;
@@ -376,10 +377,39 @@ savePersonGroupEditor(ctx, 'g1', {
         ))
         _run_node(script)
 
+    def test_edit_notice_shows_under_the_edit_button_for_its_group_only(self):
+        src = _read(_GROUPS)
+        script = "\n".join((
+            _extract_function(src, "renderPersonGroupSummarySidebarHtml"),
+            _extract_function(src, "prksPersonGroupEditNoticeHtml"),
+            r"""
+function prksEscapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+const g = { id: 'g1', members: [], children: [] };
+const conflict = renderPersonGroupSummarySidebarHtml(g, { groupId: 'g1', kind: 'conflict', message: 'Held <b>' });
+if (!conflict.includes('data-prks-edit-status="conflict"') || !conflict.includes('>Conflict</span>'))
+  throw new Error('a conflict notice is not marked as a conflict: ' + conflict);
+if (!conflict.includes('Held &lt;b>')) throw new Error('the notice text is not escaped');
+if (conflict.indexOf('Edit group</button>') > conflict.indexOf('data-prks-role="group-edit-notice"'))
+  throw new Error('the notice is not under the Edit button');
+const error = renderPersonGroupSummarySidebarHtml(g, { groupId: 'g1', kind: 'error', message: 'Try again.' });
+if (!error.includes('data-prks-edit-status="error"') || error.includes('Conflict'))
+  throw new Error('an error notice is shown as a conflict');
+if (renderPersonGroupSummarySidebarHtml(g, { groupId: 'g2', kind: 'error', message: 'Other' }).includes('data-prks-role="group-edit-notice"'))
+  throw new Error('another group notice is shown');
+const empty = renderPersonGroupSummarySidebarHtml(g, null);
+if (empty.includes('data-prks-role="group-edit-notice"')) throw new Error('an empty notice is shown');
+if (!empty.includes('<div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="g1"></div>'))
+  throw new Error('the live region is not mounted before a notice: ' + empty);
+process.stdout.write('ok');
+""",
+        ))
+        _run_node(script)
+
     def test_failed_parent_create_does_not_write_group_fields(self):
         src = _read(_GROUPS)
         script = "\n".join((
             _extract_function(src, "prksMatchPersonGroupParent"),
+            _extract_function(src, "prksPersonGroupRefusalKind"),
             _extract_function(src, "savePersonGroupEditor"),
             "const window = { prksSyncReconcile: require(%s) };" % json.dumps(_RECONCILE),
             r"""
