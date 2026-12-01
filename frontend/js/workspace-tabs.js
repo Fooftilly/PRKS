@@ -1260,6 +1260,7 @@
             if (!plan.ok) return false;
             if (!plan.changed) return true;
             commitCanonical(plan.state);
+            noteCanonicalChange();
             paintFocus();
             refreshFocusedPanel();
             return true;

@@ -361,6 +361,22 @@ async function run() {
     assert('restore C mounted', h.isMounted('tab-3'));
     assert('restore D mounted', h.isMounted('tab-4'));
 
+    let focusPaints = 0;
+    const focusOnly = makeHarness({
+        hash: '#/works/WA',
+        loadSnapshot: function () {
+            return persist.prksValidateWorkspaceSnapshot(validSnapshot());
+        },
+        onPaint: function () { focusPaints += 1; },
+    });
+    const persistedBeforeFocus = focusOnly.persistCalls.length;
+    focusPaints = 0;
+    assert('focus a secondary leaf', focusOnly.ws.focusTab('tab-3'));
+    const focusPersisted = focusOnly.persistCalls.slice(persistedBeforeFocus);
+    assertEq('focus change schedules persistence', focusPersisted.length, 1);
+    assertEq('persisted focus is the new leaf', focusPersisted.length && focusPersisted[0].focusedTabId, 'tab-3');
+    assertEq('focus change stays projection-only', focusPaints, 0);
+
     const opened = await h.ws.openTab('#/folders', { activate: false });
     assertEq('next id after restore is unique', opened.id, 'tab-5');
     assert('existing tabs unchanged', h.ws.snapshot().tabs.some(function (t) { return t.id === 'tab-1'; }));
