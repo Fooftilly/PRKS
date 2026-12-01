@@ -70,6 +70,8 @@
         const PERMANENT = ['changed', 'logged_out', 'unbound'];
         let held = null;
         let running = false, timer = null, recovered = false, leaseTimer = null;
+        // A request whose attempt deadline passed but whose transport never settled.
+        let abandoned = null, stopped = false;
         const now = deps.now || Date.now;
         // Web Locks make this runtime the only sender; without them every tab
         // sends, and a claim names its sender.
@@ -316,6 +318,9 @@
                 const backoff = Math.min(60000, 1000 * 2 ** Math.min(candidate.attempt_count, 6));
                 const elapsed = now() - Date.parse(candidate.last_attempt_at || '1970-01-01');
                 if (candidate.attempt_count && elapsed < backoff) { schedule(backoff - elapsed + Math.random() * 500); break; }
+                // The request coordinator serializes mutations, so another POST
+                // would only queue behind the stalled one.
+                if (abandoned) break;
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
                 if (!await sessionAllowsSend()) break;
@@ -372,10 +377,19 @@
                         // Sent under the epoch it was made under, never the page's latest.
                         const headers = { 'Content-Type': 'application/json' };
                         if (op.library_epoch) headers[EPOCH_HEADER] = op.library_epoch;
-                        response = await Promise.race([deps.request('/api/sync/operations', {
+                        const sending = deps.request('/api/sync/operations', {
                             method: 'POST', headers,
                             body: JSON.stringify(Object.fromEntries(fields.map(k => [k, op[k]]))), signal: controller.signal,
-                        }), deadline]);
+                        });
+                        let sent = false;
+                        void sending.then(() => {}, () => {}).then(() => {
+                            sent = true;
+                            if (abandoned !== sending) return;
+                            abandoned = null;
+                            if (!stopped) schedule(0);
+                        });
+                        deadline.catch(() => { if (!sent) abandoned = sending; });
+                        response = await Promise.race([sending, deadline]);
                         if (response.status >= 500) throw new Error('server_unavailable');
                         data = await Promise.race([response.json().catch(() => null), deadline]);
                     } finally { clearTimeout(timeout); }
@@ -453,7 +467,7 @@
         }
         return { wake, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, changed() { emit(); void wake(); },
-            stop() { clearTimeout(timer); clearTimeout(leaseTimer); },
+            stop() { stopped = true; clearTimeout(timer); clearTimeout(leaseTimer); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a

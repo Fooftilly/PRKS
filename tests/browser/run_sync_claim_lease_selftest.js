@@ -261,6 +261,33 @@ async function stalledTransport() {
     } finally { globalThis.setTimeout = realSetTimeout; }
 }
 
+/* A tab that gave up waiting on a stalled request sends nothing more until
+ * that request settles: the transport would only queue another POST behind it. */
+async function oneStalledRequestAtATime() {
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
+    try {
+        const w = world();
+        const a = w.tab('A');
+        const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+        void a.runtime.wake();
+        await waitFor(() => a.calls.length === 1, 'A sends');
+        await waitFor(async () => (await a.store.getOperation(op.op_id)).status === 'pending',
+            'A gives up the stalled attempt');
+        for (let i = 0; i < 3; i++) {
+            w.clock.now += 10 * MINUTES;
+            await wakeSettled(a.runtime);
+        }
+        assert.equal(a.calls.length, 1, 'no second POST while the first is outstanding');
+        a.calls[0].reject(new Error('network'));
+        await waitFor(() => a.calls.length === 2, 'A retries once the stalled request settles');
+        assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id]);
+        a.calls[1].resolve(ok(tagAck));
+        await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+        a.runtime.stop();
+    } finally { globalThis.setTimeout = realSetTimeout; }
+}
+
 async function main() {
     await liveClaimIsNotTaken();
     await deadClaimIsRecovered();
@@ -270,6 +297,7 @@ async function main() {
     await leaseLapsesDuringSend();
     await reclaimBeforeRecovery();
     await stalledTransport();
+    await oneStalledRequestAtATime();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
 
