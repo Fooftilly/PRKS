@@ -782,9 +782,17 @@
     /* An unproven ACK was written into this pane: take the body the server
      * holds now. The revision is read before the body, so the pair can only
      * hold a newer body than its revision, which conflicts on save, never
-     * overwrites. A session's pinned edit base is left alone. */
+     * overwrites. A session's pinned edit base is left alone. A Folder
+     * reload during the read brought a newer body, so the pane must still
+     * hold the Folder, body and base it held when the read began. */
     function rereadFolderNote(ctx, folderId, fence, adopted) {
         const generation = ctx.generation;
+        const live = folderOf(ctx);
+        const canonical = ctx.getResource ? ctx.getResource('folderNotesCanonical') : null;
+        const observed = observedSlot(ctx);
+        const holds = () => folderOf(ctx) === live &&
+            (ctx.getResource ? ctx.getResource('folderNotesCanonical') : null) === canonical &&
+            observedSlot(ctx) === observed;
         const fresh = { requestPolicy: { dedupe: false } };
         void reconcileCore().adoptFresh(
             async () => {
@@ -797,15 +805,13 @@
                 return { source: 'server', value: { folder: read.value, revision: entry.revision } };
             },
             () => {
-                if (ctx.destroyed || ctx.generation !== generation) return null;
-                const live = folderOf(ctx);
+                if (ctx.destroyed || ctx.generation !== generation || !holds()) return null;
                 return live && live.id === folderId ? noteFences.get(ctx) : null;
             },
             fence,
             ({ folder, revision }) => {
                 const text = folder.private_notes == null ? '' : String(folder.private_notes);
-                folderOf(ctx).private_notes = text;
-                const canonical = ctx.getResource ? ctx.getResource('folderNotesCanonical') : null;
+                live.private_notes = text;
                 if (canonical && canonical.id === folderId) {
                     canonical.private_notes = text;
                     canonical.source = 'server';

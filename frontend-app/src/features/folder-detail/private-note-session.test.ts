@@ -1129,6 +1129,32 @@ describe('Folder Reminders delayed acknowledgement (#561)', () => {
     expect(server[FA]!.private_notes).toBe('Saved on another device')
   })
 
+  it('a Folder reload during the corrective read keeps the reloaded body', async () => {
+    installShell()
+    const { ownerA } = mountPair()
+    await openRead(ownerA, FA)
+    const row = delayedRow()
+    await readFolder(ownerA, FA)
+    const read = w.prksOfflineReadEntity
+    let reload = true
+    w.prksOfflineReadEntity = async (kind, id, url, options) => {
+      const result = await read(kind, id, url, options)
+      if (kind === 'folder' && reload) {
+        reload = false
+        server[FA] = { private_notes: 'Reloaded', revision: 7 }
+        const fresh = folder(FA)
+        ownerA.setEntity('folder', { ...fresh })
+        w.prksRememberFolderNotesCanonical(ownerA, fresh, 'server')
+      }
+      return result
+    }
+    queue.replayAck(row, 5)
+    await settle()
+    expect(reload).toBe(false)
+    expect(ownerA.getEntity('folder')?.private_notes).toBe('Reloaded')
+    expect(ownerA.getResource('folderNotesCanonical')).toMatchObject({ private_notes: 'Reloaded' })
+  })
+
   it('an acknowledgement of a row created after the read applies without another read', async () => {
     installShell()
     const { ownerA } = mountPair()
