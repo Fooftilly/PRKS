@@ -29,6 +29,18 @@
     const PROTOCOL_ERRORS = ['OP_ID_REUSE', 'INVALID_ENVELOPE', 'INVALID_BASE_REVISION',
         'UNSUPPORTED_DEPENDENCIES', 'UNSATISFIED_DEPENDENCY'];
     const MAX_DISCARD_NOTES = 10;
+    /* A Work the operation names was merged into another. The answer is the
+     * same for every family and forever, so it is settled here: the family
+     * only says whether its outcome is worth a conflict or a discard. */
+    const WORK_ID = /^W-[0-9A-F]{32}$/;
+    function workMerged(response, data) {
+        return response.status === 409 && !!data && data.code === 'WORK_MERGED' &&
+            typeof data.work_id === 'string' && WORK_ID.test(data.work_id) &&
+            typeof data.target_work_id === 'string' && WORK_ID.test(data.target_work_id);
+    }
+    function blocksDependents(result) {
+        return !!result && (result.code === 'DEPENDENCY_FAILED' || result.code === 'WORK_MERGED');
+    }
     /* Refusals the server answers before any route runs (backend/api/session.py
      * admission): the operation was never executed, so it is HELD -- kept
      * pending, never settled or retired -- until the session is good again.
@@ -194,7 +206,8 @@
                     status: 'conflict', server_result: outcome.conflict, last_error: null }, op)) return;
                 // A terminal construction refusal cannot satisfy its
                 // dependents. The family's policy also drives crash recovery.
-                if (handlers[op.operation].failDependentsOnConflict === true) {
+                if (handlers[op.operation].failDependentsOnConflict === true ||
+                    blocksDependents(outcome.conflict)) {
                     await blockDependents(op.op_id);
                 }
                 emit();
@@ -283,7 +296,7 @@
                 if (!op || !waitingOn.has(op.op_id)) continue;
                 const terminalConflict = op.status === 'conflict' && (
                     (supported(op) && handlers[op.operation].failDependentsOnConflict === true) ||
-                    (op.server_result && op.server_result.code === 'DEPENDENCY_FAILED'));
+                    blocksDependents(op.server_result));
                 const consumedRefusal = op.status === 'acknowledged' && !!op.server_result;
                 if (!terminalConflict && !consumedRefusal) continue;
                 try {
@@ -389,6 +402,12 @@
                         break;
                     }
                     if (data === null) throw new Error('invalid_response');
+                    if (workMerged(response, data)) {
+                        const outcome = family.terminal({ code: data.code }, op) || {};
+                        await settle(op, outcome.discard ? { discard: data.code } : { conflict: {
+                            code: data.code, work_id: data.work_id, target_work_id: data.target_work_id } });
+                        continue;
+                    }
                     if (!family.isResult(data, op)) {
                         if (response.status >= 400 && data && PROTOCOL_ERRORS.includes(data.code)) {
                             await settle(op, family.terminal({ code: data.code }, op));
