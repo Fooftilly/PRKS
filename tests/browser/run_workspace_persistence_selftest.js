@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../..');
 
@@ -26,6 +27,13 @@ class MemoryStorage {
     }
     removeItem(k) {
         delete this.store[k];
+    }
+    get length() {
+        return Object.keys(this.store).length;
+    }
+    key(i) {
+        const keys = Object.keys(this.store);
+        return i >= 0 && i < keys.length ? keys[i] : null;
     }
 }
 
@@ -352,6 +360,22 @@ async function run() {
     assert('restore B mounted', h.isMounted('tab-2'));
     assert('restore C mounted', h.isMounted('tab-3'));
     assert('restore D mounted', h.isMounted('tab-4'));
+
+    let focusPaints = 0;
+    const focusOnly = makeHarness({
+        hash: '#/works/WA',
+        loadSnapshot: function () {
+            return persist.prksValidateWorkspaceSnapshot(validSnapshot());
+        },
+        onPaint: function () { focusPaints += 1; },
+    });
+    const persistedBeforeFocus = focusOnly.persistCalls.length;
+    focusPaints = 0;
+    assert('focus a secondary leaf', focusOnly.ws.focusTab('tab-3'));
+    const focusPersisted = focusOnly.persistCalls.slice(persistedBeforeFocus);
+    assertEq('focus change schedules persistence', focusPersisted.length, 1);
+    assertEq('persisted focus is the new leaf', focusPersisted.length && focusPersisted[0].focusedTabId, 'tab-3');
+    assertEq('focus change stays projection-only', focusPaints, 0);
 
     const opened = await h.ws.openTab('#/folders', { activate: false });
     assertEq('next id after restore is unique', opened.id, 'tab-5');
@@ -784,6 +808,315 @@ async function run() {
     });
     assert('read-time unknown route load null', persist.prksLoadWorkspaceSnapshot() == null);
     assert('read-time unknown route cleared', store.getItem(KEY) == null);
+
+    /* The focused pane is part of the stored layout. */
+    const focusedSnap = Object.assign(validSnapshot(), { focusedTabId: 'tab-3' });
+    const focusHarness = makeHarness({
+        hash: '#/works/WA',
+        loadSnapshot: function () {
+            return persist.prksValidateWorkspaceSnapshot(focusedSnap);
+        },
+    });
+    assertEq('restore keeps focused leaf', focusHarness.ws.snapshot().focusedTabId, 'tab-3');
+    const focusStored = persist.prksSerializeWorkspaceSnapshot(focusHarness.ws.snapshot());
+    assertEq('serialize keeps focused leaf', focusStored.focusedTabId, 'tab-3');
+
+    /* Applying a stored layout replaces every tab after the mounted ones may leave. */
+    let leaveAsked = [];
+    let allowLeave = false;
+    const applyHarness = makeRealPersistHarness({
+        hash: '#/works/WA',
+        loadSnapshot: function () {
+            return persist.prksValidateWorkspaceSnapshot(validSnapshot());
+        },
+        canLeave: function (tabId) {
+            leaveAsked.push(tabId);
+            return allowLeave;
+        },
+    });
+    const beforeApply = JSON.stringify(applyHarness.ws.snapshot());
+    const incoming = persist.prksValidateWorkspaceSnapshot({
+        version: 1,
+        tabs: [
+            { id: 'tab-1', route: '#/recent', title: 'Recent' },
+            { id: 'tab-2', route: '#/works/WZ', title: 'Work Z' },
+        ],
+        mainTabId: 'tab-1',
+        focusedTabId: 'tab-2',
+        secondaryTree: { type: 'leaf', tabId: 'tab-2' },
+        mode: 'tiled',
+        mainSplitRatio: 0.4,
+    });
+    const refused = await applyHarness.ws.applyLayout(incoming);
+    assertEq('apply refused by leave', refused, false);
+    assert('apply asks the mounted tabs', leaveAsked.length > 0);
+    assertEq('refused apply changes nothing', JSON.stringify(applyHarness.ws.snapshot()), beforeApply);
+    allowLeave = true;
+    leaveAsked = [];
+    const applied = await applyHarness.ws.applyLayout(incoming);
+    assertEq('apply approved', applied, true);
+    const afterApply = applyHarness.ws.snapshot();
+    assertEq(
+        'apply replaces tabs',
+        afterApply.tabs.map(function (t) { return t.route; }).join(','),
+        '#/recent,#/works/WZ'
+    );
+    const mainAfter = afterApply.tabs.filter(function (t) { return t.id === afterApply.mainTabId; })[0];
+    assertEq('apply sets main', mainAfter && mainAfter.route, '#/recent');
+    assert(
+        'apply mints fresh tab ids',
+        afterApply.tabs.every(function (t) { return ['tab-1', 'tab-2', 'tab-3', 'tab-4'].indexOf(t.id) === -1; })
+    );
+    assertEq('apply restores mode', afterApply.mode, 'tiled');
+    assertEq('apply restores ratio', afterApply.mainSplitRatio, 0.4);
+    assertEq('apply restores focus', afterApply.focusedTabId, afterApply.secondaryTree.tabId);
+    assertEq('apply moves the URL to Main', applyHarness.hist.getHash(), '#/recent');
+    assertEq('apply refuses nothing', await applyHarness.ws.applyLayout(null), false);
+
+    /* A request withdrawn while its tabs are still deciding to leave commits nothing. */
+    let releaseLeave = null;
+    const withdrawnHarness = makeRealPersistHarness({
+        hash: '#/folders',
+        canLeave: function () {
+            return new Promise(function (resolve) { releaseLeave = resolve; });
+        },
+    });
+    const beforeWithdrawn = JSON.stringify(withdrawnHarness.ws.snapshot());
+    let wanted = true;
+    const withdrawn = withdrawnHarness.ws.applyLayout(incoming, function () { return wanted; });
+    for (let i = 0; i < 20 && !releaseLeave; i++) await Promise.resolve();
+    assert('withdrawn apply waits on leave', typeof releaseLeave === 'function');
+    wanted = false;
+    releaseLeave(true);
+    assertEq('withdrawn apply reports false', await withdrawn, false);
+    assertEq('withdrawn apply keeps the layout', JSON.stringify(withdrawnHarness.ws.snapshot()), beforeWithdrawn);
+    assertEq('withdrawn apply keeps the URL', withdrawnHarness.hist.getHash(), '#/folders');
+
+    /* A layout whose Main names the same Work still destroys the mounted PDF context. */
+    const pdfRt = require(path.join(rootDir, 'frontend/js/pdf-work-runtime.js'));
+    const realPending = global.prksHasPendingWorkAnnotationSync;
+    const realConfirm = global.confirm;
+    let syncConfirms = 0;
+    global.prksHasPendingWorkAnnotationSync = function () { return true; };
+    global.confirm = function () { syncConfirms += 1; return false; };
+    const sameWorkHarness = makeRealPersistHarness({
+        hash: '#/works/WA',
+        canLeave: function (tabId, nextHash) {
+            const tab = sameWorkHarness.ws.snapshot().tabs.filter(function (t) { return t.id === tabId; })[0];
+            return pdfRt.prksAssessPendingPdfSyncLeave({ lastResolvedRoute: nav.prksParseRoute(tab.route) }, nextHash);
+        },
+    });
+    const sameWork = persist.prksValidateWorkspaceSnapshot({
+        version: 1,
+        tabs: [{ id: 'tab-1', route: '#/works/WA', title: 'The Culture Industry' }],
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.5,
+    });
+    assert('same-Work layout validates', !!sameWork);
+    const sameWorkApplied = await sameWorkHarness.ws.applyLayout(sameWork);
+    global.prksHasPendingWorkAnnotationSync = realPending;
+    global.confirm = realConfirm;
+    assertEq('same-Work apply asks about pending PDF sync', syncConfirms, 1);
+    assertEq('declined PDF sync keeps the workspace', sameWorkApplied, false);
+
+    /* A record created offline is not on the server yet; its 404 is not a deletion. */
+    const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
+    const probeBegin = apiSource.indexOf('const PRKS_WORKSPACE_RECORD_ROUTES');
+    const probeEnd = apiSource.indexOf('\n}', apiSource.indexOf('async function prksWorkspaceMissingRoutes(')) + 2;
+    let durableOps = [];
+    const probed = [];
+    const probeContext = {
+        prksParseRoute: nav.prksParseRoute,
+        prksReadDurableOperations: async function () { return durableOps; },
+        prksResolveWorkLifecycle: async function (id) {
+            return id === 'W-NEW' ? 'create' : id === 'W-GONE' ? 'delete' : null;
+        },
+        prksRequest: async function (url) {
+            probed.push(url);
+            return { status: 404 };
+        },
+    };
+    vm.runInNewContext(apiSource.slice(probeBegin, probeEnd), probeContext);
+    const probeMissing = function (routes) {
+        return vm.runInNewContext('prksWorkspaceMissingRoutes(routes)', Object.assign(probeContext, { routes: routes }));
+    };
+    durableOps = [
+        { operation: 'CREATE_PERSON', entity_id: 'P-NEW', status: 'pending' },
+        { operation: 'CREATE_FOLDER', entity_id: 'F-NEW', status: 'conflict' },
+        { operation: 'CREATE_CONCEPT', entity_id: 'C-OLD', status: 'acknowledged' },
+    ];
+    assertEq(
+        'unsynced creates are not reported missing',
+        (await probeMissing(['#/works/W-NEW', '#/works/W-GONE', '#/people/P-NEW', '#/folders/F-NEW', '#/concepts/C-OLD'])).join(','),
+        '#/works/W-GONE,#/concepts/C-OLD'
+    );
+    assert('unsynced creates are not probed', probed.every(function (url) { return !/W-NEW|P-NEW|F-NEW/.test(url); }));
+    durableOps = null;
+    assertEq('unreadable queue reports nothing missing', (await probeMissing(['#/people/P-X'])).length, 0);
+
+    /* Named workspaces share the stored layout model with the autosave. */
+    persist.prksClearWorkspaceSnapshot();
+    store.store = Object.create(null);
+    const PREFIX = persist.PRKS_NAMED_WORKSPACE_KEY_PREFIX;
+    const liveA = {
+        tabs: [
+            { id: 'tab-1', route: '#/folders', title: 'Folders', icon: 'folder' },
+            { id: 'tab-2', route: '#/works/W-1', title: 'Paper' },
+        ],
+        mainTabId: 'tab-1',
+        focusedTabId: 'tab-2',
+        secondaryTree: { type: 'leaf', tabId: 'tab-2' },
+        mode: 'tiled',
+        mainSplitRatio: 0.5,
+    };
+    const liveB = {
+        tabs: [{ id: 'tab-1', route: '#/recent', title: 'Recent' }],
+        mainTabId: 'tab-1',
+        secondaryTree: null,
+        mode: 'stacked',
+        mainSplitRatio: 0.58,
+    };
+    let namedNotices = 0;
+    const stopNamed = persist.prksSubscribeNamedWorkspaces(function () {
+        namedNotices += 1;
+    });
+    const savedA = persist.prksSaveNamedWorkspace('  Thesis ', liveA);
+    assert('named save ok', savedA.ok && savedA.workspace.name === 'Thesis', JSON.stringify(savedA));
+    assertEq('named save notifies', namedNotices, 1);
+    const recordA = persist.prksReadNamedWorkspace(savedA.workspace.id);
+    assertEq('named save keeps focus', recordA && recordA.workspace.focusedTabId, 'tab-2');
+    assertEq('named save keeps mode', recordA && recordA.workspace.mode, 'tiled');
+    assertEq('named save leaves autosave alone', store.getItem(KEY), null);
+    assertEq('named duplicate name refused', persist.prksSaveNamedWorkspace('thesis', liveB).error, 'name_taken');
+    assertEq('named blank name refused', persist.prksSaveNamedWorkspace('   ', liveB).error, 'name_required');
+    assertEq('named unpersistable refused', persist.prksSaveNamedWorkspace('X', { tabs: [] }).error, 'not_persistable');
+    const savedB = persist.prksSaveNamedWorkspace('Archive', liveB);
+    assert('second named save ok', savedB.ok);
+    assertEq(
+        'named list sorted by name',
+        persist.prksListNamedWorkspaces().map(function (w) { return w.name; }).join(','),
+        'Archive,Thesis'
+    );
+    assertEq('named list counts tabs', persist.prksListNamedWorkspaces()[1].tabCount, 2);
+
+    const renamed = persist.prksRenameNamedWorkspace(savedB.workspace.id, 'Chapter 3');
+    assert('named rename ok', renamed.ok && renamed.workspace.name === 'Chapter 3');
+    assertEq('named rename onto taken name refused', persist.prksRenameNamedWorkspace(savedB.workspace.id, 'THESIS').error, 'name_taken');
+    const dup = persist.prksDuplicateNamedWorkspace(savedA.workspace.id, 'Thesis copy');
+    assert('named duplicate ok', dup.ok && dup.workspace.id !== savedA.workspace.id);
+    assertEq(
+        'named duplicate copies layout',
+        JSON.stringify(persist.prksReadNamedWorkspace(dup.workspace.id).workspace),
+        JSON.stringify(recordA.workspace)
+    );
+    const updated = persist.prksSaveNamedWorkspace('', liveB, { id: savedA.workspace.id });
+    assert('named update ok', updated.ok && updated.workspace.name === 'Thesis');
+    assertEq('named update replaces layout', persist.prksReadNamedWorkspace(savedA.workspace.id).workspace.tabs[0].route, '#/recent');
+    assertEq('named update of missing id', persist.prksSaveNamedWorkspace('', liveB, { id: 'ws-missing1' }).error, 'not_found');
+
+    store.store[PREFIX + 'ws-broken1'] = '{not-json';
+    store.store[PREFIX + 'ws-future1'] = JSON.stringify({ version: 9, id: 'ws-future1', name: 'Future' });
+    const autosaveText = JSON.stringify(persist.prksSerializeWorkspaceSnapshot(liveA));
+    const farFuture = JSON.parse(store.getItem(PREFIX + savedA.workspace.id));
+    farFuture.id = 'ws-farfut1';
+    farFuture.savedAt = Number.MAX_SAFE_INTEGER;
+    const farFutureText = JSON.stringify(farFuture);
+    store.store[PREFIX + 'ws-farfut1'] = farFutureText;
+    const deepRecord = JSON.parse(farFutureText);
+    deepRecord.id = 'ws-deep001';
+    deepRecord.savedAt = 1;
+    let deepTree = '{"type":"leaf","tabId":"tab-2"}';
+    for (let i = 0; i < 20000; i++) deepTree = '{"type":"split","first":' + deepTree + '}';
+    deepRecord.workspace.secondaryTree = '@TREE@';
+    const deepText = JSON.stringify(deepRecord).replace('"@TREE@"', deepTree);
+    store.store[PREFIX + 'ws-deep001'] = deepText;
+    store.store[KEY] = autosaveText;
+    assertEq('unreadable named values are not listed', persist.prksListNamedWorkspaces().length, 3);
+    assert(
+        'listed times are valid dates',
+        persist.prksListNamedWorkspaces().every(function (w) { return !isNaN(new Date(w.savedAt).getTime()); })
+    );
+    assertEq('unreadable named value reads null', persist.prksReadNamedWorkspace('ws-future1'), null);
+    assert('save works beside a deeply nested value', persist.prksSaveNamedWorkspace('Another', liveB).ok);
+    assert(
+        'list works beside a deeply nested value',
+        persist.prksListNamedWorkspaces().some(function (w) { return w.name === 'Another'; })
+    );
+    assertEq('unreadable named value kept', store.getItem(PREFIX + 'ws-broken1'), '{not-json');
+    assertEq('unknown-version named value kept', JSON.parse(store.getItem(PREFIX + 'ws-future1')).version, 9);
+    assertEq('out-of-range named value kept', store.getItem(PREFIX + 'ws-farfut1'), farFutureText);
+    assertEq('deeply nested named value kept', store.getItem(PREFIX + 'ws-deep001'), deepText);
+    assertEq('named reads never touch the autosave', store.getItem(KEY), autosaveText);
+
+    /* A split axis is one of two strings; nothing else reaches the list. */
+    function axisRecordText(id, name, axis) {
+        return JSON.stringify({
+            version: 1,
+            id: id,
+            name: name,
+            savedAt: 1,
+            workspace: {
+                version: 1,
+                tabs: [
+                    { id: 'tab-1', route: '#/folders', title: 'Folders' },
+                    { id: 'tab-2', route: '#/works/W-1', title: 'Paper' },
+                    { id: 'tab-3', route: '#/works/W-2', title: 'Book' },
+                ],
+                mainTabId: 'tab-1',
+                secondaryTree: {
+                    type: 'split',
+                    axis: axis,
+                    ratio: 0.5,
+                    first: { type: 'leaf', tabId: 'tab-2' },
+                    second: { type: 'leaf', tabId: 'tab-3' },
+                },
+                mode: 'tiled',
+                mainSplitRatio: 0.5,
+            },
+        });
+    }
+    const axisTexts = {
+        'ws-axisok1': axisRecordText('ws-axisok1', 'Axis ok', 'top-bottom'),
+        'ws-axisbad1': axisRecordText('ws-axisbad1', 'Axis inherited', 'constructor'),
+        'ws-axisbad2': axisRecordText('ws-axisbad2', 'Axis array', ['top-bottom']),
+    };
+    Object.keys(axisTexts).forEach(function (id) {
+        store.store[PREFIX + id] = axisTexts[id];
+    });
+    const axisNames = persist.prksListNamedWorkspaces().map(function (w) { return w.name; });
+    assert('a valid axis is listed', axisNames.indexOf('Axis ok') !== -1, axisNames.join(','));
+    assert('an inherited-name axis is not listed', axisNames.indexOf('Axis inherited') === -1);
+    assert('a non-string axis is not listed', axisNames.indexOf('Axis array') === -1);
+    assertEq('inherited-name axis value kept', store.getItem(PREFIX + 'ws-axisbad1'), axisTexts['ws-axisbad1']);
+    assertEq('non-string axis value kept', store.getItem(PREFIX + 'ws-axisbad2'), axisTexts['ws-axisbad2']);
+    delete store.store[PREFIX + 'ws-axisok1'];
+
+    /* A record stored under another id's key is refused by every operation. */
+    const victimText = store.getItem(PREFIX + savedB.workspace.id);
+    const strayRecord = JSON.parse(store.getItem(PREFIX + savedA.workspace.id));
+    strayRecord.id = savedB.workspace.id;
+    strayRecord.name = 'Stray';
+    const strayText = JSON.stringify(strayRecord);
+    store.store[PREFIX + 'ws-stray001'] = strayText;
+    assertEq('mismatched record reads null', persist.prksReadNamedWorkspace('ws-stray001'), null);
+    assertEq('mismatched record rename refused', persist.prksRenameNamedWorkspace('ws-stray001', 'Renamed').error, 'not_found');
+    assertEq('mismatched record update refused',
+        persist.prksSaveNamedWorkspace('', liveB, { id: 'ws-stray001' }).error, 'not_found');
+    assertEq('mismatched record duplicate refused',
+        persist.prksDuplicateNamedWorkspace('ws-stray001', 'Stray copy').error, 'not_found');
+    assertEq('mismatched record delete refused', persist.prksDeleteNamedWorkspace('ws-stray001').error, 'not_found');
+    assertEq('mismatched record kept', store.getItem(PREFIX + 'ws-stray001'), strayText);
+    assertEq('record it names kept', store.getItem(PREFIX + savedB.workspace.id), victimText);
+    delete store.store[PREFIX + 'ws-stray001'];
+
+    const deleted = persist.prksDeleteNamedWorkspace(dup.workspace.id);
+    assert('named delete ok', deleted.ok && persist.prksReadNamedWorkspace(dup.workspace.id) === null);
+    assertEq('named delete missing', persist.prksDeleteNamedWorkspace(dup.workspace.id).error, 'not_found');
+    stopNamed();
+    store.store = Object.create(null);
+    persist.prksClearWorkspaceSnapshot();
 
     const srcFiles = [
         'workspace-model.js',

@@ -1,0 +1,187 @@
+import { nextTick } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import WorkspacesForm from './WorkspacesForm.vue'
+import type { NamedWorkspaceStore, NamedWorkspaceSummary, NamedWorkspaceWrite, SwitchDeps } from './named'
+
+function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } {
+  const rows: NamedWorkspaceSummary[] = []
+  const listeners = new Set<() => void>()
+  let seq = 0
+  const changed = (result: NamedWorkspaceWrite): NamedWorkspaceWrite => {
+    if (result.ok) listeners.forEach((fn) => fn())
+    return result
+  }
+  const taken = (name: string, except = '') =>
+    rows.some((row) => row.id !== except && row.name.toLowerCase() === name.trim().toLowerCase())
+  return {
+    rows,
+    list: () => rows.slice().sort((a, b) => a.name.localeCompare(b.name)),
+    read: () => null,
+    saveCurrent(name) {
+      if (!name.trim()) return { ok: false, error: 'name_required' }
+      if (taken(name)) return { ok: false, error: 'name_taken' }
+      seq += 1
+      rows.push({ id: `ws-test${seq}`, name: name.trim(), savedAt: 0, tabCount: 2 })
+      return changed({ ok: true })
+    },
+    updateWithCurrent: () => changed({ ok: true }),
+    rename(id, name) {
+      if (taken(name, id)) return { ok: false, error: 'name_taken' }
+      const row = rows.find((r) => r.id === id)
+      if (!row) return { ok: false, error: 'not_found' }
+      rows.splice(rows.indexOf(row), 1, { ...row, name })
+      return changed({ ok: true })
+    },
+    duplicate(id, name) {
+      const row = rows.find((r) => r.id === id)
+      if (!row) return { ok: false, error: 'not_found' }
+      seq += 1
+      rows.push({ ...row, id: `ws-test${seq}`, name })
+      return changed({ ok: true })
+    },
+    remove(id) {
+      const index = rows.findIndex((r) => r.id === id)
+      if (index < 0) return { ok: false, error: 'not_found' }
+      rows.splice(index, 1)
+      return changed({ ok: true })
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+let wrapper: VueWrapper | null = null
+let store: ReturnType<typeof memoryStore>
+let switchDeps: SwitchDeps
+let readNamed: ReturnType<typeof vi.fn<(id: string) => null>>
+
+function names(): string[] {
+  return Array.from(document.querySelectorAll('.prks-workspaces__name')).map((el) => el.textContent ?? '')
+}
+
+function button(label: string): HTMLButtonElement {
+  const el = document.querySelector(`[aria-label="${label}"]`)
+  if (!(el instanceof HTMLButtonElement)) throw new Error(`no button ${label}`)
+  return el
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 4; i++) {
+    await Promise.resolve()
+    await nextTick()
+  }
+}
+
+async function saveAs(name: string): Promise<void> {
+  const input = document.getElementById('prks-workspace-name') as HTMLInputElement
+  input.value = name
+  input.dispatchEvent(new Event('input'))
+  await nextTick()
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await flush()
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '<button id="prks-workspaces-btn"></button><div id="host"></div>'
+  store = memoryStore()
+  readNamed = vi.fn((_id: string) => null)
+  switchDeps = {
+    read: readNamed,
+    missingRoutes: async () => [],
+    apply: async () => true,
+    notice: () => {},
+  }
+  wrapper = mount(WorkspacesForm, { attachTo: '#host', props: { store, switchDeps } })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  document.body.innerHTML = ''
+  delete window.openModal
+  delete window.requestModalClose
+  delete window.prksPromptTextDialog
+  delete window.prksConfirmDestructive
+  delete window.prksConfirmDialog
+})
+
+describe('Workspaces dialog', () => {
+  it('shows the empty state, then saved workspaces by name', async () => {
+    expect(document.querySelector('.prks-state--empty')?.textContent).toContain('No saved workspaces yet')
+    await saveAs('Thesis')
+    await saveAs('Archive')
+    expect(names()).toEqual(['Archive', 'Thesis'])
+    expect((document.getElementById('prks-workspace-name') as HTMLInputElement).value).toBe('')
+  })
+
+  it('explains a refused name next to the field', async () => {
+    await saveAs('Thesis')
+    await saveAs('thesis')
+    expect(document.getElementById('prks-workspace-name-error')?.textContent).toContain('already exists')
+    await saveAs('   ')
+    expect(document.getElementById('prks-workspace-name-error')?.textContent).toBe('Enter a name for the workspace.')
+  })
+
+  it('opens from the tab-strip button and the palette bridge', () => {
+    const opened: string[] = []
+    window.openModal = (id: string) => opened.push(id)
+    document.getElementById('prks-workspaces-btn')?.click()
+    window.prksOpenWorkspacesDialog?.()
+    expect(opened).toEqual(['workspaces-modal', 'workspaces-modal'])
+  })
+
+  it('removes its bridges on unmount', () => {
+    expect(typeof window.prksSwitchNamedWorkspace).toBe('function')
+    wrapper?.unmount()
+    wrapper = null
+    expect(window.prksOpenWorkspacesDialog).toBeUndefined()
+    expect(window.prksSwitchNamedWorkspace).toBeUndefined()
+  })
+
+  it('renames, duplicates and deletes through the shared dialogs', async () => {
+    await saveAs('Thesis')
+    const prompts: string[] = []
+    window.prksPromptTextDialog = vi.fn(async (opts) => {
+      prompts.push(opts.defaultValue ?? '')
+      return opts.title === 'Rename workspace' ? 'Chapter 3' : 'Chapter 3 draft'
+    })
+    button('Rename Thesis').click()
+    await flush()
+    expect(names()).toEqual(['Chapter 3'])
+    button('Duplicate Chapter 3').click()
+    await flush()
+    expect(prompts).toEqual(['Thesis', 'Chapter 3 copy'])
+    expect(names()).toEqual(['Chapter 3', 'Chapter 3 draft'])
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    button('Delete Chapter 3 draft').click()
+    await flush()
+    expect(names()).toEqual(['Chapter 3'])
+    expect(document.activeElement?.id).toBe('prks-workspace-name')
+  })
+
+  it('updates only after confirming', async () => {
+    await saveAs('Thesis')
+    const update = vi.spyOn(store, 'updateWithCurrent')
+    window.prksConfirmDialog = vi.fn(async () => false)
+    button('Update Thesis with the open layout').click()
+    await flush()
+    expect(update).not.toHaveBeenCalled()
+    window.prksConfirmDialog = vi.fn(async () => true)
+    button('Update Thesis with the open layout').click()
+    await flush()
+    expect(update).toHaveBeenCalledWith('ws-test1')
+  })
+
+  it('closes the dialog and switches when a workspace is opened', async () => {
+    await saveAs('Thesis')
+    const closed = vi.fn(() => true)
+    window.requestModalClose = closed
+    button('Open workspace Thesis').click()
+    await flush()
+    expect(closed).toHaveBeenCalled()
+    expect(readNamed).toHaveBeenCalledWith('ws-test1')
+  })
+})

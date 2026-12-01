@@ -83,7 +83,24 @@ This rule is important for contributors: code that assumes a single document-wid
 
 ## Persistence
 
-Open tabs, split layout, and preferred split sizes are remembered in browser-local state. Workspace state is device/browser-profile specific and is not part of the server backup.
+Open tabs, split layout, preferred split sizes, and the focused pane are remembered in browser-local state. Workspace state is device/browser-profile specific and is not part of the server backup.
+
+## Saved workspaces
+
+Save the layout you have open under a name, such as Thesis or Chapter 3, and come back to it later. A saved workspace keeps the open tabs, Main, the split layout, split sizes, and the focused pane.
+
+Open the **Saved workspaces** button beside the workspace tabs, or choose **Saved workspaces** in the command palette (Ctrl/Cmd+K). In that dialog:
+
+- **Save workspace** stores the open layout under the name you type. Names must be unique (ignoring case).
+- Choose a workspace's name to open it. It replaces every open tab; tabs with unsaved changes ask first, and **Keep editing** leaves your current layout as it was.
+- **Update** replaces a saved workspace with the layout open now, after you confirm.
+- **Rename**, **Duplicate** and **Delete** manage the list. Deleting a saved workspace leaves your open tabs alone.
+
+Typing a saved workspace's name in the command palette also offers it under **Workspaces**; Enter opens it.
+
+If a saved workspace names a File, Person, Folder, Playlist, Group, Concept, Position, Argument or Saved View that has since been deleted, PRKS opens the rest and says which tabs it skipped. When PRKS cannot reach the server it opens every tab, and each page shows its own state. A saved workspace PRKS cannot read (damaged, or saved by another version) is not listed and never replaces the layout you have open.
+
+Saved workspaces stay in this browser profile, like the rest of the workspace; they are not synchronized across devices and are not part of the server backup.
 
 ## Page eligibility
 

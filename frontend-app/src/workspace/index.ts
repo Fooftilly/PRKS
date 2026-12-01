@@ -4,6 +4,17 @@ export { secondaryLeafCapReached } from './derive'
 export { validateWorkspace } from './invariants'
 export { workspaceSnapshot } from './snapshot'
 export {
+  NAMED_WORKSPACE_VERSION,
+  PERSISTED_WORKSPACE_VERSION,
+  isNamedWorkspaceId,
+  makeNamedWorkspace,
+  normalizeWorkspaceName,
+  parseNamedWorkspace,
+  parsePersistedWorkspace,
+  serializePersistedWorkspace,
+  withoutPersistedTabs,
+} from './persisted'
+export {
   collectLeafTabIds,
   collectSplitIds,
   containsTab,

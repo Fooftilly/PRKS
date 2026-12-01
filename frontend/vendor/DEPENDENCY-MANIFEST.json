@@ -233,7 +233,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "8f1e1002bca4b868b381713fe8501a4a2a49f99b76cdedfb4146a66bbdb09dd9"
+          "sha256": "29159eb8406879458ff2f721d2942d6d7bb9d2d2317184b158d2046889b8fb14"
         }
       ],
       "source_category": "npm:frontend-app",
@@ -255,7 +255,7 @@
       "runtime_files": [
         {
           "path": "/js/workspace-model.js",
-          "sha256": "ba20c8ea95e11011328a14f31ff804e4beab28080a4fe411d6f707cf16ebbe45"
+          "sha256": "6674626d55319e920ece39f7c078a3b68c8d19e0d494da936a9d7cd677b54d75"
         }
       ],
       "source_category": "frontend-app:workspace-model",

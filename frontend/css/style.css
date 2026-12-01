@@ -1809,6 +1809,80 @@ body.prks-workspace-dragging * {
     border-color: var(--border-strong);
 }
 
+/* Workspaces dialog (named workspaces). */
+.prks-workspaces__save {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-sm);
+}
+
+.prks-workspaces__save .prks-field {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.prks-workspaces__heading {
+    margin: var(--space-lg) 0 var(--space-sm);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+}
+
+.prks-workspaces__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--border);
+}
+
+.prks-workspaces__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.prks-workspaces__open {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+
+.prks-workspaces__name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: var(--weight-semibold);
+}
+
+.prks-workspaces__meta {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
+.prks-workspaces__actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: var(--space-xs);
+}
+
+@media (max-width: 560px) {
+    .prks-workspaces__save,
+    .prks-workspaces__row {
+        flex-wrap: wrap;
+    }
+}
+
 .prks-workspace-overview {
     position: fixed;
     inset: 0;

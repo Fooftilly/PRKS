@@ -795,7 +795,7 @@ Workspace logical state is persistent; workspace runtime state is ephemeral.
 
 `frontend/js/workspace-persistence.js` is the only workspace module that may read or write `localStorage`. It serializes the existing workspace state machine; it is not part of that state machine. Other workspace modules (`workspace-tabs.js`, `workspace-tree.js`, `workspace-tiling.js`, `workspace-split.js`, `workspace-drag.js`, `tab-context.js`) stay storage-free and notify persistence after a successful canonical mutation. Writes are debounced (~200 ms) and flushed on `pagehide`. Pointer-move layout clamping must not write; user-committed canonical ratios may.
 
-Storage key: `prks.workspace.v1` (explicit schema `version: 1`). v1 is last-writer-wins on this browser profile. There is no `storage` event sync, BroadcastChannel, live multi-window merge, or server-side workspace copy.
+Storage key: `prks.workspace.v1` (explicit schema `version: 1`). The stored layout is the typed model in `frontend-app/src/workspace/persisted.ts`, shared by this autosave and by named workspaces. Storage is last-writer-wins on this browser profile. There is no `storage` event sync, BroadcastChannel, live multi-window merge, or server-side workspace copy.
 
 Persisted:
 
@@ -805,6 +805,7 @@ Persisted:
 - logical Secondary tree (topology, axis, preferred nested ratio, leaf tab IDs)
 - preferred root `mainSplitRatio`
 - split shown/hidden (`mode` stacked vs tiled, with the tree preserved when hidden)
+- the focused pane, when it is a visible Secondary leaf (otherwise focus restores to Main)
 - cached tab title and icon (display hints only)
 
 Not persisted:
@@ -821,6 +822,10 @@ Startup restores before the first normal workspace mount: read + validate the sn
 A corrupt, unknown-version, or contradictory snapshot is discarded (the invalid `localStorage` value is removed) and PRKS bootstraps from the current URL. localStorage unavailability, quota errors, and serialize failures leave the running workspace intact and must not break navigation. Restored titles render through existing safe text paths (`textContent`); mounted routes refresh metadata normally.
 
 Workspace persistence is not an alternative store for Research Notes, private reminders, PDFs, or other feature data. Those keep their existing backend save paths.
+
+**Named workspaces.** Each saved workspace is one `localStorage` value under `prks.workspace.named.v1:<id>` holding a name, a save time and one stored layout; `workspace-persistence.js` owns them too. Names are unique ignoring case. The **Saved workspaces** icon button in the workspace tab strip (beside Workspace overview) and the palette command **Saved workspaces** open the **Workspaces** dialog (`#workspaces-modal`, a `ModalHost` dialog): a name field with **Save workspace** (Enter saves), then the saved list. Each row is the workspace name as a button that opens it, with its tab count and save time, followed by small ghost **Update**, **Rename**, **Duplicate** and a quiet-danger **Delete**. Rename and Duplicate use the shared prompt; Update confirms with **Update workspace**; Delete confirms with **Delete workspace**. An empty list shows the compact empty state. Typing a saved workspace's name in the palette offers it in a **Workspaces** section.
+
+Opening a named workspace replaces every open tab through the batch leave preflight, so a dirty draft asks first and **Keep editing** changes nothing. Tabs whose record the server reports deleted are left out before the switch, and the workspace status line and live region report what was skipped ("Opened workspace “Thesis”. Skipped 1 tab whose item was deleted: …"). An unreachable server proves nothing, so every tab opens. A named value that does not parse (damaged, or an unknown version) is never listed, never removed and never replaces the open layout or the autosave.
 
 ### Chips, tags, and badges
 

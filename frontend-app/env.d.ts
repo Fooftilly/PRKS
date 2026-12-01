@@ -42,6 +42,26 @@ interface PrksClassicGlobals {
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
   prksWorkspaceSnapshot?: () => { focusedTabId?: string | null } | null | undefined
+  /** Named workspaces in `workspace-persistence.js`, the one owner of workspace storage. */
+  prksListNamedWorkspaces?: () => import('./src/features/workspaces/named').NamedWorkspaceSummary[]
+  prksReadNamedWorkspace?: (id: string) => import('./src/workspace/persisted').NamedWorkspace | null
+  prksSaveNamedWorkspace?: (
+    name: string,
+    state: unknown,
+    options?: { id?: string },
+  ) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  prksRenameNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  prksDuplicateNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  prksDeleteNamedWorkspace?: (id: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  prksSubscribeNamedWorkspaces?: (listener: () => void) => () => void
+  /** `api.js`: the routes whose record the server reports deleted. */
+  prksWorkspaceMissingRoutes?: (routes: string[]) => Promise<string[]>
+  /** `workspace-tabs.js`: replaces the open layout after the leave checks; false when refused. */
+  prksWorkspaceApplyLayout?: (
+    layout: import('./src/workspace/persisted').PersistedWorkspace,
+    current?: () => boolean,
+  ) => Promise<boolean>
+  prksWorkspaceNotice?: (message: string) => void
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
   prksReportClientError?: (input: { kind: string; source: string; request_id?: string }) => void
   __prksSettingsOpenRequested?: boolean
@@ -726,6 +746,9 @@ interface PrksVueGlobals {
   prksOpenSavedViewModal?: (options?: import('./src/features/saved-views/editor').SavedViewOpening) => void
   /** Saved View records for classic callers (coordinator, modal, palette). Owned by frontend-app. */
   prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
+  /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
+  prksOpenWorkspacesDialog?: () => void
+  prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
   prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void
