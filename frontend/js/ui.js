@@ -2315,7 +2315,11 @@ const PRKS_PRIVATE_NOTE_FAMILIES = Object.freeze({
             return typeof prksRefreshPendingFolderNotes === 'function' ? prksRefreshPendingFolderNotes() : null;
         },
         bindSync: function (ctx) {
-            if (typeof prksBindFolderNotesSync === 'function') prksBindFolderNotesSync(ctx, prksFolderPrivateNoteAcknowledged);
+            if (typeof prksBindFolderNotesSync === 'function') {
+                prksBindFolderNotesSync(ctx, prksFolderPrivateNoteAcknowledged, function (owner, id) {
+                    prksRepaintCleanPrivateNotes(PRKS_PRIVATE_NOTE_FAMILIES.folder, owner, id);
+                });
+            }
         },
         queuedRows: function (id) {
             const row = typeof prksPendingFolderNoteRow === 'function' ? prksPendingFolderNoteRow(id) : null;

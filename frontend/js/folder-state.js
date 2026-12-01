@@ -27,6 +27,15 @@
 
     const DEFAULT_TITLE = 'Untitled Folder';
 
+    /* Looked up at use: tests may load the core after this file. */
+    function reconcileCore() {
+        return root.prksSyncReconcile ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./sync-reconcile.js') : null);
+    }
+    const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
+        ? root.prksOfflineOperationOrder(op) : null;
+
     function isSupportedField(field) {
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
     }
@@ -615,6 +624,7 @@
         if (!ctx || typeof ctx.setResource !== 'function') return null;
         const canonical = canonicalNotesFrom(folder, source);
         if (!canonical) return null;
+        reconcileCore().carryObservation(folder, canonical);
         ctx.setResource('folderNotesCanonical', canonical);
         return canonical;
     }
@@ -733,21 +743,77 @@
      * base. Any pane's or tab's row counts here: this is the note as the
      * server holds it, not a claim about whose text it was.
      */
-    function acceptFolderNoteAck(ctx, event) {
+    function acceptFolderNoteAck(ctx, event, adopted) {
         const ack = privateNoteAck(event);
         if (!ack || !ctx || ctx.destroyed) return null;
         const live = folderOf(ctx);
         if (!live || live.id !== ack.folderId) return null;
         const existing = observedSlot(ctx);
-        if (existing && existing.folderId === ack.folderId && existing.revision > ack.revision) return null;
+        const held = ctx.getResource ? ctx.getResource('folderNotesCanonical') : null;
+        const canonical = held && held.id === ack.folderId ? held : null;
+        const body = canonical || live;
+        const core = reconcileCore();
+        /* The observed base proves an older ACK superseded, but the body may
+         * come from a later read whose base is not yet published (#561). */
+        const plan = core.planAck({
+            ackRevision: ack.revision,
+            heldRevision: existing && existing.folderId === ack.folderId ? existing.revision : null,
+            agrees: (body.private_notes == null ? '' : String(body.private_notes)) === ack.stored,
+            observedOrder: core.observedOrder(body),
+            operationOrder: operationOrder(event.op),
+        });
+        if (plan === 'superseded') return null;
+        const fence = {};
+        noteFences.set(ctx, fence);
         live.private_notes = ack.stored;
-        const canonical = ctx.getResource ? ctx.getResource('folderNotesCanonical') : null;
-        if (canonical && canonical.id === ack.folderId) {
+        if (canonical) {
             canonical.private_notes = ack.stored;
             canonical.source = 'server';
         }
         publishObserved(ctx, { folderId: ack.folderId, value: ack.stored, revision: ack.revision, source: 'server' });
+        if (plan === 'unproven') rereadFolderNote(ctx, ack.folderId, fence, adopted);
         return ack;
+    }
+
+    /* The latest accepted Reminders ACK per pane: a re-read for an older one
+     * must not undo it. */
+    const noteFences = new WeakMap();
+
+    /* An unproven ACK was written into this pane: take the body the server
+     * holds now. The revision is read before the body, so the pair can only
+     * hold a newer body than its revision, which conflicts on save, never
+     * overwrites. A session's pinned edit base is left alone. */
+    function rereadFolderNote(ctx, folderId, fence, adopted) {
+        const generation = ctx.generation;
+        const fresh = { requestPolicy: { dedupe: false } };
+        void reconcileCore().adoptFresh(
+            async () => {
+                const state = await readFolderState(folderId, fresh);
+                const entry = state && state.source === 'server' && state.value && state.value.fields
+                    ? state.value.fields[PRIVATE_NOTES_FIELD] : null;
+                if (!entry || !Number.isSafeInteger(entry.revision) || entry.revision < 0) return null;
+                const read = await readFolderBody(folderId);
+                if (!read || read.source !== 'server') return null;
+                return { source: 'server', value: { folder: read.value, revision: entry.revision } };
+            },
+            () => {
+                if (ctx.destroyed || ctx.generation !== generation) return null;
+                const live = folderOf(ctx);
+                return live && live.id === folderId ? noteFences.get(ctx) : null;
+            },
+            fence,
+            ({ folder, revision }) => {
+                const text = folder.private_notes == null ? '' : String(folder.private_notes);
+                folderOf(ctx).private_notes = text;
+                const canonical = ctx.getResource ? ctx.getResource('folderNotesCanonical') : null;
+                if (canonical && canonical.id === folderId) {
+                    canonical.private_notes = text;
+                    canonical.source = 'server';
+                    reconcileCore().carryObservation(folder, canonical);
+                }
+                publishObserved(ctx, { folderId: folderId, value: text, revision: revision, source: 'server' });
+                if (typeof adopted === 'function') adopted(ctx, folderId);
+            }).catch(() => false);
     }
 
     /* RAM copy of the durable queue for synchronous paints (Work notes do the same). */
@@ -854,15 +920,16 @@
      * One subscription per pane, tied to its route like the Work notes one:
      * acknowledgements patch the pane's Folder whether or not the Reminders
      * card is mounted, and `onAck(ctx, ack)` lets the pane's session see it.
+     * `onAdopt(ctx, folderId)` follows a corrective re-read of the body.
      */
     const notesBoundOwners = new WeakSet();
 
-    function bindFolderNotesSync(ctx, onAck) {
+    function bindFolderNotesSync(ctx, onAck, onAdopt) {
         if (!ctx || ctx.destroyed || typeof ctx.registerCleanup !== 'function') return;
         if (notesBoundOwners.has(ctx)) return;
         if (!root.prksSync || typeof root.prksSync.subscribe !== 'function') return;
         const stop = root.prksSync.subscribe(function (event) {
-            const ack = event && event.acknowledged ? acceptFolderNoteAck(ctx, event) : null;
+            const ack = event && event.acknowledged ? acceptFolderNoteAck(ctx, event, onAdopt) : null;
             if (ack && typeof onAck === 'function') {
                 try { onAck(ctx, ack); } catch (_e) { /* the patch above already landed */ }
             }

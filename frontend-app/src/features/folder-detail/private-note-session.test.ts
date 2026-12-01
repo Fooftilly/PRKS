@@ -1047,3 +1047,98 @@ describe('Folder Reminders edit base', () => {
     expect(session(ownerA)?.editBase).toEqual({ value: 'Server A', revision: 4, source: 'server', start: 'Server A' })
   })
 })
+
+describe('Folder Reminders delayed acknowledgement (#561)', () => {
+  type Reconcile = { observe: <T>(value: T, order: unknown) => T }
+  type Ordered = W & { prksSyncReconcile: Reconcile; prksOfflineOperationOrder?: (op: { sequence: number }) => unknown }
+  const page = w as unknown as Ordered
+  const order = (sequence: number) => ({ scope: 'test', epoch: 'e1', device: 'd1', sequence })
+  let watermark = 0
+
+  /* Reads and operations share one queue order, as the offline runtime gives them. */
+  beforeEach(() => {
+    watermark = 0
+    const read = w.prksOfflineReadEntity
+    w.prksOfflineReadEntity = async (kind, id, url, options) => {
+      const result = (await read(kind, id, url, options)) as { value: unknown }
+      watermark = Math.max(watermark, ...queue.rows().map((r) => r.sequence))
+      page.prksSyncReconcile.observe(result.value, order(watermark))
+      return result
+    }
+    page.prksOfflineOperationOrder = (op) => order(op.sequence)
+  })
+
+  afterEach(() => {
+    delete page.prksOfflineOperationOrder
+  })
+
+  /* The Folder route's own read, as the page holds it. */
+  async function readFolder(owner: Ctx, id: string) {
+    const { value: read } = (await w.prksOfflineReadEntity('folder', id, '/api/folders/' + id)) as { value: Folder }
+    owner.setEntity('folder', { ...read })
+    w.prksRememberFolderNotesCanonical(owner, read, 'server')
+    return read
+  }
+
+  async function openRead(owner: Ctx, id: string) {
+    owner.beginRoute()
+    await w.prksEnsureFolderNotesBase(owner, await readFolder(owner, id))
+    w.prksBindFolderPrivateNotesSync(owner)
+  }
+
+  /* A row the server stored at 5 whose acknowledgement is held back while another device saves 6. */
+  function delayedRow() {
+    const row = queue.foreign(FA, 'private_notes', 'Stored at five', 4)
+    watermark = Math.max(watermark, row.sequence)
+    queue.rows().splice(queue.rows().indexOf(row), 1)
+    server[FA] = { private_notes: 'Saved on another device', revision: 6 }
+    return row
+  }
+
+  it('an older acknowledgement landing while a newer read pins its base leaves the newer body', async () => {
+    installShell()
+    const { ownerA } = mountPair()
+    await openRead(ownerA, FA)
+    const { field } = mountCard(ownerA, FA)
+    const row = delayedRow()
+    const read = await readFolder(ownerA, FA)
+    betweenReads = () => queue.replayAck(row, 5)
+    await w.prksEnsureFolderNotesBase(ownerA, read)
+    await settle()
+    expect(ownerA.getEntity('folder')?.private_notes).toBe('Saved on another device')
+    expect(w.prksFolderNoteObserved(ownerA, FA)).toMatchObject({ value: 'Saved on another device', revision: 6 })
+    expect(field.value).toBe('Saved on another device')
+  })
+
+  it('the corrective read never moves the base of text being typed', async () => {
+    installShell()
+    const { ownerA } = mountPair()
+    await openRead(ownerA, FA)
+    const { field } = mountCard(ownerA, FA)
+    type(field, 'Typing')
+    const pinned = session(ownerA)?.editBase
+    const row = delayedRow()
+    const read = await readFolder(ownerA, FA)
+    betweenReads = () => queue.replayAck(row, 5)
+    await w.prksEnsureFolderNotesBase(ownerA, read)
+    await settle()
+    expect(field.value).toBe('Typing')
+    expect(session(ownerA)?.editBase).toEqual(pinned)
+    w.prksFlushPendingPrivateNotes(ownerA)
+    await settle()
+    expect(server[FA]!.private_notes).toBe('Saved on another device')
+  })
+
+  it('an acknowledgement of a row created after the read applies without another read', async () => {
+    installShell()
+    const { ownerA } = mountPair()
+    await openRead(ownerA, FA)
+    const before = bodyReads.length
+    const row = queue.foreign(FA, 'private_notes', 'Mine', 4)
+    queue.ack(row.op_id, 5)
+    await settle()
+    expect(bodyReads).toHaveLength(before)
+    expect(ownerA.getEntity('folder')?.private_notes).toBe('Mine')
+    expect(w.prksFolderNoteObserved(ownerA, FA)).toMatchObject({ value: 'Mine', revision: 5 })
+  })
+})
