@@ -1,0 +1,167 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { PrksApiError } from '../../api/http'
+import { LOOKUP_FIELDS, LOOKUP_SERVICES, lookupMetadata, type LookupField, type LookupKind, type LookupResult } from '../../api/metadata-lookup'
+import { lookupRows, type LookupRow } from './metadata-lookup'
+
+/**
+ * "Look up" for one DOI or ISBN field, and the review of what came back.
+ * A click sends one request; nothing changes until Apply, which hands the
+ * chosen values to the host editor's draft. The editor's own Save writes them.
+ */
+const props = defineProps<{
+  kind: LookupKind
+  /** The identifier as typed. */
+  value: string
+  /** The draft's current values, shown beside what the service found. */
+  current: Partial<Record<LookupField, string>>
+  /** The fields this editor can take; others are not offered. */
+  accepts: readonly LookupField[]
+  disabled?: boolean
+  idPrefix: string
+}>()
+
+const emit = defineEmits<{
+  apply: [values: Partial<Record<LookupField, string>>]
+}>()
+
+const busy = ref(false)
+const error = ref('')
+const result = ref<LookupResult | null>(null)
+const rows = ref<LookupRow[]>([])
+const chosen = ref<Set<LookupField>>(new Set())
+let controller: AbortController | null = null
+
+const service = computed(() => LOOKUP_SERVICES[props.kind])
+const label = computed(() => (props.kind === 'doi' ? 'DOI' : 'ISBN'))
+
+async function run(): Promise<void> {
+  if (busy.value || !props.value.trim()) return
+  controller?.abort()
+  controller = new AbortController()
+  busy.value = true
+  error.value = ''
+  result.value = null
+  try {
+    const found = await lookupMetadata(props.kind, props.value, controller.signal)
+    const accepted = LOOKUP_FIELDS.filter((field) => props.accepts.includes(field))
+    result.value = found
+    rows.value = lookupRows(found.fields, props.current, accepted)
+    chosen.value = new Set(rows.value.filter((row) => row.preselected).map((row) => row.field))
+    if (!rows.value.length) error.value = `${service.value.name} found nothing that differs from this file.`
+  } catch (caught) {
+    if (caught instanceof DOMException && caught.name === 'AbortError') return
+    error.value = caught instanceof PrksApiError && caught.status > 0 && caught.message
+      ? caught.message
+      : 'The lookup needs a connection to PRKS. Nothing was changed.'
+  } finally {
+    busy.value = false
+  }
+}
+
+function toggle(field: LookupField, on: boolean): void {
+  const next = new Set(chosen.value)
+  if (on) next.add(field)
+  else next.delete(field)
+  chosen.value = next
+}
+
+function apply(): void {
+  const values: Partial<Record<LookupField, string>> = {}
+  for (const row of rows.value) if (chosen.value.has(row.field)) values[row.field] = row.found
+  emit('apply', values)
+  close()
+}
+
+function close(): void {
+  result.value = null
+  rows.value = []
+  chosen.value = new Set()
+}
+
+onBeforeUnmount(() => controller?.abort())
+</script>
+
+<template>
+  <div class="prks-metadata-lookup" :data-metadata-lookup="kind">
+    <PrksButton
+      size="sm"
+      :disabled="disabled || !value.trim()"
+      :busy="busy"
+      busy-label="Looking up…"
+      :aria-describedby="`${idPrefix}-lookup-${kind}-note`"
+      :data-metadata-lookup-run="kind"
+      @click="run"
+    >Look up {{ label }}</PrksButton>
+    <span :id="`${idPrefix}-lookup-${kind}-note`" class="prks-field__help prks-metadata-lookup__note">
+      Asks {{ service.name }} ({{ service.host }}) once, from PRKS.
+    </span>
+    <PrksInlineMessage v-if="error" tone="error" status data-metadata-lookup-error>{{ error }}</PrksInlineMessage>
+    <div
+      v-if="result && rows.length"
+      class="prks-metadata-lookup__review"
+      role="group"
+      :aria-label="`${service.name} record for this ${label}`"
+      data-metadata-lookup-review
+    >
+      <p class="meta-row">{{ service.name }} has this record. Choose the fields to copy into the form; nothing is saved until you save the form.</p>
+      <ul class="prks-metadata-lookup__rows">
+        <li v-for="row in rows" :key="row.field" class="prks-metadata-lookup__row" :data-metadata-lookup-field="row.field">
+          <label class="prks-metadata-lookup__choice">
+            <input type="checkbox" :checked="chosen.has(row.field)" @change="toggle(row.field, ($event.target as HTMLInputElement).checked)">
+            <span class="prks-metadata-lookup__name">{{ row.label }}</span>
+          </label>
+          <span class="prks-metadata-lookup__found">{{ row.found }}</span>
+          <span class="prks-metadata-lookup__current">{{ row.current ? `Now: ${row.current}` : 'Now empty' }}</span>
+        </li>
+      </ul>
+      <div class="prks-form-actions form-actions">
+        <PrksButton variant="primary" size="sm" :disabled="!chosen.size" data-metadata-lookup-apply @click="apply">Copy {{ chosen.size }} {{ chosen.size === 1 ? 'field' : 'fields' }}</PrksButton>
+        <PrksButton size="sm" data-metadata-lookup-discard @click="close">Discard</PrksButton>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.prks-metadata-lookup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2, 0.5rem);
+  margin-top: var(--space-1, 0.25rem);
+}
+
+.prks-metadata-lookup__review {
+  flex-basis: 100%;
+  border: 1px solid var(--border-color);
+  padding: var(--space-2, 0.5rem);
+}
+
+.prks-metadata-lookup__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1, 0.25rem);
+}
+
+.prks-metadata-lookup__row {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) 1fr;
+  column-gap: var(--space-2, 0.5rem);
+}
+
+.prks-metadata-lookup__found {
+  overflow-wrap: anywhere;
+}
+
+.prks-metadata-lookup__current {
+  grid-column: 2;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs, 0.75rem);
+  overflow-wrap: anywhere;
+}
+</style>

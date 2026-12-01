@@ -1,8 +1,10 @@
-"""BibTeX and RIS import wire shapes: ``/api/works/import-preview`` and ``/api/works/import`` (#1597).
+"""Metadata intake wire shapes: BibTeX and RIS import and DOI and ISBN lookup (#1597).
 
-Shape and JSON types only. ``backend.domain.works.bib_import`` refuses a
-malformed body, an unknown format, a file too large and an entry that cannot
-be imported with its own message and ``code``.
+``/api/works/import-preview``, ``/api/works/import`` and ``/api/works/lookup``.
+Shape and JSON types only. ``backend.domain.works.bib_import`` and
+``backend.domain.works.lookup`` refuse a malformed body, an unknown format or
+identifier, a file too large and an entry that cannot be imported with their
+own message and ``code``.
 """
 
 from __future__ import annotations
@@ -129,3 +131,29 @@ class ImportDuplicateRefusal(BaseModel):
     error: str
     code: Literal["IMPORT_DUPLICATE"]
     duplicates: list[ImportDuplicateEntry]
+
+
+class LookupRequest(BaseModel):
+    """One identifier to look up: a DOI at Crossref or an ISBN at Open Library."""
+
+    model_config = _IGNORE
+
+    kind: Literal["doi", "isbn"]
+    value: str
+
+
+class LookupService(BaseModel):
+    model_config = _FORBID
+
+    name: str = Field(description="The service the lookup asked: Crossref or Open Library.")
+    host: str
+
+
+class LookupResult(BaseModel):
+    """The service's record as Work fields, without the identifier looked up. Nothing was saved."""
+
+    model_config = _FORBID
+
+    kind: Literal["doi", "isbn"]
+    service: LookupService
+    fields: ImportedFields

@@ -1,0 +1,144 @@
+{
+ "status": "ok",
+ "message-type": "work",
+ "message-version": "1.0.0",
+ "message": {
+  "indexed": {
+   "date-parts": [
+    [
+     2026,
+     11,
+     9
+    ]
+   ],
+   "date-time": "2026-11-09T19:07:44Z",
+   "timestamp": 1794251264259,
+   "version": "4.9.0"
+  },
+  "reference-count": 10,
+  "publisher": "Springer Science and Business Media LLC",
+  "issue": "1",
+  "content-domain": {
+   "domain": [],
+   "crossmark-restriction": false
+  },
+  "short-container-title": [
+   "Nature Phys"
+  ],
+  "published-print": {
+   "date-parts": [
+    [
+     2009,
+     1
+    ]
+   ]
+  },
+  "DOI": "10.1038/nphys1170",
+  "type": "journal-article",
+  "created": {
+   "date-parts": [
+    [
+     2009,
+     1,
+     3
+    ]
+   ],
+   "date-time": "2009-01-03T10:16:57Z",
+   "timestamp": 1230977817000
+  },
+  "page": "11-12",
+  "source": "Crossref",
+  "is-referenced-by-count": 12,
+  "title": [
+   "Measured measurement"
+  ],
+  "prefix": "10.1038",
+  "volume": "5",
+  "author": [
+   {
+    "given": "Markus",
+    "family": "Aspelmeyer",
+    "sequence": "first",
+    "affiliation": [],
+    "role": [
+     {
+      "vocabulary": "crossref",
+      "role": "author"
+     }
+    ]
+   }
+  ],
+  "member": "297",
+  "container-title": [
+   "Nature Physics"
+  ],
+  "original-title": [],
+  "language": "en",
+  "deposited": {
+   "date-parts": [
+    [
+     2023,
+     5,
+     19
+    ]
+   ],
+   "date-time": "2023-05-19T00:23:01Z",
+   "timestamp": 1684455781000
+  },
+  "score": 1,
+  "resource": {
+   "primary": {
+    "URL": "https://www.nature.com/articles/nphys1170"
+   }
+  },
+  "subtitle": [],
+  "short-title": [],
+  "issued": {
+   "date-parts": [
+    [
+     2009,
+     1
+    ]
+   ]
+  },
+  "references-count": 10,
+  "journal-issue": {
+   "issue": "1",
+   "published-print": {
+    "date-parts": [
+     [
+      2009,
+      1
+     ]
+    ]
+   }
+  },
+  "alternative-id": [
+   "BFnphys1170"
+  ],
+  "URL": "https://doi.org/10.1038/nphys1170",
+  "ISSN": [
+   "1745-2473",
+   "1745-2481"
+  ],
+  "issn-type": [
+   {
+    "value": "1745-2473",
+    "type": "print"
+   },
+   {
+    "value": "1745-2481",
+    "type": "electronic"
+   }
+  ],
+  "subject": [],
+  "published": {
+   "date-parts": [
+    [
+     2009,
+     1
+    ]
+   ]
+  }
+ }
+}

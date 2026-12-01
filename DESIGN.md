@@ -943,7 +943,7 @@ Settings is task-grouped, not one long scrolling page. `#settings-modal` keeps t
 
 **Reading & layout** groups the three device-local layout toggles (Force mobile layout, Research notes beside PDF when narrow, Remember PDF page per file) with a panel-level "Stored on this device" note. The narrow-notes toggle applies only to narrow **stacked** containers (and Force mobile layout); tiled panes always keep Notes as a drawer. The control itself is never disabled.
 
-**Export** is the BibTeX/BibLaTeX field toggles plus Restore export defaults, given real width instead of a squeezed disclosure. A compact "N of M fields included" summary sits above the toggle grid and is derived from the existing toggle `aria-checked` state — it is not a second source of truth.
+**Export** is the BibTeX/BibLaTeX field toggles plus Restore export defaults, given real width instead of a squeezed disclosure. A compact "N of M fields included" summary sits above the toggle grid and is derived from the existing toggle `aria-checked` state — it is not a second source of truth. A **Metadata lookup** section below it names the service each Look up button asks (Crossref for a DOI, Open Library for an ISBN) and says the request goes from the server, once per click.
 
 **Backup** keeps the full existing verified backup/restore workflow (progress, cancel, verify, the separate RESTORE confirmation modal) unchanged, but visually separates "Create backup" from "Restore backup" with headings and a rule instead of one undifferentiated block.
 
