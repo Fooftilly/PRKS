@@ -14,8 +14,11 @@ is kept as written, and whitespace runs are one space. ``url`` and ``doi`` are
 verbatim. Name lists (``author``) and place lists (``location``,
 ``address``) are split at ``and`` outside braces and stored ``;``-separated,
 as ``author_text`` and ``location`` are. ``author_text`` holds only personal
-names, so an author list with a corporate name (``{World Health
-Organization}``) is skipped, not read as a person.
+names as ``Family, Given`` or ``Given Family``, so an author list with a
+name it cannot hold is skipped, not stored wrongly: a corporate name
+(``{World Health Organization}``), a name with a suffix part (``Smith, Jr,
+John``) or a name holding ``;``. A ``%`` outside a value starts a comment
+that runs to the end of its line.
 
 Both readers are pure: no store, no network.
 """
@@ -272,10 +275,24 @@ def _split_top_level_and(raw: str) -> list[str]:
     return parts
 
 
-def _corporate_name(raw: str) -> bool:
-    """A name wholly in one brace group, of more than one word: BibTeX's corporate name."""
+def _unstorable_name(raw: str) -> bool:
+    """A name ``author_text`` cannot hold: corporate, with a suffix part, or holding ``;``."""
     raw = raw.strip()
-    return _group_end(raw, 0) == len(raw) - 1 and " " in _tex_text(raw, keep_paragraphs=False)
+    text = _tex_text(raw, keep_paragraphs=False)
+    corporate = _group_end(raw, 0) == len(raw) - 1 and " " in text
+    return corporate or _top_level_commas(raw) > 1 or ";" in text
+
+
+def _top_level_commas(raw: str) -> int:
+    depth = count = i = 0
+    while i < len(raw):
+        if raw[i] == "\\":
+            i += 2
+            continue
+        depth += {"{": 1, "}": -1}.get(raw[i], 0)
+        count += raw[i] == "," and depth == 0
+        i += 1
+    return count
 
 
 def _tex_list(raw: str, *, names: bool) -> list[str]:
@@ -317,8 +334,15 @@ class _BibReader:
         self.strings: dict[str, str] = dict(_BUILTIN_STRINGS)
 
     def skip_space(self, pos: int) -> int:
-        while pos < len(self.text) and self.text[pos] in " \t\r\n\f\v":
-            pos += 1
+        """The index after any whitespace and ``%`` comments from ``pos``."""
+        while pos < len(self.text):
+            if self.text[pos] == "%":
+                end = self.text.find("\n", pos)
+                pos = len(self.text) if end < 0 else end
+            elif self.text[pos] in " \t\r\n\f\v":
+                pos += 1
+            else:
+                break
         return pos
 
     def expect(self, pos: int, chars: str, what: str) -> int:
@@ -473,7 +497,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
             fields["location"] = "; ".join(_tex_list(seen[name], names=False))
             continue
         if name == "author":
-            if not any(_corporate_name(part) for part in _split_top_level_and(seen[name])):
+            if not any(_unstorable_name(part) for part in _split_top_level_and(seen[name])):
                 used.add(name)
                 fields["author_text"] = "; ".join(_tex_list(seen[name], names=True))
             continue
@@ -510,13 +534,13 @@ def parse_bibtex(text: str) -> ParseResult:
     entries: list[ParsedEntry] = []
     errors: list[EntryError] = []
     number = 0
-    pos = 0
+    pos = free = 0  # free: where the text between entries starts
     while True:
         at = text.find("@", pos)
         if at < 0:
             break
         kind = _IDENT_RE.match(text, reader.skip_space(at + 1))
-        if not kind or _in_comment_line(text, at):
+        if not kind or _in_comment(text, free, at):
             pos = at + 1
             continue
         entry_type = kind.group().lower()
@@ -564,8 +588,11 @@ def parse_bibtex(text: str) -> ParseResult:
                                      failure.message if is_entry
                                      else f"@{kind.group()}: {failure.message}"))
             resume = _ENTRY_START_RE.search(text, at + 1)
-            pos = resume.end() - 1 if resume else len(text)
+            pos = free = resume.end() - 1 if resume else len(text)
             continue
+        finally:
+            if pos > at:
+                free = pos
         if isinstance(done, ParsedEntry):
             entries.append(done)
         else:
@@ -573,9 +600,9 @@ def parse_bibtex(text: str) -> ParseResult:
     return ParseResult(tuple(entries), tuple(errors))
 
 
-def _in_comment_line(text: str, at: int) -> bool:
-    line_start = text.rfind("\n", 0, at) + 1
-    return text[line_start:at].lstrip().startswith("%")
+def _in_comment(text: str, free: int, at: int) -> bool:
+    """Whether a ``%`` between entries, earlier on the line of ``at``, comments ``at`` out."""
+    return "%" in text[max(free, text.rfind("\n", 0, at) + 1):at]
 
 
 # -- RIS --------------------------------------------------------------------------------

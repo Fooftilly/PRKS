@@ -52,10 +52,12 @@ class BibtexTests(unittest.TestCase):
         })
         self.assertEqual(entry.skipped, ("keywords", "month"))
 
-    def test_a_corporate_author_is_skipped_not_read_as_a_person(self) -> None:
-        # author_text holds personal names: the CSL item would cite "World Health" "Organization".
+    def test_an_author_list_author_text_cannot_hold_is_skipped(self) -> None:
+        # author_text holds "Family, Given" names: CSL would cite "World Health" "Organization",
+        # or the given name "Jr, John".
         for author in ("{World Health Organization}", "Doe, Jane and {World Health Organization}",
-                       "{{World Health Organization}}"):
+                       "{{World Health Organization}}", "Smith, Jr, John", "Doe, Jane and Smith, Jr., John",
+                       "{Doe; Roe}, Jane"):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{who, title = {Report}, author = {%s}}" % author))
                 self.assertEqual(entry.fields, {"title": "Report", "doc_type": "book"})
@@ -63,7 +65,8 @@ class BibtexTests(unittest.TestCase):
                 self.assertNotIn("author", format_csl("W", entry.fields, [], video=False))
                 self.assertNotIn("author =", format_bibtex(entry.fields, [], {}, video=False))
         for author, stored in (("{Aristotle}", "Aristotle"), ("{\\'E}mile Zola", "\u00c9mile Zola"),
-                               ("Smith {and} Sons", "Smith and Sons")):
+                               ("Smith {and} Sons", "Smith and Sons"),
+                               ("{Smith, Jr}, John", "Smith, Jr, John")):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{k, title = {T}, author = {%s}}" % author))
                 self.assertEqual(entry.fields["author_text"], stored)
@@ -106,6 +109,16 @@ class BibtexTests(unittest.TestCase):
         self.assertEqual([e.key for e in result.entries], ["real"])
         self.assertEqual([(e.number, e.line) for e in result.errors], [(None, 2)])
         self.assertIn("never closed", result.errors[0].message)
+
+    def test_a_percent_comment_runs_to_the_end_of_its_line(self) -> None:
+        for text in ("@misc{a, title = {X}, % see @misc{b, title={Y}}\n}\n@book{c, title={Z}}\n",
+                     "@misc{a, title = {X}} % see @misc{b, title={Y}}\n@book{c, title={Z}}\n"):
+            with self.subTest(text=text):
+                result = parse_bibtex(text)
+                self.assertEqual(result.errors, ())
+                self.assertEqual([(e.number, e.key) for e in result.entries], [(1, "a"), (2, "c")])
+        result = parse_bibtex("@misc{a, note = {50%}, title = \"100\\% sure\"} @misc{b, title={Y}}\n")
+        self.assertEqual([(e.key, e.fields["title"]) for e in result.entries], [("a", "100% sure"), ("b", "Y")])
 
     def test_places_and_publishers(self) -> None:
         entry = only(parse_bibtex(
@@ -317,6 +330,7 @@ class RoundTripProperties(unittest.TestCase):
     @example(record={"title": "a {b} \\ } { & # $ % _ ~ ^", "doc_type": "misc",
                      "author_text": "Smith and Sons, Bob; and; \\{and\\}"})
     @example(record={"title": "T", "doc_type": "misc", "author_text": "Smith and Sons; Jane and"})
+    @example(record={"title": "T", "doc_type": "misc", "author_text": "Smith, Jr, John; , ,"})
     def test_an_exported_entry_reads_back_as_the_same_fields_and_csl_item(self, record: dict[str, str]) -> None:
         exported = format_bibtex(record, [], {}, video=False)
         entry = only(parse_bibtex(exported))

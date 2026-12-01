@@ -169,7 +169,8 @@ def _bibtex_name(value: Any) -> str:
     """One name of a name list. Each comma part ("Family", "Given") that holds
     the word "and" is braced on its own, so the name keeps its parts. In a
     name with no comma only the word "and" is braced: a whole braced name is
-    a corporate name, which ``author_text`` cannot hold."""
+    a corporate name, which ``author_text`` cannot hold. Everything after the
+    first comma is the given name."""
     text = _bibtex_text(value)
     parts: List[str] = []
     depth = start = 0
@@ -184,6 +185,9 @@ def _bibtex_name(value: Any) -> str:
     parts.append(text[start:])
     if len(parts) == 1:
         return _NAME_AND_WORD_RE.sub(r"{\g<0>}", text)
+    if len(parts) > 2:
+        # PRKS reads "Family, Given" at the first comma; BibTeX would read a third part as the given name.
+        parts = [parts[0], _brace_name_part(",".join(parts[1:]))]
     return ",".join(_brace_name_part(part) if _NAME_AND_RE.search(part) else part for part in parts)
 
 
