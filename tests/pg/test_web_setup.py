@@ -42,6 +42,7 @@ from backend.web.hosts import parse_request_origin
 from backend.storage import root_marker
 from backend.storage.bootstrap_config import BootstrapConfigStore, expect_absent, read_bootstrap_config
 from tests.contract_check import ContractCheck
+from tests.pg.harness import fixture_rows
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 
 
@@ -166,10 +167,9 @@ class SetupPhaseTests(SetupTestCase):
         self.assertTrue(done.created)
         self.assertTrue(phase.done.is_set())
         self.assertEqual(read_state(self.db(name)), STATE_READY)
-        owner = self.db(name).query(lambda tx: tx.execute(
+        owner = fixture_rows(self.db(name),
             "SELECT u.login_name, u.display_name, l.name, m.role FROM prks.library_memberships m "
-            "JOIN prks.users u ON u.id = m.user_id JOIN prks.libraries l ON l.id = m.library_id"
-        ).fetchall())
+            "JOIN prks.users u ON u.id = m.user_id JOIN prks.libraries l ON l.id = m.library_id")
         self.assertEqual([tuple(r.values()) for r in owner], [("alice", "alice", "Research", "owner")])
         assert done.session is not None
         valid = sessions.resolve_session(self.db(name), done.session.token.reveal())

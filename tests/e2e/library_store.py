@@ -54,14 +54,14 @@ class LibraryStore:
         import psycopg
         from psycopg.rows import DictRow, dict_row
 
-        with psycopg.Connection[DictRow].connect(self._server.library.conninfo, row_factory=dict_row) as conn:
+        with psycopg.Connection[DictRow].connect(self._server.library.fixture_conninfo, row_factory=dict_row) as conn:
             return [dict(row) for row in conn.execute(postgres, params).fetchall()]
 
     def execute(self, postgres: LiteralString, *, params: tuple = ()) -> None:
         """One write, committed (a test arranging state the UI cannot)."""
         import psycopg
 
-        with psycopg.connect(self._server.library.conninfo) as conn:
+        with psycopg.connect(self._server.library.fixture_conninfo) as conn:
             conn.execute(postgres, params)
 
     def command(self, postgres: Callable[[Any], T]) -> T:

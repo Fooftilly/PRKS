@@ -6,6 +6,11 @@ session row, the user row and the ``library_memberships`` row for a browser,
 the ``prks.jobs`` row for a worker. A role cached anywhere else, or anything a
 client sent, never grants a capability.
 
+Row-level security (§9.4) shows those rows only in the Library the caller's
+transaction entered (``library_command``, ``library_query``), so a context
+for any other Library is not authenticated there. An instance job's row has
+no Library and is read in instance scope.
+
 In a read-write transaction the session, membership and user rows (a job's
 row for a worker), and the device a browser claims, are locked ``FOR SHARE``
 until commit, so a sign-out, a demotion, a removed membership, a disabled
@@ -36,6 +41,7 @@ from types import MappingProxyType
 from typing import LiteralString
 
 from backend.db.database import Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.request_context import RequestContext, Source
 
 
@@ -169,10 +175,13 @@ def _browser_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Cap
 def _worker_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Capability]:
     if ctx.job_id is None or ctx.lease_id is None:
         raise AccessRefused(Refusal.NOT_AUTHENTICATED)
-    row = tx.execute(
-        _locking(tx, _WORKER_SQL, " FOR SHARE"),
-        {"job_id": ctx.job_id, "lease_id": ctx.lease_id, "library_id": ctx.library_id},
-    ).fetchone()
+    params = {"job_id": ctx.job_id, "lease_id": ctx.lease_id, "library_id": ctx.library_id}
+    if ctx.library_id is None:
+        # An instance job's row has no Library; the caller's Library, if any, never shows it.
+        with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+            row = tx.execute(_locking(tx, _WORKER_SQL, " FOR SHARE"), params).fetchone()
+    else:
+        row = tx.execute(_locking(tx, _WORKER_SQL, " FOR SHARE"), params).fetchone()
     if row is None:
         # Reclaimed, expired, cancelled (a restore cancels the Library's jobs) or finished.
         raise AccessRefused(Refusal.NOT_AUTHENTICATED)

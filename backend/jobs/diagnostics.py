@@ -11,8 +11,10 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from backend.db.database import Database
+from backend.db.database import Database, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 
 # The counters a worker keeps, in display order.
 COUNTERS = (
@@ -66,7 +68,11 @@ SELECT kind, state, count(*) AS n,
 
 def queue_depth(db: Database) -> list[QueueDepth]:
     """Queued, running and failed jobs by kind; succeeded and cancelled rows are history."""
-    rows = db.query(lambda tx: tx.execute(_DEPTH_SQL).fetchall())
+    def read(tx: Transaction) -> list[Any]:
+        with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
+            return tx.execute(_DEPTH_SQL).fetchall()
+
+    rows = db.query(read)
     return [
         QueueDepth(
             kind=str(row["kind"]),

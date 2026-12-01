@@ -41,6 +41,7 @@ class MaintenanceApiTests(unittest.TestCase):
         super().setUp()
         name = self.harness.create_database("maint")
         self.addCleanup(self.harness.drop_database, name)
+        self.db_name = name
         self.db = Database(DatabaseConfig(conninfo=self.harness.conninfo(name), role="test", pool_min=0, pool_max=4))
         self.addCleanup(self.db.close)
         self.root = tempfile.mkdtemp(prefix="prks-pg-maint-")
@@ -126,7 +127,7 @@ class MaintenanceApiTests(unittest.TestCase):
         def write_line(line: dict[str, Any]) -> None:
             lines.append(line)
             if len(lines) == 50:  # far past any old deadline in polls: the worker finishes
-                with psycopg.connect(self.db.config.conninfo, autocommit=True) as conn:
+                with psycopg.connect(self.harness.fixture_conninfo(self.db_name), autocommit=True) as conn:
                     conn.execute("UPDATE prks.jobs SET state = 'succeeded', progress = %s::jsonb"
                                " WHERE library_id = %s AND kind = 'backup.create'",
                                (json.dumps({"backup_run": str(run)}), ctx.library_id))

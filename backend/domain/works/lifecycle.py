@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from typing import Any, LiteralString, Optional
 
+from backend.db.library_isolation import InstanceScope
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 
@@ -130,8 +131,11 @@ def guard(scope: LibraryScope, work_id: str,
     state = _lifecycle(scope, work_id)
     if state["state"] == MERGED:
         return refusal(work_id, state["target_work_id"])
-    if operation == "CREATE_WORK" and scope.execute_unscoped(_RECORDED_ANYWHERE, (work_id,)).fetchone():
-        raise AccessRefused(Refusal.FORBIDDEN)
+    if operation == "CREATE_WORK":
+        with scope.instance_scope(InstanceScope.RETIRED_IDS):
+            recorded = scope.execute_unscoped(_RECORDED_ANYWHERE, (work_id,)).fetchone()
+        if recorded is not None:
+            raise AccessRefused(Refusal.FORBIDDEN)
     return None
 
 

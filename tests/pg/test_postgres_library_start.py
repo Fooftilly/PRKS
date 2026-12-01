@@ -26,6 +26,7 @@ from typing import Any, Iterator, Optional
 from backend.api_contract.operation import EPOCH_SCHEMA
 from backend.storage import root_binding
 from backend.storage.config import StorageConfig
+from tests.pg.harness import fixture_rows
 from tests.pg.test_readiness import _free_port, _wait_for
 from tests.pg.test_root_pairing import RootPairingTestCase
 from tests.narrowing import require
@@ -140,7 +141,7 @@ class PostgresLibraryStartTests(RootPairingTestCase):
             self.assertEqual(status, 200, works)
             self.assertEqual([w["title"] for w in works], ["Served from PostgreSQL"])
             db = self.db(name)
-            rows = db.query(lambda tx: tx.execute("SELECT title FROM prks.works").fetchall())
+            rows = fixture_rows(db, "SELECT title FROM prks.works")
             self.assertEqual([r["title"] for r in rows], ["Served from PostgreSQL"])
             origin = {"Origin": f"http://127.0.0.1:{port}", "PRKS-Library-Epoch": epoch}
             # The backup routes are PostgreSQL's: a token nothing published names is unknown,
@@ -209,10 +210,10 @@ class PostgresLibraryStartTests(RootPairingTestCase):
             self.assertEqual((status, refused["code"]), (400, "LIBRARY_EPOCH_REQUIRED"), refused)
             self.assertEqual(self.call(port, "GET", f"/api/works/{work_id}")[1]["title"], "Renamed offline")
             db = self.db(name)
-            rows = db.query(lambda tx: tx.execute(
+            rows = fixture_rows(db,
                 "SELECT d.user_id, count(o.op_id) AS ops FROM prks.devices d"
                 " JOIN prks.sync_operations o ON o.device_id = d.id WHERE d.id = %s GROUP BY d.user_id",
-                (device,)).fetchall())
+                (device,))
             self.assertEqual([r["ops"] for r in rows], [2])
 
     def test_work_routes_read_through_the_facade(self) -> None:

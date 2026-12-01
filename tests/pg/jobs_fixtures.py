@@ -126,6 +126,6 @@ class JobsTestCase(ScopeTestCase):
 
     def open_tx(self) -> psycopg.Connection[Any]:
         """A raw connection with an open transaction, for holding uncommitted work."""
-        conn = psycopg.connect(self.harness.conninfo(self.name))
+        conn = psycopg.connect(self.harness.fixture_conninfo(self.name))
         self.addCleanup(conn.close)
         return conn

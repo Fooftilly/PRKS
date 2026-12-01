@@ -31,6 +31,7 @@ from backend.storage import root_binding, root_marker
 from backend.storage.config import StorageConfig
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
 from tests.pg.jobs_fixtures import LEASE, JobsTestCase
+from tests.pg.harness import fixture_rows
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 from tests.narrowing import require
 
@@ -564,9 +565,7 @@ class WorkerStartTests(RootPairingTestCase):
 
     def job_state(self, name: str, job_id: Any) -> str:
         return str(
-            require(self.db(name).query(
-                lambda tx: tx.execute("SELECT state FROM prks.jobs WHERE id = %s", (job_id,)).fetchone()
-            ))["state"]
+            fixture_rows(self.db(name), "SELECT state FROM prks.jobs WHERE id = %s", (job_id,))[0]["state"]
         )
 
     def bootstrapped(self) -> tuple[str, str]:
@@ -582,9 +581,8 @@ class WorkerStartTests(RootPairingTestCase):
         """A stored object in ``root`` and a cleanup claim for it."""
         stored = StorageKey(NAMESPACE_ASSET_OBJECTS, "orphan.pdf")
         LocalFilesystemStorage(root).put_new(stored, lambda stream: stream.write(b"bytes"))
-        self.db(name).command(lambda tx: tx.execute(
-            "INSERT INTO prks.object_cleanup_claims (namespace, name) VALUES (%s, %s)",
-            (stored.namespace, stored.name)))
+        fixture_rows(self.db(name), "INSERT INTO prks.object_cleanup_claims (namespace, name) VALUES (%s, %s)",
+                     (stored.namespace, stored.name))
         return stored
 
     def test_object_maintenance_is_bound_to_the_paired_root_once_the_start_check_passes(self) -> None:

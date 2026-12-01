@@ -28,6 +28,19 @@ Before changing `domain/research/`, `api/concepts.py`, `api/positions.py`, `api/
 
 Before changing Saved Views HTTP/API or search-definition persistence (`api/saved_views.py`, `api/search.py` and related DB/search paths), read the **Saved Views** section in `frontend/AGENTS.md` (definitions vs membership, reuse of normal search, privacy of names/definitions, no executable arbitrary rules).
 
+## Library isolation (row-level security)
+
+Every table with a `library_id` column forces the `library_isolation` policy
+(`docs/postgresql-architecture.md` §9.4). A transaction sees only the Library
+it entered with `enter_library` (done by `LibraryScope`), or every row inside
+`enter_instance_scope(tx, InstanceScope.<reason>)`. Both live in
+`backend/db/library_isolation.py`; never write `prks.scope` or
+`prks.library_id` anywhere else (check_invariants `INV-RLS-001`). Widen to
+instance scope only for the smallest block that must see other Libraries or
+NULL-Library rows, and add the module and reason to `INSTANCE_SCOPE_CALLERS`
+in `tests/pg/test_library_isolation.py`. PRKS never connects as a superuser
+or `BYPASSRLS` role; startup refuses one.
+
 ## Logging privacy
 
 Logs are metadata-only. Never log user/library content, request bodies/query strings,

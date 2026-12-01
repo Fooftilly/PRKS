@@ -37,6 +37,7 @@ from backend.storage.objects import (
 )
 from backend.sync import protocol
 from backend.sync.families import Environment
+from tests.pg.harness import instance_scope
 from tests.pg.test_works_facade import WorksFacadeTestCase
 from backend.domain.works import work_commands
 from tests.narrowing import require
@@ -179,7 +180,7 @@ class ClaimTests(ObjectsTestCase):
         for name in (" paper.pdf", "paper.pdf ", "a/b.pdf", "..", ".prks-write-1.tmp"):
             with self.subTest(name=name):
                 with self.assertRaises(psycopg.errors.CheckViolation):
-                    with psycopg.connect(self.harness.conninfo(self.sql(
+                    with psycopg.connect(self.harness.fixture_conninfo(self.sql(
                             "SELECT current_database() AS n")[0]["n"]), autocommit=True) as conn:
                         conn.execute("INSERT INTO prks.object_cleanup_claims (namespace, name) "
                                      "VALUES ('asset-objects', %s)", (name,))
@@ -434,7 +435,8 @@ class IsolationTests(ObjectsTestCase):
         self.restore_run(portrait)
         other = self.other_actor()
         def held(library_id: str) -> bool:
-            return self.db.query(lambda tx: lifecycle.held_by_another_library(tx.execute, portrait, library_id))
+            return self.db.query(lambda tx: (instance_scope(tx),
+                                             lifecycle.held_by_another_library(tx.execute, portrait, library_id))[1])
 
         self.assertTrue(held(other.library_id))
         self.assertFalse(held(self.actor.library_id))
@@ -615,7 +617,7 @@ class BackupLockTests(ObjectsTestCase):
         obj, orphan = self.put(), self.put()
         self.claim(obj.key, self.actor.library_id)
         self.claim(orphan.key)
-        with psycopg.connect(self.harness.conninfo(self._db_name()), autocommit=True) as backup:
+        with psycopg.connect(self.harness.fixture_conninfo(self._db_name()), autocommit=True) as backup:
             backup.execute("SELECT pg_advisory_lock_shared(" + lifecycle.OBJECTS_LOCK_KEY_SQL + ")",
                            (self.actor.library_id,))
             # Bounded passes rotate past the busy claim to the others.

@@ -42,12 +42,13 @@ import threading
 from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import Enum
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 from argon2 import PasswordHasher
 
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_limiter, login_names, passwords
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
 from backend.domain.identity.secret_tokens import LoginDeviceToken
@@ -267,7 +268,11 @@ SELECT u.id, u.password_hash, u.disabled_at IS NOT NULL AS disabled,
 
 
 def _account(db: Database, login_key: str) -> Optional[_Account]:
-    row = db.query(lambda tx: tx.execute(_ACCOUNT_SQL, (login_key,)).fetchone())
+    def read(tx: Transaction) -> Any:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            return tx.execute(_ACCOUNT_SQL, (login_key,)).fetchone()
+
+    row = db.query(read)
     if row is None:
         return None
     return _Account(row["id"], row["password_hash"], row["disabled"], tuple(row["libraries"]))
@@ -275,6 +280,11 @@ def _account(db: Database, login_key: str) -> Optional[_Account]:
 
 def _library_of(tx: Transaction, user_id: str, library_id: Optional[str]) -> Optional[str]:
     """The Library to sign in to: ``library_id`` if a member, else the only membership."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        return _membership(tx, user_id, library_id)
+
+
+def _membership(tx: Transaction, user_id: str, library_id: Optional[str]) -> Optional[str]:
     if library_id is not None:
         row = tx.execute(
             "SELECT library_id FROM prks.library_memberships WHERE user_id = %s AND library_id = %s",

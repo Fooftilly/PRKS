@@ -62,6 +62,7 @@ from enum import Enum
 from typing import Any, LiteralString, Optional, Protocol
 
 from backend.db.database import Database, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.search import text as search_text
 from backend.jobs import queue
@@ -325,7 +326,8 @@ def adopt(scope: LibraryScope, storage: StorageBackend, obj: StoredObject) -> No
     hold it in a snapshot.
     """
     scope.execute_unscoped(OBJECT_LOCK_SQL, (str(obj.key),))
-    row = scope.execute(_held_elsewhere_sql(obj.key.namespace), _key_params(obj.key)).fetchone()
+    with scope.instance_scope(InstanceScope.OBJECT_LIFECYCLE):
+        row = scope.execute(_held_elsewhere_sql(obj.key.namespace), _key_params(obj.key)).fetchone()
     if row is not None and row["held"]:
         raise ObjectMissing()
     try:
@@ -353,7 +355,8 @@ def release(scope: LibraryScope, key: StorageKey, *, hold: bool = False) -> bool
     named_here = _NAMED_HERE.get(key.namespace)
     if named_here is not None and scope.execute(named_here, {"name": key.name}).fetchone() is not None:
         return False
-    scope.execute(_RECORD_CLAIM, {**_key_params(key), "hold": hold})
+    with scope.instance_scope(InstanceScope.OBJECT_LIFECYCLE):
+        scope.execute(_RECORD_CLAIM, {**_key_params(key), "hold": hold})
     if not hold:
         queue.enqueue_instance_job_for_library(
             scope, CLEANUP_KIND, dedupe_key=CLEANUP_KIND, singleton_key=CLEANUP_KIND
@@ -399,6 +402,11 @@ def settle_tx(tx: Transaction, storage: StorageBackend, key: StorageKey) -> Sett
     lease (:meth:`~backend.jobs.runner.JobRun.command`), so a run that lost
     its lease deletes nothing.
     """
+    with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
+        return _settle(tx, storage, key)
+
+
+def _settle(tx: Transaction, storage: StorageBackend, key: StorageKey) -> Settled:
     params = _key_params(key)
     tx.execute(OBJECT_LOCK_SQL, (str(key),))
     claim = tx.execute(_CLAIM_FOR_SETTLE, params).fetchone()
@@ -447,12 +455,15 @@ def due_claim_keys(tx: Transaction, *, limit: int = DEFAULT_RETRY_LIMIT, library
     if retry_after < timedelta(0):
         raise ValueError("retry_after must not be negative")
     params = {"library_id": library_id, "limit": limit, "retry_after": retry_after.total_seconds()}
-    return [(row["namespace"], row["name"]) for row in tx.execute(_DUE_CLAIMS, params).fetchall()]
+    with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
+        rows = tx.execute(_DUE_CLAIMS, params).fetchall()
+    return [(row["namespace"], row["name"]) for row in rows]
 
 
 def note_attempt(tx: Transaction, namespace: str, name: str) -> None:
     """Stamp a claim as attempted, so the bounded pass rotates it behind the others."""
-    tx.execute(_NOTE_ATTEMPT, {"namespace": namespace, "name": name})
+    with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
+        tx.execute(_NOTE_ATTEMPT, {"namespace": namespace, "name": name})
 
 
 def retry_claims(db: Database, storage: StorageBackend, *, library_id: Optional[str] = None,
@@ -549,6 +560,7 @@ def remove_stale_temporaries(storage: StorageBackend, namespace: str, cutoff: fl
 def claim_orphan(tx: Transaction, key: StorageKey) -> bool:
     """Record an orphan claim for ``key`` under the per-object lock if nothing names it; whether one was recorded."""
     tx.execute(OBJECT_LOCK_SQL, (str(key),))
-    if references(tx, key) is not False:
-        return False
-    return tx.execute(_RECORD_ORPHAN, _key_params(key)).rowcount == 1
+    with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
+        if references(tx, key) is not False:
+            return False
+        return tx.execute(_RECORD_ORPHAN, _key_params(key)).rowcount == 1

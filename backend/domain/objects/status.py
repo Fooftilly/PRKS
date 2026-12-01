@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import LiteralString, Optional
 
 from backend.db.database import Database, Transaction
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.objects.lifecycle import references
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -100,8 +101,9 @@ def _read(tx: Transaction) -> tuple[list[tuple[str, str]], dict[str, int]]:
         "portraits": NAMESPACE_PORTRAITS,
         "remote": NAMESPACE_REMOTE_IMAGES,
     }
-    keys = [(row["namespace"], row["name"]) for row in tx.execute(_REFERENCED_KEYS, params).fetchall()]
-    row = tx.execute(_CLAIM_COUNTS).fetchone()
+    with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
+        keys = [(row["namespace"], row["name"]) for row in tx.execute(_REFERENCED_KEYS, params).fetchall()]
+        row = tx.execute(_CLAIM_COUNTS).fetchone()
     claims = {name: int(row[name]) if row is not None else 0 for name in ("pending_cleanup", "orphans", "held")}
     return keys, claims
 
@@ -133,4 +135,5 @@ def object_counts(db: Database, storage: StorageBackend) -> ObjectCounts:
 def _still_named(tx: Transaction, keys: list[StorageKey]) -> int:
     # After the stats: a key released and settled since the first read is
     # no longer named, so its absence is cleanup, not loss. Unknown counts.
-    return sum(1 for key in keys if references(tx, key) is not False)
+    with enter_instance_scope(tx, InstanceScope.OBJECT_LIFECYCLE):
+        return sum(1 for key in keys if references(tx, key) is not False)

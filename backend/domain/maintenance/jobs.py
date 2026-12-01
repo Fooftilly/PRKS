@@ -42,6 +42,7 @@ from typing import Any, LiteralString, Optional
 import psycopg
 
 from backend.db.database import Database
+from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.db.errors import map_database_error
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -227,7 +228,8 @@ def prune_archives(conninfo: str, directory: str) -> int:
             match = _ARCHIVE_NAME_RE.fullmatch(name)
             if match is None:
                 continue
-            row = conn.execute(_RUN_STATE_SQL, (uuid.UUID(match.group(1)),)).fetchone()
+            with conn.transaction(), enter_instance_scope(conn, InstanceScope.BACKUP):
+                row = conn.execute(_RUN_STATE_SQL, (uuid.UUID(match.group(1)),)).fetchone()
             if row is not None and row[0] in ("running", "published"):
                 continue
             try:
