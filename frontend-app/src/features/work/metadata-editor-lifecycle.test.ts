@@ -733,4 +733,30 @@ describe('work metadata ACK corrections (#1425)', () => {
     expect(ctx.ui.workMetaDraft?.title).toBe('Typed')
     expect((state.observed as { fields: Fields }).fields.title).toEqual({ value: 'Mine', revision: 2 })
   })
+
+  it('pairs a correction only with the revisions read before its own answer', async () => {
+    const { ctx, state, deliver } = await openEditor()
+    type StateRead = { source: string; value: { work_id: string; fields: Fields } }
+    const states: ReturnType<typeof deferred<StateRead>>[] = []
+    panelWindow.prksReadWorkMetadataState = (() => {
+      const read = deferred<StateRead>()
+      states.push(read)
+      return read.promise
+    }) as unknown as LifecycleWindow['prksReadWorkMetadataState']
+    const answer = (title: string, revision: number): StateRead =>
+      ({ source: 'server', value: { work_id: 'work-a', fields: { title: { value: title, revision } } } })
+    deliver({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    deliver({ acknowledged: ack('status', 'Reading', 3), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    await settle()
+    expect(states.length).toBe(2)
+    /* The displaced read's revisions arrive last, and newer. */
+    states[1]!.resolve(answer('Theirs', 3))
+    await settle()
+    states[0]!.resolve(answer('Later', 4))
+    await settle()
+    workReads.forEach((read) => read.resolve({ source: 'server', value: { ...work(), title: 'Theirs' } }))
+    await settle()
+    expect(ctx.ui.workMetaDraft?.title).toBe('Theirs')
+    expect((state.observed as { fields: Fields }).fields.title).toEqual({ value: 'Theirs', revision: 3 })
+  })
 })

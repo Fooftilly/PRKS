@@ -254,8 +254,12 @@ export interface OwnerValue<T extends object> {
    * family's newer ACK) takes only this family's part from the re-read.
    */
   merge?(held: T, fresh: T): T
-  /** Called after a re-read replaced the value, to repaint. */
-  adopted?(value: T, fresh: T): void
+  /**
+   * Called after a re-read replaced the value, to repaint. `own` is the
+   * answer this owner's own `read` gave within that re-read, which `fresh`
+   * (the newest answer) may be later than.
+   */
+  adopted?(value: T, fresh: T, own: T): void
   /**
    * Where this owner's unproven ACKs wait for their re-read. Any ACK that
    * replaces the owner's value discards a re-read in flight, so every family
@@ -280,7 +284,7 @@ interface Correction<T> {
   family: string
   read: () => Promise<FreshRead<T> | null | undefined>
   merge: (held: T, fresh: T) => T
-  adopted?: (value: T, fresh: T) => void
+  adopted?: (value: T, fresh: T, own: T) => void
 }
 
 const corrections = new WeakMap<object, { entity: string; parts: Map<string, Correction<object>> }>()
@@ -301,6 +305,8 @@ function correct<T extends object>(
   owner: OwnerValue<T>,
   expected: T,
 ): void {
+  /* Each family's answer in THIS re-read: another re-read in flight has its own. */
+  const answers = new Map<string, T>()
   const read = async (): Promise<FreshRead<T> | null> => {
     const reads = new Map<string, Correction<T>['read']>()
     parts.forEach((part) => {
@@ -308,9 +314,10 @@ function correct<T extends object>(
       reads.set(part.family, part.read)
     })
     let last: FreshRead<T> | null | undefined = null
-    for (const next of reads.values()) {
+    for (const [family, next] of reads) {
       last = await next()
       if (!last || last.source !== 'server' || last.value === null || last.value === undefined) return null
+      answers.set(family, last.value)
     }
     return last ?? null
   }
@@ -319,7 +326,7 @@ function correct<T extends object>(
     parts.clear()
     const value = carryObservation(fresh, taken.reduce((held, part) => part.merge(held, fresh), expected))
     owner.set(value)
-    taken.forEach((part) => part.adopted?.(value, fresh))
+    taken.forEach((part) => part.adopted?.(value, fresh, answers.get(part.family) ?? fresh))
   }).catch(() => false)
 }
 
@@ -362,7 +369,7 @@ export function applyOwnerAck<T extends object>(
       // that new, so a later ACK must not prove itself against an older one.
       const value = owner.merge ? carryObservation(fresh, owner.merge(next, fresh)) : fresh
       owner.set(value)
-      if (owner.adopted) owner.adopted(value, fresh)
+      if (owner.adopted) owner.adopted(value, fresh, fresh)
     }).catch(() => false)
   }
   return plan

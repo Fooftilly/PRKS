@@ -406,12 +406,12 @@
         ? root.prksWorkFieldToEntity(field, value) : value;
     const shownText = value => (value == null ? '' : String(value));
 
-    /* The metadata-state revisions of each owner's latest corrective read.
-     * They are read before the Work, so a pair taken from them never holds an
+    /* The metadata-state revisions read just before each corrective Work
+     * answer, keyed by that answer: a pair taken from them never holds an
      * older value than its revision. */
     const readRevisions = new WeakMap();
 
-    async function correctiveRead(ctx, workId) {
+    async function correctiveRead(workId) {
         const fresh = { requestPolicy: { dedupe: false } };
         let fields = null;
         try {
@@ -420,20 +420,20 @@
         } catch (_) {
             fields = null;
         }
-        readRevisions.set(ctx, { workId: workId, fields: fields });
-        return root.prksOfflineReadEntity('work', workId,
+        const read = await root.prksOfflineReadEntity('work', workId,
             '/api/works/' + encodeURIComponent(workId),
             { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
+        if (read && read.value && typeof read.value === 'object' && fields) readRevisions.set(read.value, fields);
+        return read;
     }
 
     /* Show a corrected field where this owner painted the ACK, wherever that
      * text is still what the field shows: typed text and the base it was
      * typed on are kept. */
-    function adoptCorrection(ctx, workId, field, painted, fresh) {
+    function adoptCorrection(ctx, workId, field, painted, fresh, own) {
         const state = ctx.getResource('workMetadataEditor');
         if (!state || !live(ctx, state) || state.workId !== workId) return;
-        const read = readRevisions.get(ctx);
-        const revisions = read && read.workId === workId ? read.fields : null;
+        const revisions = readRevisions.get(own) || null;
         const vue = typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
             root.prksVueWorkMetadataEditorOwns(ctx) && ctx.ui.workMetaDraftWorkId === workId;
         const draft = vue ? ctx.ui.workMetaDraft : null;
@@ -480,9 +480,9 @@
             set: value => ctx.setEntity('work', value),
             agrees: work => work[ack.field] === entity,
             patch: work => Object.assign({}, work, { [ack.field]: entity }),
-            read: () => correctiveRead(ctx, ack.work_id),
+            read: () => correctiveRead(ack.work_id),
             merge: (held, fresh) => Object.assign({}, held, { [ack.field]: fresh[ack.field] }),
-            adopted: (_value, fresh) => adoptCorrection(ctx, ack.work_id, ack.field, painted, fresh),
+            adopted: (_value, fresh, own) => adoptCorrection(ctx, ack.work_id, ack.field, painted, fresh, own),
             correction: { scope: ctx, entity: ack.work_id, family: 'work-metadata', part: 'metadata:' + ack.field },
         });
     }

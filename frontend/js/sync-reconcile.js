@@ -129,6 +129,7 @@ var prksSyncReconcile = (function(exports) {
 		return held;
 	}
 	function correct(parts, owner, expected) {
+		const answers = /* @__PURE__ */ new Map();
 		const read = async () => {
 			const reads = /* @__PURE__ */ new Map();
 			parts.forEach((part) => {
@@ -136,9 +137,10 @@ var prksSyncReconcile = (function(exports) {
 				reads.set(part.family, part.read);
 			});
 			let last = null;
-			for (const next of reads.values()) {
+			for (const [family, next] of reads) {
 				last = await next();
 				if (!last || last.source !== "server" || last.value === null || last.value === void 0) return null;
+				answers.set(family, last.value);
 			}
 			return last ?? null;
 		};
@@ -147,7 +149,7 @@ var prksSyncReconcile = (function(exports) {
 			parts.clear();
 			const value = carryObservation(fresh, taken.reduce((held, part) => part.merge(held, fresh), expected));
 			owner.set(value);
-			taken.forEach((part) => part.adopted?.(value, fresh));
+			taken.forEach((part) => part.adopted?.(value, fresh, answers.get(part.family) ?? fresh));
 		}).catch(() => false);
 	}
 	/**
@@ -181,7 +183,7 @@ var prksSyncReconcile = (function(exports) {
 		} else if (plan === "unproven") adoptFresh(owner.read, owner.get, next, (fresh) => {
 			const value = owner.merge ? carryObservation(fresh, owner.merge(next, fresh)) : fresh;
 			owner.set(value);
-			if (owner.adopted) owner.adopted(value, fresh);
+			if (owner.adopted) owner.adopted(value, fresh, fresh);
 		}).catch(() => false);
 		return plan;
 	}
