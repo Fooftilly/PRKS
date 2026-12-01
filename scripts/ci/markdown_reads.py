@@ -13,7 +13,6 @@ from pathlib import Path
 
 from scripts.ci.docs_only import is_approved_markdown
 
-# The docs validator runs this test's wiki link rules on docs-only PRs.
 _WIKI_LINK_TEST = os.path.join("tests", "test_wiki_source_links.py")
 
 
@@ -22,10 +21,15 @@ def _published_wiki_page(relative: str) -> bool:
     return len(parts) == 3 and parts[:2] == ["docs", "wiki"] and parts[2] != "README.md"
 
 
-def _from_wiki_link_test() -> bool:
+def _exempt(relative: str) -> bool:
+    """A copy, or a wiki link check the docs validator repeats on docs-only PRs."""
+    wiki = _published_wiki_page(relative)
     frame = sys._getframe(2)
     while frame is not None:
-        if frame.f_code.co_filename.endswith(_WIKI_LINK_TEST):
+        code = frame.f_code
+        if code.co_name == "copyfile" and os.path.basename(code.co_filename) == "shutil.py":
+            return True
+        if wiki and code.co_filename.endswith(_WIKI_LINK_TEST):
             return True
         frame = frame.f_back
     return False
@@ -48,7 +52,7 @@ def _hook(event: str, args: tuple) -> None:
         for prefix, opened in _watchers:
             if full.startswith(prefix):
                 relative = full[len(prefix):].replace(os.sep, "/")
-                if not (_published_wiki_page(relative) and _from_wiki_link_test()):
+                if not _exempt(relative):
                     opened.add(relative)
     finally:
         _busy = False

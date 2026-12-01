@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,6 +39,16 @@ class MarkdownReadsTests(unittest.TestCase):
             page.unlink()
             self.assertEqual(opened, {"guide.md"})
             self.assertEqual(skipped_reads(folder, opened), [])
+
+    def test_a_copied_file_is_not_a_read(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as other:
+            page = Path(folder, "guide.md")
+            page.write_text("# x\n", encoding="utf-8")
+            opened = watch(folder)
+            shutil.copy2(page, Path(other, "guide.md"))
+            self.assertEqual(opened, set())
+            page.read_text(encoding="utf-8")
+            self.assertEqual(opened, {"guide.md"})
 
 
 if __name__ == "__main__":
