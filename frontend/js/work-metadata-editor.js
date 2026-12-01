@@ -390,7 +390,7 @@
          * owner of the panel may touch the panel, and only within it. */
         const panel = owns(ctx, state) ? panelOf() : null;
         if (typeof root.prksVueAcceptWorkMetadataField === 'function' &&
-            root.prksVueAcceptWorkMetadataField(ctx, ack.field, ack.value == null ? '' : String(ack.value))) {
+            root.prksVueAcceptWorkMetadataField(ctx, ack.field, shownText(ack.value))) {
             return;
         }
         const input = panel && panel.querySelector('[data-prks-work-field="' + ack.field + '"]');
@@ -402,30 +402,128 @@
         if (input && document.activeElement !== input) input.value = ack.value;
     }
 
+    const toEntity = (field, value) => typeof root.prksWorkFieldToEntity === 'function'
+        ? root.prksWorkFieldToEntity(field, value) : value;
+    const shownText = value => (value == null ? '' : String(value));
+
+    /* Fields of an owner's Work whose ACK could not be proven, with the text
+     * each ACK painted. One corrective read takes all of them: a later ACK
+     * replaces the Work object, which discards an earlier read in flight. */
+    const corrections = new WeakMap();
+
+    function correctionsOf(ctx, workId) {
+        let entry = corrections.get(ctx);
+        if (!entry || entry.workId !== workId) {
+            entry = { workId: workId, fields: new Map() };
+            corrections.set(ctx, entry);
+        }
+        return entry;
+    }
+
+    /* The metadata-state revisions are read before the Work, so a pair taken
+     * from them never holds an older value than its revision. */
+    const readRevisions = new WeakMap();
+
+    async function correctiveRead(workId) {
+        const fresh = { requestPolicy: { dedupe: false } };
+        let fields = null;
+        try {
+            const state = await root.prksReadWorkMetadataState(workId, fresh);
+            fields = state && state.source === 'server' && state.value ? state.value.fields : null;
+        } catch (_) {
+            fields = null;
+        }
+        const read = await root.prksOfflineReadEntity('work', workId,
+            '/api/works/' + encodeURIComponent(workId),
+            { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
+        if (read && read.value && typeof read.value === 'object' && fields) readRevisions.set(read.value, fields);
+        return read;
+    }
+
+    function takeCorrections(pending, held, fresh) {
+        const next = Object.assign({}, held);
+        pending.fields.forEach((_painted, field) => { next[field] = fresh[field]; });
+        if (readRevisions.has(fresh)) readRevisions.set(next, readRevisions.get(fresh));
+        return reconcileCore().carryObservation(fresh, next);
+    }
+
+    /* Show the corrected fields where this owner painted the ACK, wherever
+     * that text is still what the field shows: typed text and the base it was
+     * typed on are kept. */
+    function adoptCorrections(ctx, pending, fresh) {
+        const taken = Array.from(pending.fields.entries());
+        pending.fields.clear();
+        const state = ctx.getResource('workMetadataEditor');
+        if (!state || !live(ctx, state) || state.workId !== pending.workId) return;
+        const revisions = readRevisions.get(fresh) || null;
+        const vue = typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
+            root.prksVueWorkMetadataEditorOwns(ctx) && ctx.ui.workMetaDraftWorkId === pending.workId;
+        const draft = vue ? ctx.ui.workMetaDraft : null;
+        const baseline = draft ? ctx.ui.workMetaBaseline : null;
+        const panel = owns(ctx, state) ? panelOf() : null;
+        taken.forEach(([field, painted]) => {
+            const text = shownText(fresh[field]);
+            let clean = true;
+            if (draft && Object.prototype.hasOwnProperty.call(draft, field)) {
+                clean = shownText(draft[field]) === painted && !!baseline && shownText(baseline[field]) === painted;
+                if (clean && typeof root.prksVueAcceptWorkMetadataField === 'function') {
+                    root.prksVueAcceptWorkMetadataField(ctx, field, text);
+                }
+            } else {
+                const input = panel && panel.querySelector('[data-prks-work-field="' + field + '"]');
+                if (input) {
+                    clean = input.value === painted && document.activeElement !== input;
+                    if (clean) input.value = text;
+                }
+            }
+            const entry = revisions && revisions[field];
+            if (clean && state.observed && state.observed.fields[field] && entry &&
+                Number.isSafeInteger(entry.revision)) {
+                state.readVersion = (state.readVersion || 0) + 1;
+                state.observed.fields[field] = entry;
+            }
+        });
+        void safePaint(ctx, state);
+    }
+
     /* One field ACK into this owner's Work under `applyOwnerAck`. An
-     * unproven Work takes only this field from a fresh read, so another
-     * family's newer value on the held Work survives. The editor's observed
-     * base is not moved by that read. */
+     * unproven Work takes its corrected fields from a fresh read, so another
+     * family's newer value on the held Work survives. */
     function applyFieldAck(ctx, ack, op, heldRevision) {
-        return reconcileCore().applyOwnerAck({
+        const core = reconcileCore();
+        const entity = toEntity(ack.field, ack.value);
+        const pending = correctionsOf(ctx, ack.work_id);
+        const get = () => {
+            const work = ctx.getEntity('work');
+            return work && work.id === ack.work_id ? work : null;
+        };
+        const set = value => ctx.setEntity('work', value);
+        const adopt = value => adoptCorrections(ctx, pending, value);
+        const plan = core.applyOwnerAck({
             ackRevision: ack.server_revision,
             heldRevision,
             operationOrder: operationOrder(op),
         }, {
-            get: () => {
-                const work = ctx.getEntity('work');
-                return work && work.id === ack.work_id ? work : null;
-            },
-            set: value => ctx.setEntity('work', value),
-            agrees: work => work[ack.field] === ack.value,
-            patch: work => Object.assign({}, work, { [ack.field]: ack.value }),
-            /* Fresh, never joined: an older in-flight GET could hold the
-             * field from before another device's save. */
-            read: () => root.prksOfflineReadEntity('work', ack.work_id,
-                '/api/works/' + encodeURIComponent(ack.work_id),
-                { validate: value => !!value && value.id === ack.work_id, requestPolicy: { dedupe: false } }),
-            merge: (held, read) => Object.assign({}, held, { [ack.field]: read[ack.field] }),
+            get,
+            set,
+            agrees: work => work[ack.field] === entity,
+            patch: work => Object.assign({}, work, { [ack.field]: entity }),
+            read: () => correctiveRead(ack.work_id),
+            merge: (held, fresh) => takeCorrections(pending, held, fresh),
+            adopted: adopt,
         });
+        if (plan === 'unproven') {
+            pending.fields.set(ack.field, shownText(ack.value));
+        } else if (plan === 'apply' && pending.fields.size) {
+            /* This write displaced a correction still in flight. */
+            const expected = get();
+            core.adoptFresh(() => correctiveRead(ack.work_id), get, expected, fresh => {
+                const value = takeCorrections(pending, get(), fresh);
+                set(value);
+                adopt(value);
+            }).catch(() => false);
+        }
+        return plan;
     }
 
     /** Entity-only field acknowledgement for a parked owner. No observed base, no paint. */
