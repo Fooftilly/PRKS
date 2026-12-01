@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
@@ -25,6 +25,11 @@ const addOpen = ref(false)
 const choices = ref<PlaylistVideoChoice[]>([])
 const catalogueUnavailable = ref(false)
 const renaming = ref<Record<string, string>>({})
+/**
+ * The draft a pressed Save sends. That Save outlives the route and the form
+ * (only Cancel abandons it), so leaving does not ask about it.
+ */
+const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 const playlist = computed(() => props.projection.playlist)
 const editing = computed(() => props.projection.editing && !!playlist.value)
@@ -78,6 +83,7 @@ watch(
     if (key === previous) return
     intents?.invalidateEditSession()
     resetPending()
+    submitted.value = null
     if (!props.projection.editing || !playlist.value) {
       renaming.value = {}
       return
@@ -94,6 +100,19 @@ watch(
   },
   { immediate: true },
 )
+
+const FORM_FIELDS = ['title', 'description', 'original_url'] as const
+
+
+function formChanged(): boolean {
+  if (!editing.value) return false
+  const differs = (other: PlaylistFieldDraft) => FORM_FIELDS.some((field) => draft.value[field] !== other[field])
+  return differs(fieldBaseline.value) && !(submitted.value && !differs(submitted.value))
+}
+
+const releaseForm = intents?.trackForm(formChanged)
+watch([draft, fieldBaseline, submitted, editing], () => intents?.formChanged(), { deep: true, flush: 'sync' })
+onBeforeUnmount(() => releaseForm?.())
 
 watch(
   () => playlist.value?.id || '',
@@ -204,7 +223,13 @@ async function onSave(): Promise<void> {
   const draftSnapshot = { ...draft.value }
   const baselineSnapshot = { ...fieldBaseline.value }
   await withBusy('save', async () => {
-    const result = await intents?.saveFields(current.id, draftSnapshot, baselineSnapshot)
+    submitted.value = draftSnapshot
+    let result: PlaylistSaveResult | undefined
+    try {
+      result = await intents?.saveFields(current.id, draftSnapshot, baselineSnapshot)
+    } finally {
+      if (submitted.value === draftSnapshot) submitted.value = null
+    }
     if (!viewStill(identity) || !result) return
     if (!result.ok) status.value = result.message
     else status.value = ''

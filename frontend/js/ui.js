@@ -4554,6 +4554,20 @@ async function prksReopenStalePlaylistEdit(ctx, playlistId) {
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
+/* Panel Done asks as in-app leave does: a dirty form closes only after Discard changes (#400). */
+async function prksClosePlaylistEdit(ctx) {
+    const session = ctx.ui.playlistEditSession;
+    if (typeof prksAssessPlaylistEditLeave === 'function') {
+        const refused = await prksAssessPlaylistEditLeave(ctx);
+        /* The answer belongs to this edit session only; a closed or replaced one is not closed again. */
+        if (refused || ctx.destroyed || !ctx.ui.playlistEditing || ctx.ui.playlistEditSession !== session) return;
+    }
+    ctx.ui.playlistEditing = false;
+    if (typeof prksClearPlaylistRenameState === 'function') prksClearPlaylistRenameState(ctx);
+    updatePanelContent('details');
+    if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
+}
+
 function prksBindPlaylistSummaryEditBtn() {
     const btn = document.getElementById('prks-playlist-edit-btn');
     if (!btn || btn.dataset.bound === '1') return;
@@ -4564,8 +4578,8 @@ function prksBindPlaylistSummaryEditBtn() {
             const pl = ctx.getEntity ? ctx.getEntity('playlist') : null;
             const staleId = pl && pl.id != null ? String(pl.id) : '';
             if (ctx.ui.playlistEditing) {
-                ctx.ui.playlistEditing = false;
-                if (typeof prksClearPlaylistRenameState === 'function') prksClearPlaylistRenameState(ctx);
+                void prksClosePlaylistEdit(ctx);
+                return;
             } else if (staleId && ctx.ui.playlistStale === staleId) {
                 /* A refused Save showed a held version; Edit opens only on the current one. */
                 void prksReopenStalePlaylistEdit(ctx, staleId);

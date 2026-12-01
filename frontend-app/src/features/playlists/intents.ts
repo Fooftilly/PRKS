@@ -1,10 +1,12 @@
 import type { InjectionKey } from 'vue'
 import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
+import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
 
 /** Owning TabContext fields Playlist intents need. Not a second route model. */
 export interface PlaylistIntentOwner {
   tabId?: string
+  destroyed?: boolean
   generation?: number
   isCurrent?: (generation: number) => boolean
   lastResolvedRoute?: { name?: string; params?: { playlistId?: string } } | null
@@ -17,6 +19,8 @@ export interface PlaylistIntentOwner {
     playlistEditSession?: number
     /** The base the current edit session saves against, pinned when it opened. */
     playlistEditPin?: { playlistId: string; session: number; base: Promise<PinnedBase | null> } | null
+    /** One token per pressed Save still in flight. The form's Cancel marks the tokens of its own session. */
+    playlistSaves?: PlaylistSaveToken[]
     /** A Save found the held Playlist older than the server: Cancel reloads it. */
     playlistStale?: string | null
     playlistRename?: Record<string, boolean>
@@ -25,6 +29,12 @@ export interface PlaylistIntentOwner {
   getEntity?: (type: string) => { id?: string } | null
   setEntity?: (type: string, value: unknown) => void
   routeSidebar?: { playlistTitle?: string; itemCount?: number }
+}
+
+/** A pressed Save in flight: its edit session, and whether that session's Cancel abandoned it. */
+export interface PlaylistSaveToken {
+  readonly session: number
+  cancelled: boolean
 }
 
 export interface PlaylistSaveResult {
@@ -49,6 +59,10 @@ export interface PlaylistIntents {
   /** Current edit session. A later session means an older save must not settle it. */
   editSession(): number
   invalidateEditSession(): void
+  /** The form this owner shows; `changed` answers whether its draft differs from what Edit opened on. Returns its release. */
+  trackForm(changed: () => boolean): () => void
+  /** The form's draft changed: hold or release the browser leave warning. */
+  formChanged(): void
   /** Pin the field revisions the current edit session saves against. Call when Edit opens. */
   pinEditBase(playlistId: string, shown: PlaylistFieldDraft): void
   saveFields(
@@ -165,6 +179,10 @@ export function browserPlaylistIntents(
 
     cancelEdit(playlistId) {
       if (!ownsDetail(owner, generation, playlistId) || !owner) return
+      const cancelled = editSessionOf(owner)
+      for (const token of owner.ui?.playlistSaves ?? []) {
+        if (token.session === cancelled) token.cancelled = true
+      }
       bumpEditSession(owner)
       const stale = owner.ui?.playlistStale === playlistId
       if (owner.ui) {
@@ -190,6 +208,14 @@ export function browserPlaylistIntents(
     invalidateEditSession() {
       bumpEditSession(owner)
       if (owner?.ui) owner.ui.playlistEditPin = null
+    },
+
+    trackForm(changed) {
+      return trackPlaylistEditForm(owner, changed)
+    },
+
+    formChanged() {
+      syncPlaylistEditLeaveGuard(owner)
     },
 
     pinEditBase(playlistId, shown) {
@@ -223,49 +249,72 @@ export function browserPlaylistIntents(
       if (typeof update !== 'function') {
         return { ok: false, message: 'Could not save this playlist.' }
       }
-      /* Measured against the revisions pinned when Edit opened, never the
-       * ones PRKS holds now: a field saved elsewhere meanwhile becomes a
-       * revision conflict instead of being silently replaced (#894). */
-      const pin = owner.ui?.playlistEditPin
-      let pinned = pin && pin.playlistId === playlistId && pin.session === session ? await pin.base : null
-      if (!sessionCurrent()) return { ok: true, message: '' }
-      if (!pinned) {
-        // The pin read at open can fail (a disconnect while it was in
-        // flight). The Save pins again against what the form showed, so a
-        // field changed elsewhere meanwhile still reads as unknown rather
-        // than as a base.
-        this.pinEditBase(playlistId, { ...baseline })
-        const repinned = owner.ui?.playlistEditPin
-        pinned = repinned ? await repinned.base : null
-        if (!sessionCurrent()) return { ok: true, message: '' }
+      /* A pressed Save outlives its route and its form: in-app leave does not
+       * ask about it, so only the form's own Cancel abandons it. The browser
+       * still warns on reload or tab close until the write is queued. */
+      if (!owner.ui) owner.ui = {}
+      const token: PlaylistSaveToken = { session, cancelled: false }
+      owner.ui.playlistSaves = [...(owner.ui.playlistSaves ?? []), token]
+      const accepted = () => !token.cancelled
+      const refused = (message: string): PlaylistSaveResult => {
+        if (sessionCurrent()) return { ok: false, message }
+        // The form that would show the refusal is gone: say so, never drop the draft silently.
+        const alert = window.prksAlertMessage
+        if (typeof alert === 'function') void alert(message, 'Playlist changes not saved')
+        return { ok: false, message: '' }
       }
-      if (!pinned) {
-        return {
-          ok: false,
-          message:
-            'This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.',
-        }
-      }
-      const edits = pinnedEdits({ ...baseline }, { ...draft }, pinned)
-      if (edits.unknown.length) {
-        if (owner.ui) owner.ui.playlistStale = playlistId
-        return {
-          ok: false,
-          message:
-            'This playlist changed in another tab or on another device after you started editing. Cancel and edit it again to see the current version.',
-        }
-      }
+      const release = holdPlaylistSave(accepted)
       try {
-        await update(playlistId, edits.changes, { base: edits.base, still: sessionCurrent })
-      } catch (err) {
-        // The form does not show the other session's unsent edit; Cancel rereads it.
-        const elsewhere = (err as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode === 'pending_elsewhere'
-        if (elsewhere && sessionCurrent() && owner.ui) {
-          owner.ui.playlistStale = playlistId
+        /* Measured against the revisions pinned when Edit opened, never the
+         * ones PRKS holds now: a field saved elsewhere meanwhile becomes a
+         * revision conflict instead of being silently replaced (#894). */
+        const pin = owner.ui?.playlistEditPin
+        let pinned = pin && pin.playlistId === playlistId && pin.session === session ? await pin.base : null
+        if (!accepted()) return { ok: true, message: '' }
+        if (!pinned) {
+          // The pin read at open can fail (a disconnect while it was in
+          // flight). The Save pins again against what the form showed, so a
+          // field changed elsewhere meanwhile still reads as unknown rather
+          // than as a base.
+          const pinNow = window.prksPinPlaylistEdit
+          pinned = typeof pinNow === 'function' ? await pinNow(playlistId, { ...baseline }).catch(() => null) : null
+          if (!accepted()) return { ok: true, message: '' }
         }
-        return { ok: false, message: messageOf(err, 'Could not save this playlist.') }
+        if (!pinned) {
+          return refused(
+            'This playlist cannot be changed offline yet. Open it once while connected to PRKS so its synchronization state is prepared.',
+          )
+        }
+        const edits = pinnedEdits({ ...baseline }, { ...draft }, pinned)
+        if (edits.unknown.length) {
+          if (sessionCurrent() && owner.ui) owner.ui.playlistStale = playlistId
+          return refused(
+            'This playlist changed in another tab or on another device after you started editing. Cancel and edit it again to see the current version.',
+          )
+        }
+        try {
+          await update(playlistId, edits.changes, { base: edits.base, still: accepted })
+        } catch (err) {
+          // The form does not show the other session's unsent edit; Cancel rereads it.
+          const elsewhere = (err as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode === 'pending_elsewhere'
+          if (elsewhere && sessionCurrent() && owner.ui) {
+            owner.ui.playlistStale = playlistId
+          }
+          return refused(messageOf(err, 'Could not save this playlist.'))
+        }
+      } finally {
+        release()
+        if (owner.ui?.playlistSaves) {
+          owner.ui.playlistSaves = owner.ui.playlistSaves.filter((other) => other !== token)
+        }
       }
-      if (!sessionCurrent()) return { ok: true, message: '' }
+      if (!sessionCurrent()) {
+        // Panel Done closed the form meanwhile: show what was saved, unless a new edit is open.
+        if (ownsDetail(owner, generation, playlistId) && !owner.ui?.playlistEditing) {
+          await reloadIfOwned(owner, generation, playlistId)
+        }
+        return { ok: true, message: '' }
+      }
       if (owner.ui) {
         owner.ui.playlistEditing = false
         owner.ui.playlistRename = {}
