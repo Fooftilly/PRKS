@@ -182,6 +182,18 @@ class IdentityTests(BackupTestCase):
         self.assertEqual({u["archive_user_id"] for u in self.rows(result, "identities/users.csv")},
                          {self.actor.user_id, other.user_id})
 
+    def test_identities_named_only_by_another_librarys_rows_are_not_exported(self) -> None:
+        bystander = self.other_actor()
+        self.sql("INSERT INTO prks.devices (id, user_id) VALUES (%s, %s)", (self.actor.device_id, bystander.user_id))
+        self.ledger_row(self.actor)
+        self.ledger_row(SimpleNamespace(library_id=bystander.library_id, device_id=self.actor.device_id,
+                                        user_id=bystander.user_id))
+        result = self.backup()
+        self.assertEqual({(d["device_id"], d["archive_user_id"]) for d in self.rows(result, "identities/devices.csv")},
+                         {(str(self.actor.device_id), self.actor.user_id)})
+        self.assertEqual({u["archive_user_id"] for u in self.rows(result, "identities/users.csv")},
+                         {self.actor.user_id})
+
     def test_a_library_without_attributed_rows_exports_no_identities(self) -> None:
         result = self.backup()
         self.assertEqual(self.rows(result, "identities/users.csv"), [])
