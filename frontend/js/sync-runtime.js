@@ -383,17 +383,24 @@
                             method: 'POST', headers,
                             body: JSON.stringify(Object.fromEntries(fields.map(k => [k, op[k]]))), signal: controller.signal,
                         });
-                        let sent = false;
-                        void sending.then(() => {}, () => {}).then(() => {
-                            sent = true;
-                            if (abandoned !== sending) return;
-                            abandoned = null;
-                            if (!stopped) schedule(0);
-                        });
-                        deadline.catch(() => { if (!sent) abandoned = sending; });
-                        response = await Promise.race([sending, deadline]);
+                        let live = null;
+                        const watch = work => {
+                            live = work;
+                            void work.then(() => {}, () => {}).then(async () => {
+                                if (live === work) live = null;
+                                if (abandoned !== work) return;
+                                abandoned = null;
+                                await store.updateOperationSyncState(op.op_id,
+                                    { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
+                                emit();
+                                if (!stopped) schedule(0);
+                            });
+                            return work;
+                        };
+                        deadline.catch(() => { abandoned = live; });
+                        response = await Promise.race([watch(sending), deadline]);
                         if (response.status >= 500) throw new Error('server_unavailable');
-                        data = await Promise.race([response.json().catch(() => null), deadline]);
+                        data = await Promise.race([watch(response.json().catch(() => null)), deadline]);
                     } finally { clearTimeout(timeout); }
                     const heldBy = admissionHold(response, data);
                     if (heldBy) {
@@ -436,6 +443,10 @@
                         await settle(op, family.terminal(data, op));
                     }
                 } catch (_) {
+                    // A request still live past its deadline keeps its claim
+                    // until it settles or the lease lapses, so no tab sends
+                    // the operation beside it.
+                    if (abandoned) break;
                     await store.updateOperationSyncState(op.op_id, { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
                     emit();
                     schedule(backoff + Math.random() * 500);

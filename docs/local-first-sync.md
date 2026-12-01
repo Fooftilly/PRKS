@@ -1211,8 +1211,11 @@ Startup recovers interrupted `syncing` rows to pending under the coordinator
 lock, then retries the same ID, and clears `acknowledged` residue a crash left
 behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
 claim carries its runtime as owner and a two-minute lease. A sender stops
-waiting for its request after 20 seconds, even when the transport stalls, so
-a live sender settles its attempt well within its lease. A Web Lock leader has
+waiting for its request after 20 seconds, but keeps the claim while the
+request is still live. It sends nothing more until that request settles, then
+returns the row to pending and retries. A request still live when the lease
+lapses is the one case where two requests for one operation can be in flight;
+server idempotency applies it once. A Web Lock leader has
 no such deadline: it holds the lock until its request settles, so no other tab
 sends beside a live request. Another tab recovers a `syncing` row only after its lease
 has lapsed, or when it has none; a sender that lost its claim leaves the row to

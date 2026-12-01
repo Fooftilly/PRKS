@@ -231,8 +231,8 @@ async function reclaimBeforeRecovery() {
     b.runtime.stop();
 }
 
-/* A live tab whose request never answers gives the claim up at the attempt
- * deadline, so another tab can send it. */
+/* A request still live past its deadline keeps its claim: another tab sends
+ * the operation only after the lease lapses. */
 async function stalledTransport() {
     const realSetTimeout = globalThis.setTimeout;
     globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
@@ -242,13 +242,19 @@ async function stalledTransport() {
         const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
         void a.runtime.wake();
         await waitFor(() => a.calls.length === 1, 'A sends');
-        await waitFor(async () => (await a.store.getOperation(op.op_id)).status === 'pending',
-            'A gives up the stalled attempt');
+        await new Promise(resolve => realSetTimeout(resolve, 100));
+        const claimed = await a.store.getOperation(op.op_id);
+        assert.equal(claimed.status, 'syncing', 'the deadline keeps the claim');
+        assert.ok(claimed.claim_owner);
         a.runtime.stop();
+        globalThis.setTimeout = realSetTimeout;
         w.clock.now += MINUTES;
         const b = w.tab('B');
+        await wakeSettled(b.runtime);
+        assert.equal(b.calls.length, 0, 'B sends nothing beside the live request');
+        w.clock.now += 2 * MINUTES;
         void b.runtime.wake();
-        await waitFor(() => b.calls.length === 1, 'B sends');
+        await waitFor(() => b.calls.length === 1, 'B sends once the lease lapses');
         assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id], 'the retry keeps the op_id');
         a.calls[0].resolve(ok(tagAck));
         await settle();
@@ -262,7 +268,7 @@ async function stalledTransport() {
 }
 
 /* A tab that gave up waiting on a stalled request sends nothing more until
- * that request settles: the transport would only queue another POST behind it. */
+ * that request settles; then it gives the claim back and retries. */
 async function oneStalledRequestAtATime() {
     const realSetTimeout = globalThis.setTimeout;
     globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 20000 ? 30 : ms, ...rest);
@@ -272,13 +278,13 @@ async function oneStalledRequestAtATime() {
         const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
         void a.runtime.wake();
         await waitFor(() => a.calls.length === 1, 'A sends');
-        await waitFor(async () => (await a.store.getOperation(op.op_id)).status === 'pending',
-            'A gives up the stalled attempt');
+        await new Promise(resolve => realSetTimeout(resolve, 100));
         for (let i = 0; i < 3; i++) {
-            w.clock.now += 10 * MINUTES;
+            w.clock.now += 10 * 1000;
             await wakeSettled(a.runtime);
         }
         assert.equal(a.calls.length, 1, 'no second POST while the first is outstanding');
+        assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing');
         a.calls[0].reject(new Error('network'));
         await waitFor(() => a.calls.length === 2, 'A retries once the stalled request settles');
         assert.deepEqual(w.sent.map(s => s.op_id), [op.op_id, op.op_id]);
