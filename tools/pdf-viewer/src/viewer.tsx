@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EmbedPDF, useRegistry } from '@embedpdf/core/react';
 import { usePdfiumEngine } from '@embedpdf/engines/react';
@@ -25,6 +25,7 @@ import { PageView } from './page-view';
 import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
 import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
+import { OutlinePanel } from './outline-panel';
 import { WheelZoom } from './gestures';
 import type {
     PrksAnnotation,
@@ -403,6 +404,9 @@ function ViewerTree({
         fontFallback: null,
     });
     const mode = options.mode || 'work';
+    const [outlineOpen, setOutlineOpen] = useState(false);
+    const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
+    const outlinePanelId = useId();
 
     useEffect(() => {
         if (error) {
@@ -440,6 +444,10 @@ function ViewerTree({
                             documentTypeBorder={options.documentTypeBorder}
                             controller={controller}
                             onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
+                            outlineOpen={outlineOpen}
+                            outlinePanelId={outlinePanelId}
+                            outlineButtonRef={outlineButtonRef}
+                            onOutlineToggle={() => setOutlineOpen((open) => !open)}
                         />
                     ) : null}
                     <div className="prks-pdf-stage">
@@ -466,6 +474,14 @@ function ViewerTree({
                                 }
                                 if (!isLoaded || !activeDocumentId) return null;
                                 return (
+                                    <>
+                                    <OutlinePanel
+                                        documentId={activeDocumentId}
+                                        open={outlineOpen}
+                                        panelId={outlinePanelId}
+                                        returnFocusRef={outlineButtonRef}
+                                        onClose={() => setOutlineOpen(false)}
+                                    />
                                     <GlobalPointerProvider documentId={activeDocumentId}>
                                         <div className="prks-pdf-viewport-host">
                                             <Viewport
@@ -503,6 +519,7 @@ function ViewerTree({
                                             </Viewport>
                                         </div>
                                     </GlobalPointerProvider>
+                                    </>
                                 );
                             }}
                         </DocumentContent>

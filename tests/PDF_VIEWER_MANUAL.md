@@ -11,6 +11,7 @@ Each item is a command. Check it off when the behavior matches.
 - [ ] Click the current page number. Type a valid page and press Enter. The viewer navigates. Invalid input does not navigate. Scrolling updates the field. `[manual:page-input]`
 - [ ] Scroll rapidly. Pages stay readable. No blank stuck viewport. `[manual:rapid-scroll]`
 - [ ] Last page of a previously opened work restores. `[manual:last-page-memory]`
+- [ ] Click Outline in the toolbar. Expand entries with the arrow keys. Press Enter on one. The viewer jumps there and keeps its zoom. Escape closes the panel. A PDF without an outline says so. `[manual:outline-panel]`
 
 ## Zoom
 

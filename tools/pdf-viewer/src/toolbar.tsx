@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { ZoomMode, useZoom } from '@embedpdf/plugin-zoom/react';
 import { useScroll } from '@embedpdf/plugin-scroll/react';
 import { usePan } from '@embedpdf/plugin-pan/react';
@@ -193,6 +193,10 @@ export function Toolbar({
     documentTypeBorder,
     controller,
     onAnnotationDrawerToggle,
+    outlineOpen,
+    outlinePanelId,
+    outlineButtonRef,
+    onOutlineToggle,
 }: {
     documentId: string;
     mode: ViewerMode;
@@ -202,6 +206,10 @@ export function Toolbar({
     documentTypeBorder?: string;
     controller: ViewerController;
     onAnnotationDrawerToggle?: () => void;
+    outlineOpen: boolean;
+    outlinePanelId: string;
+    outlineButtonRef: RefObject<HTMLButtonElement | null>;
+    onOutlineToggle: () => void;
 }) {
     const { provides: zoom, state: zoomState } = useZoom(documentId);
     const { provides: scroll, state: scrollState } = useScroll(documentId);
@@ -306,6 +314,24 @@ export function Toolbar({
                     <span className="prks-pdf-toolbar__sep" />
                 </>
             ) : null}
+            <div className="prks-pdf-toolbar__group">
+                <button
+                    ref={outlineButtonRef}
+                    type="button"
+                    className={outlineOpen ? 'is-active' : ''}
+                    title="Outline"
+                    aria-label="Outline"
+                    aria-expanded={outlineOpen}
+                    aria-controls={outlineOpen ? outlinePanelId : undefined}
+                    onClick={() => {
+                        closeMenus();
+                        onOutlineToggle();
+                    }}
+                >
+                    <Icon d={ICONS.outline} />
+                </button>
+            </div>
+            <span className="prks-pdf-toolbar__sep" />
             <div className="prks-pdf-toolbar__group">
                 <button
                     type="button"

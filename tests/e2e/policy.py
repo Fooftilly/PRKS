@@ -279,6 +279,10 @@ FEATURES = {
             "tests.e2e.test_offline.OfflineFoundationTests",
         ),
     },
+    "pdf-viewer": {
+        "description": "PDF viewer navigation: outline panel and find in document",
+        "selectors": ("tests.e2e.test_pdf_viewer_navigation",),
+    },
     "work-detail": {
         "description": (
             "Work detail UI: metadata, PDF/video viewer, people panel, notes chrome"
@@ -585,6 +589,15 @@ AFFECTED_RULES = (
         ),
         "features": ("pdf-annotations",),
         "note": "PDF annotation durable family + materialization + viewer bridge",
+    },
+    {
+        "name": "pdf-viewer",
+        "paths": (
+            "tools/pdf-viewer/**",
+            "frontend/vendor/prks-pdf-viewer/**",
+            "tests/browser/assets/outline.pdf",
+        ),
+        "features": ("pdf-viewer",),
     },
     {
         "name": "work-detail",
