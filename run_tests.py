@@ -146,6 +146,9 @@ def run_unit_tests(project_dir: str) -> int:
         if not report_path or not report_path.endswith(".xml"):
             raise ValueError("nightly repetitions require PRKS_JUNIT_REPORT .xml path")
         return run_repeated_unit_tests(project_dir, report_path)
+    from scripts.ci.markdown_reads import skipped_reads, watch
+
+    opened_markdown = watch(project_dir)
     print("Discovering and running tests...")
     loader = unittest.TestLoader()
     suite = loader.discover(start_dir=os.path.join(project_dir, "tests"), pattern="test_*.py")
@@ -157,7 +160,13 @@ def run_unit_tests(project_dir: str) -> int:
     result = runner.run(suite)
     if junit_path:
         try_write_junit_report(result, junit_path, suite_name="PRKS unit and API tests")
-    return 0 if result.wasSuccessful() else 1
+    unlisted = skipped_reads(project_dir, opened_markdown)
+    for path in unlisted:
+        print(
+            f"Unit suite read {path}; add it to READ_MARKDOWN_FILES in scripts/ci/docs_only.py",
+            file=sys.stderr,
+        )
+    return 0 if result.wasSuccessful() and not unlisted else 1
 
 
 def run_e2e_tests(project_dir: str) -> int:

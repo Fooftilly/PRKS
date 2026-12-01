@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -10,7 +11,9 @@ import re
 import subprocess  # nosec B404 - fixed local test fixture commands
 import sys
 import tempfile
+import tokenize
 import unittest
+import warnings
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -18,9 +21,11 @@ from unittest import mock
 from scripts.ci import check_docs_only, docs_only
 from scripts.ci.check_docs_only import _anchors, check_markdown
 from scripts.ci.docs_only import (
-    AUDITED_DOC_FILES,
     AUDITED_CONFIG_FILES,
     POSTGRES_SCOPE,
+    READ_MARKDOWN_DIRS,
+    READ_MARKDOWN_FILES,
+    READ_MARKDOWN_NAMES,
     _is_plain_relative,
     changed_documentation,
     effective_base,
@@ -31,6 +36,58 @@ from scripts.ci.docs_only import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+_HASH_COMMENTS = {".sh", ".toml", ".cfg", ".yml", ".yaml"}
+_SLASH_COMMENTS = {".js", ".mjs", ".ts", ".vue"}
+
+
+def _code_text(suffix: str, text: str) -> str:
+    """Text that can read a file: comments and docstrings removed.
+
+    Python that does not parse or tokenize is kept whole, so a mention still counts.
+    """
+    if suffix == ".py":
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(text)
+            docstrings = {
+                (node.lineno, node.col_offset)
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Expr)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            }
+            tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+        except (SyntaxError, tokenize.TokenError):
+            return text
+        return " ".join(
+            token.string for token in tokens
+            if token.type != tokenize.COMMENT
+            and not (token.type == tokenize.STRING and token.start in docstrings)
+        )
+    if suffix in _HASH_COMMENTS:
+        prefixes: tuple[str, ...] = ("#",)
+    elif suffix in _SLASH_COMMENTS:
+        prefixes = ("//",)
+    else:
+        return text
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(prefixes))
+
+
+def _read_set_errors(code: str, tracked: list[str]) -> list[str]:
+    errors = [
+        f"code names {path}, which the read sets do not cover"
+        for path in tracked
+        if (path in code or path.rsplit("/", 1)[-1] in code) and docs_only.is_approved_markdown(path)
+    ]
+    errors.extend(
+        f"READ_MARKDOWN_FILES lists {path}, which is not tracked Markdown"
+        for path in sorted(docs_only.READ_MARKDOWN_FILES)
+        if path not in tracked
+    )
+    return errors
 
 
 def _git(root: Path, *args: str) -> str:
@@ -105,15 +162,17 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
             "docs/wiki/Getting-Started.md", "docs/wiki/Glossary.md",
             "docs/wiki/Offline-and-Sync.md", "docs/wiki/Troubleshooting.md",
             "docs/wiki/Architecture.md", "docs/e2e-performance.md",
-            "docs/agent-workflows/agent-queue.md",
+            "docs/agent-workflows/agent-queue.md", "SECURITY.md", "docs/wiki/Testing.md",
+            "docs/guide.md", "docs/wiki/Home.md", "backend/notes.md", "ACCESSIBILITY.md",
+            ".github/pull_request_template.md",
         )
         rejected = (
-            "AGENTS.md", "docs/AGENTS.md", "DESIGN.md", "README.md",
-            "CONTRIBUTING.md", "SECURITY.md", "docs/agent-rules/offline-pwa.md",
-            "docs/local-first-rollout-status.md", "docs/guide.md", "docs/wiki/Home.md", "docs/wiki/User-Guide.md",
-            "backend/notes.md",
-            ".github/workflows/test-gate.yml", "requirements.txt",
-            "tests/a.py", "docs/diagram.png", "docs/../backend/a.md", "../README.md",
+            "AGENTS.md", "docs/AGENTS.md", "DESIGN.md", "README.md", "docs/wiki/README.md",
+            "CONTRIBUTING.md", "docs/agent-rules/offline-pwa.md",
+            "docs/local-first-rollout-status.md", "docs/wiki/User-Guide.md",
+            "frontend-app/src/notes.md", "frontend/vendor/x/NOTES.md",
+            ".github/workflows/test-gate.yml", "requirements.txt", "README.MD", "docs/a.markdown",
+            "tests/a.py", "docs/diagram.png", "docs/../backend/a.md", "../README.md", "/SECURITY.md",
         )
         for path in approved:
             with self.subTest(approved=path):
@@ -122,18 +181,21 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
             with self.subTest(rejected=path):
                 self.assertFalse(is_approved_markdown(path))
 
-    def test_audited_docs_are_plain_paths_and_never_agent_guidance(self):
-        # is_approved_markdown is exact set membership, so the set itself must
-        # never hold an AGENTS.md or a path that escapes or aliases the tree.
-        for path in AUDITED_DOC_FILES | AUDITED_CONFIG_FILES:
+    def test_read_markdown_sets_hold_plain_paths(self):
+        for path in READ_MARKDOWN_FILES | AUDITED_CONFIG_FILES:
             with self.subTest(path=path):
                 self.assertTrue(_is_plain_relative(path))
-                self.assertNotEqual(path.rsplit("/", 1)[-1].lower(), "agents.md")
+        for folder in READ_MARKDOWN_DIRS:
+            with self.subTest(folder=folder):
+                self.assertTrue(_is_plain_relative(folder.rstrip("/")))
+                self.assertTrue(folder.endswith("/"))
+                self.assertTrue((ROOT / folder).is_dir())
+        self.assertIn("AGENTS.md", READ_MARKDOWN_NAMES)
 
     def test_actual_git_changes_fail_closed(self):
         cases = (
             ("root docs test fixture", {"README.md": "# Changed\n"}, False),
-            ("implementation docs", {"docs/guide.md": "# Updated\n"}, False),
+            ("implementation docs", {"docs/guide.md": "# Updated\n"}, True),
             ("audited wiki docs", {"docs/wiki/Glossary.md": "# Updated\n"}, True),
             ("getting started", {"docs/wiki/Getting-Started.md": "# Updated\n"}, True),
             ("offline sync", {"docs/wiki/Offline-and-Sync.md": "# Updated\n"}, True),
@@ -145,11 +207,12 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
                 "docs/wiki/Getting-Started.md": "# Updated\n",
                 "backend/app.py": "print('changed')\n",
             }, False),
-            ("vetted wiki with non-audited doc", {
+            ("vetted wiki with a read doc", {
                 "docs/wiki/Offline-and-Sync.md": "# Updated\n",
                 "docs/wiki/User-Guide.md": "# Updated\n",
             }, False),
-            ("new wiki docs", {"docs/wiki/New.md": "# New\n"}, False),
+            ("new wiki docs", {"docs/wiki/New.md": "# New\n"}, True),
+            ("readme in any folder", {"tools/x/README.md": "# New\n"}, False),
             ("agent rule fixture", {"docs/agent-rules/offline-pwa.md": "# New\n"}, False),
             ("feature docs fixture", {"docs/wiki/User-Guide.md": "# Edited\n"}, False),
             ("mixed", {"README.md": "# Changed\n", "backend/app.py": "print('new')\n"}, False),
@@ -228,14 +291,13 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
                         hits.append(script)
                 self.assertEqual(hits, [])
 
-    def test_audited_docs_exist_and_are_read_by_no_suite_or_runtime(self):
-        # A docs page may skip the unit job only while no code, test, script
-        # or workflow reads it. A new reader must remove it from
-        # AUDITED_DOC_FILES. Its own name or full path counts as a read.
+    def test_markdown_that_code_names_runs_full_ci(self):
+        # A name or path in code counts as a read; comments and docstrings
+        # cannot read a file, so they do not count.
         readers = (".github", "backend", "frontend", "frontend-app", "scripts", "tests", "tools")
         suffixes = {".py", ".js", ".mjs", ".ts", ".vue", ".sh", ".json", ".toml", ".cfg", ".yml", ".yaml"}
         allowed = {ROOT / "scripts/ci/docs_only.py", Path(__file__).resolve()}
-        texts = {}
+        texts = []
         for top in readers:
             for path in (ROOT / top).rglob("*"):
                 if (
@@ -243,20 +305,34 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
                     and "node_modules" not in path.parts and path.suffix in suffixes
                 ):
                     try:
-                        texts[str(path.relative_to(ROOT))] = path.read_text(encoding="utf-8")
+                        text = path.read_text(encoding="utf-8")
                     except (OSError, UnicodeError):
                         continue
+                    texts.append(_code_text(path.suffix, text))
         for script in ("run_tests.py", "prks_app.py", "Dockerfile", "docker-compose.yml"):
-            texts[script] = (ROOT / script).read_text(encoding="utf-8")
-        for name in sorted(AUDITED_DOC_FILES):
-            with self.subTest(doc=name):
-                self.assertTrue((ROOT / name).is_file(), "audited page is missing")
-                basename = name.rsplit("/", 1)[-1]
-                hits = sorted(
-                    path for path, text in texts.items()
-                    if name in text or basename in text
-                )
-                self.assertEqual(hits, [])
+            texts.append(_code_text(Path(script).suffix, (ROOT / script).read_text(encoding="utf-8")))
+        code = "\n".join(texts)
+        tracked = [path for path in _git(ROOT, "ls-files", "-z", "--", "*.md").split("\0") if path]
+        self.assertEqual(_read_set_errors(code, tracked), [])
+        for name in sorted(READ_MARKDOWN_NAMES):
+            with self.subTest(name=name):
+                self.assertIn(name, code)
+
+    def test_a_listed_file_that_code_finds_by_glob_needs_no_name_in_code(self):
+        # The unit runner asks for an opened file to be listed; a folder
+        # reader has no literal name to point at.
+        tracked = ["docs/found-by-glob.md", "docs/named.md"]
+        with mock.patch.object(docs_only, "READ_MARKDOWN_FILES", frozenset({"docs/found-by-glob.md"})):
+            self.assertEqual(_read_set_errors('open("docs/other.txt")', tracked), [])
+            self.assertEqual(
+                _read_set_errors('open("docs/named.md")', tracked),
+                ["code names docs/named.md, which the read sets do not cover"],
+            )
+        with mock.patch.object(docs_only, "READ_MARKDOWN_FILES", frozenset({"docs/gone.md"})):
+            self.assertEqual(
+                _read_set_errors("", tracked),
+                ["READ_MARKDOWN_FILES lists docs/gone.md, which is not tracked Markdown"],
+            )
 
     def test_audited_config_git_changes_fail_closed(self):
         cases = (
