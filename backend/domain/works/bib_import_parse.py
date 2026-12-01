@@ -319,8 +319,12 @@ class _BibReader:
             raise _Failure(f"Expected {what}.", min(pos, len(self.text)))
         return pos + 1
 
-    def braced(self, pos: int) -> tuple[str, int]:
-        """The content of the group opened at ``pos`` and the index after its close."""
+    def braced(self, pos: int, *, stop_at_entries: bool = True) -> tuple[str, int]:
+        """The content of the group opened at ``pos`` and the index after its close.
+
+        ``stop_at_entries`` reports a group still open at a line that starts an
+        entry there, rather than at the end of the file.
+        """
         depth = 0
         i = pos
         while i < len(self.text):
@@ -334,10 +338,28 @@ class _BibReader:
                 depth -= 1
                 if depth == 0:
                     return self.text[pos + 1:i], i + 1
-            elif char == "\n" and depth == 1 and _NEXT_ENTRY_RE.match(self.text, i + 1):
+            elif stop_at_entries and char == "\n" and depth == 1 and _NEXT_ENTRY_RE.match(self.text, i + 1):
                 break
             i += 1
         raise _Failure("A brace opened here is never closed.", pos)
+
+    def parenthesized(self, pos: int) -> int:
+        """The index after the ``)`` that closes the ``(`` at ``pos``, outside braces."""
+        depth = 0
+        i = pos + 1
+        while i < len(self.text):
+            char = self.text[i]
+            if char == "\\":
+                i += 2
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth = max(depth - 1, 0)
+            elif char == ")" and depth == 0:
+                return i + 1
+            i += 1
+        raise _Failure("A parenthesis opened here is never closed.", pos)
 
     def quoted(self, pos: int) -> tuple[str, int]:
         depth = 0
@@ -499,7 +521,8 @@ def parse_bibtex(text: str) -> ParseResult:
                 raise _Failure(f"Expected {{ or ( after @{kind.group()}.", open_pos)
             close = "}" if text[open_pos] == "{" else ")"
             if entry_type == "comment":
-                pos = reader.braced(open_pos)[1] if close == "}" else open_pos + 1
+                pos = (reader.braced(open_pos, stop_at_entries=False)[1] if close == "}"
+                       else reader.parenthesized(open_pos))
                 continue
             if entry_type == "preamble":
                 _raw, end = reader.value(open_pos + 1)

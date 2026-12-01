@@ -18,7 +18,7 @@ from backend.domain.works.bib_import_parse import ParsedEntry, parse_bibtex, par
 from backend.domain.works.bibtex_format import format_bibtex
 from backend.domain.works.csl_format import format_csl
 from backend.domain.works.identifiers import doi_key, isbn_keys
-from backend.domain.works.metadata_rules import DOC_TYPES
+from backend.domain.works.metadata_rules import DOC_TYPES, is_valid_field_value
 from tests.hypothesis_profiles import FUZZ
 
 
@@ -79,6 +79,17 @@ class BibtexTests(unittest.TestCase):
             "@preamble{\"\\newcommand{\\x}{y}\"}\nfree text\n@misc{k, title={T}}\n")
         self.assertEqual(only(result).number, 1)
         self.assertEqual(only(result).line, 5)
+
+    def test_a_comment_hides_the_entries_inside_it(self) -> None:
+        for comment in ("@comment(@book{old, title={Old draft}})", "@comment{\n@book{old, title={Old (draft}}\n}",
+                        "@comment(\n@book{old, title={Old )draft}}\n)"):
+            with self.subTest(comment=comment):
+                entry = only(parse_bibtex(comment + "\n@misc{real, title={Real}}\n"))
+                self.assertEqual((entry.key, entry.number), ("real", 1))
+        result = parse_bibtex("@misc{real, title={Real}}\n@comment(never closed\n")
+        self.assertEqual([e.key for e in result.entries], ["real"])
+        self.assertEqual([(e.number, e.line) for e in result.errors], [(None, 2)])
+        self.assertIn("never closed", result.errors[0].message)
 
     def test_places_and_publishers(self) -> None:
         entry = only(parse_bibtex(
@@ -279,6 +290,7 @@ def _ris(record: dict[str, str]) -> str:
 class RoundTripProperties(unittest.TestCase):
     @FUZZ
     @given(record=_records())
+    @example(record={"title": "0", "doc_type": "article", "year": "0 00000 000000000 000000000000 0000000000000000"})
     @example(record={"title": "a {b} \\ } { & # $ % _ ~ ^", "doc_type": "misc",
                      "author_text": "Smith and Sons, Bob; and; \\{and\\}"})
     def test_an_exported_entry_reads_back_as_the_same_fields_and_csl_item(self, record: dict[str, str]) -> None:
@@ -303,6 +315,18 @@ class RoundTripProperties(unittest.TestCase):
         entry = only(parse_ris(_ris(record)))
         self.assertEqual(entry.fields, record)
         self.assertEqual(format_csl("W", entry.fields, [], video=False), format_csl("W", record, [], video=False))
+
+
+class FieldLimitTests(unittest.TestCase):
+    def test_a_value_an_edit_would_refuse_is_refused_on_import(self) -> None:
+        # A Year over 50 characters is outside the Work model (``metadata_rules.SYNCED_FIELDS``):
+        # a PATCH refuses it, so the round-trip records stay within it and the import refuses it.
+        year = "0 00000 000000000 000000000000 00000000000000000000"
+        self.assertFalse(is_valid_field_value("year", year))
+        exported = format_bibtex({"title": "0", "doc_type": "article", "year": year}, [], {}, video=False)
+        result = parse_bibtex(exported)
+        self.assertEqual(result.entries, ())
+        self.assertEqual([(e.number, e.line, e.message) for e in result.errors], [(1, 1, "The year field is too long.")])
 
 
 class FuzzProperties(unittest.TestCase):
