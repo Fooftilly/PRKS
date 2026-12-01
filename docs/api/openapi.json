@@ -9531,6 +9531,190 @@
         ]
       }
     },
+    "/api/works/import": {
+      "post": {
+        "operationId": "importWorks",
+        "summary": "Create the chosen entries of a BibTeX or RIS file as Works",
+        "tags": [
+          "works"
+        ],
+        "description": "The file is read again; the chosen entries are created in one transaction.",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created and filed in Uncategorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ImportDuplicateRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is too large or holds too many entries. Also: The body is larger than the JSON body limit (request_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/works/import-preview": {
+      "post": {
+        "operationId": "previewWorkImport",
+        "summary": "Read a BibTeX or RIS file's entries for import",
+        "tags": [
+          "works"
+        ],
+        "description": "Changes nothing. Needs the right to edit, as an import does.",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Each entry with its duplicate, if any, and each entry that failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an object, an unknown format, or no text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "413": {
+            "description": "The file is too large or holds too many entries. Also: The body is larger than the JSON body limit (request_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/works/linearize-existing-pdfs": {
       "post": {
         "operationId": "linearizeExistingPdfs",
@@ -14911,6 +15095,530 @@
           "person_id",
           "revision",
           "present"
+        ],
+        "type": "object"
+      },
+      "ImportCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "work_id"
+        ],
+        "type": "object"
+      },
+      "ImportDuplicateEntry": {
+        "additionalProperties": false,
+        "description": "A chosen entry that matches a Work (``work_id``) or another chosen entry (``entry``).",
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "work_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Work Id"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Entry"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "type": "object"
+      },
+      "ImportDuplicateRefusal": {
+        "additionalProperties": false,
+        "description": "``409 IMPORT_DUPLICATE``: nothing was created.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "const": "IMPORT_DUPLICATE",
+            "title": "Code",
+            "type": "string"
+          },
+          "duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/ImportDuplicateEntry"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "duplicates"
+        ],
+        "type": "object"
+      },
+      "ImportDuplicateWork": {
+        "additionalProperties": false,
+        "description": "The Work of this Library an entry matches.",
+        "properties": {
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "identifier": {
+            "enum": [
+              "doi",
+              "isbn"
+            ],
+            "title": "Identifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "work_id",
+          "title",
+          "identifier"
+        ],
+        "type": "object"
+      },
+      "ImportEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "description": "The entry's place in the file, from 1.",
+            "title": "Number",
+            "type": "integer"
+          },
+          "line": {
+            "description": "The line the entry starts on.",
+            "title": "Line",
+            "type": "integer"
+          },
+          "key": {
+            "description": "The citation key (BibTeX) or ID (RIS); empty when none.",
+            "title": "Key",
+            "type": "string"
+          },
+          "entry_type": {
+            "description": "The entry type as the file writes it.",
+            "title": "Entry Type",
+            "type": "string"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/ImportedFields"
+          },
+          "skipped": {
+            "description": "The file's fields PRKS does not import.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "duplicate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportDuplicateWork"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A Work with the same DOI or ISBN."
+          },
+          "duplicate_of_entry": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An earlier entry with the same DOI or ISBN.",
+            "title": "Duplicate Of Entry"
+          }
+        },
+        "required": [
+          "number",
+          "line",
+          "key",
+          "entry_type",
+          "fields",
+          "skipped",
+          "duplicate",
+          "duplicate_of_entry"
+        ],
+        "type": "object"
+      },
+      "ImportEntryError": {
+        "additionalProperties": false,
+        "description": "An entry that cannot be imported, or text outside any entry (``number`` null).",
+        "properties": {
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "line",
+          "key",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ImportPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "bibtex",
+              "ris"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ImportEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ImportEntryError"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "entries",
+          "errors"
+        ],
+        "type": "object"
+      },
+      "ImportPreviewRequest": {
+        "description": "The file to read: its format and its whole text.",
+        "properties": {
+          "format": {
+            "enum": [
+              "bibtex",
+              "ris"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "text": {
+            "description": "The file's text, at most 5 MiB of characters and 500 entries.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ImportRequest": {
+        "description": "The previewed file again, with the entry numbers to create.",
+        "properties": {
+          "format": {
+            "enum": [
+              "bibtex",
+              "ris"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "text": {
+            "description": "The file's text, at most 5 MiB of characters and 500 entries.",
+            "title": "Text",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "text",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "ImportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "description": "The new Works, in entry order.",
+            "items": {
+              "$ref": "#/components/schemas/ImportCreated"
+            },
+            "title": "Created",
+            "type": "array"
+          }
+        },
+        "required": [
+          "created"
+        ],
+        "type": "object"
+      },
+      "ImportedFields": {
+        "additionalProperties": false,
+        "description": "The new Work's fields; a field the entry has no value for is left out.",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "doc_type": {
+            "title": "Doc Type",
+            "type": "string"
+          },
+          "author_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Authors, ``;``-separated.",
+            "title": "Author Text"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Year"
+          },
+          "published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Published Date"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Publisher"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Places, ``;``-separated.",
+            "title": "Location"
+          },
+          "edition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Edition"
+          },
+          "journal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Journal"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Volume"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Issue"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pages"
+          },
+          "isbn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Isbn"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Doi"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Url"
+          },
+          "urldate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Urldate"
+          },
+          "abstract": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Abstract"
+          }
+        },
+        "required": [
+          "title",
+          "doc_type"
         ],
         "type": "object"
       },

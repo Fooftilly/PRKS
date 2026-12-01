@@ -1,0 +1,679 @@
+"""BibTeX and RIS files read as new-Work metadata (#1597).
+
+:func:`parse_bibtex` and :func:`parse_ris` read a whole file and answer a
+:class:`ParseResult`: each entry PRKS can import as the fields of a new Work
+(``work_commands.NEW_WORK_DEFAULTS`` names, ``source_url`` for the URL), and
+each entry it cannot, as an :class:`EntryError` naming the entry, its key and
+the line. One bad entry never hides the others, and a field PRKS has no place
+for is listed in :attr:`ParsedEntry.skipped` rather than dropped unseen.
+
+BibTeX text is read as TeX: braces group, ``\\&`` and the other escapes
+``bibtex_format`` writes are their characters, accents are combined
+characters, and whitespace runs are one space. ``url`` and ``doi`` are
+verbatim. Name lists (``author``) and place lists (``location``,
+``address``) are split at ``and`` outside braces and stored ``;``-separated,
+as ``author_text`` and ``location`` are.
+
+Both readers are pure: no store, no network.
+"""
+
+from __future__ import annotations
+
+import bisect
+import calendar
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Optional
+
+from backend.domain.works import metadata_rules
+from backend.domain.works.identifiers import isbn_keys
+
+#: The Work fields an entry may set.
+WORK_FIELDS = (
+    "title", "author_text", "year", "published_date", "publisher", "location", "edition",
+    "journal", "volume", "issue", "pages", "isbn", "doi", "source_url", "urldate", "abstract",
+    "doc_type",
+)
+
+
+@dataclass(frozen=True)
+class ParsedEntry:
+    """One importable entry: its place in the file and the new Work's fields."""
+
+    number: int
+    line: int
+    key: str
+    entry_type: str
+    fields: dict[str, str]
+    skipped: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class EntryError:
+    """An entry that cannot be imported; ``number`` is None for text outside any entry."""
+
+    number: Optional[int]
+    line: int
+    key: str
+    message: str
+
+
+@dataclass(frozen=True)
+class ParseResult:
+    entries: tuple[ParsedEntry, ...] = ()
+    errors: tuple[EntryError, ...] = ()
+
+
+class _Failure(Exception):
+    def __init__(self, message: str, pos: int) -> None:
+        super().__init__(message)
+        self.message = message
+        self.pos = pos
+
+
+class _Lines:
+    def __init__(self, text: str) -> None:
+        self._starts = [0] + [m.end() for m in re.finditer("\n", text)]
+
+    def at(self, pos: int) -> int:
+        return bisect.bisect_right(self._starts, pos)
+
+
+def _refusal(fields: dict[str, str]) -> Optional[str]:
+    """Why ``fields`` cannot be a new Work, or None."""
+    if not fields.get("title", "").strip():
+        return "The entry has no title."
+    for name, value in fields.items():
+        if "\x00" in value:
+            return f"The {name} field holds a NUL character."
+        if name == "doc_type" or name not in metadata_rules.SYNCED_FIELDS:
+            continue
+        if not metadata_rules.is_valid_field_value(name, value):
+            return f"The {name} field is too long."
+    return None
+
+
+def _entry_or_error(number: int, line: int, key: str, entry_type: str, fields: dict[str, str],
+                    skipped: list[str]) -> ParsedEntry | EntryError:
+    kept = {name: value for name, value in fields.items() if value}
+    kept["doc_type"] = fields.get("doc_type") or metadata_rules.DEFAULT_DOC_TYPE
+    refused = _refusal(kept)
+    if refused is not None:
+        return EntryError(number, line, key, refused)
+    return ParsedEntry(number, line, key, entry_type, kept, tuple(sorted(set(skipped))))
+
+
+_MONTHS = {name.lower(): index for index, name in enumerate(calendar.month_name) if name}
+_MONTHS.update({name.lower(): index for index, name in enumerate(calendar.month_abbr) if name})
+
+
+def _month(text: str) -> Optional[int]:
+    text = text.strip().rstrip(".").lower()
+    if text.isdigit() and 1 <= int(text) <= 12:
+        return int(text)
+    return _MONTHS.get(text)
+
+
+# -- TeX text -------------------------------------------------------------------------
+
+_SYMBOL_COMMANDS = {
+    "textbackslash": "\\", "textasciitilde": "~", "textasciicircum": "^", "textbraceleft": "{",
+    "textbraceright": "}", "textunderscore": "_", "textendash": "\u2013", "textemdash": "\u2014",
+    "textquoteleft": "\u2018", "textquoteright": "\u2019", "textquotedblleft": "\u201c",
+    "textquotedblright": "\u201d", "textellipsis": "\u2026", "ldots": "\u2026", "dots": "\u2026",
+    "ss": "\u00df", "o": "\u00f8", "O": "\u00d8", "ae": "\u00e6", "AE": "\u00c6", "oe": "\u0153",
+    "OE": "\u0152", "aa": "\u00e5", "AA": "\u00c5", "l": "\u0142", "L": "\u0141", "i": "\u0131",
+    "j": "\u0237", "S": "\u00a7", "P": "\u00b6", "copyright": "\u00a9", "pounds": "\u00a3",
+    "LaTeX": "LaTeX", "TeX": "TeX", "par": "\n\n",
+}
+_ACCENTS = {
+    "'": "\u0301", "`": "\u0300", "^": "\u0302", '"': "\u0308", "~": "\u0303", "=": "\u0304",
+    ".": "\u0307", "c": "\u0327", "v": "\u030c", "u": "\u0306", "H": "\u030b", "k": "\u0328",
+    "r": "\u030a", "d": "\u0323", "b": "\u0331",
+}
+_ESCAPED = set("&#$%_{}")
+_COMMAND_RE = re.compile(r"[A-Za-z]+")
+_SPACE_RE = re.compile(r"[ \t\r\n\f\v]+")
+_PARAGRAPH_RE = re.compile(r"\n[ \t\r\f\v]*\n\s*")
+
+
+def _accent_argument(raw: str, i: int) -> tuple[str, int]:
+    """The letter an accent command applies to, and the index after it."""
+    while i < len(raw) and raw[i] in " \t":
+        i += 1
+    if i < len(raw) and raw[i] == "{":
+        end = raw.find("}", i)
+        if end < 0:
+            return "", len(raw)
+        inner = _tex_text(raw[i + 1:end], keep_paragraphs=False)
+        return inner.replace("\u0131", "i", 1).replace("\u0237", "j", 1), end + 1
+    if i < len(raw) and raw[i] == "\\":
+        match = _COMMAND_RE.match(raw, i + 1)
+        if match and match.group() in ("i", "j"):
+            return "ij"[match.group() == "j"], match.end()
+    if i < len(raw):
+        return raw[i], i + 1
+    return "", i
+
+
+def _tex_text(raw: str, *, keep_paragraphs: bool) -> str:
+    """Plain text of a TeX field value."""
+    out: list[str] = []
+    i = 0
+    while i < len(raw):
+        char = raw[i]
+        if char == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            if nxt in _ESCAPED:
+                out.append(nxt)
+                i += 2
+                continue
+            if nxt == "\\":
+                out.append(" ")
+                i += 2
+                continue
+            command = _COMMAND_RE.match(raw, i + 1)
+            name = command.group() if command else nxt
+            after = command.end() if command else i + 2
+            if name in _ACCENTS and (not command or name not in _SYMBOL_COMMANDS):
+                letter, after = _accent_argument(raw, after)
+                out.append(unicodedata.normalize("NFC", letter[:1] + _ACCENTS[name]) + letter[1:]
+                           if letter else "")
+                i = after
+                continue
+            if command:
+                while after < len(raw) and raw[after] in " \t":
+                    after += 1
+                if raw.startswith("{}", after):
+                    after += 2
+                out.append(_SYMBOL_COMMANDS.get(name, ""))
+                i = after
+                continue
+            out.append(" " if nxt in " ,;:" else "")
+            i += 2
+            continue
+        if char in "{}$":
+            i += 1
+            continue
+        out.append(" " if char == "~" else char)
+        i += 1
+    text = "".join(out)
+    if keep_paragraphs:
+        paragraphs = _PARAGRAPH_RE.split(text)
+        return "\n\n".join(p for p in (_SPACE_RE.sub(" ", part).strip() for part in paragraphs) if p)
+    return _SPACE_RE.sub(" ", text).strip()
+
+
+_AND_RE = re.compile(r"\s+and\s+", re.IGNORECASE)
+
+
+def _split_top_level_and(raw: str) -> list[str]:
+    """``raw`` split at the word ``and`` outside braces."""
+    parts: list[str] = []
+    depth = start = i = 0
+    while i < len(raw):
+        char = raw[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif depth == 0 and (found := _AND_RE.match(raw, i)):
+            parts.append(raw[start:i])
+            start = i = found.end()
+            continue
+        i += 1
+    parts.append(raw[start:])
+    return parts
+
+
+def _tex_list(raw: str, *, names: bool) -> list[str]:
+    """The items of a list field; in a name list, ``others`` (et al.) is no name."""
+    items = [_tex_text(part, keep_paragraphs=False) for part in _split_top_level_and(raw)]
+    return [item for item in items if item and not (names and item.lower() == "others")]
+
+
+# -- BibTeX -----------------------------------------------------------------------------
+
+_IDENT_RE = re.compile(r"[A-Za-z][\w\-:.+/]*")
+_KEY_RE = re.compile(r"[^\s,{}()\"=#%]*")
+_NUMBER_RE = re.compile(r"[0-9]+")
+_ENTRY_START_RE = re.compile(r"^[ \t]*@", re.MULTILINE)
+# A line that starts an entry: an unclosed brace is reported here, not at the end of the file.
+_NEXT_ENTRY_RE = re.compile(r"[ \t]*@[A-Za-z]+[ \t]*[{(]")
+_VERBATIM_FIELDS = frozenset({"url", "doi", "file", "eprint", "urlraw", "pdf"})
+_BIB_DOC_TYPES = {
+    "conference": "inproceedings", "www": "online", "electronic": "online", "webpage": "online",
+    "report": "techreport", "collection": "book", "mvbook": "book", "mvcollection": "book",
+    "reference": "book", "mvreference": "book", "bookinbook": "inbook", "suppbook": "inbook",
+    "suppcollection": "incollection", "inreference": "incollection", "mvproceedings": "proceedings",
+}
+_BIB_TEXT_FIELDS = {
+    "title": "title", "year": "year", "date": "published_date", "publisher": "publisher",
+    "edition": "edition", "journal": "journal", "journaltitle": "journal", "volume": "volume",
+    "number": "issue", "issue": "issue", "pages": "pages", "isbn": "isbn", "urldate": "urldate",
+    "abstract": "abstract",
+}
+# Earlier names win when an entry has several for one Work field.
+_BIB_PRIORITY = ("journal", "journaltitle", "booktitle", "number", "issue", "location", "address")
+_BUILTIN_STRINGS = {name: str(index) for name, index in _MONTHS.items() if len(name) == 3}
+
+
+class _BibReader:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.lines = _Lines(text)
+        self.strings: dict[str, str] = dict(_BUILTIN_STRINGS)
+
+    def skip_space(self, pos: int) -> int:
+        while pos < len(self.text) and self.text[pos] in " \t\r\n\f\v":
+            pos += 1
+        return pos
+
+    def expect(self, pos: int, chars: str, what: str) -> int:
+        pos = self.skip_space(pos)
+        if pos >= len(self.text) or self.text[pos] not in chars:
+            raise _Failure(f"Expected {what}.", min(pos, len(self.text)))
+        return pos + 1
+
+    def braced(self, pos: int) -> tuple[str, int]:
+        """The content of the group opened at ``pos`` and the index after its close."""
+        depth = 0
+        i = pos
+        while i < len(self.text):
+            char = self.text[i]
+            if char == "\\":
+                i += 2
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return self.text[pos + 1:i], i + 1
+            elif char == "\n" and depth == 1 and _NEXT_ENTRY_RE.match(self.text, i + 1):
+                break
+            i += 1
+        raise _Failure("A brace opened here is never closed.", pos)
+
+    def quoted(self, pos: int) -> tuple[str, int]:
+        depth = 0
+        i = pos + 1
+        while i < len(self.text):
+            char = self.text[i]
+            if char == "\\":
+                i += 2
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth < 0:
+                    raise _Failure("A closing brace has no opening brace.", i)
+            elif char == '"' and depth == 0:
+                return self.text[pos + 1:i], i + 1
+            i += 1
+        raise _Failure("A quote opened here is never closed.", pos)
+
+    def value(self, pos: int) -> tuple[str, int]:
+        """A field value: pieces joined by ``#``, macros expanded; raw TeX."""
+        pieces: list[str] = []
+        while True:
+            pos = self.skip_space(pos)
+            if pos >= len(self.text):
+                raise _Failure("The entry ends before a value.", pos)
+            char = self.text[pos]
+            if char == "{":
+                piece, pos = self.braced(pos)
+            elif char == '"':
+                piece, pos = self.quoted(pos)
+            elif number := _NUMBER_RE.match(self.text, pos):
+                piece, pos = number.group(), number.end()
+            elif name := _IDENT_RE.match(self.text, pos):
+                macro = name.group().lower()
+                if macro not in self.strings:
+                    raise _Failure(f"@string {name.group()} is not defined.", pos)
+                piece, pos = self.strings[macro], name.end()
+            else:
+                raise _Failure("Expected a value.", pos)
+            pieces.append(piece)
+            after = self.skip_space(pos)
+            if after < len(self.text) and self.text[after] == "#":
+                pos = after + 1
+                continue
+            return "".join(pieces), pos
+
+    def fields(self, pos: int, close: str) -> tuple[list[tuple[str, str, int]], int]:
+        """``(name, raw value, position)`` of each field until ``close``; the index after it."""
+        found: list[tuple[str, str, int]] = []
+        while True:
+            pos = self.skip_space(pos)
+            if pos >= len(self.text):
+                raise _Failure("The entry is never closed.", pos)
+            if self.text[pos] == close:
+                return found, pos + 1
+            name = _IDENT_RE.match(self.text, pos)
+            if not name:
+                raise _Failure("Expected a field name.", pos)
+            pos = self.expect(name.end(), "=", f"= after {name.group()}")
+            raw, pos = self.value(pos)
+            found.append((name.group().lower(), raw, name.start()))
+            pos = self.skip_space(pos)
+            if pos < len(self.text) and self.text[pos] == ",":
+                pos += 1
+            elif pos >= len(self.text) or self.text[pos] != close:
+                raise _Failure(f"Expected , or {close} after the {name.group()} field.", pos)
+
+
+def _bib_doc_type(entry_type: str, thesis_type: str) -> str:
+    kind = entry_type.lower()
+    if kind == "thesis":
+        return "mastersthesis" if "master" in thesis_type.lower() else "phdthesis"
+    return metadata_rules.normalize_doc_type(_BIB_DOC_TYPES.get(kind, kind))
+
+
+def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tuple[dict[str, str], list[str]]:
+    seen: dict[str, str] = {}
+    for name, raw, pos in raw_fields:
+        if name in seen:
+            raise _Failure(f"The {name} field appears twice.", pos)
+        seen[name] = raw
+    fields: dict[str, str] = {}
+    skipped: list[str] = []
+    used: set[str] = set()
+
+    def text(name: str) -> str:
+        used.add(name)
+        if name in _VERBATIM_FIELDS:
+            return _SPACE_RE.sub(" ", seen[name]).strip()
+        return _tex_text(seen[name], keep_paragraphs=name == "abstract")
+
+    for name in [n for n in _BIB_PRIORITY if n in seen] + [n for n in seen if n not in _BIB_PRIORITY]:
+        target = _BIB_TEXT_FIELDS.get(name)
+        if name == "booktitle":
+            target = "journal"
+        if name in ("location", "address"):
+            if "location" in fields:
+                skipped.append(name)
+                continue
+            used.add(name)
+            fields["location"] = "; ".join(_tex_list(seen[name], names=False))
+            continue
+        if name == "author":
+            used.add(name)
+            fields["author_text"] = "; ".join(_tex_list(seen[name], names=True))
+            continue
+        if name == "url":
+            fields["source_url"] = text(name)
+            continue
+        if name == "doi":
+            fields["doi"] = text(name)
+            continue
+        if target is None or target in fields:
+            continue
+        fields[target] = text(name)
+    if "month" in seen and "published_date" not in fields:
+        used.add("month")
+        month = _month(_tex_text(seen["month"], keep_paragraphs=False))
+        year = fields.get("year", "")
+        if month and re.fullmatch(r"\d{4}", year):
+            fields["published_date"] = f"{year}-{month:02d}"
+        else:
+            used.discard("month")
+    if entry_type.lower() == "thesis" and "type" in seen:
+        used.add("type")
+    fields["doc_type"] = _bib_doc_type(entry_type, _tex_text(seen.get("type", ""), keep_paragraphs=False))
+    skipped.extend(name for name in seen if name not in used)
+    return fields, skipped
+
+
+def parse_bibtex(text: str) -> ParseResult:
+    """Every entry of a BibTeX or BibLaTeX file, and every entry that fails."""
+    reader = _BibReader(text.lstrip("\ufeff"))
+    text = reader.text
+    entries: list[ParsedEntry] = []
+    errors: list[EntryError] = []
+    number = 0
+    pos = 0
+    while True:
+        at = text.find("@", pos)
+        if at < 0:
+            break
+        kind = _IDENT_RE.match(text, reader.skip_space(at + 1))
+        if not kind or _in_comment_line(text, at):
+            pos = at + 1
+            continue
+        entry_type = kind.group().lower()
+        key = ""
+        is_entry = entry_type not in ("comment", "preamble", "string")
+        if is_entry:
+            number += 1
+        try:
+            open_pos = reader.skip_space(kind.end())
+            if open_pos >= len(text) or text[open_pos] not in "{(":
+                raise _Failure(f"Expected {{ or ( after @{kind.group()}.", open_pos)
+            close = "}" if text[open_pos] == "{" else ")"
+            if entry_type == "comment":
+                pos = reader.braced(open_pos)[1] if close == "}" else open_pos + 1
+                continue
+            if entry_type == "preamble":
+                _raw, end = reader.value(open_pos + 1)
+                pos = reader.expect(end, close, close + " to close @preamble")
+                continue
+            if entry_type == "string":
+                found, pos = reader.fields(open_pos + 1, close)
+                for name, raw, _pos in found:
+                    reader.strings[name] = raw
+                continue
+            start = reader.skip_space(open_pos + 1)
+            key_match = _KEY_RE.match(text, start)
+            assert key_match is not None
+            after_key = reader.skip_space(key_match.end())
+            if after_key < len(text) and text[after_key] == "=":
+                body_pos = start  # no key: the entry starts with a field
+            else:
+                key = key_match.group()
+                if after_key < len(text) and text[after_key] == ",":
+                    body_pos = after_key + 1
+                elif after_key < len(text) and text[after_key] == close:
+                    body_pos = after_key
+                else:
+                    raise _Failure("Expected , after the citation key.", after_key)
+            raw_fields, pos = reader.fields(body_pos, close)
+            fields, skipped = _bib_fields(kind.group(), raw_fields)
+            done = _entry_or_error(number, reader.lines.at(at), key, kind.group(), fields, skipped)
+        except _Failure as failure:
+            errors.append(EntryError(number if is_entry else None, reader.lines.at(failure.pos), key,
+                                     failure.message if is_entry
+                                     else f"@{kind.group()}: {failure.message}"))
+            resume = _ENTRY_START_RE.search(text, at + 1)
+            pos = resume.end() - 1 if resume else len(text)
+            continue
+        if isinstance(done, ParsedEntry):
+            entries.append(done)
+        else:
+            errors.append(done)
+    return ParseResult(tuple(entries), tuple(errors))
+
+
+def _in_comment_line(text: str, at: int) -> bool:
+    line_start = text.rfind("\n", 0, at) + 1
+    return text[line_start:at].lstrip().startswith("%")
+
+
+# -- RIS --------------------------------------------------------------------------------
+
+_RIS_TAG_RE = re.compile(r"^([A-Z][A-Z0-9])[ \t]+-(?:[ \t]+(.*?))?[ \t]*$")
+_RIS_DOC_TYPES = {
+    "JOUR": "article", "JFULL": "article", "MGZN": "article", "NEWS": "article", "EJOUR": "article",
+    "INPR": "article", "ABST": "article", "BOOK": "book", "EBOOK": "book", "EDBOOK": "book",
+    "CHAP": "incollection", "ECHAP": "incollection", "CONF": "proceedings",
+    "CPAPER": "inproceedings", "THES": "phdthesis", "RPRT": "techreport", "GOVDOC": "techreport",
+    "ELEC": "online", "WEB": "online", "BLOG": "online", "UNPB": "unpublished",
+    "MANSCPT": "unpublished", "PAMP": "booklet", "STAND": "manual", "COMP": "manual", "GEN": "misc",
+}
+_RIS_JOURNAL_TAGS = ("JF", "JO", "T2", "BT", "JA")
+_RIS_SINGLE = {"VL": "volume", "IS": "issue", "PB": "publisher", "ET": "edition", "DO": "doi",
+               "UR": "source_url", "ID": "_key"}
+_RIS_DATE_RE = re.compile(r"^(\d{4})(?:/(\d{0,2})(?:/(\d{0,2})(?:/.*)?)?)?$")
+
+
+def _ris_date(value: str) -> tuple[str, str]:
+    """``(year, ISO date or "")`` of a ``YYYY/MM/DD/other`` RIS date."""
+    match = _RIS_DATE_RE.match(value.strip())
+    if not match:
+        return value.strip(), ""
+    year, month, day = match.group(1), match.group(2) or "", match.group(3) or ""
+    if not month or not 1 <= int(month) <= 12:
+        return year, ""
+    if not day or not 1 <= int(day) <= calendar.monthrange(int(year), int(month))[1]:
+        return year, f"{year}-{int(month):02d}"
+    return year, f"{year}-{int(month):02d}-{int(day):02d}"
+
+
+@dataclass
+class _RisEntry:
+    number: int
+    line: int
+    entry_type: str
+    tags: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+
+
+def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
+    fields: dict[str, str] = {"doc_type": _RIS_DOC_TYPES.get(entry.entry_type, "misc")}
+    skipped: list[str] = []
+    authors: list[str] = []
+    places: list[str] = []
+    key = ""
+    values: dict[str, list[str]] = {}
+    for tag, value in entry.tags:
+        values.setdefault(tag, []).append(value)
+    for tag, found in values.items():
+        first = found[0]
+        if tag in ("AU", "A1"):
+            authors.extend(found)
+        elif tag in ("CY", "PP"):
+            places.extend(found)
+        elif tag in ("TI", "T1"):
+            if "title" in fields:
+                skipped.append(tag)
+            else:
+                fields["title"] = first
+            skipped.extend([tag] * (len(found) - 1))
+        elif tag in ("PY", "Y1"):
+            if "year" in fields:
+                skipped.append(tag)
+                continue
+            year, date = _ris_date(first)
+            fields["year"] = year
+            if date:
+                fields.setdefault("published_date", date)
+        elif tag == "DA":
+            fields["published_date"] = _ris_date(first)[1] or first
+        elif tag == "Y2":
+            fields["urldate"] = _ris_date(first)[1] or first
+        elif tag in ("AB", "N2"):
+            if "abstract" in fields:
+                skipped.append(tag)
+            else:
+                fields["abstract"] = "\n\n".join(found)
+        elif tag == "SN":
+            isbns = [value for value in found if isbn_keys(value)]
+            if isbns:
+                fields["isbn"] = "; ".join(isbns)
+            if len(isbns) < len(found):
+                skipped.append(tag)
+        elif tag in ("SP", "EP") or tag in _RIS_JOURNAL_TAGS:
+            continue
+        elif tag in _RIS_SINGLE:
+            if _RIS_SINGLE[tag] == "_key":
+                key = first
+            else:
+                fields[_RIS_SINGLE[tag]] = first
+            if len(found) > 1:
+                skipped.append(tag)
+        else:
+            skipped.append(tag)
+    book = entry.entry_type in ("BOOK", "EBOOK", "EDBOOK")
+    if book and "title" not in fields and "BT" in values:
+        fields["title"] = values.pop("BT")[0]
+    for tag in _RIS_JOURNAL_TAGS:
+        if tag not in values:
+            continue
+        if tag == "T2" and book:
+            skipped.append(tag)
+        elif "journal" in fields:
+            skipped.append(tag)
+        else:
+            fields["journal"] = values[tag][0]
+    start, end = values.get("SP", [""])[0], values.get("EP", [""])[0]
+    if start and end:
+        fields["pages"] = f"{start}-{end}"
+    elif start or end:
+        fields["pages"] = start or end
+    if authors:
+        fields["author_text"] = "; ".join(authors)
+    if places:
+        fields["location"] = "; ".join(places)
+    return key, fields, skipped
+
+
+def parse_ris(text: str) -> ParseResult:
+    """Every entry of a RIS file, and every entry that fails."""
+    entries: list[ParsedEntry] = []
+    errors: list[EntryError] = []
+    current: Optional[_RisEntry] = None
+    number = 0
+    stray_reported = False
+
+    def finish(entry: _RisEntry) -> None:
+        key, fields, skipped = _ris_fields(entry)
+        done = _entry_or_error(entry.number, entry.line, key, entry.entry_type, fields, skipped)
+        if isinstance(done, ParsedEntry):
+            entries.append(done)
+        else:
+            errors.append(done)
+
+    for index, line in enumerate(text.lstrip("\ufeff").splitlines(), start=1):
+        if not line.strip():
+            continue
+        match = _RIS_TAG_RE.match(line)
+        if match is None:
+            if current is not None and current.tags:
+                tag, value = current.tags[-1]
+                current.tags[-1] = (tag, (value + " " + line.strip()).strip())
+            elif current is None and not stray_reported:
+                errors.append(EntryError(None, index, "", "This line is outside an entry (no TY line before it)."))
+                stray_reported = True
+            continue
+        tag, value = match.group(1), (match.group(2) or "").strip()
+        if tag == "TY":
+            if current is not None:
+                errors.append(EntryError(current.number, index, _ris_key(current),
+                                         "The entry has no ER line before the next TY line."))
+            number += 1
+            current = _RisEntry(number, index, value.upper())
+            stray_reported = False
+            continue
+        if current is None:
+            if not stray_reported:
+                errors.append(EntryError(None, index, "", f"The {tag} line is outside an entry (no TY line before it)."))
+                stray_reported = True
+            continue
+        if tag == "ER":
+            finish(current)
+            current = None
+            continue
+        current.tags.append((tag, value))
+    if current is not None:
+        errors.append(EntryError(current.number, current.line, _ris_key(current),
+                                 "The entry has no ER line; the file ends inside it."))
+    errors.sort(key=lambda e: (e.line, e.number or 0))
+    return ParseResult(tuple(entries), tuple(errors))
+
+
+def _ris_key(entry: _RisEntry) -> str:
+    return next((value for tag, value in entry.tags if tag == "ID"), "")

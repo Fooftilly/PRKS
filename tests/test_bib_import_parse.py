@@ -1,0 +1,309 @@
+"""BibTeX and RIS files read as new-Work fields (``backend.domain.works.bib_import_parse``).
+
+The property tests write a citation record with the BibTeX exporter
+(``bibtex_format.format_bibtex``) or a RIS writer, read it back, and expect
+the same fields and the same CSL-JSON item (``csl_format.format_csl``).
+Profiles and replay: ``tests/hypothesis_profiles.py``.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from typing import Any
+
+from hypothesis import assume, example, given, strategies as st
+
+from backend.domain.works.bib_import_parse import ParsedEntry, parse_bibtex, parse_ris
+from backend.domain.works.bibtex_format import format_bibtex
+from backend.domain.works.csl_format import format_csl
+from backend.domain.works.identifiers import doi_key, isbn_keys
+from backend.domain.works.metadata_rules import DOC_TYPES
+from tests.hypothesis_profiles import FUZZ
+
+
+def only(result: Any) -> ParsedEntry:
+    assert not result.errors, result.errors
+    assert len(result.entries) == 1, result.entries
+    return result.entries[0]
+
+
+class BibtexTests(unittest.TestCase):
+    def test_an_entry_becomes_work_fields(self) -> None:
+        entry = only(parse_bibtex(
+            "@Article{Doe2020,\n"
+            "  title = {The {DNA} of \\\"{O}stberg \\& Co},\n"
+            "  author = {Doe, Jane and {World Health Organization} and Sm\\'ith, John and others},\n"
+            "  journaltitle = {Nature},\n"
+            "  year = 2020, month = mar,\n"
+            "  volume = {3}, number = {4}, pages = {1--10},\n"
+            "  doi = {10.1000/ABC_x}, url = {https://example.org/a%20b},\n"
+            "  urldate = {2024-05-06}, keywords = {a, b},\n"
+            "  abstract = {First  line\n  wrapped.\n\n  Second paragraph.},\n"
+            "}\n"))
+        self.assertEqual((entry.number, entry.line, entry.key, entry.entry_type), (1, 1, "Doe2020", "Article"))
+        self.assertEqual(entry.fields, {
+            "title": "The DNA of Östberg & Co",
+            "author_text": "Doe, Jane; World Health Organization; Smíth, John",
+            "journal": "Nature", "year": "2020", "published_date": "2020-03", "volume": "3",
+            "issue": "4", "pages": "1--10", "doi": "10.1000/ABC_x",
+            "source_url": "https://example.org/a%20b", "urldate": "2024-05-06",
+            "abstract": "First line wrapped.\n\nSecond paragraph.", "doc_type": "article",
+        })
+        self.assertEqual(entry.skipped, ("keywords",))
+
+    def test_strings_quotes_concatenation_and_parentheses(self) -> None:
+        entry = only(parse_bibtex(
+            '@string{acm = "ACM"}\n@STRING(pr = acm # " Press")\n'
+            '@book(k1, title = "A {"}quoted{"} " # "title", publisher = pr, edition = 2)\n'))
+        self.assertEqual(entry.fields["title"], 'A "quoted" title')
+        self.assertEqual(entry.fields["publisher"], "ACM Press")
+        self.assertEqual(entry.fields["edition"], "2")
+        self.assertEqual(entry.number, 1)
+
+    def test_comments_and_preamble_are_not_entries(self) -> None:
+        result = parse_bibtex(
+            "% contact: someone@example.org\n@comment{anything @here}\n"
+            "@preamble{\"\\newcommand{\\x}{y}\"}\nfree text\n@misc{k, title={T}}\n")
+        self.assertEqual(only(result).number, 1)
+        self.assertEqual(only(result).line, 5)
+
+    def test_places_and_publishers(self) -> None:
+        entry = only(parse_bibtex(
+            "@book{k, title={T}, address={London and New York and {Hay and Wye}},"
+            " publisher={Taylor and Francis}}"))
+        self.assertEqual(entry.fields["location"], "London; New York; Hay and Wye")
+        self.assertEqual(entry.fields["publisher"], "Taylor and Francis")
+
+    def test_entry_types(self) -> None:
+        for written, doc_type in (("article", "article"), ("InProceedings", "inproceedings"),
+                                  ("conference", "inproceedings"), ("online", "online"),
+                                  ("www", "online"), ("report", "techreport"), ("dataset", "misc"),
+                                  ("thesis", "phdthesis")):
+            with self.subTest(written=written):
+                self.assertEqual(only(parse_bibtex(f"@{written}{{k, title={{T}}}}")).fields["doc_type"], doc_type)
+        master = only(parse_bibtex("@thesis{k, title={T}, type={Master's thesis}}"))
+        self.assertEqual((master.fields["doc_type"], master.skipped), ("mastersthesis", ()))
+
+    def test_tex_accents_and_symbols(self) -> None:
+        for written, text in (
+            ("{\\'e}", "é"), ("\\'{e}", "é"), ("\\v{s}", "š"), ("\\c c", "ç"),
+            ("{\\\"\\i}", "ï"), ("\\ss{}", "ß"), ("\\o", "ø"), ("a~b", "a b"),
+            ("\\emph{x}", "x"), ("\\textbackslash{}x", "\\x"), ("\\textasciitilde{}", "~"),
+            ("{\\textbraceleft}", "{"), ("\\{x\\}", "{x}"), ("\\$5", "$5"), ("$x$", "x"),
+        ):
+            with self.subTest(written=written):
+                self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
+
+    def test_a_failure_names_the_entry_its_key_and_line_and_the_rest_still_parse(self) -> None:
+        result = parse_bibtex(
+            "@book{good1, title={A}}\n"
+            "@book{bad,\n"
+            "  title = {Unclosed,\n"
+            "  year = {2000},\n"
+            "}\n"
+            "@book{good2, title={B}}\n"
+            "@misc{dup, title={A}, title={B}}\n"
+            "@misc{nomacro, title=undefined}\n"
+            "@misc{notitle, year=2000}\n"
+            "@misc{toolong, title={T}, year={" + "1" * 51 + "}}\n")
+        self.assertEqual([(e.number, e.key) for e in result.entries], [(1, "good1"), (3, "good2")])
+        self.assertEqual([(e.number, e.line, e.key) for e in result.errors],
+                         [(2, 6, "bad"), (4, 7, "dup"), (5, 8, "nomacro"), (6, 9, "notitle"), (7, 10, "toolong")])
+        messages = [e.message for e in result.errors]
+        self.assertIn("title field appears twice", messages[1])
+        self.assertIn("undefined is not defined", messages[2])
+        self.assertEqual(messages[3], "The entry has no title.")
+        self.assertEqual(messages[4], "The year field is too long.")
+
+    def test_an_unclosed_brace_at_the_end_of_the_file(self) -> None:
+        result = parse_bibtex("@misc{k, title={T}}\n\n@misc{last, title={never closed\n")
+        self.assertEqual(len(result.entries), 1)
+        self.assertEqual([(e.number, e.line, e.key) for e in result.errors], [(2, 3, "last")])
+        self.assertIn("never closed", result.errors[0].message)
+
+    def test_an_unclosed_entry_before_the_next_one(self) -> None:
+        result = parse_bibtex("@misc{a, title={T}\n@misc{b, title={U}}\n")
+        self.assertEqual([e.key for e in result.entries], ["b"])
+        self.assertEqual([(e.number, e.line, e.key) for e in result.errors], [(1, 2, "a")])
+
+    def test_crlf_and_bom(self) -> None:
+        entry = only(parse_bibtex("﻿@misc{k,\r\n  title = {A\r\n B},\r\n}\r\n"))
+        self.assertEqual(entry.fields["title"], "A B")
+
+    def test_an_entry_without_a_key(self) -> None:
+        self.assertEqual(only(parse_bibtex("@misc{title={T}}")).key, "")
+
+    def test_no_entries(self) -> None:
+        result = parse_bibtex("Just text.\n")
+        self.assertEqual((result.entries, result.errors), ((), ()))
+
+
+class RisTests(unittest.TestCase):
+    def test_an_entry_becomes_work_fields(self) -> None:
+        entry = only(parse_ris(
+            "TY  - JOUR\nID  - r1\nTI  - A title\nAU  - Doe, Jane\nA1  - Roe, Rick\n"
+            "PY  - 2020/05/07/\nJO  - Short\nJF  - Full Journal\nVL  - 3\nIS  - 4\nSP  - 10\nEP  - 20\n"
+            "DO  - 10.1000/x\nUR  - https://example.org\nUR  - https://example.com\nY2  - 2024/01/02\n"
+            "AB  - An abstract\nwrapped here.\nKW  - k1\nSN  - 1234-5678\nER  - \n"))
+        self.assertEqual((entry.number, entry.line, entry.key, entry.entry_type), (1, 1, "r1", "JOUR"))
+        self.assertEqual(entry.fields, {
+            "title": "A title", "author_text": "Doe, Jane; Roe, Rick", "year": "2020",
+            "published_date": "2020-05-07", "journal": "Full Journal", "volume": "3", "issue": "4",
+            "pages": "10-20", "doi": "10.1000/x", "source_url": "https://example.org",
+            "urldate": "2024-01-02", "abstract": "An abstract wrapped here.", "doc_type": "article",
+        })
+        self.assertEqual(entry.skipped, ("JO", "KW", "SN", "UR"))
+
+    def test_books_and_chapters(self) -> None:
+        book = only(parse_ris("TY  - BOOK\nBT  - The Book\nT2  - A Series\nSN  - 978-0-306-40615-7\n"
+                              "PB  - Pub\nCY  - London\nCY  - Paris\nET  - 2\nER  -\n"))
+        self.assertEqual(book.fields, {"title": "The Book", "isbn": "978-0-306-40615-7", "publisher": "Pub",
+                                       "location": "London; Paris", "edition": "2", "doc_type": "book"})
+        self.assertEqual(book.skipped, ("T2",))
+        chapter = only(parse_ris("TY  - CHAP\nTI  - Ch\nT2  - The Book\nER  -\n"))
+        self.assertEqual((chapter.fields["journal"], chapter.fields["doc_type"]), ("The Book", "incollection"))
+        self.assertEqual(only(parse_ris("TY  - NONSUCH\nTI  - X\nER  -\n")).fields["doc_type"], "misc")
+
+    def test_a_failure_names_the_entry_and_line_and_the_rest_still_parse(self) -> None:
+        result = parse_ris(
+            "stray\n"
+            "TY  - JOUR\nTI  - One\nER  -\n"
+            "TY  - JOUR\nID  - two\nTI  - Two\n"
+            "TY  - JOUR\nTI  - Three\nER  -\n"
+            "TY  - JOUR\nAU  - Nobody\nER  -\n"
+            "TY  - JOUR\nID  - last\nTI  - Unterminated\n")
+        self.assertEqual([e.fields["title"] for e in result.entries], ["One", "Three"])
+        self.assertEqual([(e.number, e.line, e.key) for e in result.errors],
+                         [(None, 1, ""), (2, 8, "two"), (4, 11, ""), (5, 14, "last")])
+        self.assertIn("no ER line before the next TY", result.errors[1].message)
+        self.assertEqual(result.errors[2].message, "The entry has no title.")
+        self.assertIn("file ends inside it", result.errors[3].message)
+
+    def test_crlf_bom_and_blank_lines(self) -> None:
+        entry = only(parse_ris("﻿TY  - GEN\r\n\r\nTI  - T\r\nER  - \r\n"))
+        self.assertEqual(entry.fields, {"title": "T", "doc_type": "misc"})
+
+
+class IdentifierTests(unittest.TestCase):
+    def test_doi_keys(self) -> None:
+        for text, key in (("10.1000/ABC", "10.1000/abc"), ("doi:10.1000/x", "10.1000/x"),
+                          ("https://doi.org/10.1000/A%23b", "10.1000/a#b"), ("", None), ("10.1000/a b", None),
+                          ("not a doi", None)):
+            with self.subTest(text=text):
+                self.assertEqual(doi_key(text), key)
+
+    def test_isbn_keys(self) -> None:
+        self.assertEqual(isbn_keys("0-306-40615-2"), ["9780306406157"])
+        self.assertEqual(isbn_keys("978-0-306-40615-7"), ["9780306406157"])
+        self.assertEqual(isbn_keys("0306406152; 0-8044-2957-X (pbk.)"), ["9780306406157", "9780804429573"])
+        self.assertEqual(isbn_keys("1234-5678"), [])
+        self.assertEqual(isbn_keys(None), [])
+
+
+# -- properties ---------------------------------------------------------------------------
+
+_TEXT_CHARS = st.characters(blacklist_categories=("Cs", "Cc", "Zl", "Zp"),
+                            blacklist_characters="﻿\x85")
+_TEXT = st.text(_TEXT_CHARS, min_size=1, max_size=30).map(lambda t: " ".join(t.split())).filter(bool)
+_SPECIAL = st.sampled_from(["\\", "{", "}", "&", "#", "$", "%", "_", "~", "^", "and", "é", "--", ",", "@"])
+_RICH = st.lists(st.one_of(_TEXT, _SPECIAL), min_size=1, max_size=6).map(
+    lambda parts: " ".join(" ".join(parts).split())).filter(bool)
+_NAME = _RICH.filter(lambda n: ";" not in n and n.strip().lower() != "others")
+_DOI = st.from_regex(r"10\.[0-9]{4,5}/[A-Za-z0-9._;()<>:%#-]{1,20}", fullmatch=True)
+_URL = st.from_regex(r"https://[a-z]{1,10}\.org/[A-Za-z0-9._~%/?=&-]{0,20}", fullmatch=True)
+_DATE = st.dates().map(lambda d: d.isoformat()).filter(lambda d: len(d) == 10)
+
+
+@st.composite
+def _records(draw: st.DrawFn) -> dict[str, str]:
+    record = {"title": draw(_RICH), "doc_type": draw(st.sampled_from(DOC_TYPES))}
+    for name in ("year", "publisher", "edition", "journal", "volume", "issue", "pages", "isbn", "abstract"):
+        if draw(st.booleans()):
+            record[name] = draw(_RICH)
+    if draw(st.booleans()):
+        record["author_text"] = "; ".join(draw(st.lists(_NAME, min_size=1, max_size=3)))
+    if draw(st.booleans()):
+        record["location"] = "; ".join(draw(st.lists(_RICH.filter(lambda p: ";" not in p), min_size=1, max_size=3)))
+    if draw(st.booleans()):
+        record["doi"] = draw(_DOI)
+    if draw(st.booleans()):
+        record["source_url"] = draw(_URL)
+        if draw(st.booleans()):
+            record["urldate"] = draw(_DATE)
+    return record
+
+
+def _ris(record: dict[str, str]) -> str:
+    """A RIS entry for ``record``: the writer RIS files come from, in miniature."""
+    types = {"article": "JOUR", "book": "BOOK", "incollection": "CHAP", "inproceedings": "CPAPER",
+             "phdthesis": "THES", "techreport": "RPRT", "online": "ELEC", "unpublished": "UNPB", "misc": "GEN"}
+    lines = [f"TY  - {types[record['doc_type']]}", f"TI  - {record['title']}"]
+    lines += [f"AU  - {name}" for name in record.get("author_text", "").split("; ") if name]
+    lines += [f"CY  - {place}" for place in record.get("location", "").split("; ") if place]
+    for tag, name in (("PY", "year"), ("PB", "publisher"), ("ET", "edition"), ("JF", "journal"),
+                      ("VL", "volume"), ("IS", "issue"), ("SP", "pages"), ("DO", "doi"),
+                      ("UR", "source_url"), ("AB", "abstract")):
+        if name in record:
+            lines.append(f"{tag}  - {record[name]}")
+    if "urldate" in record:
+        lines.append("Y2  - " + record["urldate"].replace("-", "/"))
+    return "\n".join(lines + ["ER  - ", ""])
+
+
+class RoundTripProperties(unittest.TestCase):
+    @FUZZ
+    @given(record=_records())
+    @example(record={"title": "a {b} \\ } { & # $ % _ ~ ^", "doc_type": "misc",
+                     "author_text": "Smith and Sons, Bob; and; \\{and\\}"})
+    def test_an_exported_entry_reads_back_as_the_same_fields_and_csl_item(self, record: dict[str, str]) -> None:
+        exported = format_bibtex(record, [], {}, video=False)
+        entry = only(parse_bibtex(exported))
+        self.assertEqual(entry.fields, record, exported)
+        self.assertEqual(format_csl("W", entry.fields, [], video=False), format_csl("W", record, [], video=False))
+        self.assertEqual(format_bibtex(entry.fields, [], {}, video=False), exported)
+
+    @FUZZ
+    @given(record=_records())
+    def test_a_ris_entry_reads_back_as_the_same_fields(self, record: dict[str, str]) -> None:
+        types = {"article", "book", "incollection", "inproceedings", "phdthesis", "techreport", "online",
+                 "unpublished", "misc"}
+        assume(record["doc_type"] in types)
+        # A RIS year is the four digits before the first "/"; the rest of PY is the date.
+        assume("year" not in record or re.fullmatch(r"[^/]+", record["year"]))
+        if record["doc_type"] == "book":
+            record.pop("journal", None)
+        if "isbn" in record:
+            record.pop("isbn")
+        entry = only(parse_ris(_ris(record)))
+        self.assertEqual(entry.fields, record)
+        self.assertEqual(format_csl("W", entry.fields, [], video=False), format_csl("W", record, [], video=False))
+
+
+class FuzzProperties(unittest.TestCase):
+    @FUZZ
+    @given(text=st.text(max_size=300))
+    @example(text="@a{")
+    @example(text="@a{k, t = {\\}")
+    @example(text="@a{k, t = \"{\"}")
+    @example(text="@string{x = x}")
+    def test_any_text_reads_as_entries_and_errors_without_raising(self, text: str) -> None:
+        for parse in (parse_bibtex, parse_ris):
+            result = parse(text)
+            lines = text.count("\n") + 2
+            numbers = [e.number for e in result.entries] + [e.number for e in result.errors if e.number]
+            self.assertEqual(len(numbers), len(set(numbers)))
+            for found in (*result.entries, *result.errors):
+                self.assertTrue(1 <= found.line <= lines, found)
+            for entry in result.entries:
+                self.assertTrue(entry.fields["title"].strip())
+                self.assertNotIn("\x00", "".join(entry.fields.values()))
+
+    @FUZZ
+    @given(text=st.text(alphabet=st.sampled_from("@{}()\"=#,% \nab1\\"), max_size=200))
+    def test_bibtex_structure_noise_never_raises(self, text: str) -> None:
+        parse_bibtex(text)
+
+
+if __name__ == "__main__":
+    unittest.main()

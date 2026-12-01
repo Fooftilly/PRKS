@@ -7,8 +7,9 @@ from an upload, an existing managed PDF, a video URL or no file),
 ``GET /api/works/:id/metadata-state``, ``/source-state`` and ``/notes-state``
 (with ETags), ``GET /api/recent``, ``GET /api/recently-added`` and
 ``GET /api/bibtex/:id``; ``PATCH`` and ``DELETE /api/works/:id``,
-``POST /api/works/bulk``, ``POST /api/citations`` and
-``POST /api/works/:id/opened``. :func:`thumbnail_fields` serves the
+``POST /api/works/bulk``, ``POST /api/citations``,
+``POST /api/works/:id/opened`` and the BibTeX and RIS import
+(``POST /api/works/import-preview``, ``POST /api/works/import``). :func:`thumbnail_fields` serves the
 thumbnail route.
 
 The calls go to ``backend/domain/works/work_commands`` for the admitted
@@ -42,6 +43,13 @@ from backend.api_contract.citations import CitationsRequest, CitationsResult
 from backend.api_contract.errors import NotPortedEnvelope
 from backend.api_contract.operation import Operation, Param, Reply, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
+from backend.api_contract.works_import import (
+    ImportDuplicateRefusal,
+    ImportPreview,
+    ImportPreviewRequest,
+    ImportRequest,
+    ImportResult,
+)
 from backend.api_contract.works import (
     BulkWorkRequest,
     BulkWorkResult,
@@ -514,6 +522,30 @@ def citations(req: Request) -> Response:
     return json_response(req, 200, result)
 
 
+def _import_refused(req: Request, refused: Any) -> Response:
+    return json_response(req, refused.http_status, {"error": str(refused), "code": refused.code, **refused.detail})
+
+
+def import_preview(req: Request) -> Response:
+    """``POST /api/works/import-preview``: a BibTeX or RIS file's entries; changes nothing."""
+    from backend.domain.works import bib_import
+
+    try:
+        return json_response(req, 200, bib_import.preview(*req.actor, req.data))
+    except bib_import.ImportRefused as refused:
+        return _import_refused(req, refused)
+
+
+def import_works(req: Request) -> Response:
+    """``POST /api/works/import``: the chosen entries as new Works, all or none."""
+    from backend.domain.works import bib_import
+
+    try:
+        return json_response(req, 200, bib_import.commit(*req.actor, req.data))
+    except bib_import.ImportRefused as refused:
+        return _import_refused(req, refused)
+
+
 def opened(req: Request) -> Response:
     """``POST /api/works/:id/opened``: an open now, with server time as its event time.
 
@@ -572,6 +604,23 @@ ROUTES = (
          400: error("Unknown action, a bad status or Folder, or an empty, malformed or too large selection."),
          404: error("A selected Work, the Folder or a Tag does not exist; nothing changed.")},
         request=body(BulkWorkRequest))),
+    route("POST", COLLECTION + "/import-preview", import_preview, contract=Operation(
+        "previewWorkImport", "Read a BibTeX or RIS file's entries for import", _TAG,
+        {200: ok(ImportPreview, "Each entry with its duplicate, if any, and each entry that failed."),
+         400: error("Not an object, an unknown format, or no text."),
+         413: error("The file is too large or holds too many entries.")},
+        request=body(ImportPreviewRequest),
+        description="Changes nothing. Needs the right to edit, as an import does.")),
+    route("POST", COLLECTION + "/import", import_works, contract=Operation(
+        "importWorks", "Create the chosen entries of a BibTeX or RIS file as Works", _TAG,
+        {200: ok(ImportResult, "Created and filed in Uncategorized."),
+         400: error("Not an object, an unknown format, no entry chosen, or a chosen entry that failed "
+                    "to parse or is not in the file. Nothing was created."),
+         409: error("A chosen entry matches a Work of this Library or another chosen entry "
+                    "(IMPORT_DUPLICATE). Nothing was created.", ImportDuplicateRefusal),
+         413: error("The file is too large or holds too many entries.")},
+        request=body(ImportRequest),
+        description="The file is read again; the chosen entries are created in one transaction.")),
     route("POST", COLLECTION + "/linearize-existing-pdfs", linearize_existing, contract=Operation(
         "linearizeExistingPdfs", "Rewrite the managed PDFs for fast web view (not ported)", _TAG,
         {501: _NOT_PORTED}, request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False))),

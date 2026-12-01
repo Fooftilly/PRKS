@@ -7,7 +7,7 @@ states, the BibTeX entry and the managed-PDF ownership check. Each runs in one
 authorized for ``READ_LIBRARY``.
 
 Writes: create (from an existing managed PDF, an upload, a stream or no
-file), the metadata PATCH, the open mark, delete and the bulk actions. Each is
+file), a batch of Works with no file (BibTeX and RIS import), the metadata PATCH, the open mark, delete and the bulk actions. Each is
 one :func:`~backend.domain.identity.library_scope.library_command`
 transaction needing ``EDIT_LIBRARY``, fenced by maintenance and the epoch;
 they keep SQLite's ``PRKSDatabase`` rules, refusals and messages.
@@ -333,7 +333,7 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
     """
     from backend.domain.objects import ingest
     from backend.domain.works import commands
-    from backend.domain.works.rules import canonical_new_source, normalize_doc_type
+    from backend.domain.works.rules import canonical_new_source
     from backend.domain.entity_ids import generate
 
     stored_key = fields["stored_key"]
@@ -351,13 +351,35 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
         managed = ingest.store_pdf(objects, *upload).managed_file()
     asset = _new_asset(objects, kind, stored_key, url, provider, provider_id, fields["source_mime"],
                        fields["thumb_url"], fields["thumb_page"], managed)
+    new = _new_work_record(fields, url, asset)
+    adopting = objects if asset is not None and isinstance(asset.source, commands.ManagedFile) else None
+    uncategorized_id = generate("F")
+
+    def run(scope: LibraryScope) -> str:
+        folder_id = _filing_folder(scope, filing, uncategorized_id) if filing is not None else ""
+        created = commands.create_work(scope, new, objects=adopting)
+        if created is None:  # pragma: no cover - only an ``if_absent`` create answers None
+            raise RuntimeError("the Work create returned no id")
+        if filing is not None:
+            _file_new(scope, created, folder_id, filing.roles)
+        return created
+
+    return _command(db, ctx, run, serializable=True)
+
+
+def _new_work_record(fields: dict[str, Any], url: Optional[str], asset: Any) -> Any:
+    """The ``commands.NewWork`` of :func:`new_work_fields` ``fields`` with its decided source."""
+    from backend.domain.entity_ids import generate
+    from backend.domain.works import commands
+    from backend.domain.works.rules import normalize_doc_type
+
     bibliographic = {name: fields[name] for name in (
         "year", "published_date", "edition", "publisher", "location", "journal", "volume",
         "issue", "pages", "isbn", "doi")}
     bibliographic["doc_type"] = normalize_doc_type(fields["doc_type"])
     bibliographic["urldate"] = (fields["urldate"] or "").strip() or None
     stream = isinstance(asset.source, commands.Stream) if asset is not None else False
-    new = commands.NewWork(
+    return commands.NewWork(
         work_id=generate("W"),
         manifestation_id=generate("MF"),
         title=fields["title"],
@@ -371,16 +393,40 @@ def create(db: Database, ctx: RequestContext, objects: StorageBackend,
         research_note=fields["text_content"],
         private_note=(fields["private_notes"] or "").strip() or None,
     )
-    adopting = objects if asset is not None and isinstance(asset.source, commands.ManagedFile) else None
+
+
+def create_without_files(db: Database, ctx: RequestContext, works: List[dict[str, Any]],
+                         check: Callable[[LibraryScope], None]) -> List[str]:
+    """Create Works with no file or stream, filed in the root "Uncategorized"; their ids, in order.
+
+    ``works`` are :func:`new_work_fields` with no ``stored_key`` and a
+    ``source_kind`` of ``"pdf"`` (a ``source_url`` is the citation URL).
+    One SERIALIZABLE transaction creates them all: ``check`` runs first in
+    it and raises to refuse every one, so a refusal leaves no Work.
+    """
+    from backend.domain.entity_ids import generate
+    from backend.domain.works import commands
+    from backend.domain.works.rules import canonical_new_source
+
+    records = []
+    for fields in works:
+        if fields["stored_key"] or fields["source_kind"] != "pdf":
+            raise ValueError("a Work created without a file names no file or stream")
+        _kind, url, _provider, _provider_id = canonical_new_source(
+            fields["source_kind"], fields["source_url"], fields["provider"], fields["provider_id"], "")
+        records.append(_new_work_record(fields, url, None))
     uncategorized_id = generate("F")
 
-    def run(scope: LibraryScope) -> str:
-        folder_id = _filing_folder(scope, filing, uncategorized_id) if filing is not None else ""
-        created = commands.create_work(scope, new, objects=adopting)
-        if created is None:  # pragma: no cover - only an ``if_absent`` create answers None
-            raise RuntimeError("the Work create returned no id")
-        if filing is not None:
-            _file_new(scope, created, folder_id, filing.roles)
+    def run(scope: LibraryScope) -> List[str]:
+        check(scope)
+        folder_id = _filing_folder(scope, Filing(), uncategorized_id)
+        created: List[str] = []
+        for new in records:
+            work_id = commands.create_work(scope, new)
+            if work_id is None:  # pragma: no cover - only an ``if_absent`` create answers None
+                raise RuntimeError("the Work create returned no id")
+            _file_new(scope, work_id, folder_id, ())
+            created.append(work_id)
         return created
 
     return _command(db, ctx, run, serializable=True)
