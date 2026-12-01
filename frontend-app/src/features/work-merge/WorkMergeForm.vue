@@ -362,6 +362,13 @@ defineExpose({ openFor, prepare, loadPreview })
           <span>{{ option.label }}</span>
           <span v-if="option.detail" class="prks-work-merge__detail">{{ option.detail }}</span>
         </label>
+        <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
+          <summary>Compare the whole notes</summary>
+          <p class="prks-field__label">{{ preview.target.title || 'The target' }}’s</p>
+          <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
+          <p class="prks-field__label">{{ preview.source.title || 'This file' }}’s</p>
+          <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+        </details>
       </fieldset>
       <fieldset
         v-for="group in versionList()"

@@ -14,6 +14,9 @@
  *                       with no resolution worth offering.
  *   failDependentsOnConflict  true when any conflict in this family means its
  *                       prerequisites can never succeed (e.g. refused CREATE_FOLDER).
+ *
+ * deps.reconcileWorkMerged({work_id, target_work_id}) stales the cache for a
+ * WORK_MERGED refusal, whichever family was refused; false keeps the row.
  */
 (function (root) {
     'use strict';
@@ -404,6 +407,13 @@
                     }
                     if (data === null) throw new Error('invalid_response');
                     if (workMerged(response, data)) {
+                        // Another device merged it: what this device cached of
+                        // either Work is stale before the refusal settles.
+                        if (op.claim_owner && !await store.holdsClaim(op)) continue;
+                        if (deps.reconcileWorkMerged && !await deps.reconcileWorkMerged({
+                            work_id: data.work_id, target_work_id: data.target_work_id })) {
+                            throw new Error('cache_write_failed');
+                        }
                         const outcome = family.terminal({ code: data.code }, op) || {};
                         await settle(op, outcome.discard ? { discard: data.code } : { conflict: {
                             code: data.code, work_id: data.work_id, target_work_id: data.target_work_id } });
@@ -511,6 +521,8 @@
         root.prksOfflineRuntimeState, () => { if (runtime) runtime.changed(); });
     runtime = createRuntime({ store, online, session: root.prksBrowserScope,
         request: (...args) => root.prksRequest(...args),
+        reconcileWorkMerged: result => typeof root.prksOfflineReconcileMergedWork === 'function'
+            ? root.prksOfflineReconcileMergedWork(result) : true,
         // The registry, in one readable place. Families share a handler
         // when they share meaning, not when they share a code path.
         handlers: {

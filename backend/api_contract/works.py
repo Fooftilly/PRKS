@@ -603,6 +603,7 @@ class MergeNote(BaseModel):
 
     chars: int
     excerpt: str = Field(description="The first 200 characters.")
+    text: str = Field(description="The whole note, so the two can be compared before choosing.")
 
 
 class MergeNotes(BaseModel):

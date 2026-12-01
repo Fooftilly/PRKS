@@ -105,8 +105,9 @@ the server — not a claim that the rest of PRKS is read-only offline.
   blocked, and Sync diagnostics say that the file was merged. Diagnostics
   links the file that was kept and copies the whole refused change. A
   discard asks first. A flow that reapplies the change to the kept file
-  against its current revision (§14.2) is not built yet, so the user
-  reapplies it by hand.
+  against its current revision (§14.2) is not built yet (#1616), so the
+  user reapplies it by hand. A refusal for a file merged on another device
+  also drops what this device cached of both files.
 * **Bulk Organize.** `POST /api/works/bulk` (status / folder / tags) stays
   server-backed and guarded; per-Work durable paths cover the same decisions
   one file at a time.

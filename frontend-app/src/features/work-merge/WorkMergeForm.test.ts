@@ -15,6 +15,14 @@ interface StubWindow {
 }
 
 const SOURCE = { id: 'W-AAAAAAAA', title: 'Draft copy' }
+const prefix = 'p'.repeat(200)
+const longNotes = {
+  research: {
+    source: { chars: 219, excerpt: prefix, text: `${prefix} kept by the source` },
+    target: { chars: 219, excerpt: prefix, text: `${prefix} kept by the target` },
+  },
+  private: { source: { chars: 0, excerpt: '', text: '' }, target: { chars: 0, excerpt: '', text: '' } },
+}
 const TARGET = { id: 'W-BBBBBBBB', title: 'Ethics' }
 
 let wrapper: VueWrapper | null = null
@@ -230,6 +238,18 @@ describe('Merge dialog', () => {
     expect(JSON.parse(String(init.body))).toEqual({ target_work_id: twin.id })
     expect(document.querySelector('[data-merge-side="target"]')?.textContent).toContain('Grace Hopper · 2001 · W-CCCCCCCC')
     expect(document.querySelector('[data-merge-side="source"]')?.textContent).toContain(SOURCE.id)
+  })
+
+  it('lets two notes with one start be compared whole before choosing', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ notes: longNotes }) })
+    await pick(TARGET.id)
+    const compare = document.querySelector('[data-merge-choice="note:research"] [data-merge-compare]')
+    expect(compare).not.toBeNull()
+    expect(compare?.querySelector('[data-merge-note="source"]')?.textContent).toBe(`${prefix} kept by the source`)
+    expect(compare?.querySelector('[data-merge-note="target"]')?.textContent).toBe(`${prefix} kept by the target`)
+    expect(document.querySelector('[data-merge-choice="note:research"]')?.textContent)
+      .toContain('the first 200 of 219 characters')
   })
 
   it('shows why a blocked merge cannot run, and never enables it', async () => {

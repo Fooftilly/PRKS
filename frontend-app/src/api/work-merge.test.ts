@@ -25,6 +25,7 @@ describe('Work merge client', () => {
     expect(preview.folder.target?.title).toBe('Thesis')
     expect(preview.playlist.source).toBeNull()
     expect(preview.notes.research?.target.excerpt).toBe('theirs')
+    expect(preview.notes.research?.target.text).toBe('theirs')
     const collapsing = parseWorkMergePreview(previewPayload({
       citations: { arguments: [{ id: 'A-1', name: 'Duty' }], collapsed: [{ argument_id: 'A-1', pages: '12' }] },
     }))

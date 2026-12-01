@@ -20,8 +20,11 @@ export function previewPayload(overrides: Record<string, unknown> = {}): Record<
     folder: { source: { id: 'F-1', title: 'Inbox' }, target: { id: 'F-2', title: 'Thesis' } },
     playlist: { source: null, target: null },
     notes: {
-      research: { source: { chars: 4, excerpt: 'mine' }, target: { chars: 6, excerpt: 'theirs' } },
-      private: { source: { chars: 0, excerpt: '' }, target: { chars: 0, excerpt: '' } },
+      research: {
+        source: { chars: 4, excerpt: 'mine', text: 'mine' },
+        target: { chars: 6, excerpt: 'theirs', text: 'theirs' },
+      },
+      private: { source: { chars: 0, excerpt: '', text: '' }, target: { chars: 0, excerpt: '', text: '' } },
     },
     status: { source: 'Not Started', target: 'Not Started' },
     author_text: { source: '', target: '' },

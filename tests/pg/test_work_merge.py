@@ -246,6 +246,17 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual((status, result["code"]), (409, "MERGE_BLOCKED"))
         self.assertEqual(self.snapshot(), before)
 
+    def test_the_preview_carries_both_whole_notes_beyond_the_excerpt(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        prefix = "p" * 200
+        work_commands.update_metadata(self.db, self.ctx, source, {"private_notes": prefix + " kept by the source"})
+        work_commands.update_metadata(self.db, self.ctx, target, {"private_notes": prefix + " kept by the target"})
+        note = self.preview(source, target)["notes"]["private"]
+        self.assertEqual(note["source"]["excerpt"], note["target"]["excerpt"])
+        self.assertEqual((note["source"]["text"], note["target"]["text"]),
+                         (prefix + " kept by the source", prefix + " kept by the target"))
+        self.assertEqual(note["source"]["chars"], len(prefix + " kept by the source"))
+
     def test_joined_notes_over_the_limit_are_refused_before_any_write(self) -> None:
         source, target = self.work("S"), self.work("T")
         half = "x" * (note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES // 2)

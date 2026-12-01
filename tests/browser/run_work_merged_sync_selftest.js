@@ -44,8 +44,8 @@ function tagAck(op) {
         server_revision: 1, tag: { id: op.payload.tag_id, name: 'Tag', color: null, aliases: [] } };
 }
 
-function runtime(store, answer, sent) {
-    return globalThis.createPrksSyncRuntime({ store, online: () => true, handlers: handlers(),
+function runtime(store, answer, sent, extra) {
+    return globalThis.createPrksSyncRuntime({ ...(extra || {}), store, online: () => true, handlers: handlers(),
         request: async (_path, options) => {
             const body = JSON.parse(options.body);
             sent.push(body.operation + ':' + body.entity_id);
@@ -112,6 +112,40 @@ async function activityIsDiscarded() {
     const blocked = await store.getOperation(waiting.op_id);
     assert.equal(blocked.status, 'conflict');
     assert.equal(blocked.server_result.code, 'DEPENDENCY_FAILED');
+}
+
+/* ---- the refusal stales both Works' cache first; a failed stale keeps the row ---- */
+async function refusalReconcilesTheCache() {
+    const store = newStore();
+    const op = await store.enqueueOperation(tagOp(SOURCE, 'T-1'));
+    const seen = [];
+    let writes = false;
+    const reconcileWorkMerged = async (result) => {
+        const row = await store.getOperation(op.op_id);
+        seen.push([result, row.status]);
+        return writes;
+    };
+    const sent = [];
+    const run = runtime(store, mergedFor, sent, { reconcileWorkMerged });
+    await run.wake();
+    await settle();
+    run.stop();
+    assert.deepEqual(seen, [[{ work_id: SOURCE, target_work_id: TARGET }, 'syncing']],
+        'the cache is staled before the refusal settles');
+    const kept = await store.getOperation(op.op_id);
+    assert.equal(kept.status, 'pending', 'a cache that could not be staled keeps the row for a retry');
+    assert.equal(kept.server_result == null, true);
+
+    writes = true;
+    // Past the retry backoff.
+    const again = runtime(store, mergedFor, sent, { reconcileWorkMerged, now: () => Date.now() + 120000 });
+    await again.wake();
+    await settle();
+    again.stop();
+    const row = await store.getOperation(op.op_id);
+    assert.equal(row.status, 'conflict');
+    assert.deepEqual(row.server_result, MERGED, 'the refused intent keeps both ids');
+    assert.equal(seen.length, 2);
 }
 
 /* ---- a legacy 8-hex Work id settles the same way ---- */
@@ -183,6 +217,7 @@ async function repairAfterRestart() {
     await activityIsDiscarded();
     await malformedIsRetried();
     await legacyIdsSettle();
+    await refusalReconcilesTheCache();
     await repairAfterRestart();
     console.log(`work merged sync checks passed (${checks})`);
 })().catch(error => { console.error(error); process.exit(1); });

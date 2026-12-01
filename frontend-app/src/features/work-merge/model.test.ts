@@ -6,6 +6,14 @@ import {
 } from './model'
 
 const preview = parseWorkMergePreview(previewPayload())
+const prefix = 'p'.repeat(200)
+const longNotes = {
+  research: {
+    source: { chars: 219, excerpt: prefix, text: `${prefix} kept by the source` },
+    target: { chars: 219, excerpt: prefix, text: `${prefix} kept by the target` },
+  },
+  private: { source: { chars: 0, excerpt: '', text: '' }, target: { chars: 0, excerpt: '', text: '' } },
+}
 
 describe('Work merge model', () => {
   it('asks one question per decision, with both sides and a join for notes', () => {
@@ -65,6 +73,14 @@ describe('Work merge model', () => {
     })))
     expect(lines).toContain('“Duty” (A-1) cites both files with pages “12”: one citation is dropped and the earlier one stays.')
     expect(lines).toContain('“Care” (A-2) cites both files with no pages: one citation is dropped and the earlier one stays.')
+  })
+
+  it('marks a note shown in part, and keeps both whole notes to compare', () => {
+    const note = mergeDecisions(parseWorkMergePreview(previewPayload({ notes: longNotes })))[1]
+    expect(note?.options[0]?.detail).toBe(`${prefix}… (the first 200 of 219 characters)`)
+    expect(note?.options[0]?.detail).toBe(note?.options[1]?.detail)
+    expect(note?.compare).toEqual({ source: `${prefix} kept by the source`, target: `${prefix} kept by the target` })
+    expect(mergeDecisions(preview)[1]?.compare).toBeUndefined()
   })
 
   it('sends nothing until every decision has an answer, and a Version answer only when it inherits', () => {

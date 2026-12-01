@@ -18,6 +18,8 @@ export interface MergeDecision {
   name: string
   label: string
   options: MergeOption[]
+  /** Both whole notes, when an option shows only the start of one. */
+  compare?: { source: string, target: string }
 }
 
 export interface MergeVersionChoice {
@@ -80,7 +82,13 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
     }
     const kind = name.startsWith('note:') ? name.slice(5) : name
     const note = preview.notes[kind]
-    const excerpt = (side: 'source' | 'target') => (note ? note[side].excerpt : '')
+    const excerpt = (side: 'source' | 'target') => {
+      if (!note) return ''
+      const { chars, excerpt: start } = note[side]
+      return chars > start.length ? `${start}… (the first ${start.length} of ${chars} characters)` : start
+    }
+    const partial = !!note && (note.source.chars > note.source.excerpt.length
+      || note.target.chars > note.target.excerpt.length)
     return {
       name,
       label: noteLabel(kind),
@@ -88,6 +96,7 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
         ...sides(excerpt('source'), excerpt('target')),
         { value: 'both', label: 'Keep both', detail: 'The target’s text, then this file’s, with a rule between them.' },
       ],
+      ...(partial && note ? { compare: { source: note.source.text, target: note.target.text } } : {}),
     }
   })
 }

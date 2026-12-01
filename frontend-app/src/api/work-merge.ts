@@ -51,6 +51,8 @@ export interface MergeCollapsedCitation {
 export interface MergeNoteSide {
   chars: number
   excerpt: string
+  /** The whole note. */
+  text: string
 }
 
 export interface WorkMergePreview {
@@ -215,7 +217,11 @@ export function parseWorkMergePreview(payload: unknown): WorkMergePreview {
     playlist: sides(body.playlist, placed),
     notes: Object.fromEntries(Object.entries(notes).map(([kind, value]) => [kind, sides(value, (entry) => {
       const row = record(entry, PREVIEW_ERROR)
-      return { chars: count(row.chars, PREVIEW_ERROR), excerpt: text(row.excerpt, PREVIEW_ERROR) }
+      return {
+        chars: count(row.chars, PREVIEW_ERROR),
+        excerpt: text(row.excerpt, PREVIEW_ERROR),
+        text: text(row.text, PREVIEW_ERROR),
+      }
     })])),
     status: sides(body.status, (entry) => text(entry, PREVIEW_ERROR)),
     author_text: sides(body.author_text, (entry) => text(entry, PREVIEW_ERROR)),
