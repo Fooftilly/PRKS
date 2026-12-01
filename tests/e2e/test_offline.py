@@ -1805,6 +1805,9 @@ class OfflineFoundationTests(unittest.TestCase):
                 "() => (typeof prksOfflineRuntimeState === 'function' ? prksOfflineRuntimeState() : null) === 'online'",
                 timeout=20000,
             )
+            # The reconnect refresh first waits for the sync queue, so it can
+            # remount the viewer after the runtime is already online.
+            page.locator('[data-prks-role="offline-provenance-banner"]').wait_for(state="detached", timeout=20000)
             page.wait_for_function(_PDF_WORK_CAPABLE_ONLINE_JS, timeout=20000)
             self.assertEqual(page.locator('[data-prks-role="pdf-viewer"]').count(), 1)
             self.assertEqual(
