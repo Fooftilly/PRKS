@@ -1093,6 +1093,24 @@ async function run() {
     assertEq('non-string axis value kept', store.getItem(PREFIX + 'ws-axisbad2'), axisTexts['ws-axisbad2']);
     delete store.store[PREFIX + 'ws-axisok1'];
 
+    /* A record stored under another id's key is refused by every operation. */
+    const victimText = store.getItem(PREFIX + savedB.workspace.id);
+    const strayRecord = JSON.parse(store.getItem(PREFIX + savedA.workspace.id));
+    strayRecord.id = savedB.workspace.id;
+    strayRecord.name = 'Stray';
+    const strayText = JSON.stringify(strayRecord);
+    store.store[PREFIX + 'ws-stray001'] = strayText;
+    assertEq('mismatched record reads null', persist.prksReadNamedWorkspace('ws-stray001'), null);
+    assertEq('mismatched record rename refused', persist.prksRenameNamedWorkspace('ws-stray001', 'Renamed').error, 'not_found');
+    assertEq('mismatched record update refused',
+        persist.prksSaveNamedWorkspace('', liveB, { id: 'ws-stray001' }).error, 'not_found');
+    assertEq('mismatched record duplicate refused',
+        persist.prksDuplicateNamedWorkspace('ws-stray001', 'Stray copy').error, 'not_found');
+    assertEq('mismatched record delete refused', persist.prksDeleteNamedWorkspace('ws-stray001').error, 'not_found');
+    assertEq('mismatched record kept', store.getItem(PREFIX + 'ws-stray001'), strayText);
+    assertEq('record it names kept', store.getItem(PREFIX + savedB.workspace.id), victimText);
+    delete store.store[PREFIX + 'ws-stray001'];
+
     const deleted = persist.prksDeleteNamedWorkspace(dup.workspace.id);
     assert('named delete ok', deleted.ok && persist.prksReadNamedWorkspace(dup.workspace.id) === null);
     assertEq('named delete missing', persist.prksDeleteNamedWorkspace(dup.workspace.id).error, 'not_found');

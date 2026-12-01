@@ -279,7 +279,8 @@
         }
         try {
             const result = model.parseNamedWorkspace(raw, ROUTE_CHECKS);
-            return result.ok ? result.value : null;
+            /* A record stored under another id's key would write over that id. */
+            return result.ok && namedKey(result.value.id) === key ? result.value : null;
         } catch (_e) {
             return null;
         }
@@ -301,7 +302,7 @@
         const keys = namedKeys(store);
         for (let i = 0; i < keys.length; i++) {
             const record = readNamedRaw(store, keys[i]);
-            if (record && namedKey(record.id) === keys[i]) out.push(record);
+            if (record) out.push(record);
         }
         out.sort(function (a, b) {
             const byName = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
