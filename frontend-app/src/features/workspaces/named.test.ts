@@ -91,6 +91,45 @@ describe('switchToNamedWorkspace', () => {
   })
 })
 
+describe('overlapping switches', () => {
+  it('lets the later switch win when the earlier probe finishes last', async () => {
+    let finishA: (routes: string[]) => void = () => {}
+    let probes = 0
+    const d = deps({
+      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      missingRoutes: async () => {
+        probes += 1
+        return probes === 1 ? new Promise<string[]>((resolve) => { finishA = resolve }) : []
+      },
+    })
+    const a = switchToNamedWorkspace('ws-aaaaaa', d)
+    const b = switchToNamedWorkspace('ws-bbbbbb', d)
+    expect(await b).toEqual({ status: 'switched', skipped: [] })
+    finishA([])
+    expect(await a).toEqual({ status: 'superseded' })
+    expect(d.applied).toHaveLength(1)
+    expect(d.notices).toEqual(['Opened workspace “B”.'])
+  })
+
+  it('reports no success for a switch overtaken while its tabs were leaving', async () => {
+    let leave: (ok: boolean) => void = () => {}
+    const d = deps({
+      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      apply: async (next) => {
+        d.applied.push(next)
+        return d.applied.length === 1 ? new Promise<boolean>((resolve) => { leave = resolve }) : true
+      },
+    })
+    const a = switchToNamedWorkspace('ws-aaaaaa', d)
+    await vi.waitFor(() => expect(d.applied).toHaveLength(1))
+    const b = switchToNamedWorkspace('ws-bbbbbb', d)
+    leave(true)
+    expect(await a).toEqual({ status: 'superseded' })
+    expect(await b).toEqual({ status: 'switched', skipped: [] })
+    expect(d.notices).toEqual(['Opened workspace “B”.'])
+  })
+})
+
 describe('missingSavedViewRoutes', () => {
   it('reports Saved Views the server no longer has', async () => {
     const get = vi.fn(async (viewId: string) => {

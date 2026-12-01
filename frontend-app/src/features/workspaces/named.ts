@@ -52,7 +52,7 @@ export interface SwitchDeps {
 
 export type SwitchOutcome =
   | { readonly status: 'switched'; readonly skipped: readonly string[] }
-  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' }
+  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' | 'superseded' }
 
 const UNAVAILABLE: NamedWorkspaceWrite = { ok: false, error: 'unavailable' }
 
@@ -146,13 +146,16 @@ export function switchedMessage(name: string, skipped: readonly string[]): strin
   return `${opened} Skipped ${what}: ${skipped.join(', ')}.`
 }
 
+let latestSwitch = 0
+
 /**
  * Opens a named workspace in place of the current layout. Tabs naming a
  * deleted record are left out and reported. The current layout stays when
- * the stored value cannot be read, nothing in it survives, or a tab with
- * unsaved changes refuses to leave.
+ * the stored value cannot be read, nothing in it survives, a tab with
+ * unsaved changes refuses to leave, or a later switch started meanwhile.
  */
 export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = browserSwitchDeps()): Promise<SwitchOutcome> {
+  const run = ++latestSwitch
   const record = deps.read(id)
   if (!record) {
     deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
@@ -166,6 +169,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   } catch {
     missing = new Set()
   }
+  if (run !== latestSwitch) return { status: 'superseded' }
   const dropped = layout.tabs.filter((tab) => missing.has(tab.route))
   const next = withoutPersistedTabs(layout, new Set(dropped.map((tab) => tab.id)))
   if (!next) {
@@ -173,6 +177,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
     return { status: 'nothing-left' }
   }
   if (!(await deps.apply(next))) return { status: 'cancelled' }
+  if (run !== latestSwitch) return { status: 'superseded' }
   const skipped = dropped.map((tab) => tabLabel(tab.title))
   deps.notice(switchedMessage(record.name, skipped))
   return { status: 'switched', skipped }
