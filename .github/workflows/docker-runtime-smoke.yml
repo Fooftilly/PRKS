@@ -103,11 +103,12 @@ jobs:
           # PostgreSQL 18 on a private network, reachable only by the image.
           docker network create "$network" >/dev/null
           db_secret="$(openssl rand -hex 32)"
+          admin_secret="$(openssl rand -hex 32)"
           # PRKS connects as prks, the database owner without SUPERUSER or
-          # BYPASSRLS that Compose's init script creates (§9.4).
+          # BYPASSRLS that Compose's init script creates.
           docker run -d --name "$database" --network "$network" --network-alias db \
             --env POSTGRES_DB=prks --env POSTGRES_USER=postgres \
-            --env POSTGRES_PASSWORD="$(openssl rand -hex 32)" --env PRKS_DB_PASSWORD="$db_secret" \
+            --env POSTGRES_PASSWORD="$admin_secret" --env PRKS_DB_PASSWORD="$db_secret" \
             --env POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \
             --volume "$PWD/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
             --tmpfs /var/lib/postgresql:rw,size=256m \
