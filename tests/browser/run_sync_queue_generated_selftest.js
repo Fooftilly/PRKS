@@ -3172,12 +3172,13 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'person-group', queued: 1, pending: true },
         { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
-    // #1509: a read during the first Tag edit cannot prove its order, so that ACK drops the
-    // Work detail. The second ACK then writes only work-tag-options; under cache_fails that
-    // failed write MUST keep the row queued.
+    // #1509: a read after the first Tag edit was sent cannot prove its order, so that ACK
+    // drops the Work detail. The second ACK then writes only work-tag-options; under
+    // cache_fails that failed write MUST keep the row queued.
     tag_work_options_write_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'work:T-2', choice: 0.9 },
+        { kind: 'drain', fault: 'unavailable', queued: 1 },
         { kind: 'read' },
         { kind: 'drain', fault: 'none', cached: { 'work W-1': null } },
         { kind: 'edit', scope: 'work:T-2', choice: 0.1 },

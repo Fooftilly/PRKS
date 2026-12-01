@@ -64,7 +64,9 @@ async function watermarks() {
     assert.deepEqual(await local.readWatermark(), { scope: QUEUE, epoch: '1', device, sequence: 0 });
     const op = await save(local, 'B');
     assert.deepEqual(local.operationOrder(op), { scope: QUEUE, epoch: '1', device, sequence: 1 });
-    assert.equal((await local.readWatermark()).sequence, 1, 'a read after the save sees its sequence');
+    assert.equal((await local.readWatermark()).sequence, 0, 'a save not yet sent leaves the watermark');
+    await local.claimOperation(op.op_id);
+    assert.equal((await local.readWatermark()).sequence, 1, 'a read after the send sees its sequence');
     assert.equal(local.operationOrder({ ...op, sequence: undefined }), null, 'no sequence, no order');
     assert.equal(local.operationOrder({ ...op, device_id: '' }), null, 'no device, no order');
     assert.equal(local.operationOrder({ ...op, library_epoch: 'x' }), null, 'no epoch, no order');
@@ -82,17 +84,30 @@ async function beforeAndAfter() {
         assert(await t.offline.reconcileWorkNote(ack(1), op));
         assert.equal(await cached(t), 'B', 'a read before the save takes its ACK');
     }
-    /* Save, then read: the read may hold a newer body, so it is dropped. */
+    /* Save and send, then read: the read may hold a newer body, so it is dropped. */
     {
         const factory = createFakeIndexedDBFactory();
         const local = queue(factory);
         await local.getOrCreateDeviceId();
         const t = tab(factory, local);
         const op = await save(local, 'B');
+        await local.claimOperation(op.op_id);
         t.server.work.text_content = 'C';
         await read(t);
         assert(await t.offline.reconcileWorkNote(ack(1), op));
-        assert.equal(await cached(t), null, 'a read after the save is not overwritten by its ACK');
+        assert.equal(await cached(t), null, 'a read after the send is not overwritten by its ACK');
+    }
+    /* Save, read on reconnect, then send: the server had not seen the save. */
+    {
+        const factory = createFakeIndexedDBFactory();
+        const local = queue(factory);
+        await local.getOrCreateDeviceId();
+        const t = tab(factory, local);
+        const op = await save(local, 'B');
+        await read(t);
+        await local.claimOperation(op.op_id);
+        assert(await t.offline.reconcileWorkNote(ack(1), op));
+        assert.equal(await cached(t), 'B', 'a read before the send takes its ACK');
     }
 }
 
@@ -123,10 +138,11 @@ async function concurrentReadAndSave() {
     const reading2 = read(t2);
     await new Promise(resolve => setTimeout(resolve, 2));
     const op2 = await local.saveWorkNote('W', RESEARCH, 'D', { value: 'B', revision: 1 });
+    await local.claimOperation(op2.op_id);
     open2();
     await reading2;
     assert((await t2.cache.getEntity('work', 'W')).readOrder.sequence >= op2.sequence,
-        'a save committed before the watermark is never ordered after the read');
+        'a send claimed before the watermark is never ordered after the read');
     assert(await t2.offline.reconcileWorkNote(ack(2), op2));
     assert.equal(await cached(t2), null, 'so its ACK cannot overwrite that read');
 }
@@ -188,12 +204,13 @@ async function backwardClock() {
      * old ACK arrives. */
     const saved = queue(factory, { now: () => Date.UTC(2030, 0, 1) });
     const op2 = await saved.saveWorkNote('W', RESEARCH, 'C', { value: 'B', revision: 1 });
+    await saved.claimOperation(op2.op_id);
     const t2 = tab(createFakeIndexedDBFactory(), local, { now: () => Date.UTC(2029, 0, 1) });
     t2.server.work.text_content = 'D';
     await read(t2);
     const envelope = await t2.cache.getEntity('work', 'W');
     assert(envelope.cachedAt < Date.parse(op2.created_at), 'the read is stamped before the save');
-    assert(envelope.readOrder.sequence >= op2.sequence, 'but its watermark is not before the save');
+    assert(envelope.readOrder.sequence >= op2.sequence, 'but its watermark is not before the send');
     assert(await t2.offline.reconcileWorkNote(ack(2), op2));
     assert.equal(await cached(t2), null, 'the old ACK drops the newer read instead of overwriting it');
 }
@@ -214,12 +231,19 @@ async function reloadAndSecondTab() {
     const other = queue(factory);
     const op2 = await other.saveWorkNote('W', RESEARCH, 'C', { value: 'B', revision: 1 });
     assert.equal(op2.sequence, op.sequence + 1, 'the second tab continues the same sequence');
+    await other.claimOperation(op2.op_id);
     await read(after);
     const op3 = await other.saveWorkNote('W', 'SET_WORK_PRIVATE_NOTE', 'P', { value: '', revision: 0 });
     assert(await after.offline.reconcileWorkNote(ack(2), op2));
-    assert.equal(await cached(after), null, 'a second tab save before this read is not proven');
+    assert.equal(await cached(after), null, 'a second tab send before this read is not proven');
+    await other.claimOperation(op3.op_id);
     await read(after);
-    assert.equal((await after.cache.getEntity('work', 'W')).readOrder.sequence, op3.sequence);
+    let order = null;
+    for (let i = 0; i < 10 && !(order && order.sequence === op3.sequence); i += 1) {
+        order = (await after.cache.getEntity('work', 'W')).readOrder;
+        await new Promise(resolve => setTimeout(resolve, 2));
+    }
+    assert.equal(order.sequence, op3.sequence, 'a read after the second tab sent sees its sequence');
 }
 
 /* A reset or a restore: sequences from before it are never compared. */
