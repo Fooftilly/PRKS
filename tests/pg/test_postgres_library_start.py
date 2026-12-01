@@ -211,7 +211,8 @@ class PostgresLibraryStartTests(RootPairingTestCase):
             db = self.db(name)
             rows = db.query(lambda tx: tx.execute(
                 "SELECT d.user_id, count(o.op_id) AS ops FROM prks.devices d"
-                " JOIN prks.sync_operations o ON o.device_id = d.id WHERE d.id = %s GROUP BY d.user_id",
+                " JOIN prks.sync_operations o ON o.user_id = d.user_id AND o.device_id = d.id"
+                " WHERE d.id = %s GROUP BY d.user_id",
                 (device,)).fetchall())
             self.assertEqual([r["ops"] for r in rows], [2])
 

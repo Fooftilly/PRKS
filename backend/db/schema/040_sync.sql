@@ -3,11 +3,12 @@
 -- docs/local-first-sync.md; only the storage moves (PG18).
 
 CREATE TABLE prks.devices (            -- client/sync identity, never authentication
-  id         uuid PRIMARY KEY,         -- today's device_id
+  id         uuid NOT NULL,            -- the browser's device_id
   user_id    text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
   label      text,
   first_seen timestamptz NOT NULL DEFAULT now(),
-  last_seen  timestamptz NOT NULL DEFAULT now()
+  last_seen  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
 );
 
 CREATE TABLE prks.entity_revisions (
@@ -22,7 +23,7 @@ CREATE TABLE prks.entity_revisions (
 CREATE TABLE prks.sync_operations (
   op_id          uuid PRIMARY KEY,
   library_id     text NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
-  device_id      uuid NOT NULL REFERENCES prks.devices,
+  device_id      uuid NOT NULL,
   user_id        text NOT NULL REFERENCES prks.users,
   operation_type text NOT NULL,
   entity_type    text NOT NULL,
@@ -31,6 +32,7 @@ CREATE TABLE prks.sync_operations (
   status         text NOT NULL,
   http_status    smallint NOT NULL,
   result         jsonb NOT NULL,
-  applied_at     timestamptz NOT NULL DEFAULT now()
+  applied_at     timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (user_id, device_id) REFERENCES prks.devices (user_id, id)
 );
 CREATE INDEX sync_operations_device ON prks.sync_operations (device_id, applied_at);

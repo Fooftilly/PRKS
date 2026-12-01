@@ -376,9 +376,11 @@ def _replace_rows(conn: psycopg.Connection[Any], schema: str, library_id: str) -
             conn.execute(sql.SQL("DELETE FROM {} WHERE library_id = {} AND NOT hold").format(target, lib))
         else:
             conn.execute(sql.SQL("DELETE FROM {} WHERE library_id = {}").format(target, lib))
+    # The user's browser may have registered the same device since R1.
     conn.execute(sql.SQL(
         "INSERT INTO prks.devices (id, user_id, label, first_seen, last_seen) "
-        "SELECT device_id, user_id, label, first_seen, first_seen FROM {} WHERE is_new").format(
+        "SELECT device_id, user_id, label, first_seen, first_seen FROM {} WHERE is_new "
+        "ON CONFLICT (user_id, id) DO NOTHING").format(
             sql.Identifier(schema, "_map_devices")))
     for table in tables.BACKUP_CONTENT_TABLES:
         _, name = tables.split_name(table)
