@@ -334,6 +334,8 @@ The coordinator names no family: adding one is a registration.
   an older read never moves it back. A session's own queued row is cleared
   only by that row's exact acknowledgement, never by another pane's.
 - A device ID is an identity for synchronization, never authentication or trust.
+  The server keys a device by the signed-in user and its ID, so the same ID
+  under another account is another device.
 - Editor state and observed projections belong to the Work's TabContext.
   The sync coordinator owns transport and retry policy, with one in-flight
   operation. Web Locks coordinate browser tabs; IDB claims arbitrate edits.

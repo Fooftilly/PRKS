@@ -1302,12 +1302,12 @@
         "devices_first_seen_not_null": "NOT NULL first_seen",
         "devices_id_not_null": "NOT NULL id",
         "devices_last_seen_not_null": "NOT NULL last_seen",
-        "devices_pkey": "PRIMARY KEY (id)",
+        "devices_pkey": "PRIMARY KEY (user_id, id)",
         "devices_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
         "devices_user_id_not_null": "NOT NULL user_id"
       },
       "indexes": {
-        "devices_pkey": "CREATE UNIQUE INDEX devices_pkey ON prks.devices USING btree (id)"
+        "devices_pkey": "CREATE UNIQUE INDEX devices_pkey ON prks.devices USING btree (user_id, id)"
       }
     },
     "prks.duplicate_decisions": {
@@ -3794,7 +3794,6 @@
       ],
       "constraints": {
         "sync_operations_applied_at_not_null": "NOT NULL applied_at",
-        "sync_operations_device_id_fkey": "FOREIGN KEY (device_id) REFERENCES prks.devices(id)",
         "sync_operations_device_id_not_null": "NOT NULL device_id",
         "sync_operations_entity_id_not_null": "NOT NULL entity_id",
         "sync_operations_entity_type_not_null": "NOT NULL entity_type",
@@ -3807,6 +3806,7 @@
         "sync_operations_request_sha256_not_null": "NOT NULL request_sha256",
         "sync_operations_result_not_null": "NOT NULL result",
         "sync_operations_status_not_null": "NOT NULL status",
+        "sync_operations_user_id_device_id_fkey": "FOREIGN KEY (user_id, device_id) REFERENCES prks.devices(user_id, id)",
         "sync_operations_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
         "sync_operations_user_id_not_null": "NOT NULL user_id"
       },

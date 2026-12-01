@@ -478,11 +478,12 @@ CREATE TABLE prks.library_memberships (
 );
 
 CREATE TABLE prks.devices (            -- client/sync identity, never authentication
-  id           uuid PRIMARY KEY,       -- the browser's device_id
+  id           uuid NOT NULL,          -- the browser's device_id
   user_id      text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
   label        text,
   first_seen   timestamptz NOT NULL DEFAULT now(),
-  last_seen    timestamptz NOT NULL DEFAULT now()
+  last_seen    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
 );
 
 CREATE TABLE prks.sessions (
@@ -634,7 +635,7 @@ CREATE TABLE prks.entity_revisions (
 CREATE TABLE prks.sync_operations (
   op_id          uuid PRIMARY KEY,
   library_id     text NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
-  device_id      uuid NOT NULL REFERENCES prks.devices,
+  device_id      uuid NOT NULL,
   user_id        text NOT NULL REFERENCES prks.users,
   operation_type text NOT NULL,
   entity_type    text NOT NULL,
@@ -643,7 +644,8 @@ CREATE TABLE prks.sync_operations (
   status         text NOT NULL,
   http_status    smallint NOT NULL,
   result         jsonb NOT NULL,
-  applied_at     timestamptz NOT NULL DEFAULT now()
+  applied_at     timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (user_id, device_id) REFERENCES prks.devices (user_id, id)
 );
 CREATE INDEX sync_operations_device ON prks.sync_operations (device_id, applied_at);
 ```
@@ -1246,8 +1248,11 @@ tokens use the new one, and searches would silently miss existing Works.
 - **LibraryMembership**: `(library, user, role)`. 0.8 uses only `owner`;
   `editor` and `reader` exist in the CHECK so authorization code is written
   against roles from the start.
-- **Device**: the browser's `device_id`, bound to the user that first
-  presented it. Sync identity, never authentication (`local-first-sync.md`).
+- **Device**: `(user, device_id)`, where `device_id` is the browser's
+  client-generated ID. A user's first sync operation from a `device_id`
+  registers that user's device, so the same `device_id` under another user is
+  a different device: no user can claim or block another's. Sync identity,
+  never authentication (`local-first-sync.md`).
 - **Actor attribution**: every sync-ledger row and every job records
   `user_id`; history (#57) will build on that rather than on IP or device.
 
@@ -1397,8 +1402,9 @@ authenticated owner of a `ready` instance (§11.4).
 - Reindex and delete cleanup are jobs enqueued in the same transaction
   (§12.1).
 - Database errors map through §5.4.
-- A device is bound to the authenticated user; ledger rows carry user and
-  Library.
+- A device is keyed by the authenticated user and its `device_id`; ledger
+  rows carry user, device and Library. An `op_id` is global: one another
+  user or Library already holds is `OP_ID_REUSE`.
 
 ### 10.3 Browser store scoping (discussion #551)
 
@@ -1937,13 +1943,14 @@ through them:
   into the same instance) maps to itself. Any other maps to the restoring
   owner (in 0.8 there is exactly one user). A later multi-user restore UI may
   offer a per-user choice; the mapping table is already the place for it.
-- **Devices.** A device ID that exists in the target and belongs to the
-  mapped user is reused. A device ID that does not exist is recorded in the
-  staging mapping and inserted, bound to the mapped user, by the R4
+- **Devices.** A device is keyed by its user, so an archive device maps to
+  the same `device_id` of the mapped user; archive users mapped to one user
+  share that user's device of each ID. One the mapped user already has is
+  reused. Any other is recorded in the staging mapping and inserted by the R4
   transaction together with the content swap; R1 never writes to
-  `prks.devices`, so a restore that fails before R4 leaves no device behind. A device ID that exists but belongs to a *different*
-  user is a collision: restore refuses before committing, naming the count of
-  affected operations, never re-attributing them silently.
+  `prks.devices`, so a restore that fails before R4 leaves no device behind.
+  Another user's device with the same ID is a different device and is never
+  touched.
 - **Ledger retention.** Ledger rows are kept with their mapped user and
   device, so an operation a browser already sent replays its stored result
   (same `op_id` and hash) instead of re-applying. In a *different* instance,
@@ -2714,8 +2721,8 @@ The job counters and queue depth are served to the Library owner at
 - Restore into a **new instance** with real acknowledged, replayed and
   pending sync operations: every user and device reference resolves, a
   replay of an already-ledgered `op_id` returns its stored result, a device
-  collision is refused before commit, and the full foreign-key and integrity
-  check passes.
+  ID another user here also has maps to the mapped user's own device, and
+  the full foreign-key and integrity check passes.
 - Portable archives: restore golden archives after a column type change and
   on each supported PostgreSQL major (from 1.0, every released version).
 - Jobs: kill a worker after claim → lease expiry → exactly one reclaim →
