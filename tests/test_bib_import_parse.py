@@ -57,7 +57,7 @@ class BibtexTests(unittest.TestCase):
         # or the given name "Jr, John".
         for author in ("{World Health Organization}", "Doe, Jane and {World Health Organization}",
                        "{{World Health Organization}}", "Smith, Jr, John", "Doe, Jane and Smith, Jr., John",
-                       "{Doe; Roe}, Jane"):
+                       "{Doe; Roe}, Jane", "{A, B} {C D}"):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{who, title = {Report}, author = {%s}}" % author))
                 self.assertEqual(entry.fields, {"title": "Report", "doc_type": "book"})
@@ -70,6 +70,18 @@ class BibtexTests(unittest.TestCase):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{k, title = {T}, author = {%s}}" % author))
                 self.assertEqual(entry.fields["author_text"], stored)
+
+    def test_a_braced_family_name_of_several_words_is_stored_family_first(self) -> None:
+        # author_text splits "Given Family" at the last space, so CSL would cite family "M\u00e1rquez".
+        for author, stored, family, given in (
+                ("Gabriel {Garc{\\'i}a M{\\'a}rquez}", "Garc\u00eda M\u00e1rquez, Gabriel", "Garc\u00eda M\u00e1rquez", "Gabriel"),
+                ("{Mary Ann} Smith", "Mary Ann Smith", "Smith", "Mary Ann"),
+                ("Ludwig van Beethoven", "Ludwig van Beethoven", "Beethoven", "Ludwig van")):
+            with self.subTest(author=author):
+                entry = only(parse_bibtex("@book{k, title = {T}, author = {%s}}" % author))
+                self.assertEqual(entry.fields["author_text"], stored)
+                self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"],
+                                 [{"family": family, "given": given}])
 
     def test_a_whole_date_is_the_published_date_and_a_partial_one_the_year(self) -> None:
         for date, year, fields in (("2020-03-05", None, {"published_date": "2020-03-05"}),

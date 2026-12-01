@@ -14,7 +14,9 @@ is kept as written, and whitespace runs are one space. ``url`` and ``doi`` are
 verbatim. Name lists (``author``) and place lists (``location``,
 ``address``) are split at ``and`` outside braces and stored ``;``-separated,
 as ``author_text`` and ``location`` are. ``author_text`` holds only personal
-names as ``Family, Given`` or ``Given Family``, so an author list with a
+names as ``Family, Given`` or ``Given Family``. A braced family name of
+several words (``Gabriel {García Márquez}``) is stored as ``Family, Given``,
+and an author list with a
 name it cannot hold is skipped, not stored wrongly: a corporate name
 (``{World Health Organization}``), a name with a suffix part (``Smith, Jr,
 John``) or a name holding ``;``. A ``%`` outside a value starts a comment
@@ -275,12 +277,55 @@ def _split_top_level_and(raw: str) -> list[str]:
     return parts
 
 
-def _unstorable_name(raw: str) -> bool:
-    """A name ``author_text`` cannot hold: corporate, with a suffix part, or holding ``;``."""
+def _bib_names(raw: str) -> Optional[list[str]]:
+    """A name list as ``author_text`` names; None when one of them cannot be stored."""
+    names: list[str] = []
+    for part in _split_top_level_and(raw):
+        name = _bib_name(part)
+        if name is None:
+            return None
+        if name and name.lower() != "others":
+            names.append(name)
+    return names
+
+
+def _bib_name(raw: str) -> Optional[str]:
+    """One BibTeX name as ``author_text`` holds it, which reads ``Family, Given`` or
+    splits ``Given Family`` at the last space. None for a corporate name, a suffix
+    part, a ``;``, or a braced family name whose given names hold a comma."""
     raw = raw.strip()
     text = _tex_text(raw, keep_paragraphs=False)
-    corporate = _group_end(raw, 0) == len(raw) - 1 and " " in text
-    return corporate or _top_level_commas(raw) > 1 or ";" in text
+    if ";" in text or _top_level_commas(raw) > 1:
+        return None
+    if _top_level_commas(raw):
+        return text
+    words = _top_level_words(raw)
+    if len(words) == 1:
+        return None if _group_end(raw, 0) == len(raw) - 1 and " " in text else text
+    family = _tex_text(words[-1], keep_paragraphs=False)
+    if " " not in family:
+        return text
+    given = _tex_text(" ".join(words[:-1]), keep_paragraphs=False)
+    return None if "," in given else f"{family}, {given}"
+
+
+def _top_level_words(raw: str) -> list[str]:
+    words: list[str] = []
+    depth = 0
+    start = i = 0
+    while i < len(raw):
+        if raw[i] == "\\":
+            i += 2
+            continue
+        depth += {"{": 1, "}": -1}.get(raw[i], 0)
+        if depth == 0 and raw[i].isspace():
+            if raw[start:i].strip():
+                words.append(raw[start:i].strip())
+            start = i + 1
+        i += 1
+    if raw[start:].strip():
+        words.append(raw[start:].strip())
+    return words
 
 
 def _top_level_commas(raw: str) -> int:
@@ -497,9 +542,10 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
             fields["location"] = "; ".join(_tex_list(seen[name], names=False))
             continue
         if name == "author":
-            if not any(_unstorable_name(part) for part in _split_top_level_and(seen[name])):
+            names = _bib_names(seen[name])
+            if names is not None:
                 used.add(name)
-                fields["author_text"] = "; ".join(_tex_list(seen[name], names=True))
+                fields["author_text"] = "; ".join(names)
             continue
         if name == "url":
             fields["source_url"] = text(name)
