@@ -709,6 +709,30 @@ async function delayedAcknowledgement() {
         assert.equal(reads, 1, 'an unproven parked role ACK re-reads the Work');
         assert.deepEqual(newer.entity.roles, [], 'the parked owner ends on the newer roles');
         assert.equal(newer.entity.title, 'Held', 'and keeps every other field it held');
+
+        /* A metadata ACK replacing the Work while the role re-read is in
+         * flight must not lose the role correction. */
+        require('../../frontend/js/work-metadata-editor.js');
+        const answers = [];
+        globalThis.prksOfflineReadEntity = () => new Promise(resolve => answers.push(resolve));
+        globalThis.prksReadWorkMetadataState = async () => ({ source: 'server',
+            value: { work_id: 'W-1', fields: { title: { revision: 5 } } } });
+        const roleOp = opNow();
+        const titleOp = opNow();
+        const both = owner(core.observe({ id: 'W-1', title: 'Held', roles: [] }, readOrder.watermark()));
+        globalThis.prksBindOwnerWorkAcknowledgement(both);
+        listener({ acknowledged: ack, operation: 'ADD_WORK_PERSON_ROLE', op: roleOp });
+        listener({ acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W-1', field: 'title', value: 'Mine',
+            server_revision: 5, changed: true }, operation: 'SET_WORK_METADATA_FIELD', op: titleOp });
+        assert.equal(both.entity.roles[0].person_id, ED, 'both ACKs are painted first');
+        assert.equal(both.entity.title, 'Mine');
+        for (let i = 0; i < 4 && answers.length; i += 1) {
+            answers.splice(0).forEach(resolve => resolve({ source: 'server', cachedAt: Date.now(),
+                value: core.observe({ id: 'W-1', title: 'Theirs', roles: [] }, readOrder.watermark()) }));
+            await settle();
+        }
+        assert.deepEqual(both.entity.roles, [], 'the displaced role correction still lands');
+        assert.equal(both.entity.title, 'Theirs', 'with the title correction');
     }
 }
 

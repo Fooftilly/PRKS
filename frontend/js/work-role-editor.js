@@ -52,6 +52,7 @@
                 '/api/works/' + encodeURIComponent(ack.work_id),
                 { validate: value => !!value && value.id === ack.work_id, requestPolicy: { dedupe: false } }),
             merge: (held, read) => Object.assign({}, held, { roles: read.roles }),
+            correction: { scope: ctx, entity: ack.work_id, family: 'work', part: 'roles' },
         });
     }
 

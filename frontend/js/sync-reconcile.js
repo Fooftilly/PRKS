@@ -116,6 +116,40 @@ var prksSyncReconcile = (function(exports) {
 		if (read !== null && to !== null && typeof to === "object") observations.set(to, read);
 		return to;
 	}
+	var corrections = /* @__PURE__ */ new WeakMap();
+	function correctionsOf(key) {
+		let held = corrections.get(key.scope);
+		if (!held || held.entity !== key.entity) {
+			held = {
+				entity: key.entity,
+				parts: /* @__PURE__ */ new Map()
+			};
+			corrections.set(key.scope, held);
+		}
+		return held;
+	}
+	function correct(parts, owner, expected) {
+		const read = async () => {
+			const reads = /* @__PURE__ */ new Map();
+			parts.forEach((part) => {
+				reads.delete(part.family);
+				reads.set(part.family, part.read);
+			});
+			let last = null;
+			for (const next of reads.values()) {
+				last = await next();
+				if (!last || last.source !== "server" || last.value === null || last.value === void 0) return null;
+			}
+			return last ?? null;
+		};
+		adoptFresh(read, owner.get, expected, (fresh) => {
+			const taken = Array.from(parts.values());
+			parts.clear();
+			const value = carryObservation(fresh, taken.reduce((held, part) => part.merge(held, fresh), expected));
+			owner.set(value);
+			taken.forEach((part) => part.adopted?.(value, fresh));
+		}).catch(() => false);
+	}
 	/**
 	* Merge one ACK into a live owner's value under the shared rule. The value's
 	* read order comes from `observe` (stamped by the offline read path) and is
@@ -135,10 +169,19 @@ var prksSyncReconcile = (function(exports) {
 		if (plan !== "apply" && plan !== "unproven") return plan;
 		const next = carryObservation(value, owner.patch(value));
 		owner.set(next);
-		if (plan === "unproven") adoptFresh(owner.read, owner.get, next, (fresh) => {
+		if (owner.correction) {
+			const parts = correctionsOf(owner.correction).parts;
+			if (plan === "unproven" && owner.correction.part !== void 0) parts.set(owner.correction.part, {
+				family: owner.correction.family,
+				read: owner.read,
+				merge: owner.merge ?? ((_held, fresh) => fresh),
+				adopted: owner.adopted
+			});
+			if (parts.size) correct(parts, owner, next);
+		} else if (plan === "unproven") adoptFresh(owner.read, owner.get, next, (fresh) => {
 			const value = owner.merge ? carryObservation(fresh, owner.merge(next, fresh)) : fresh;
 			owner.set(value);
-			if (owner.adopted) owner.adopted(value);
+			if (owner.adopted) owner.adopted(value, fresh);
 		}).catch(() => false);
 		return plan;
 	}

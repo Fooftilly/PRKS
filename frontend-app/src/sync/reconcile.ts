@@ -255,7 +255,72 @@ export interface OwnerValue<T extends object> {
    */
   merge?(held: T, fresh: T): T
   /** Called after a re-read replaced the value, to repaint. */
-  adopted?(value: T): void
+  adopted?(value: T, fresh: T): void
+  /**
+   * Where this owner's unproven ACKs wait for their re-read. Any ACK that
+   * replaces the owner's value discards a re-read in flight, so every family
+   * writing one value shares a scope, and each write re-reads for all of
+   * them. `part` names what this ACK corrects; without it the ACK only
+   * retries the others.
+   */
+  correction?: OwnerCorrection
+}
+
+export interface OwnerCorrection {
+  /** The owner holding the value (a TabContext). */
+  scope: object
+  /** The value's identity; corrections for another one are forgotten. */
+  entity: string
+  /** Families sharing a `read` run it once per re-read. */
+  family: string
+  part?: string
+}
+
+interface Correction<T> {
+  family: string
+  read: () => Promise<FreshRead<T> | null | undefined>
+  merge: (held: T, fresh: T) => T
+  adopted?: (value: T, fresh: T) => void
+}
+
+const corrections = new WeakMap<object, { entity: string; parts: Map<string, Correction<object>> }>()
+
+function correctionsOf(key: OwnerCorrection) {
+  let held = corrections.get(key.scope)
+  if (!held || held.entity !== key.entity) {
+    held = { entity: key.entity, parts: new Map() }
+    corrections.set(key.scope, held)
+  }
+  return held
+}
+
+/* One re-read for every waiting correction, each family's read once. The
+ * last read is the newest, so it serves them all. */
+function correct<T extends object>(
+  parts: Map<string, Correction<T>>,
+  owner: OwnerValue<T>,
+  expected: T,
+): void {
+  const read = async (): Promise<FreshRead<T> | null> => {
+    const reads = new Map<string, Correction<T>['read']>()
+    parts.forEach((part) => {
+      reads.delete(part.family)
+      reads.set(part.family, part.read)
+    })
+    let last: FreshRead<T> | null | undefined = null
+    for (const next of reads.values()) {
+      last = await next()
+      if (!last || last.source !== 'server' || last.value === null || last.value === undefined) return null
+    }
+    return last ?? null
+  }
+  adoptFresh(read, owner.get, expected, (fresh) => {
+    const taken = Array.from(parts.values())
+    parts.clear()
+    const value = carryObservation(fresh, taken.reduce((held, part) => part.merge(held, fresh), expected))
+    owner.set(value)
+    taken.forEach((part) => part.adopted?.(value, fresh))
+  }).catch(() => false)
 }
 
 /**
@@ -280,13 +345,24 @@ export function applyOwnerAck<T extends object>(
   if (plan !== 'apply' && plan !== 'unproven') return plan
   const next = carryObservation(value, owner.patch(value))
   owner.set(next)
-  if (plan === 'unproven') {
+  if (owner.correction) {
+    const parts = correctionsOf(owner.correction).parts as unknown as Map<string, Correction<T>>
+    if (plan === 'unproven' && owner.correction.part !== undefined) {
+      parts.set(owner.correction.part, {
+        family: owner.correction.family,
+        read: owner.read,
+        merge: owner.merge ?? ((_held, fresh) => fresh),
+        adopted: owner.adopted,
+      })
+    }
+    if (parts.size) correct(parts, owner, next)
+  } else if (plan === 'unproven') {
     adoptFresh(owner.read, owner.get, next, (fresh) => {
       // A merged value is stamped with the re-read's order: part of it is
       // that new, so a later ACK must not prove itself against an older one.
       const value = owner.merge ? carryObservation(fresh, owner.merge(next, fresh)) : fresh
       owner.set(value)
-      if (owner.adopted) owner.adopted(value)
+      if (owner.adopted) owner.adopted(value, fresh)
     }).catch(() => false)
   }
   return plan

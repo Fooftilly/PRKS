@@ -226,6 +226,7 @@
              * keeping this Work, and the new one measures edits against
              * options read before the links moved. */
             adopted: () => refreshMountedOptions(ctx, ack.work_id),
+            correction: { scope: ctx, entity: ack.work_id, family: 'work', part: 'tags' },
         });
     }
     function setOptionsBase(options, tagId, present, revision) {
