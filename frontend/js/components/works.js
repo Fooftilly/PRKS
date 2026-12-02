@@ -31,6 +31,8 @@ function prksBuildWikiAutocompleteWorkList(works) {
 const PRKS_WIKI_HINT_MAX = 50;
 const PRKS_RESEARCH_DRAFT_MAX_COMMITTED = 64;
 const prksWorkResearchDrafts = new Map();
+/* Rows each tab's sessions queued, by draft key: another tab may send them. */
+const prksResearchNotesOwnOps = new Map();
 
 function prksResearchDraftKey(ctx, workId) {
     const tab = ctx && ctx.tabId != null ? String(ctx.tabId) : '';
@@ -534,9 +536,43 @@ window.prksSetResearchRecoveryRestoreMsForTest = function (ms) {
     const adapter = prksResearchNotesRecovery();
     if (adapter) adapter.setRestoreMsForTest(ms);
 };
+function prksResearchNotesRememberOwnOp(ctx, workId, opId) {
+    const key = prksResearchDraftKey(ctx, workId);
+    const ids = prksResearchNotesOwnOps.get(key) || [];
+    prksResearchNotesOwnOps.delete(key);
+    if (ids.indexOf(opId) === -1) ids.push(opId);
+    prksResearchNotesOwnOps.set(key, ids.slice(-8));
+    if (prksResearchNotesOwnOps.size > 64) prksResearchNotesOwnOps.delete(prksResearchNotesOwnOps.keys().next().value);
+}
+
+/** This tab's session for `workId` queued row `opId`. */
+function prksResearchNotesOwnsOperation(ctx, workId, opId) {
+    const ids = prksResearchNotesOwnOps.get(prksResearchDraftKey(ctx, workId));
+    return !!(ids && opId && ids.indexOf(opId) !== -1);
+}
+
+/* A save's queue reads can miss an ACK that lands during them, so the save
+ * hears ACKs until it settles: a row it heard acknowledged is not pending. */
+function prksHearResearchNoteAcks() {
+    const heard = new Set();
+    const sync = window.prksSync;
+    const stop = sync && typeof sync.subscribe === 'function'
+        ? sync.subscribe(function (event) {
+            const ack = event && (event.acknowledged ? event : event.relayed);
+            if (ack && ack.operation === 'SET_WORK_RESEARCH_NOTE' && ack.op) heard.add(ack.op.op_id);
+        })
+        : null;
+    return {
+        has: function (opId) { return heard.has(opId); },
+        stop: function () { if (typeof stop === 'function') stop(); },
+    };
+}
+
+window.prksResearchNotesOwnsOperation = prksResearchNotesOwnsOperation;
 window.prksResetResearchDraftsForTest = function () {
     prksWorkResearchDrafts.forEach(prksResearchRecoveryRelease);
     prksWorkResearchDrafts.clear();
+    prksResearchNotesOwnOps.clear();
     const adapter = prksResearchNotesRecovery();
     if (adapter) adapter.resetForTest();
     if (typeof prksForEachLiveTabContext === 'function') {
@@ -1502,7 +1538,7 @@ function initEasyMDE(ctx, work, ticket) {
     if (window.prksSync && typeof window.prksSync.subscribe === 'function') {
         workNotes.stopSync = window.prksSync.subscribe(function (event) {
             if (!event) return;
-            /* Another tab may send this tab's note (#1599): its relayed ACK says saved here too. */
+            /* Another tab may have sent this tab's note. */
             const ack = event.acknowledged ? event : event.relayed;
             if (!ack) {
                 void prksCheckResearchNotesRefused(ctx, workNotes, notesGeneration).catch(function () {});
@@ -1858,12 +1894,13 @@ function prksResearchNotesStatusForResult(code, pending) {
 }
 
 /** Whether a Research Notes row is still queued for the Work after a save. */
-async function prksResearchNotesPendingAfterSave(workId) {
+async function prksResearchNotesPendingAfterSave(workId, acks) {
     if (typeof prksRefreshPendingWorkNotes !== 'function') return false;
     await prksRefreshPendingWorkNotes();
     if (typeof prksWorkNoteOperations !== 'function') return false;
     const rows = await prksRefreshPendingWorkNotes();
-    return prksWorkNoteOperations(rows, workId, 'work-research-note').length > 0;
+    return prksWorkNoteOperations(rows, workId, 'work-research-note')
+        .some(function (row) { return !(acks && acks.has(row.op_id)); });
 }
 
 /**
@@ -1932,6 +1969,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
     }
 
     let usedBase = null;
+    const acks = prksHearResearchNoteAcks();
     const savePromise = (async function () {
         let observed = sendBase || (typeof prksWorkNoteObserved === 'function'
             ? prksWorkNoteObserved(owner, 'work-research-note')
@@ -1954,6 +1992,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         }
         usedBase = prksResearchNotesBaseCopy(observed);
         const saved = await prksSaveWorkNoteDurably(id, 'work-research-note', content, observed);
+        if (saved && saved.code === 'saved' && saved.opId) prksResearchNotesRememberOwnOp(owner, id, saved.opId);
         /* Provenance for a later blocked body: every save this session queued,
          * newest token wins, recorded before the pending scan and whether or
          * not a newer save has since taken over the session's status. */
@@ -1970,7 +2009,8 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         .then(async function (result) {
             const code = result && result.code;
             const ok = code === 'saved';
-            const pending = ok ? await prksResearchNotesPendingAfterSave(id) : false;
+            const pending = ok ? await prksResearchNotesPendingAfterSave(id, acks) : false;
+            acks.stop();
             const localApplied = prksWorkNotesSettleSave(notes, token, ok);
             let transientApplied = false;
             if (transient && transientToken === transient.latestSaveToken) {
@@ -2007,6 +2047,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
             return result;
         })
         .catch(function () {
+            acks.stop();
             const applied = prksWorkNotesSettleSave(notes, token, false);
             let transientApplied = false;
             if (transient && transientToken === transient.latestSaveToken) {

@@ -3681,7 +3681,7 @@
             void readThroughEntity('work', id, '/api/works/' + encodeURIComponent(id), {
                 validate: value => !!value && value.id === id, requestPolicy: { dedupe: false },
             }).then(function (read) {
-                /* A later ACK for this Work fenced the read's write: read
+                /* A later change to this Work fenced the read's write: read
                  * again, a few times at most, so the Work is not left out. */
                 if (read && read.source === 'server' && read.value &&
                     currentEntityGeneration(kind, id) !== generation && tries < 3) {

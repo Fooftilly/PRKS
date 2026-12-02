@@ -125,7 +125,7 @@ _RECORD_CLAIMS = """
         if (!window.prksSync || typeof window.prksSync.subscribe !== 'function') return;
         clearInterval(subscribe);
         window.prksSync.subscribe((event) => {
-            // A relayed ACK is the server's answer too, received by the tab that sent it.
+            // A relayed ACK is the server's answer, passed on by the tab that sent the row.
             const ack = event && (event.acknowledged ? event : event.relayed);
             const op = ack && ack.op;
             if (!op) return;
@@ -591,20 +591,38 @@ class ResearchJourneyFailureTests(_JourneyPage):
         other = context.new_page()
         other.goto(page.url, wait_until="domcontentloaded")
         other.wait_for_selector(".CodeMirror")
-        other.evaluate("""() => { window.__journeyRelease = null;
-            navigator.locks.request('prks-sync', () => new Promise(r => { window.__journeyRelease = r; })); }""")
-        other.wait_for_function("() => typeof window.__journeyRelease === 'function'")
+        # The writing tab never gets the sync lock, so only the other tab can send its row.
+        page.evaluate("""() => {
+            const locks = navigator.locks;
+            window.__journeyLockRequest = locks.request;
+            locks.request = function (name, options, callback) {
+                return name === 'prks-sync' ? Promise.resolve(callback(null))
+                    : window.__journeyLockRequest.apply(locks, arguments);
+            };
+            window.__journeyNoteEvents = [];
+            prksSync.subscribe(event => {
+                const type = event.acknowledged ? 'acknowledged' : event.relayed ? 'relayed' : null;
+                const op = type && (event.acknowledged ? event.op : event.relayed.op);
+                if (op && op.operation === 'SET_WORK_RESEARCH_NOTE') {
+                    window.__journeyNoteEvents.push({ type, op_id: op.op_id, text: op.payload.text });
+                }
+            });
+        }""")
 
         note = self.linked_note(ann_id, "Written here, sent from the other tab.")
         self.mark(page, "note sent elsewhere")
         self.write_note(page, note)
         page.locator(NOTE_STATUS, has_text="Waiting to sync").wait_for(timeout=10000)
-        other.evaluate("() => { window.__journeyRelease(); setTimeout(() => prksSync.wake(), 0); }")
+        other.evaluate("() => prksSync.wake()")
         self.wait_server_note(other, work_id, note)
         page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        events = page.evaluate("() => window.__journeyNoteEvents")
+        self.assertEqual([e["type"] for e in events if e["text"] == note], ["relayed"],
+                         "the writing tab heard its row acknowledged only through the other tab")
         log = self.log(page)
         self.assertTrue(self.claims(log[self.since(log, "note sent elsewhere"):], "note"))
         self.assert_no_unproven_claim(log)
+        page.evaluate("() => { navigator.locks.request = window.__journeyLockRequest; }")
 
         # The next edit builds on the revision the other tab's ACK named: it is not refused as stale.
         other.close()

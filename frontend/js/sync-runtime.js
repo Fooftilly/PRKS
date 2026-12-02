@@ -521,7 +521,8 @@
         return () => observed && getState() === 'online';
     }
     /* Acknowledgements between the tabs of one signed-in scope. A message
-     * names its scope's database; another scope's is ignored. */
+     * names its scope's database; another scope's is ignored, and so is an
+     * operation made under another Library epoch than this page's. */
     function createAckRelay(scope) {
         if (typeof root.BroadcastChannel !== 'function' || !scope || typeof scope.dbName !== 'function') return null;
         let channel;
@@ -535,7 +536,11 @@
                 channel.addEventListener('message', message => {
                     const data = message && message.data;
                     if (!data || !data.db) return;
-                    void database().then(db => { if (db === data.db) fn(data.event); });
+                    void database().then(db => {
+                        const op = data.event && data.event.op;
+                        const epoch = typeof scope.pageEpoch === 'function' ? scope.pageEpoch() : null;
+                        if (db === data.db && op && epoch && op.library_epoch === epoch) fn(data.event);
+                    });
                 });
             },
         };

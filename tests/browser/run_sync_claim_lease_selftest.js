@@ -356,21 +356,29 @@ async function anotherTabsAckIsRelayed() {
     b.runtime.stop();
 }
 
-/* The browser relay carries an ACK only between tabs of one signed-in scope. */
+/* The browser relay carries an ACK only between tabs of one signed-in scope,
+ * and only for an operation made under the receiving page's Library epoch. */
 async function relayStaysInItsScope() {
-    const scope = db => ({ dbName: async () => db });
-    const sender = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one'));
-    const same = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one'));
-    const other = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:two'));
+    const scope = (db, epoch) => ({ dbName: async () => db, pageEpoch: () => epoch });
+    const sender = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one', '2'));
+    const same = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one', '2'));
+    const other = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:two', '2'));
+    const restored = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one', '3'));
     const heard = [];
     same.subscribe(event => heard.push(['same', event.op.op_id]));
     other.subscribe(event => heard.push(['other', event.op.op_id]));
-    sender.post({ acknowledged: tagAck, operation: 'ADD_WORK_TAG', op: { op_id: 'op-1' } });
+    restored.subscribe(event => heard.push(['restored', event.op.op_id]));
+    const ack = (opId, epoch) => ({ acknowledged: tagAck, operation: 'ADD_WORK_TAG',
+        op: { op_id: opId, library_epoch: epoch } });
+    sender.post(ack('op-1', '2'));
     await waitFor(() => heard.length === 1, 'the same scope hears it');
     await settle();
-    assert.deepEqual(heard, [['same', 'op-1']], 'another scope hears nothing');
-    const retired = globalThis.createPrksSyncAckRelay({ dbName: async () => null });
-    retired.post({ acknowledged: tagAck, operation: 'ADD_WORK_TAG', op: { op_id: 'op-2' } });
+    assert.deepEqual(heard, [['same', 'op-1']], 'another scope and another epoch hear nothing');
+    sender.post(ack('op-old', '1'));
+    await settle();
+    assert.deepEqual(heard, [['same', 'op-1']], 'an operation of an older epoch is not relayed in');
+    const retired = globalThis.createPrksSyncAckRelay({ dbName: async () => null, pageEpoch: () => null });
+    retired.post(ack('op-2', '2'));
     await settle();
     assert.deepEqual(heard, [['same', 'op-1']], 'a retired scope relays nothing');
 }
