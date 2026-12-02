@@ -86,6 +86,21 @@ async function run() {
     await deleteFolder('f1');
     assert.match(confirms.pop().message, /Its Reminders will be permanently deleted\. Any tags will be removed/);
 
+    /* An attempted tag link reaches the server before the delete, so a zero-tag read is no count. */
+    for (const status of ['syncing', 'pending', 'conflict']) {
+        operations = [{
+            operation: 'ADD_FOLDER_TAG', entity_type: 'folder', entity_id: 'f1', status, attempt_count: 1,
+            sequence: 1, payload: { tag_id: 't2' },
+        }];
+        body = { private_notes: '', tags: [] };
+        await deleteFolder('f1');
+        assert.strictEqual(confirms.pop().message,
+            lead + 'Any tags will be removed from it. This cannot be undone.', status);
+    }
+    operations[0].entity_id = 'f2';
+    await deleteFolder('f1');
+    assert.strictEqual(confirms.pop().message, lead + 'This cannot be undone.', 'another folder\'s tag change');
+
     /* A cached blank folder does not prove there is nothing to lose. */
     operations = [];
     body = { private_notes: '', tags: [] };
@@ -103,7 +118,8 @@ async function run() {
     globalThis.prksSync.store.listOperations = async () => { throw new Error('blocked'); };
     await deleteFolder('f1');
     assert.strictEqual(confirms.pop().message,
-        lead + 'Any Reminders it has will be permanently deleted. This cannot be undone.');
+        lead + 'Any Reminders it has will be permanently deleted. Any tags will be removed from it. ' +
+            'This cannot be undone.');
     globalThis.prksSync.store.listOperations = listOperations;
 
     fields = [{ value: 'Typed in the field' }];
