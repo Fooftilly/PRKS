@@ -4,7 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError } from '../../api/http'
 import { LOOKUP_FIELDS, LOOKUP_SERVICES, lookupMetadata, type LookupField, type LookupKind, type LookupResult } from '../../api/metadata-lookup'
-import { lookupRows } from './metadata-lookup'
+import { lookupDateConflict, lookupRows } from './metadata-lookup'
 
 /**
  * "Look up" for one DOI or ISBN field, and the review of what came back.
@@ -39,6 +39,7 @@ const label = computed(() => (props.kind === 'doi' ? 'DOI' : 'ISBN'))
 const rows = computed(() => result.value
   ? lookupRows(result.value.fields, props.current, LOOKUP_FIELDS.filter((field) => props.accepts.includes(field)))
   : [])
+const dateConflict = computed(() => lookupDateConflict(rows.value, chosen.value, props.current))
 
 // A field typed in after the answer came is no longer chosen: replacing it takes a new choice.
 watch(() => LOOKUP_FIELDS.map((field) => props.current[field] ?? ''), (now, before) => {
@@ -92,7 +93,7 @@ function toggle(field: LookupField, on: boolean): void {
 }
 
 function apply(): void {
-  if (props.disabled) return
+  if (props.disabled || dateConflict.value) return
   const values: Partial<Record<LookupField, string>> = {}
   for (const row of rows.value) if (chosen.value.has(row.field)) values[row.field] = row.found
   emit('apply', values)
@@ -140,8 +141,11 @@ onBeforeUnmount(() => controller?.abort())
           <span class="prks-metadata-lookup__current">{{ row.current ? `Now: ${row.current}` : 'Now empty' }}</span>
         </li>
       </ul>
+      <PrksInlineMessage v-if="dateConflict" tone="warning" status data-metadata-lookup-conflict>
+        This choice leaves Year {{ dateConflict.year || 'empty' }} and Published Date {{ dateConflict.published_date || 'empty' }}, which disagree. Choose a matching pair to copy.
+      </PrksInlineMessage>
       <div class="prks-form-actions form-actions">
-        <PrksButton variant="primary" size="sm" :disabled="disabled || !chosen.size" data-metadata-lookup-apply @click="apply">Copy {{ chosen.size }} {{ chosen.size === 1 ? 'field' : 'fields' }}</PrksButton>
+        <PrksButton variant="primary" size="sm" :disabled="disabled || !chosen.size || !!dateConflict" data-metadata-lookup-apply @click="apply">Copy {{ chosen.size }} {{ chosen.size === 1 ? 'field' : 'fields' }}</PrksButton>
         <PrksButton size="sm" data-metadata-lookup-discard @click="close">Discard</PrksButton>
       </div>
     </div>
