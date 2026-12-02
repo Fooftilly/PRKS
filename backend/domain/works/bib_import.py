@@ -153,7 +153,7 @@ def _chosen(data: dict[str, Any], result: parse.ParseResult) -> list[parse.Parse
         raise ImportRefused("Choose at least one entry to import.", "IMPORT_NOTHING_CHOSEN")
     by_number = {entry.number: entry for entry in result.entries}
     failed = {error.number for error in result.errors}
-    numbers: list[int] = []
+    numbers: set[int] = set()
     for item in cast(list[Any], raw):
         if not isinstance(item, int) or isinstance(item, bool):
             raise ImportRefused("entries must be entry numbers.", "invalid_request")
@@ -163,7 +163,7 @@ def _chosen(data: dict[str, Any], result: parse.ParseResult) -> list[parse.Parse
             message = (f"Entry {item} cannot be imported: it has an error." if item in failed
                        else f"The file has no entry {item}.")
             raise ImportRefused(message, "IMPORT_ENTRY_INVALID")
-        numbers.append(item)
+        numbers.add(item)
     return [by_number[number] for number in sorted(numbers)]
 
 

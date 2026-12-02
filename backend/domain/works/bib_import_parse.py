@@ -271,19 +271,25 @@ def _split_top_level_and(raw: str) -> list[str]:
     """``raw`` split at the word ``and`` outside braces."""
     parts: list[str] = []
     depth = start = i = 0
+    in_space = False
     while i < len(raw):
         char = raw[i]
         if char == "\\":
+            in_space = False
             i += 2
             continue
         if char == "{":
             depth += 1
         elif char == "}":
             depth -= 1
-        elif depth == 0 and (found := _AND_RE.match(raw, i)):
+        # Only the start of a run of spaces is tried: a match from later in the run is one
+        # from its start, and trying every index costs the square of the run's length.
+        elif depth == 0 and char.isspace() and not in_space and (found := _AND_RE.match(raw, i)):
             parts.append(raw[start:i])
             start = i = found.end()
+            in_space = False
             continue
+        in_space = char.isspace()
         i += 1
     parts.append(raw[start:])
     return parts
@@ -544,6 +550,14 @@ def _bib_doc_type(entry_type: str, thesis_type: str) -> str:
     return metadata_rules.normalize_doc_type(_BIB_DOC_TYPES.get(kind, kind))
 
 
+def _is_web_url(value: str) -> bool:
+    """Whether ``value`` is an http or https URL, the only kind an import stores as a link."""
+    return _WEB_URL_RE.match(value) is not None
+
+
+_WEB_URL_RE = re.compile(r"https?://\S", re.IGNORECASE)
+
+
 def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tuple[dict[str, str], list[str]]:
     seen: dict[str, str] = {}
     for name, raw, pos in raw_fields:
@@ -578,7 +592,12 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
                 fields["author_text"] = "; ".join(names)
             continue
         if name == "url":
-            fields["source_url"] = text(name)
+            url = text(name)
+            if _is_web_url(url):
+                fields["source_url"] = url
+            else:
+                skipped.append(name)
+                used.add(name)
             continue
         if name == "doi":
             fields["doi"] = text(name)
@@ -618,9 +637,15 @@ def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
         at = text.find("@", pos)
         if at < 0:
             break
-        kind = _IDENT_RE.match(text, reader.skip_space(at + 1))
-        if not kind or _in_comment(text, free, at):
+        # Only whitespace may sit between @ and the entry type: skipping a % comment here
+        # would read the rest of the line again for every @ on it.
+        kind = _IDENT_RE.match(text, _skip_whitespace(text, at + 1))
+        if not kind:
             pos = at + 1
+            continue
+        if _in_comment(text, free, at):
+            line_end = text.find("\n", at)
+            pos = len(text) if line_end < 0 else line_end
             continue
         entry_type = kind.group().lower()
         key = ""
@@ -664,7 +689,10 @@ def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
                     raise _Failure("Expected , after the citation key.", after_key)
             raw_fields, pos = reader.fields(body_pos, close)
             read_to = pos
-            fields, skipped = _bib_fields(kind.group(), raw_fields)
+            try:
+                fields, skipped = _bib_fields(kind.group(), raw_fields)
+            except RecursionError:
+                raise _Failure("A field nests TeX commands too deeply.", at) from None
             done = _entry_or_error(number, reader.lines.at(at), key, kind.group(), fields, skipped)
         except _Failure as failure:
             errors.append(EntryError(number if is_entry else None, reader.lines.at(failure.pos), key,
@@ -691,12 +719,18 @@ def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
 
 def _in_comment(text: str, free: int, at: int) -> bool:
     """Whether a ``%`` between entries, earlier on the line of ``at``, comments ``at`` out."""
-    return "%" in text[max(free, text.rfind("\n", 0, at) + 1):at]
+    return text.find("%", max(free, text.rfind("\n", free, at) + 1), at) >= 0
+
+
+def _skip_whitespace(text: str, pos: int) -> int:
+    while pos < len(text) and text[pos] in " \t\r\n\f\v":
+        pos += 1
+    return pos
 
 
 # -- RIS --------------------------------------------------------------------------------
 
-_RIS_TAG_RE = re.compile(r"^([A-Z][A-Z0-9])[ \t]+-(?:[ \t]+(.*?))?[ \t]*$")
+_RIS_TAG_RE = re.compile(r"^([A-Z][A-Z0-9])[ \t]+-(?:[ \t]+(.*))?$")
 _RIS_DOC_TYPES = {
     "JOUR": "article", "JFULL": "article", "MGZN": "article", "NEWS": "article", "EJOUR": "article",
     "INPR": "article", "ABST": "article", "BOOK": "book", "EBOOK": "book", "EDBOOK": "book",
@@ -777,11 +811,13 @@ def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
         elif tag in ("SP", "EP") or tag in _RIS_JOURNAL_TAGS:
             continue
         elif tag in _RIS_SINGLE:
-            if _RIS_SINGLE[tag] == "_key":
+            target = _RIS_SINGLE[tag]
+            unsafe = target == "source_url" and not _is_web_url(first)
+            if target == "_key":
                 key = first
-            else:
-                fields[_RIS_SINGLE[tag]] = first
-            if len(found) > 1:
+            elif not unsafe:
+                fields[target] = first
+            if unsafe or len(found) > 1:
                 skipped.append(tag)
         else:
             skipped.append(tag)
