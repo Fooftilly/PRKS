@@ -670,10 +670,48 @@ async function prksRemoveFolderTag(folderId, tagId, btn) {
     }
 }
 
+/** Delete Folder is offered only without Works and subfolders, but Reminders and tag links still go with it. */
+function prksFolderDeleteMessage(reminders, tagCount) {
+    const parts = ['This folder has no files or subfolders.'];
+    const length = Array.from(String(reminders || '').trim()).length;
+    if (length) {
+        parts.push(`Its Reminders (${length} ${length === 1 ? 'character' : 'characters'}) will be permanently deleted.`);
+    }
+    if (tagCount === 1) parts.push('Its tag will be removed from it.');
+    else if (tagCount > 1) parts.push(`Its ${tagCount} tags will be removed from it.`);
+    parts.push('This cannot be undone.');
+    return parts.join(' ');
+}
+
+async function prksFolderDeleteContents(folderId) {
+    let reminders = '';
+    let tagCount = 0;
+    if (typeof prksReadFolderBody === 'function') {
+        const body = await prksReadFolderBody(folderId);
+        const folder = body && body.value;
+        if (folder) {
+            reminders = folder.private_notes == null ? '' : String(folder.private_notes);
+            tagCount = Array.isArray(folder.tags) ? folder.tags.length : 0;
+        }
+    }
+    if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
+        await prksRefreshPendingFolderNotes();
+        reminders = prksPendingFolderNoteText(folderId, reminders);
+    }
+    /* Text typed inside the save debounce is in a field, not yet in the queue. */
+    const fields = document.querySelectorAll('[id="prks-private-notes-folder-' + String(folderId).replace(/["\\]/g, '\\$&') + '"]');
+    for (const field of Array.from(fields || [])) {
+        if (field && typeof field.value === 'string' && field.value.trim()) return { reminders: field.value, tagCount };
+    }
+    return { reminders, tagCount };
+}
+
 async function deleteFolder(f_id, still) {
+    const contents = await prksFolderDeleteContents(f_id);
+    if (typeof still === 'function' && !still()) return;
     const confirmed = await prksConfirmDestructive({
         title: 'Delete folder?',
-        message: 'Are you sure you want to delete this empty folder?',
+        message: prksFolderDeleteMessage(contents.reminders, contents.tagCount),
         confirmLabel: 'Delete folder',
     });
     if (!confirmed) return;
@@ -1001,4 +1039,5 @@ window.prksEffectiveFolderDetailWorks = prksEffectiveFolderDetailWorks;
 window.prksOpenNewFolderFromDetail = prksOpenNewFolderFromDetail;
 window.prksCommitFolderDetailSurface = prksCommitFolderDetailSurface;
 window.prksDeleteFolderFromDetail = deleteFolder;
+window.prksFolderDeleteMessage = prksFolderDeleteMessage;
 window.prksBindFolderDetailLayout = prksBindFolderDetailLayout;

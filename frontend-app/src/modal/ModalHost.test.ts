@@ -78,6 +78,41 @@ describe('Vue modal host', () => {
     expect(host().isConfirmOpen()).toBe(false)
   })
 
+  it('ignores the second click of a double-click on a destructive accept', async () => {
+    install()
+    const secondClick = (id: string): void => {
+      document.getElementById(id)?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+    }
+    let settled: boolean | null = null
+    const danger = host().confirm({ title: 'Delete annotation?', danger: true, confirmLabel: 'Delete' })
+    void danger.then((value) => {
+      settled = value
+    })
+    await settleFocus()
+    secondClick('prks-modal-confirm-ok')
+    secondClick('prks-modal-confirm-scrim')
+    await settleFocus()
+    expect(settled).toBe(null)
+    expect(host().isConfirmOpen()).toBe(true)
+    document.getElementById('prks-modal-confirm-ok')?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await expect(danger).resolves.toBe(true)
+
+    const plain = host().confirm({ title: 'Continue?' })
+    await settleFocus()
+    secondClick('prks-modal-confirm-ok')
+    await expect(plain).resolves.toBe(true)
+
+    let discarded = 0
+    host().openUnsavedConfirm(() => {
+      discarded += 1
+    })
+    await settleFocus()
+    secondClick('prks-modal-unsaved-confirm-discard')
+    await nextTick()
+    expect(discarded).toBe(0)
+    expect(host().isUnsavedConfirmOpen()).toBe(true)
+  })
+
   it('focuses Cancel for a destructive confirm and OK otherwise', async () => {
     install()
     const danger = host().confirm({ title: 'Delete annotation?', danger: true, confirmLabel: 'Delete' })

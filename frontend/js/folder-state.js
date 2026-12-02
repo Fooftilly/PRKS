@@ -1105,6 +1105,7 @@
         prksRefreshPendingFolderNotes: refreshPendingFolderNotes,
         prksPendingFolderNoteText: pendingFolderNoteText,
         prksReadPendingFolderNotesSnapshot: readPendingFolderNotesSnapshot,
+        prksReadFolderBody: readFolderBody,
         prksVerifyFolderNoteBase: verifyFolderNoteBase,
         prksPendingFolderNoteRow: pendingFolderNoteRow,
         prksPendingFolderNotesRead: pendingFolderNotesRead,
