@@ -164,6 +164,46 @@ describe('overlapping switches', () => {
     expect(d.active).toEqual(['ws-aaaaaa'])
   })
 
+  it('applies nothing when the target becomes the open workspace during the check', async () => {
+    let finish: (routes: string[]) => void = () => {}
+    const d = deps({ missingRoutes: () => new Promise<string[]>((resolve) => { finish = resolve }) })
+    const pending = switchToNamedWorkspace('ws-abcd12', d)
+    d.active.push('ws-abcd12')
+    finish([])
+    expect(await pending).toEqual({ status: 'already-open' })
+    expect(d.applied).toEqual([])
+    expect(d.active).toEqual(['ws-before', 'ws-abcd12'])
+  })
+
+  it('checks and applies the layout saved during the check', async () => {
+    const updated: PersistedWorkspace = { ...layout, tabs: [layout.tabs[0]!], focusedTabId: 'tab-1', secondaryTree: null }
+    let saved = layout
+    let probes = 0
+    const d = deps({
+      read: (id) => makeNamedWorkspace(id, 'Thesis', saved, 1),
+      missingRoutes: async () => {
+        probes += 1
+        if (probes === 1) saved = updated
+        return []
+      },
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'switched', skipped: [] })
+    expect(probes).toBe(2)
+    expect(d.applied).toEqual([updated])
+  })
+
+  it('gives up on a workspace that changes during every check', async () => {
+    let saves = 0
+    const apply = vi.fn(async () => true)
+    const d = deps({
+      apply,
+      read: (id) => makeNamedWorkspace(id, 'Thesis', { ...layout, mainSplitRatio: (saves += 1) / 100 }, 1),
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
+    expect(apply).not.toHaveBeenCalled()
+    expect(d.notices).toEqual(['Workspace “Thesis” was not opened: it kept changing. Try again.'])
+  })
+
   it('reports no success for a switch overtaken while its tabs were leaving', async () => {
     let leave: (ok: boolean) => void = () => {}
     const d = deps({
