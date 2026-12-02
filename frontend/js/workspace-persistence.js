@@ -241,6 +241,24 @@
         return valid;
     }
 
+    /* Another tab may have saved since: only a layout this page still owes replaces its save. */
+    function retryOwed(store, text, layout) {
+        if (linkUnsaved) {
+            try {
+                const shared = store.getItem(STORAGE_KEY);
+                if (activeStale || (shared === text && store.getItem(ACTIVE_KEY) === linkSeen)) {
+                    if (shared !== text) store.setItem(STORAGE_KEY, text);
+                    storeActive(store);
+                } else {
+                    linkUnsaved = false;
+                }
+            } catch (_e) {
+                warnPersist('write_failed');
+            }
+        }
+        if (activeStale) saveToActive(store, layout);
+    }
+
     function writeSnapshot(state) {
         /* While a workspace is linked, each change retries a failed write so recovered storage saves it again. */
         if (persistDisabled && !activeId) return;
@@ -285,21 +303,7 @@
         }
         if (!text) return;
         if (text === lastWritten) {
-            /* Another tab may have saved since: only a layout this page still owes replaces its save. */
-            if (linkUnsaved) {
-                try {
-                    const shared = store.getItem(STORAGE_KEY);
-                    if (activeStale || (shared === text && store.getItem(ACTIVE_KEY) === linkSeen)) {
-                        if (shared !== text) store.setItem(STORAGE_KEY, text);
-                        storeActive(store);
-                    } else {
-                        linkUnsaved = false;
-                    }
-                } catch (_e) {
-                    warnPersist('write_failed');
-                }
-            }
-            if (activeStale) saveToActive(store, valid);
+            retryOwed(store, text, valid);
             return;
         }
         try {
