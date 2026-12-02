@@ -1613,6 +1613,31 @@ async function run() {
     pageTwin.prksDeleteNamedWorkspace(twinA.workspace.id);
     pageTwin.prksDeleteNamedWorkspace(twinB.workspace.id);
 
+    /* A failed write to the active workspace is still owed after a reload. */
+    const pageOwed = page();
+    let owedFull = false;
+    const owedStore = Object.create(store);
+    owedStore.setItem = function (k, v) {
+        if (owedFull && k.indexOf(PREFIX) === 0) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageOwed.localStorage = owedStore;
+    pageOwed.prksLoadWorkspaceSnapshot();
+    pageOwed.prksScheduleWorkspacePersistence(liveB);
+    pageOwed.prksFlushWorkspacePersistence();
+    const owed = pageOwed.prksSaveNamedWorkspace('Owed', liveB);
+    assert('save before the failing workspace write ok', owed.ok);
+    owedFull = true;
+    pageOwed.prksScheduleWorkspacePersistence(liveC);
+    pageOwed.prksFlushWorkspacePersistence();
+    owedFull = false;
+    const afterOwed = page();
+    afterOwed.prksLoadWorkspaceSnapshot();
+    assertEq('the reloaded page links the owed workspace', afterOwed.prksActiveNamedWorkspaceId(), owed.workspace.id);
+    assert('the reloaded page unlinks', afterOwed.prksSetActiveNamedWorkspace(null));
+    assertEq('unlinking after a reload saves the owed layout', JSON.parse(store.getItem(PREFIX + owed.workspace.id)).workspace.tabs[0].route, '#/people');
+    pageOwed.prksDeleteNamedWorkspace(owed.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

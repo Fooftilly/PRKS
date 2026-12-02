@@ -154,7 +154,7 @@
         /* With autosave writes failing, the stored layout is not the open one; the link waits for it. */
         linkUnsaved = !!activeId && persistDisabled;
         try {
-            if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, JSON.stringify({ id: activeId, layout: layoutTag(lastWritten) }));
+            if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, linkText(activeId, layoutTag(lastWritten)));
             else store.removeItem(ACTIVE_KEY);
             linkSeen = null;
         } catch (_e) {
@@ -166,16 +166,33 @@
         }
     }
 
+    /* `owed` survives a reload: the workspace still lacks the autosave beside the link. */
+    function linkText(id, layout) {
+        return JSON.stringify(activeStale ? { id: id, layout: layout, owed: true } : { id: id, layout: layout });
+    }
+
     /** `autosave` must be the exact text this page restored, never a second read that another page may have changed. */
     function readStoredActive(store, autosave) {
+        activeStale = false;
         try {
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
+            activeStale = link.owed === true;
             return link.id;
         } catch (_e) {
             return null;
         }
+    }
+
+    function storeOwed(store) {
+        try {
+            const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
+            if (!link || link.id !== activeId || !!link.owed === activeStale) return;
+            const text = linkText(link.id, link.layout);
+            store.setItem(ACTIVE_KEY, text);
+            if (linkUnsaved) linkSeen = text;
+        } catch (_e) {}
     }
 
     function prksLoadWorkspaceSnapshot() {
@@ -299,8 +316,8 @@
             return;
         }
         prksActiveNamedWorkspaceId();
-        storeActive(store);
         saveToActive(store, valid);
+        storeActive(store);
     }
 
     /** Equal up to tab ids: opening a workspace gives its tabs fresh runtime ids. */
@@ -345,11 +362,10 @@
             setActive(store, null);
             return;
         }
-        if (sameLayout(record.workspace, layout)) {
-            activeStale = false;
-            return;
-        }
-        activeStale = !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
+        const was = activeStale;
+        activeStale = !sameLayout(record.workspace, layout) &&
+            !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
+        if (was !== activeStale) storeOwed(store);
     }
 
     function clearTimer() {
