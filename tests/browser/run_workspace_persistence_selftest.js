@@ -2406,6 +2406,50 @@ async function run() {
     assertEq('the copy takes the stored change', namedTitle(dupCopy.workspace.id), 'owed');
     assertEq('the source takes the stored change first', namedTitle(dupOwed.id), 'owed');
 
+    [false, true].forEach(function (stillFailing) {
+        store.store = Object.create(null);
+        const ruleA = { on: null };
+        const pageA = timed(failingPage(ruleA));
+        const wsW = savedFrom(pageA, 'Vouched only ' + stillFailing, 'W before');
+        const pageB = timed(failingPage({ on: stillFailing ? (k) => k.indexOf(PENDING) === 0 : null }));
+        pageB.prksLoadWorkspaceSnapshot();
+        pageB.prksSetActiveNamedWorkspace(null);
+        edited(pageB, 'X before');
+        const wsX = pageB.prksSaveNamedWorkspace('Other ' + stillFailing, titled(liveA, 'X before')).workspace.id;
+        edited(pageA, 'W before');
+        ruleA.on = (k) => k === PREFIX + wsW || k.indexOf(PENDING) === 0;
+        edited(pageA, 'W change');
+        assertEq('the change to W is vouched for only by the shared pair', pendingFor(wsW), null);
+        edited(pageB, 'X change');
+        assertEq('another page still saves its own workspace', namedTitle(wsX), 'X change');
+        /* Page A ends without another retry. */
+        assert('a fresh page settles W', page().prksSettleNamedWorkspace(wsW));
+        assertEq('replacing the shared pair never loses the change it vouched for' + (stillFailing ? ' while storage still fails' : ''),
+            namedTitle(wsW), 'W change');
+    });
+
+    store.store = Object.create(null);
+    const asideRule = { on: null };
+    const asidePage = timed(failingPage(asideRule));
+    const wsAside = savedFrom(asidePage, 'Changed while away', 'before switch');
+    let asideLive = titled(liveA, 'before switch');
+    asidePage.prksWorkspaceSnapshot = function () { return asideLive; };
+    assert('a switch unlinks', asidePage.prksSetActiveNamedWorkspace(null));
+    asideLive = titled(liveA, 'resized during leave check');
+    edited(asidePage, 'resized during leave check');
+    assert('the refused switch relinks', asidePage.prksSetActiveNamedWorkspace(wsAside, { restore: true }));
+    assertEq('a change made while the switch waited is saved into the workspace', namedTitle(wsAside), 'resized during leave check');
+
+    store.store = Object.create(null);
+    const quietPage = timed(page());
+    const wsQuiet = savedFrom(quietPage, 'Unchanged while away', 'before switch');
+    quietPage.prksWorkspaceSnapshot = function () { return titled(liveA, 'before switch'); };
+    assert('a switch unlinks', quietPage.prksSetActiveNamedWorkspace(null));
+    clock += 10;
+    assert('another page updates the workspace', timed(page()).prksSaveNamedWorkspace('', titled(liveA, 'other update'), { id: wsQuiet }).ok);
+    assert('the refused switch relinks', quietPage.prksSetActiveNamedWorkspace(wsQuiet, { restore: true }));
+    assertEq('an unchanged layout never replaces a newer update when a switch is refused', namedTitle(wsQuiet), 'other update');
+
     const owner = sharedPair('Same layout updated');
     clock += 10;
     assert('another page updates with the same layout', owner.b.prksSaveNamedWorkspace('', titled(liveA, 'base'), { id: owner.id }).ok);

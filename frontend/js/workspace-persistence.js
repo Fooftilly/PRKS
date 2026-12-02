@@ -342,8 +342,27 @@
         return JSON.stringify(value);
     }
 
+    /**
+     * Stores the change the shared autosave and link vouch for as its workspace's own obligation, before that pair
+     * is replaced. False when the change could not be stored: the pair must then stay.
+     */
+    function keepHint(store) {
+        const value = readJson(store, ACTIVE_KEY);
+        if (!value || typeof value !== 'object' || !model.isNamedWorkspaceId(value.id)) return true;
+        const hint = linkHint(store, value.id);
+        if (!hint || !(owedRecord(store, hint) || namedState(store, hint.id) === 'damaged')) return true;
+        if (owed && owed.id === hint.id && !newer(hint, owed)) return true;
+        storePending(store, hint);
+        const stored = readPending(store, hint.id);
+        return !!stored && !newer(hint, stored);
+    }
+
     function publishLink(store) {
         const text = linkText();
+        if (!keepHint(store)) {
+            warnPersist('active_write_failed');
+            return;
+        }
         try {
             store.setItem(ACTIVE_KEY, text);
             linkWritten = text;
@@ -356,7 +375,10 @@
     function publishLinkBeside(store) {
         if (!link || lastSeen !== lastWritten) return;
         try {
-            if (lastWritten && store.getItem(STORAGE_KEY) !== lastWritten) store.setItem(STORAGE_KEY, lastWritten);
+            if (lastWritten && store.getItem(STORAGE_KEY) !== lastWritten) {
+                if (!keepHint(store)) return;
+                store.setItem(STORAGE_KEY, lastWritten);
+            }
         } catch (_e) {
             return;
         }
@@ -368,6 +390,7 @@
         const value = readJson(store, ACTIVE_KEY);
         if (!value || value.id !== l.id || (value.archives || 0) !== l.archives || value.layout !== layoutTag(lastWritten)) return;
         if (Number.isSafeInteger(value.at) && value.at > (l.at || 0)) return;
+        if (!keepHint(store)) return;
         try {
             store.removeItem(ACTIVE_KEY);
         } catch (_e) {}
@@ -468,8 +491,10 @@
              * workspace; persistence resumes normally the next time a persistable snapshot is
              * scheduled (it is not globally disabled). */
             try {
-                store.removeItem(STORAGE_KEY);
-                store.removeItem(ACTIVE_KEY);
+                if (keepHint(store)) {
+                    store.removeItem(STORAGE_KEY);
+                    store.removeItem(ACTIVE_KEY);
+                }
             } catch (_e) {}
             lastWritten = '';
             lastSeen = '';
@@ -498,6 +523,7 @@
             if (linked) saveLayout(store, valid);
         }
         try {
+            if (!keepHint(store)) throw new Error('hint not kept');
             store.setItem(STORAGE_KEY, text);
             lastWritten = text;
         } catch (_e) {
@@ -609,7 +635,7 @@
         linkWritten = null;
         clearTimer();
         const store = getStorage();
-        if (!store) return;
+        if (!store || !keepHint(store)) return;
         try {
             store.removeItem(STORAGE_KEY);
             store.removeItem(ACTIVE_KEY);
@@ -776,12 +802,14 @@
         } else if (id) {
             setAside = null;
         } else if (link) {
-            setAside = { id: link.id, archives: link.archives, at: link.at };
+            const left = liveLayout();
+            setAside = { id: link.id, archives: link.archives, at: link.at, shape: left ? layoutShape(left) : null };
         }
         /* A switch links its workspace as the layout commits, before that layout is written. */
         const live = id && !link ? liveLayout() : null;
         if (live) writeSnapshot(live);
-        setActive(store, id, aside, aside ? null : live);
+        /* A refused switch saves into the workspace it returns to only what changed while it was unlinked. */
+        setActive(store, id, aside, aside && !(live && aside.shape && layoutShape(live) !== aside.shape) ? null : live);
         return true;
     }
 
