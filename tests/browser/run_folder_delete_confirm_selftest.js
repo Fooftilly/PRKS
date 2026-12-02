@@ -56,7 +56,11 @@ async function run() {
         message('x', 1),
         'This folder has no files or subfolders. Its Reminders (1 character) will be permanently deleted. ' +
             'Its tag will be removed from it. This cannot be undone.');
-    for (const text of [message('', 0), message('Plan', 3)]) {
+    assert.strictEqual(message('', null),
+        'This folder has no files or subfolders. Any Reminders it has will be permanently deleted, ' +
+            'and any tags removed from it. This cannot be undone.');
+    assert.match(message('Plan', null), /Its Reminders \(4 characters\).*Any tags will be removed from it\./);
+    for (const text of [message('', 0), message('Plan', 3), message('', null)]) {
         assert.ok(!/empty/i.test(text), text);
     }
 
@@ -70,7 +74,7 @@ async function run() {
     }];
     body = null;
     await deleteFolder('f1');
-    assert.match(confirms.pop().message, /Its Reminders \(13 characters\)/);
+    assert.match(confirms.pop().message, /Its Reminders \(13 characters\).*Any tags will be removed/);
 
     operations = [];
     fields = [{ value: 'Typed in the field' }];

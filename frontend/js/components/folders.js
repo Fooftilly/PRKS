@@ -677,7 +677,9 @@ function prksFolderDeleteMessage(reminders, tagCount) {
     if (length) {
         parts.push(`Its Reminders (${length} ${length === 1 ? 'character' : 'characters'}) will be permanently deleted.`);
     }
-    if (tagCount === 1) parts.push('Its tag will be removed from it.');
+    if (tagCount == null) parts.push(length ? 'Any tags will be removed from it.'
+        : 'Any Reminders it has will be permanently deleted, and any tags removed from it.');
+    else if (tagCount === 1) parts.push('Its tag will be removed from it.');
     else if (tagCount > 1) parts.push(`Its ${tagCount} tags will be removed from it.`);
     parts.push('This cannot be undone.');
     return parts.join(' ');
@@ -685,13 +687,13 @@ function prksFolderDeleteMessage(reminders, tagCount) {
 
 async function prksFolderDeleteContents(folderId) {
     let reminders = '';
-    let tagCount = 0;
+    let tagCount = null;
     if (typeof prksReadFolderBody === 'function') {
         const body = await prksReadFolderBody(folderId);
         const folder = body && body.value;
         if (folder) {
             reminders = folder.private_notes == null ? '' : String(folder.private_notes);
-            tagCount = Array.isArray(folder.tags) ? folder.tags.length : 0;
+            tagCount = Array.isArray(folder.tags) ? folder.tags.length : null;
         }
     }
     if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
