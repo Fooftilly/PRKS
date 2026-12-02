@@ -693,24 +693,6 @@ function prksFolderDeleteMessage(reminders, savedKnown, tagCount) {
 }
 
 /* Deleting cancels queued Reminders edits, so the saved copy goes too: every copy counts. */
-/* An unsettled tag change, or a queue that cannot be read, makes the saved tag list no count. */
-async function prksFolderTagsSettled(folderId) {
-    const runtime = window.prksSync;
-    if (!runtime || !runtime.store || typeof runtime.store.listOperations !== 'function') return false;
-    try {
-        const rows = await runtime.store.listOperations();
-        return !(rows || []).some(
-            (op) =>
-                op &&
-                (op.operation === 'ADD_FOLDER_TAG' || op.operation === 'REMOVE_FOLDER_TAG') &&
-                op.entity_id === String(folderId) &&
-                op.status !== 'acknowledged'
-        );
-    } catch (_e) {
-        return false;
-    }
-}
-
 async function prksFolderDeleteContents(folderId) {
     const reminders = [];
     let savedKnown = false;
@@ -731,7 +713,9 @@ async function prksFolderDeleteContents(folderId) {
         reminders.push(prksPendingFolderNoteText(folderId, ''));
         if (typeof prksPendingFolderNotesRead === 'function' && !prksPendingFolderNotesRead()) savedKnown = false;
     }
-    if (tagCount !== null && !(await prksFolderTagsSettled(folderId))) tagCount = null;
+    /* An unsettled tag change, or a queue that cannot be read, makes the saved tag list no count. */
+    const tagsSettled = typeof prksFolderTagsSettled === 'function' && (await prksFolderTagsSettled(folderId));
+    if (!tagsSettled) tagCount = null;
     /* Text typed inside the save debounce is in a field, not yet in the queue. */
     const fields = document.querySelectorAll('[id="prks-private-notes-folder-' + String(folderId).replace(/["\\]/g, '\\$&') + '"]');
     for (const field of Array.from(fields || [])) {

@@ -847,6 +847,20 @@
         return pendingNoteRows;
     }
 
+    /** True when the queue was read and holds no unsettled tag change of this Folder. */
+    async function folderTagsSettled(folderId) {
+        const runtime = root.prksSync;
+        if (!runtime || !runtime.store || typeof runtime.store.listOperations !== 'function') return false;
+        try {
+            const rows = await runtime.store.listOperations();
+            return !(rows || []).some(op => op &&
+                (op.operation === 'ADD_FOLDER_TAG' || op.operation === 'REMOVE_FOLDER_TAG') &&
+                op.entity_id === String(folderId) && op.status !== 'acknowledged');
+        } catch (_e) {
+            return false;
+        }
+    }
+
     /** True when the Reminders rows above come from a read that succeeded (an empty one too). */
     function pendingFolderNotesRead() {
         return pendingNoteRowsRead;
@@ -1109,6 +1123,7 @@
         prksVerifyFolderNoteBase: verifyFolderNoteBase,
         prksPendingFolderNoteRow: pendingFolderNoteRow,
         prksPendingFolderNotesRead: pendingFolderNotesRead,
+        prksFolderTagsSettled: folderTagsSettled,
         /* What the server stores for Reminders text (`str.strip()` parity). */
         prksCanonicalFolderNoteText: text => canonicalFieldValue(PRIVATE_NOTES_FIELD, text),
         prksBindFolderNotesSync: bindFolderNotesSync,
