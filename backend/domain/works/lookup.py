@@ -17,6 +17,7 @@ them through the ordinary edit path.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.error
@@ -83,6 +84,9 @@ def fetch(url: str) -> Optional[bytes]:
         if error.code == 404:
             return None
         raise OSError(f"lookup service answered {error.code}") from None
+    except http.client.HTTPException as error:
+        # A broken answer (a cut-off body, a bad status line) is no OSError.
+        raise OSError(f"lookup answer broken: {type(error).__name__}") from None
     if len(body) > MAX_ANSWER_BYTES:
         raise OSError("lookup answer too large")
     return body
@@ -168,6 +172,13 @@ _CROSSREF_TYPES = {
 _TAG_RE = re.compile(r"<[^>]*>")
 
 
+def _markup(value: str, between: str = "") -> str:
+    """Plain text of a Crossref value that may hold JATS or HTML markup. A tag inside a
+    title is inline (``CO<sub>2</sub>``), so it leaves nothing; between an abstract's
+    paragraphs it leaves a space."""
+    return _text(unescape(_TAG_RE.sub(between, value)))
+
+
 def _crossref_name(person: dict[str, Any]) -> str:
     family, given = _text(person.get("family")), _text(person.get("given"))
     if family and given:
@@ -180,10 +191,10 @@ def _crossref(data: Any) -> Optional[dict[str, str]]:
     if not message:
         return None
     fields: dict[str, str] = {
-        "title": _first(message.get("title")),
+        "title": _markup(_first(message.get("title"))),
         "doc_type": _CROSSREF_TYPES.get(_text(message.get("type")), "misc"),
         "author_text": "; ".join(name for name in (_crossref_name(_dict(p)) for p in _list(message.get("author"))) if name),
-        "journal": _first(message.get("container-title")),
+        "journal": _markup(_first(message.get("container-title"))),
         "publisher": _text(message.get("publisher")),
         "location": _text(message.get("publisher-location")),
         "volume": _text(message.get("volume")),
@@ -191,9 +202,9 @@ def _crossref(data: Any) -> Optional[dict[str, str]]:
         "pages": _text(message.get("page")),
         "edition": _text(message.get("edition-number")),
         "isbn": _first(message.get("ISBN")),
-        "abstract": _text(unescape(_TAG_RE.sub(" ", str(message.get("abstract") or "")))),
+        "abstract": _markup(str(message.get("abstract") or ""), between=" "),
     }
-    subtitle = _first(message.get("subtitle"))
+    subtitle = _markup(_first(message.get("subtitle")))
     if fields["title"] and subtitle:
         fields["title"] = f"{fields['title']}: {subtitle}"
     date_parts = _list(_dict(message.get("issued")).get("date-parts"))
