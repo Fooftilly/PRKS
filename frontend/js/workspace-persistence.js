@@ -303,8 +303,9 @@
         /* A damaged record keeps what is owed to it until it reads again. */
         if (namedState(store, id) === 'damaged') return true;
         const o = newestObligation(store, id);
-        /* Another page may write the record between the two reads; a record that no longer owes `o` holds something newer. */
+        /* Another page may write or damage the record between the reads; a readable record that no longer owes `o` holds something newer. */
         const record = o && owedRecord(store, o);
+        if (!record && namedState(store, id) === 'damaged') return true;
         if (record && !writeLayout(store, record, o.layout, o.at, false, o.archives).ok) return false;
         if (o) owedDone(id, o);
         else if (owed && owed.id === id) owed = null;
@@ -336,7 +337,7 @@
         link.at = at;
         if (writeLayout(store, state, layout, at, false, link.archives).ok) {
             owedDone(link.id, { at: at, layout: layout });
-            dropPending(store, link.id, { at: at, layout: layout });
+            dropPending(store, link.id, { archives: link.archives, at: at, layout: layout });
             return;
         }
         owed = { id: link.id, archives: link.archives, at: at, layout: layout };
@@ -915,7 +916,8 @@
             if (!existing) return { ok: false, error: 'not_found' };
             if (existing.archived) return { ok: false, error: 'archived' };
             const at = nextAt(store, existing);
-            return linked(store, writeLayout(store, existing, layout, at, false, generationOf(existing)), state, { at: at, layout: layout });
+            const archives = generationOf(existing);
+            return linked(store, writeLayout(store, existing, layout, at, false, archives), state, { archives: archives, at: at, layout: layout });
         }
         const clean = model.normalizeWorkspaceName(name);
         if (!clean) return { ok: false, error: 'name_required' };
@@ -923,7 +925,7 @@
         const id = newNamedId(store);
         if (!id) return { ok: false, error: 'write_failed' };
         const at = Date.now();
-        return linked(store, writeNamed(store, model.makeNamedWorkspace(id, clean, layout, at)), state, { at: at, layout: layout });
+        return linked(store, writeNamed(store, model.makeNamedWorkspace(id, clean, layout, at)), state, { archives: 0, at: at, layout: layout });
     }
 
     /** An explicit save supersedes every older layout owed to the workspace and links it. */

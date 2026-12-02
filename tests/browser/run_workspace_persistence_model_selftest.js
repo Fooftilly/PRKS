@@ -577,6 +577,10 @@ function setting(name, fallback, min) {
 const SEQUENCES = setting('PRKS_MODEL_SEQUENCES', 400, 1);
 const STEPS = setting('PRKS_MODEL_STEPS', 80, 1);
 const FIRST = setting('PRKS_MODEL_SEED', 1, 0);
+if (SEQUENCES - 1 > Number.MAX_SAFE_INTEGER - FIRST) {
+    console.error('PRKS_MODEL_SEED + PRKS_MODEL_SEQUENCES must stay within ' + Number.MAX_SAFE_INTEGER);
+    process.exit(2);
+}
 for (let s = FIRST; s < FIRST + SEQUENCES; s++) runSequence(s, STEPS);
 
 failures.forEach((f) => console.log('FAIL  ' + f));

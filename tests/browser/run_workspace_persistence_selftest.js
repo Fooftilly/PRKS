@@ -2499,6 +2499,60 @@ async function run() {
         assert('the page may leave after the revert is saved', revertPage.prksSetActiveNamedWorkspace(null));
     });
 
+    /* Another page stores a newer obligation while this page's write completes; the cleanup keeps it. */
+    function racingPage(hook) {
+        const ctx = page();
+        const st = Object.create(store);
+        st.setItem = function (k, v) {
+            store.setItem(k, v);
+            if (hook.on) hook.on(k);
+        };
+
+        ctx.localStorage = st;
+        return timed(ctx);
+    }
+    function storeLater(id, title) {
+        return function (k) {
+            if (k !== PREFIX + id) return;
+            const value = JSON.parse(store.getItem(k));
+            store.setItem(PENDING + id, JSON.stringify({ version: 1, id: id, archives: value.archives || 0, at: value.savedAt + 5, workspace: titled(value.workspace, title) }));
+        };
+    }
+    [['an autosave', (ctx, id) => edited(ctx, 'mine')],
+        ['an Update', (ctx, id) => ctx.prksSaveNamedWorkspace('', titled(liveA, 'mine'), { id: id })]].forEach(function ([label, write]) {
+        store.store = Object.create(null);
+        const hook = { on: null };
+        const racer = racingPage(hook);
+        const wsRace = savedFrom(racer, 'Race ' + label, 'base');
+        hook.on = storeLater(wsRace, 'theirs');
+        clock += 10;
+        write(racer, wsRace);
+        hook.on = null;
+        assertEq('a newer obligation stored during ' + label + ' survives its cleanup', pendingTitle(wsRace), 'theirs');
+        assert('the newer obligation settles after ' + label, page().prksSettleNamedWorkspace(wsRace));
+        assertEq('the record holds the newer obligation after ' + label, namedTitle(wsRace), 'theirs');
+    });
+
+    /* A record damaged while settlement reads it keeps what is owed to it. */
+    [2, 3].forEach(function (from) {
+        store.store = Object.create(null);
+        const owner = timed(failingPage({ on: null }));
+        const wsTorn = savedFrom(owner, 'Torn read ' + from, 'base');
+        clock += 10;
+        const heldLayout = JSON.parse(store.getItem(PREFIX + wsTorn)).workspace;
+        store.setItem(PENDING + wsTorn, JSON.stringify({ version: 1, id: wsTorn, archives: 0, at: clock, workspace: titled(heldLayout, 'owed') }));
+        const reader = page();
+        const st = Object.create(store);
+        let reads = 0;
+        st.getItem = function (k) {
+            if (k === PREFIX + wsTorn && ++reads >= from) return '{broken';
+            return store.getItem(k);
+        };
+        reader.localStorage = st;
+        assert('settling reports nothing lost when the record is damaged at read ' + from, reader.prksSettleNamedWorkspace(wsTorn));
+        assertEq('the obligation stays when the record is damaged at read ' + from, pendingTitle(wsTorn), 'owed');
+    });
+
     store.store = Object.create(null);
     persist.prksClearWorkspaceSnapshot();
     persist.prksScheduleWorkspacePersistence(liveB);
