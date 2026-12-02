@@ -1659,6 +1659,12 @@ async function run() {
     const pageDebtB = page();
     const debtLayout = pageDebtB.prksLoadWorkspaceSnapshot();
     assertEq('the second tab links the owed workspace', pageDebtB.prksActiveNamedWorkspaceId(), debt.workspace.id);
+    pageDebtB.localStorage = debtStore;
+    debtFull = true;
+    pageDebtB.prksScheduleWorkspacePersistence(debtLayout);
+    pageDebtB.prksFlushWorkspacePersistence();
+    assert('a failed retry keeps the restored debt', !pageDebtB.prksSetActiveNamedWorkspace(null));
+    debtFull = false;
     const liveD = JSON.parse(JSON.stringify(liveC));
     liveD.tabs[0].title = 'Settled';
     pageDebtA.prksScheduleWorkspacePersistence(liveD);

@@ -340,6 +340,7 @@
             return;
         }
         prksActiveNamedWorkspaceId();
+        owedRestored = false;
         saveToActive(store, valid);
         storeActive(store);
     }
@@ -387,9 +388,9 @@
             return;
         }
         const was = activeStale;
-        owedRestored = false;
         activeStale = !sameLayout(record.workspace, layout) &&
             !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
+        if (!activeStale) owedRestored = false;
         if (was !== activeStale) storeOwed(store);
     }
 
