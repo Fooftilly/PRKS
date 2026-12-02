@@ -92,9 +92,13 @@ class _Failure(Exception):
         self.pos = pos
 
 
+# What an editor numbers lines at; str.splitlines also breaks at NEL, U+2028 and form feeds.
+_LINE_END_RE = re.compile(r"\r\n|\r|\n")
+
+
 class _Lines:
     def __init__(self, text: str) -> None:
-        self._starts = [0] + [m.end() for m in re.finditer("\n", text)]
+        self._starts = [0] + [m.end() for m in _LINE_END_RE.finditer(text)]
 
     def at(self, pos: int) -> int:
         return bisect.bisect_right(self._starts, pos)
@@ -890,7 +894,7 @@ def parse_ris(text: str, max_entries: Optional[int] = None) -> ParseResult:
         else:
             errors.append(done)
 
-    for index, line in enumerate(text.lstrip("\ufeff").splitlines(), start=1):
+    for index, line in enumerate(_LINE_END_RE.split(text.lstrip("\ufeff")), start=1):
         if not line.strip():
             continue
         match = _RIS_TAG_RE.match(line)

@@ -165,21 +165,12 @@ def _bibtex_place(value: Any) -> str:
 
 
 def _bibtex_name(value: Any) -> str:
-    """One name of a name list. Each comma part ("Family", "Given") that holds
-    the word "and" is braced on its own, so the name keeps its parts."""
-    text = _bibtex_text(value)
-    parts: List[str] = []
-    depth = start = 0
-    for index, char in enumerate(text):
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-        elif char == "," and depth == 0:
-            parts.append(text[start:index])
-            start = index + 1
-    parts.append(text[start:])
-    return ",".join(_brace_name_part(part) if _NAME_AND_RE.search(part) else part for part in parts)
+    """One name of a name list. Each comma part ("Family", "Given") is escaped on
+    its own, so its braces pair within it and every comma stays one BibTeX reads,
+    as PRKS does. A part that holds the word "and" is braced, so the name keeps its parts."""
+    parts = str(value or "").split(",")
+    return ",".join(_brace_name_part(_bibtex_text(part)) if _NAME_AND_RE.search(part) else _bibtex_text(part)
+                    for part in parts)
 
 
 def _brace_name_part(part: str) -> str:
