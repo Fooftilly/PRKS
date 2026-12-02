@@ -2381,6 +2381,31 @@ async function run() {
     assert('opening settles the change the link vouches for', openedHint.b.prksSettleNamedWorkspace(openedHint.id));
     assertEq('the opened workspace holds that change', namedTitle(openedHint.id), 'only beside the link');
 
+    store.store = Object.create(null);
+    const supersedeRule = { on: null };
+    const supersedePage = timed(failingPage(supersedeRule));
+    const wsSupersede = savedFrom(supersedePage, 'Owed then damaged', 'A');
+    const supersedeText = store.getItem(PREFIX + wsSupersede);
+    supersedeRule.on = (k) => k === PREFIX + wsSupersede;
+    edited(supersedePage, 'B');
+    supersedeRule.on = null;
+    store.setItem(PREFIX + wsSupersede, '{broken');
+    edited(supersedePage, 'C');
+    assertEq('a change while the record is damaged supersedes the owed one', pendingTitle(wsSupersede), 'C');
+    assert('a page whose change to a damaged record is stored may leave', supersedePage.prksSetActiveNamedWorkspace(null));
+    store.setItem(PREFIX + wsSupersede, supersedeText);
+    assert('the repaired record settles', page().prksSettleNamedWorkspace(wsSupersede));
+    assertEq('the repaired record takes the newest change', namedTitle(wsSupersede), 'C');
+
+    const dupOwed = sharedPair('Copied while owed');
+    dupOwed.b.prksSetActiveNamedWorkspace(null);
+    dupOwed.ruleA.on = (k) => k === PREFIX + dupOwed.id;
+    edited(dupOwed.a, 'owed');
+    const dupCopy = dupOwed.b.prksDuplicateNamedWorkspace(dupOwed.id, 'Copy of owed');
+    assert('a copy of a workspace with a stored change is made', dupCopy.ok);
+    assertEq('the copy takes the stored change', namedTitle(dupCopy.workspace.id), 'owed');
+    assertEq('the source takes the stored change first', namedTitle(dupOwed.id), 'owed');
+
     const owner = sharedPair('Same layout updated');
     clock += 10;
     assert('another page updates with the same layout', owner.b.prksSaveNamedWorkspace('', titled(liveA, 'base'), { id: owner.id }).ok);

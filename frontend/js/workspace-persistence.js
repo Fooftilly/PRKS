@@ -313,6 +313,11 @@
         if (typeof state !== 'object') {
             /* A damaged record cannot take the change, so a reload must not link it. */
             link.at = 0;
+            /* The change waits for the record to read again, as any change the record could not take. */
+            if (state === 'damaged' && !(owed && owed.id === link.id && sameLayout(owed.layout, layout))) {
+                owed = { id: link.id, archives: link.archives, at: nextAt(store, { id: link.id, savedAt: 0 }), layout: layout };
+                storePending(store, owed);
+            }
             return;
         }
         if (sameLayout(state.workspace, layout) && !(opening ? owed : newestObligation(store, link.id))) {
@@ -728,10 +733,14 @@
         notifyNamed();
     }
 
-    /** False while the linked workspace lacks the open layout. */
+    /** False while the linked workspace lacks the open layout and only this page holds it. */
     function syncActive() {
         prksFlushWorkspacePersistence();
-        return !currentLink() || !owed;
+        if (!currentLink() || !owed) return true;
+        /* A damaged record may never read again: its stored obligation outlives the page, which may leave. */
+        const store = getStorage();
+        const stored = store && readPending(store, owed.id);
+        return !!stored && namedState(store, owed.id) === 'damaged' && !newer(owed, stored);
     }
 
     function liveLayout() {
@@ -919,10 +928,13 @@
         const clean = model.normalizeWorkspaceName(name);
         if (!clean) return { ok: false, error: 'name_required' };
         if (nameTaken(opened.store, clean, null)) return { ok: false, error: 'name_taken' };
+        /* The source first takes the newest layout owed to it, so the copy and the source agree. */
+        if (!settle(opened.store, id)) return { ok: false, error: 'write_failed' };
+        const source = prksReadNamedWorkspace(id);
+        if (!source) return { ok: false, error: 'not_found' };
         const copyId = newNamedId(opened.store);
         if (!copyId) return { ok: false, error: 'write_failed' };
-        const newest = newestObligation(opened.store, id);
-        return writeNamed(opened.store, model.makeNamedWorkspace(copyId, clean, newest ? newest.layout : existing.workspace, Date.now()));
+        return writeNamed(opened.store, model.makeNamedWorkspace(copyId, clean, source.workspace, Date.now()));
     }
 
     /* Archive and delete end every link and obligation to the workspace; a leftover one no longer matches it. */

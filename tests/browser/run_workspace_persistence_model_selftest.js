@@ -190,7 +190,8 @@ function runSequence(seed, steps) {
     }
     function expected(w, onlyFrom) {
         const open = openAttempts(w, onlyFrom);
-        return open.length ? open.map((a) => a.title) : [w.base];
+        if (!open.length) return [w.base];
+        return open.map((a) => a.title).concat(open.filter((a) => a.blind).map((a) => a.blind));
     }
     const holds = (w, want) => want.includes(title(w.id));
     let seq = 0;
@@ -221,9 +222,12 @@ function runSequence(seed, steps) {
     }
     /** `before` is what was stored when the page made the attempt; one stored once and since overwritten is not seen. */
     function attempt(page, w, before) {
-        const now = before;
+        /* A damaged record shows its page nothing. */
+        const now = w.damaged ? Object.assign({}, before, { record: null }) : before;
         const sees = w.attempts.filter((a) => a.page === page || ['record', 'pending', 'hint'].some((k) => isAttempt(a, now[k])));
-        w.attempts.push({ title: page.live.tabs[0].title, seq: ++seq, page: page, storable: !failing(page, 'pending'), at: null, sees: sees });
+        /* Blind to a damaged record's time, the attempt may be older than the layout it holds once repaired. */
+        const blind = w.damaged && before.record ? before.record.title : null;
+        w.attempts.push({ title: page.live.tabs[0].title, seq: ++seq, page: page, storable: !failing(page, 'pending'), at: null, sees: sees, blind: blind });
     }
 
     function edit(page, title) {
@@ -234,7 +238,7 @@ function runSequence(seed, steps) {
         page.ctx.prksScheduleWorkspacePersistence(page.live);
         page.ctx.prksFlushWorkspacePersistence();
         const w = page.link && ws[page.link];
-        if (live(w) && !w.damaged) attempt(page, w, w === linkedTo ? before : storedAts(w.id));
+        if (live(w)) attempt(page, w, w === linkedTo ? before : storedAts(w.id));
     }
 
     function endWorkspace(w) {
@@ -356,6 +360,7 @@ function runSequence(seed, steps) {
             const copy = title(result.workspace.id);
             const known = expected(w, storedBy(w, ats, page));
             check('a copy takes the newest known layout', known.includes(copy), copy + ' != ' + known);
+            check('the source holds the layout its copy took', title(w.id) === copy, title(w.id) + ' != ' + copy);
             ws[result.workspace.id] = { id: result.workspace.id, base: copy, attempts: [], gen: 0 };
         },
         close(page) {
@@ -386,7 +391,7 @@ function runSequence(seed, steps) {
                     const reopened = page.link === w.id && page.live.tabs[0].title === a.title;
                     const kept = stored(a) || reopened;
                     /* Only the newest change is checked: an older one may have lost to a concurrent change. */
-                    if (!kept && a === newest && open.includes(a) && a.storable && live(w) && !w.damaged) {
+                    if (!kept && a === newest && open.includes(a) && !a.blind && a.storable && live(w) && !w.damaged) {
                         check('a closed page keeps its stored change', false, w.id + ' ' + a.title);
                     }
                     if (!kept) w.attempts.splice(w.attempts.indexOf(a), 1);
@@ -555,9 +560,18 @@ function runSequence(seed, steps) {
     });
 }
 
-const SEQUENCES = Number(process.env.PRKS_MODEL_SEQUENCES || 400);
-const STEPS = Number(process.env.PRKS_MODEL_STEPS || 80);
-const FIRST = Number(process.env.PRKS_MODEL_SEED || 1);
+function setting(name, fallback, min) {
+    const raw = process.env[name];
+    const value = raw === undefined || raw === '' ? fallback : Number(raw);
+    if (!Number.isSafeInteger(value) || value < min) {
+        console.error(name + ' must be an integer of at least ' + min + ', got ' + JSON.stringify(raw));
+        process.exit(2);
+    }
+    return value;
+}
+const SEQUENCES = setting('PRKS_MODEL_SEQUENCES', 400, 1);
+const STEPS = setting('PRKS_MODEL_STEPS', 80, 1);
+const FIRST = setting('PRKS_MODEL_SEED', 1, 0);
 for (let s = FIRST; s < FIRST + SEQUENCES; s++) runSequence(s, STEPS);
 
 failures.forEach((f) => console.log('FAIL  ' + f));

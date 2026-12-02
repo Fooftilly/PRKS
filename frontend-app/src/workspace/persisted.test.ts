@@ -239,6 +239,7 @@ describe('named workspaces', () => {
 
   it('round-trips the archive count and omits it at zero', () => {
     const counted = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, false, 2)
+    expect(JSON.parse(JSON.stringify(counted)).archives).toBe(2)
     expect(parseNamedWorkspace(JSON.parse(JSON.stringify(counted)))).toEqual({ ok: true, value: counted })
     expect('archives' in makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1)).toBe(false)
   })
