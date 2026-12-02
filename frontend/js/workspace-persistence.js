@@ -561,13 +561,14 @@
      * Either way the saved workspace becomes the active one that later changes save to.
      */
     function prksSaveNamedWorkspace(name, state, options) {
-        prksFlushWorkspacePersistence();
         const opened = namedStoreOr();
         if (opened.error) return opened.error;
         const store = opened.store;
+        const updateId = options && options.id;
+        /* Linking another workspace must not drop changes the open one could not save. */
+        if (!syncActive(store) && updateId !== activeId) return { ok: false, error: 'write_failed' };
         const layout = prksValidateWorkspaceSnapshot(prksSerializeWorkspaceSnapshot(state));
         if (!layout) return { ok: false, error: 'not_persistable' };
-        const updateId = options && options.id;
         if (updateId) {
             const existing = prksReadNamedWorkspace(updateId);
             if (!existing) return { ok: false, error: 'not_found' };

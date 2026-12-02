@@ -1361,6 +1361,35 @@ async function run() {
     pageSave.prksSetActiveNamedWorkspace(null);
     pageSave.prksDeleteNamedWorkspace(stuck.workspace.id);
 
+    /* Saving as another workspace after a failed write saves the open one first, or refuses. */
+    const pageAs = page();
+    let asFull = false;
+    const asStore = Object.create(store);
+    asStore.setItem = function (k, v) {
+        if (asFull) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageAs.localStorage = asStore;
+    let asLive = liveC;
+    pageAs.prksWorkspaceSnapshot = function () { return asLive; };
+    pageAs.prksLoadWorkspaceSnapshot();
+    pageAs.prksSetActiveNamedWorkspace(wsA);
+    asFull = true;
+    asLive = liveB;
+    pageAs.prksScheduleWorkspacePersistence(liveB);
+    pageAs.prksFlushWorkspacePersistence();
+    assertEq('save as another refuses while the open workspace cannot be saved',
+        pageAs.prksSaveNamedWorkspace('Other', liveB).error, 'write_failed');
+    assertEq('a refused save as keeps the link', pageAs.prksActiveNamedWorkspaceId(), wsA);
+    asFull = false;
+    const other = pageAs.prksSaveNamedWorkspace('Other', liveB);
+    assert('save as after recovery ok', other.ok);
+    assertEq('save as after recovery kept the open workspace\'s layout',
+        JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/recent');
+    assertEq('save as links the new workspace', pageAs.prksActiveNamedWorkspaceId(), other.workspace.id);
+    pageAs.prksSetActiveNamedWorkspace(null);
+    pageAs.prksDeleteNamedWorkspace(other.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
