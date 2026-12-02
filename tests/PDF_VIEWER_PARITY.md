@@ -62,6 +62,7 @@ Comma-separated tokens are allowed. Future viewer changes that keep, drop, or re
 | Native page ghost-drag suppressed | KEEP | browser:no-native-drag, playwright:no-native-drag |
 | Ctrl/Cmd+wheel zoom | PRKS_REPLACEMENT | python:wheel-zoom |
 | Generic EmbedPDF search UI | INTENTIONALLY_REMOVED | — |
+| Document outline | PRKS_REPLACEMENT | python:pdf-outline-model, manual:outline-panel |
 | Viewer thumbnail/sidebar panel | INTENTIONALLY_REMOVED | — |
 | Generic EmbedPDF comments panel | INTENTIONALLY_REMOVED | — |
 | Annotation style picker | INTENTIONALLY_REMOVED | — |

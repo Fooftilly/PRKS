@@ -11,6 +11,7 @@ from tests.acting_context import current_context
 
 REPO = Path(__file__).resolve().parents[2]
 MINIMAL_PDF = REPO / "tests" / "browser" / "assets" / "minimal.pdf"
+OUTLINE_PDF = REPO / "tests" / "browser" / "assets" / "outline.pdf"
 
 WORK_A_TITLE = "E2E Research Work"
 WORK_B_TITLE = "E2E Related Work"
@@ -231,6 +232,14 @@ def seed_imported_highlight_library(storage_root: str) -> dict:
     ids = seed_library(storage_root, prepare_related_pdf=_add_imported_highlight)
     ids["imported_highlight_comment"] = IMPORTED_HIGHLIGHT_COMMENT
     return ids
+
+
+def seed_outline_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF has a nested outline. Work A's has none."""
+    return seed_library(
+        storage_root,
+        prepare_related_pdf=lambda path: shutil.copy2(str(OUTLINE_PDF), path),
+    )
 
 
 def seed_graph_context_library(storage_root: str) -> dict:

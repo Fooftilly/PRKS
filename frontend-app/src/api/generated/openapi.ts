@@ -3853,6 +3853,11 @@ export interface components {
              * @description The first 200 characters.
              */
             excerpt: string;
+            /**
+             * Text
+             * @description The whole note, so the two can be compared before choosing.
+             */
+            text: string;
         };
         MergeNotes: {
             source: components["schemas"]["MergeNote"];

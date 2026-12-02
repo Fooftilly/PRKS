@@ -170,11 +170,11 @@
       "runtime_files": [
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.js",
-          "sha256": "654778f0f9d5696347bf4f2a6831bb3140c508736683db9a712f4dbadc9ba63e"
+          "sha256": "906d0b3d11b5001628a24f38dd449e286a4a6257282b98da5078a4227b1c46fb"
         },
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.css",
-          "sha256": "3d395c587778d5e82960cc0317c08769757171df9be009b5ebd855eeb39ca418"
+          "sha256": "4fbdbc0140d7fd7f649b344a400786129702257ec906624668103e61d02e9a6f"
         },
         {
           "path": "/vendor/prks-pdf-viewer/pdfium.wasm",
@@ -233,7 +233,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "8c4f375e4e4a13ef9cb886a08f172cd876ada678a9d77b7821c2e23e69776ce5"
+          "sha256": "31136b82d25a8b10e34d54af95004d481a05379a38fccea0927cb83b2bfabde0"
         }
       ],
       "source_category": "npm:frontend-app",
