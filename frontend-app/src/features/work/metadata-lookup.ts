@@ -35,22 +35,41 @@ export function lookupFormValue(field: LookupField, value: string): string {
 }
 
 type DateParts = [number, number?, number?]
+/** The years a Year field spans, and the month and day when it names one. */
+interface YearSpan { from: number, to: number, month?: number, day?: number }
 
 /*
  * The Year forms csl_format.py reads as a date. A padded month, or a day, makes
- * YYYY-M(-D) an ISO date; 1998-9 and 2019-20 are ranges and stay unread.
+ * YYYY-M(-D) an ISO date, read first; 2019-20 and 1998-9 are ranges of years.
  */
 const YEAR_ISO_RE = /^(\d{4})-(?:(0[1-9]|1[0-2])|(0?[1-9]|1[0-2])-(\d{1,2}))$/
 const YEAR_ERA_RE = /^(\d{1,4})(?:\s*(BCE|BC|CE|AD))?$/i
+const YEAR_RANGE_RE = /^(\d{1,4})\s*[-–—/]\s*(\d{1,4})$/
 
-function yearParts(value: string): DateParts | null {
+function yearSpan(value: string): YearSpan | null {
   const iso = YEAR_ISO_RE.exec(value)
-  if (iso) return iso[2] ? [Number(iso[1]), Number(iso[2])] : [Number(iso[1]), Number(iso[3]), Number(iso[4])]
+  if (iso) {
+    const year = Number(iso[1])
+    return iso[2] ? { from: year, to: year, month: Number(iso[2]) } : { from: year, to: year, month: Number(iso[3]), day: Number(iso[4]) }
+  }
   const era = YEAR_ERA_RE.exec(value)
-  if (!era) return null
-  const year = Number(era[1])
-  // As in CSL, a year before the common era is negative.
-  return [era[2] && /^BC/i.test(era[2]) ? -year : year]
+  if (era) {
+    // As in CSL, a year before the common era is negative.
+    const year = era[2] && /^BC/i.test(era[2]) ? -Number(era[1]) : Number(era[1])
+    return { from: year, to: year }
+  }
+  const range = YEAR_RANGE_RE.exec(value)
+  if (!range) return null
+  const from = Number(range[1])
+  let to = Number(range[2])
+  const digits = (range[2] as string).length
+  if (digits < (range[1] as string).length) {
+    // An abbreviated end is the first year after the start that ends in those digits: 1998-99 is 1999, 1999-00 is 2000.
+    const step = 10 ** digits
+    to = from - (from % step) + to
+    if (to <= from) to += step
+  }
+  return to > from ? { from, to } : null
 }
 
 /** Published Date holds dd/mm/yyyy, or YYYY-MM-DD from a lookup. */
@@ -63,10 +82,13 @@ function publishedParts(value: string): DateParts | null {
 
 /** A value PRKS cannot read is no evidence of a disagreement, so only readable parts are compared. */
 function datesAgree(year: string, date: string): boolean {
-  const a = yearParts(year)
-  const b = publishedParts(date)
-  if (!a || !b) return true
-  return a.every((part, index) => part === undefined || b[index] === undefined || part === b[index])
+  const span = yearSpan(year)
+  const parts = publishedParts(date)
+  if (!span || !parts) return true
+  const [onYear, onMonth, onDay] = parts
+  if (onYear < span.from || onYear > span.to) return false
+  if (span.month !== undefined && onMonth !== undefined && span.month !== onMonth) return false
+  return span.day === undefined || onDay === undefined || span.day === onDay
 }
 
 /** Year and Published Date after Copy, when the chosen rows leave them disagreeing. */

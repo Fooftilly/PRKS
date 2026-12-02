@@ -79,6 +79,26 @@ describe('lookupRows', () => {
     expect(preselected(lookupRows(early, { year: '950 BCE', published_date: '' }, both))).toEqual([])
   })
 
+  it('reads a Year range with the citation rules for an abbreviated end', () => {
+    const DATE_ONLY = { title: 'T', doc_type: 'article', published_date: '2020-05-07' }
+    const guard = (year: string) => {
+      const current = { year, published_date: '' }
+      const rows = lookupRows(DATE_ONLY, current, ['published_date'])
+      return { preselected: preselected(rows), conflict: lookupDateConflict(rows, new Set(['published_date']), current) }
+    }
+    for (const year of ['1914/1918', '1998-99', '2021-22', '2010 - 2019', '2021–2025', '1999-00']) {
+      expect(guard(year), year).toEqual({ preselected: [], conflict: { year, published_date: '07/05/2020' } })
+    }
+    for (const year of ['2019-20', '2019–2020', '2020/2021', '2018-2', '2015-25']) {
+      expect(guard(year), year).toEqual({ preselected: ['published_date'], conflict: null })
+    }
+    // A padded month is May 2020, not the range 2020 to 2105.
+    expect(guard('2020-05').conflict).toBeNull()
+    expect(guard('2020-06').conflict).toEqual({ year: '2020-06', published_date: '07/05/2020' })
+    // An end that is not after the start is no range, so nothing is read.
+    expect(guard('2021-2021').conflict).toBeNull()
+  })
+
   it('names the Year and date a choice would leave disagreeing', () => {
     const current = { year: '2021', published_date: '' }
     const rows = lookupRows(DATED, current, ['year', 'published_date'])
@@ -222,6 +242,22 @@ describe('MetadataLookup', () => {
       await date.setValue(true)
       expect(wrapper.get('[data-metadata-lookup-conflict]').text()).toContain(`Year ${year} and Published Date 02/01/2009`)
       expect(wrapper.get('[data-metadata-lookup-apply]').attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+    }
+  })
+
+  it('holds Copy for a found date outside a Year range, and copies one inside it', async () => {
+    for (const [year, inside] of [['1914/1918', false], ['2007-8', false], ['2008-9', true], ['2009/2010', true]] as const) {
+      vi.stubGlobal('fetch', vi.fn(async () => answer(200, FOUND)))
+      const wrapper = mountLookup({ year, published_date: '' }, ['published_date'])
+      await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+      await flushPromises()
+      const date = wrapper.get('[data-metadata-lookup-field="published_date"] input')
+      expect((date.element as HTMLInputElement).checked, year).toBe(inside)
+      await date.setValue(true)
+      expect(wrapper.find('[data-metadata-lookup-conflict]').exists(), year).toBe(!inside)
+      await wrapper.get('[data-metadata-lookup-apply]').trigger('click')
+      expect(wrapper.emitted('apply'), year).toEqual(inside ? [[{ published_date: '02/01/2009' }]] : undefined)
       wrapper.unmount()
     }
   })
