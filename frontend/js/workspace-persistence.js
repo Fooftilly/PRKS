@@ -179,7 +179,10 @@
         /* With autosave writes failing, the stored layout is not the open one; the link waits for it. */
         linkUnsaved = !!activeId && persistDisabled;
         try {
-            if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, linkText(activeId, layoutTag(lastWritten)));
+            if (activeId && !persistDisabled) {
+                if (!settleStoredDebt(store, activeId)) throw new Error('owed');
+                store.setItem(ACTIVE_KEY, linkText(activeId, layoutTag(lastWritten)));
+            }
             else dropOwnLink(store, activeId || outgoing, activeId ? activeEnded : outgoingArchives);
             linkSeen = null;
             owedPublished = activeStale && !!activeId && !persistDisabled;
@@ -222,10 +225,11 @@
         }
     }
 
-    function storeOwed(store) {
+    /** `tag` names the layout this page just saved or failed to save; another layout's mark stays. */
+    function storeOwed(store, tag) {
         try {
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
-            if (!link || !sameLink(link, activeId, activeEnded) || !!link.owed === activeStale) return;
+            if (!link || !sameLink(link, activeId, activeEnded) || link.layout !== tag || !!link.owed === activeStale) return;
             const text = linkText(link.id, link.layout);
             store.setItem(ACTIVE_KEY, text);
             owedPublished = activeStale;
@@ -361,6 +365,7 @@
             return;
         }
         try {
+            if (!settleStoredDebt(store, prksActiveNamedWorkspaceId())) throw new Error('owed');
             store.setItem(STORAGE_KEY, text);
             lastWritten = text;
         } catch (_e) {
@@ -429,6 +434,38 @@
         }
     }
 
+    /**
+     * Saves the layout another tab owes its workspace before anything replaces the shared autosave or link.
+     * A debt to `skipId` is left: this page writes that workspace itself. False when the owed layout could not be saved.
+     */
+    function settleStoredDebt(store, skipId) {
+        let link = null;
+        try {
+            link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
+        } catch (_e) {
+            return true;
+        }
+        if (!link || link.owed !== true || link.id === skipId) return true;
+        const layout = owedLayout(store, link.id);
+        const record = layout && readNamedRaw(store, namedKey(link.id));
+        if (!record || record.archived) return true;
+        if (!sameLayout(record.workspace, layout) &&
+            !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now(), false, record.archives || 0)).ok) {
+            return false;
+        }
+        delete link.owed;
+        try {
+            store.setItem(ACTIVE_KEY, JSON.stringify(link));
+        } catch (_e) {}
+        return true;
+    }
+
+    /** False when a layout another tab owes a workspace could not be saved. */
+    function prksSettleOwedWorkspaces() {
+        const store = getStorage();
+        return !store || settleStoredDebt(store, null);
+    }
+
     /* An archived or deleted workspace ends every tab's link to it, whoever wrote the layout. */
     function endLinksTo(store, id) {
         if (prksActiveNamedWorkspaceId() === id) setActive(store, null);
@@ -466,7 +503,7 @@
         activeStale = !sameLayout(record.workspace, layout) &&
             !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now(), false, record.archives || 0)).ok;
         if (!activeStale) owedPublished = false;
-        if (was !== activeStale) storeOwed(store);
+        if (was !== activeStale) storeOwed(store, layoutTag(JSON.stringify(layout)));
     }
 
     function clearTimer() {
@@ -614,7 +651,7 @@
         if (next && lastWritten) {
             /* The link must sit beside this page's layout, not one another page wrote since. */
             try {
-                if (store.getItem(STORAGE_KEY) !== lastWritten) store.setItem(STORAGE_KEY, lastWritten);
+                if (store.getItem(STORAGE_KEY) !== lastWritten && settleStoredDebt(store, next)) store.setItem(STORAGE_KEY, lastWritten);
             } catch (_e) {}
         }
         storeActive(store, outgoing, outgoingArchives);
@@ -892,6 +929,7 @@
         prksClearWorkspaceSnapshot: prksClearWorkspaceSnapshot,
         prksListNamedWorkspaces: prksListNamedWorkspaces,
         prksReadNamedWorkspace: prksReadNamedWorkspace,
+        prksSettleOwedWorkspaces: prksSettleOwedWorkspaces,
         prksSaveNamedWorkspace: prksSaveNamedWorkspace,
         prksRenameNamedWorkspace: prksRenameNamedWorkspace,
         prksDuplicateNamedWorkspace: prksDuplicateNamedWorkspace,

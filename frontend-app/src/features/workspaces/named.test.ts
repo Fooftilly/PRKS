@@ -51,6 +51,7 @@ function deps(overrides: Partial<SwitchDeps> = {}, startActive: string | null = 
       return true
     },
     read: () => makeNamedWorkspace('ws-abcd12', 'Thesis', layout, 1),
+    settleOwed: () => true,
     missingRoutes: async () => [],
     apply: async (next) => {
       applied.push(next)
@@ -132,6 +133,33 @@ describe('switchToNamedWorkspace', () => {
     })
     await switchToNamedWorkspace('ws-abcd12', d)
     expect(calls.at(-1)).toEqual(['ws-abcd12', undefined])
+  })
+
+  it('opens nothing while a layout another tab owes cannot be saved', async () => {
+    const apply = vi.fn(async () => true)
+    const d = deps({ apply, settleOwed: () => false })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'unsaved' })
+    expect(apply).not.toHaveBeenCalled()
+    expect(d.notices).toEqual([
+      '“Thesis” was not opened: changes another tab made could not be saved. The browser’s local storage may be full.',
+    ])
+    expect(d.active).toEqual(['ws-before'])
+  })
+
+  it('reads the workspace after settling layouts other tabs owe', async () => {
+    const order: string[] = []
+    const d = deps({
+      settleOwed: () => {
+        order.push('settle')
+        return true
+      },
+      read: () => {
+        order.push('read')
+        return makeNamedWorkspace('ws-abcd12', 'Thesis', layout, 1)
+      },
+    })
+    await switchToNamedWorkspace('ws-abcd12', d)
+    expect(order.slice(0, 2)).toEqual(['settle', 'read'])
   })
 
   it('opens nothing while the open workspace holds changes it could not save', async () => {

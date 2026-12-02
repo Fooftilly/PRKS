@@ -97,6 +97,7 @@ beforeEach(() => {
   readNamed = vi.fn((_id: string) => null)
   switchDeps = {
     read: readNamed,
+    settleOwed: () => true,
     missingRoutes: async () => [],
     apply: async () => true,
     notice: () => {},

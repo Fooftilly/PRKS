@@ -1992,6 +1992,106 @@ async function run() {
         JSON.parse(store.getItem(PREFIX + ogId)).workspace.tabs[0].title, 'Updated after restore');
     pageOgA.prksDeleteNamedWorkspace(ogId);
 
+    function titled(base, title) {
+        const copy = JSON.parse(JSON.stringify(base));
+        copy.tabs[0].title = title;
+        return copy;
+    }
+    function namedTitle(id) {
+        return JSON.parse(store.getItem(PREFIX + id)).workspace.tabs[0].title;
+    }
+    function failingPage(rule) {
+        const ctx = page();
+        const st = Object.create(store);
+        st.setItem = function (k, v) {
+            if (rule.on && rule.on(k)) throw new Error('quota');
+            return store.setItem(k, v);
+        };
+        ctx.localStorage = st;
+        return ctx;
+    }
+
+    /* Another workspace's write first saves the layout a tab owes its own workspace. */
+    const owA = { on: null };
+    const pageOwA = failingPage(owA);
+    pageOwA.prksLoadWorkspaceSnapshot();
+    pageOwA.prksScheduleWorkspacePersistence(liveB);
+    pageOwA.prksFlushWorkspacePersistence();
+    const owW = pageOwA.prksSaveNamedWorkspace('Owed W', liveB).workspace.id;
+    const owX = pageOwA.prksSaveNamedWorkspace('Other X', liveC).workspace.id;
+    pageOwA.prksSetActiveNamedWorkspace(owW);
+    const owB = { on: null };
+    const pageOwB = failingPage(owB);
+    pageOwB.prksLoadWorkspaceSnapshot();
+    pageOwB.prksSetActiveNamedWorkspace(owX);
+    owA.on = function (k) { return k === PREFIX + owW; };
+    pageOwA.prksScheduleWorkspacePersistence(titled(liveB, 'Owed .6'));
+    pageOwA.prksFlushWorkspacePersistence();
+    assert('the failed save is owed', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    owB.on = function (k) { return k === PREFIX + owW; };
+    pageOwB.prksScheduleWorkspacePersistence(titled(liveC, 'X .7'));
+    pageOwB.prksFlushWorkspacePersistence();
+    assertEq('a write that cannot settle the debt keeps the owed link', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).id, owW);
+    assertEq('the owed layout stays in the autosave', JSON.parse(store.getItem(persist.PRKS_WORKSPACE_PERSISTENCE_KEY)).tabs[0].title, 'Owed .6');
+    owA.on = null;
+    owB.on = null;
+    pageOwB.prksScheduleWorkspacePersistence(titled(liveC, 'X .8'));
+    pageOwB.prksFlushWorkspacePersistence();
+    assertEq('another workspace\'s write saves the owed layout first', namedTitle(owW), 'Owed .6');
+    assertEq('the other workspace saves its own change', namedTitle(owX), 'X .8');
+    assert('the first tab may leave', pageOwA.prksSetActiveNamedWorkspace(null));
+    assertEq('the owed workspace keeps the owed layout', namedTitle(owW), 'Owed .6');
+
+    /* Opening a workspace first saves the layout another tab owes it. */
+    pageOwA.prksSetActiveNamedWorkspace(owW);
+    pageOwB.prksSetActiveNamedWorkspace(owX);
+    owA.on = function (k) { return k === PREFIX + owW; };
+    pageOwA.prksScheduleWorkspacePersistence(titled(liveB, 'Owed .9'));
+    pageOwA.prksFlushWorkspacePersistence();
+    owB.on = function (k) { return k === PREFIX + owW; };
+    assert('opening refuses while the owed layout cannot be saved', !pageOwB.prksSettleOwedWorkspaces());
+    owA.on = null;
+    owB.on = null;
+    assert('opening settles once storage recovers', pageOwB.prksSettleOwedWorkspaces());
+    assertEq('the workspace to open holds the owed layout', pageOwB.prksReadNamedWorkspace(owW).workspace.tabs[0].title, 'Owed .9');
+    pageOwA.prksSetActiveNamedWorkspace(null);
+    pageOwB.prksSetActiveNamedWorkspace(null);
+
+    /* Saving this tab's layout never clears another layout's debt to the same workspace. */
+    const sdA = { on: null };
+    const pageSdA = failingPage(sdA);
+    pageSdA.prksLoadWorkspaceSnapshot();
+    pageSdA.prksSetActiveNamedWorkspace(owW);
+    pageSdA.prksScheduleWorkspacePersistence(titled(liveB, 'Shared .5'));
+    pageSdA.prksFlushWorkspacePersistence();
+    const sdB = { on: null };
+    const pageSdB = failingPage(sdB);
+    pageSdB.prksLoadWorkspaceSnapshot();
+    assertEq('both tabs link the workspace', pageSdB.prksActiveNamedWorkspaceId(), owW);
+    let sdLive = titled(liveB, 'A .6');
+    pageSdA.prksWorkspaceSnapshot = function () { return sdLive; };
+    sdA.on = function (k) { return k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY; };
+    pageSdA.prksScheduleWorkspacePersistence(sdLive);
+    pageSdA.prksFlushWorkspacePersistence();
+    sdB.on = function (k) { return k.indexOf(PREFIX) === 0; };
+    pageSdB.prksScheduleWorkspacePersistence(titled(liveB, 'B .7'));
+    pageSdB.prksFlushWorkspacePersistence();
+    sdB.on = null;
+    assert('the second tab\'s layout is owed', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    assert('the first tab leaves after saving its layout', pageSdA.prksSetActiveNamedWorkspace(null));
+    assertEq('the first tab saved its live layout', namedTitle(owW), 'A .6');
+    assert('the second tab\'s debt stays marked', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    const pageSdC = page();
+    const sdRestored = pageSdC.prksLoadWorkspaceSnapshot();
+    assertEq('a new page links the owed layout', pageSdC.prksActiveNamedWorkspaceId(), owW);
+    pageSdC.prksScheduleWorkspacePersistence(sdRestored);
+    pageSdC.prksFlushWorkspacePersistence();
+    assertEq('the new page saves the owed layout', namedTitle(owW), 'B .7');
+    pageSdC.prksSetActiveNamedWorkspace(null);
+    pageSdB.prksSetActiveNamedWorkspace(null);
+    pageOwA.prksDeleteNamedWorkspace(owW);
+    pageOwA.prksDeleteNamedWorkspace(owX);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
