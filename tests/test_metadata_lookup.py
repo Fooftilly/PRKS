@@ -11,13 +11,18 @@ from __future__ import annotations
 import ast
 import http.client
 import io
+import json
+import socket
+import threading
+import time
 import unittest
 import urllib.error
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from unittest import mock
 
 from backend.domain.works import lookup
+from backend.domain.works.csl_format import format_csl
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FIXTURES = _ROOT / "tests" / "fixtures" / "metadata_lookup"
@@ -45,7 +50,7 @@ class LookupTests(unittest.TestCase):
             "service": {"name": "Crossref", "host": "api.crossref.org"},
             "fields": {"title": "Measured measurement", "doc_type": "article", "author_text": "Aspelmeyer, Markus",
                        "journal": "Nature Physics", "publisher": "Springer Science and Business Media LLC",
-                       "volume": "5", "issue": "1", "pages": "11-12", "year": "2009"},
+                       "volume": "5", "issue": "1", "pages": "11-12", "year": "2009-01"},
         })
 
     def test_a_crossref_book(self) -> None:
@@ -73,8 +78,8 @@ class LookupTests(unittest.TestCase):
                   b' "issued": {"date-parts": [[2020, 2, 30]]},'
                   b' "abstract": "<jats:p>One &amp; <jats:italic>two</jats:italic></jats:p>"}}')
         fields = lookup.lookup("doi", "10.1/x", lambda url: answer)["fields"]
-        self.assertEqual(fields, {"title": "T: S", "doc_type": "incollection", "author_text": "Doe, Jane; A Group",
-                                  "abstract": "One & two", "year": "2020"})
+        self.assertEqual(fields, {"title": "T: S", "doc_type": "incollection", "author_text": "Doe, Jane; A Group,",
+                                  "abstract": "One & two", "year": "2020-02"})
         answer = b'{"message": {"title": ["T"], "issued": {"date-parts": [[2020, 2, 3]]}}}'
         self.assertEqual(lookup.lookup("doi", "10.1/x", lambda url: answer)["fields"]["published_date"], "2020-02-03")
 
@@ -84,6 +89,49 @@ class LookupTests(unittest.TestCase):
                   b' "container-title": ["J. <i>Chem</i> &amp; Phys."]}}')
         fields = lookup.lookup("doi", "10.1/x", lambda url: answer)["fields"]
         self.assertEqual((fields["title"], fields["journal"]), ("CO2 & climate: A new <view>", "J. Chem & Phys."))
+
+    def test_crossref_names_keep_their_parts(self) -> None:
+        # author_text reads "Family, Given" at the first comma and splits names at ";": a name
+        # of one part keeps a trailing comma, and a part holding "," or ";" leaves the authors out.
+        def authors(*people: dict[str, str]) -> Any:
+            answer = json.dumps({"message": {"title": ["T"], "author": list(people)}}).encode()
+            fields = lookup.lookup("doi", "10.1/x", lambda url: answer)["fields"]
+            return fields.get("author_text"), format_csl("W", fields, [], video=False).get("author")
+
+        self.assertEqual(authors({"family": "van der Waals"}, {"family": "Doe", "given": "Jane"}),
+                         ("van der Waals,; Doe, Jane", [{"family": "van der Waals"}, {"family": "Doe", "given": "Jane"}]))
+        self.assertEqual(authors({"name": "World Health Organization"}),
+                         ("World Health Organization,", [{"family": "World Health Organization"}]))
+        self.assertEqual(authors({"family": "Plato"}), ("Plato", [{"family": "Plato"}]))
+        for person in ({"family": "Smith, Jones", "given": "Jane"}, {"family": "Doe", "given": "Jane; Ann"},
+                       {"family": "R; D Institute"}, {"family": "Doe", "given": "Jane, Ann"}):
+            with self.subTest(person=person):
+                self.assertEqual(authors(person, {"family": "Doe", "given": "Jane"}), (None, None))
+
+    def test_open_library_names_and_places_keep_their_parts(self) -> None:
+        def book(authors: list[str], places: list[str]) -> Any:
+            record = {"title": "T", "authors": [{"name": n} for n in authors], "publish_places": [{"name": p} for p in places]}
+            answer = json.dumps({"ISBN:9780140328721": record}).encode()
+            fields = lookup.lookup("isbn", "0-14-032872-6", lambda url: answer)["fields"]
+            return fields.get("author_text"), fields.get("location"), format_csl("W", fields, [], video=False).get("author")
+
+        self.assertEqual(book(["Roald Dahl", "Dahl, Roald"], ["Paris; Texas", "London"]),
+                         ("Roald Dahl; Dahl, Roald", "London",
+                          [{"family": "Dahl", "given": "Roald"}, {"family": "Dahl", "given": "Roald"}]))
+        self.assertEqual(book(["Smith, Jr, John", "Roald Dahl"], []), (None, None, None))
+        self.assertEqual(book(["R; D Institute"], []), (None, None, None))
+
+    def test_crossref_month_is_the_year_field(self) -> None:
+        for parts, fields, issued in (([2020, 5], {"year": "2020-05"}, [2020, 5]),
+                                      ([2020, 5, 7], {"year": "2020", "published_date": "2020-05-07"}, [2020, 5, 7]),
+                                      ([2020, 2, 30], {"year": "2020-02"}, [2020, 2]),
+                                      ([2020, 13], {"year": "2020"}, [2020]),
+                                      ([2020], {"year": "2020"}, [2020])):
+            with self.subTest(parts=parts):
+                answer = json.dumps({"message": {"title": ["T"], "issued": {"date-parts": [parts]}}}).encode()
+                found = lookup.lookup("doi", "10.1/x", lambda url, answer=answer: answer)["fields"]
+                self.assertEqual({k: v for k, v in found.items() if k in ("year", "published_date")}, fields)
+                self.assertEqual(format_csl("W", found, [], video=False)["issued"], {"date-parts": [issued]})
 
     def test_nothing_found(self) -> None:
         for kind, value, fetch in (("doi", "10.1000/none", Recorded(None)),
@@ -125,6 +173,43 @@ class FetchTests(unittest.TestCase):
                     "file:///etc/passwd"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 lookup.fetch(url)
+
+    def test_a_trickling_answer_stops_at_the_deadline(self) -> None:
+        # Each byte arrives well inside the per-read timeout, so only a total deadline ends the read.
+        listener = socket.create_server(("127.0.0.1", 0))
+        address = listener.getsockname()
+
+        def trickle() -> None:
+            server, _ = listener.accept()
+            try:
+                server.recv(65536)
+                server.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n")
+                for _ in range(40):
+                    server.sendall(b" ")
+                    time.sleep(0.1)
+            except OSError:
+                pass
+            finally:
+                server.close()
+                listener.close()
+
+        class Plain(http.client.HTTPConnection):
+            """An HTTPS connection to Crossref that reaches this local server, in plain HTTP."""
+
+            def __init__(self, host: str, *, context: object = None, **kwargs: Any) -> None:
+                super().__init__(host, **kwargs)
+                self._create_connection = lambda _address, *args, **kw: socket.create_connection(address, *args, **kw)
+
+        thread = threading.Thread(target=trickle, daemon=True)
+        thread.start()
+        started = time.monotonic()
+        with mock.patch.object(lookup, "TIMEOUT_SECONDS", 0.5), \
+                mock.patch("http.client.HTTPSConnection", Plain), \
+                mock.patch("urllib.request.getproxies", return_value={}):
+            with self.assertRaises(OSError):
+                lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
+        self.assertLess(time.monotonic() - started, 2)
+        thread.join(5)
 
     def test_redirects_are_refused(self) -> None:
         handler = lookup._NoRedirect()
