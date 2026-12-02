@@ -230,6 +230,16 @@ class BibtexTests(unittest.TestCase):
         self.assertEqual([e.key for e in result.entries], ["b"])
         self.assertEqual([(e.number, e.line, e.key) for e in result.errors], [(1, 2, "a")])
 
+    def test_a_place_holding_a_semicolon_is_skipped(self) -> None:
+        # location is a "; " list, so "Paris; Texas" would come back as two places.
+        for name in ("location", "address"):
+            with self.subTest(name=name):
+                entry = only(parse_bibtex("@book{k, title={T}, %s={Paris; Texas and London}}" % name))
+                self.assertEqual((entry.fields["location"], entry.skipped), ("London", (name,)))
+                self.assertIn("  location = {London},\n", format_bibtex(entry.fields, [], {}, video=False))
+                entry = only(parse_bibtex("@book{k, title={T}, %s={Paris; Texas}}" % name))
+                self.assertEqual((entry.fields.get("location"), entry.skipped), (None, (name,)))
+
     def test_cr_and_crlf_end_lines_as_lf_does(self) -> None:
         for eol in ("\r", "\r\n"):
             with self.subTest(eol=repr(eol)):
@@ -350,13 +360,29 @@ class RisTests(unittest.TestCase):
         bib = only(parse_bibtex("@misc{k, title={T}, date={2020-05}}"))
         self.assertEqual(bib.fields["year"], "2020-05")
 
+    def test_da_only_makes_py_more_precise(self) -> None:
+        # Year and Published date come from one date: DA refines PY, and a DA that disagrees is skipped.
+        for dates, fields, skipped in (
+                ("PY  - 2020/05/07/\nDA  - 2020/06/08\n", {"year": "2020", "published_date": "2020-05-07"}, ("DA",)),
+                ("PY  - 2020\nDA  - 2021/05/07\n", {"year": "2020"}, ("DA",)),
+                ("PY  - 2020/05/07/\nDA  - 2020/06\n", {"year": "2020", "published_date": "2020-05-07"}, ("DA",)),
+                ("PY  - 2020/05/07/\nDA  - 2020/05\n", {"year": "2020", "published_date": "2020-05-07"}, ()),
+                ("PY  - 2020\nDA  - 2020/05/07\n", {"year": "2020", "published_date": "2020-05-07"}, ()),
+                ("PY  - 2020/05\nDA  - 2020/05/07\n", {"year": "2020", "published_date": "2020-05-07"}, ()),
+                ("DA  - 2020/05/07\n", {"year": "2020", "published_date": "2020-05-07"}, ()),
+                ("PY  - Spring 2020\nDA  - 2020/05/07\n", {"year": "Spring 2020"}, ("DA",)),
+                ("PY  - 2020\nDA  - Spring\n", {"year": "2020"}, ("DA",))):
+            with self.subTest(dates=dates):
+                entry = only(parse_ris("TY  - GEN\nTI  - T\n%sER  -\n" % dates))
+                self.assertEqual((entry.fields, entry.skipped), ({"title": "T", "doc_type": "misc", **fields}, skipped))
+
     def test_a_repeated_single_value_tag_keeps_one_value(self) -> None:
         # The same value under two tags is one value; a different one is listed as skipped.
         for tags, fields, skipped in (
                 ("PY  - 2020\nY1  - 2020\n", {"year": "2020"}, ()),
                 ("PY  - 2020\nY1  - 2021\n", {"year": "2020"}, ("Y1",)),
                 ("PY  - 2020\nPY  - 2021\n", {"year": "2020"}, ("PY",)),
-                ("DA  - 2020/05/07\nDA  - 2020/05/08\n", {"published_date": "2020-05-07"}, ("DA",)),
+                ("DA  - 2020/05/07\nDA  - 2020/05/08\n", {"year": "2020", "published_date": "2020-05-07"}, ("DA",)),
                 ("Y2  - 2024/01/02\nY2  - 2024/01/03\n", {"urldate": "2024-01-02"}, ("Y2",)),
                 ("JF  - Full\nJO  - Full\n", {"journal": "Full"}, ()),
                 ("JF  - Full\nJO  - Short\nJA  - Abbr\n", {"journal": "Full"}, ("JA", "JO")),
