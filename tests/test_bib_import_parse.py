@@ -67,6 +67,19 @@ class BibtexTests(unittest.TestCase):
         self.assertIn("  author = {van der Waals, and Doe, Jane},\n", exported)
         self.assertEqual(only(parse_bibtex(exported)).fields["author_text"], entry.fields["author_text"])
 
+    def test_one_tied_name_token_is_all_family_name(self) -> None:
+        # A tie joins words into one name token: BibTeX and Biber read it all as the family name.
+        for author, family in (("van~der~Waals", "van der Waals"), ("Jean~Paul", "Jean Paul")):
+            with self.subTest(author=author):
+                entry = only(parse_bibtex("@book{k, title={T}, author={%s}}" % author))
+                self.assertEqual(entry.fields["author_text"], family + ",")
+                self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"], [{"family": family}])
+                exported = format_bibtex(entry.fields, [], {}, video=False)
+                self.assertEqual(only(parse_bibtex(exported)).fields["author_text"], family + ",")
+        tied = only(parse_bibtex("@book{k, title={T}, author={Jean~Paul Sartre and Ludwig van~Beethoven}}"))
+        self.assertEqual(format_csl("W", tied.fields, [], video=False)["author"],
+                         [{"family": "Sartre", "given": "Jean Paul"}, {"family": "van Beethoven", "given": "Ludwig"}])
+
     def test_a_von_part_starts_the_family_name(self) -> None:
         # BibTeX reads "First von Last" with the family name from the first lowercase word;
         # author_text keeps it as "von Last, First" so a citation does not split at the last space.

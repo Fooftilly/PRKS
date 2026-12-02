@@ -370,7 +370,10 @@ def _bib_name(raw: str) -> Optional[str]:
         return ""
     if len(words) == 1:
         corporate = _group_end(raw, 0) == len(raw) - 1 and " " in text
-        return None if corporate or "," in text else text
+        if corporate or "," in text:
+            return None
+        # One token is all family name, even when ties (van~der~Waals) read as several words.
+        return f"{text}," if " " in text else text
     von = next((n for n, word in enumerate(words[:-1]) if _lowercase_word(word)), len(words) - 1)
     family = _tex_text(" ".join(words[von:]), keep_paragraphs=False)
     given = _tex_text(" ".join(words[:von]), keep_paragraphs=False)
