@@ -1785,6 +1785,26 @@ async function run() {
     pageArcB.prksSetActiveNamedWorkspace(null);
     pageArcA.prksDeleteNamedWorkspace(owedArc.workspace.id);
 
+    /* Restoring an archived workspace does not relink a tab that had it open. */
+    const pageRestA = page();
+    pageRestA.prksLoadWorkspaceSnapshot();
+    pageRestA.prksScheduleWorkspacePersistence(liveB);
+    pageRestA.prksFlushWorkspacePersistence();
+    const rest = pageRestA.prksSaveNamedWorkspace('Restore', liveB);
+    const pageRestB = page();
+    pageRestB.prksLoadWorkspaceSnapshot();
+    pageRestB.prksScheduleWorkspacePersistence(liveC);
+    pageRestB.prksFlushWorkspacePersistence();
+    assert('archive ok', pageRestA.prksSetNamedWorkspaceArchived(rest.workspace.id, true).ok);
+    assert('restore ok', pageRestA.prksSetNamedWorkspaceArchived(rest.workspace.id, false).ok);
+    const liveF = JSON.parse(JSON.stringify(liveC));
+    liveF.tabs[0].title = 'After restore';
+    pageRestB.prksScheduleWorkspacePersistence(liveF);
+    pageRestB.prksFlushWorkspacePersistence();
+    assertEq('a restored workspace keeps its saved layout', JSON.parse(store.getItem(PREFIX + rest.workspace.id)).workspace.tabs[0].title, liveC.tabs[0].title);
+    assertEq('the other tab is no longer linked', pageRestB.prksActiveNamedWorkspaceId(), null);
+    pageRestA.prksDeleteNamedWorkspace(rest.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

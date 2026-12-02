@@ -15,6 +15,8 @@
     const STORAGE_KEY = 'prks.workspace.v1';
     const NAMED_KEY_PREFIX = 'prks.workspace.named.v1:';
     const ACTIVE_KEY = 'prks.workspace.active.v1';
+    /* Counts archives per workspace id; a tab linked before an archive stays unlinked after Restore. */
+    const ENDED_KEY = 'prks.workspace.ended.v1';
     const DEBOUNCE_MS = 200;
 
     function loadWorkspaceModel() {
@@ -34,6 +36,7 @@
     let pagehideBound = false;
     let activeLoaded = false;
     let activeId = null;
+    let activeEnded = 0;
     /* The active workspace holds an older layout than the autosave because its last write failed. */
     let activeStale = false;
     /* The stored link records `activeStale`, so any tab may settle it. */
@@ -194,6 +197,7 @@
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
             if (namedState(store, link.id) === 'ended') return null;
+            activeEnded = endedCount(store, link.id);
             activeStale = link.owed === true;
             owedPublished = activeStale;
             return link.id;
@@ -417,10 +421,38 @@
         } catch (_e) {}
     }
 
+    function endedCounts(store) {
+        try {
+            const counts = JSON.parse(store.getItem(ENDED_KEY) || '{}');
+            return counts && typeof counts === 'object' && !Array.isArray(counts) ? counts : {};
+        } catch (_e) {
+            return {};
+        }
+    }
+
+    function endedCount(store, id) {
+        const count = endedCounts(store)[id];
+        return typeof count === 'number' ? count : 0;
+    }
+
+    function setEndedCount(store, id, count) {
+        const counts = endedCounts(store);
+        if ((counts[id] || 0) === count) return;
+        if (count) counts[id] = count;
+        else delete counts[id];
+        try {
+            store.setItem(ENDED_KEY, JSON.stringify(counts));
+        } catch (_e) {}
+    }
+
     /** The active workspace record, or null after ending a link to an archived or deleted one. */
     function activeRecord(store) {
         const id = prksActiveNamedWorkspaceId();
         if (!id) return null;
+        if (endedCount(store, id) !== activeEnded) {
+            setActive(store, null);
+            return null;
+        }
         const state = namedState(store, id);
         if (state === 'ended') endLinksTo(store, id);
         return typeof state === 'object' ? state : null;
@@ -570,6 +602,7 @@
         if (activeId === next) return;
         const outgoing = activeId;
         activeId = next;
+        activeEnded = next ? endedCount(store, next) : 0;
         activeStale = false;
         owedPublished = false;
         if (next && lastWritten) {
@@ -787,6 +820,7 @@
             return { ok: false, error: 'write_failed' };
         }
         endLinksTo(opened.store, id);
+        setEndedCount(opened.store, id, 0);
         notifyNamed();
         return { ok: true };
     }
@@ -805,7 +839,10 @@
                 ? model.makeNamedWorkspace(existing.id, existing.name, owed, Date.now(), true)
                 : model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived)
         );
-        if (result.ok && archived) endLinksTo(opened.store, id);
+        if (result.ok && archived) {
+            setEndedCount(opened.store, id, endedCount(opened.store, id) + 1);
+            endLinksTo(opened.store, id);
+        }
         return result;
     }
 
