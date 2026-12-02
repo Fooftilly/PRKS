@@ -310,7 +310,10 @@ def _bib_names(raw: str) -> Optional[list[str]]:
 def _bib_name(raw: str) -> Optional[str]:
     """One BibTeX name as ``author_text`` holds it, which reads ``Family, Given`` or
     splits ``Given Family`` at the last space. None for a corporate name, a suffix
-    part, a ``;``, or a braced family name whose given names hold a comma."""
+    part, a ``;``, or a family name whose given names hold a comma.
+
+    In ``First von Last`` the family name starts at the first lowercase word
+    (``Johannes Diderik van der Waals``), so it is stored as ``von Last, First``."""
     raw = raw.strip()
     text = _tex_text(raw, keep_paragraphs=False)
     if ";" in text or _top_level_commas(raw) > 1:
@@ -322,11 +325,21 @@ def _bib_name(raw: str) -> Optional[str]:
         return ""
     if len(words) == 1:
         return None if _group_end(raw, 0) == len(raw) - 1 and " " in text else text
-    family = _tex_text(words[-1], keep_paragraphs=False)
-    if " " not in family:
+    von = next((n for n, word in enumerate(words[:-1]) if _lowercase_word(word)), len(words) - 1)
+    family = _tex_text(" ".join(words[von:]), keep_paragraphs=False)
+    if von == 0 or " " not in family:
         return text
-    given = _tex_text(" ".join(words[:-1]), keep_paragraphs=False)
+    given = _tex_text(" ".join(words[:von]), keep_paragraphs=False)
     return None if "," in given else f"{family}, {given}"
+
+
+def _lowercase_word(word: str) -> bool:
+    """Whether a name word starts lowercase, as BibTeX reads a ``von`` word. A word that
+    opens with a brace group other than an accent command (``{van}``) has no case."""
+    if word.startswith("{") and not word.startswith("{\\"):
+        return False
+    letters = [c for c in _tex_text(word, keep_paragraphs=False) if c.isalpha()]
+    return bool(letters) and letters[0].islower()
 
 
 def _top_level_words(raw: str) -> list[str]:

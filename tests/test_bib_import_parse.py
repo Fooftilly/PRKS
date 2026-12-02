@@ -55,6 +55,21 @@ class BibtexTests(unittest.TestCase):
         })
         self.assertEqual(entry.skipped, ("keywords", "month"))
 
+    def test_a_von_part_starts_the_family_name(self) -> None:
+        # BibTeX reads "First von Last" with the family name from the first lowercase word;
+        # author_text keeps it as "von Last, First" so a citation does not split at the last space.
+        for written, stored in (("Johannes Diderik van der Waals", "van der Waals, Johannes Diderik"),
+                                ("Ludwig van Beethoven", "van Beethoven, Ludwig"),
+                                ("Charles Louis de la Vall{\\'e}e Poussin", "de la Vallée Poussin, Charles Louis"),
+                                ('J. {\\"u}ber Mensch', "über Mensch, J."),
+                                ("van der Waals, Johannes Diderik", "van der Waals, Johannes Diderik"),
+                                ("A {van} B", "A van B"), ("Jane Doe", "Jane Doe")):
+            with self.subTest(written=written):
+                entry = only(parse_bibtex("@book{k, title={T}, author={%s}}" % written))
+                self.assertEqual(entry.fields["author_text"], stored)
+                self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"][0]["family"],
+                                 stored.split(",")[0] if "," in stored else stored.rpartition(" ")[2])
+
     def test_an_author_list_author_text_cannot_hold_is_skipped(self) -> None:
         # author_text holds "Family, Given" names: CSL would cite "World Health" "Organization",
         # or the given name "Jr, John".
@@ -78,8 +93,7 @@ class BibtexTests(unittest.TestCase):
         # author_text splits "Given Family" at the last space, so CSL would cite family "M\u00e1rquez".
         for author, stored, family, given in (
                 ("Gabriel {Garc{\\'i}a M{\\'a}rquez}", "Garc\u00eda M\u00e1rquez, Gabriel", "Garc\u00eda M\u00e1rquez", "Gabriel"),
-                ("{Mary Ann} Smith", "Mary Ann Smith", "Smith", "Mary Ann"),
-                ("Ludwig van Beethoven", "Ludwig van Beethoven", "Beethoven", "Ludwig van")):
+                ("{Mary Ann} Smith", "Mary Ann Smith", "Smith", "Mary Ann")):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{k, title = {T}, author = {%s}}" % author))
                 self.assertEqual(entry.fields["author_text"], stored)
@@ -321,9 +335,18 @@ _AND_WORD = re.compile(r"(?<!\S)and(?!\S)", re.IGNORECASE)
 def _personal(name: str) -> bool:
     """A name the export writes as a personal name. It braces a whole name that holds
     "and" (a corporate name to BibTeX) and keeps a third comma part (a suffix);
-    the import skips both (``test_names_the_export_writes_as_corporate_or_with_a_suffix``)."""
+    the import skips both (``test_names_the_export_writes_as_corporate_or_with_a_suffix``).
+    It also writes "Given Family" as stored, so a lowercase middle word starts BibTeX's
+    family name (``test_a_von_part_starts_the_family_name``)."""
     whole_braced = "," not in name and " " in name and bool(_AND_WORD.search(name))
-    return ";" not in name and name.strip().lower() != "others" and name.count(",") < 2 and not whole_braced
+    von = "," not in name and any(_starts_lowercase(word) for word in name.split()[1:-1])
+    return (";" not in name and name.strip().lower() != "others" and name.count(",") < 2
+            and not whole_braced and not von)
+
+
+def _starts_lowercase(word: str) -> bool:
+    letters = [char for char in word if char.isalpha()]
+    return bool(letters) and letters[0].islower()
 
 
 _NAME = _RICH.filter(_personal)
