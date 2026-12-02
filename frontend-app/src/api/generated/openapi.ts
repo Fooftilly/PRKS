@@ -2021,6 +2021,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create the chosen entries of a BibTeX or RIS file as Works
+         * @description The file is read again; the chosen entries are created in one transaction.
+         */
+        post: operations["importWorks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/import-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a BibTeX or RIS file's entries for import
+         * @description Changes nothing. Needs the right to edit, as an import does.
+         */
+        post: operations["previewWorkImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/linearize-existing-pdfs": {
         parameters: {
             query?: never;
@@ -3368,6 +3408,227 @@ export interface components {
             present: boolean;
             /** Revision */
             revision: number;
+        };
+        ImportCreated: {
+            /** Number */
+            number: number;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description A chosen entry that matches a Work (``work_id``) or another chosen entry (``entry``). */
+        ImportDuplicateEntry: {
+            /**
+             * Entry
+             * @default null
+             */
+            entry?: number | null;
+            /** Number */
+            number: number;
+            /**
+             * Work Id
+             * @default null
+             */
+            work_id?: string | null;
+        };
+        /** @description ``409 IMPORT_DUPLICATE``: nothing was created. */
+        ImportDuplicateRefusal: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "IMPORT_DUPLICATE";
+            /** Duplicates */
+            duplicates: components["schemas"]["ImportDuplicateEntry"][];
+            /** Error */
+            error: string;
+        };
+        /** @description The Work of this Library an entry matches. */
+        ImportDuplicateWork: {
+            /**
+             * Identifier
+             * @enum {string}
+             */
+            identifier: "doi" | "isbn";
+            /** Title */
+            title: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description The new Work's fields; a field the entry has no value for is left out. */
+        ImportedFields: {
+            /**
+             * Abstract
+             * @default null
+             */
+            abstract?: string | null;
+            /**
+             * Author Text
+             * @description Authors, ``;``-separated.
+             * @default null
+             */
+            author_text?: string | null;
+            /** Doc Type */
+            doc_type: string;
+            /**
+             * Doi
+             * @default null
+             */
+            doi?: string | null;
+            /**
+             * Edition
+             * @default null
+             */
+            edition?: string | null;
+            /**
+             * Isbn
+             * @default null
+             */
+            isbn?: string | null;
+            /**
+             * Issue
+             * @default null
+             */
+            issue?: string | null;
+            /**
+             * Journal
+             * @default null
+             */
+            journal?: string | null;
+            /**
+             * Location
+             * @description Places, ``;``-separated.
+             * @default null
+             */
+            location?: string | null;
+            /**
+             * Pages
+             * @default null
+             */
+            pages?: string | null;
+            /**
+             * Published Date
+             * @default null
+             */
+            published_date?: string | null;
+            /**
+             * Publisher
+             * @default null
+             */
+            publisher?: string | null;
+            /**
+             * Source Url
+             * @default null
+             */
+            source_url?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Urldate
+             * @default null
+             */
+            urldate?: string | null;
+            /**
+             * Volume
+             * @default null
+             */
+            volume?: string | null;
+            /**
+             * Year
+             * @default null
+             */
+            year?: string | null;
+        };
+        ImportEntry: {
+            /** @description A Work with the same DOI or ISBN. */
+            duplicate: components["schemas"]["ImportDuplicateWork"] | null;
+            /**
+             * Duplicate Of Entry
+             * @description An earlier entry with the same DOI or ISBN.
+             */
+            duplicate_of_entry: number | null;
+            /**
+             * Entry Type
+             * @description The entry type as the file writes it.
+             */
+            entry_type: string;
+            fields: components["schemas"]["ImportedFields"];
+            /**
+             * Key
+             * @description The citation key (BibTeX) or ID (RIS); empty when none.
+             */
+            key: string;
+            /**
+             * Line
+             * @description The line the entry starts on.
+             */
+            line: number;
+            /**
+             * Number
+             * @description The entry's place in the file, from 1.
+             */
+            number: number;
+            /**
+             * Skipped
+             * @description The file's fields PRKS does not import.
+             */
+            skipped: string[];
+        };
+        /** @description An entry that cannot be imported, or text outside any entry (``number`` null). */
+        ImportEntryError: {
+            /** Key */
+            key: string;
+            /** Line */
+            line: number;
+            /** Message */
+            message: string;
+            /** Number */
+            number: number | null;
+        };
+        ImportPreview: {
+            /** Entries */
+            entries: components["schemas"]["ImportEntry"][];
+            /** Errors */
+            errors: components["schemas"]["ImportEntryError"][];
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "bibtex" | "ris";
+        };
+        /** @description The file to read: its format and its whole text. */
+        ImportPreviewRequest: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "bibtex" | "ris";
+            /**
+             * Text
+             * @description The file's text, at most 5 MiB of characters and 500 entries.
+             */
+            text: string;
+        };
+        /** @description The previewed file again, with the entry numbers to create. */
+        ImportRequest: {
+            /** Entries */
+            entries: number[];
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "bibtex" | "ris";
+            /**
+             * Text
+             * @description The file's text, at most 5 MiB of characters and 500 entries.
+             */
+            text: string;
+        };
+        ImportResult: {
+            /**
+             * Created
+             * @description The new Works, in entry order.
+             */
+            created: components["schemas"]["ImportCreated"][];
         };
         /** @description A credit the new Work is born with; one without a known role type is skipped. */
         InitialRole: {
@@ -6826,6 +7087,17 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type ImportCreated = components['schemas']['ImportCreated'];
+export type ImportDuplicateEntry = components['schemas']['ImportDuplicateEntry'];
+export type ImportDuplicateRefusal = components['schemas']['ImportDuplicateRefusal'];
+export type ImportDuplicateWork = components['schemas']['ImportDuplicateWork'];
+export type ImportedFields = components['schemas']['ImportedFields'];
+export type ImportEntry = components['schemas']['ImportEntry'];
+export type ImportEntryError = components['schemas']['ImportEntryError'];
+export type ImportPreview = components['schemas']['ImportPreview'];
+export type ImportPreviewRequest = components['schemas']['ImportPreviewRequest'];
+export type ImportRequest = components['schemas']['ImportRequest'];
+export type ImportResult = components['schemas']['ImportResult'];
 export type InitialRole = components['schemas']['InitialRole'];
 export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
@@ -13714,6 +13986,114 @@ export interface operations {
             };
             409: components["responses"]["EpochChanged"];
             413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    importWorks: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Created and filed in Uncategorized. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDuplicateRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file is too large or holds too many entries. Also: The body is larger than the JSON body limit (request_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    previewWorkImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Each entry with its duplicate, if any, and each entry that failed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            /** @description Not an object, an unknown format, or no text. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            /** @description The file is too large or holds too many entries. Also: The body is larger than the JSON body limit (request_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
         };
