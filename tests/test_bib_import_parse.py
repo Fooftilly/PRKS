@@ -17,7 +17,7 @@ from hypothesis import assume, example, given, strategies as st
 from backend.domain.works.bib_import_parse import ParsedEntry, parse_bibtex, parse_ris
 from backend.domain.works.bibtex_format import format_bibtex
 from backend.domain.works.csl_format import format_csl
-from backend.domain.works.identifiers import doi_key, isbn_keys
+from backend.domain.works.identifiers import doi_key, isbn13s, isbn_keys
 from backend.domain.works.metadata_rules import DOC_TYPES, is_valid_field_value
 from tests.hypothesis_profiles import FUZZ
 
@@ -161,6 +161,13 @@ class BibtexTests(unittest.TestCase):
             with self.subTest(written=written):
                 self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
 
+    def test_an_entry_refused_after_it_was_read_does_not_hide_the_next_one_on_its_line(self) -> None:
+        result = parse_bibtex("@book{bad,title={One},title={Two}} @book{good,title={Good}}\n"
+                              "@book{third,title={Third}}\n")
+        self.assertEqual([(e.number, e.key) for e in result.entries], [(2, "good"), (3, "third")])
+        self.assertEqual([(e.number, e.line, e.key, e.message) for e in result.errors],
+                         [(1, 1, "bad", "The title field appears twice.")])
+
     def test_a_failure_names_the_entry_its_key_and_line_and_the_rest_still_parse(self) -> None:
         result = parse_bibtex(
             "@book{good1, title={A}}\n"
@@ -282,6 +289,19 @@ class IdentifierTests(unittest.TestCase):
         self.assertEqual(isbn_keys("0306406152; 0-8044-2957-X (pbk.)"), ["9780306406157", "9780804429573"])
         self.assertEqual(isbn_keys("1234-5678"), [])
         self.assertEqual(isbn_keys(None), [])
+
+    def test_a_mistyped_isbn_matches_only_itself(self) -> None:
+        # 0-306-40615-3 and 978-0-306-40615-8 have wrong check digits: they are not 9780306406157.
+        for typed, keys, valid in (("0-306-40615-3", ["invalid:0306406153"], []),
+                                   ("978-0-306-40615-8", ["invalid:9780306406158"], []),
+                                   ("0-306-40615-X", ["invalid:030640615X"], []),
+                                   ("0-306-40615-2; 0-306-40615-3",
+                                    ["9780306406157", "invalid:0306406153"], ["9780306406157"])):
+            with self.subTest(typed=typed):
+                self.assertEqual(isbn_keys(typed), keys)
+                self.assertEqual(isbn13s(typed), valid)
+        self.assertEqual(isbn_keys("0306406153"), isbn_keys("0-306-40615-3"))
+        self.assertEqual(isbn13s("0-8044-2957-X"), ["9780804429573"])
 
 
 # -- properties ---------------------------------------------------------------------------
