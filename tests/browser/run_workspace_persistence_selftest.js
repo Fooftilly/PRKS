@@ -2311,12 +2311,14 @@ async function run() {
 
     const still = sharedPair('Same millisecond');
     still.ruleA.on = still.ruleB.on = (k) => k === PREFIX + still.id;
-    editedAt(still.a, 'first');
-    editedAt(still.b, 'second');
+    editedAt(still.a, 'second');
+    const firstAt = pendingFor(still.id).at;
+    editedAt(still.b, 'first');
+    assert('a page that sees a stored change gives its own a later time', pendingFor(still.id).at > firstAt);
     still.ruleA.on = still.ruleB.on = null;
     still.a.prksFlushWorkspacePersistence();
     still.b.prksFlushWorkspacePersistence();
-    assertEq('a later change in the same millisecond wins whatever the retry order', namedTitle(still.id), 'second');
+    assertEq('a later change in the same millisecond wins whatever the retry order', namedTitle(still.id), 'first');
     assert('both pages may leave once the newer change is saved',
         still.a.prksSetActiveNamedWorkspace(null) && still.b.prksSetActiveNamedWorkspace(null));
 
@@ -2350,6 +2352,7 @@ async function run() {
         return namedTitle(tie.id);
     });
     assertEq('changes no page could see are ordered the same whatever the retry order', outcomes[0], outcomes[1]);
+    assertEq('of changes with one time, the later layout in the order wins', outcomes[0], 'from B');
 
     store.store = Object.create(null);
     const backRule = { on: null };
@@ -2449,6 +2452,27 @@ async function run() {
     assert('another page updates the workspace', timed(page()).prksSaveNamedWorkspace('', titled(liveA, 'other update'), { id: wsQuiet }).ok);
     assert('the refused switch relinks', quietPage.prksSetActiveNamedWorkspace(wsQuiet, { restore: true }));
     assertEq('an unchanged layout never replaces a newer update when a switch is refused', namedTitle(wsQuiet), 'other update');
+
+    store.store = Object.create(null);
+    const genOld = timed(page());
+    const wsGen = savedFrom(genOld, 'Two generations', 'before archive');
+    const genRule = { on: null };
+    const genNew = timed(failingPage(genRule));
+    genNew.prksLoadWorkspaceSnapshot();
+    assert('another page archives', genNew.prksSetNamedWorkspaceArchived(wsGen, true).ok);
+    assert('and restores', genNew.prksSetNamedWorkspaceArchived(wsGen, false).ok);
+    genNew.prksWorkspaceSnapshot = function () { return titled(liveA, 'before archive'); };
+    assert('the restored workspace is opened', genNew.prksSetActiveNamedWorkspace(wsGen));
+    genRule.on = (k) => k === PREFIX + wsGen;
+    edited(genNew, 'after restore');
+    const genText = store.getItem(PREFIX + wsGen);
+    store.setItem(PREFIX + wsGen, '{broken');
+    edited(genOld, 'old generation');
+    assertEq('a change from before the archive never replaces a stored change from after it', pendingTitle(wsGen), 'after restore');
+    genRule.on = null;
+    store.setItem(PREFIX + wsGen, genText);
+    assert('the repaired record settles', page().prksSettleNamedWorkspace(wsGen));
+    assertEq('the repaired record takes the change from after the restore', namedTitle(wsGen), 'after restore');
 
     const owner = sharedPair('Same layout updated');
     clock += 10;

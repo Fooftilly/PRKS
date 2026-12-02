@@ -193,6 +193,12 @@
         return layoutShape(a.layout) > layoutShape(b.layout);
     }
 
+    /** Obligations of one workspace: a later archive count wins, then the newer attempt. */
+    function supersedes(a, b) {
+        if (a.archives !== b.archives) return a.archives > b.archives;
+        return newer(a, b);
+    }
+
     function held(record) {
         return { at: record.savedAt, layout: record.workspace };
     }
@@ -234,7 +240,7 @@
     /** Stores obligation `o` unless a newer one for the same workspace is stored. */
     function storePending(store, o) {
         const stored = readPending(store, o.id);
-        if (stored && !newer(o, stored)) return;
+        if (stored && !supersedes(o, stored)) return;
         try {
             store.setItem(pendingKey(o.id), JSON.stringify({ version: 1, id: o.id, archives: o.archives, at: o.at, workspace: o.layout }));
         } catch (_e) {
@@ -246,7 +252,7 @@
     function dropPending(store, id, done) {
         const stored = readPending(store, id);
         try {
-            if (stored ? !done || !newer(stored, done) : store.getItem(pendingKey(id)) != null) store.removeItem(pendingKey(id));
+            if (stored ? !done || !supersedes(stored, done) : store.getItem(pendingKey(id)) != null) store.removeItem(pendingKey(id));
         } catch (_e) {}
     }
 
@@ -297,7 +303,9 @@
         /* A damaged record keeps what is owed to it until it reads again. */
         if (namedState(store, id) === 'damaged') return true;
         const o = newestObligation(store, id);
-        if (o && !writeLayout(store, owedRecord(store, o), o.layout, o.at, false, o.archives).ok) return false;
+        /* Another page may write the record between the two reads; a record that no longer owes `o` holds something newer. */
+        const record = o && owedRecord(store, o);
+        if (record && !writeLayout(store, record, o.layout, o.at, false, o.archives).ok) return false;
         if (o) owedDone(id, o);
         else if (owed && owed.id === id) owed = null;
         dropPending(store, id, o);
@@ -351,10 +359,10 @@
         if (!value || typeof value !== 'object' || !model.isNamedWorkspaceId(value.id)) return true;
         const hint = linkHint(store, value.id);
         if (!hint || !(owedRecord(store, hint) || namedState(store, hint.id) === 'damaged')) return true;
-        if (owed && owed.id === hint.id && !newer(hint, owed)) return true;
+        if (owed && owed.id === hint.id && !supersedes(hint, owed)) return true;
         storePending(store, hint);
         const stored = readPending(store, hint.id);
-        return !!stored && !newer(hint, stored);
+        return !!stored && !supersedes(hint, stored);
     }
 
     function publishLink(store) {
@@ -766,7 +774,7 @@
         /* A damaged record may never read again: its stored obligation outlives the page, which may leave. */
         const store = getStorage();
         const stored = store && readPending(store, owed.id);
-        return !!stored && namedState(store, owed.id) === 'damaged' && !newer(owed, stored);
+        return !!stored && namedState(store, owed.id) === 'damaged' && !supersedes(owed, stored);
     }
 
     function liveLayout() {
