@@ -1,8 +1,9 @@
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkMergeForm from './WorkMergeForm.vue'
 import { previewPayload } from '../../api/work-merge.fixtures'
+import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
 
 type Form = InstanceType<typeof WorkMergeForm>
 
@@ -179,6 +180,34 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-2' })
+  })
+
+  it('still moves the opening tab to the file kept when the dialog closed during the merge', async () => {
+    wrapper!.unmount()
+    const host = mount(defineComponent({
+      setup() {
+        provideDialogId('work-merge-modal')
+        return () => h(WorkMergeForm)
+      },
+    }), { attachTo: document.body })
+    wrapper = host.findComponent(WorkMergeForm) as unknown as VueWrapper
+    await open({ tabId: 'tab-1', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    dialogsClosed()
+    answer(new Response(JSON.stringify({
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    }), { status: 200 }))
+    await flush()
+    expect(stubs().closeModals).not.toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-1' })
+    host.unmount()
+    wrapper = null
+    resetDialogsForTest()
   })
 
   it('sends no preview once the opening tab moved on', async () => {

@@ -181,10 +181,13 @@ async function onMerge(): Promise<void> {
     // Both Works' cached snapshots and every collection that shows them are
     // stale now, whether or not this dialog is still open.
     await runtime().prksOfflineReconcileMergedWork?.(merged).catch(() => false)
-    if (mine !== opening) return
-    busy.value = false
-    runtime().closeModals?.()
-    if (owner && !owner.owns()) return
+    if (mine === opening) {
+      busy.value = false
+      runtime().closeModals?.()
+    }
+    // The source is gone, so a tab still showing it moves to the file kept
+    // even if the dialog was closed meanwhile.
+    if (owner ? !owner.owns() : mine !== opening) return
     runtime().prksNavigate?.(`#/works/${encodeURIComponent(merged.target_work_id)}`, {
       replace: true, ...(owner?.tabId ? { tabId: owner.tabId } : {}),
     })
