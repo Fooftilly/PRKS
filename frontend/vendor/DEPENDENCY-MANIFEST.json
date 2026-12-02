@@ -233,7 +233,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "16108c484ed5dda5775e31a4e40ab07143769dfbbb7dbaf40346be5ef3ea28aa"
+          "sha256": "59a0f043f733929c51c96e3eb4a1889a6bb95de7efde82ef7a019c7d6dca9d4a"
         }
       ],
       "source_category": "npm:frontend-app",

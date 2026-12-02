@@ -1,0 +1,96 @@
+{
+ "ISBN:9780140328721": {
+  "url": "http://openlibrary.org/books/OL7353617M/Fantastic_Mr._Fox",
+  "key": "/books/OL7353617M",
+  "title": "Fantastic Mr. Fox",
+  "authors": [
+   {
+    "url": "http://openlibrary.org/authors/OL34184A/Roald_Dahl",
+    "name": "Roald Dahl"
+   }
+  ],
+  "number_of_pages": 96,
+  "identifiers": {
+   "goodreads": [
+    "1507552"
+   ],
+   "librarything": [
+    "6446"
+   ],
+   "isbn_10": [
+    "0140328726"
+   ],
+   "isbn_13": [
+    "9780140328721"
+   ],
+   "openlibrary": [
+    "OL7353617M"
+   ]
+  },
+  "publishers": [
+   {
+    "name": "Puffin"
+   }
+  ],
+  "publish_date": "October 1, 1988",
+  "subjects": [
+   {
+    "name": "Animals",
+    "url": "https://openlibrary.org/subjects/animals"
+   },
+   {
+    "name": "Hunger",
+    "url": "https://openlibrary.org/subjects/hunger"
+   }
+  ],
+  "subject_places": [
+   {
+    "name": "English countryside",
+    "url": "https://openlibrary.org/subjects/place:english_countryside"
+   }
+  ],
+  "subject_people": [
+   {
+    "name": "Bean",
+    "url": "https://openlibrary.org/subjects/person:bean"
+   },
+   {
+    "name": "Boggis",
+    "url": "https://openlibrary.org/subjects/person:boggis"
+   },
+   {
+    "name": "Bunce",
+    "url": "https://openlibrary.org/subjects/person:bunce"
+   },
+   {
+    "name": "Mr Fox",
+    "url": "https://openlibrary.org/subjects/person:mr_fox"
+   }
+  ],
+  "subject_times": [
+   {
+    "name": "20th Century",
+    "url": "https://openlibrary.org/subjects/time:20th_century"
+   }
+  ],
+  "excerpts": [
+   {
+    "text": "Down in the valley there were three farms.",
+    "comment": "",
+    "first_sentence": true
+   }
+  ],
+  "ebooks": [
+   {
+    "preview_url": "https://archive.org/details/fantasticmrfoxpu00roal",
+    "availability": "restricted",
+    "formats": {}
+   }
+  ],
+  "cover": {
+   "small": "https://covers.openlibrary.org/b/id/15152634-S.jpg",
+   "medium": "https://covers.openlibrary.org/b/id/15152634-M.jpg",
+   "large": "https://covers.openlibrary.org/b/id/15152634-L.jpg"
+  }
+ }
+}

@@ -10,9 +10,10 @@ away reads as the Work it was merged into),
 ``GET /api/bibtex/:id``; ``PATCH`` and ``DELETE /api/works/:id``,
 ``POST /api/works/bulk``, ``POST /api/citations``,
 ``POST /api/works/:id/opened``, the Work merge
-(``POST /api/works/:id/merge-preview``, ``POST /api/works/:id/merge``) and the
+(``POST /api/works/:id/merge-preview``, ``POST /api/works/:id/merge``), the
 BibTeX and RIS import (``POST /api/works/import-preview``,
-``POST /api/works/import``). :func:`thumbnail_fields` serves the
+``POST /api/works/import``) and the DOI and ISBN lookup
+(``POST /api/works/lookup``). :func:`thumbnail_fields` serves the
 thumbnail route.
 
 The calls go to ``backend/domain/works/work_commands`` for the admitted
@@ -52,6 +53,8 @@ from backend.api_contract.works_import import (
     ImportPreviewRequest,
     ImportRequest,
     ImportResult,
+    LookupRequest,
+    LookupResult,
 )
 from backend.api_contract.works import (
     BulkWorkRequest,
@@ -544,6 +547,29 @@ def import_works(req: Request) -> Response:
         return _import_refused(req, refused)
 
 
+def lookup(req: Request) -> Response:
+    """``POST /api/works/lookup``: one DOI or ISBN, looked up at its public service; changes nothing.
+
+    Admitted like an edit (``EDIT_LIBRARY`` and the epoch), so only someone
+    who may change a Work makes PRKS send a request.
+    """
+    from backend.domain.works import lookup as metadata_lookup
+
+    data = req.data
+    kind = data.get("kind") if isinstance(data, dict) else None
+    value = data.get("value") if isinstance(data, dict) else None
+    if not isinstance(kind, str) or not isinstance(value, str):
+        return json_response(req, 400, {"error": "Send kind and value.", "code": "invalid_request"})
+    label = kind if kind in metadata_lookup.SERVICES else "other"  # the body is the person's text
+    try:
+        found = metadata_lookup.lookup(kind, value)
+    except metadata_lookup.LookupRefused as refused:
+        LOGGER.info("works_lookup kind=%s outcome=%s", label, refused.code)
+        return json_response(req, refused.http_status, {"error": str(refused), "code": refused.code})
+    LOGGER.info("works_lookup kind=%s outcome=found", label)
+    return json_response(req, 200, found)
+
+
 def opened(req: Request) -> Response:
     """``POST /api/works/:id/opened``: an open now, with server time as its event time.
 
@@ -680,6 +706,14 @@ ROUTES = (
          413: error("The file is too large or holds too many entries.")},
         request=body(ImportRequest),
         description="The file is read again; the chosen entries are created in one transaction.")),
+    route("POST", COLLECTION + "/lookup", lookup, contract=Operation(
+        "lookupWorkMetadata", "Look up a DOI at Crossref or an ISBN at Open Library", _TAG,
+        {200: ok(LookupResult, "The record as Work fields, for the person to review. Nothing was saved."),
+         400: error("Not a DOI or not one ISBN (LOOKUP_INVALID), or no kind and value."),
+         404: error("The service has no usable record (LOOKUP_NOT_FOUND)."),
+         502: error("The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).")},
+        request=body(LookupRequest),
+        description="Sends exactly one request from the server to the service. Needs the right to edit.")),
     route("POST", COLLECTION + "/linearize-existing-pdfs", linearize_existing, contract=Operation(
         "linearizeExistingPdfs", "Rewrite the managed PDFs for fast web view (not ported)", _TAG,
         {501: _NOT_PORTED}, request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False))),

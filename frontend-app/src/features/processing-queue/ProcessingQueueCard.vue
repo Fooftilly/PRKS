@@ -3,7 +3,9 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import type { LookupField } from '../../api/metadata-lookup'
 import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
+import MetadataLookup from '../work/MetadataLookup.vue'
 import { repaintDraft, type ProcessingQueueOption } from './queue'
 
 const props = defineProps<{
@@ -92,6 +94,8 @@ function fromItem(item: ProcessingItem): Required<ProcessingItemEdit> {
     author_text: draft?.author_text ?? '',
     year: draft?.year ?? '',
     doc_type: draft?.doc_type ?? '',
+    doi: draft?.doi ?? '',
+    isbn: draft?.isbn ?? '',
     target_folder_id: draft?.target_folder_id ?? '',
   }
 }
@@ -132,6 +136,16 @@ const docTypeChoices = computed(() => {
   if (!value || props.docTypes.some((one) => one.value === value)) return props.docTypes
   return [...props.docTypes, { value, label: value }]
 })
+
+/** A lookup fills only the fields this card shows; the Work editor takes the rest after import. */
+const LOOKUP_ACCEPTS: readonly LookupField[] = ['title', 'author_text', 'year', 'doc_type', 'doi', 'isbn']
+
+function applyLookup(values: Partial<Record<LookupField, string>>): void {
+  for (const field of LOOKUP_ACCEPTS) {
+    const value = values[field]
+    if (value !== undefined) draft[field as keyof typeof draft] = value
+  }
+}
 
 function save(): void {
   saveStatus.value = 'saving'
@@ -176,6 +190,14 @@ watch(draft, () => {
           <option v-for="option in docTypeChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </PrksField>
+      <PrksField v-slot="{ labelledBy, describedBy }" label="DOI" :for-id="`${domId}-doi`">
+        <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="importing" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+      </PrksField>
+      <MetadataLookup kind="doi" :value="draft.doi" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
+      <PrksField v-slot="{ labelledBy, describedBy }" label="ISBN" :for-id="`${domId}-isbn`">
+        <input :id="`${domId}-isbn`" v-model="draft.isbn" type="text" autocomplete="off" :disabled="importing" data-field="isbn" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+      </PrksField>
+      <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
       <PrksField v-slot="{ labelledBy, describedBy }" label="Folder" :for-id="`${domId}-folder`">
         <select :id="`${domId}-folder`" v-model="draft.target_folder_id" :disabled="importing" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
           <option value="">No folder</option>

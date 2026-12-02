@@ -97,6 +97,9 @@ the server — not a claim that the rest of PRKS is read-only offline.
 * **BibTeX and RIS import (#1597).** `POST /api/works/import-preview` and
   `POST /api/works/import` read the file on the server and create the chosen
   Works in one transaction, so import needs a connection to PRKS.
+* **DOI and ISBN lookup (#1597).** `POST /api/works/lookup` asks Crossref or
+  Open Library from the server, so Look up needs a connection to PRKS. It
+  changes only the open form; the form's own save is the write.
 * **Publishers vocabulary.** `#/publishers` create/delete/aliases are
   connection-required; the route refuses offline.
 * **Merging one file into another (#1596).** Work detail's **Merge into…**

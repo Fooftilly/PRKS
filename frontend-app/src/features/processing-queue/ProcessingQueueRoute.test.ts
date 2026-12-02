@@ -42,7 +42,7 @@ describe('Processing queue page', () => {
         attachTo: document.body,
       })
       await flushPromises()
-      expect(fields(wrapper)).toHaveLength(5)
+      expect(fields(wrapper)).toHaveLength(7)
       // Each draft control is a shared PrksField, named by its label.
       for (const field of fields(wrapper)) {
         expect(field.element.closest('.prks-field')).not.toBeNull()

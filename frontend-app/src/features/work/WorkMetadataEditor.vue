@@ -4,6 +4,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { WORK_STATUSES } from '../../domain/work-status'
+import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
+import MetadataLookup from './MetadataLookup.vue'
 import { CITATION_STYLES, citationStyleLabel, importedStyles, isCitationStyle, libraryCitationStyle, loadImportedStyles } from '../citations/styles'
 import type { WorkMetaDraft, WorkMetaField } from './metadata-draft'
 import type { WorkMetadataChrome, WorkMetadataConflict, WorkMetadataGroupChrome } from './metadata-session'
@@ -69,6 +71,16 @@ function statusLine(name: string): string {
 
 function setField(field: WorkMetaField, value: string): void {
   emit('updateField', field, value)
+}
+
+const lookupAccepts = computed(() => LOOKUP_FIELDS.filter((field) => !fieldOff(field)))
+const lookupCurrent = computed(() => Object.fromEntries(LOOKUP_FIELDS.map((field) => [field, props.draft[field]])))
+
+function applyLookup(values: Partial<Record<LookupField, string>>): void {
+  for (const field of LOOKUP_FIELDS) {
+    const value = values[field]
+    if (value !== undefined) setField(field, value)
+  }
 }
 
 function onInput(field: WorkMetaField, event: Event): void {
@@ -409,10 +421,12 @@ watch(() => props.draft.doc_type, () => {
           <input id="meta-isbn" type="text" data-prks-work-field="isbn" :value="draft.isbn" @input="onInput('isbn', $event)" :disabled="fieldOff('isbn')" :title="fieldTitle('isbn')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('isbn')" @blur="onBlur('isbn')">
         </PrksField>
       </div>
+      <MetadataLookup kind="isbn" :value="draft.isbn" :current="lookupCurrent" :accepts="lookupAccepts" :disabled="fieldOff('isbn')" id-prefix="meta" @apply="applyLookup" />
 
       <PrksField v-slot="{ labelledBy, describedBy }" label="DOI" for-id="meta-doi">
       <input id="meta-doi" type="text" data-prks-work-field="doi" :value="draft.doi" @input="onInput('doi', $event)" :disabled="fieldOff('doi')" :title="fieldTitle('doi')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('doi')" @blur="onBlur('doi')">
       </PrksField>
+      <MetadataLookup kind="doi" :value="draft.doi" :current="lookupCurrent" :accepts="lookupAccepts" :disabled="fieldOff('doi')" id-prefix="meta" @apply="applyLookup" />
 
       <PrksField
         v-slot="{ labelledBy, describedBy }"

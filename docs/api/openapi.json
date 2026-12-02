@@ -9786,6 +9786,104 @@
         ]
       }
     },
+    "/api/works/lookup": {
+      "post": {
+        "operationId": "lookupWorkMetadata",
+        "summary": "Look up a DOI at Crossref or an ISBN at Open Library",
+        "tags": [
+          "works"
+        ],
+        "description": "Sends exactly one request from the server to the service. Needs the right to edit.",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The record as Work fields, for the person to review. Nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a DOI or not one ISBN (LOOKUP_INVALID), or no kind and value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The service has no usable record (LOOKUP_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "502": {
+            "description": "The service could not be reached or answered badly (LOOKUP_UNAVAILABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/works/reindex-pdf-text": {
       "post": {
         "operationId": "queuePdfTextRebuild",
@@ -16070,6 +16168,73 @@
         "required": [
           "login",
           "password"
+        ],
+        "type": "object"
+      },
+      "LookupRequest": {
+        "description": "One identifier to look up: a DOI at Crossref or an ISBN at Open Library.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "doi",
+              "isbn"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
+      "LookupResult": {
+        "additionalProperties": false,
+        "description": "The service's record as Work fields, without the identifier looked up. Nothing was saved.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "doi",
+              "isbn"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "service": {
+            "$ref": "#/components/schemas/LookupService"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/ImportedFields"
+          }
+        },
+        "required": [
+          "kind",
+          "service",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "LookupService": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The service the lookup asked: Crossref or Open Library.",
+            "title": "Name",
+            "type": "string"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "host"
         ],
         "type": "object"
       },

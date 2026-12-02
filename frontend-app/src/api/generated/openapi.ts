@@ -2078,6 +2078,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up a DOI at Crossref or an ISBN at Open Library
+         * @description Sends exactly one request from the server to the service. Needs the right to edit.
+         */
+        post: operations["lookupWorkMetadata"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/reindex-pdf-text": {
         parameters: {
             query?: never;
@@ -3709,6 +3729,35 @@ export interface components {
             login: string;
             /** Password */
             password: string;
+        };
+        /** @description One identifier to look up: a DOI at Crossref or an ISBN at Open Library. */
+        LookupRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "doi" | "isbn";
+            /** Value */
+            value: string;
+        };
+        /** @description The service's record as Work fields, without the identifier looked up. Nothing was saved. */
+        LookupResult: {
+            fields: components["schemas"]["ImportedFields"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "doi" | "isbn";
+            service: components["schemas"]["LookupService"];
+        };
+        LookupService: {
+            /** Host */
+            host: string;
+            /**
+             * Name
+             * @description The service the lookup asked: Crossref or Open Library.
+             */
+            name: string;
         };
         /** @description ``GET /api/works/{id}/pdf-materialization``: whether the PDF bytes hold the current set. */
         Materialization: {
@@ -7104,6 +7153,9 @@ export type JobQueueDepth = components['schemas']['JobQueueDepth'];
 export type JobWorkerCounters = components['schemas']['JobWorkerCounters'];
 export type LinkedPerson = components['schemas']['LinkedPerson'];
 export type LoginRequest = components['schemas']['LoginRequest'];
+export type LookupRequest = components['schemas']['LookupRequest'];
+export type LookupResult = components['schemas']['LookupResult'];
+export type LookupService = components['schemas']['LookupService'];
 export type Materialization = components['schemas']['Materialization'];
 export type MaterializationStale = components['schemas']['MaterializationStale'];
 export type Mention = components['schemas']['Mention'];
@@ -14128,6 +14180,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotPortedEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    lookupWorkMetadata: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookupRequest"];
+            };
+        };
+        responses: {
+            /** @description The record as Work fields, for the person to review. Nothing was saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupResult"];
+                };
+            };
+            /** @description Not a DOI or not one ISBN (LOOKUP_INVALID), or no kind and value. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The service has no usable record (LOOKUP_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The service could not be reached or answered badly (LOOKUP_UNAVAILABLE). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             503: components["responses"]["UnavailableOrMaintenance"];
