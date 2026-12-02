@@ -101,7 +101,7 @@ beforeEach(() => {
     apply: async () => true,
     notice: () => {},
     activeId: () => null,
-    setActive: () => {},
+    setActive: () => true,
   }
   wrapper = mount(WorkspacesForm, { attachTo: '#host', props: { store, switchDeps } })
 })

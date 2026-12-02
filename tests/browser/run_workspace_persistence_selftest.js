@@ -1282,6 +1282,26 @@ async function run() {
         JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/people');
     assertEq('the restored workspace is unchanged', store.getItem(PREFIX + wsB), bBeforeRace);
 
+    /* A failed write into the active workspace keeps the link and refuses to unlink until a retry saves it. */
+    const pageFull = page();
+    let fullNamed = false;
+    const fullStore = Object.create(store);
+    fullStore.setItem = function (k, v) {
+        if (fullNamed && k.indexOf(PREFIX) === 0) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageFull.localStorage = fullStore;
+    pageFull.prksLoadWorkspaceSnapshot();
+    pageFull.prksSetActiveNamedWorkspace(wsA);
+    fullNamed = true;
+    pageFull.prksScheduleWorkspacePersistence(liveB);
+    pageFull.prksFlushWorkspacePersistence();
+    assertEq('a failed named write refuses to unlink', pageFull.prksSetActiveNamedWorkspace(null), false);
+    assertEq('a failed named write keeps the link', pageFull.prksActiveNamedWorkspaceId(), wsA);
+    fullNamed = false;
+    assertEq('the retry saves and unlinks', pageFull.prksSetActiveNamedWorkspace(null), true);
+    assertEq('the retry wrote the newest layout', JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/recent');
+
     /* A layout that cannot persist drops the link, so a fresh fallback never writes into the workspace. */
     const aText = store.getItem(PREFIX + wsA);
     const pageLost = page();

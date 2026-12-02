@@ -34,6 +34,8 @@
     let pagehideBound = false;
     let activeLoaded = false;
     let activeId = null;
+    /* The active workspace holds an older layout than the autosave because its last write failed. */
+    let activeStale = false;
     const namedListeners = new Set();
 
     function warnPersist(code) {
@@ -287,8 +289,11 @@
             setActive(store, null);
             return;
         }
-        if (JSON.stringify(record.workspace) === JSON.stringify(layout)) return;
-        writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now()));
+        if (JSON.stringify(record.workspace) === JSON.stringify(layout)) {
+            activeStale = false;
+            return;
+        }
+        activeStale = !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
     }
 
     function clearTimer() {
@@ -424,6 +429,7 @@
         activeLoaded = true;
         if (activeId === next) return;
         activeId = next;
+        activeStale = false;
         if (next && lastWritten) {
             /* The link must sit beside this page's layout, not one another page wrote since. */
             try {
@@ -436,12 +442,19 @@
 
     /**
      * Links the open layout to a named workspace, or to none with `null`.
-     * Changes still pending go to the previous link first.
+     * Changes still pending go to the previous link first. False, with the link unchanged,
+     * when those changes could not be saved into the previous workspace.
      */
     function prksSetActiveNamedWorkspace(id) {
         const store = getStorage();
-        if (!store) return;
+        if (!store) return false;
         prksFlushWorkspacePersistence();
+        if (activeStale && activeId && lastWritten) {
+            try {
+                saveToActive(store, JSON.parse(lastWritten));
+            } catch (_e) {}
+        }
+        if (activeStale && activeId && id !== activeId) return false;
         /* A switch links its workspace as the layout commits, before that layout is written. */
         if (id && !activeId && typeof root.prksWorkspaceSnapshot === 'function') {
             try {
@@ -449,6 +462,7 @@
             } catch (_e) {}
         }
         setActive(store, id);
+        return true;
     }
 
     function notifyNamed() {

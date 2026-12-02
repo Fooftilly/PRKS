@@ -57,13 +57,13 @@ export interface SwitchDeps {
   readonly apply: (layout: PersistedWorkspace, current: () => boolean, committed: () => void) => Promise<boolean>
   readonly notice: (message: string) => void
   readonly activeId: () => string | null
-  /** Pending changes go to the previous active workspace first. */
-  readonly setActive: (id: string | null) => void
+  /** Pending changes go to the previous active workspace first; false, with nothing changed, when they could not be saved. */
+  readonly setActive: (id: string | null) => boolean
 }
 
 export type SwitchOutcome =
   | { readonly status: 'switched'; readonly skipped: readonly string[] }
-  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' | 'superseded' | 'already-open' }
+  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' | 'superseded' | 'already-open' | 'unsaved' }
 
 const UNAVAILABLE: NamedWorkspaceWrite = { ok: false, error: 'unavailable' }
 
@@ -119,7 +119,7 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       (await window.prksWorkspaceApplyLayout?.(layout, current, committed)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
     activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
-    setActive: (id) => window.prksSetActiveNamedWorkspace?.(id),
+    setActive: (id) => window.prksSetActiveNamedWorkspace?.(id) ?? true,
   }
 }
 
@@ -213,9 +213,13 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
     return { status: 'nothing-left' }
   }
   const current = () => run === latestSwitch
-  if (activeBeforeSwitch === undefined) activeBeforeSwitch = deps.activeId()
+  const before = activeBeforeSwitch === undefined ? deps.activeId() : activeBeforeSwitch
   // Nothing may autosave into either workspace while the layout is replaced.
-  deps.setActive(null)
+  if (!deps.setActive(null)) {
+    deps.notice(`“${record.name}” was not opened: changes to the open workspace could not be saved. The browser’s local storage may be full.`)
+    return { status: 'unsaved' }
+  }
+  activeBeforeSwitch = before
   const applied = await deps.apply(next, current, () => settleActive(deps, record.id))
   if (!current()) return { status: 'superseded' }
   settleActive(deps, applied ? record.id : undefined)

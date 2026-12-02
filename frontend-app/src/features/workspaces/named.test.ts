@@ -46,7 +46,10 @@ function deps(overrides: Partial<SwitchDeps> = {}, startActive: string | null = 
     applied,
     active,
     activeId: () => active[active.length - 1] ?? null,
-    setActive: (id) => active.push(id),
+    setActive: (id) => {
+      active.push(id)
+      return true
+    },
     read: () => makeNamedWorkspace('ws-abcd12', 'Thesis', layout, 1),
     missingRoutes: async () => [],
     apply: async (next) => {
@@ -101,6 +104,14 @@ describe('switchToNamedWorkspace', () => {
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
     expect(d.notices).toEqual([])
     expect(d.active).toEqual(['ws-before', null, 'ws-before'])
+  })
+
+  it('opens nothing while the open workspace holds changes it could not save', async () => {
+    const apply = vi.fn(async () => true)
+    const d = deps({ apply, setActive: () => false })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'unsaved' })
+    expect(apply).not.toHaveBeenCalled()
+    expect(d.notices[0]).toMatch(/could not be saved/)
   })
 
   it('leaves the open workspace alone when it is opened again', async () => {
