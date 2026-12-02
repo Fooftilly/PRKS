@@ -783,6 +783,52 @@ async function deletingCancelsWhatWasNeverSent() {
     assert.equal(deletion.base_revision, null, "destruction addresses an identity");
 }
 
+async function deletingAParentKeepsTheOtherParentsOfAPendingSet() {
+    const store = newStore();
+    const p = "C-" + "B".repeat(32);
+    const q = "C-" + "C".repeat(32);
+    const r = "C-" + "D".repeat(32);
+    const c = "C-" + "E".repeat(32);
+    const set = await store.setConceptParents(c, [p, q], parentsBase([r], 3));
+
+    const deletion = await store.deleteConcept(p);
+    const rows = await rowsFor(store, "SET_CONCEPT_PARENTS");
+    assert.equal(rows.length, 1, "C's choice of Q and its removal of R are not the deletion's to undo");
+    assert.equal(rows[0].op_id, set.op_id);
+    assert.deepEqual(rows[0].payload.parent_ids, [q]);
+    assert.equal(rows[0].base_revision, 3);
+    assert.deepEqual(deletion.depends_on, [set.op_id],
+        "the set drops C's edge to P at its own revision before P goes");
+
+    /* A set whose only change was P is what the deletion does anyway. */
+    const solo = newStore();
+    await solo.setConceptParents(c, [p, r], parentsBase([r], 3));
+    const soloDeletion = await solo.deleteConcept(p);
+    assert.equal((await rowsFor(solo, "SET_CONCEPT_PARENTS")).length, 0);
+    assert.deepEqual(soloDeletion.depends_on, []);
+
+    /* A Concept created here and never sent folds away; the other set no
+     * longer waits for its creation. */
+    const local = newStore();
+    const created = await local.createConcept({ name: "Typed here" });
+    const waiting = await local.setConceptParents(c, [created.entity_id, q], parentsBase([], 0));
+    assert.deepEqual(waiting.depends_on, [created.op_id]);
+    assert.equal(await local.deleteConcept(created.entity_id), null);
+    const left = await local.listOperations();
+    assert.equal(left.length, 1);
+    assert.equal(left[0].op_id, waiting.op_id);
+    assert.deepEqual(left[0].payload.parent_ids, [q]);
+    assert.deepEqual(left[0].depends_on, []);
+
+    /* A set that may be on the wire is never rewritten. */
+    const sent = newStore();
+    const wire = await sent.setConceptParents(c, [p, q], parentsBase([], 0));
+    await sent.updateOperationSyncState(wire.op_id, { status: "pending", attempt_count: 1 });
+    const sentDeletion = await sent.deleteConcept(p);
+    assert.deepEqual((await rowsFor(sent, "SET_CONCEPT_PARENTS"))[0].payload.parent_ids, [p, q]);
+    assert.deepEqual(sentDeletion.depends_on, [wire.op_id]);
+}
+
 async function aSentParentAssignmentIsWaitedForRatherThanRewritten() {
     const store = newStore();
     const id = "C-" + "6".repeat(32);
@@ -1281,6 +1327,7 @@ async function main() {
     await aConceptCannotBeItsOwnParent();
     await aPendingHierarchyShowsAtBothEnds();
     await deletingCancelsWhatWasNeverSent();
+    await deletingAParentKeepsTheOtherParentsOfAPendingSet();
     await aSentParentAssignmentIsWaitedForRatherThanRewritten();
     await deletingAConceptCreatedHereFoldsItAway();
     await aPendingDeletionIsATombstone();
