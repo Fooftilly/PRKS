@@ -174,7 +174,7 @@
         },
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.css",
-          "sha256": "cc17f0f4e37cbc57f8f4987773d3ded9c53a2134b7f366acc4660fc75f42a259"
+          "sha256": "4fbdbc0140d7fd7f649b344a400786129702257ec906624668103e61d02e9a6f"
         },
         {
           "path": "/vendor/prks-pdf-viewer/pdfium.wasm",

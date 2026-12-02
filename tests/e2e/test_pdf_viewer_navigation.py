@@ -303,6 +303,40 @@ class PdfViewerNavigationTests(unittest.TestCase):
         page.wait_for_timeout(1000)
         self.assertEqual(self._current_page(viewer), 2)
 
+    def test_outline_and_find_bar_share_a_viewer_just_above_the_breakpoint(self):
+        server, page = self._start(width=1550)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        host = viewer.locator(".prks-pdf-viewer")
+        width = host.evaluate("(el) => el.clientWidth")
+        self.assertTrue(640 <= width <= 720, width)
+        viewer.locator(_OUTLINE_BUTTON).click()
+        panel = viewer.locator('[data-prks-role="pdf-outline"]')
+        panel.wait_for(state="visible")
+        page.keyboard.press("Control+f")
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        query.fill("no such phrase")
+        viewer.locator(".prks-pdf-search__count").filter(has_text="No matches").wait_for()
+        self.assertTrue(panel.is_visible())
+        reach = page.evaluate(
+            """([query, panel]) => {
+                const q = query.getBoundingClientRect();
+                // Inset past the rounded corners.
+                const points = [
+                    [q.left + 4, q.top + 4], [q.right - 4, q.top + 4],
+                    [q.left + 4, q.bottom - 4], [q.right - 4, q.bottom - 4],
+                    [q.left + q.width / 2, q.top + q.height / 2],
+                ];
+                return {
+                    clear: q.left >= panel.getBoundingClientRect().right,
+                    hits: points.every(([x, y]) => document.elementFromPoint(x, y) === query),
+                };
+            }""",
+            [query.element_handle(), panel.element_handle()],
+        )
+        self.assertEqual(reach, {"clear": True, "hits": True})
+
     def test_find_in_document_counts_and_steps_through_matches(self):
         server, page = self._start()
         self._open_work(page, server.ids["work_b"], WORK_B_TITLE)

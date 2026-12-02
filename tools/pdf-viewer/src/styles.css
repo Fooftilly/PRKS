@@ -314,10 +314,16 @@
 }
 
 .prks-pdf-stage {
+    --prks-pdf-outline-width: min(18rem, calc(100% - 48px));
     flex: 1;
     min-height: 0;
     height: 0;
     position: relative;
+}
+
+/* The find bar wraps to the space right of the outline, so neither covers the other. */
+.prks-pdf-stage:has(> .prks-pdf-outline:not([hidden])) > .prks-pdf-search {
+    max-width: calc(100% - var(--prks-pdf-outline-width) - 16px);
 }
 
 .prks-pdf-search {
@@ -374,7 +380,7 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    width: min(18rem, calc(100% - 48px));
+    width: var(--prks-pdf-outline-width);
     background: var(--surface, #f8fafc);
     color: var(--text-primary, #1e293b);
     border-right: 1px solid var(--border, #e2e8f0);
