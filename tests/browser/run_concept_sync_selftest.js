@@ -800,6 +800,28 @@ async function deletingAParentKeepsTheOtherParentsOfAPendingSet() {
     assert.deepEqual(deletion.depends_on, [set.op_id],
         "the set drops C's edge to P at its own revision before P goes");
 
+    /* Editing the kept set keeps P's deletion behind the new set. */
+    const edited = await store.setConceptParents(c, [q], parentsBase([r], 3));
+    assert.equal(edited.op_id, set.op_id, "the same choice is the same row");
+    const replaced = await store.setConceptParents(c, [q, r], parentsBase([r], 3));
+    let pDelete = (await rowsFor(store, "DELETE_CONCEPT"))[0];
+    assert.deepEqual(pDelete.depends_on, [replaced.op_id]);
+    /* Cancelling it, by choosing the base again, frees the deletion. */
+    assert.equal(await store.setConceptParents(c, [r], parentsBase([r], 3)), null);
+    pDelete = (await rowsFor(store, "DELETE_CONCEPT"))[0];
+    assert.deepEqual(pDelete.depends_on, []);
+
+    /* Deleting the last other parent cancels the set and frees P's deletion. */
+    const twice = newStore();
+    await twice.setConceptParents(c, [p, q], parentsBase([], 0));
+    const pGone = await twice.deleteConcept(p);
+    assert.equal(pGone.depends_on.length, 1);
+    await twice.deleteConcept(q);
+    assert.equal((await rowsFor(twice, "SET_CONCEPT_PARENTS")).length, 0);
+    const deletes = await rowsFor(twice, "DELETE_CONCEPT");
+    assert.deepEqual(deletes.find(row => row.entity_id === p).depends_on, [],
+        "P's deletion no longer waits on a set that is gone");
+
     /* A set whose only change was P is what the deletion does anyway. */
     const solo = newStore();
     await solo.setConceptParents(c, [p, r], parentsBase([r], 3));

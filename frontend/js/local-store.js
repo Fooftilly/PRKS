@@ -3360,14 +3360,35 @@
                         }
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                     }
-                    if (sameSet(observed.parent_ids)) { setResult(null); return; }
-                    setResult(await insertEnvelopeIn(request, {
+                    if (sameSet(observed.parent_ids)) {
+                        if (existing) await repointDependentsIn(request, existing.op_id, null);
+                        setResult(null);
+                        return;
+                    }
+                    const op = await insertEnvelopeIn(request, {
                         operation: 'SET_CONCEPT_PARENTS', entity_type: 'concept',
                         entity_id: conceptId, payload: { parent_ids: desired },
                         base_revision: observed.revision,
                         depends_on: waitFor,
-                    }, { observed_parent_ids: observed.parent_ids.map(id => String(id).trim()) }));
+                    }, { observed_parent_ids: observed.parent_ids.map(id => String(id).trim()) });
+                    if (existing) await repointDependentsIn(request, existing.op_id, op.op_id);
+                    setResult(op);
                 });
+        }
+
+        /* A cancelled or replaced row must not strand an operation that waits on it. */
+        async function repointDependentsIn(request, opId, replacementId) {
+            const rows = await request(STORE_OPERATIONS, s => s.getAll());
+            for (const row of rows || []) {
+                if (!row || row.status === STATUS_ACKNOWLEDGED || !Array.isArray(row.depends_on) ||
+                    row.depends_on.indexOf(opId) === -1) continue;
+                const deps = [];
+                for (const dep of row.depends_on) {
+                    const next = dep === opId ? replacementId : dep;
+                    if (next && deps.indexOf(next) === -1) deps.push(next);
+                }
+                await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { depends_on: deps })));
+            }
         }
 
         /**
@@ -3415,6 +3436,7 @@
                         for (const row of mine) {
                             if (keptSets.indexOf(row.op_id) !== -1) continue;
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                            await repointDependentsIn(request, row.op_id, null);
                         }
                         setResult(null);
                         return;
@@ -3426,6 +3448,7 @@
                         if (keptSets.indexOf(row.op_id) !== -1) continue;
                         if (neverSent(row) && row.operation !== 'CREATE_CONCEPT') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                            await repointDependentsIn(request, row.op_id, null);
                         } else {
                             waitFor.push(row.op_id);
                         }
