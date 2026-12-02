@@ -30,7 +30,7 @@ const chosen = ref<Set<number>>(new Set())
 const busy = ref<'' | 'reading' | 'importing'>('')
 const error = ref('')
 const created = ref<{ workId: string; title: string }[]>([])
-/** Entries the last import refused as duplicates; they stay unchosen until a file is read again. */
+/** Entries any import from this review refused as duplicates; they stay unchosen until a file is read again. */
 const conflicts = ref<Map<number, ImportConflict>>(new Map())
 
 const summary = computed(() => {
@@ -59,10 +59,21 @@ function refused(caught: unknown): caught is PrksApiError {
   return caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500
 }
 
-/** Marks the refused duplicates in the review and takes them out of the choice. */
+/** Adds the refused duplicates to those the review marks and takes them out of the choice. */
 function markConflicts(found: ImportConflict[]): void {
-  conflicts.value = new Map(found.map((one) => [one.number, one]))
+  conflicts.value = new Map([...conflicts.value, ...found.map((one): [number, ImportConflict] => [one.number, one])])
   chosen.value = new Set([...chosen.value].filter((number) => !conflicts.value.has(number)))
+}
+
+/** The file as text, or null when it is not UTF-8: a lenient read would turn é in a Windows-1252 file into U+FFFD. */
+async function readUtf8(file: File): Promise<string | null> {
+  const bytes = await file.arrayBuffer()
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch (caught) {
+    if (caught instanceof TypeError) return null
+    throw caught
+  }
 }
 
 function pick(): void {
@@ -77,9 +88,13 @@ async function picked(event: Event): Promise<void> {
   busy.value = 'reading'
   error.value = ''
   created.value = []
-  loaded.value = null
+  close()
   try {
-    const text = await file.text()
+    const text = await readUtf8(file)
+    if (text === null) {
+      error.value = `${file.name} is not UTF-8 text. Save it as UTF-8 and choose it again. Nothing was imported.`
+      return
+    }
     const format = importFormat(file.name)
     const preview = await previewImport(format, text)
     loaded.value = { filename: file.name, format, text, preview }

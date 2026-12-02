@@ -30,7 +30,7 @@ function answer(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-async function choose(wrapper: ReturnType<typeof mount>, name = 'refs.bib', text = BIB): Promise<void> {
+async function choose(wrapper: ReturnType<typeof mount>, name = 'refs.bib', text: BlobPart = BIB): Promise<void> {
   const input = wrapper.get('[data-citation-import-picker]')
   Object.defineProperty(input.element, 'files', { value: [new File([text], name)], configurable: true })
   await input.trigger('change')
@@ -103,6 +103,44 @@ describe('CitationImport', () => {
     await review.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
     expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)).entries).toEqual([3])
+  })
+
+  it('keeps every refused duplicate out until a fresh preview', async () => {
+    const PLAIN = { ...PREVIEW, entries: [entry(1, 'One'), entry(2, 'Two'), entry(3, 'Three'), entry(4, 'Four')], errors: [] }
+    const refusals = [[{ number: 1, work_id: 'W-1' }], [{ number: 2, work_id: 'W-2' }]]
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url === '/api/works/import-preview'
+      ? answer(200, PLAIN)
+      : answer(409, { error: 'An entry matches a Work already in this Library.', code: 'IMPORT_DUPLICATE', duplicates: refusals.shift() ?? [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(CitationImport)
+    await choose(wrapper)
+    const box = (n: number) => wrapper.get(`[data-citation-import-entry="${n}"] input`).element as HTMLInputElement
+    for (let round = 0; round < 2; round += 1) {
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+    }
+    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)).entries).toEqual([2, 3, 4])
+    expect([1, 2, 3, 4].map((n) => box(n).disabled)).toEqual([true, true, false, false])
+    const all = wrapper.get('[data-citation-import-all]')
+    await all.setValue(false)
+    await all.setValue(true)
+    expect([1, 2, 3, 4].map((n) => box(n).checked)).toEqual([false, false, true, true])
+
+    await choose(wrapper)
+    expect([1, 2, 3, 4].map((n) => [box(n).checked, box(n).disabled])).toEqual([[true, false], [true, false], [true, false], [true, false]])
+  })
+
+  it('refuses a file that is not UTF-8 and sends no preview', async () => {
+    const fetchMock = vi.fn(async () => answer(200, PREVIEW))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(CitationImport)
+    // "@misc{a, title={Café}}" saved as Windows-1252: é is the single byte 0xE9.
+    const bytes = new Uint8Array([...new TextEncoder().encode('@misc{a, title={Caf'), 0xe9, ...new TextEncoder().encode('}}\n')])
+    await choose(wrapper, 'cafe.bib', bytes)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-citation-import-error]').text()).toBe(
+      'cafe.bib is not UTF-8 text. Save it as UTF-8 and choose it again. Nothing was imported.')
+    expect(wrapper.find('[data-citation-import-review]').exists()).toBe(false)
   })
 
   it('does not offer the same import again when PRKS did not confirm it', async () => {
