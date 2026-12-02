@@ -79,6 +79,19 @@ async function run() {
     assert.strictEqual(selectors.pop(), '[id="prks-private-notes-folder-f1"]');
 
     fields = [];
+    body = { private_notes: '', tags: [] };
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const realRead = globalThis.prksOfflineReadEntity;
+    globalThis.prksOfflineReadEntity = async (...args) => { await gate; return realRead(...args); };
+    const first = deleteFolder('f1');
+    await deleteFolder('f1');
+    release();
+    await first;
+    globalThis.prksOfflineReadEntity = realRead;
+    assert.strictEqual(confirms.length, 1, 'a second click while the first confirm is prepared asks nothing');
+    confirms.pop();
+
     await deleteFolder('f1', () => false);
     assert.strictEqual(confirms.length, 0);
     assert.deepStrictEqual(deletes, []);

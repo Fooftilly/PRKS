@@ -228,6 +228,11 @@ function hideUnsavedConfirm(options?: ModalUnsavedHideOptions): void {
   }
 }
 
+function onUnsavedScrim(event: MouseEvent): void {
+  if (event.detail > 1) return
+  hideUnsavedConfirm()
+}
+
 function discardUnsaved(event: MouseEvent): void {
   if (event.detail > 1) return
   const fn = unsavedDiscard
@@ -368,7 +373,7 @@ onBeforeUnmount(() => {
         id="prks-modal-unsaved-confirm-scrim"
         class="prks-modal-unsaved-confirm__scrim"
         aria-hidden="true"
-        @click="hideUnsavedConfirm()"
+        @click="onUnsavedScrim"
       ></div>
       <div ref="unsavedPanel" class="prks-modal-unsaved-confirm__panel">
         <h3 id="prks-modal-unsaved-confirm-title" class="prks-modal-unsaved-confirm__title">Close without saving?</h3>

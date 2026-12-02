@@ -108,6 +108,7 @@ describe('Vue modal host', () => {
     })
     await settleFocus()
     secondClick('prks-modal-unsaved-confirm-discard')
+    secondClick('prks-modal-unsaved-confirm-scrim')
     await nextTick()
     expect(discarded).toBe(0)
     expect(host().isUnsavedConfirmOpen()).toBe(true)

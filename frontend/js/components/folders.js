@@ -706,14 +706,28 @@ async function prksFolderDeleteContents(folderId) {
     return { reminders, tagCount };
 }
 
+/* A second click while the confirm is being prepared would replace the first confirm. */
+const prksFolderDeletesAsking = new Set();
+
+async function prksAskToDeleteFolder(f_id, still) {
+    const key = String(f_id);
+    if (prksFolderDeletesAsking.has(key)) return false;
+    prksFolderDeletesAsking.add(key);
+    try {
+        const contents = await prksFolderDeleteContents(f_id);
+        if (typeof still === 'function' && !still()) return false;
+        return await prksConfirmDestructive({
+            title: 'Delete folder?',
+            message: prksFolderDeleteMessage(contents.reminders, contents.tagCount),
+            confirmLabel: 'Delete folder',
+        });
+    } finally {
+        prksFolderDeletesAsking.delete(key);
+    }
+}
+
 async function deleteFolder(f_id, still) {
-    const contents = await prksFolderDeleteContents(f_id);
-    if (typeof still === 'function' && !still()) return;
-    const confirmed = await prksConfirmDestructive({
-        title: 'Delete folder?',
-        message: prksFolderDeleteMessage(contents.reminders, contents.tagCount),
-        confirmLabel: 'Delete folder',
-    });
+    const confirmed = await prksAskToDeleteFolder(f_id, still);
     if (!confirmed) return;
     if (typeof still === 'function' && !still()) return;
     try {
