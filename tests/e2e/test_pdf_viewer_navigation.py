@@ -348,14 +348,24 @@ class PdfViewerNavigationTests(unittest.TestCase):
         self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
         count = viewer.locator(".prks-pdf-search__count")
 
+        page_input = viewer.locator('[aria-label="Page number"]').element_handle()
+        self.assertEqual(self._current_page(viewer), 1)
+
+        def match_on(label, page_number):
+            count.filter(has_text=label).wait_for()
+            self._wait_page(viewer, page_number)
+            page.wait_for_function("([el, v]) => el.value === v", arg=[page_input, str(page_number)])
+
         query.fill("quokka")
-        count.filter(has_text="1 of 2").wait_for()
+        match_on("1 of 2", 2)
         viewer.locator('[aria-label="Next match"]').click()
-        count.filter(has_text="2 of 2").wait_for()
+        match_on("2 of 2", 4)
         query.press("Shift+Enter")
-        count.filter(has_text="1 of 2").wait_for()
+        match_on("1 of 2", 2)
+        query.press("Shift+Enter")
+        match_on("2 of 2", 4)
         query.press("Enter")
-        count.filter(has_text="2 of 2").wait_for()
+        match_on("1 of 2", 2)
 
         query.fill("no such phrase")
         count.filter(has_text="No matches").wait_for()
