@@ -475,8 +475,21 @@ class ResearchJourneyFailureTests(_JourneyPage):
         self.wait_server_note(page, work_id, note)
         _wait_server_comment(page, work_id, ann_id, "Commented offline.")
         page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        page.wait_for_function(
+            """() => {
+                const el = prksGetFocusedTabContext().root.querySelector('.work-annotation-sync-status__label');
+                const text = el ? el.textContent : '';
+                return text === 'Saved' || text.startsWith('Saved ·');
+            }""",
+            timeout=30000)
         log = self.log(page)
         self.assertTrue(self.claims(log[since:], "note"), "the reconnected note was never shown as saved")
+        commented = [i for i, entry in enumerate(log) if i > since and entry["kind"] == "status"
+                     and entry["family"] == "pdf" and _is_claim(entry)
+                     and "=Commented offline." in (entry["state"] or "")]
+        self.assertTrue(commented, "the reconnected comment was never shown as saved")
+        self.assertTrue(any(entry["kind"] == "ack" and entry["family"] == "pdf" for entry in log[since:commented[0]]),
+                        "the comment was shown as saved before its acknowledgement")
         self.assert_no_unproven_claim(log)
 
         # Negative control: the saved label stays showing while the body under it
@@ -523,7 +536,12 @@ class ResearchJourneyFailureTests(_JourneyPage):
         self.assertEqual(self.server_note(server, work_id), note)
         closed_log = self.log(page)
         self.assertEqual([r["status"] for r in self.note_rows(page)], ["syncing"])
-        page.close(run_before_unload=True)
+        # A leave prompt for the unanswered save is answered as a user closing the tab would.
+        page.on("dialog", lambda dialog: dialog.accept())
+        with page.expect_event("close"):
+            page.close(run_before_unload=True)
+        self.assertTrue(page.is_closed())
+        self.assertEqual(context.pages, [], "the closed tab is still open")
         since = self.since(closed_log, "in-flight note")
         self.assertEqual(self.claims(closed_log[since:], "note"), [],
                          "the closed tab claimed a save it never saw answered")
