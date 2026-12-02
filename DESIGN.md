@@ -689,6 +689,8 @@ Do not add a third in-pane title row. Right-panel Details may still show the Tit
 
 **Outline panel:** The PDF toolbar Outline control opens the document outline as a tree on the left of the pages. It is an overlay, so it does not change the viewer's width, zoom, or reading position. Choosing an entry scrolls to its destination and keeps the zoom. A viewer narrower than 640px closes the panel after the jump and moves focus to the pages; a wider one keeps it open. While the outline is open, Find in document wraps into the space to its right, so neither covers the other. In a narrow viewer that space is too small, so opening one closes the other. A viewer that narrows with both open keeps the one that holds focus. The tree follows the ARIA tree keyboard pattern (arrows, Home, End, Enter, Space). Escape closes it and returns focus to the toolbar control. A PDF without an outline says so in the panel.
 
+**Find in document:** The toolbar Find control (search icon, tooltip naming Ctrl+F) and Ctrl/Cmd+F anywhere in the PDF pane, including the focused pane itself, open the find bar and focus its field. The first match of each query, and each Next or Previous, scrolls into view and keeps the active-match highlight. Closing the bar returns focus to the pages.
+
 ### Research Notes presentation
 
 Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation only:

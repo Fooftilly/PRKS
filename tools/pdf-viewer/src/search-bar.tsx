@@ -4,6 +4,13 @@ import { useSearch } from '@embedpdf/plugin-search/react';
 import type { ViewerController } from './controller';
 import { pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
 
+function returnFocusToPages(form: HTMLFormElement | null) {
+    if (!form || !form.contains(document.activeElement)) return;
+    form.closest('.prks-pdf-viewer')
+        ?.querySelector<HTMLElement>('.prks-pdf-viewport')
+        ?.focus({ preventScroll: true });
+}
+
 /**
  * First-party find bar. It overlays the page and does not mount a document.
  * Match highlights come from the search plugin's layer, not from annotations.
@@ -22,6 +29,8 @@ export function PdfSearchBar({
     const { state, provides } = useSearch(documentId);
     const countId = useId();
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const formRef = useRef<HTMLFormElement | null>(null);
+    const draftRef = useRef('');
     const [open, setOpen] = useState(false);
     const openRef = useRef(false);
     openRef.current = open;
@@ -34,6 +43,7 @@ export function PdfSearchBar({
         controller.bindSearchChrome({
             open: () => setOpen(true),
             close: () => {
+                returnFocusToPages(formRef.current);
                 setOpen(false);
                 setDraft('');
                 setPending(false);
@@ -77,6 +87,7 @@ export function PdfSearchBar({
             } catch {
                 /* session already stopped */
             }
+            returnFocusToPages(formRef.current);
             setOpen(false);
             setDraft('');
         }
@@ -86,12 +97,12 @@ export function PdfSearchBar({
 
     const next = () => {
         if (controller.hasSearchDriver()) controller.emitSearchNext();
-        else provides?.nextResult();
+        else controller.revealSearchResult(provides?.nextResult() ?? -1);
     };
 
     const previous = () => {
         if (controller.hasSearchDriver()) controller.emitSearchPrevious();
-        else provides?.previousResult();
+        else controller.revealSearchResult(provides?.previousResult() ?? -1);
     };
 
     const onDraft = (value: string) => {
@@ -107,8 +118,16 @@ export function PdfSearchBar({
             controller.emitSearchQuery(value);
             return;
         }
+        draftRef.current = value;
         try {
-            provides?.searchAllPages(value);
+            const task = provides?.searchAllPages(value);
+            task?.toPromise().then(
+                () => {
+                    if (draftRef.current !== value) return;
+                    controller.revealSearchResult(provides?.getState().activeResultIndex ?? -1);
+                },
+                () => {},
+            );
         } catch {
             /* document not ready */
         }
@@ -142,6 +161,7 @@ export function PdfSearchBar({
 
     return (
         <form
+            ref={formRef}
             className="prks-pdf-search"
             role="search"
             hidden={!open}

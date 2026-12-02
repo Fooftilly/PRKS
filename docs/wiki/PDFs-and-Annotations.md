@@ -39,7 +39,7 @@ The index is disposable and is rebuilt after backup restore. **Settings → Rebu
 
 The Work page mounts the PRKS PDF viewer for managed PDF Works. Viewer lifecycle is scoped to the Work's TabContext, which matters when several Works are open or visible in split panes.
 
-The Outline control in the PDF toolbar shows the PDF's bookmarks as a tree. Choosing an entry jumps to it and keeps the zoom. In a narrow pane the outline closes after the jump, and the outline and Find in document close each other. A PDF without an outline says so. Ctrl/Cmd+F inside the viewer opens Find in document, which counts matches and scrolls to each one as you step through them.
+The Outline control in the PDF toolbar shows the PDF's bookmarks as a tree. Choosing an entry jumps to it and keeps the zoom. In a narrow pane the outline closes after the jump, and the outline and Find in document close each other. A PDF without an outline says so. Ctrl/Cmd+F in the PDF pane, or the Find in document control in the toolbar, opens Find in document. It counts matches and scrolls to each one as you step through them. Closing it returns focus to the pages.
 
 The annotation list opens from the PDF toolbar on that pane. It lists annotations, jumps to one, edits its comment, deletes it, and copies a `[[pdf:id]]` link. Overlay does not change the PDF's width, zoom, or reading position. Pin, on a wide pane, narrows the viewer and remembers the list width; Fit Width and Fit Page follow the new box, and a chosen percentage stays. A narrow pane stays overlay. A small window uses a full-pane list. Work Details remains the metadata panel.
 

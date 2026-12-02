@@ -154,30 +154,22 @@ function ApiBinder({
                   if (!pendingPageRef.current) window.clearInterval(restoreTimer);
               }, 150)
             : 0;
-        let unsubSearch: (() => void) | undefined;
-        try {
-            const searchScope = searchCap?.forDocument(activeDocumentId);
-            unsubSearch = searchScope?.onActiveResultChange((index) => {
-                const result = searchScope.getState()?.results?.[index];
-                if (!result) return;
-                pendingPageRef.current = 0;
-                const rect = result.rects[0];
-                scrollForDoc()?.scrollToPage({
-                    pageNumber: result.pageIndex + 1,
-                    behavior: 'auto',
-                    alignX: 50,
-                    alignY: 50,
-                    pageCoordinates: rect
-                        ? {
-                              x: rect.origin.x + rect.size.width / 2,
-                              y: rect.origin.y + rect.size.height / 2,
-                          }
-                        : undefined,
-                });
+        const revealSearchResult = (index: number) => {
+            if (index < 0) return;
+            const result = searchCap?.forDocument(activeDocumentId)?.getState()?.results?.[index];
+            if (!result) return;
+            pendingPageRef.current = 0;
+            const rect = result.rects[0];
+            scrollForDoc()?.scrollToPage({
+                pageNumber: result.pageIndex + 1,
+                behavior: 'auto',
+                alignX: 50,
+                alignY: 50,
+                pageCoordinates: rect
+                    ? { x: rect.origin.x + rect.size.width / 2, y: rect.origin.y + rect.size.height / 2 }
+                    : undefined,
             });
-        } catch {
-            /* document not ready */
-        }
+        };
         const unsubAnn = annotationCap?.onAnnotationEvent((evt) => {
             if (evt.type === 'loaded') return;
             controller.emitAnnotation({
@@ -370,18 +362,26 @@ function ApiBinder({
                         scope: searchCap?.forDocument(activeDocumentId),
                         beginSeq: () => controller.nextSearchSeq(),
                         currentSeq: () => controller.searchSeqCurrent(),
-                        settle: (result) => controller.emitSearchSettled(result),
+                        settle: (result) => {
+                            controller.emitSearchSettled(result);
+                            if (result.total > 0) revealSearchResult(result.activeIndex);
+                        },
                         flight: searchFlight.current,
                     });
                 },
                 searchNext: () => {
                     const index = searchCap?.forDocument(activeDocumentId)?.nextResult();
-                    return typeof index === 'number' ? index : -1;
+                    if (typeof index !== 'number') return -1;
+                    revealSearchResult(index);
+                    return index;
                 },
                 searchPrevious: () => {
                     const index = searchCap?.forDocument(activeDocumentId)?.previousResult();
-                    return typeof index === 'number' ? index : -1;
+                    if (typeof index !== 'number') return -1;
+                    revealSearchResult(index);
+                    return index;
                 },
+                revealSearchResult,
             },
             () => {},
         );
@@ -393,7 +393,6 @@ function ApiBinder({
             if (typeof unsubLayoutReady === 'function') unsubLayoutReady();
             if (typeof unsubLayoutChange === 'function') unsubLayoutChange();
             if (typeof unsubZoom === 'function') unsubZoom();
-            if (typeof unsubSearch === 'function') unsubSearch();
         };
     }, [
         registry,
