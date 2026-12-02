@@ -308,6 +308,29 @@ describe('Merge dialog', () => {
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
+  it('previews the file to keep it opened with, without opening the list over it', async () => {
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    const form = wrapper!.vm as unknown as Form
+    window.prksOpenWorkMerge?.({ id: SOURCE.id }, { target: { id: TARGET.id, title: 'Stale title' }, opener: { owns: () => true } })
+    await form.prepare(() => true)
+    const search = document.getElementById('work-merge-target-search') as HTMLInputElement
+    search.dispatchEvent(new Event('focus'))
+    await flush()
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toContain(`/api/works/${SOURCE.id}/merge-preview`)
+    expect(JSON.parse(String(init.body))).toEqual({ target_work_id: TARGET.id })
+    expect(search.value).toBe(TARGET.title)
+    expect(document.getElementById('work-merge-target-results')?.classList.contains('hidden')).toBe(true)
+    expect(document.querySelector('.prks-work-merge .modal-helper strong')?.textContent).toBe('Draft copy')
+    expect(confirm().disabled).toBe(false)
+    answers.push({ status: 200, body: {
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
+  })
+
   it('tells two files with one title apart and previews the one picked', async () => {
     const twin = { id: 'W-CCCCCCCC', title: 'Ethics', year: '2001', linked_authors: 'Grace Hopper' }
     const first = { ...TARGET, year: '1999', linked_authors: 'Ada Lovelace', manifestation_count: 2 }

@@ -1531,6 +1531,18 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     runtime.syncState = syncState;
     prksEnsureAnnotationBeforeUnloadGuard();
 
+    // Durable writes enqueued and not yet finished, the running one
+    // included: annotation id -> count.
+    const queuedWriteIds = new Map();
+    // Comment edits the viewer took whose committed event (which enqueues
+    // their durable write) has not arrived yet: id -> { comment, timer }.
+    const uncommittedEdits = new Map();
+
+    // An edit the viewer shows that is not yet in the durable queue.
+    function localEditUnrecorded() {
+        return uncommittedEdits.size > 0 || queuedWriteIds.size > 0;
+    }
+
     let syncUiPaintVersion = 0;
     let stopSyncSubscribe = null;
     let stopOfflineSubscribe = null;
@@ -1572,12 +1584,29 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         void refreshAnnotationSyncUi();
     }
 
+    const SYNC_TONES = ['hidden', 'saving', 'saved', 'error', 'conflict', 'local', 'materializing', 'offline'];
+
+    function paintSyncLabel(el, tone, label) {
+        SYNC_TONES.forEach(function (t) { el.classList.remove('work-annotation-sync-status--' + t); });
+        el.replaceChildren();
+        el.classList.add('work-annotation-sync-status--' + (SYNC_TONES.indexOf(tone) === -1 ? 'saved' : tone));
+        const labelEl = document.createElement('span');
+        labelEl.className = 'work-annotation-sync-status__label';
+        labelEl.textContent = label;
+        el.appendChild(labelEl);
+    }
+
     async function refreshAnnotationSyncUi() {
         const paintVersion = ++syncUiPaintVersion;
         try {
             if (!stillLive()) return;
             const el = ctx && ctx.query ? ctx.query('[data-prks-role="annotation-sync-status"]') : null;
             if (!el) return;
+            // The queue read below is asynchronous; until it answers, a
+            // "Saved" label would describe the state before this edit.
+            if (localEditUnrecorded() && el.classList.contains('work-annotation-sync-status--saved')) {
+                paintSyncLabel(el, 'saving', 'Saving…');
+            }
             let ops = [];
             try {
                 ops = await listWorkPdfAnnotationOps();
@@ -1596,18 +1625,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             const localSaveFailed = syncState.lastError === 'local_save_failed';
             const materializeFailed = durable && !!syncState.lastError && !localSaveFailed;
 
-            el.classList.remove(
-                'work-annotation-sync-status--hidden',
-                'work-annotation-sync-status--saving',
-                'work-annotation-sync-status--saved',
-                'work-annotation-sync-status--error',
-                'work-annotation-sync-status--conflict',
-                'work-annotation-sync-status--local',
-                'work-annotation-sync-status--materializing',
-                'work-annotation-sync-status--offline'
-            );
-            el.replaceChildren();
-
             let tone = 'saved';
             let label = 'Saved';
             if (conflicts.length) {
@@ -1619,6 +1636,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (materializeFailed) {
                 tone = 'error';
                 label = 'Materialization failed';
+            } else if (localEditUnrecorded()) {
+                tone = 'saving';
+                label = 'Saving…';
             } else if (!durable && (syncState.inFlight || syncState.pendingChanges)) {
                 tone = 'saving';
                 label = syncState.lastError ? 'Sync retry pending…' : 'Syncing';
@@ -1649,18 +1669,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 label = t ? ('PDF annotations saved at ' + t) : 'PDF annotations saved';
             }
 
-            if (tone === 'conflict') el.classList.add('work-annotation-sync-status--conflict');
-            else if (tone === 'error') el.classList.add('work-annotation-sync-status--error');
-            else if (tone === 'saving') el.classList.add('work-annotation-sync-status--saving');
-            else if (tone === 'local') el.classList.add('work-annotation-sync-status--local');
-            else if (tone === 'materializing') el.classList.add('work-annotation-sync-status--materializing');
-            else if (tone === 'offline') el.classList.add('work-annotation-sync-status--offline');
-            else el.classList.add('work-annotation-sync-status--saved');
-
-            const labelEl = document.createElement('span');
-            labelEl.className = 'work-annotation-sync-status__label';
-            labelEl.textContent = label;
-            el.appendChild(labelEl);
+            paintSyncLabel(el, tone, label);
 
             for (let i = 0; i < conflicts.length; i += 1) {
                 paintAnnotationConflictRow(el, conflicts[i]);
@@ -2620,7 +2629,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             throw cowRemountFailed;
         }
         if (typeof prksOfflineMarkEntityChanged === 'function') {
-            prksOfflineMarkEntityChanged('work', workId);
+            prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
         if (typeof prksOfflineMarkPeopleChanged === 'function') {
             // Two independent effects on cached People: a Person's Work cards
@@ -2708,12 +2717,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     const PDF_PASS_NOT_WRITTEN = 'not-written';
     // Local-save failures by annotation id (see noteLocalSaveFailure).
     const localSaveFailures = new Map();
-    // Durable writes enqueued and not yet finished, the running one
-    // included: annotation id -> count.
-    const queuedWriteIds = new Map();
-    // Comment edits the viewer took whose committed event (which enqueues
-    // their durable write) has not arrived yet: id -> { comment, timer }.
-    const uncommittedEdits = new Map();
     // A claim kept back while the viewer holds an annotation that failed to
     // save: exporting would write it into the PDF with no canonical row.
     let materializationHeldForUnsaved = false;
@@ -2952,7 +2955,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         }
         runtime.acknowledgedAnnotationSetRevision = replaceGen;
         if (typeof prksOfflineMarkEntityChanged === 'function') {
-            prksOfflineMarkEntityChanged('work', workId);
+            prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
         if (!stillLive()) return;
         const persisted = await exportAndPersistPdfCopy(replaceGen);
@@ -3289,6 +3292,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             runtime.reportAnnotationEditNotSaved(id, comment);
         }, UNCOMMITTED_EDIT_TIMEOUT_MS);
         uncommittedEdits.set(id, entry);
+        renderSyncIndicator();
     }
 
     function forgetUncommittedEdit(id) {
@@ -3324,10 +3328,14 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const prior = runtime._annotationDurableWriteChain || Promise.resolve();
         const id = String(annId || '');
         countQueuedWrite(id, 1);
+        renderSyncIndicator();
         function run() {
             return Promise.resolve()
                 .then(writeFn)
-                .finally(function () { countQueuedWrite(id, -1); });
+                .finally(function () {
+                    countQueuedWrite(id, -1);
+                    if (stillLive()) renderSyncIndicator();
+                });
         }
         const ran = prior.then(run, run);
         // Keep the chain pointer settled so a rejected write does not kill

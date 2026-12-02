@@ -2,7 +2,8 @@
 /**
  * Merge this file into another (#1596). ModalHost renders it as the body of
  * the `#work-merge-modal` ModalDialog; Work detail's `Merge into…` opens it
- * through `window.prksOpenWorkMerge`.
+ * through `window.prksOpenWorkMerge`; an imported upload's duplicate warning
+ * opens it with the file to keep picked already.
  *
  * The user picks the file to keep, reads the server's preview, answers each
  * difference, and confirms. The merge carries the preview's plan token, so a
@@ -29,6 +30,8 @@ import {
   mergeSummary,
   mergeVersionChoices,
   workDetail,
+  type MergeOpener,
+  type MergeOpening,
   type MergeWorkRow,
 } from './model'
 
@@ -68,12 +71,9 @@ const busy = ref(false)
 let opening = 0
 let request = 0
 let pendingSource: { id: string, title: string } | null = null
-
-/** The tab that opened the dialog, and whether it still shows the source as it did then. */
-interface MergeOpener {
-  tabId?: string
-  owns: () => boolean
-}
+let pendingTarget: { id: string, title?: string } | null = null
+/** The picked target's focus must not open the result list over its preview. */
+let quietFocus = false
 
 let opener: MergeOpener | null = null
 let pendingOpener: MergeOpener | null = null
@@ -132,6 +132,14 @@ async function loadPreview(targetId: string, keepNotice = false): Promise<void> 
   } finally {
     if (mine === request) loading.value = false
   }
+}
+
+function onSearchFocus(): void {
+  if (quietFocus) {
+    quietFocus = false
+    return
+  }
+  renderTargets()
 }
 
 function pickTarget(row: TargetOption): void {
@@ -242,8 +250,11 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   const mine = opening
   source.value = pendingSource
   opener = pendingOpener
+  const target = pendingTarget
   pendingSource = null
   pendingOpener = null
+  pendingTarget = null
+  quietFocus = false
   setFieldValue(SEARCH_ID, '')
   clearPreview()
   error.value = ''
@@ -253,11 +264,17 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   const list = await listWorks()
   if (mine !== opening || !stillOpening()) return
   works.value = list
+  if (!target || target.id === source.value?.id) return
+  const row = list.find((work) => String(work.id) === target.id)
+  setFieldValue(SEARCH_ID, String(row?.title || target.title || '') || target.id)
+  quietFocus = true
+  void loadPreview(target.id)
 }
 
 function focusInitial(): void {
   const el = document.getElementById(SEARCH_ID)
   if (el instanceof HTMLInputElement) el.focus({ preventScroll: true })
+  quietFocus = false
 }
 
 function closed(): void {
@@ -268,14 +285,14 @@ function closed(): void {
 /**
  * Opens the dialog for `work`, the file that goes away. `opener` is the tab
  * that asks: the preview and the merge are sent only while it still shows
- * the source, and only that tab is navigated to the file kept.
+ * what it showed then (the source, or the duplicate warning), and only that
+ * tab is navigated to the file kept. `target` picks the file to keep and
+ * previews it.
  */
-function openFor(
-  work: { id: string, title?: string },
-  options?: { returnFocus?: HTMLElement | null, opener?: MergeOpener },
-): void {
+function openFor(work: { id: string, title?: string }, options?: MergeOpening): void {
   pendingSource = { id: String(work.id), title: String(work.title || '') }
   pendingOpener = options?.opener ?? null
+  pendingTarget = options?.target ? { id: String(options.target.id), title: options.target.title } : null
   runtime().openModal?.(MODAL_ID, options?.returnFocus === undefined ? undefined : { returnFocus: options.returnFocus })
 }
 
@@ -300,7 +317,7 @@ defineExpose({ openFor, prepare, loadPreview })
 <template>
   <div class="form-pane prks-work-merge">
     <p class="modal-helper">
-      Merge <strong>{{ source?.title || 'this file' }}</strong> into another file. Its Versions, PDFs,
+      Merge <strong>{{ source?.title || preview?.source.title || 'this file' }}</strong> into another file. Its Versions, PDFs,
       annotations, tags, people and citations move there, and this file goes away. Links to it open the
       file you keep.
     </p>
@@ -315,7 +332,7 @@ defineExpose({ openFor, prepare, loadPreview })
           placeholder="Search file…"
           autocomplete="off"
           :readonly="busy"
-          @focus="renderTargets"
+          @focus="onSearchFocus"
           @input="onSearchInput"
           @blur="targets.onBlur"
         >

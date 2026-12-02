@@ -170,6 +170,8 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_postgres_library_flows",
     # First-run setup in the browser (#612).
     "tests.e2e.test_first_run",
+    # The research journey end to end and its failure paths (#1599).
+    "tests.e2e.test_research_journey",
 )
 
 # Release-transition checks manipulate two distribution versions at one origin.

@@ -210,10 +210,11 @@ The coordinator names no family: adding one is a registration.
   newer bundle added, keeps the mark; a malformed, older or mismatched key,
   which no bundle can merge, names no Work and is left in place), and no pane
   of that page still shows it: right after the confirmation another tab may
-  hold an edit not yet in storage. Only the tab holding the sync
-  lock hears the acknowledgement, so another tab still holding a draft of
-  that Work keeps it until its editor lets go and a later load retries;
-  faster cross-tab notice belongs to #476. A later load retries marked
+  hold an edit not yet in storage. Other tabs of the scope get the
+  acknowledgement only as a relayed notice (see "Relayed acknowledgements"),
+  and cleanup never acts on one: it needs the sending tab's own
+  acknowledgement, so another tab still holding a draft of that Work keeps
+  it until its editor lets go and a later load retries. A later load retries marked
   Works: at most 8 per load, the least recently tried first so none
   starves, each only on the server's own "Work not found"; a Work the
   server holds again keeps its drafts and loses its mark. An inconclusive
@@ -1196,12 +1197,27 @@ against the base that send produced; disabling it for the send's milliseconds
 only swallowed clicks already in flight. The sync runtime stores a row as
 acknowledged before it emits the ACK to the live editor, so a coalesce also
 takes an acknowledged, not yet retired row in the same scope as its base when
-that row is newer than the caller's. Another tab's sender emits its ACK only in
-that tab, so when a Work Tag change this panel showed as sent leaves the outbox
+that row is newer than the caller's. Another tab's sender emits its ACK as its
+own only in that tab; this tab gets a `relayed` copy, which the Work Tag editor
+does not use. So when a Work Tag change this panel showed as sent leaves the outbox
 while the base has not moved past its envelope's base, the editor re-reads the
 server's base and applies it to the Work, on its next paint and on a click
 that would otherwise record nothing. Folder Tag controls have no such wait and
 still disable while syncing.
+
+**Relayed acknowledgements.** Web Locks let one tab send every tab's rows.
+After the sender stores and reconciles an ACK, it posts it on the
+BroadcastChannel `prks-sync-acknowledged`, naming its scope's database. A tab
+of the same database whose bound Library epoch equals the operation's
+`library_epoch` emits it as `{ relayed }`, never as `acknowledged`; listeners
+that do not read `relayed` see a bare change. Only the Research Notes editor
+takes one. It accepts a relayed ACK for its Work when this tab's session
+queued that row (the session records each row id it queued), or when the
+editor shows the acknowledged body and holds nothing newer. It then moves the
+observed base to the acknowledged revision and shows "All changes saved". Any
+other tab keeps its base, so an edit typed over the older body is still
+refused as stale. A Research Notes save also hears acknowledgements until it
+settles: a queue read that raced the ACK does not leave it "Waiting to sync".
 
 Effective Tags are acknowledged Work state plus durable pending/conflicted
 operations. Unsynchronized state is never baked into cache records. A bounded
@@ -2848,6 +2864,12 @@ on a multi-MB PDF upload. Per-Work
 `canonical_annotation_set_revision` vs `materialized_pdf_annotation_revision`
 tracks lag (`ANNOTATION_MATERIALIZATION_STALE`); rebuild the PDF, never raise a
 user-facing binary conflict.
+
+A PDF or annotation-set save changes the Work the page shows, so it calls
+`markEntityChanged('work', id, { refill: true })`. The cached Work is dropped
+and fenced like any canonical change, then re-read from the server the way a
+Work dropped after an unproven ACK is, so the Work stays available offline.
+Other `markEntityChanged` callers, which can name many Works, only drop them.
 
 Legacy byte-only user markup is adopted into metadata
 (`POST /api/works/:id/annotations/adopt`) without deleting metadata-only rows

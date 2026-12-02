@@ -492,8 +492,10 @@ async function busyNoteHarness(tabId, options) {
     /* A was sent once and failed: attempted, so immutable in the store. By
      * default this session queued A itself; `foreignA` queues it as another
      * tab or pane would, straight into the shared store. */
-    let a;
-    if (options && options.foreignA) {
+    let a = null;
+    if (options && options.noA) {
+        /* No row: the test queues its own. */
+    } else if (options && options.foreignA) {
         a = await store.saveWorkNote('W-1', RESEARCH, 'A', observed('', 0));
     } else {
         globalThis.prksWorkNotesMarkEdit(notes, 'W-1', 'A', ctx);
@@ -502,8 +504,10 @@ async function busyNoteHarness(tabId, options) {
         a = (await store.listOperations()).find(r => r.operation === RESEARCH);
         statusEl.innerText = '';
     }
-    await store.claimOperation(a.op_id);
-    await store.updateOperationSyncState(a.op_id, { status: 'pending', last_error: 'Sync failed; retry scheduled.' });
+    if (a) {
+        await store.claimOperation(a.op_id);
+        await store.updateOperationSyncState(a.op_id, { status: 'pending', last_error: 'Sync failed; retry scheduled.' });
+    }
     const h = {
         store, ctx, notes, resources, statusEl, listeners, cleanups, a,
         saves: () => saveCalls,
@@ -581,6 +585,84 @@ async function adoptedBodyRetiresTheCleanSession() {
 /* The same, end to end (#1450 review): a corrective ACK re-read through
  * prksBindWorkNotesSync replaces the body in the mounted clean editor, and
  * the tab session is retired, so a remount shows the new body. */
+/* #1599: another tab sent a row and relayed its ACK. It moves this owner's
+ * base only when this owner queued the row, or when the clean editor shows
+ * its body; any other tab keeps its base, so its stale edit is refused. */
+async function relayedAckMovesOnlyItsOwnersBase() {
+    const cases = [
+        ['own row, clean editor', {}, true],
+        ['own row, still typing', { drafting: true, shown: 'A and more' }, true],
+        ['own row, save settling', { pendingSave: true }, true],
+        ['own row, superseded revision', { held: 5 }, false],
+        ['own row, ACK for another Work', { otherWork: true }, false],
+        ["other tab's row, clean editor showing it", { foreign: true }, true],
+        ["other tab's row, editor shows other text", { foreign: true, shown: 'other text' }, false],
+        ["other tab's row, typing", { foreign: true, drafting: true }, false],
+        ["other tab's row, save settling", { foreign: true, pendingSave: true }, false],
+    ];
+    for (const [label, setup, accepted] of cases) {
+        const h = await busyNoteHarness('relay-' + label, { foreignA: !!setup.foreign });
+        try {
+            h.ctx.getEntity = () => ({ id: 'W-1', text_content: 'A', private_notes: null });
+            const held = setup.held || 0;
+            h.resources.workNotesObserved.research = { value: '', revision: held, source: 'server' };
+            if (setup.shown !== undefined) h.notes.editor = { value: () => setup.shown };
+            h.notes.drafting = !!setup.drafting;
+            h.notes.pendingSave = !!setup.pendingSave;
+            globalThis.prksBindWorkNotesSync(h.ctx);
+            const op = setup.otherWork ? Object.assign({}, h.a, { entity_id: 'W-2' }) : h.a;
+            h.emit({ relayed: { operation: RESEARCH, op,
+                acknowledged: { code: 'ACKNOWLEDGED', work_id: op.entity_id, server_revision: 3 } } });
+            await settle();
+            const slot = h.resources.workNotesObserved.research;
+            assert.deepEqual([slot.value, slot.revision], accepted ? ['A', 3] : ['', held], label);
+        } finally {
+            h.done();
+        }
+    }
+}
+
+/* #1599: the relayed ACK lands while the save that queued the row is still
+ * reading the queue, and that read still finds the row. The ACK is the
+ * evidence: the base moves and the status says saved. */
+async function relayedAckDuringSettlementIsKept() {
+    const h = await busyNoteHarness('relay-settling', { noA: true });
+    try {
+        h.ctx.getEntity = () => ({ id: 'W-1', text_content: 'B', private_notes: null });
+        h.resources.workNotesObserved.research = { value: '', revision: 0, source: 'server' };
+        globalThis.prksBindWorkNotesSync(h.ctx);
+        let queued = false;
+        let relayed = false;
+        const save = h.store.saveWorkNote;
+        h.store.saveWorkNote = async function (...args) {
+            const row = await save.apply(h.store, args);
+            queued = true;
+            return row;
+        };
+        const list = h.store.listOperations;
+        h.store.listOperations = async function () {
+            const rows = await list.call(h.store);
+            const row = queued && !relayed && rows.find(r => r.operation === RESEARCH);
+            if (row) {
+                relayed = true;
+                h.emit({ relayed: { operation: RESEARCH, op: row,
+                    acknowledged: { code: 'ACKNOWLEDGED', work_id: 'W-1', server_revision: 1 } } });
+            }
+            return rows;
+        };
+        h.notes.editor = { value: () => 'B' };
+        globalThis.prksWorkNotesMarkEdit(h.notes, 'W-1', 'B', h.ctx);
+        assert.equal((await globalThis.prksEnqueueWorkResearchNotesSave(h.ctx, 'W-1')).code, 'saved');
+        await until(() => h.session() && h.session().state === 'committed', 'B to settle');
+        assert.ok(relayed, 'the ACK landed while the save read the queue');
+        const slot = h.resources.workNotesObserved.research;
+        assert.deepEqual([slot.value, slot.revision], ['B', 1], 'the base is the acknowledged revision');
+        assert.equal(h.statusEl.innerText, 'All changes saved');
+    } finally {
+        h.done();
+    }
+}
+
 async function correctiveAckReplacesTheMountedNote() {
     const h = await busyNoteHarness('corrective-remount');
     let shown = 'A';
@@ -1480,6 +1562,8 @@ async function main() {
      * private-ACK subscription. */
     await correctiveAckReplacesTheMountedNote();
     await unsettledRowPinsTheEditBaseNotTheAckGuard();
+    await relayedAckMovesOnlyItsOwnersBase();
+    await relayedAckDuringSettlementIsKept();
     console.log('All ' + checks + ' Work note checks passed');
 }
 

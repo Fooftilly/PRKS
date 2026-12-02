@@ -40,13 +40,16 @@ class FrontendProcessingPageTests(unittest.TestCase):
         policy = _read(os.path.join(_PROJECT_DIR, "tests", "e2e", "policy.py"))
         self.assertNotIn('"name": "processing-vue"', policy)
         rule = policy[policy.index('"name": "processing-queue-vue"'):policy.index('"name": "concepts-vue"')]
-        self.assertIn('"features": ("postgres-library", "processing")', rule)
+        self.assertIn('"features": ("postgres-library", "processing", "journey")', rule)
         self.assertIn("TabContextHostRootTests", rule)
         self.assertIn("#/processing-files", rule)
         self.assertNotIn('"features": ("browse",)', rule)
         e2e = _read(os.path.join(_PROJECT_DIR, "tests", "e2e", "test_app.py"))
         self.assertIn('a.nav-link[href="#/processing-files"]', e2e)
         self.assertIn("data-prks-processing-queue", e2e)
+        journey = _read(os.path.join(_PROJECT_DIR, "tests", "e2e", "test_research_journey.py"))
+        self.assertIn('"#/processing-files"', journey)
+        self.assertIn("data-prks-processing-queue", journey)
 
     @unittest.skipUnless(shutil.which("node"), "node is required")
     def test_content_mode_waits_for_a_confirmed_answer_and_learns_it_without_reload(self):

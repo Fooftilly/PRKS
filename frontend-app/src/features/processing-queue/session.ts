@@ -145,7 +145,11 @@ export function presentProcessingQueue(input: ProcessingQueuePresentInput): void
         setBadge(count)
       }, () => syncProcessingQueueLeaveGuard(owner, queue))
       queues.set(owner, queue)
-      return createVNode(ProcessingQueueRoute, { queue, folders, docTypes })
+      const opener = {
+        tabId: typeof owner.tabId === 'string' ? owner.tabId : undefined,
+        owns: () => !owner.destroyed && (typeof owner.isCurrent !== 'function' || owner.isCurrent(generation)),
+      }
+      return createVNode(ProcessingQueueRoute, { queue, folders, docTypes, opener })
     },
   })
 }

@@ -38,6 +38,19 @@ export interface MergeVersionGroup {
   choices: MergeVersionChoice[]
 }
 
+/** The tab that opens the dialog, and whether it still shows what it showed then. */
+export interface MergeOpener {
+  tabId?: string
+  owns: () => boolean
+}
+
+/** How a merge dialog opens: `target` is the file to keep, picked already. */
+export interface MergeOpening {
+  returnFocus?: HTMLElement | null
+  opener?: MergeOpener
+  target?: { id: string, title?: string }
+}
+
 /** A Work as the picker and the preview name it: its title, then what tells two alike apart. */
 export interface MergeWorkRow {
   id: string | number
