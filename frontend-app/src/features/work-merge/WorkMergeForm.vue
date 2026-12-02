@@ -1,0 +1,419 @@
+<script setup lang="ts">
+/**
+ * Merge this file into another (#1596). ModalHost renders it as the body of
+ * the `#work-merge-modal` ModalDialog; Work detail's `Merge into…` opens it
+ * through `window.prksOpenWorkMerge`.
+ *
+ * The user picks the file to keep, reads the server's preview, answers each
+ * difference, and confirms. The merge carries the preview's plan token, so a
+ * plan that changed since is refused and previewed again.
+ */
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { useDialogLifecycle } from '../../modal/dialogs'
+import { PrksApiError } from '../../api/http'
+import {
+  mergeRefusal,
+  mergeWork,
+  previewWorkMerge,
+  type MergeAnswer,
+  type WorkMergePreview,
+} from '../../api/work-merge'
+import { setFieldValue, fieldValue } from '../create-forms/dom'
+import { useInlineCombobox } from '../create-forms/new-file/combobox'
+import {
+  mergeAnswers,
+  mergeDecisions,
+  mergeRefusalMessage,
+  mergeSummary,
+  mergeVersionChoices,
+  workDetail,
+  type MergeWorkRow,
+} from './model'
+
+const MODAL_ID = 'work-merge-modal'
+const SEARCH_ID = 'work-merge-target-search'
+const RESULTS_ID = 'work-merge-target-results'
+
+type WorkRow = MergeWorkRow
+
+interface ListResult<T> {
+  value?: T[] | null
+}
+
+interface MergeWindow {
+  prksOfflineWorksBrowseFetch?: () => Promise<ListResult<WorkRow> | null>
+  fetchWorks?: () => Promise<WorkRow[] | null>
+  closeModals?: () => void
+  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
+  prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
+  prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
+}
+
+function runtime(): MergeWindow {
+  return window as unknown as MergeWindow
+}
+
+const source = ref<{ id: string, title: string } | null>(null)
+const works = ref<WorkRow[]>([])
+const preview = ref<WorkMergePreview | null>(null)
+const decisions = reactive<Record<string, MergeAnswer | undefined>>({})
+const inherit = reactive<Record<string, boolean | undefined>>({})
+const error = ref('')
+const notice = ref('')
+const loading = ref(false)
+const busy = ref(false)
+/** Each opening's and each preview's number: a late answer changes nothing. */
+let opening = 0
+let request = 0
+let pendingSource: { id: string, title: string } | null = null
+
+/** The tab that opened the dialog, and whether it still shows the source as it did then. */
+interface MergeOpener {
+  tabId?: string
+  owns: () => boolean
+}
+
+let opener: MergeOpener | null = null
+let pendingOpener: MergeOpener | null = null
+
+/** Whether the opening tab moved on; the dialog then closes and sends nothing. */
+function openerMovedOn(): boolean {
+  if (!opener || opener.owns()) return false
+  runtime().closeModals?.()
+  return true
+}
+
+interface TargetOption {
+  key: string
+  label: string
+  detail: string
+}
+
+const targetRows = ref<TargetOption[]>([])
+
+function renderTargets(): void {
+  const query = fieldValue(SEARCH_ID).toLowerCase()
+  const own = source.value?.id
+  targetRows.value = works.value
+    .filter((work) => String(work.id) !== own && (String(work.title || '').toLowerCase().includes(query)
+      || String(work.id).toLowerCase().includes(query)))
+    .slice(0, 50)
+    .map((work) => ({ key: String(work.id), label: String(work.title || '') || String(work.id), detail: workDetail(work) }))
+  targets.shown()
+}
+
+const targets = useInlineCombobox(SEARCH_ID, RESULTS_ID, { onOpen: renderTargets })
+
+function clearPreview(): void {
+  request += 1
+  preview.value = null
+  loading.value = false
+  for (const key of Object.keys(decisions)) delete decisions[key]
+  for (const key of Object.keys(inherit)) delete inherit[key]
+}
+
+async function loadPreview(targetId: string, keepNotice = false): Promise<void> {
+  const from = source.value
+  if (!from || openerMovedOn()) return
+  clearPreview()
+  if (!keepNotice) notice.value = ''
+  error.value = ''
+  const mine = ++request
+  loading.value = true
+  try {
+    const next = await previewWorkMerge(from.id, targetId)
+    if (mine !== request) return
+    preview.value = next
+  } catch (failure) {
+    if (mine !== request) return
+    error.value = mergeRefusalMessage(failure instanceof PrksApiError ? failure.code : null)
+  } finally {
+    if (mine === request) loading.value = false
+  }
+}
+
+function pickTarget(row: TargetOption): void {
+  setFieldValue(SEARCH_ID, row.label)
+  targets.hide()
+  void loadPreview(row.key)
+}
+
+function onSearchInput(): void {
+  clearPreview()
+  error.value = ''
+  notice.value = ''
+  renderTargets()
+}
+
+const decisionList = () => (preview.value ? mergeDecisions(preview.value) : [])
+const versionList = () => (preview.value ? mergeVersionChoices(preview.value) : [])
+
+/** A Work of the pair as the preview names it, with what the catalogue knows of it. */
+function pairRow(work: { id: string, title: string }): { title: string, detail: string } {
+  const row = works.value.find((candidate) => String(candidate.id) === work.id)
+  return { title: work.title || work.id, detail: workDetail(row ?? { id: work.id }) }
+}
+const summary = () => (preview.value ? mergeSummary(preview.value) : [])
+
+function ready(): boolean {
+  const plan = preview.value
+  return !!plan && !plan.blocked.length && mergeAnswers(plan, decisions, inherit) !== null
+}
+
+async function onMerge(): Promise<void> {
+  const plan = preview.value
+  const from = source.value
+  if (busy.value || !plan || !from) return
+  const answers = mergeAnswers(plan, decisions, inherit)
+  if (!answers || plan.blocked.length) {
+    error.value = mergeRefusalMessage('MERGE_CHOICE_REQUIRED')
+    return
+  }
+  if (openerMovedOn()) return
+  const mine = opening
+  const owner = opener
+  busy.value = true
+  error.value = ''
+  const finished = async (merged: { work_id: string, target_work_id: string }): Promise<void> => {
+    // Both Works' cached snapshots and every collection that shows them are
+    // stale now. The runtime keeps repairing them after this dialog is gone.
+    await runtime().prksOfflineSettleMergedWork?.(merged).catch(() => false)
+    if (merged.work_id !== from.id || merged.target_work_id !== plan.target.id) return
+    // Closing runs `closed()`, which starts a new opening: read it first.
+    const current = mine === opening
+    if (current) {
+      busy.value = false
+      runtime().closeModals?.()
+    }
+    // The source is gone, so a tab still showing it moves to the file kept
+    // even if the dialog was closed meanwhile.
+    if (owner ? !owner.owns() : !current) return
+    runtime().prksNavigate?.(`#/works/${encodeURIComponent(merged.target_work_id)}`, {
+      replace: true, ...(owner?.tabId ? { tabId: owner.tabId } : {}),
+    })
+  }
+  try {
+    await finished(await mergeWork(from.id, plan.target.id, plan.plan_token, answers))
+  } catch (failure) {
+    const code = failure instanceof PrksApiError ? failure.code : null
+    const refused = mergeRefusal(failure)
+    if (code === 'WORK_MERGED' && refused.work_id && refused.target_work_id) {
+      // A merge whose answer was lost, or one made elsewhere: the cache is
+      // stale either way. Only this exact merge finishes as a success.
+      const merged = { work_id: refused.work_id, target_work_id: refused.target_work_id }
+      await finished(merged)
+      if (merged.work_id === from.id && merged.target_work_id === plan.target.id) return
+    }
+    if (mine !== opening) return
+    if (code === 'MERGE_PLAN_CHANGED') {
+      notice.value = mergeRefusalMessage(code)
+      await loadPreview(plan.target.id, true)
+    } else {
+      error.value = mergeRefusalMessage(code)
+      if (code === 'MERGE_CHOICE_REQUIRED') {
+        for (const name of mergeRefusal(failure).choices) decisions[name] = undefined
+      }
+    }
+  } finally {
+    if (mine === opening) busy.value = false
+  }
+}
+
+async function listWorks(): Promise<WorkRow[]> {
+  const w = runtime()
+  try {
+    const result = typeof w.prksOfflineWorksBrowseFetch === 'function' ? await w.prksOfflineWorksBrowseFetch() : null
+    if (result && Array.isArray(result.value)) return result.value
+  } catch {
+    /* Fall back to the plain read below. */
+  }
+  try {
+    const rows = typeof w.fetchWorks === 'function' ? await w.fetchWorks() : null
+    return Array.isArray(rows) ? rows : []
+  } catch {
+    return []
+  }
+}
+
+async function prepare(stillOpening: () => boolean): Promise<void> {
+  opening += 1
+  const mine = opening
+  source.value = pendingSource
+  opener = pendingOpener
+  pendingSource = null
+  pendingOpener = null
+  setFieldValue(SEARCH_ID, '')
+  clearPreview()
+  error.value = ''
+  notice.value = ''
+  busy.value = false
+  targets.hideNow()
+  const list = await listWorks()
+  if (mine !== opening || !stillOpening()) return
+  works.value = list
+}
+
+function focusInitial(): void {
+  const el = document.getElementById(SEARCH_ID)
+  if (el instanceof HTMLInputElement) el.focus({ preventScroll: true })
+}
+
+function closed(): void {
+  opening += 1
+  clearPreview()
+}
+
+/**
+ * Opens the dialog for `work`, the file that goes away. `opener` is the tab
+ * that asks: the preview and the merge are sent only while it still shows
+ * the source, and only that tab is navigated to the file kept.
+ */
+function openFor(
+  work: { id: string, title?: string },
+  options?: { returnFocus?: HTMLElement | null, opener?: MergeOpener },
+): void {
+  pendingSource = { id: String(work.id), title: String(work.title || '') }
+  pendingOpener = options?.opener ?? null
+  runtime().openModal?.(MODAL_ID, options?.returnFocus === undefined ? undefined : { returnFocus: options.returnFocus })
+}
+
+onMounted(() => {
+  window.prksOpenWorkMerge = openFor
+})
+
+onBeforeUnmount(() => {
+  if (window.prksOpenWorkMerge === openFor) delete window.prksOpenWorkMerge
+})
+
+useDialogLifecycle({
+  opened: (current) => prepare(current.isCurrent),
+  focusInitial,
+  closed,
+  dismissInnerLayer: () => targets.close(),
+})
+
+defineExpose({ openFor, prepare, loadPreview })
+</script>
+
+<template>
+  <div class="form-pane prks-work-merge">
+    <p class="modal-helper">
+      Merge <strong>{{ source?.title || 'this file' }}</strong> into another file. Its Versions, PDFs,
+      annotations, tags, people and citations move there, and this file goes away. Links to it open the
+      file you keep.
+    </p>
+    <label for="work-merge-target-search">File to keep</label>
+    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+      <div class="tag-add-shell__field">
+        <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
+        <input
+          id="work-merge-target-search"
+          type="text"
+          class="tag-add-shell__input"
+          placeholder="Search file…"
+          autocomplete="off"
+          :readonly="busy"
+          @focus="renderTargets"
+          @input="onSearchInput"
+          @blur="targets.onBlur"
+        >
+      </div>
+      <div
+        id="work-merge-target-results"
+        class="combobox-results combobox-results--tag-panel"
+        :class="{ hidden: targets.hidden.value, 'is-open': targets.open.value }"
+      >
+        <div v-if="targetRows.length === 0" class="result-item no-results">No results found</div>
+        <div
+          v-for="row in targetRows"
+          :key="row.key"
+          class="result-item"
+          :data-work-id="row.key"
+          @mousedown.prevent="pickTarget(row)"
+        >
+          <span class="prks-work-merge__label">{{ row.label }}</span>
+          <span class="prks-work-merge__detail">{{ row.detail }}</span>
+        </div>
+      </div>
+    </div>
+
+    <PrksInlineMessage v-if="loading">Reading what the merge would change…</PrksInlineMessage>
+    <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
+
+    <template v-if="preview">
+      <dl class="prks-work-merge__pair" data-prks-role="work-merge-pair">
+        <dt>Goes away</dt>
+        <dd data-merge-side="source">
+          <span class="prks-work-merge__label">{{ pairRow(preview.source).title }}</span>
+          <span class="prks-work-merge__detail">{{ pairRow(preview.source).detail }}</span>
+        </dd>
+        <dt>Kept</dt>
+        <dd data-merge-side="target">
+          <span class="prks-work-merge__label">{{ pairRow(preview.target).title }}</span>
+          <span class="prks-work-merge__detail">{{ pairRow(preview.target).detail }}</span>
+        </dd>
+      </dl>
+      <ul class="prks-work-merge__summary" data-prks-role="work-merge-summary">
+        <li v-for="line in summary()" :key="line">{{ line }}</li>
+      </ul>
+      <PrksInlineMessage v-for="reason in preview.blocked" :key="reason" tone="error" data-prks-role="work-merge-blocked">
+        These files cannot be merged yet: a person is credited differently on each.
+      </PrksInlineMessage>
+      <fieldset
+        v-for="decision in decisionList()"
+        :key="decision.name"
+        class="prks-work-merge__decision"
+        :data-merge-choice="decision.name"
+      >
+        <legend class="prks-field__label">{{ decision.label }}</legend>
+        <label v-for="option in decision.options" :key="option.value" class="prks-work-merge__option">
+          <input
+            v-model="decisions[decision.name]"
+            type="radio"
+            :name="`work-merge-${decision.name}`"
+            :value="option.value"
+          >
+          <span>{{ option.label }}</span>
+          <span v-if="option.detail" class="prks-work-merge__detail">{{ option.detail }}</span>
+        </label>
+        <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
+          <summary>Compare the whole notes</summary>
+          <p class="prks-field__label">{{ preview.target.title || 'The target' }}’s</p>
+          <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
+          <p class="prks-field__label">{{ preview.source.title || 'This file' }}’s</p>
+          <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+        </details>
+      </fieldset>
+      <fieldset
+        v-for="group in versionList()"
+        :key="group.manifestation_id"
+        class="prks-work-merge__decision"
+        :data-merge-version-group="group.manifestation_id"
+      >
+        <legend class="prks-field__label">{{ group.label }}</legend>
+        <label v-for="version in group.choices" :key="version.choice" class="prks-work-merge__option">
+          <input v-model="inherit[version.choice]" type="checkbox" :data-merge-version="version.choice">
+          <span>{{ version.inherit }}</span>
+          <span class="prks-work-merge__detail">{{ version.keep }}</span>
+        </label>
+      </fieldset>
+    </template>
+
+    <p
+      id="work-merge-error"
+      class="folder-field-error"
+      :class="{ hidden: !error }"
+      role="alert"
+    >{{ error }}</p>
+    <PrksButton
+      id="work-merge-confirm-btn"
+      variant="danger"
+      :busy="busy"
+      busy-label="Merging…"
+      :disabled="!ready()"
+      @click="onMerge"
+    >Merge</PrksButton>
+  </div>
+</template>

@@ -189,6 +189,31 @@ class OfflineWorkOpenTests(unittest.TestCase):
 
     # ---- a merged-away Work -------------------------------------------------
 
+    def test_a_refusal_for_a_work_merged_elsewhere_stales_its_cached_detail(self):
+        """Another device merged the Work: the refusal drops what this device cached of it."""
+        server, page, context = self.start()
+        source, target = server.ids['work_b'], server.ids['work_a']
+        self.offline(page, context)
+        self.open_work(page, source, WORK_B_TITLE)
+        self.pending(page, 1)
+        self.recent(page)
+        store = library_for(server)
+        preview = store.run(work_commands.merge_preview, source, target)
+        store.run(work_commands.merge_works, source, target, preview['plan_token'],
+                  {name: 'target' for name in preview['choices']})
+
+        self.reconnect(page, context)
+        self.pending(page, 0)
+        self.assertIn('/recent', page.evaluate('() => location.hash'))
+
+        self.offline(page, context)
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("""() => {
+            const ctx = prksGetFocusedTabContext();
+            return !!(ctx && ctx.root && ctx.root.innerText.indexOf('not available offline') !== -1);
+        }""", timeout=15000)
+        self.assertNotIn(WORK_B_TITLE, page.evaluate('() => prksGetFocusedTabContext().root.innerText'))
+
     def test_a_reconnect_that_lands_on_a_merged_away_work_does_not_open_the_target(self):
         """The reconnect refresh follows the merge to the target as a refresh, not as an open."""
         server, page, context = self.start()

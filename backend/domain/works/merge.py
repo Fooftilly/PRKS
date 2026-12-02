@@ -568,7 +568,7 @@ def describe(scope: LibraryScope, plan: MergePlan) -> dict[str, Any]:
                 for name, value in (("source", side.source), ("target", side.target))}
 
     def note(side: Side) -> dict[str, Any]:
-        return {name: {"chars": len(value), "excerpt": value[:_EXCERPT_CHARS]}
+        return {name: {"chars": len(value), "excerpt": value[:_EXCERPT_CHARS], "text": value}
                 for name, value in (("source", side.source), ("target", side.target))}
 
     def role(person: str, role_type: str) -> dict[str, Any]:

@@ -474,9 +474,13 @@
                 !(options2.signal && options2.signal.aborted) &&
                 !isEntityIneligible(kind, id) &&
                 !isDomainBlocked(domain)) {
+                const repairing = checkMergeRepairs();
+                const known = repairing ? await repairing : true;
                 let cached = null;
-                try { cached = await store.getEntity(kind, id); }
-                catch (_e) { /* a cache failure keeps the normal read-through path */ }
+                if (known) {
+                    try { cached = await store.getEntity(kind, id); }
+                    catch (_e) { /* a cache failure keeps the normal read-through path */ }
+                }
                 if (cached && state === STATE_OFFLINE &&
                     connectivityGeneration === connectionToken &&
                     currentEntityGeneration(kind, id) === coherenceToken &&
@@ -515,7 +519,9 @@
                 // fallback. Failed probes/offline hints must not.
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
-                    const cached = await store.getEntity(kind, id).catch(function () {
+                    const repairing = checkMergeRepairs();
+                    const known = repairing ? await repairing : true;
+                    const cached = !known ? null : await store.getEntity(kind, id).catch(function () {
                         return null;
                     });
                     // A route can be aborted, a mutation acknowledged or a
@@ -564,7 +570,9 @@
         /** Read a disposable cached entity value with no network. Null if missing. */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
-            if (isEntityIneligible(kind, id)) return null;
+            const repairing = checkMergeRepairs();
+            const known = repairing ? await repairing : true;
+            if (!known || isEntityIneligible(kind, id)) return null;
             const generation = currentEntityGeneration(kind, id);
             try {
                 const snap = await store.getEntity(kind, id);
@@ -2949,6 +2957,9 @@
             return dropped;
         }
 
+        const WORK_KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
+            'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-notes-state'];
+
         /**
          * A Work the server has destroyed.
          *
@@ -2958,37 +2969,145 @@
          * Playlists, browse catalogs and Research Graph core.
          */
         async function reconcileDeletedWork(result) {
-            if (!store || !await store.isAvailable()) return false;
             const id = result && result.work_id;
             if (!id) return false;
-            const dropped = await dropStaleEntities(['work', 'work-metadata-state', 'work-source-state',
-                'work-tag-options', 'work-people-state', 'work-folder-state', 'work-playlist-state',
-                'work-notes-state'].map(kind => [kind, id]));
-            if (typeof prksMarkResearchGraphCoreChanged === 'function') {
-                prksMarkResearchGraphCoreChanged();
+            const swept = sweepWorkDomains();
+            if (!store || !await store.isAvailable()) return false;
+            const dropped = await dropStaleEntities(WORK_KINDS.map(kind => [kind, id]));
+            return await swept && dropped;
+        }
+
+        /* Blocks every domain that can show a Work at once; the promise is
+         * whether every sweep succeeded. A failed one keeps the ACK queued:
+         * the block lives in memory only, so a restart would serve the list. */
+        function sweepWorkDomains() {
+            const domains = [
+                [DOMAIN_RESEARCH_GRAPH_CORE, [DOMAIN_RESEARCH_GRAPH_CORE], []],
+                [DOMAIN_RESEARCH_GRAPH_PEOPLE, [DOMAIN_RESEARCH_GRAPH_PEOPLE], []],
+                [DOMAIN_CONCEPTS, ['concept'], [CONCEPTS_LIST_KEY]],
+                [DOMAIN_ARGUMENTS, ['argument'], [ARGUMENTS_LIST_KEY]],
+                [DOMAIN_PEOPLE, ['person'], [PEOPLE_LIST_KEY]],
+                [DOMAIN_PERSON_GROUPS, ['person-group'], [PERSON_GROUPS_LIST_KEY]],
+                [DOMAIN_FOLDERS, ['folder'], [FOLDERS_LIST_KEY]],
+                [DOMAIN_WORKS_BROWSE, [], [WORKS_BROWSE_LIST_KEY]],
+                [DOMAIN_RECENT, [], [RECENT_LIST_KEY]],
+                [DOMAIN_RECENTLY_ADDED, [], [RECENTLY_ADDED_LIST_KEY]],
+                [DOMAIN_PLAYLISTS, ['playlist'], [PLAYLISTS_LIST_KEY]],
+            ];
+            return Promise.all(domains.map(function ([domain, entityKinds, listKeys]) {
+                markDomainChanged(domain, { entityKinds, listKeys });
+                return domainInvalidation.get(domain).promise;
+            })).then(results => results.every(Boolean));
+        }
+
+        /**
+         * A Work merged into another (the online merge route).
+         *
+         * The source is gone as a deleted Work is. The target took its
+         * Versions, tags, people, notes, Folder, Playlist and opened time,
+         * so its snapshots are dropped too.
+         */
+        async function reconcileMergedWork(result) {
+            const source = result && result.work_id;
+            const target = result && result.target_work_id;
+            if (!source || !target) return false;
+            // Before any await: a read of either Work begun before the merge
+            // must not refill what is dropped below, and no cached copy may be
+            // served meanwhile. A fresh server read makes each one servable again.
+            [source, target].forEach(function (id) {
+                WORK_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
+            });
+            const gone = await reconcileDeletedWork({ work_id: source });
+            if (!store || !await store.isAvailable()) return false;
+            const kept = await dropStaleEntities(WORK_KINDS.map(kind => [kind, target]));
+            return gone && kept;
+        }
+
+        function mergeRepairs() {
+            if (Object.prototype.hasOwnProperty.call(options, 'mergeRepairs')) return options.mergeRepairs;
+            return root.prksMergeRepairs || null;
+        }
+
+        const repairRetries = new Map();
+        let repairsListing = null;
+        let repairsSettled = false;
+
+        /* Writes the durable record of `repair`; resolves whether it landed. */
+        function recordMergeRepair(repair) {
+            const repairs = mergeRepairs();
+            if (!repairs || typeof repairs.record !== 'function') return Promise.resolve(true);
+            return Promise.resolve().then(() => repairs.record(repair)).then(() => true, () => false);
+        }
+
+        /* Resolves once the cache matches `result`, retrying on its own until
+         * it does; the durable record goes only then. `recorded` is that
+         * record's write (null when it is already durable), which must land
+         * before it can be cleared. A record that did not land is written
+         * again with each retry, so a reload can still find the repair. */
+        async function repairMergedWork(result, recorded, attempt) {
+            const ok = await reconcileMergedWork(result).catch(() => false);
+            const durable = recorded ? await recorded : true;
+            if (!ok) {
+                const source = result.work_id;
+                if (setTimer && !repairRetries.has(source)) {
+                    const delay = PROBE_BACKOFF_MS[Math.min(attempt, PROBE_BACKOFF_MS.length - 1)];
+                    repairRetries.set(source, setTimer(function () {
+                        repairRetries.delete(source);
+                        void repairMergedWork(result, durable ? null : recordMergeRepair(result), attempt + 1);
+                    }, delay));
+                }
+                return false;
             }
-            if (typeof prksOfflineMarkConceptsChanged === 'function') {
-                prksOfflineMarkConceptsChanged();
+            const repairs = mergeRepairs();
+            if (repairs && typeof repairs.clear === 'function') {
+                await Promise.resolve().then(() => repairs.clear(result)).catch(() => {});
             }
-            if (typeof prksOfflineMarkArgumentsChanged === 'function') {
-                prksOfflineMarkArgumentsChanged();
+            return true;
+        }
+
+        /**
+         * A merge this device sent and the server committed. No queue row
+         * replays it, so a repair that has not succeeded is kept in the
+         * durable local store: a later page fences it again before it serves
+         * any cached copy (checkMergeRepairs) and retries it.
+         */
+        function settleMergedWork(result) {
+            if (!result || !result.work_id || !result.target_work_id) return Promise.resolve(false);
+            const repair = { work_id: String(result.work_id), target_work_id: String(result.target_work_id) };
+            return repairMergedWork(repair, recordMergeRepair(repair), 0);
+        }
+
+        /* Before this page serves a cached copy: every merge an earlier page
+         * could not repair is fenced again (synchronously, in
+         * reconcileMergedWork) and retried. Resolves true once that is done;
+         * false while the listing is still running after the watermark
+         * timeout, or failed (the next call lists again). The cache is not
+         * served on false. Null once there is nothing to wait for, so a read
+         * starts at once. */
+        function checkMergeRepairs() {
+            if (repairsSettled) return null;
+            const repairs = mergeRepairs();
+            if (!repairs || typeof repairs.list !== 'function') return null;
+            if (!repairsListing) {
+                repairsListing = Promise.resolve().then(() => repairs.list()).then(function (rows) {
+                    (Array.isArray(rows) ? rows : []).forEach(function (repair) {
+                        if (repair && repair.work_id && repair.target_work_id) void repairMergedWork(repair, null, 0);
+                    });
+                    repairsSettled = true;
+                    return true;
+                }, function () {
+                    repairsListing = null;
+                    return false;
+                });
             }
-            if (typeof prksOfflineMarkPeopleChanged === 'function') {
-                prksOfflineMarkPeopleChanged();
-            }
-            if (typeof prksOfflineMarkPersonGroupsChanged === 'function') {
-                prksOfflineMarkPersonGroupsChanged();
-            }
-            if (typeof prksMarkFoldersDomainChanged === 'function') {
-                prksMarkFoldersDomainChanged();
-            }
-            if (typeof prksMarkWorkBrowseDisplayChanged === 'function') {
-                prksMarkWorkBrowseDisplayChanged();
-            }
-            if (typeof prksOfflineMarkPlaylistsChanged === 'function') {
-                prksOfflineMarkPlaylistsChanged();
-            }
-            return dropped;
+            let timer = null;
+            const late = new Promise(resolve => {
+                timer = setTimer ? setTimer(() => resolve(false), WATERMARK_TIMEOUT_MS) : null;
+            });
+            return Promise.race([repairsListing, late]).then(function (known) {
+                if (timer !== null && clearTimer) clearTimer(timer);
+                return known;
+            });
         }
 
         /**
@@ -3759,9 +3878,13 @@
                 !(options2.signal && options2.signal.aborted) &&
                 !ineligibleLists.has(listKey) &&
                 !isDomainBlocked(domain)) {
+                const repairing = checkMergeRepairs();
+                const known = repairing ? await repairing : true;
                 let cached = null;
-                try { cached = await store.getList(listKey); }
-                catch (_e) { /* Cache failure keeps the normal server-first path. */ }
+                if (known) {
+                    try { cached = await store.getList(listKey); }
+                    catch (_e) { /* Cache failure keeps the normal server-first path. */ }
+                }
                 throwIfSignalAborted(options2.signal);
                 let valid = false;
                 if (cached) {
@@ -3801,7 +3924,9 @@
                 }
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
-                    const cached = await store.getList(listKey).catch(function () {
+                    const repairing = checkMergeRepairs();
+                    const known = repairing ? await repairing : true;
+                    const cached = !known ? null : await store.getList(listKey).catch(function () {
                         return null;
                     });
                     // A completed sweep may unblock this domain while an
@@ -3913,6 +4038,7 @@
 
         function init() {
             bindEarlyHints();
+            void checkMergeRepairs();
             // Begin a real reachability probe immediately: a runtime that
             // starts up while the PRKS server is unreachable must reach
             // STATE_OFFLINE on its own, without needing a failed Work
@@ -3965,6 +4091,8 @@
             reconcileMergedTag,
             reconcileCreatedWork,
             reconcileDeletedWork,
+            reconcileMergedWork,
+            settleMergedWork,
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
@@ -4261,6 +4389,8 @@
         prksOfflineReconcileMergedTag: result => production.reconcileMergedTag(result),
         prksOfflineReconcileCreatedWork: result => production.reconcileCreatedWork(result),
         prksOfflineReconcileDeletedWork: result => production.reconcileDeletedWork(result),
+        prksOfflineReconcileMergedWork: result => production.reconcileMergedWork(result),
+        prksOfflineSettleMergedWork: result => production.settleMergedWork(result),
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),
