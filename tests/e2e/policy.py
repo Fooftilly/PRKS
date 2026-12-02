@@ -349,6 +349,13 @@ FEATURES = {
         "description": "Processing queue route, mounted in its tab root",
         "selectors": ("tests.e2e.test_app.TabContextHostRootTests",),
     },
+    "journey": {
+        "description": (
+            "Research journey end to end: Processing import, Folder, Tag, highlight, "
+            "linked Research Note, search, citation, .bib export, and its failure paths"
+        ),
+        "selectors": ("tests.e2e.test_research_journey",),
+    },
     "first-run": {
         "description": "First-run setup in the browser, restart, and a new browser's sign-in (#612)",
         "selectors": ("tests.e2e.test_first_run",),
@@ -775,8 +782,8 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("postgres-library", "processing"),
-        "note": "Vue Processing queue (PG-C1 #640; the only Processing page since PG-C2 #641) → postgres-library, because test_postgres_library_flows drives #/processing-files, and processing, because TabContextHostRootTests opens #/processing-files in its tab root.",
+        "features": ("postgres-library", "processing", "journey"),
+        "note": "Vue Processing queue (PG-C1 #640; the only Processing page since PG-C2 #641) → postgres-library, because test_postgres_library_flows drives #/processing-files, processing, because TabContextHostRootTests opens #/processing-files in its tab root, and journey, which starts with an upload there.",
     },
     {
         "name": "first-run-setup",

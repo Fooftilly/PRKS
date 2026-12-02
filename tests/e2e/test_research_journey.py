@@ -1,0 +1,470 @@
+"""The research journey end to end, and its failure paths (#1599).
+
+The happy path walks one PDF through the real UI: upload to Processing,
+import, file in a Folder, tag, open, highlight and comment, a Research Note
+that links the annotation, search, citation copy and a .bib download.
+
+The failure paths repeat the save at the heart of the journey (the Research
+Note that links an annotation) under a server refusal, an offline edit and
+reconnect, a tab closed while its save is in flight, and a conflicting edit
+from a second tab. Each one checks the save claims the page made against the
+server acknowledgements the page received: a claim ("All changes saved", or
+"Saved" on the annotation status) only ever follows an acknowledgement of
+exactly what the page shows.
+"""
+from __future__ import annotations
+
+import os
+import unittest
+
+from backend.storage.config import StorageConfig
+from tests.acting_context import current_context
+from tests.e2e import test_offline as o
+from tests.e2e.fixtures import MINIMAL_PDF, open_library, seed_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.library_store import library_for
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
+from tests.e2e.test_app import (
+    _commit_pdf_highlight,
+    _open_annotation_popup,
+    _open_details_drawer_if_tiled,
+    _only_viewer_annotation_id,
+    _wait_pdf_annotation_durable,
+    _wait_pdf_annotation_ops_drained,
+    _wait_server_comment,
+)
+from tests.narrowing import require
+
+
+def load_tests(loader, standard_tests, pattern):
+    return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    _BROWSER.close()
+    _PW.stop()
+
+
+FOLDER_TITLE = "Journey Reading Folder"
+TAG_NAME = "Journey Tag"
+IMPORTED_TITLE = "Journey Imported Paper"
+# One word no seeded Work holds, so a search for it finds only the journey's note.
+NOTE_WORD = "heliotropism"
+
+NOTE_STATUS = '[data-prks-role="editor-status"]'
+
+
+def seed_journey_library(storage_root: str) -> dict:
+    from backend.domain.organization import folder_commands, tag_commands
+    ids = seed_library(storage_root)
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ids["folder"] = folder_commands.create(db.database, current_context(), FOLDER_TITLE, "", None)
+    ids["tag"] = tag_commands.create(db.database, current_context(), TAG_NAME)["id"]
+    return ids
+
+
+# Recorded from the first script on every page of the context: each save claim
+# a status shows, and each acknowledgement the sync runtime reports. Both go to
+# one ordered log, so a claim can be checked against what preceded it.
+_RECORD_CLAIMS = """
+(() => {
+    const log = [];
+    window.__journeyLog = log;
+    const seen = new WeakMap();
+    function notesText() {
+        try {
+            const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
+            const notes = ctx && ctx.getResource && ctx.getResource('workNotes');
+            return notes && notes.editor ? notes.editor.value() : null;
+        } catch (_) { return null; }
+    }
+    function scan() {
+        document.querySelectorAll('[data-prks-role="editor-status"], .work-annotation-sync-status__label')
+            .forEach((el) => {
+                const text = (el.innerText || el.textContent || '').trim();
+                if (seen.get(el) === text) return;
+                seen.set(el, text);
+                const family = el.matches('[data-prks-role="editor-status"]') ? 'note' : 'pdf';
+                log.push({ kind: 'status', family, text, shown: family === 'note' ? notesText() : null });
+            });
+    }
+    new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
+    const subscribe = setInterval(() => {
+        if (!window.prksSync || typeof window.prksSync.subscribe !== 'function') return;
+        clearInterval(subscribe);
+        window.prksSync.subscribe((event) => {
+            const op = event && event.acknowledged && event.op;
+            if (!op) return;
+            if (op.operation === 'SET_WORK_RESEARCH_NOTE') {
+                log.push({ kind: 'ack', family: 'note', text: op.payload && op.payload.text });
+            } else if (/_PDF_ANNOTATION$/.test(op.operation || '')) {
+                log.push({ kind: 'ack', family: 'pdf' });
+            }
+        });
+    }, 20);
+})();
+"""
+
+
+def _is_claim(entry):
+    text = entry["text"]
+    if entry["family"] == "note":
+        return text == "All changes saved"
+    return text == "Saved" or text.startswith("Saved ·") or text.startswith("PDF annotations saved")
+
+
+class _JourneyPage(unittest.TestCase):
+    def start(self, *, service_workers="block"):
+        server = AppServer(seed_fn=seed_journey_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers=service_workers)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        context.add_init_script(_RECORD_CLAIMS)
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".prks-folder-library")
+        return server, page, context
+
+    # ---- the claim contract -------------------------------------------------
+
+    def mark(self, page, label, *, pdf=False):
+        """A local edit. After an annotation edit (``pdf``), an annotation claim
+        needs an acknowledgement made after it."""
+        page.evaluate("([label, pdf]) => window.__journeyLog.push({ kind: 'mark', label, pdf })", [label, pdf])
+
+    def since(self, log, label):
+        return next(i for i, entry in enumerate(log) if entry["kind"] == "mark" and entry["label"] == label)
+
+    def log(self, page):
+        return page.evaluate("() => window.__journeyLog.slice()")
+
+    def assert_no_unproven_claim(self, log):
+        """Every note claim follows an ACK of exactly the text the editor showed;
+        every annotation claim after a local edit follows an annotation ACK."""
+        note_acks = []
+        pdf_acked_since_mark = True
+        for index, entry in enumerate(log):
+            if entry["kind"] == "mark":
+                pdf_acked_since_mark = pdf_acked_since_mark and not entry["pdf"]
+            elif entry["kind"] == "ack" and entry["family"] == "note":
+                note_acks.append(entry["text"])
+            elif entry["kind"] == "ack":
+                pdf_acked_since_mark = True
+            elif _is_claim(entry) and entry["family"] == "note":
+                self.assertIn(entry["shown"], note_acks,
+                              "saved was claimed for a note the server never acknowledged: %r" % log[:index + 1])
+            elif _is_claim(entry):
+                self.assertTrue(pdf_acked_since_mark,
+                                "the annotation was claimed saved before the server acknowledged it: %r"
+                                % log[:index + 1])
+
+    def claims(self, log, family):
+        return [entry for entry in log if entry["kind"] == "status" and entry["family"] == family
+                and _is_claim(entry)]
+
+    # ---- shared journey steps -----------------------------------------------
+
+    def open_work(self, page, work_id):
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", work_id)
+        page.wait_for_selector(".CodeMirror")
+        _wait_pdf_viewer(page)
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+
+    def highlight(self, page, work_id):
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        return ann_id
+
+    def comment(self, page, ann_id, text):
+        popup = _open_annotation_popup(page, ann_id)
+        popup.locator('[data-prks-role="pdf-annotation-popup-text"]').fill(text)
+        popup.get_by_role("button", name="Save comment").click()
+
+    def write_note(self, page, text):
+        """Replace the note body as one edit and send it without the debounce."""
+        page.evaluate(
+            "text => prksGetFocusedTabContext().getResource('workNotes').editor.value(text)", text)
+        page.locator(NOTE_STATUS, has_text="Drafting").wait_for()
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+
+    def note_rows(self, page):
+        return page.evaluate("""() => prksSync.store.listOperations().then(rows => rows
+            .filter(r => r.operation === 'SET_WORK_RESEARCH_NOTE')
+            .map(r => ({ text: r.payload.text, status: r.status, code: r.server_result && r.server_result.code })))""")
+
+    def server_note(self, server, work_id):
+        from backend.domain.works import work_commands
+        return require(library_for(server).run(work_commands.detail, work_id))["text_content"]
+
+    def wait_server_note(self, page, work_id, text):
+        wait_for_async(
+            page,
+            """([id, text]) => fetch('/api/works/' + encodeURIComponent(id), { cache: 'no-store' })
+                .then(r => r.json()).then(w => w.text_content === text)""",
+            arg=[work_id, text], timeout=30000, message="the server never held the note")
+
+    def linked_note(self, ann_id, words):
+        return "%s See [[pdf:%s|the highlighted passage]]." % (words, ann_id)
+
+
+class ResearchJourneyTests(_JourneyPage):
+    def test_upload_import_file_tag_annotate_note_search_cite_and_export(self):
+        from backend.domain.identity.library_scope import library_query
+        from backend.domain.organization import links
+        server, page, context = self.start()
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+
+        # Upload to Processing; the bytes differ from the seeded PDFs, so no duplicate.
+        page.evaluate("h => prksNavigate(h)", "#/processing-files")
+        page.locator("[data-prks-processing-queue] [data-processing-empty]").wait_for()
+        page.locator("[data-processing-picker]").set_input_files(
+            {"name": "journey.pdf", "mimeType": "application/pdf",
+             "buffer": MINIMAL_PDF.read_bytes() + b"\n% journey\n"})
+        card = page.locator("[data-processing-item-id]", has_text="journey.pdf")
+        card.wait_for()
+        card.locator('[data-field="title"]').fill(IMPORTED_TITLE)
+        card.locator('[data-field="year"]').fill("2024")
+        card.locator("[data-processing-save]").click()
+        card.locator("[data-processing-save-status]", has_text="Draft saved.").wait_for()
+
+        # Import, then open the new Work from the import result.
+        card.locator("[data-processing-import]").click()
+        imported = page.locator("[data-processing-imported] a", has_text="journey.pdf")
+        imported.wait_for()
+        work_id = imported.get_attribute("href").rsplit("/", 1)[-1]
+        imported.click()
+        page.wait_for_function("id => decodeURIComponent(location.hash) === '#/works/' + id", arg=work_id)
+        page.wait_for_selector(".CodeMirror")
+        _wait_pdf_viewer(page)
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+
+        # File it in a Folder from the Work's own panel.
+        _open_details_drawer_if_tiled(page)
+        page.locator("#prks-work-folder-edit-btn").click()
+        # The picker answers typing only once it has read the folder catalogue.
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        page.locator("#prks-work-folder-search").fill(FOLDER_TITLE)
+        page.locator("#prks-work-folder-results .result-item", has_text=FOLDER_TITLE).dispatch_event("mousedown")
+        page.locator("#prks-work-folder-set-btn").click()
+        page.wait_for_function(
+            "title => document.getElementById('panel-content').innerText.includes(title)", arg=FOLDER_TITLE)
+
+        # Tag it.
+        page.locator("#panel-content button", has_text="Manage tags").click()
+        page.wait_for_function("() => { const i = document.getElementById('work-tag-search'); return i && !i.disabled; }")
+        page.locator("#work-tag-search").fill(TAG_NAME)
+        page.locator("#work-tag-search-results .result-item").filter(has_text=TAG_NAME).last.click()
+        page.locator("#work-tags-list .work-tag-chip", has_text=TAG_NAME).wait_for()
+
+        # Highlight and comment.
+        ann_id = self.highlight(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        self.mark(page, "comment", pdf=True)
+        self.comment(page, ann_id, "A passage worth citing.")
+        _wait_server_comment(page, work_id, ann_id, "A passage worth citing.")
+        _wait_pdf_annotation_ops_drained(page, work_id)
+
+        # A Research Note that links the annotation, through the [[pdf: completion.
+        page.locator(".CodeMirror").click()
+        page.keyboard.type("Notes on %s. " % NOTE_WORD)
+        page.keyboard.type("[[pdf:")
+        hint = page.locator(".CodeMirror-hints .CodeMirror-hint").first
+        hint.wait_for(timeout=8000)
+        hint.click()
+        page.wait_for_function("() => !document.querySelector('.CodeMirror-hints')")
+        note = page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.value()")
+        self.assertIn("[[pdf:%s" % ann_id, note)
+        page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        self.assertEqual(self.server_note(server, work_id), note)
+
+        # The link opens the annotation it names.
+        page.locator(".work-notes-editor-wrap .editor-toolbar button.preview").click()
+        page.locator(".work-notes-editor-wrap a.wiki-link-pdf-ann[data-pdf-ann-id='%s']" % ann_id).click()
+        page.locator('[data-prks-role="pdf-annotation-popup"][data-prks-annotation-id="%s"]' % ann_id).wait_for()
+
+        # The server holds every step.
+        db = library_for(server)
+        rows = db.query(postgres="SELECT folder_id FROM prks.folder_files WHERE work_id = %s", params=(work_id,))
+        self.assertEqual([r["folder_id"] for r in rows], [server.ids["folder"]])
+        tagged = db.run(library_query, lambda scope: links.tags_of(scope, links.WORK, work_id))
+        self.assertEqual([t["id"] for t in tagged], [server.ids["tag"]])
+
+        # Find it by search on a word of the note.
+        page.evaluate("() => prksNavigate('#/search')")
+        query = page.locator(".prks-tile--main #search-q-input")
+        query.fill(NOTE_WORD)
+        query.press("Enter")
+        result = page.locator(".prks-tile--main [data-prks-search-view] .project-card--work-card[data-work-id='%s']"
+                              % work_id)
+        result.wait_for()
+        self.assertEqual(
+            page.locator(".prks-tile--main [data-prks-search-view] .project-card--work-card").count(), 1)
+        search_hash = page.evaluate("() => location.hash")
+
+        # Copy its citation from the Work.
+        result.locator(".card-title").click()
+        page.wait_for_function("id => decodeURIComponent(location.hash) === '#/works/' + id", arg=work_id)
+        page.wait_for_selector("#right-panel details.work-details-metadata")
+        page.locator("#right-panel details.work-details-metadata > summary").click()
+        copy = page.locator("#right-panel [data-prks-role='work-citation-copy']")
+        page.locator("#right-panel [data-prks-role='work-citation-text']", has_text=IMPORTED_TITLE).wait_for()
+        copy.click()
+        page.wait_for_function(
+            "() => (document.querySelector(\"#right-panel [data-prks-role='work-citation-copy']\")"
+            " || {}).textContent?.trim() === 'Copied'")
+        self.assertIn(IMPORTED_TITLE, page.evaluate("() => navigator.clipboard.readText()"))
+
+        # Export BibTeX for it from the search results.
+        page.evaluate("h => prksNavigate(h)", search_hash)
+        result.wait_for()
+        page.locator(".prks-tile--main .prks-work-select-btn").click()
+        result.locator(".work-card__checkbox").check()
+        page.locator('[data-bulk-open="cite"]').first.click()
+        with page.expect_download() as download:
+            page.locator('#prks-bulk-sheet [data-bulk-cite="bib-file"]').click()
+        page.locator("#prks-bulk-sheet .prks-bulk-sheet__confirm", has_text="Downloaded citations for 1 file.").wait_for()
+        self.assertEqual(download.value.suggested_filename, "prks-citations.bib")
+        with open(download.value.path(), encoding="utf-8") as handle:
+            bib = handle.read()
+        self.assertRegex(bib, r"^@\w+\{")
+        self.assertIn(IMPORTED_TITLE, bib)
+        self.assertIn("2024", bib)
+
+        self.assert_no_unproven_claim(self.log(page))
+
+
+class ResearchJourneyFailureTests(_JourneyPage):
+    """The journey's note save when the server, the network or the tab fails it."""
+
+    def start_on_work(self, **kwargs):
+        server, page, context = self.start(**kwargs)
+        work_id = server.ids["work_a"]
+        self.open_work(page, work_id)
+        ann_id = self.highlight(page, work_id)
+        return server, page, context, work_id, ann_id
+
+    def test_a_note_the_server_refuses_is_never_shown_as_saved(self):
+        server, page, context, work_id, ann_id = self.start_on_work()
+        before = self.server_note(server, work_id)
+        # A control character: the server's own note validation refuses it.
+        refused = self.linked_note(ann_id, "Pasted with a bell\x07 in it.")
+        self.mark(page, "refused note")
+        self.write_note(page, refused)
+        page.locator(NOTE_STATUS, has_text="Not saved: the server refused this note.").wait_for(timeout=30000)
+        rows = self.note_rows(page)
+        self.assertEqual([(r["text"], r["status"]) for r in rows], [(refused, "conflict")])
+        self.assertNotIn(rows[0]["code"], (None, "ACKNOWLEDGED"))
+        self.assertEqual(self.server_note(server, work_id), before)
+        log = self.log(page)
+        self.assertEqual(self.claims(log[self.since(log, "refused note"):], "note"), [])
+        self.assert_no_unproven_claim(log)
+
+    def test_an_offline_edit_is_claimed_saved_only_after_reconnect(self):
+        server, page, context, work_id, ann_id = self.start_on_work(service_workers="allow")
+        o._wait_sw_active(page)
+        o._wait_entity_cached(page, "work", work_id)
+        before = self.server_note(server, work_id)
+        context.set_offline(True)
+        page.evaluate("() => prksOfflineNoteRequestFailure()")
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+
+        self.mark(page, "offline edits", pdf=True)
+        note = self.linked_note(ann_id, "Written on the train.")
+        self.write_note(page, note)
+        page.locator(NOTE_STATUS, has_text="Offline · saved locally").wait_for(timeout=15000)
+        _wait_pdf_annotation_durable(page)
+        self.comment(page, ann_id, "Commented offline.")
+        page.locator(".work-annotation-sync-status__label", has_text="Saved locally").wait_for(timeout=15000)
+        self.assertEqual(self.server_note(server, work_id), before)
+        offline_log = self.log(page)
+        since = self.since(offline_log, "offline edits")
+        self.assertEqual(self.claims(offline_log[since:], "note"), [])
+        self.assertEqual(self.claims(offline_log[since:], "pdf"), [])
+
+        context.set_offline(False)
+        page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        self.wait_server_note(page, work_id, note)
+        _wait_server_comment(page, work_id, ann_id, "Commented offline.")
+        page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        log = self.log(page)
+        self.assertTrue(self.claims(log[since:], "note"), "the reconnected note was never shown as saved")
+        self.assert_no_unproven_claim(log)
+
+    def test_a_tab_closed_while_its_save_is_in_flight_never_showed_it_saved(self):
+        server, page, context, work_id, ann_id = self.start_on_work()
+        note = self.linked_note(ann_id, "Sent just before the tab closed.")
+        # The save reaches the server, which applies it; its answer never comes back.
+        reached = []
+
+        def deliver_and_drop_answer(route):
+            if route.request.method != "POST" or "SET_WORK_RESEARCH_NOTE" not in (route.request.post_data or ""):
+                route.fallback()
+                return
+            reached.append(route.fetch().status)
+
+        page.route("**/api/sync/operations", deliver_and_drop_answer)
+        self.mark(page, "in-flight note")
+        self.write_note(page, note)
+        page.locator(NOTE_STATUS, has_text="Saving...").wait_for()
+        for _ in range(200):  # each round trip lets Playwright run the pending route handler
+            if reached:
+                break
+            page.evaluate("() => 0")
+        self.assertEqual(reached, [200], "the in-flight save never reached the server")
+        self.assertEqual(self.server_note(server, work_id), note)
+        closed_log = self.log(page)
+        self.assertEqual([r["status"] for r in self.note_rows(page)], ["syncing"])
+        page.close(run_before_unload=True)
+        since = self.since(closed_log, "in-flight note")
+        self.assertEqual(self.claims(closed_log[since:], "note"), [],
+                         "the closed tab claimed a save it never saw answered")
+        self.assert_no_unproven_claim(closed_log)
+
+        # The next tab resends the same operation; the server's ledger answers it once.
+        tab = context.new_page()
+        tab.goto(server.origin + "/#/works/" + work_id, wait_until="domcontentloaded")
+        tab.wait_for_selector(".CodeMirror")
+        wait_for_async(tab, "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+                       timeout=30000, message="the interrupted save was never settled")
+        self.assertEqual(tab.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.value()"), note)
+        ledger = library_for(server).query(
+            postgres="SELECT status FROM prks.sync_operations WHERE operation_type = 'SET_WORK_RESEARCH_NOTE'")
+        self.assertEqual([r["status"] for r in ledger], ["ACKNOWLEDGED"])
+        self.assert_no_unproven_claim(self.log(tab))
+
+    def test_a_conflicting_edit_from_a_second_tab_is_never_shown_as_saved(self):
+        server, page, context, work_id, ann_id = self.start_on_work()
+        other = context.new_page()
+        other.goto(page.url, wait_until="domcontentloaded")
+        other.wait_for_selector(".CodeMirror")
+        other.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+
+        first = self.linked_note(ann_id, "The first tab's reading.")
+        self.mark(page, "first tab")
+        self.write_note(page, first)
+        page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        self.assertEqual(self.server_note(server, work_id), first)
+
+        second = self.linked_note(ann_id, "The second tab's older reading.")
+        self.mark(other, "second tab")
+        self.write_note(other, second)
+        other.locator(NOTE_STATUS, has_text="Not saved: this note changed elsewhere.").wait_for(timeout=30000)
+        self.assertEqual(self.server_note(server, work_id), first)
+        log = self.log(other)
+        since = self.since(log, "second tab")
+        self.assertEqual(self.claims(log[since:], "note"), [])
+        self.assert_no_unproven_claim(log)
+        self.assert_no_unproven_claim(self.log(page))
+
+
+if __name__ == "__main__":
+    unittest.main()
