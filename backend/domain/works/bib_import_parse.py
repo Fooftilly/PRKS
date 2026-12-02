@@ -411,6 +411,9 @@ _BUILTIN_STRINGS = {name: str(index) for name, index in _MONTHS.items() if len(n
 
 class _BibReader:
     def __init__(self, text: str) -> None:
+        # Every line end is read as \n, so comments, recovery and line checks see CR files'
+        # lines. A value loses nothing: it reads any line end as a space or a paragraph break.
+        text = _LINE_END_RE.sub("\n", text)
         self.text = text
         self.lines = _Lines(text)
         self.strings: dict[str, str] = dict(_BUILTIN_STRINGS)

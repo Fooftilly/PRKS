@@ -217,6 +217,23 @@ class BibtexTests(unittest.TestCase):
         self.assertEqual([e.key for e in result.entries], ["b"])
         self.assertEqual([(e.number, e.line, e.key) for e in result.errors], [(1, 2, "a")])
 
+    def test_cr_and_crlf_end_lines_as_lf_does(self) -> None:
+        for eol in ("\r", "\r\n"):
+            with self.subTest(eol=repr(eol)):
+                result = parse_bibtex("% Bibliography{0}@book{{k,title={{A book}}}}{0}".format(eol))
+                self.assertEqual([(e.key, e.line) for e in result.entries], [("k", 2)])
+                self.assertEqual(result.errors, ())
+                result = parse_bibtex("@misc{{a, title = {{X}}, % see @misc{{b, title={{Y}}}}{0}}}{0}"
+                                      "@book{{c, title={{Z}}}}{0}".format(eol))
+                self.assertEqual(result.errors, ())
+                self.assertEqual([(e.number, e.key) for e in result.entries], [(1, "a"), (2, "c")])
+                for broken in ("@misc{{a, title={{T}}{0}", "@misc{{a, title=\"T{0}"):
+                    result = parse_bibtex((broken + "@misc{{b, title={{U}}}}{0}").format(eol))
+                    self.assertEqual([e.key for e in result.entries], ["b"])
+                    self.assertEqual([(e.number, e.key) for e in result.errors], [(1, "a")])
+                entry = only(parse_bibtex("@misc{{k, title={{T}}, abstract={{One{0}line.{0}{0}Two.}}}}".format(eol)))
+                self.assertEqual(entry.fields["abstract"], "One line.\n\nTwo.")
+
     def test_crlf_and_bom(self) -> None:
         entry = only(parse_bibtex("﻿@misc{k,\r\n  title = {A\r\n B},\r\n}\r\n"))
         self.assertEqual(entry.fields["title"], "A B")
@@ -625,6 +642,8 @@ class FuzzProperties(unittest.TestCase):
     @example(text="@string{x = x}")
     @example(text="\r\x850")
     @example(text="\r\r0")
+    @example(text="% c\r@a{k, t={x}}\r")
+    @example(text="@a{k, t={x}\r@a{j, t={y}}\r\n")
     def test_any_text_reads_as_entries_and_errors_without_raising(self, text: str) -> None:
         for parse in (parse_bibtex, parse_ris):
             result = parse(text)
