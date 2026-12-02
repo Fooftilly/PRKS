@@ -1457,6 +1457,36 @@ async function run() {
     pageLink.prksSetActiveNamedWorkspace(null);
     pageLink.prksDeleteNamedWorkspace(linkSaved.workspace.id);
 
+    /* A link withheld while autosave writes fail is stored once the layout returns to the last written one. */
+    const pageBack = page();
+    let backFull = false;
+    const backStore = Object.create(store);
+    backStore.setItem = function (k, v) {
+        if (backFull && k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageBack.localStorage = backStore;
+    let backLive = liveB;
+    pageBack.prksWorkspaceSnapshot = function () { return backLive; };
+    pageBack.prksLoadWorkspaceSnapshot();
+    const backA = pageBack.prksSaveNamedWorkspace('Back A', liveB);
+    backFull = true;
+    backLive = liveC;
+    pageBack.prksScheduleWorkspacePersistence(liveC);
+    pageBack.prksFlushWorkspacePersistence();
+    const backB = pageBack.prksSaveNamedWorkspace('Back B', liveC);
+    assert('save as while autosave writes fail ok', backB.ok);
+    backFull = false;
+    backLive = liveB;
+    pageBack.prksScheduleWorkspacePersistence(liveB);
+    pageBack.prksFlushWorkspacePersistence();
+    const afterBack = page();
+    afterBack.prksLoadWorkspaceSnapshot();
+    assertEq('returning to the last written layout stores the withheld link', afterBack.prksActiveNamedWorkspaceId(), backB.workspace.id);
+    pageBack.prksSetActiveNamedWorkspace(null);
+    pageBack.prksDeleteNamedWorkspace(backA.workspace.id);
+    pageBack.prksDeleteNamedWorkspace(backB.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

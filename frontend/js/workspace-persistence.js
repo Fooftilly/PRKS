@@ -149,9 +149,9 @@
     }
 
     function storeActive(store) {
-        linkUnsaved = false;
+        /* With autosave writes failing, the stored layout is not the open one; the link waits for it. */
+        linkUnsaved = !!activeId && persistDisabled;
         try {
-            /* With autosave writes failing, the stored layout is not the open one. */
             if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, JSON.stringify({ id: activeId, layout: layoutTag(lastWritten) }));
             else store.removeItem(ACTIVE_KEY);
         } catch (_e) {
