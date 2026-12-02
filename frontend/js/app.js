@@ -1458,6 +1458,10 @@ async function prksPersonGroupRecordFor(groupId) {
         }
     } catch (_e) { cached = null; }
     if (!cached) {
+        /* The server cannot have a group whose creation is still queued, so
+         * a read would only answer 404. */
+        const pending = await prksPendingCreatedPersonGroup(groupId);
+        if (pending) return pending;
         try {
             const result = await prksOfflineReadEntity('person-group', groupId,
                 '/api/person-groups/' + encodeURIComponent(groupId),
@@ -1465,7 +1469,7 @@ async function prksPersonGroupRecordFor(groupId) {
             cached = result && result.value;
         } catch (_e) { cached = null; }
     }
-    if (!cached) return await prksPendingCreatedPersonGroup(groupId);
+    if (!cached) return null;
     return await prksEffectivePersonGroupRecord(cached);
 }
 
