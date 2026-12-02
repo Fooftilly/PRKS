@@ -440,6 +440,15 @@
         notifyNamed();
     }
 
+    function liveLayout() {
+        if (typeof root.prksWorkspaceSnapshot !== 'function') return null;
+        try {
+            return prksValidateWorkspaceSnapshot(prksSerializeWorkspaceSnapshot(root.prksWorkspaceSnapshot()));
+        } catch (_e) {
+            return null;
+        }
+    }
+
     /**
      * Links the open layout to a named workspace, or to none with `null`.
      * Changes still pending go to the previous link first. False, with the link unchanged,
@@ -449,10 +458,17 @@
         const store = getStorage();
         if (!store) return false;
         prksFlushWorkspacePersistence();
-        if (activeStale && activeId && lastWritten) {
-            try {
-                saveToActive(store, JSON.parse(lastWritten));
-            } catch (_e) {}
+        const linked = prksActiveNamedWorkspaceId();
+        /* After a failed autosave write, only the live layout tells what the open workspace holds. */
+        if (linked && (activeStale || persistDisabled)) {
+            let layout = liveLayout();
+            if (!layout && !persistDisabled && lastWritten) {
+                try {
+                    layout = JSON.parse(lastWritten);
+                } catch (_e) {}
+            }
+            if (layout) saveToActive(store, layout);
+            else activeStale = true;
         }
         if (activeStale && activeId && id !== activeId) return false;
         /* A switch links its workspace as the layout commits, before that layout is written. */

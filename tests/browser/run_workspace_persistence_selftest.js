@@ -1302,6 +1302,29 @@ async function run() {
     assertEq('the retry saves and unlinks', pageFull.prksSetActiveNamedWorkspace(null), true);
     assertEq('the retry wrote the newest layout', JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/recent');
 
+    /* A failed autosave write refuses to unlink until the live layout reaches the active workspace. */
+    const pageDisk = page();
+    let diskFull = false;
+    const diskStore = Object.create(store);
+    diskStore.setItem = function (k, v) {
+        if (diskFull) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageDisk.localStorage = diskStore;
+    let diskLive = liveB;
+    pageDisk.prksWorkspaceSnapshot = function () { return diskLive; };
+    pageDisk.prksLoadWorkspaceSnapshot();
+    pageDisk.prksSetActiveNamedWorkspace(wsA);
+    diskFull = true;
+    diskLive = liveC;
+    pageDisk.prksScheduleWorkspacePersistence(liveC);
+    pageDisk.prksFlushWorkspacePersistence();
+    assertEq('a failed autosave write refuses to unlink', pageDisk.prksSetActiveNamedWorkspace(null), false);
+    assertEq('a failed autosave write keeps the link', pageDisk.prksActiveNamedWorkspaceId(), wsA);
+    diskFull = false;
+    assertEq('the live layout retry unlinks', pageDisk.prksSetActiveNamedWorkspace(null), true);
+    assertEq('the retry wrote the live layout', JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/people');
+
     /* A layout that cannot persist drops the link, so a fresh fallback never writes into the workspace. */
     const aText = store.getItem(PREFIX + wsA);
     const pageLost = page();
