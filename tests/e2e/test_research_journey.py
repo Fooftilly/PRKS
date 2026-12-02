@@ -71,33 +71,52 @@ def seed_journey_library(storage_root: str) -> dict:
 # Recorded from the first script on every page of the context: each save claim
 # a status shows, and each acknowledgement the sync runtime reports. Both go to
 # one ordered log, so a claim can be checked against what preceded it. A status
-# is keyed by its text, its owner and the body the editor shows: a label that
-# stays put while the body under it changes is a new claim about that body.
+# is keyed by its owner, its text and the state it speaks for (the note body, or
+# the annotations and their comments), never by its element: the annotation
+# status is rebuilt on every repaint, and a repaint of the same state is not a
+# new claim, while a label that stays put over changed state is.
 _RECORD_CLAIMS = """
 (() => {
     const log = [];
     window.__journeyLog = log;
-    const seen = new WeakMap();
-    function focusedNotes() {
+    const seen = new Map();
+    function focused() {
         try {
             const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
-            const notes = ctx && ctx.getResource && ctx.getResource('workNotes');
-            return ctx && notes && notes.editor ? { ctx, notes } : null;
+            return ctx && ctx.root ? ctx : null;
         } catch (_) { return null; }
     }
+    function annotationState(ctx) {
+        const pdf = ctx.getResource && ctx.getResource('pdf');
+        const viewer = pdf && pdf.viewer;
+        if (!viewer || typeof viewer.getAnnotations !== 'function') return null;
+        return (viewer.getAnnotations() || []).map((a) => {
+            const raw = a && a.raw ? a.raw : a;
+            return String(a.id) + '=' + String(raw && raw.contents != null ? raw.contents : '');
+        }).sort().join('\\n');
+    }
+    window.__journeyAnnotationState = () => {
+        const ctx = focused();
+        return ctx ? annotationState(ctx) : null;
+    };
     function scan() {
-        const focused = focusedNotes();
+        const ctx = focused();
         document.querySelectorAll('[data-prks-role="editor-status"], .work-annotation-sync-status__label')
             .forEach((el) => {
                 const family = el.matches('[data-prks-role="editor-status"]') ? 'note' : 'pdf';
                 const text = (el.innerText || el.textContent || '').trim();
-                const mine = family === 'note' && focused && focused.ctx.root && focused.ctx.root.contains(el);
-                const owner = mine ? { tab: String(focused.ctx.tabId), work: String(focused.notes.workId) } : null;
-                const shown = mine ? focused.notes.editor.value() : null;
-                const key = JSON.stringify([text, owner, shown]);
-                if (seen.get(el) === key) return;
-                seen.set(el, key);
-                log.push({ kind: 'status', family, text, owner, shown });
+                const mine = !!ctx && ctx.root.contains(el);
+                const notes = mine && ctx.getResource && ctx.getResource('workNotes');
+                const work = mine && ctx.getEntity && ctx.getEntity('work');
+                const workId = notes && notes.workId != null ? notes.workId : (work && work.id);
+                const owner = mine ? { tab: String(ctx.tabId), work: workId != null ? String(workId) : null } : null;
+                const shown = family === 'note' && notes && notes.editor ? notes.editor.value() : null;
+                const state = family === 'pdf' && mine ? annotationState(ctx) : null;
+                const slot = family + ':' + (owner ? owner.tab : 'unowned');
+                const key = JSON.stringify([text, owner, shown, state]);
+                if (seen.get(slot) === key) return;
+                seen.set(slot, key);
+                log.push({ kind: 'status', family, text, owner, shown, state });
             });
     }
     // Editor edits mutate the CodeMirror DOM too, so a body change alone rescans.
@@ -143,9 +162,14 @@ class _JourneyPage(unittest.TestCase):
     # ---- the claim contract -------------------------------------------------
 
     def mark(self, page, label, *, pdf=False):
-        """A local edit. After an annotation edit (``pdf``), an annotation claim
-        needs an acknowledgement made after it."""
-        page.evaluate("([label, pdf]) => window.__journeyLog.push({ kind: 'mark', label, pdf })", [label, pdf])
+        """A local edit is about to start. For an annotation edit (``pdf``) the
+        mark keeps the annotations as they are now: a claim on that state is
+        still true, and a claim on any other state needs an acknowledgement
+        made after the mark."""
+        page.evaluate(
+            """([label, pdf]) => window.__journeyLog.push(
+                { kind: 'mark', label, pdf, state: pdf ? window.__journeyAnnotationState() : null })""",
+            [label, pdf])
 
     def since(self, log, label):
         return next(i for i, entry in enumerate(log) if entry["kind"] == "mark" and entry["label"] == label)
@@ -158,9 +182,12 @@ class _JourneyPage(unittest.TestCase):
         every annotation claim after a local edit follows an annotation ACK."""
         note_acks = set()
         pdf_acked_since_mark = True
+        marked_state = None
         for index, entry in enumerate(log):
             if entry["kind"] == "mark":
-                pdf_acked_since_mark = pdf_acked_since_mark and not entry["pdf"]
+                if entry["pdf"]:
+                    pdf_acked_since_mark = False
+                    marked_state = entry["state"]
             elif entry["kind"] == "ack" and entry["family"] == "note":
                 note_acks.add((entry["work"], entry["text"]))
             elif entry["kind"] == "ack":
@@ -171,9 +198,14 @@ class _JourneyPage(unittest.TestCase):
                 self.assertIn((entry["owner"]["work"], entry["shown"]), note_acks,
                               "saved was claimed for a note the server never acknowledged: %r" % log[:index + 1])
             elif _is_claim(entry):
-                self.assertTrue(pdf_acked_since_mark,
+                self.assertTrue(pdf_acked_since_mark or entry["state"] == marked_state,
                                 "the annotation was claimed saved before the server acknowledged it: %r"
                                 % log[:index + 1])
+
+    def edited_claims(self, log, label):
+        """Annotation claims after the mark on a state other than the marked one."""
+        start = self.since(log, label)
+        return [entry for entry in self.claims(log[start:], "pdf") if entry["state"] != log[start]["state"]]
 
     def claims(self, log, family):
         return [entry for entry in log if entry["kind"] == "status" and entry["family"] == family
@@ -193,6 +225,18 @@ class _JourneyPage(unittest.TestCase):
         ann_id = _only_viewer_annotation_id(page)
         _wait_pdf_annotation_ops_drained(page, work_id)
         return ann_id
+
+    def repaint_annotation_status(self, page):
+        """Every sync event repaints the annotation status into a new label element."""
+        page.evaluate("""() => {
+            const label = prksGetFocusedTabContext().root.querySelector('.work-annotation-sync-status__label');
+            label.dataset.journeyPainted = 'before';
+            prksSync.changed();
+        }""")
+        page.wait_for_function("""() => {
+            const label = prksGetFocusedTabContext().root.querySelector('.work-annotation-sync-status__label');
+            return !!label && label.dataset.journeyPainted !== 'before';
+        }""")
 
     def comment(self, page, ann_id, text):
         popup = _open_annotation_popup(page, ann_id)
@@ -279,7 +323,27 @@ class ResearchJourneyTests(_JourneyPage):
         ann_id = self.highlight(page, work_id)
         _wait_pdf_annotation_durable(page)
         self.mark(page, "comment", pdf=True)
+        # A repaint before the edit restates the saved state; it is not a new claim.
+        self.repaint_annotation_status(page)
+        # While the comment is still being written locally, the label must not say Saved.
+        page.evaluate("""() => {
+            const store = window.prksSync.store;
+            const real = store.savePdfAnnotation;
+            store.savePdfAnnotation = function () {
+                store.savePdfAnnotation = real;
+                const args = arguments;
+                return new Promise((resolve) => { window.__journeyReleaseWrite = resolve; })
+                    .then(() => real.apply(store, args));
+            };
+        }""")
         self.comment(page, ann_id, "A passage worth citing.")
+        page.wait_for_function("() => typeof window.__journeyReleaseWrite === 'function'")
+        status = page.locator(".prks-tile--main .work-annotation-sync-status__label")
+        status.filter(has_text="Saving…").wait_for()
+        held = self.log(page)
+        self.assertEqual(self.edited_claims(held, "comment"), [],
+                         "the comment was shown as saved while it was still being written")
+        page.evaluate("() => window.__journeyReleaseWrite()")
         _wait_server_comment(page, work_id, ann_id, "A passage worth citing.")
         _wait_pdf_annotation_ops_drained(page, work_id)
 
@@ -403,7 +467,7 @@ class ResearchJourneyFailureTests(_JourneyPage):
         offline_log = self.log(page)
         since = self.since(offline_log, "offline edits")
         self.assertEqual(self.claims(offline_log[since:], "note"), [])
-        self.assertEqual(self.claims(offline_log[since:], "pdf"), [])
+        self.assertEqual(self.edited_claims(offline_log, "offline edits"), [])
 
         context.set_offline(False)
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
