@@ -176,6 +176,40 @@ function settleActive(deps: SwitchDeps, id?: string): void {
   activeBeforeSwitch = undefined
 }
 
+/** The record with its missing routes, checked against a reread so a change during the check is not lost. */
+async function checkRecord(
+  id: string,
+  run: number,
+  deps: SwitchDeps,
+): Promise<{ readonly record: NamedWorkspace; readonly missing: Set<string> } | SwitchOutcome> {
+  let record = deps.read(id)
+  for (let attempt = 0; record && attempt < 3; attempt += 1) {
+    const checked = JSON.stringify(record.workspace)
+    let missing: Set<string>
+    try {
+      missing = new Set(await deps.missingRoutes(Array.from(new Set(record.workspace.tabs.map((tab) => tab.route)))))
+    } catch {
+      missing = new Set()
+    }
+    if (run !== latestSwitch) return { status: 'superseded' }
+    if (activeBeforeSwitch === undefined && deps.activeId() === id) {
+      deps.notice(`Workspace “${record.name}” is already open.`)
+      return { status: 'already-open' }
+    }
+    const reread = deps.read(id)
+    if (reread && JSON.stringify(reread.workspace) === checked) return { record: reread, missing }
+    record = reread
+  }
+  if (!record) {
+    deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
+    settleActive(deps)
+    return { status: 'unreadable' }
+  }
+  deps.notice(`Workspace “${record.name}” was not opened: it kept changing. Try again.`)
+  settleActive(deps)
+  return { status: 'cancelled' }
+}
+
 /**
  * Opens a named workspace in place of the current layout. Tabs naming a
  * deleted record are left out and reported. The current layout stays when
@@ -191,38 +225,10 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
     return { status: 'already-open' }
   }
   const run = ++latestSwitch
-  let record = deps.read(id)
-  let missing = new Set<string>()
-  let stable = false
-  // The record can change during the existence check; only a layout checked unchanged is applied.
-  for (let attempt = 0; record && !stable && attempt < 3; attempt += 1) {
-    const checked = JSON.stringify(record.workspace)
-    const routes = Array.from(new Set(record.workspace.tabs.map((tab) => tab.route)))
-    try {
-      missing = new Set(await deps.missingRoutes(routes))
-    } catch {
-      missing = new Set()
-    }
-    if (run !== latestSwitch) return { status: 'superseded' }
-    if (activeBeforeSwitch === undefined && deps.activeId() === id) {
-      deps.notice(`Workspace “${record.name}” is already open.`)
-      return { status: 'already-open' }
-    }
-    record = deps.read(id)
-    stable = record !== null && JSON.stringify(record.workspace) === checked
-  }
-  if (!record) {
-    deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
-    settleActive(deps)
-    return { status: 'unreadable' }
-  }
-  if (!stable) {
-    deps.notice(`Workspace “${record.name}” was not opened: it kept changing. Try again.`)
-    settleActive(deps)
-    return { status: 'cancelled' }
-  }
-  const target = record
-  const layout = target.workspace
+  const checked = await checkRecord(id, run, deps)
+  if ('status' in checked) return checked
+  const { record, missing } = checked
+  const layout = record.workspace
   const dropped = layout.tabs.filter((tab) => missing.has(tab.route))
   const next = withoutPersistedTabs(layout, new Set(dropped.map((tab) => tab.id)))
   if (!next) {
@@ -238,9 +244,9 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
     return { status: 'unsaved' }
   }
   activeBeforeSwitch = before
-  const applied = await deps.apply(next, current, () => settleActive(deps, target.id))
+  const applied = await deps.apply(next, current, () => settleActive(deps, record.id))
   if (!current()) return { status: 'superseded' }
-  settleActive(deps, applied ? target.id : undefined)
+  settleActive(deps, applied ? record.id : undefined)
   if (!applied) return { status: 'cancelled' }
   const skipped = dropped.map((tab) => tabLabel(tab.title))
   deps.notice(switchedMessage(record.name, skipped))
