@@ -19,6 +19,15 @@ _NEW_FILE_FORM = os.path.join(_CREATE_FORMS, "NewFileForm.vue")
 _NEW_FILE_SAVE = os.path.join(_CREATE_FORMS, "new-file", "save.ts")
 
 
+def _work_gone_sweep(runtime: str) -> str:
+    """The domains a deleted or merged-away Work sweeps, from reconcileDeletedWork."""
+    body = runtime[runtime.index("async function reconcileDeletedWork("):]
+    body = body[: body.index("\n        }\n")]
+    assert "sweepWorkDomains()" in body
+    sweep = runtime[runtime.index("function sweepWorkDomains("):]
+    return sweep[: sweep.index("\n        }\n")]
+
+
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
         return fh.read()
@@ -181,9 +190,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertIn("prksDeleteWorkDurably", delete_body)
         self.assertNotIn("prksOfflineMarkConceptsChanged()", delete_body)
         runtime = _read(_RUNTIME)
-        reconcile_del = runtime[runtime.index("async function reconcileDeletedWork("):]
-        reconcile_del = reconcile_del[: reconcile_del.index("\n        /*")]
-        self.assertIn("prksOfflineMarkConceptsChanged()", reconcile_del)
+        reconcile_del = _work_gone_sweep(runtime)
+        self.assertIn("[DOMAIN_CONCEPTS, ['concept'], [CONCEPTS_LIST_KEY]]", reconcile_del)
         reconcile = runtime[runtime.index("async function reconcileWorkNoteBody("):]
         reconcile = reconcile[: reconcile.index("\n        async function reconcileWorkNote(")]
         self.assertIn("DOMAIN_CONCEPTS", reconcile)
@@ -420,9 +428,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         delete_at = works.index("async function deleteWork(")
         self.assertIn("prksDeleteWorkDurably", works[delete_at : delete_at + 3000])
         runtime = _read(_RUNTIME)
-        reconcile_del = runtime[runtime.index("async function reconcileDeletedWork("):]
-        reconcile_del = reconcile_del[: reconcile_del.index("\n        /*")]
-        self.assertIn("prksOfflineMarkPeopleChanged()", reconcile_del)
+        reconcile_del = _work_gone_sweep(runtime)
+        self.assertIn("[DOMAIN_PEOPLE, ['person'], [PEOPLE_LIST_KEY]]", reconcile_del)
         # Managed PDF save changes file_size_bytes and can add Mentioned roles.
         pdf = _read(os.path.join(_FRONTEND, "js", "components", "works-pdf.js"))
         pdf_at = pdf.index("async function exportAndPersistPdfCopy(")
@@ -463,9 +470,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         delete_at = works.index("async function deleteWork(")
         self.assertIn("prksDeleteWorkDurably", works[delete_at : delete_at + 3000])
         runtime = _read(_RUNTIME)
-        reconcile_del = runtime[runtime.index("async function reconcileDeletedWork("):]
-        reconcile_del = reconcile_del[: reconcile_del.index("\n        /*")]
-        self.assertIn("prksOfflineMarkPersonGroupsChanged()", reconcile_del)
+        reconcile_del = _work_gone_sweep(runtime)
+        self.assertIn("[DOMAIN_PERSON_GROUPS, ['person-group'], [PERSON_GROUPS_LIST_KEY]]", reconcile_del)
         # The managed PDF save owns it; the separate annotations JSON save does not.
         pdf = _read(os.path.join(_FRONTEND, "js", "components", "works-pdf.js"))
         pdf_at = pdf.index("async function exportAndPersistPdfCopy(")
@@ -637,9 +643,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         delete_at = works.index("async function deleteWork(")
         self.assertIn("prksDeleteWorkDurably", works[delete_at : delete_at + 3800])
         runtime = _read(_RUNTIME)
-        reconcile_del = runtime[runtime.index("async function reconcileDeletedWork("):]
-        reconcile_del = reconcile_del[: reconcile_del.index("\n        /*")]
-        self.assertIn("prksOfflineMarkPlaylistsChanged()", reconcile_del)
+        reconcile_del = _work_gone_sweep(runtime)
+        self.assertIn("[DOMAIN_PLAYLISTS, ['playlist'], [PLAYLISTS_LIST_KEY]]", reconcile_del)
         # The managed PDF save does not: no rendered Playlist field changes.
         pdf = _read(os.path.join(_FRONTEND, "js", "components", "works-pdf.js"))
         self.assertNotIn("Playlists", pdf)
@@ -942,9 +947,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertIn("prksDeleteWorkDurably", delete_body)
         self.assertNotIn("prksOfflineMarkArgumentsChanged()", delete_body)
         runtime = _read(_RUNTIME)
-        reconcile_del = runtime[runtime.index("async function reconcileDeletedWork("):]
-        reconcile_del = reconcile_del[: reconcile_del.index("\n        /*")]
-        self.assertIn("prksOfflineMarkArgumentsChanged()", reconcile_del)
+        reconcile_del = _work_gone_sweep(runtime)
+        self.assertIn("[DOMAIN_ARGUMENTS, ['argument'], [ARGUMENTS_LIST_KEY]]", reconcile_del)
         reconcile = runtime[runtime.index("async function reconcileWorkNoteBody("):]
         reconcile = reconcile[: reconcile.index("\n        async function reconcileWorkNote(")]
         self.assertIn("DOMAIN_ARGUMENTS", reconcile)

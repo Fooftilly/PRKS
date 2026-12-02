@@ -852,6 +852,43 @@ async function mergedWorkFenceWindow() {
     assert.equal(fresh && fresh.title, 'Merged', 'a fresh server read makes the target servable again');
 }
 
+/* A merge MUST fence the collections that show the source before its first
+ * await, and MUST NOT retire while one of their sweeps failed: a restarted
+ * runtime would serve the old list again with nothing left to replay. */
+async function mergedWorkCollectionSweep() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const runtime = () => createPrksOfflineRuntime({ store: cache, window: null,
+        setTimeout: () => 0, clearTimeout: () => {},
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    await cache.putList('recent:index', [{ id: 'W', title: 'Source' }], '');
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Source' });
+    await later();
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const deleteEntity = cache.deleteEntity.bind(cache);
+    const deleteList = cache.deleteList.bind(cache);
+    cache.deleteEntity = async (kind, id) => {
+        if (id === 'W') await held;
+        return deleteEntity(kind, id);
+    };
+    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    const first = runtime();
+    const merged = first.reconcileMergedWork({ work_id: 'W', target_work_id: 'T' });
+    await later();
+    first.noteRequestFailure();
+    const read = await first.readThroughList('recent:index', '/api/recent',
+        { domain: 'recent', validate: Array.isArray, preferCacheWhenOffline: true }).catch(() => null);
+    assert.notEqual(read && read.source, 'cache', 'Recent is not served while the source deletion is pending');
+    release();
+    assert.equal(await merged, false, 'a failed collection sweep keeps the refusal queued');
+    cache.deleteEntity = deleteEntity;
+    cache.deleteList = deleteList;
+    assert.equal(await runtime().reconcileMergedWork({ work_id: 'W', target_work_id: 'T' }), true,
+        'the replay after a restart retires it');
+    assert.equal(await cache.getList('recent:index'), null, 'the replay sweeps Recent');
+}
+
 /* A Playlist field ACK MUST fence the body before it reads it. A GET begun
  * before the server applied the edit MUST NOT publish its older body once the
  * ACK retires, and a body published after the ACK's read MUST NOT be
@@ -944,6 +981,7 @@ async function main() {
     await playlistBodyOrdering();
     await mergedWorkReadOrdering();
     await mergedWorkFenceWindow();
+    await mergedWorkCollectionSweep();
     console.log('All ' + runs + ' ACK projection write cases and ' + REPLAYS.length +
         ' replays passed (' + checks + ' checks)');
 }

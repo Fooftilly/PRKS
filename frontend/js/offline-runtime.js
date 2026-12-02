@@ -2949,6 +2949,9 @@
             return dropped;
         }
 
+        const WORK_KINDS = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
+            'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-notes-state'];
+
         /**
          * A Work the server has destroyed.
          *
@@ -2958,37 +2961,35 @@
          * Playlists, browse catalogs and Research Graph core.
          */
         async function reconcileDeletedWork(result) {
-            if (!store || !await store.isAvailable()) return false;
             const id = result && result.work_id;
             if (!id) return false;
-            const dropped = await dropStaleEntities(['work', 'work-metadata-state', 'work-source-state',
-                'work-tag-options', 'work-people-state', 'work-folder-state', 'work-playlist-state',
-                'work-notes-state'].map(kind => [kind, id]));
-            if (typeof prksMarkResearchGraphCoreChanged === 'function') {
-                prksMarkResearchGraphCoreChanged();
-            }
-            if (typeof prksOfflineMarkConceptsChanged === 'function') {
-                prksOfflineMarkConceptsChanged();
-            }
-            if (typeof prksOfflineMarkArgumentsChanged === 'function') {
-                prksOfflineMarkArgumentsChanged();
-            }
-            if (typeof prksOfflineMarkPeopleChanged === 'function') {
-                prksOfflineMarkPeopleChanged();
-            }
-            if (typeof prksOfflineMarkPersonGroupsChanged === 'function') {
-                prksOfflineMarkPersonGroupsChanged();
-            }
-            if (typeof prksMarkFoldersDomainChanged === 'function') {
-                prksMarkFoldersDomainChanged();
-            }
-            if (typeof prksMarkWorkBrowseDisplayChanged === 'function') {
-                prksMarkWorkBrowseDisplayChanged();
-            }
-            if (typeof prksOfflineMarkPlaylistsChanged === 'function') {
-                prksOfflineMarkPlaylistsChanged();
-            }
-            return dropped;
+            const swept = sweepWorkDomains();
+            if (!store || !await store.isAvailable()) return false;
+            const dropped = await dropStaleEntities(WORK_KINDS.map(kind => [kind, id]));
+            return await swept && dropped;
+        }
+
+        /* Blocks every domain that can show a Work at once; the promise is
+         * whether every sweep succeeded. A failed one keeps the ACK queued:
+         * the block lives in memory only, so a restart would serve the list. */
+        function sweepWorkDomains() {
+            const domains = [
+                [DOMAIN_RESEARCH_GRAPH_CORE, [DOMAIN_RESEARCH_GRAPH_CORE], []],
+                [DOMAIN_RESEARCH_GRAPH_PEOPLE, [DOMAIN_RESEARCH_GRAPH_PEOPLE], []],
+                [DOMAIN_CONCEPTS, ['concept'], [CONCEPTS_LIST_KEY]],
+                [DOMAIN_ARGUMENTS, ['argument'], [ARGUMENTS_LIST_KEY]],
+                [DOMAIN_PEOPLE, ['person'], [PEOPLE_LIST_KEY]],
+                [DOMAIN_PERSON_GROUPS, ['person-group'], [PERSON_GROUPS_LIST_KEY]],
+                [DOMAIN_FOLDERS, ['folder'], [FOLDERS_LIST_KEY]],
+                [DOMAIN_WORKS_BROWSE, [], [WORKS_BROWSE_LIST_KEY]],
+                [DOMAIN_RECENT, [], [RECENT_LIST_KEY]],
+                [DOMAIN_RECENTLY_ADDED, [], [RECENTLY_ADDED_LIST_KEY]],
+                [DOMAIN_PLAYLISTS, ['playlist'], [PLAYLISTS_LIST_KEY]],
+            ];
+            return Promise.all(domains.map(function ([domain, entityKinds, listKeys]) {
+                markDomainChanged(domain, { entityKinds, listKeys });
+                return domainInvalidation.get(domain).promise;
+            })).then(results => results.every(Boolean));
         }
 
         /**
@@ -2996,24 +2997,21 @@
          *
          * The source is gone as a deleted Work is. The target took its
          * Versions, tags, people, notes, Folder, Playlist and opened time,
-         * so its snapshots are dropped too and Recent is staled.
+         * so its snapshots are dropped too.
          */
         async function reconcileMergedWork(result) {
             const source = result && result.work_id;
             const target = result && result.target_work_id;
             if (!source || !target) return false;
-            const kinds = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
-                'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-notes-state'];
             // Before any await: a read of either Work begun before the merge
             // must not refill what is dropped below, and no cached copy may be
             // served meanwhile. A fresh server read makes each one servable again.
             [source, target].forEach(function (id) {
-                kinds.forEach(function (kind) { fenceEntity(kind, id); });
+                WORK_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
             });
             const gone = await reconcileDeletedWork({ work_id: source });
-            prksOfflineMarkRecentChanged();
             if (!store || !await store.isAvailable()) return false;
-            const kept = await dropStaleEntities(kinds.map(kind => [kind, target]));
+            const kept = await dropStaleEntities(WORK_KINDS.map(kind => [kind, target]));
             return gone && kept;
         }
 
