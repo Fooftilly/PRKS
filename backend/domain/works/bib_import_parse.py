@@ -428,8 +428,8 @@ _IDENT_RE = re.compile(r"[A-Za-z][\w\-:.+/]*")
 _KEY_RE = re.compile(r"[^\s,{}()\"=#%]*")
 _NUMBER_RE = re.compile(r"[0-9]+")
 _ENTRY_START_RE = re.compile(r"^[ \t]*@", re.MULTILINE)
-# A line that starts an entry: an unclosed brace is reported here, not at the end of the file.
-_NEXT_ENTRY_RE = re.compile(r"[ \t]*@[A-Za-z]+[ \t]*[{(]")
+# What ends a quoted value's text: an escape (skipped), a brace, or the closing quote.
+_QUOTED_STOP_RE = re.compile(r'\\.|[{}"]', re.DOTALL)
 _VERBATIM_FIELDS = frozenset({"url", "doi", "file", "eprint", "urlraw", "pdf"})
 _BIB_DOC_TYPES = {
     "conference": "inproceedings", "www": "online", "electronic": "online", "webpage": "online",
@@ -458,6 +458,15 @@ class _BibReader:
         self.strings: dict[str, str] = dict(_BUILTIN_STRINGS)
         # Characters every macro expansion has copied so far: chained macros grow exponentially.
         self.expansion_budget = 4 * len(text) + _MACRO_ALLOWANCE
+        self._closes: Optional[dict[int, int]] = None
+
+    @property
+    def closes(self) -> dict[int, int]:
+        """Every brace pair of the file, found in one pass: a group's close is looked up,
+        not scanned for, so a run of unclosed groups is not read to the end once each."""
+        if self._closes is None:
+            self._closes = _group_closes(self.text)
+        return self._closes
 
     def skip_space(self, pos: int) -> int:
         """The index after any whitespace and ``%`` comments from ``pos``."""
@@ -477,30 +486,12 @@ class _BibReader:
             raise _Failure(f"Expected {what}.", min(pos, len(self.text)))
         return pos + 1
 
-    def braced(self, pos: int, *, stop_at_entries: bool = True) -> tuple[str, int]:
-        """The content of the group opened at ``pos`` and the index after its close.
-
-        ``stop_at_entries`` reports a group still open at a line that starts an
-        entry there, rather than at the end of the file, so a run of broken
-        entries is read once, not to the end of the file for each one.
-        """
-        depth = 0
-        i = pos
-        while i < len(self.text):
-            char = self.text[i]
-            if char == "\\":
-                i += 2
-                continue
-            if char == "{":
-                depth += 1
-            elif char == "}":
-                depth -= 1
-                if depth == 0:
-                    return self.text[pos + 1:i], i + 1
-            elif stop_at_entries and char == "\n" and _NEXT_ENTRY_RE.match(self.text, i + 1):
-                break
-            i += 1
-        raise _Failure("A brace opened here is never closed.", pos)
+    def braced(self, pos: int) -> tuple[str, int]:
+        """The content of the group opened at ``pos`` and the index after its close."""
+        close = self.closes.get(pos)
+        if close is None:
+            raise _Failure("A brace opened here is never closed.", pos)
+        return self.text[pos + 1:close], close + 1
 
     def parenthesized(self, pos: int) -> int:
         """The index after the ``)`` that closes the ``(`` at ``pos``, outside braces."""
@@ -521,24 +512,22 @@ class _BibReader:
         raise _Failure("A parenthesis opened here is never closed.", pos)
 
     def quoted(self, pos: int) -> tuple[str, int]:
-        depth = 0
+        """The content of the quoted value opened at ``pos`` and the index after its close.
+        A group inside it is stepped over whole, so only the value's own level is read."""
         i = pos + 1
-        while i < len(self.text):
-            char = self.text[i]
-            if char == "\\":
-                i += 2
-                continue
-            if char == "\n" and _NEXT_ENTRY_RE.match(self.text, i + 1):
-                break
+        while (stop := _QUOTED_STOP_RE.search(self.text, i)) is not None:
+            char = stop.group()
+            if char == '"':
+                return self.text[pos + 1:stop.start()], stop.end()
+            if char == "}":
+                raise _Failure("A closing brace has no opening brace.", stop.start())
             if char == "{":
-                depth += 1
-            elif char == "}":
-                depth -= 1
-                if depth < 0:
-                    raise _Failure("A closing brace has no opening brace.", i)
-            elif char == '"' and depth == 0:
-                return self.text[pos + 1:i], i + 1
-            i += 1
+                close = self.closes.get(stop.start())
+                if close is None:
+                    break
+                i = close + 1
+            else:
+                i = stop.end()
         raise _Failure("A quote opened here is never closed.", pos)
 
     def value(self, pos: int) -> tuple[str, int]:
@@ -720,7 +709,7 @@ def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
                 raise _Failure(f"Expected {{ or ( after @{kind.group()}.", open_pos)
             close = "}" if text[open_pos] == "{" else ")"
             if entry_type == "comment":
-                pos = (reader.braced(open_pos, stop_at_entries=False)[1] if close == "}"
+                pos = (reader.braced(open_pos)[1] if close == "}"
                        else reader.parenthesized(open_pos))
                 continue
             if entry_type == "preamble":

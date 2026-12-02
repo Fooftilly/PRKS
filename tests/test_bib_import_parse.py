@@ -213,6 +213,14 @@ class BibtexTests(unittest.TestCase):
         self.assertEqual([(e.number, e.line, e.key) for e in result.errors], [(2, 3, "last")])
         self.assertIn("never closed", result.errors[0].message)
 
+    def test_a_closed_value_may_hold_a_line_that_looks_like_an_entry(self) -> None:
+        for value in ("{Cites\n@article{x, title={Y}}\nin full.}", '"Cites\n@article{x, title={Y}}\nin full."'):
+            with self.subTest(value=value):
+                result = parse_bibtex("@misc{a, title={T}, abstract=%s}\n@book{b, title={B}}\n" % value)
+                self.assertEqual(result.errors, ())
+                self.assertEqual([(e.key, e.fields.get("abstract")) for e in result.entries],
+                                 [("a", "Cites @articlex, title=Y in full."), ("b", None)])
+
     def test_an_unclosed_entry_before_the_next_one(self) -> None:
         result = parse_bibtex("@misc{a, title={T}\n@misc{b, title={U}}\n")
         self.assertEqual([e.key for e in result.entries], ["b"])
