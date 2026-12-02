@@ -153,9 +153,9 @@
         }
     }
 
-    function readStoredActive(store) {
+    /** `autosave` must be the exact text this page restored, never a second read that another page may have changed. */
+    function readStoredActive(store, autosave) {
         try {
-            const autosave = store.getItem(STORAGE_KEY);
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
@@ -171,7 +171,7 @@
         const loaded = loadSnapshot();
         const store = getStorage();
         if (loaded && store) {
-            activeId = readStoredActive(store);
+            activeId = readStoredActive(store, lastWritten);
         } else if (store) {
             try {
                 store.removeItem(ACTIVE_KEY);
@@ -410,7 +410,11 @@
         if (!activeLoaded) {
             activeLoaded = true;
             const store = getStorage();
-            activeId = store ? readStoredActive(store) : null;
+            let autosave = null;
+            try {
+                autosave = store ? store.getItem(STORAGE_KEY) : null;
+            } catch (_e) {}
+            activeId = store ? readStoredActive(store, autosave) : null;
         }
         return activeId;
     }

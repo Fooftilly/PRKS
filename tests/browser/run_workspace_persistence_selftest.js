@@ -1247,6 +1247,41 @@ async function run() {
     pageMid.prksFlushWorkspacePersistence();
     assertEq('the outgoing workspace keeps its layout', store.getItem(PREFIX + wsB), bBeforeSwitch);
 
+    /* A page that writes between this page's snapshot read and link read never links its workspace here. */
+    const pageWriter = page();
+    pageWriter.prksLoadWorkspaceSnapshot();
+    pageWriter.prksSetActiveNamedWorkspace(wsB);
+    pageWriter.prksScheduleWorkspacePersistence(liveB);
+    pageWriter.prksFlushWorkspacePersistence();
+    const bBeforeRace = store.getItem(PREFIX + wsB);
+    const KEY_ACTIVE = persist.PRKS_ACTIVE_WORKSPACE_KEY;
+    let raced = false;
+    let autosaveReads = 0;
+    const racingStore = Object.create(store);
+    racingStore.getItem = function (k) {
+        if (k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY) autosaveReads += 1;
+        const afterSnapshotRead = k === KEY_ACTIVE || (k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY && autosaveReads > 1);
+        if (afterSnapshotRead && !raced) {
+            raced = true;
+            pageA.prksSetActiveNamedWorkspace(null);
+            pageA.prksScheduleWorkspacePersistence(liveC);
+            pageA.prksFlushWorkspacePersistence();
+            pageA.prksSetActiveNamedWorkspace(wsA);
+        }
+        return store.getItem(k);
+    };
+    const racingCtx = page();
+    racingCtx.localStorage = racingStore;
+    const racedLayout = racingCtx.prksLoadWorkspaceSnapshot();
+    assert('the race ran', raced);
+    assertEq('the racing page restored the earlier layout', racedLayout.tabs[0].route, '#/recent');
+    assertEq('the racing page links nothing it cannot prove', racingCtx.prksActiveNamedWorkspaceId(), null);
+    racingCtx.prksScheduleWorkspacePersistence(racedLayout);
+    racingCtx.prksFlushWorkspacePersistence();
+    assertEq('the other page\'s workspace keeps its layout',
+        JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/people');
+    assertEq('the restored workspace is unchanged', store.getItem(PREFIX + wsB), bBeforeRace);
+
     /* A layout that cannot persist drops the link, so a fresh fallback never writes into the workspace. */
     const aText = store.getItem(PREFIX + wsA);
     const pageLost = page();
