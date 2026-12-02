@@ -115,6 +115,7 @@ export interface PrksPdfViewerHandle {
 }
 
 export interface PrksPdfSearchDriver {
+    onOpen?: () => void;
     onQuery: (query: string) => void;
     onNext: () => void;
     onPrevious: () => void;

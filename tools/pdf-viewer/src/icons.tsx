@@ -37,6 +37,7 @@ export const ICONS = {
     highlight: 'M15 5l4 4-9.5 9.5H5.5v-4L15 5zM13.2 6.8l4 4M4 20h8',
     underline: 'M6 4v7a6 6 0 0 0 12 0V4M4 20h16',
     copy: 'M8 8h12v12H8zM4 16V4h12',
+    search: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.3-4.3',
     list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
     outline: 'M3 5h12M7 10h14M7 15h14M11 20h10',
     close: 'M6 6l12 12M18 6L6 18',

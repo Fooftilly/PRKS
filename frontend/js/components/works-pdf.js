@@ -4145,6 +4145,10 @@ function prksAttachPdfSearch(ctx, runtime, viewer, generation) {
     if (typeof viewer.setSearchDriver === 'function' && typeof prksPdfSearchStill === 'function') {
         const boundViewer = viewer;
         viewer.setSearchDriver({
+            onOpen: function () {
+                if (!prksPdfSearchStill(ctx, generation, runtime) || runtime.viewer !== boundViewer) return;
+                runtime.openSearch();
+            },
             onQuery: function (query) {
                 if (!prksPdfSearchStill(ctx, generation, runtime) || runtime.viewer !== boundViewer) return;
                 runtime.setSearchQuery(query);

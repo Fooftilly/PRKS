@@ -540,10 +540,32 @@
                 } catch (_e) {}
             }
         }
+        // Workspace focus restore focuses the pane's tile, which is outside the surface.
+        function onTileKey(event) {
+            const tile = event.target;
+            if (!tile || typeof tile.matches !== 'function' || !tile.matches('.prks-tile[data-prks-tab-id]')) return;
+            if (typeof tile.contains !== 'function' || !tile.contains(surface)) return;
+            onKey({
+                key: event.key,
+                repeat: event.repeat,
+                ctrlKey: event.ctrlKey,
+                metaKey: event.metaKey,
+                altKey: event.altKey,
+                shiftKey: event.shiftKey,
+                target: surface,
+                preventDefault: function () { event.preventDefault(); },
+                stopPropagation: function () { event.stopPropagation(); },
+            });
+        }
+        const doc = surface.ownerDocument || null;
         surface.addEventListener('keydown', onKey, true);
+        if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('keydown', onTileKey, true);
         const unbind = function () {
             if (typeof surface.removeEventListener === 'function') {
                 surface.removeEventListener('keydown', onKey, true);
+            }
+            if (doc && typeof doc.removeEventListener === 'function') {
+                doc.removeEventListener('keydown', onTileKey, true);
             }
         };
         runtime._unbindSearch = unbind;
