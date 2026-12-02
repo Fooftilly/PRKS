@@ -645,6 +645,15 @@
         return !(activeStale && activeId);
     }
 
+    /** A cancelled switch relinks only the association it unlinked, and only while that one still holds. */
+    function takeAside(store, id) {
+        const aside = setAside;
+        setAside = null;
+        if (!id || !aside || aside.id !== id) return null;
+        const state = namedState(store, id);
+        return typeof state === 'object' && (state.archives || 0) === aside.archives ? id : null;
+    }
+
     /**
      * Links the open layout to a named workspace, or to none with `null`.
      * Changes still pending go to the previous link first. False, with the link unchanged,
@@ -654,18 +663,9 @@
         const store = getStorage();
         if (!store) return false;
         if (!syncActive(store) && id !== activeId) return false;
-        if (options && options.restore) {
-            /* A cancelled switch relinks only the association it unlinked, and only while that one still holds. */
-            const aside = setAside;
-            setAside = null;
-            const state = id && aside && aside.id === id ? namedState(store, id) : null;
-            const holds = typeof state === 'object' && (state.archives || 0) === aside.archives;
-            if (!holds) id = null;
-        } else if (id) {
-            setAside = null;
-        } else if (activeId) {
-            setAside = { id: activeId, archives: activeEnded };
-        }
+        if (options && options.restore) id = takeAside(store, id);
+        else if (id) setAside = null;
+        else if (activeId) setAside = { id: activeId, archives: activeEnded };
         /* A switch links its workspace as the layout commits, before that layout is written. */
         if (id && !activeId) {
             const live = typeof root.prksWorkspaceSnapshot === 'function' ? root.prksWorkspaceSnapshot() : null;
