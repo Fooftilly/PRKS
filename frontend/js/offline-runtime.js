@@ -3004,12 +3004,11 @@
             if (!source || !target) return false;
             const kinds = ['work', 'work-metadata-state', 'work-source-state', 'work-tag-options',
                 'work-people-state', 'work-folder-state', 'work-playlist-state', 'work-notes-state'];
-            // A read of either Work begun before the merge must not refill
-            // what is dropped below, so both move past it first.
+            // Before any await: a read of either Work begun before the merge
+            // must not refill what is dropped below, and no cached copy may be
+            // served meanwhile. A fresh server read makes each one servable again.
             [source, target].forEach(function (id) {
-                kinds.forEach(function (kind) {
-                    entityCoherence.set(entityKey(kind, id), currentEntityGeneration(kind, id) + 1);
-                });
+                kinds.forEach(function (kind) { fenceEntity(kind, id); });
             });
             const gone = await reconcileDeletedWork({ work_id: source });
             prksOfflineMarkRecentChanged();

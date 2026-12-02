@@ -811,6 +811,47 @@ async function mergedWorkReadOrdering() {
     }
 }
 
+/* While a merge awaits the source deletion, neither Work's cached copy may be
+ * served or peeked. A fresh server read MUST make it servable again. */
+async function mergedWorkFenceWindow() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    let online = false;
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        setTimeout: () => 0, clearTimeout: () => {},
+        prksRequest: async () => {
+            if (!online) throw new Error('no network in this test');
+            return { ok: true, status: 200, json: async () => ({ id: 'T', title: 'Merged' }) };
+        } });
+    await cache.putEntity('work', 'T', { id: 'T', title: 'Before the merge' });
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Source' });
+    await later();
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const deleteEntity = cache.deleteEntity.bind(cache);
+    cache.deleteEntity = async (kind, id) => {
+        if (id === 'W') await held;
+        return deleteEntity(kind, id);
+    };
+    const merged = offline.reconcileMergedWork({ work_id: 'W', target_work_id: 'T' });
+    await later();
+    assert.equal(await servedOffline(offline, 'work', 'T'), false,
+        'the pre-merge target is not served while the source deletion is pending');
+    assert.equal(await offline.peekEntity('work', 'T'), null,
+        'the pre-merge target is not peeked while the source deletion is pending');
+    release();
+    assert.equal(await merged, true);
+    cache.deleteEntity = deleteEntity;
+    online = true;
+    offline.noteRequestSuccess();
+    assert.equal((await offline.readThroughEntity('work', 'T', '/api/test/T', {})).source, 'server');
+    /* The read publishes to the cache without awaiting it. */
+    for (let i = 0; i < 20 && !await value(cache, 'work', 'T'); i += 1) await later();
+    await later();
+    const fresh = await offline.peekEntity('work', 'T');
+    assert.equal(fresh && fresh.title, 'Merged', 'a fresh server read makes the target servable again');
+}
+
 /* A Playlist field ACK MUST fence the body before it reads it. A GET begun
  * before the server applied the edit MUST NOT publish its older body once the
  * ACK retires, and a body published after the ACK's read MUST NOT be
@@ -902,6 +943,7 @@ async function main() {
     await argumentPeopleGraphOptional();
     await playlistBodyOrdering();
     await mergedWorkReadOrdering();
+    await mergedWorkFenceWindow();
     console.log('All ' + runs + ' ACK projection write cases and ' + REPLAYS.length +
         ' replays passed (' + checks + ' checks)');
 }
