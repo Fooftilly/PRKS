@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import socket
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,6 +32,7 @@ from typing import Any, Callable, Optional, cast
 
 from backend.domain.works import metadata_rules
 from backend.domain.works.identifiers import DOI_RE, doi_name, isbn13s, isbn_keys
+from backend.runtime.socket_deadline import SocketDeadlineWatchdog, remaining
 
 TIMEOUT_SECONDS = 8
 MAX_ANSWER_BYTES = 2 * 1024 * 1024
@@ -69,12 +72,45 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
+    """HTTPS whose socket ``watchdog`` shuts down at its deadline, however slowly the answer arrives."""
+
+    def __init__(self, watchdog: SocketDeadlineWatchdog) -> None:
+        super().__init__()
+        self._watchdog = watchdog
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        watchdog = self._watchdog
+
+        class Connection(http.client.HTTPSConnection):
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                super().__init__(*args, **kwargs)
+                create = self._create_connection
+
+                def watched(*args: Any, **kwargs: Any) -> socket.socket:
+                    sock = create(*args, **kwargs)
+                    if not watchdog.arm(sock):
+                        raise OSError("lookup timed out")
+                    return sock
+
+                self._create_connection = watched
+
+            def connect(self) -> None:
+                super().connect()
+                # TLS wraps the watched socket in a new one.
+                watchdog.retarget(self.sock)
+
+        return self.do_open(Connection, req)
+
+
 def fetch(url: str) -> Optional[bytes]:
-    """GET ``url`` (one of :data:`SERVICES`) with no redirects, bounded in time and size."""
+    """GET ``url`` (one of :data:`SERVICES`) with no redirects, bounded in size and in total time."""
     host = urllib.parse.urlsplit(url).hostname
     if not url.startswith("https://") or host not in {service.host for service in SERVICES.values()}:
         raise ValueError("not a lookup service URL")
-    opener = urllib.request.build_opener(_NoRedirect())
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    watchdog = SocketDeadlineWatchdog(deadline)
+    opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog))
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
         with opener.open(request, timeout=TIMEOUT_SECONDS) as answer:
@@ -84,9 +120,14 @@ def fetch(url: str) -> Optional[bytes]:
         if error.code == 404:
             return None
         raise OSError(f"lookup service answered {error.code}") from None
-    except http.client.HTTPException as error:
-        # A broken answer (a cut-off body, a bad status line) is no OSError.
+    except (http.client.HTTPException, ValueError) as error:
+        # A broken answer (a cut-off body, a bad status line, a socket shut at the deadline) is no OSError.
         raise OSError(f"lookup answer broken: {type(error).__name__}") from None
+    finally:
+        watchdog.cancel()
+    if remaining(deadline) is None:
+        # The watchdog may have cut the answer short: a close-delimited body then just ends.
+        raise OSError("lookup timed out")
     if len(body) > MAX_ANSWER_BYTES:
         raise OSError("lookup answer too large")
     return body
@@ -179,11 +220,36 @@ def _markup(value: str, between: str = "") -> str:
     return _text(unescape(_TAG_RE.sub(between, value)))
 
 
-def _crossref_name(person: dict[str, Any]) -> str:
-    family, given = _text(person.get("family")), _text(person.get("given"))
+def _credit(family: str, given: str = "") -> Optional[str]:
+    """One name as ``author_text`` holds it: ``Family, Given``, or a family name alone
+    with a trailing comma when it has several words; None when a part holds "," or ";"."""
+    if any(char in part for part in (family, given) for char in ",;"):
+        return None
     if family and given:
         return f"{family}, {given}"
-    return family or given or _text(person.get("name"))
+    return f"{family}," if " " in family else family
+
+
+def _credits(names: list[Optional[str]]) -> str:
+    """``author_text`` of ``names``; "" when one of them cannot be held."""
+    if any(name is None for name in names):
+        return ""
+    return "; ".join(name for name in names if name)
+
+
+def _crossref_name(person: dict[str, Any]) -> Optional[str]:
+    family, given = _text(person.get("family")), _text(person.get("given"))
+    if family:
+        return _credit(family, given)
+    # A given name alone, or an organization's name: all of it is the name CSL cites.
+    return _credit(given or _text(person.get("name")))
+
+
+def _open_library_name(name: str) -> Optional[str]:
+    """An Open Library author: ``Given Family`` as written, or ``Family, Given`` with one comma."""
+    if ";" in name or name.count(",") > 1:
+        return None
+    return name
 
 
 def _crossref(data: Any) -> Optional[dict[str, str]]:
@@ -193,7 +259,7 @@ def _crossref(data: Any) -> Optional[dict[str, str]]:
     fields: dict[str, str] = {
         "title": _markup(_first(message.get("title"))),
         "doc_type": _CROSSREF_TYPES.get(_text(message.get("type")), "misc"),
-        "author_text": "; ".join(name for name in (_crossref_name(_dict(p)) for p in _list(message.get("author"))) if name),
+        "author_text": _credits([_crossref_name(_dict(p)) for p in _list(message.get("author"))]),
         "journal": _markup(_first(message.get("container-title"))),
         "publisher": _text(message.get("publisher")),
         "location": _text(message.get("publisher-location")),
@@ -211,8 +277,12 @@ def _crossref(data: Any) -> Optional[dict[str, str]]:
     parts = [part for part in _list(date_parts[0]) if isinstance(part, int)] if date_parts else []
     if parts:
         fields["year"] = str(parts[0])
-        if len(parts) >= 3:
-            fields["published_date"] = _whole_day(parts[0], parts[1], parts[2])
+        day = _whole_day(parts[0], parts[1], parts[2]) if len(parts) >= 3 else ""
+        if day:
+            fields["published_date"] = day
+        elif len(parts) >= 2 and 1 <= parts[1] <= 12:
+            # A month without a day is the Year "YYYY-MM", as the citation import stores it.
+            fields["year"] = f"{parts[0]:04d}-{parts[1]:02d}"
     return fields
 
 
@@ -241,8 +311,10 @@ def _open_library(data: Any) -> Optional[dict[str, str]]:
     return {
         "title": f"{title}: {subtitle}" if title and subtitle else title,
         "doc_type": "book",
-        "author_text": "; ".join(name for name in (_text(_dict(a).get("name")) for a in _list(record.get("authors"))) if name),
+        "author_text": _credits([_open_library_name(_text(_dict(a).get("name"))) for a in _list(record.get("authors"))]),
         "publisher": _text(_dict(publishers[0]).get("name")) if publishers else "",
-        "location": "; ".join(name for name in (_text(_dict(p).get("name")) for p in _list(record.get("publish_places"))) if name),
+        # location is a "; " list: a place holding ";" would read as several.
+        "location": "; ".join(name for name in (_text(_dict(p).get("name")) for p in _list(record.get("publish_places")))
+                              if name and ";" not in name),
         "year": year.group(1) if year else "",
     }

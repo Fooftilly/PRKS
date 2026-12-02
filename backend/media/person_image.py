@@ -12,7 +12,6 @@ import ipaddress
 import os
 import socket
 import ssl
-import threading
 import time
 import warnings
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from io import BytesIO
 from urllib.parse import urlsplit
 
 from backend.runtime.performance import span as perf_span
+from backend.runtime.socket_deadline import SocketDeadlineWatchdog, close_socket, remaining
 
 PRKS_PORTRAIT_FETCH_TIMEOUT_SECONDS = 6
 PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
@@ -376,15 +376,8 @@ def _parse_response_framing(msg: Message) -> tuple[int | None, str | None] | Non
     return content_length, content_type
 
 
-def _remaining(deadline: float) -> float | None:
-    left = deadline - time.monotonic()
-    if left <= 0:
-        return None
-    return left
-
-
 def _set_sock_timeout(sock, deadline: float) -> bool:
-    left = _remaining(deadline)
+    left = remaining(deadline)
     if left is None:
         return False
     try:
@@ -392,71 +385,6 @@ def _set_sock_timeout(sock, deadline: float) -> bool:
     except OSError:
         return False
     return True
-
-
-def _close_socket(sock) -> None:
-    if sock is None:
-        return
-    try:
-        sock.close()
-    except OSError:
-        pass
-
-
-class _SocketDeadlineWatchdog:
-    """Interrupt one portrait socket at an absolute monotonic deadline."""
-
-    def __init__(self, deadline: float):
-        self._deadline = deadline
-        self._lock = threading.Lock()
-        self._sock = None
-        self._timer = None
-        self._cancelled = False
-
-    def arm(self, sock) -> bool:
-        left = _remaining(self._deadline)
-        if left is None:
-            _interrupt_socket(sock)
-            return False
-        with self._lock:
-            self._cancelled = False
-            self._sock = sock
-            timer = threading.Timer(left, self._fire)
-            timer.daemon = True
-            self._timer = timer
-        timer.start()
-        return True
-
-    def retarget(self, sock) -> None:
-        with self._lock:
-            self._sock = sock
-
-    def cancel(self) -> None:
-        with self._lock:
-            self._cancelled = True
-            timer = self._timer
-            self._timer = None
-            self._sock = None
-        if timer is not None:
-            timer.cancel()
-
-    def _fire(self) -> None:
-        with self._lock:
-            if self._cancelled:
-                return
-            sock = self._sock
-            self._sock = None
-        _interrupt_socket(sock)
-
-
-def _interrupt_socket(sock) -> None:
-    if sock is None:
-        return
-    try:
-        sock.shutdown(socket.SHUT_RDWR)
-    except OSError:
-        pass
-    _close_socket(sock)
 
 
 def _origin_form_target(parsed) -> str:
@@ -548,7 +476,7 @@ def _read_bounded_body(resp, sock, deadline: float) -> bytes | None:
 
 def _wrap_tls(sock, server_hostname: str, deadline: float):
     if not _set_sock_timeout(sock, deadline):
-        _close_socket(sock)
+        close_socket(sock)
         return None
     try:
         context = ssl.create_default_context()
@@ -559,10 +487,10 @@ def _wrap_tls(sock, server_hostname: str, deadline: float):
         context.set_alpn_protocols(["http/1.1"])
         wrapped = context.wrap_socket(sock, server_hostname=server_hostname)
     except (ssl.SSLError, OSError, ValueError):
-        _close_socket(sock)
+        close_socket(sock)
         return None
     if not _set_sock_timeout(wrapped, deadline):
-        _close_socket(wrapped)
+        close_socket(wrapped)
         return None
     return wrapped
 
@@ -575,10 +503,10 @@ def _http_exchange(
     target: str,
     deadline: float,
 ) -> tuple[bytes, str | None] | None:
-    left = _remaining(deadline)
+    left = remaining(deadline)
     if left is None:
         return None
-    watchdog = _SocketDeadlineWatchdog(deadline)
+    watchdog = SocketDeadlineWatchdog(deadline)
     if not watchdog.arm(sock):
         return None
     conn = _PinnedHTTPConnection(constructor_host, port, timeout=left)
@@ -629,12 +557,12 @@ def _fetch_via_record(
 ) -> tuple[str, tuple[bytes, str | None] | None]:
     """Return ('connect_fail'|'done', payload). 'done' means HTTP ran; do not retry IPs."""
     fam, typ, proto, _canon, sockaddr = record
-    if not _remaining(deadline):
+    if not remaining(deadline):
         return "connect_fail", None
     sock = _create_socket(fam, typ, proto)
-    watchdog = _SocketDeadlineWatchdog(deadline)
+    watchdog = SocketDeadlineWatchdog(deadline)
     if not watchdog.arm(sock):
-        _close_socket(sock)
+        close_socket(sock)
         return "connect_fail", None
     try:
         if not _set_sock_timeout(sock, deadline):
@@ -657,7 +585,7 @@ def _fetch_via_record(
         return "done", result
     finally:
         watchdog.cancel()
-        _close_socket(sock)
+        close_socket(sock)
 
 
 def _fetch_remote_response(url: str) -> tuple[bytes, str | None] | None:
@@ -680,14 +608,14 @@ def _fetch_remote_response(url: str) -> tuple[bytes, str | None] | None:
     if tls_host is None:
         return None
     records = _validated_addrinfo_records(tls_host, port)
-    if _remaining(deadline) is None:
+    if remaining(deadline) is None:
         return None
     if not records:
         return None
     target = _origin_form_target(parsed)
     host_header = _host_header_value(tls_host, port, scheme)
     for rec in records:
-        if _remaining(deadline) is None:
+        if remaining(deadline) is None:
             return None
         outcome, payload = _fetch_via_record(
             rec, scheme, tls_host, host_header, tls_host, port, target, deadline
