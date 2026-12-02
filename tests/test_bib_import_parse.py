@@ -9,6 +9,7 @@ Profiles and replay: ``tests/hypothesis_profiles.py``.
 from __future__ import annotations
 
 import re
+import sys
 import time
 import unittest
 from typing import Any
@@ -71,11 +72,13 @@ class BibtexTests(unittest.TestCase):
                                  stored.split(",")[0] if "," in stored else stored.rpartition(" ")[2])
 
     def test_an_author_list_author_text_cannot_hold_is_skipped(self) -> None:
-        # author_text holds "Family, Given" names: CSL would cite "World Health" "Organization",
-        # or the given name "Jr, John".
+        # author_text holds "Family, Given" names split at the first comma: CSL would cite
+        # "World Health" "Organization", the given name "Jr, John", or the family name "Smith"
+        # of {Smith, Jones}.
         for author in ("{World Health Organization}", "Doe, Jane and {World Health Organization}",
                        "{{World Health Organization}}", "Smith, Jr, John", "Doe, Jane and Smith, Jr., John",
-                       "{Doe; Roe}, Jane", "{A, B} {C D}"):
+                       "{Doe; Roe}, Jane", "{A, B} {C D}", "{Smith, Jones}, Jane", "{Smith, Jr}, John",
+                       "Jane {Smith, Jones}", "Jane {Smith,Jones}", "Doe, {Jane, Ann}"):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{who, title = {Report}, author = {%s}}" % author))
                 self.assertEqual(entry.fields, {"title": "Report", "doc_type": "book"})
@@ -83,11 +86,13 @@ class BibtexTests(unittest.TestCase):
                 self.assertNotIn("author", format_csl("W", entry.fields, [], video=False))
                 self.assertNotIn("author =", format_bibtex(entry.fields, [], {}, video=False))
         for author, stored in (("{Aristotle}", "Aristotle"), ("{\\'E}mile Zola", "\u00c9mile Zola"),
-                               ("Smith {and} Sons", "Smith and Sons"),
-                               ("{Smith, Jr}, John", "Smith, Jr, John")):
+                               ("Smith {and} Sons", "Smith and Sons"), ("{Smith Jones}, Jane", "Smith Jones, Jane")):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{k, title = {T}, author = {%s}}" % author))
                 self.assertEqual(entry.fields["author_text"], stored)
+        credit = format_csl("W", only(parse_bibtex("@book{k, title={T}, author={{Smith Jones}, Jane}}")).fields,
+                            [], video=False)["author"]
+        self.assertEqual(credit, [{"family": "Smith Jones", "given": "Jane"}])
 
     def test_a_braced_family_name_of_several_words_is_stored_family_first(self) -> None:
         # author_text splits "Given Family" at the last space, so CSL would cite family "M\u00e1rquez".
@@ -212,6 +217,14 @@ class BibtexTests(unittest.TestCase):
         self.assertEqual([(e.number, e.line, e.key) for e in result.errors], [(2, 3, "last")])
         self.assertIn("never closed", result.errors[0].message)
 
+    def test_a_closed_value_may_hold_a_line_that_looks_like_an_entry(self) -> None:
+        for value in ("{Cites\n@article{x, title={Y}}\nin full.}", '"Cites\n@article{x, title={Y}}\nin full."'):
+            with self.subTest(value=value):
+                result = parse_bibtex("@misc{a, title={T}, abstract=%s}\n@book{b, title={B}}\n" % value)
+                self.assertEqual(result.errors, ())
+                self.assertEqual([(e.key, e.fields.get("abstract")) for e in result.entries],
+                                 [("a", "Cites @articlex, title=Y in full."), ("b", None)])
+
     def test_an_unclosed_entry_before_the_next_one(self) -> None:
         result = parse_bibtex("@misc{a, title={T}\n@misc{b, title={U}}\n")
         self.assertEqual([e.key for e in result.entries], ["b"])
@@ -273,6 +286,14 @@ class RisTests(unittest.TestCase):
         })
         self.assertEqual(entry.skipped, ("JO", "KW", "SN", "UR"))
 
+    def test_a_name_or_place_holding_a_semicolon_is_skipped(self) -> None:
+        # author_text and location are "; " lists, so the value would read as two names.
+        entry = only(parse_ris("TY  - RPRT\nTI  - T\nAU  - Research; Development Institute,\nAU  - Doe, Jane\n"
+                               "CY  - Paris; Texas\nCY  - London\nER  -\n"))
+        self.assertEqual((entry.fields["author_text"], entry.fields["location"]), ("Doe, Jane", "London"))
+        self.assertEqual(entry.skipped, ("AU", "CY"))
+        self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"], [{"family": "Doe", "given": "Jane"}])
+
     def test_authors_and_places_keep_their_order_across_tags(self) -> None:
         entry = only(parse_ris("TY  - GEN\nTI  - T\nAU  - One\nA1  - Two\nAU  - Three\n"
                                "PP  - Paris\nCY  - London\nPP  - Rome\nER  -\n"))
@@ -312,8 +333,41 @@ class RisTests(unittest.TestCase):
         self.assertIn("file ends inside it", result.errors[3].message)
 
     def test_only_a_whole_day_is_a_published_date(self) -> None:
-        entry = only(parse_ris("TY  - GEN\nTI  - T\nPY  - 2020/05//\nDA  - 2020/13/01\nER  -\n"))
-        self.assertEqual((entry.fields, entry.skipped), ({"title": "T", "year": "2020", "doc_type": "misc"}, ("DA",)))
+        # A known month without a day is the Year "YYYY-MM", as a BibLaTeX date of that form reads.
+        for dates, fields, skipped, issued in (
+                ("PY  - 2020/05//\nDA  - 2020/13/01\n", {"year": "2020-05"}, ("DA",), [2020, 5]),
+                ("PY  - 2020/05\n", {"year": "2020-05"}, (), [2020, 5]),
+                ("PY  - 2020/13\n", {"year": "2020"}, (), [2020]),
+                ("PY  - 2020\nDA  - 2020/05\n", {"year": "2020-05"}, (), [2020, 5]),
+                ("PY  - 2021\nDA  - 2020/05\n", {"year": "2021"}, ("DA",), [2021]),
+                ("PY  - 2020/05/07/\n", {"year": "2020", "published_date": "2020-05-07"}, (), [2020, 5, 7]),
+                ("Y2  - 2024/05//\n", {"urldate": "2024/05//"}, (), None)):
+            with self.subTest(dates=dates):
+                entry = only(parse_ris("TY  - GEN\nTI  - T\n%sER  -\n" % dates))
+                self.assertEqual((entry.fields, entry.skipped), ({"title": "T", "doc_type": "misc", **fields}, skipped))
+                item = format_csl("W", entry.fields, [], video=False)
+                self.assertEqual(item.get("issued"), issued and {"date-parts": [issued]})
+        bib = only(parse_bibtex("@misc{k, title={T}, date={2020-05}}"))
+        self.assertEqual(bib.fields["year"], "2020-05")
+
+    def test_a_repeated_single_value_tag_keeps_one_value(self) -> None:
+        # The same value under two tags is one value; a different one is listed as skipped.
+        for tags, fields, skipped in (
+                ("PY  - 2020\nY1  - 2020\n", {"year": "2020"}, ()),
+                ("PY  - 2020\nY1  - 2021\n", {"year": "2020"}, ("Y1",)),
+                ("PY  - 2020\nPY  - 2021\n", {"year": "2020"}, ("PY",)),
+                ("DA  - 2020/05/07\nDA  - 2020/05/08\n", {"published_date": "2020-05-07"}, ("DA",)),
+                ("Y2  - 2024/01/02\nY2  - 2024/01/03\n", {"urldate": "2024-01-02"}, ("Y2",)),
+                ("JF  - Full\nJO  - Full\n", {"journal": "Full"}, ()),
+                ("JF  - Full\nJO  - Short\nJA  - Abbr\n", {"journal": "Full"}, ("JA", "JO")),
+                ("T2  - A\nT2  - B\n", {"journal": "A"}, ("T2",)),
+                ("SP  - 1\nSP  - 2\nEP  - 9\nEP  - 9\n", {"pages": "1-9"}, ("SP",)),
+                ("VL  - 3\nVL  - 3\nIS  - 1\nIS  - 2\n", {"volume": "3", "issue": "1"}, ("IS",)),
+                ("TI  - T\nT1  - Y\n", {}, ("T1",)), ("TI  - X\n", {}, ("TI",))):
+            with self.subTest(tags=tags):
+                entry = only(parse_ris("TY  - JOUR\nTI  - T\n%sER  -\n" % tags))
+                self.assertEqual((entry.fields, entry.skipped),
+                                 ({"title": "T", "doc_type": "article", **fields}, skipped))
 
     def test_crlf_bom_and_blank_lines(self) -> None:
         entry = only(parse_ris("﻿TY  - GEN\r\n\r\nTI  - T\r\nER  - \r\n"))
@@ -567,13 +621,41 @@ class HostileFileTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - started, 5)
         self.assertEqual((entry.fields["title"], entry.fields["abstract"]), ("T", "a%sx" % spaces))
 
+    def test_nested_unknown_commands_read_their_text_once(self) -> None:
+        def lines(depth: int) -> int:
+            """Lines of the parser run to read an abstract nested ``depth`` commands deep."""
+            text = "@misc{k, title={T}, abstract={%s%s%s}}" % ("\\a{" * depth, "x " * 5000, "}" * depth)
+            count = 0
+            source = bib_import_parse.__file__
+
+            def trace(frame: Any, event: str, _arg: Any) -> Any:
+                nonlocal count
+                if frame.f_code.co_filename != source:
+                    return None
+                count += event == "line"
+                return trace
+
+            sys.settrace(trace)
+            try:
+                entry = only(parse_bibtex(text))
+            finally:
+                sys.settrace(None)
+            self.assertEqual(entry.fields["abstract"], "\\a{" * depth + "x " * 4999 + "x" + "}" * depth)
+            return count
+
+        # Rescanning each group for its closing brace reads the text once per level.
+        self.assertLess(lines(30), 1.2 * lines(1))
+
     def test_deeply_nested_commands_fail_one_entry(self) -> None:
-        depth = 5000
-        text = "@misc{a, title={%sx%s}}\n@misc{b, title={B}}\n" % ("\\a{" * depth, "}" * depth)
-        result = parse_bibtex(text)
-        self.assertEqual([e.key for e in result.entries], ["b"])
-        self.assertEqual([(e.number, e.message) for e in result.errors],
-                         [(1, "A field nests TeX commands too deeply.")])
+        for depth in (33, 5000):
+            with self.subTest(depth=depth):
+                text = "@misc{a, title={%sx%s}}\n@misc{b, title={B}}\n" % ("\\a{" * depth, "}" * depth)
+                result = parse_bibtex(text)
+                self.assertEqual([e.key for e in result.entries], ["b"])
+                self.assertEqual([(e.number, e.message) for e in result.errors],
+                                 [(1, "A field nests TeX commands too deeply.")])
+        self.assertEqual(only(parse_bibtex("@misc{a, title={%sx%s}}" % ("\\a{" * 32, "}" * 32))).fields["title"],
+                         "\\a{" * 32 + "x" + "}" * 32)
 
     def test_only_an_http_or_https_link_is_imported(self) -> None:
         for url, kept in (("https://example.org/a", True), ("HTTP://example.org", True),
