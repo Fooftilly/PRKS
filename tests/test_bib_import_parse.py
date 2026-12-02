@@ -400,13 +400,27 @@ class RoundTripProperties(unittest.TestCase):
 
 
 class _CountedText(str):
-    """File text that counts the characters a reader looks at one by one."""
+    """File text that counts the characters a reader looks at: one per index, and every
+    character a slice copies or a find scans."""
 
     reads = 0
 
     def __getitem__(self, index):  # type: ignore[override]
-        _CountedText.reads += 1
-        return str.__getitem__(self, index)
+        part = str.__getitem__(self, index)
+        _CountedText.reads += len(part) if isinstance(index, slice) else 1
+        return part
+
+    def find(self, sub, start=None, end=None):  # type: ignore[override]
+        found = str.find(self, sub, start, end)
+        first, last, _step = slice(start, end).indices(len(self))
+        _CountedText.reads += max(0, (last if found < 0 else found + len(sub)) - first)
+        return found
+
+    def rfind(self, sub, start=None, end=None):  # type: ignore[override]
+        found = str.rfind(self, sub, start, end)
+        first, last, _step = slice(start, end).indices(len(self))
+        _CountedText.reads += max(0, last - (first if found < 0 else found))
+        return found
 
 
 def _reads(text: str) -> int:
@@ -467,6 +481,58 @@ class HostileFileTests(unittest.TestCase):
                 self.assertEqual(len(parse(entry * 3, 3).entries), 3)
                 with self.assertRaises(TooManyEntries):
                     parse(entry * 4, 3)
+
+    def test_one_long_line_of_at_signs_is_read_once(self) -> None:
+        for unit in ("@a ", "@%", "@ %"):
+            with self.subTest(unit=unit):
+                for line in (unit * 50_000, "% " + unit * 50_000):
+                    self.assertLess(_reads(line), 10 * len(line))
+                    self.assertEqual(parse_bibtex(line).entries, ())
+        self.assertEqual(only(parse_bibtex("% @misc{a, title={A}} @misc{b, title={B}}\n"
+                                           "@misc{c, title={C}}\n")).key, "c")
+
+    def test_a_run_of_spaces_in_a_name_list_is_tried_once(self) -> None:
+        tries = []
+        pattern = bib_import_parse._AND_RE
+
+        class Counted:
+            def match(self, raw: str, pos: int) -> Any:
+                tries.append(pos)
+                return pattern.match(raw, pos)
+
+        with mock.patch.object(bib_import_parse, "_AND_RE", Counted()):
+            entry = only(parse_bibtex("@book{k, title={T}, author={Doe, A%s and  Roe, B}, "
+                                      "location={a%sb}}" % (" " * 100_000, " " * 100_000)))
+        self.assertEqual(entry.fields["author_text"], "Doe, A; Roe, B")
+        self.assertEqual(entry.fields["location"], "a b")
+        self.assertLess(len(tries), 20)
+
+    def test_a_ris_line_with_a_long_run_of_spaces_is_one_match(self) -> None:
+        spaces = " " * 100_000
+        started = time.perf_counter()
+        entry = only(parse_ris("TY  - GEN\nTI  - T%s\nAB  - a%sx\nER  -\n" % (spaces, spaces)))
+        # Backtracking through the run at each of its indexes is ~10**10 steps.
+        self.assertLess(time.perf_counter() - started, 5)
+        self.assertEqual((entry.fields["title"], entry.fields["abstract"]), ("T", "a%sx" % spaces))
+
+    def test_deeply_nested_commands_fail_one_entry(self) -> None:
+        depth = 5000
+        text = "@misc{a, title={%sx%s}}\n@misc{b, title={B}}\n" % ("\\a{" * depth, "}" * depth)
+        result = parse_bibtex(text)
+        self.assertEqual([e.key for e in result.entries], ["b"])
+        self.assertEqual([(e.number, e.message) for e in result.errors],
+                         [(1, "A field nests TeX commands too deeply.")])
+
+    def test_only_an_http_or_https_link_is_imported(self) -> None:
+        for url, kept in (("https://example.org/a", True), ("HTTP://example.org", True),
+                          ("javascript:alert(1)", False), ("data:text/html,x", False), ("http:x", False),
+                          ("file:///etc/passwd", False)):
+            with self.subTest(url=url):
+                bib = only(parse_bibtex("@misc{k, title={T}, url={%s}}" % url))
+                ris = only(parse_ris("TY  - GEN\nTI  - T\nUR  - %s\nER  -\n" % url))
+                for entry, tag in ((bib, "url"), (ris, "UR")):
+                    self.assertEqual(entry.fields.get("source_url"), url if kept else None)
+                    self.assertEqual(entry.skipped, () if kept else (tag,))
 
     def test_an_empty_author_is_no_author(self) -> None:
         for author in ("", "Doe, Jane and ", " and Doe, Jane", " "):
