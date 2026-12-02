@@ -475,10 +475,12 @@
                 !isEntityIneligible(kind, id) &&
                 !isDomainBlocked(domain)) {
                 const repairing = checkMergeRepairs();
-                if (repairing) await repairing;
+                const known = repairing ? await repairing : true;
                 let cached = null;
-                try { cached = await store.getEntity(kind, id); }
-                catch (_e) { /* a cache failure keeps the normal read-through path */ }
+                if (known) {
+                    try { cached = await store.getEntity(kind, id); }
+                    catch (_e) { /* a cache failure keeps the normal read-through path */ }
+                }
                 if (cached && state === STATE_OFFLINE &&
                     connectivityGeneration === connectionToken &&
                     currentEntityGeneration(kind, id) === coherenceToken &&
@@ -518,8 +520,8 @@
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
                     const repairing = checkMergeRepairs();
-                    if (repairing) await repairing;
-                    const cached = await store.getEntity(kind, id).catch(function () {
+                    const known = repairing ? await repairing : true;
+                    const cached = !known ? null : await store.getEntity(kind, id).catch(function () {
                         return null;
                     });
                     // A route can be aborted, a mutation acknowledged or a
@@ -569,8 +571,8 @@
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
             const repairing = checkMergeRepairs();
-            if (repairing) await repairing;
-            if (isEntityIneligible(kind, id)) return null;
+            const known = repairing ? await repairing : true;
+            if (!known || isEntityIneligible(kind, id)) return null;
             const generation = currentEntityGeneration(kind, id);
             try {
                 const snap = await store.getEntity(kind, id);
@@ -3027,22 +3029,31 @@
         }
 
         const repairRetries = new Map();
-        let repairsChecked = null;
+        let repairsListing = null;
         let repairsSettled = false;
+
+        /* Writes the durable record of `repair`; resolves whether it landed. */
+        function recordMergeRepair(repair) {
+            const repairs = mergeRepairs();
+            if (!repairs || typeof repairs.record !== 'function') return Promise.resolve(true);
+            return Promise.resolve().then(() => repairs.record(repair)).then(() => true, () => false);
+        }
 
         /* Resolves once the cache matches `result`, retrying on its own until
          * it does; the durable record goes only then. `recorded` is that
-         * record's write, which must land before it can be cleared. */
+         * record's write (null when it is already durable), which must land
+         * before it can be cleared. A record that did not land is written
+         * again with each retry, so a reload can still find the repair. */
         async function repairMergedWork(result, recorded, attempt) {
             const ok = await reconcileMergedWork(result).catch(() => false);
-            await recorded;
+            const durable = recorded ? await recorded : true;
             if (!ok) {
                 const source = result.work_id;
                 if (setTimer && !repairRetries.has(source)) {
                     const delay = PROBE_BACKOFF_MS[Math.min(attempt, PROBE_BACKOFF_MS.length - 1)];
                     repairRetries.set(source, setTimer(function () {
                         repairRetries.delete(source);
-                        void repairMergedWork(result, null, attempt + 1);
+                        void repairMergedWork(result, durable ? null : recordMergeRepair(result), attempt + 1);
                     }, delay));
                 }
                 return false;
@@ -3063,37 +3074,40 @@
         function settleMergedWork(result) {
             if (!result || !result.work_id || !result.target_work_id) return Promise.resolve(false);
             const repair = { work_id: String(result.work_id), target_work_id: String(result.target_work_id) };
-            const repairs = mergeRepairs();
-            const recorded = repairs && typeof repairs.record === 'function'
-                ? Promise.resolve().then(() => repairs.record(repair)).catch(() => false)
-                : null;
-            return repairMergedWork(repair, recorded, 0);
+            return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
 
-        /* Before this page serves its first cached copy: every merge an
-         * earlier page could not repair is fenced again (synchronously, in
-         * reconcileMergedWork) and retried. A slow store is not waited for
-         * past the watermark timeout; its repairs still fence on arrival.
-         * Null once there is nothing to wait for, so a read starts at once. */
+        /* Before this page serves a cached copy: every merge an earlier page
+         * could not repair is fenced again (synchronously, in
+         * reconcileMergedWork) and retried. Resolves true once that is done;
+         * false while the listing is still running after the watermark
+         * timeout, or failed (the next call lists again). The cache is not
+         * served on false. Null once there is nothing to wait for, so a read
+         * starts at once. */
         function checkMergeRepairs() {
             if (repairsSettled) return null;
-            if (repairsChecked) return repairsChecked;
             const repairs = mergeRepairs();
             if (!repairs || typeof repairs.list !== 'function') return null;
-            const listed = Promise.resolve().then(() => repairs.list()).then(function (rows) {
-                (Array.isArray(rows) ? rows : []).forEach(function (repair) {
-                    if (repair && repair.work_id && repair.target_work_id) void repairMergedWork(repair, null, 0);
+            if (!repairsListing) {
+                repairsListing = Promise.resolve().then(() => repairs.list()).then(function (rows) {
+                    (Array.isArray(rows) ? rows : []).forEach(function (repair) {
+                        if (repair && repair.work_id && repair.target_work_id) void repairMergedWork(repair, null, 0);
+                    });
+                    repairsSettled = true;
+                    return true;
+                }, function () {
+                    repairsListing = null;
+                    return false;
                 });
-            }, function () {});
+            }
             let timer = null;
             const late = new Promise(resolve => {
-                timer = setTimer ? setTimer(resolve, WATERMARK_TIMEOUT_MS) : null;
+                timer = setTimer ? setTimer(() => resolve(false), WATERMARK_TIMEOUT_MS) : null;
             });
-            repairsChecked = Promise.race([listed, late]).then(function () {
+            return Promise.race([repairsListing, late]).then(function (known) {
                 if (timer !== null && clearTimer) clearTimer(timer);
-                repairsSettled = true;
+                return known;
             });
-            return repairsChecked;
         }
 
         /**
@@ -3865,10 +3879,12 @@
                 !ineligibleLists.has(listKey) &&
                 !isDomainBlocked(domain)) {
                 const repairing = checkMergeRepairs();
-                if (repairing) await repairing;
+                const known = repairing ? await repairing : true;
                 let cached = null;
-                try { cached = await store.getList(listKey); }
-                catch (_e) { /* Cache failure keeps the normal server-first path. */ }
+                if (known) {
+                    try { cached = await store.getList(listKey); }
+                    catch (_e) { /* Cache failure keeps the normal server-first path. */ }
+                }
                 throwIfSignalAborted(options2.signal);
                 let valid = false;
                 if (cached) {
@@ -3909,8 +3925,8 @@
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
                     const repairing = checkMergeRepairs();
-                    if (repairing) await repairing;
-                    const cached = await store.getList(listKey).catch(function () {
+                    const known = repairing ? await repairing : true;
+                    const cached = !known ? null : await store.getList(listKey).catch(function () {
                         return null;
                     });
                     // A completed sweep may unblock this domain while an

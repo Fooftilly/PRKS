@@ -949,6 +949,85 @@ async function mergedWorkRepairSurvivesRestart() {
     assert.deepEqual(await local.listMergeRepairs(), [], 'and retires the durable repair');
 }
 
+/* Until this page knows which merges still need repair, no cached copy may be
+ * served: not after the listing outlives the watermark timeout, and not after
+ * it fails. A later listing that succeeds fences them and lets the rest serve. */
+async function mergeRepairDiscoveryGatesTheCache() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Merged away' });
+    await cache.putEntity('work', 'X', { id: 'X', title: 'Unrelated' });
+    await later();
+    const pendingRepairs = [{ work_id: 'W', target_work_id: 'T' }];
+    const page = list => {
+        const timers = [];
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
+            mergeRepairs: { list, record: async () => {}, clear: async () => {} },
+            prksRequest: async () => { throw new Error('no network in this test'); } });
+        const timeout = () => timers.filter(t => t.ms === 1000).forEach(t => t.fn());
+        return { offline, timeout };
+    };
+
+    let answer;
+    const slow = page(() => new Promise(resolve => { answer = resolve; }));
+    const peek = slow.offline.peekEntity('work', 'W');
+    slow.offline.noteRequestFailure();
+    const read = slow.offline.readThroughEntity('work', 'W', '/api/test/W', {}).catch(() => null);
+    await later();
+    slow.timeout();
+    assert.equal(await peek, null, 'a slow listing does not let peek serve the cache');
+    assert.notEqual((await read || {}).source, 'cache', 'nor an offline fallback');
+    answer(pendingRepairs);
+    await later();
+    assert.equal(await slow.offline.peekEntity('work', 'W'), null, 'the late listing fences the merged Work');
+    assert.equal((await slow.offline.peekEntity('work', 'X') || {}).title, 'Unrelated', 'and lets the rest serve');
+
+    let lists = 0;
+    const failing = page(async () => {
+        lists += 1;
+        if (lists === 1) throw new Error('local store unavailable');
+        return pendingRepairs;
+    });
+    assert.equal(await failing.offline.peekEntity('work', 'X'), null, 'a failed listing serves nothing');
+    assert.equal((await failing.offline.peekEntity('work', 'X') || {}).title, 'Unrelated',
+        'the next read lists again and serves once it succeeds');
+    assert.equal(await failing.offline.peekEntity('work', 'W'), null, 'with the merged Work fenced');
+    assert.equal(lists, 2);
+}
+
+/* A repair whose durable record failed to land MUST write it again with
+ * each retry, or a reload would find nothing to fence. */
+async function mergeRepairRecordIsRetried() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    await cache.putList('recent:index', [{ id: 'W', title: 'Source' }], '');
+    await later();
+    const deleteList = cache.deleteList.bind(cache);
+    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    const stored = [];
+    let writes = 0;
+    const timers = [];
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+        mergeRepairs: {
+            record: async repair => {
+                writes += 1;
+                if (writes === 1) throw new Error('local store write failed');
+                stored.push(repair);
+            },
+            list: async () => stored.slice(), clear: async () => {},
+        },
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    assert.equal(await offline.settleMergedWork({ work_id: 'W', target_work_id: 'T' }), false);
+    assert.deepEqual(stored, [], 'the first record write failed');
+    assert.equal(timers.length, 1, 'a retry is scheduled');
+    timers.shift()();
+    for (let i = 0; i < 20 && !stored.length; i += 1) await later();
+    assert.deepEqual(stored, [{ work_id: 'W', target_work_id: 'T' }], 'the retry writes the record again');
+    cache.deleteList = deleteList;
+}
+
 /* A Playlist field ACK MUST fence the body before it reads it. A GET begun
  * before the server applied the edit MUST NOT publish its older body once the
  * ACK retires, and a body published after the ACK's read MUST NOT be
@@ -1043,6 +1122,8 @@ async function main() {
     await mergedWorkFenceWindow();
     await mergedWorkCollectionSweep();
     await mergedWorkRepairSurvivesRestart();
+    await mergeRepairDiscoveryGatesTheCache();
+    await mergeRepairRecordIsRetried();
     console.log('All ' + runs + ' ACK projection write cases and ' + REPLAYS.length +
         ' replays passed (' + checks + ' checks)');
 }

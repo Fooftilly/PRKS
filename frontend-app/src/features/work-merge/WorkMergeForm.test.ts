@@ -210,6 +210,31 @@ describe('Merge dialog', () => {
     resetDialogsForTest()
   })
 
+  it('opens the file kept when closing the dialog starts a new opening', async () => {
+    wrapper!.unmount()
+    const host = mount(defineComponent({
+      setup() {
+        provideDialogId('work-merge-modal')
+        return () => h(WorkMergeForm)
+      },
+    }), { attachTo: document.body })
+    wrapper = host.findComponent(WorkMergeForm) as unknown as VueWrapper
+    stubs().closeModals = vi.fn(() => dialogsClosed())
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 200, body: {
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
+    host.unmount()
+    wrapper = null
+    resetDialogsForTest()
+  })
+
   it('finishes a merge whose answer was lost when the retry is refused WORK_MERGED', async () => {
     await open({ tabId: 'tab-1', owns: () => true })
     answers.push({ status: 200, body: previewPayload({ choices: [] }) })

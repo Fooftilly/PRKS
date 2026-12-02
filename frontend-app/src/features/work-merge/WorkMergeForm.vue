@@ -181,13 +181,15 @@ async function onMerge(): Promise<void> {
     // stale now. The runtime keeps repairing them after this dialog is gone.
     await runtime().prksOfflineSettleMergedWork?.(merged).catch(() => false)
     if (merged.work_id !== from.id || merged.target_work_id !== plan.target.id) return
-    if (mine === opening) {
+    // Closing runs `closed()`, which starts a new opening: read it first.
+    const current = mine === opening
+    if (current) {
       busy.value = false
       runtime().closeModals?.()
     }
     // The source is gone, so a tab still showing it moves to the file kept
     // even if the dialog was closed meanwhile.
-    if (owner ? !owner.owns() : mine !== opening) return
+    if (owner ? !owner.owns() : !current) return
     runtime().prksNavigate?.(`#/works/${encodeURIComponent(merged.target_work_id)}`, {
       replace: true, ...(owner?.tabId ? { tabId: owner.tabId } : {}),
     })
