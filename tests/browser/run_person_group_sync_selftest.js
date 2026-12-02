@@ -1775,6 +1775,42 @@ async function aMembershipAckNamesItsGroupAsAPairOrNotAtAll() {
     assert.equal(handler.isResult({ ...ack, group_name: "G", group_name_revision: -1 }, op), false);
 }
 
+async function aGroupCreatedHereIsNotAskedOfTheServer() {
+    const store = newStore();
+    const created = await store.createPersonGroup({ name: "Analysts" });
+    const names = ["prksPersonGroupRecordFor", "prksPendingCreatedPersonGroup",
+        "createPrksOfflineStore", "prksOfflineReadEntity", "prksDurableOperationsOrNone",
+        "prksEffectivePersonGroupCatalogue", "prksEffectivePersonGroupRecord"];
+    const previous = names.map(name => globalThis[name]);
+    const reads = [];
+    require("./lib/top_level_function.js").loadFrontendFunctions("js/app.js",
+        ["prksPersonGroupRecordFor", "prksPendingCreatedPersonGroup"]);
+    globalThis.createPrksOfflineStore = () => ({ getEntity: async () => null });
+    globalThis.prksOfflineReadEntity = async (kind, id, path) => {
+        reads.push(path);
+        return { value: null, source: "server" };
+    };
+    globalThis.prksDurableOperationsOrNone = async () => store.listOperations();
+    globalThis.prksEffectivePersonGroupCatalogue = async () => [];
+    globalThis.prksEffectivePersonGroupRecord = async group => group;
+    try {
+        /* Cancel on a new group's Edit rereads it while its creation may still be in flight. */
+        const group = await globalThis.prksPersonGroupRecordFor(created.entity_id);
+        assert.equal(group && group.name, "Analysts", "the unsent creation is the record");
+        assert.deepEqual(reads, [], "the server has no such group yet, so asking would 404");
+        /* Sent but not answered, or reset after a lost answer: the server may
+         * not have it yet, so this still asks nothing. */
+        await store.updateOperationSyncState(created.op_id, { status: "syncing" });
+        assert.equal((await globalThis.prksPersonGroupRecordFor(created.entity_id)).name, "Analysts");
+        assert.deepEqual(reads, [], "an unanswered send is still not asked of the server");
+        await store.updateOperationSyncState(created.op_id, { status: "acknowledged" });
+        await globalThis.prksPersonGroupRecordFor(created.entity_id);
+        assert.equal(reads.length, 1, "once acknowledged, the server record is read");
+    } finally {
+        names.forEach((name, i) => { globalThis[name] = previous[i]; });
+    }
+}
+
 async function main() {
     await aGroupIsUsableTheMomentItIsCreated();
     await aGroupNeedsAName();
@@ -1816,6 +1852,7 @@ async function main() {
     await aRefusedSaveReopensOnTheOtherTabsEdit();
     await serverRevisionsNeverPairWithCachedValues();
     await aMembershipAckNamesItsGroupAsAPairOrNotAtAll();
+    await aGroupCreatedHereIsNotAskedOfTheServer();
     console.log("All " + checks + " person group checks passed");
 }
 

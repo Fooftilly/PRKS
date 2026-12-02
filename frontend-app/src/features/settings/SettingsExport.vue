@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
+import { LOOKUP_SERVICES } from '../../api/metadata-lookup'
 import { setBibtexProfileFlush, setBibtexProfileUnreconciled, trackBibtexProfileWrite } from '../citations/bibtex-profile'
 import { CITATION_STYLES, importedStyles, libraryCitationStyle } from '../citations/styles'
 import ImportedCitationStyles from './ImportedCitationStyles.vue'
@@ -297,5 +298,13 @@ onBeforeUnmount(() => {
     <PrksButton id="prks-bibtex-export-reset" class="prks-bibtex-export-reset" :disabled="!profileKnown" @click="restoreDefaults">
       Restore export defaults
     </PrksButton>
+  </section>
+  <section class="prks-settings-section" aria-labelledby="prks-settings-lookup-heading" data-settings-metadata-lookup>
+    <PrksSectionHeader id="prks-settings-lookup-heading">Metadata lookup</PrksSectionHeader>
+    <p class="prks-settings-hint">Look up DOI and Look up ISBN in the metadata editor and on a Processing card ask one public service, once per click. The request goes from the PRKS server, not your browser, and sends only the identifier. PRKS never looks anything up on its own.</p>
+    <ul class="prks-settings-hint">
+      <li>DOI: {{ LOOKUP_SERVICES.doi.name }} ({{ LOOKUP_SERVICES.doi.host }})</li>
+      <li>ISBN: {{ LOOKUP_SERVICES.isbn.name }} ({{ LOOKUP_SERVICES.isbn.host }})</li>
+    </ul>
   </section>
 </template>

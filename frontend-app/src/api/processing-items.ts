@@ -18,7 +18,7 @@ export const PROCESSING_ITEMS_PATH = '/api/processing-items'
 export const PROCESSING_ITEMS_PAGE_SIZE = 50
 
 /** The draft fields the queue page edits. Roles and tags stay as drafted. */
-export const PROCESSING_ITEM_EDIT_KEYS = ['title', 'author_text', 'year', 'doc_type', 'target_folder_id'] as const
+export const PROCESSING_ITEM_EDIT_KEYS = ['title', 'author_text', 'year', 'doc_type', 'doi', 'isbn', 'target_folder_id'] as const
 export type ProcessingItemEditKey = (typeof PROCESSING_ITEM_EDIT_KEYS)[number]
 export type ProcessingItemEdit = Partial<Record<ProcessingItemEditKey, string>>
 
