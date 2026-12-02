@@ -19,6 +19,11 @@ worker. They are deterministic: each waits on an observable state
   Work once the worker's ``research.reindex_work`` has run.
 - Work merge: after a merge through the API, opening the merged-away id
   moves the route to the Work it was merged into.
+- Metadata import (#1597): a small .bib file is previewed on the Processing
+  page, its duplicate shown and kept out, and the chosen entries imported; a
+  DOI lookup in the Work editor is reviewed, copied and saved. The lookup's
+  answer is the server's recorded Crossref answer, served to the page, so no
+  run reaches Crossref.
 """
 from __future__ import annotations
 
@@ -577,6 +582,95 @@ class ResearchAckFenceTests(unittest.TestCase):
         # The Concept the note now names lists the Work.
         page.evaluate("h => prksNavigate(h)", "#/concepts/%s" % ids["concept_unvisited"])
         page.locator('a[href="#/works/%s"]' % work_id).first.wait_for()
+
+
+class MetadataImportTests(unittest.TestCase):
+    DOI = "10.1000/e2e-owned"
+    BIB = (
+        "@article{owned, title = {Owned twice}, doi = {10.1000/E2E-OWNED}}\n"
+        "@article{fresh, title = {A Fresh {DNA} Paper}, author = {Doe, Jane and Roe, Rick},\n"
+        "  journal = {Nature}, year = 2021, month = may}\n"
+        "@book{bookish, title = {A Book}, publisher = {Pub}, isbn = {978-0-306-40615-7}}\n"
+        "@misc{broken, title = {Never closed\n"
+    )
+
+    def test_a_small_bib_file_is_previewed_and_its_chosen_entries_imported(self):
+        server, page, _context = _start(self, seed_queue_library)
+        work_a = server.ids["work_a"]
+        page.wait_for_function("() => !!window.prksLibraryEpochHeaders")
+        owned = _api(page, "PATCH", "/api/works/%s" % work_a, {"doi": self.DOI})
+        self.assertEqual(owned["status"], 200, owned)
+        page.evaluate("h => prksNavigate(h)", "#/processing-files")
+        page.locator("[data-citation-import]").wait_for()
+
+        page.locator("[data-citation-import-picker]").set_input_files(
+            {"name": "refs.bib", "mimeType": "text/plain", "buffer": self.BIB.encode()})
+        review = page.locator("[data-citation-import-review]")
+        review.wait_for()
+        self.assertIn("refs.bib: 3 entries, 1 not readable", review.inner_text())
+        self.assertIn("Entry 4 (broken), line 5:", review.locator("[data-citation-import-failures]").inner_text())
+        duplicate = review.locator('[data-citation-import-entry="1"]')
+        self.assertTrue(duplicate.locator("input").is_disabled())
+        self.assertEqual(duplicate.locator("[data-citation-import-duplicate] a").get_attribute("href"),
+                         "#/works/%s" % work_a)
+        self.assertIn("Not imported: month", review.locator('[data-citation-import-entry="2"]').inner_text())
+
+        review.locator('[data-citation-import-entry="3"] input').uncheck()
+        review.get_by_role("button", name="Import 1 entry").click()
+        created = page.locator("[data-citation-import-created] a", has_text="A Fresh DNA Paper")
+        created.wait_for()
+        work_id = created.get_attribute("href").rsplit("/", 1)[1]
+        work = _api(page, "GET", "/api/works/%s" % work_id)["body"]
+        self.assertEqual((work["title"], work["author_text"], work["journal"], work["year"]),
+                         ("A Fresh DNA Paper", "Doe, Jane; Roe, Rick", "Nature", "2021"))
+        self.assertEqual(page.locator("[data-citation-import-review]").count(), 0)
+
+        created.click()
+        page.locator("#panel-content .card-title", has_text="A Fresh DNA Paper").wait_for()
+
+    def test_a_doi_lookup_is_reviewed_copied_and_saved(self):
+        server, page, _context = _start(self, seed_library)
+        work_id = server.ids["work_a"]
+        answer = json.dumps({
+            "kind": "doi",
+            "service": {"name": "Crossref", "host": "api.crossref.org"},
+            "fields": {"title": "Measured measurement", "doc_type": "article", "author_text": "Aspelmeyer, Markus",
+                       "journal": "Nature Physics", "volume": "5", "issue": "1", "pages": "11-12", "year": "2009"},
+        })
+        lookups = []
+
+        def recorded(route):
+            lookups.append(json.loads(route.request.post_data or "{}"))
+            route.fulfill(status=200, content_type="application/json", body=answer)
+
+        page.route("**/api/works/lookup", recorded)
+        a._open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.wait_for_function(
+            "() => { const b = document.getElementById('save-work-bib-btn'); return b && !b.disabled; }")
+        page.fill("#meta-doi", "10.1038/nphys1170")
+        page.locator('[data-metadata-lookup-run="doi"]').click()
+        review = page.locator("[data-metadata-lookup-review]")
+        review.wait_for()
+        self.assertEqual(lookups, [{"kind": "doi", "value": "10.1038/nphys1170"}])
+        # Nothing changes before Copy, and a filled field is not chosen.
+        self.assertEqual(page.locator("#meta-journal").input_value(), "")
+        self.assertFalse(review.locator('[data-metadata-lookup-field="title"] input').is_checked())
+        review.locator("[data-metadata-lookup-apply]").click()
+        self.assertEqual(page.locator("#meta-journal").input_value(), "Nature Physics")
+        self.assertEqual(page.locator("#meta-title").input_value(), WORK_A_TITLE)
+
+        page.locator("#save-work-bib-btn").click()
+        wait_for_async(
+            page,
+            """async (id) => {
+                await prksSync.wake();
+                const res = await fetch('/api/works/' + encodeURIComponent(id));
+                const work = await res.json();
+                return work.journal === 'Nature Physics' && work.pages === '11-12' && work.doi === '10.1038/nphys1170';
+            }""",
+            arg=work_id, timeout=30000, message="the copied fields were never saved")
+        self.assertEqual(len(lookups), 1)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,315 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { PrksApiError } from '../../api/http'
+import {
+  importFormat,
+  importWorks,
+  previewImport,
+  type ImportConflict,
+  type ImportEntry,
+  type ImportFormat,
+  type ImportPreview,
+} from '../../api/works-import'
+
+/**
+ * A BibTeX or RIS file read as new Works with no PDF. Choosing a file only
+ * previews it; the chosen entries are created by Import, all or none.
+ */
+interface Loaded {
+  filename: string
+  format: ImportFormat
+  text: string
+  preview: ImportPreview
+}
+
+const picker = ref<HTMLInputElement | null>(null)
+const loaded = ref<Loaded | null>(null)
+const chosen = ref<Set<number>>(new Set())
+const busy = ref<'' | 'reading' | 'importing'>('')
+const error = ref('')
+const created = ref<{ workId: string; title: string }[]>([])
+/** Entries any import from this review refused as duplicates; they stay unchosen until a file is read again. */
+const conflicts = ref<Map<number, ImportConflict>>(new Map())
+
+const summary = computed(() => {
+  const file = loaded.value
+  if (!file) return ''
+  const count = file.preview.entries.length
+  const failed = file.preview.errors.length
+  return `${file.filename}: ${count} ${count === 1 ? 'entry' : 'entries'}${failed ? `, ${failed} not readable` : ''}.`
+})
+
+const importable = computed(() => loaded.value?.preview.entries.filter((entry) => !blocked(entry)) ?? [])
+
+function blocked(entry: ImportEntry): boolean {
+  return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
+}
+
+function message(caught: unknown, fallback: string): string {
+  return caught instanceof PrksApiError && caught.status > 0 && caught.message ? caught.message : fallback
+}
+
+/**
+ * Whether PRKS answered an import with a refusal of its own. Any other failure (no
+ * answer, a server error, an answer it cannot read) may follow a commit.
+ */
+function refused(caught: unknown): caught is PrksApiError {
+  return caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500
+}
+
+/** Adds the refused duplicates to those the review marks and takes them out of the choice. */
+function markConflicts(found: ImportConflict[]): void {
+  conflicts.value = new Map([...conflicts.value, ...found.map((one): [number, ImportConflict] => [one.number, one])])
+  chosen.value = new Set([...chosen.value].filter((number) => !conflicts.value.has(number)))
+}
+
+/** The file as text, or null when it is not UTF-8: a lenient read would turn é in a Windows-1252 file into U+FFFD. */
+async function readUtf8(file: File): Promise<string | null> {
+  const bytes = await file.arrayBuffer()
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch (caught) {
+    if (caught instanceof TypeError) return null
+    throw caught
+  }
+}
+
+function pick(): void {
+  picker.value?.click()
+}
+
+async function picked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  busy.value = 'reading'
+  error.value = ''
+  created.value = []
+  close()
+  try {
+    const text = await readUtf8(file)
+    if (text === null) {
+      error.value = `${file.name} is not UTF-8 text. Save it as UTF-8 and choose it again. Nothing was imported.`
+      return
+    }
+    const format = importFormat(file.name)
+    const preview = await previewImport(format, text)
+    loaded.value = { filename: file.name, format, text, preview }
+    chosen.value = new Set(preview.entries.filter((entry) => !blocked(entry)).map((entry) => entry.number))
+    if (!preview.entries.length && !preview.errors.length) error.value = `${file.name} holds no entries.`
+  } catch (caught) {
+    error.value = message(caught, 'Reading the file needs a connection to PRKS. Nothing was imported.')
+  } finally {
+    busy.value = ''
+  }
+}
+
+function toggle(number: number, on: boolean): void {
+  const next = new Set(chosen.value)
+  if (on) next.add(number)
+  else next.delete(number)
+  chosen.value = next
+}
+
+function chooseAll(on: boolean): void {
+  chosen.value = new Set(on ? importable.value.map((entry) => entry.number) : [])
+}
+
+async function runImport(): Promise<void> {
+  const file = loaded.value
+  if (!file || !chosen.value.size) return
+  busy.value = 'importing'
+  error.value = ''
+  try {
+    const numbers = [...chosen.value].sort((a, b) => a - b)
+    const result = await importWorks(file.format, file.text, numbers)
+    const titles = new Map(file.preview.entries.map((entry) => [entry.number, entry.fields.title]))
+    created.value = result.created.map((one) => ({ workId: one.work_id, title: titles.get(one.number) ?? '' }))
+    close()
+  } catch (caught) {
+    if (refused(caught)) {
+      error.value = caught.message || 'PRKS refused the import. Nothing was imported.'
+      if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
+        markConflicts(caught.detail as ImportConflict[])
+      }
+    } else {
+      // The Works may exist: importing again from this review could create them twice.
+      error.value = 'PRKS did not confirm the import, so some entries may have been imported. '
+        + 'Choose the file again: entries with a DOI or ISBN now in this Library are marked.'
+      close()
+    }
+  } finally {
+    busy.value = ''
+    // Every import sent may have changed Folders, Works and Recently added, even one that failed.
+    ;(globalThis as { prksMarkProcessingImportChanged?: () => void }).prksMarkProcessingImportChanged?.()
+  }
+}
+
+function close(): void {
+  loaded.value = null
+  chosen.value = new Set()
+  conflicts.value = new Map()
+}
+
+function byline(entry: ImportEntry): string {
+  const fields = entry.fields
+  return [fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher]
+    .filter((part) => part && part.trim()).join(' · ')
+}
+</script>
+
+<template>
+  <section class="prks-citation-import" aria-labelledby="prks-citation-import-heading" data-citation-import>
+    <div class="prks-citation-import__head">
+      <h3 id="prks-citation-import-heading" class="prks-citation-import__title">Citation files</h3>
+      <PrksButton
+        variant="secondary"
+        :busy="busy === 'reading'"
+        busy-label="Reading…"
+        :disabled="busy === 'importing'"
+        data-citation-import-choose
+        @click="pick"
+      >Import .bib or .ris</PrksButton>
+      <input
+        ref="picker"
+        class="hidden"
+        type="file"
+        accept=".bib,.bibtex,.ris,text/plain,application/x-bibtex,application/x-research-info-systems"
+        data-citation-import-picker
+        aria-label="Choose a BibTeX or RIS file to import"
+        @change="picked"
+      >
+    </div>
+    <p class="meta-row">Each entry becomes a Work with no PDF, in Uncategorized. You see every entry first and choose which to import.</p>
+    <PrksInlineMessage v-if="error" tone="error" status data-citation-import-error>{{ error }}</PrksInlineMessage>
+    <ul v-if="created.length" class="prks-citation-import__created" data-citation-import-created aria-live="polite">
+      <li v-for="work in created" :key="work.workId" class="meta-row">
+        Imported <a :href="`#/works/${encodeURIComponent(work.workId)}`">{{ work.title || 'a Work' }}</a>.
+      </li>
+    </ul>
+    <div
+      v-if="loaded"
+      class="prks-citation-import__review"
+      role="group"
+      :aria-label="`Entries in ${loaded.filename}`"
+      data-citation-import-review
+    >
+      <p class="meta-row" data-citation-import-summary>{{ summary }}</p>
+      <ul v-if="loaded.preview.errors.length" class="prks-citation-import__errors" data-citation-import-failures>
+        <li v-for="failure in loaded.preview.errors" :key="`${failure.number}-${failure.line}`" class="meta-row meta-row--error">
+          <template v-if="failure.number != null">Entry {{ failure.number }}<template v-if="failure.key"> ({{ failure.key }})</template>, </template>line {{ failure.line }}: {{ failure.message }}
+        </li>
+      </ul>
+      <label v-if="importable.length > 1" class="meta-row">
+        <input
+          type="checkbox"
+          :checked="chosen.size === importable.length"
+          data-citation-import-all
+          @change="chooseAll(($event.target as HTMLInputElement).checked)"
+        >
+        Choose all that can be imported
+      </label>
+      <ul class="prks-citation-import__entries">
+        <li
+          v-for="entry in loaded.preview.entries"
+          :key="entry.number"
+          class="prks-citation-import__entry"
+          :data-citation-import-entry="entry.number"
+        >
+          <label class="prks-citation-import__choice">
+            <input
+              type="checkbox"
+              :checked="chosen.has(entry.number)"
+              :disabled="blocked(entry) || busy !== ''"
+              @change="toggle(entry.number, ($event.target as HTMLInputElement).checked)"
+            >
+            <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
+          </label>
+          <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
+          <span v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate>
+            Already in this Library (same {{ entry.duplicate.identifier.toUpperCase() }}):
+            <a :href="`#/works/${encodeURIComponent(entry.duplicate.work_id)}`">{{ entry.duplicate.title || 'a Work' }}</a>
+          </span>
+          <span v-else-if="entry.duplicate_of_entry != null" class="meta-row" data-citation-import-duplicate>
+            Same DOI or ISBN as entry {{ entry.duplicate_of_entry }}.
+          </span>
+          <span v-else-if="conflicts.get(entry.number)?.workId" class="meta-row" data-citation-import-duplicate>
+            Now in this Library:
+            <a :href="`#/works/${encodeURIComponent(conflicts.get(entry.number)?.workId ?? '')}`">a Work with the same DOI or ISBN</a>
+          </span>
+          <span v-else-if="conflicts.get(entry.number)?.entry != null" class="meta-row" data-citation-import-duplicate>
+            Same DOI or ISBN as entry {{ conflicts.get(entry.number)?.entry }}.
+          </span>
+          <span v-if="entry.skipped.length" class="meta-row prks-citation-import__skipped">
+            Not imported: {{ entry.skipped.join(', ') }}
+          </span>
+        </li>
+      </ul>
+      <div class="prks-form-actions form-actions">
+        <PrksButton
+          variant="primary"
+          :disabled="!chosen.size || busy === 'reading'"
+          :busy="busy === 'importing'"
+          busy-label="Importing…"
+          data-citation-import-run
+          @click="runImport"
+        >Import {{ chosen.size }} {{ chosen.size === 1 ? 'entry' : 'entries' }}</PrksButton>
+        <PrksButton :disabled="busy === 'importing'" data-citation-import-discard @click="close">Discard</PrksButton>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.prks-citation-import {
+  margin-bottom: var(--space-md);
+}
+
+.prks-citation-import__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.prks-citation-import__title {
+  margin: 0;
+}
+
+.prks-citation-import__review {
+  border: 1px solid var(--border);
+  padding: var(--space-sm);
+}
+
+.prks-citation-import__errors,
+.prks-citation-import__entries,
+.prks-citation-import__created {
+  list-style: none;
+  margin: 0 0 var(--space-sm);
+  padding: 0;
+}
+
+.prks-citation-import__entry {
+  display: grid;
+  gap: 0.125rem;
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.prks-citation-import__entry .meta-row {
+  margin: 0 0 0 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.prks-citation-import__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.prks-citation-import__skipped {
+  color: var(--text-tertiary);
+}
+</style>
