@@ -36,6 +36,8 @@
     let activeId = null;
     /* The active workspace holds an older layout than the autosave because its last write failed. */
     let activeStale = false;
+    /* `activeStale` came from the stored link, not from a write this page made. */
+    let owedRestored = false;
     /* The stored active link may not match this page's link after a failed write. */
     let linkUnsaved = false;
     /* The stored link when this page's link write failed; a different one was stored by another tab. */
@@ -174,11 +176,13 @@
     /** `autosave` must be the exact text this page restored, never a second read that another page may have changed. */
     function readStoredActive(store, autosave) {
         activeStale = false;
+        owedRestored = false;
         try {
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
             activeStale = link.owed === true;
+            owedRestored = activeStale;
             return link.id;
         } catch (_e) {
             return null;
@@ -241,8 +245,23 @@
         return valid;
     }
 
+    /* A restored debt stands only while the stored link still records it for this layout. */
+    function debtStands(store) {
+        if (!activeStale || !owedRestored) return activeStale;
+        let link = null;
+        try {
+            link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
+        } catch (_e) {}
+        if (!link || link.id !== activeId || link.owed !== true || link.layout !== layoutTag(lastWritten)) {
+            activeStale = false;
+            owedRestored = false;
+        }
+        return activeStale;
+    }
+
     /* Another tab may have saved since: only a layout this page still owes replaces its save. */
     function retryOwed(store, text, layout) {
+        debtStands(store);
         if (linkUnsaved) {
             try {
                 const shared = store.getItem(STORAGE_KEY);
@@ -315,6 +334,7 @@
             /* The stored link would vouch for the older autosave once the workspace holds newer changes. */
             if (prksActiveNamedWorkspaceId()) {
                 activeStale = true;
+                owedRestored = false;
                 storeActive(store);
             }
             return;
@@ -367,6 +387,7 @@
             return;
         }
         const was = activeStale;
+        owedRestored = false;
         activeStale = !sameLayout(record.workspace, layout) &&
             !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
         if (was !== activeStale) storeOwed(store);
@@ -506,6 +527,7 @@
         if (activeId === next) return;
         activeId = next;
         activeStale = false;
+        owedRestored = false;
         if (next && lastWritten) {
             /* The link must sit beside this page's layout, not one another page wrote since. */
             try {
@@ -536,15 +558,19 @@
             } catch (_e) {}
         }
         /* After a failed autosave write, only the live layout tells what the open workspace holds. */
-        if (activeStale || persistDisabled) {
+        if (debtStands(store) || persistDisabled) {
             let layout = liveLayout();
             if (!layout && !persistDisabled && lastWritten) {
                 try {
                     layout = JSON.parse(lastWritten);
                 } catch (_e) {}
             }
-            if (layout) saveToActive(store, layout);
-            else activeStale = true;
+            if (layout) {
+                saveToActive(store, layout);
+            } else {
+                activeStale = true;
+                owedRestored = false;
+            }
         }
         return !(activeStale && activeId);
     }
@@ -571,7 +597,10 @@
         const unsaved = !!id && persistDisabled;
         setActive(store, id);
         /* The link stays in memory only; the workspace must receive the live layout before another replaces it. */
-        if (unsaved) activeStale = true;
+        if (unsaved) {
+            activeStale = true;
+            owedRestored = false;
+        }
         return true;
     }
 

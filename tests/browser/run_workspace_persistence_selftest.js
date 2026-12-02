@@ -1638,6 +1638,39 @@ async function run() {
     assertEq('unlinking after a reload saves the owed layout', JSON.parse(store.getItem(PREFIX + owed.workspace.id)).workspace.tabs[0].route, '#/people');
     pageOwed.prksDeleteNamedWorkspace(owed.workspace.id);
 
+    /* A restored save debt that another tab settled since is dropped. */
+    const pageDebtA = page();
+    let debtFull = false;
+    const debtStore = Object.create(store);
+    debtStore.setItem = function (k, v) {
+        if (debtFull && k.indexOf(PREFIX) === 0) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageDebtA.localStorage = debtStore;
+    pageDebtA.prksLoadWorkspaceSnapshot();
+    pageDebtA.prksScheduleWorkspacePersistence(liveB);
+    pageDebtA.prksFlushWorkspacePersistence();
+    const debt = pageDebtA.prksSaveNamedWorkspace('Debt', liveB);
+    assert('save before the failing workspace write ok', debt.ok);
+    debtFull = true;
+    pageDebtA.prksScheduleWorkspacePersistence(liveC);
+    pageDebtA.prksFlushWorkspacePersistence();
+    debtFull = false;
+    const pageDebtB = page();
+    const debtLayout = pageDebtB.prksLoadWorkspaceSnapshot();
+    assertEq('the second tab links the owed workspace', pageDebtB.prksActiveNamedWorkspaceId(), debt.workspace.id);
+    const liveD = JSON.parse(JSON.stringify(liveC));
+    liveD.tabs[0].title = 'Settled';
+    pageDebtA.prksScheduleWorkspacePersistence(liveD);
+    pageDebtA.prksFlushWorkspacePersistence();
+    pageDebtB.prksScheduleWorkspacePersistence(debtLayout);
+    pageDebtB.prksFlushWorkspacePersistence();
+    assertEq('an unchanged flush keeps the settled save', JSON.parse(store.getItem(PREFIX + debt.workspace.id)).workspace.tabs[0].title, 'Settled');
+    pageDebtB.prksSetActiveNamedWorkspace(null);
+    assertEq('unlinking keeps the settled save', JSON.parse(store.getItem(PREFIX + debt.workspace.id)).workspace.tabs[0].title, 'Settled');
+    pageDebtA.prksSetActiveNamedWorkspace(null);
+    pageDebtA.prksDeleteNamedWorkspace(debt.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
