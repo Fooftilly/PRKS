@@ -63,7 +63,7 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 ## Processing queue
 
-The Processing Files surface is for files that still need to be imported/organized. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
+The Processing Files surface is for files that still need to be imported/organized. It also imports a BibTeX (`.bib`) or RIS (`.ris`) file saved as UTF-8 text. **Import .bib or .ris** shows every entry first, with any entry PRKS cannot read and any entry that matches a Work by DOI or ISBN. You choose the entries, and **Import** creates them as Works without a PDF, in Uncategorized. Nothing is created if any chosen entry is refused. If PRKS does not confirm an import, for example because the connection dropped, choose the file again before importing: some entries may already exist. It is operational UI rather than a normal research document surface, so not every workspace behavior necessarily applies to it.
 
 ## Offline expectations
 

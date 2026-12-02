@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
+import CitationImport from './CitationImport.vue'
 import ProcessingQueueCard from './ProcessingQueueCard.vue'
 
 const props = defineProps<{
@@ -91,6 +92,7 @@ onMounted(() => {
         Drop PDFs here, or use Upload PDFs. Items wait here, outside search and the graph, until you import them.
       </p>
     </div>
+    <CitationImport />
     <ul v-if="state.uploads.length" class="prks-processing-uploads" data-processing-uploads aria-live="polite">
       <li
         v-for="(note, index) in state.uploads"
