@@ -121,3 +121,16 @@ class ThumbnailPruneTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ControllerBoundaryTests(unittest.TestCase):
+    def test_the_works_controller_leaves_thumbnail_files_to_the_domain(self) -> None:
+        """File mutation stays out of controllers (AGENTS.md, HTTP adapter decomposition)."""
+        import ast
+
+        path = os.path.join(os.path.dirname(__file__), "..", "backend", "api", "works.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        imported = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        imported |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+        self.assertNotIn("backend.media.derived_caches", imported)

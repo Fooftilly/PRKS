@@ -5287,6 +5287,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         </div>
         <details class="doc-meta-card work-details-advanced">
             <summary>More</summary>
+            <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="Merge this file into another one">Merge into…</button>
             <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="Delete this file">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} Delete File</button>
         </details>
     `;
@@ -5435,6 +5436,7 @@ function renderWorkMetaTab(work, mode = 'view') {
         </div>
         <details class="doc-meta-card work-details-advanced">
             <summary>More</summary>
+            <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="Merge this file into another one">Merge into…</button>
             <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="Delete this file">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} Delete File</button>
         </details>
     `;

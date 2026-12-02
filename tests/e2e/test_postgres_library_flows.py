@@ -384,6 +384,114 @@ class WorkMergeRedirectTests(unittest.TestCase):
             return text.trim() !== '' && text.indexOf(t) !== -1;
         }""", arg=WORK_A_TITLE)
 
+    def test_a_merge_from_work_detail_previews_confirms_and_the_old_link_opens_the_kept_file(self):
+        server, page, context = _start(self, seed_library)
+        source, target = server.ids["work_b"], server.ids["work_a"]
+        page.wait_for_function("() => typeof window.prksOpenWorkMerge === 'function'")
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        a._open_details_drawer_if_tiled(page)
+        advanced = page.locator(".work-details-advanced")
+        if advanced.get_attribute("open") is None:
+            advanced.locator("summary").click()
+        page.locator(".merge-work-btn").click()
+        page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
+        page.locator("#work-merge-target-search").fill(WORK_A_TITLE[:8])
+        page.locator('#work-merge-target-results [data-work-id="%s"]' % target).click()
+        summary = page.locator('[data-prks-role="work-merge-summary"]')
+        summary.wait_for()
+        self.assertIn(WORK_A_TITLE, summary.inner_text())
+        for decision in page.locator("#work-merge-modal fieldset[data-merge-choice]").all():
+            decision.locator('input[value="target"]').check()
+        page.locator("#work-merge-confirm-btn:not([disabled])").click()
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("() => document.getElementById('work-merge-modal').classList.contains('hidden')")
+
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("""t => {
+            const root = prksGetFocusedTabContext().root;
+            const text = root ? root.innerText : '';
+            return text.trim() !== '' && text.indexOf(t) !== -1;
+        }""", arg=WORK_A_TITLE)
+
+
+    def test_a_merge_dialog_whose_tab_went_back_sends_nothing(self):
+        server, page, context = _start(self, seed_library)
+        source, target = server.ids["work_b"], server.ids["work_a"]
+        page.wait_for_function("() => typeof window.prksOpenWorkMerge === 'function'")
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", target)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=source)
+        a._open_details_drawer_if_tiled(page)
+        advanced = page.locator(".work-details-advanced")
+        if advanced.get_attribute("open") is None:
+            advanced.locator("summary").click()
+        page.locator(".merge-work-btn").click()
+        page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
+        sent = []
+        page.on("request", lambda request: sent.append(request.url) if "/merge" in request.url else None)
+
+        page.evaluate("() => history.back()")
+        page.wait_for_function("""id => {
+            const ctx = prksGetFocusedTabContext();
+            const work = ctx && ctx.getEntity('work');
+            return location.hash === '#/works/' + encodeURIComponent(id) && !!work && work.id === id;
+        }""", arg=target)
+        page.evaluate("""id => {
+            const row = document.querySelector('#work-merge-target-results [data-work-id="' + id + '"]');
+            row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        }""", target)
+        page.wait_for_function("() => document.getElementById('work-merge-modal').classList.contains('hidden')")
+        self.assertEqual(sent, [])
+        status = _api(page, "GET", "/api/works/%s" % source)
+        self.assertEqual((status["status"], status["body"]["id"]), (200, source))
+
+
+    def test_a_long_note_refused_because_its_file_was_merged_stays_recoverable(self):
+        server, page, context = _start(self, seed_library)
+        source, target = server.ids["work_b"], server.ids["work_a"]
+        page.wait_for_function("() => typeof prksMergedWorkTarget === 'function' && !!window.prksSync")
+        preview = _api(page, "POST", "/api/works/%s/merge-preview" % source, {"target_work_id": target})
+        merged = _api(page, "POST", "/api/works/%s/merge" % source, {
+            "target_work_id": target, "plan_token": preview["body"]["plan_token"],
+            "choices": {name: "target" for name in preview["body"]["choices"]}})
+        self.assertEqual(merged["status"], 200, merged)
+
+        typed = "Offline reminder. " + "x" * 600 + " The end."
+        op_id = page.evaluate("""async ({ workId, text }) => {
+            await prksBrowserScope.resolve();
+            const op = await prksSync.store.saveWorkNote(workId, 'SET_WORK_PRIVATE_NOTE', text, { value: '', revision: 0 });
+            prksSync.changed();
+            return op.op_id;
+        }""", {"workId": source, "text": typed})
+        wait_for_async(page, """async (id) => {
+            await prksSync.wake();
+            const row = (await prksSync.store.listOperations()).find((r) => r.op_id === id);
+            return !!row && row.status === 'conflict' && row.server_result.code === 'WORK_MERGED';
+        }""", arg=op_id, timeout=30000)
+
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+
+        page.locator("button.settings-btn").click()
+        page.locator("#prks-settings-tab-diagnostics").click()
+        panel = page.locator("#prks-settings-panel-diagnostics")
+        panel.locator("#prks-offline-cache-refresh-btn").click()
+        row = panel.locator('[data-prks-role="merged-change"]')
+        row.wait_for(timeout=20000)
+        self.assertEqual(row.locator('[data-prks-role="merged-change-target"]').get_attribute("href"),
+                         "#/works/" + target)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        row.get_by_role("button", name="Copy text", exact=True).click()
+        row.get_by_role("button", name="Copied", exact=True).wait_for()
+        self.assertEqual(page.evaluate("() => navigator.clipboard.readText()"), typed)
+        # Never on one click: the row is the only full copy of what was typed.
+        row.get_by_role("button", name="Discard local change", exact=True).click()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard this change?").wait_for()
+        page.locator("#prks-modal-confirm-cancel").click()
+        self.assertEqual(panel.locator('[data-prks-role="merged-change"]').count(), 1)
+
 
 class ResearchAckFenceTests(unittest.TestCase):
     """The ACK says the references are pending while the reindex is held (§8.4).

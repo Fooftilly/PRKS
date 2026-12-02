@@ -96,6 +96,22 @@ the server — not a claim that the rest of PRKS is read-only offline.
   Library's style.
 * **Publishers vocabulary.** `#/publishers` create/delete/aliases are
   connection-required; the route refuses offline.
+* **Merging one file into another (#1596).** Work detail's **Merge into…**
+  dialog reads `POST /api/works/:id/merge-preview` and then calls
+  `POST /api/works/:id/merge` with the preview's `plan_token`. Both need a
+  connection. The browser has no durable `MERGE_WORKS` family yet. After a
+  merge, every pending operation that names the merged file is refused
+  `WORK_MERGED` once, for every family. A refused edit becomes a conflict,
+  and operations that depend on it are blocked. Sync diagnostics say that
+  the file was merged, link the file that was kept, and copy the whole
+  refused change. The user reviews the conflict there and can discard it;
+  a discard asks first. A refused open event is discarded automatically.
+  It is stored as acknowledged, not as a conflict, so it has no link and
+  no copy controls. Diagnostics only counts the open events dropped this
+  session. A flow that reapplies the change to the kept file
+  against its current revision (§14.2) is not built yet (#1616), so the
+  user reapplies it by hand. A refusal for a file merged on another device
+  also drops what this device cached of both files.
 * **Bulk Organize.** `POST /api/works/bulk` (status / folder / tags) stays
   server-backed and guarded; per-Work durable paths cover the same decisions
   one file at a time.
