@@ -94,11 +94,10 @@ def _request(data: Any) -> tuple[str, str]:
 
 
 def _parsed(fmt: str, text: str) -> parse.ParseResult:
-    result = parse.parse_bibtex(text) if fmt == "bibtex" else parse.parse_ris(text)
-    numbered = len(result.entries) + sum(1 for error in result.errors if error.number is not None)
-    if numbered > MAX_ENTRIES:
-        raise ImportRefused(f"The file holds more than {MAX_ENTRIES} entries.", "IMPORT_TOO_MANY", 413)
-    return result
+    try:
+        return parse.parse_bibtex(text, MAX_ENTRIES) if fmt == "bibtex" else parse.parse_ris(text, MAX_ENTRIES)
+    except parse.TooManyEntries:
+        raise ImportRefused(f"The file holds more than {MAX_ENTRIES} entries.", "IMPORT_TOO_MANY", 413) from None
 
 
 def _duplicates(entries: tuple[parse.ParsedEntry, ...] | list[parse.ParsedEntry],

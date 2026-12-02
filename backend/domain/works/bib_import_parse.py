@@ -73,6 +73,18 @@ class ParseResult:
     errors: tuple[EntryError, ...] = ()
 
 
+class TooManyEntries(Exception):
+    """The file holds more entries than the caller reads; raised as soon as one more is found."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"more than {limit} entries")
+        self.limit = limit
+
+
+# @string macros may expand a value past the file's own size; this much more, and no further.
+_MACRO_ALLOWANCE = 1024 * 1024
+
+
 class _Failure(Exception):
     def __init__(self, message: str, pos: int) -> None:
         super().__init__(message)
@@ -300,6 +312,8 @@ def _bib_name(raw: str) -> Optional[str]:
     if _top_level_commas(raw):
         return text
     words = _top_level_words(raw)
+    if not words:
+        return ""
     if len(words) == 1:
         return None if _group_end(raw, 0) == len(raw) - 1 and " " in text else text
     family = _tex_text(words[-1], keep_paragraphs=False)
@@ -377,6 +391,8 @@ class _BibReader:
         self.text = text
         self.lines = _Lines(text)
         self.strings: dict[str, str] = dict(_BUILTIN_STRINGS)
+        # Characters every macro expansion has copied so far: chained macros grow exponentially.
+        self.expansion_budget = 4 * len(text) + _MACRO_ALLOWANCE
 
     def skip_space(self, pos: int) -> int:
         """The index after any whitespace and ``%`` comments from ``pos``."""
@@ -400,7 +416,8 @@ class _BibReader:
         """The content of the group opened at ``pos`` and the index after its close.
 
         ``stop_at_entries`` reports a group still open at a line that starts an
-        entry there, rather than at the end of the file.
+        entry there, rather than at the end of the file, so a run of broken
+        entries is read once, not to the end of the file for each one.
         """
         depth = 0
         i = pos
@@ -415,7 +432,7 @@ class _BibReader:
                 depth -= 1
                 if depth == 0:
                     return self.text[pos + 1:i], i + 1
-            elif stop_at_entries and char == "\n" and depth == 1 and _NEXT_ENTRY_RE.match(self.text, i + 1):
+            elif stop_at_entries and char == "\n" and _NEXT_ENTRY_RE.match(self.text, i + 1):
                 break
             i += 1
         raise _Failure("A brace opened here is never closed.", pos)
@@ -446,6 +463,8 @@ class _BibReader:
             if char == "\\":
                 i += 2
                 continue
+            if char == "\n" and _NEXT_ENTRY_RE.match(self.text, i + 1):
+                break
             if char == "{":
                 depth += 1
             elif char == "}":
@@ -458,8 +477,13 @@ class _BibReader:
         raise _Failure("A quote opened here is never closed.", pos)
 
     def value(self, pos: int) -> tuple[str, int]:
-        """A field value: pieces joined by ``#``, macros expanded; raw TeX."""
+        """A field value: pieces joined by ``#``, macros expanded; raw TeX.
+
+        A value longer than the file plus :data:`_MACRO_ALLOWANCE`, or macros
+        past the file's expansion budget, are refused before any join.
+        """
         pieces: list[str] = []
+        length = 0
         while True:
             pos = self.skip_space(pos)
             if pos >= len(self.text):
@@ -476,8 +500,14 @@ class _BibReader:
                 if macro not in self.strings:
                     raise _Failure(f"@string {name.group()} is not defined.", pos)
                 piece, pos = self.strings[macro], name.end()
+                self.expansion_budget -= len(piece)
+                if self.expansion_budget < 0:
+                    raise _Failure("The file's @string macros expand to too much text.", pos)
             else:
                 raise _Failure("Expected a value.", pos)
+            length += len(piece)
+            if length > len(self.text) + _MACRO_ALLOWANCE:
+                raise _Failure("The value is too long once its @string macros are expanded.", pos)
             pieces.append(piece)
             after = self.skip_space(pos)
             if after < len(self.text) and self.text[after] == "#":
@@ -573,8 +603,11 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
     return fields, skipped
 
 
-def parse_bibtex(text: str) -> ParseResult:
-    """Every entry of a BibTeX or BibLaTeX file, and every entry that fails."""
+def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
+    """Every entry of a BibTeX or BibLaTeX file, and every entry that fails.
+
+    Raises :class:`TooManyEntries` at entry ``max_entries + 1``.
+    """
     reader = _BibReader(text.lstrip("\ufeff"))
     text = reader.text
     entries: list[ParsedEntry] = []
@@ -595,6 +628,8 @@ def parse_bibtex(text: str) -> ParseResult:
         is_entry = entry_type not in ("comment", "preamble", "string")
         if is_entry:
             number += 1
+            if max_entries is not None and number > max_entries:
+                raise TooManyEntries(max_entries)
         try:
             open_pos = reader.skip_space(kind.end())
             if open_pos >= len(text) or text[open_pos] not in "{(":
@@ -635,7 +670,10 @@ def parse_bibtex(text: str) -> ParseResult:
             errors.append(EntryError(number if is_entry else None, reader.lines.at(failure.pos), key,
                                      failure.message if is_entry
                                      else f"@{kind.group()}: {failure.message}"))
-            if read_to is None:
+            if read_to is None and entry_type == "comment":
+                # A comment never closed holds the rest of the file.
+                read_to = len(text)
+            elif read_to is None:
                 # The entry's text is broken: read on from the next line that starts an entry.
                 resume = _ENTRY_START_RE.search(text, at + 1)
                 read_to = resume.end() - 1 if resume else len(text)
@@ -775,13 +813,25 @@ def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
     return key, fields, skipped
 
 
-def parse_ris(text: str) -> ParseResult:
-    """Every entry of a RIS file, and every entry that fails."""
+def parse_ris(text: str, max_entries: Optional[int] = None) -> ParseResult:
+    """Every entry of a RIS file, and every entry that fails.
+
+    Raises :class:`TooManyEntries` at entry ``max_entries + 1``.
+    """
     entries: list[ParsedEntry] = []
     errors: list[EntryError] = []
     current: Optional[_RisEntry] = None
     number = 0
     stray_reported = False
+
+    # Continuation lines of the last tag, joined once when the next line or the file ends.
+    more: list[str] = []
+
+    def flush() -> None:
+        if more and current is not None and current.tags:
+            tag, value = current.tags[-1]
+            current.tags[-1] = (tag, " ".join([value, *more]).strip())
+        more.clear()
 
     def finish(entry: _RisEntry) -> None:
         key, fields, skipped = _ris_fields(entry)
@@ -797,18 +847,20 @@ def parse_ris(text: str) -> ParseResult:
         match = _RIS_TAG_RE.match(line)
         if match is None:
             if current is not None and current.tags:
-                tag, value = current.tags[-1]
-                current.tags[-1] = (tag, (value + " " + line.strip()).strip())
+                more.append(line.strip())
             elif current is None and not stray_reported:
                 errors.append(EntryError(None, index, "", "This line is outside an entry (no TY line before it)."))
                 stray_reported = True
             continue
         tag, value = match.group(1), (match.group(2) or "").strip()
+        flush()
         if tag == "TY":
             if current is not None:
                 errors.append(EntryError(current.number, index, _ris_key(current),
                                          "The entry has no ER line before the next TY line."))
             number += 1
+            if max_entries is not None and number > max_entries:
+                raise TooManyEntries(max_entries)
             current = _RisEntry(number, index, value.upper())
             stray_reported = False
             continue
@@ -822,6 +874,7 @@ def parse_ris(text: str) -> ParseResult:
             current = None
             continue
         current.tags.append((tag, value))
+    flush()
     if current is not None:
         errors.append(EntryError(current.number, current.line, _ris_key(current),
                                  "The entry has no ER line; the file ends inside it."))
