@@ -424,6 +424,21 @@ function ViewerTree({
     }, [controller]);
 
     useEffect(() => {
+        if (!outlineOpen) return;
+        const viewer = outlineButtonRef.current?.closest<HTMLElement>('.prks-pdf-viewer');
+        if (!viewer) return;
+        const observer = new ResizeObserver(() => {
+            if (!isNarrowViewer(viewer) || !controller.isSearchOpen()) return;
+            // Keep the overlay that holds focus.
+            const panel = document.getElementById(outlinePanelId);
+            if (panel && panel.contains(document.activeElement)) controller.requestSearchClose();
+            else setOutlineOpen(false);
+        });
+        observer.observe(viewer);
+        return () => observer.disconnect();
+    }, [outlineOpen, controller, outlinePanelId]);
+
+    useEffect(() => {
         if (error) {
             controller.fail(error instanceof Error ? error : new Error(String(error)));
             options.onError?.(error instanceof Error ? error : new Error(String(error)));

@@ -250,6 +250,36 @@ class PdfViewerNavigationTests(unittest.TestCase):
         empty.filter(has_text="This PDF has no outline.").wait_for()
         self.assertEqual(main.locator('[role="tree"]').count(), 0)
 
+    def test_shrinking_below_the_breakpoint_keeps_one_overlay(self):
+        server, page = self._start(width=2000)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        host = viewer.locator(".prks-pdf-viewer")
+        self.assertGreaterEqual(host.evaluate("(el) => el.clientWidth"), 640)
+        viewer.locator(_OUTLINE_BUTTON).click()
+        panel = viewer.locator('[data-prks-role="pdf-outline"]')
+        panel.wait_for(state="visible")
+        page.keyboard.press("Control+f")
+        search = viewer.locator('[data-prks-role="pdf-search"]')
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        search.wait_for(state="visible")
+        self.assertTrue(panel.is_visible())
+        self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
+
+        page.set_viewport_size({"width": 1400, "height": 900})
+        page.wait_for_function("(el) => el.clientWidth < 640", arg=host.element_handle())
+        panel.wait_for(state="hidden")
+        self.assertTrue(search.is_visible())
+        self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
+        self.assertTrue(
+            query.evaluate(
+                """(el) => {
+                    const r = el.getBoundingClientRect();
+                    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+                }"""
+            )
+        )
+
     def test_find_in_document_counts_and_steps_through_matches(self):
         server, page = self._start()
         self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
