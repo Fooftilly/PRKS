@@ -9,6 +9,7 @@ Profiles and replay: ``tests/hypothesis_profiles.py``.
 from __future__ import annotations
 
 import re
+import sys
 import time
 import unittest
 from typing import Any
@@ -567,13 +568,41 @@ class HostileFileTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - started, 5)
         self.assertEqual((entry.fields["title"], entry.fields["abstract"]), ("T", "a%sx" % spaces))
 
+    def test_nested_unknown_commands_read_their_text_once(self) -> None:
+        def lines(depth: int) -> int:
+            """Lines of the parser run to read an abstract nested ``depth`` commands deep."""
+            text = "@misc{k, title={T}, abstract={%s%s%s}}" % ("\\a{" * depth, "x " * 5000, "}" * depth)
+            count = 0
+            source = bib_import_parse.__file__
+
+            def trace(frame: Any, event: str, _arg: Any) -> Any:
+                nonlocal count
+                if frame.f_code.co_filename != source:
+                    return None
+                count += event == "line"
+                return trace
+
+            sys.settrace(trace)
+            try:
+                entry = only(parse_bibtex(text))
+            finally:
+                sys.settrace(None)
+            self.assertEqual(entry.fields["abstract"], "\\a{" * depth + "x " * 4999 + "x" + "}" * depth)
+            return count
+
+        # Rescanning each group for its closing brace reads the text once per level.
+        self.assertLess(lines(30), 1.2 * lines(1))
+
     def test_deeply_nested_commands_fail_one_entry(self) -> None:
-        depth = 5000
-        text = "@misc{a, title={%sx%s}}\n@misc{b, title={B}}\n" % ("\\a{" * depth, "}" * depth)
-        result = parse_bibtex(text)
-        self.assertEqual([e.key for e in result.entries], ["b"])
-        self.assertEqual([(e.number, e.message) for e in result.errors],
-                         [(1, "A field nests TeX commands too deeply.")])
+        for depth in (33, 5000):
+            with self.subTest(depth=depth):
+                text = "@misc{a, title={%sx%s}}\n@misc{b, title={B}}\n" % ("\\a{" * depth, "}" * depth)
+                result = parse_bibtex(text)
+                self.assertEqual([e.key for e in result.entries], ["b"])
+                self.assertEqual([(e.number, e.message) for e in result.errors],
+                                 [(1, "A field nests TeX commands too deeply.")])
+        self.assertEqual(only(parse_bibtex("@misc{a, title={%sx%s}}" % ("\\a{" * 32, "}" * 32))).fields["title"],
+                         "\\a{" * 32 + "x" + "}" * 32)
 
     def test_only_an_http_or_https_link_is_imported(self) -> None:
         for url, kept in (("https://example.org/a", True), ("HTTP://example.org", True),

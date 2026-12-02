@@ -175,21 +175,52 @@ _SPACE_RE = re.compile(r"[ \t\r\n\f\v]+")
 _PARAGRAPH_RE = re.compile(r"\n[ \t\r\f\v]*\n\s*")
 
 
-def _accent_argument(raw: str, i: int) -> tuple[str, int]:
+# Unknown commands and accents read their group by recursion; deeper nesting is refused
+# before each level rereads the text inside it.
+_MAX_TEX_DEPTH = 32
+_BRACE_TOKEN_RE = re.compile(r"\\.|[{}]", re.DOTALL)
+
+
+class _TooDeep(RecursionError):
+    pass
+
+
+def _group_closes(raw: str) -> dict[int, int]:
+    """Each ``{`` of ``raw`` that closes, mapped to its ``}``, as :func:`_group_end` pairs them."""
+    closes: dict[int, int] = {}
+    opened: list[int] = []
+    for token in _BRACE_TOKEN_RE.finditer(raw):
+        if token.group() == "{":
+            opened.append(token.start())
+        elif token.group() == "}" and opened:
+            closes[opened.pop()] = token.start()
+    return closes
+
+
+@dataclass
+class _Tex:
+    """``raw`` with its brace pairs, read once however deep its groups nest."""
+
+    raw: str
+    closes: dict[int, int]
+
+
+def _accent_argument(tex: _Tex, i: int, end: int, depth: int) -> tuple[str, int]:
     """The letter an accent command applies to, and the index after it."""
-    while i < len(raw) and raw[i] in " \t":
+    raw = tex.raw
+    while i < end and raw[i] in " \t":
         i += 1
-    if i < len(raw) and raw[i] == "{":
-        end = raw.find("}", i)
-        if end < 0:
-            return "", len(raw)
-        inner = _tex_text(raw[i + 1:end], keep_paragraphs=False)
-        return inner.replace("\u0131", "i", 1).replace("\u0237", "j", 1), end + 1
-    if i < len(raw) and raw[i] == "\\":
-        match = _COMMAND_RE.match(raw, i + 1)
+    if i < end and raw[i] == "{":
+        close = raw.find("}", i, end)
+        if close < 0:
+            return "", end
+        inner = _tex_range(tex, i + 1, close, False, depth + 1)
+        return inner.replace("\u0131", "i", 1).replace("\u0237", "j", 1), close + 1
+    if i < end and raw[i] == "\\":
+        match = _COMMAND_RE.match(raw, i + 1, end)
         if match and match.group() in ("i", "j"):
             return "ij"[match.group() == "j"], match.end()
-    if i < len(raw):
+    if i < end:
         return raw[i], i + 1
     return "", i
 
@@ -213,11 +244,19 @@ def _group_end(raw: str, start: int) -> Optional[int]:
 
 def _tex_text(raw: str, *, keep_paragraphs: bool) -> str:
     """Plain text of a TeX field value."""
+    return _tex_range(_Tex(raw, _group_closes(raw)), 0, len(raw), keep_paragraphs, 0)
+
+
+def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: int) -> str:
+    """Plain text of ``tex.raw[start:end]``, a group nested ``depth`` deep."""
+    if depth > _MAX_TEX_DEPTH:
+        raise _TooDeep()
+    raw = tex.raw
     out: list[str] = []
-    i = 0
-    while i < len(raw):
+    i = start
+    while i < end:
         char = raw[i]
-        if char == "\\" and i + 1 < len(raw):
+        if char == "\\" and i + 1 < end:
             nxt = raw[i + 1]
             if nxt in _ESCAPED:
                 out.append(nxt)
@@ -227,11 +266,11 @@ def _tex_text(raw: str, *, keep_paragraphs: bool) -> str:
                 out.append(" ")
                 i += 2
                 continue
-            command = _COMMAND_RE.match(raw, i + 1)
+            command = _COMMAND_RE.match(raw, i + 1, end)
             name = command.group() if command else nxt
             after = command.end() if command else i + 2
             if name in _ACCENTS and (not command or name not in _SYMBOL_COMMANDS):
-                letter, after = _accent_argument(raw, after)
+                letter, after = _accent_argument(tex, after, end, depth)
                 out.append(unicodedata.normalize("NFC", letter[:1] + _ACCENTS[name]) + letter[1:]
                            if letter else "")
                 i = after
@@ -239,16 +278,16 @@ def _tex_text(raw: str, *, keep_paragraphs: bool) -> str:
             if command and name not in _SYMBOL_COMMANDS and name not in _FORMAT_COMMANDS:
                 # Kept as written: a command PRKS cannot show is not deleted.
                 out.append("\\" + name)
-                close = _group_end(raw, after)
-                if close is not None:
-                    out.append("{" + _tex_text(raw[after + 1:close], keep_paragraphs=False) + "}")
+                close = tex.closes.get(after, end) if after < end and raw[after] == "{" else end
+                if close < end:
+                    out.append("{" + _tex_range(tex, after + 1, close, False, depth + 1) + "}")
                     after = close + 1
                 i = after
                 continue
             if command:
-                while after < len(raw) and raw[after] in " \t":
+                while after < end and raw[after] in " \t":
                     after += 1
-                if raw.startswith("{}", after):
+                if raw.startswith("{}", after, end):
                     after += 2
                 out.append(_SYMBOL_COMMANDS.get(name, ""))
                 i = after
