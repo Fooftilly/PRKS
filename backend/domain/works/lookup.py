@@ -28,7 +28,7 @@ from html import unescape
 from typing import Any, Callable, Optional, cast
 
 from backend.domain.works import metadata_rules
-from backend.domain.works.identifiers import DOI_RE, doi_name, isbn_keys
+from backend.domain.works.identifiers import DOI_RE, doi_name, isbn13s, isbn_keys
 
 TIMEOUT_SECONDS = 8
 MAX_ANSWER_BYTES = 2 * 1024 * 1024
@@ -96,11 +96,14 @@ def service_url(kind: str, value: str) -> str:
             raise LookupRefused("That is not a DOI. A DOI starts with 10. and a slash.", "LOOKUP_INVALID", 400)
         return "https://api.crossref.org/works/" + urllib.parse.quote(name, safe="")
     if kind == "isbn":
-        keys = isbn_keys(value)
-        if len(keys) != 1:
+        if len(isbn_keys(value)) != 1:
             raise LookupRefused("That is not one ISBN. An ISBN has 10 or 13 digits.", "LOOKUP_INVALID", 400)
+        valid = isbn13s(value)
+        if not valid:
+            raise LookupRefused("That ISBN's last digit does not match the others. Check it for a typo.",
+                                "LOOKUP_INVALID", 400)
         return ("https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys="
-                + urllib.parse.quote("ISBN:" + keys[0], safe=":"))
+                + urllib.parse.quote("ISBN:" + valid[0], safe=":"))
     raise LookupRefused("Look up a DOI or an ISBN.", "LOOKUP_INVALID", 400)
 
 

@@ -591,6 +591,7 @@ def parse_bibtex(text: str) -> ParseResult:
             continue
         entry_type = kind.group().lower()
         key = ""
+        read_to: Optional[int] = None  # where a whole read entry ends, even if its fields are refused
         is_entry = entry_type not in ("comment", "preamble", "string")
         if is_entry:
             number += 1
@@ -627,14 +628,18 @@ def parse_bibtex(text: str) -> ParseResult:
                 else:
                     raise _Failure("Expected , after the citation key.", after_key)
             raw_fields, pos = reader.fields(body_pos, close)
+            read_to = pos
             fields, skipped = _bib_fields(kind.group(), raw_fields)
             done = _entry_or_error(number, reader.lines.at(at), key, kind.group(), fields, skipped)
         except _Failure as failure:
             errors.append(EntryError(number if is_entry else None, reader.lines.at(failure.pos), key,
                                      failure.message if is_entry
                                      else f"@{kind.group()}: {failure.message}"))
-            resume = _ENTRY_START_RE.search(text, at + 1)
-            pos = free = resume.end() - 1 if resume else len(text)
+            if read_to is None:
+                # The entry's text is broken: read on from the next line that starts an entry.
+                resume = _ENTRY_START_RE.search(text, at + 1)
+                read_to = resume.end() - 1 if resume else len(text)
+            pos = free = read_to
             continue
         finally:
             if pos > at:

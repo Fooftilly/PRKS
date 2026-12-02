@@ -90,6 +90,17 @@ class ImportRouteTests(ServerApiTestCase):
         self.assertEqual(self.work_count(), 2)
         self.assertEqual(len(self.ok(self.commit([4]))["created"]), 1)
 
+    def test_a_mistyped_isbn_is_no_duplicate_of_the_valid_one(self) -> None:
+        self.create_work("My Book", isbn="978-0-306-40615-7", doc_type="book")
+        text = ("@book{typo, title = {Typo}, isbn = {0-306-40615-3}}\n"
+                "@book{again, title = {Typo again}, isbn = {0306406153}}\n")
+        entries = self.preview(text)["entries"]
+        self.assertEqual([(e["duplicate"], e["duplicate_of_entry"]) for e in entries], [(None, None), (None, 1)])
+        self.assertEqual(len(self.ok(self.commit([1], text))["created"]), 1)
+        self.assertEqual(self.work_count(), 2)
+        # The same mistyped ISBN still matches itself, now in the Library.
+        self.assertEqual(self.preview(text)["entries"][1]["duplicate"]["identifier"], "isbn")
+
     def test_entries_of_one_file_with_one_identifier(self) -> None:
         text = ("TY  - JOUR\nTI  - One\nDO  - 10.1/x\nER  -\n"
                 "TY  - JOUR\nTI  - Two\nDO  - doi:10.1/X\nER  -\n")
