@@ -792,7 +792,21 @@
         reconcile: (data, op) => root.prksOfflineReconcileConceptParents(data, op),
     };
 
+    /* Another Concept's parent set that names this one is applied first, so a
+     * refused deletion keeps the edges it chose. Its success is not a
+     * prerequisite: a conflicted or discarded set must not strand the delete. */
+    function conceptDeleteReadyToSend(deletion, byId) {
+        for (const other of byId.values()) {
+            if (other.operation !== 'SET_CONCEPT_PARENTS' || !other.payload ||
+                !Array.isArray(other.payload.parent_ids) ||
+                other.payload.parent_ids.indexOf(deletion.entity_id) === -1) continue;
+            if (other.status === 'pending' || other.status === 'syncing') return false;
+        }
+        return true;
+    }
+
     const deleteHandler = {
+        readyToSend: conceptDeleteReadyToSend,
         isResult: function (data, op) {
             if (!data || data.concept_id !== op.entity_id) return false;
             if (data.code === 'CONCEPT_IN_USE') return true;

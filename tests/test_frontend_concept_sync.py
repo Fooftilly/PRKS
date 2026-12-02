@@ -153,8 +153,7 @@ class ConceptSyncFrontendTests(unittest.TestCase):
         at = self.store.index('function setConceptParents(')
         body = self.store[at: self.store.index('\n        /**', at)]
         self.assertIn('const sameSet = list =>', body)
-        self.assertIn('if (sameSet(observed.parent_ids)) {', body)
-        self.assertIn('setResult(null);', body.split('if (sameSet(observed.parent_ids)) {')[1].split('}')[0])
+        self.assertIn('if (sameSet(observed.parent_ids)) { setResult(null); return; }', body)
         server = self.domain_function('apply_parents_operation')
         self.assertIn('set(desired) != set(present)', server)
 

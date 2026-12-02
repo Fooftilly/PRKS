@@ -3360,43 +3360,22 @@
                         }
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                     }
-                    if (sameSet(observed.parent_ids)) {
-                        if (existing) await repointDependentsIn(request, existing.op_id, null);
-                        setResult(null);
-                        return;
-                    }
-                    const op = await insertEnvelopeIn(request, {
+                    if (sameSet(observed.parent_ids)) { setResult(null); return; }
+                    setResult(await insertEnvelopeIn(request, {
                         operation: 'SET_CONCEPT_PARENTS', entity_type: 'concept',
                         entity_id: conceptId, payload: { parent_ids: desired },
                         base_revision: observed.revision,
                         depends_on: waitFor,
-                    }, { observed_parent_ids: observed.parent_ids.map(id => String(id).trim()) });
-                    if (existing) await repointDependentsIn(request, existing.op_id, op.op_id);
-                    setResult(op);
+                    }, { observed_parent_ids: observed.parent_ids.map(id => String(id).trim()) }));
                 });
-        }
-
-        /* A cancelled or replaced row must not strand an operation that waits on it. */
-        async function repointDependentsIn(request, opId, replacementId) {
-            const rows = await request(STORE_OPERATIONS, s => s.getAll());
-            for (const row of rows || []) {
-                if (!row || row.status === STATUS_ACKNOWLEDGED || !Array.isArray(row.depends_on) ||
-                    row.depends_on.indexOf(opId) === -1) continue;
-                const deps = [];
-                for (const dep of row.depends_on) {
-                    const next = dep === opId ? replacementId : dep;
-                    if (next && deps.indexOf(next) === -1) deps.push(next);
-                }
-                await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, { depends_on: deps })));
-            }
         }
 
         /**
          * Delete a Concept, cancelling what was never sent.
          *
-         * Another Concept's parent set that names it is sent first, so a
-         * refused deletion keeps every edge. A Concept never sent only leaves
-         * that set.
+         * Another Concept's parent set that names it is kept and sent first
+         * (the delete handler's readiness barrier), so a refused deletion keeps
+         * every edge. A Concept never sent only leaves that set.
          */
         function deleteConcept(conceptId) {
             if (!isNonBlankString(conceptId)) {
@@ -3423,7 +3402,6 @@
                             if (Array.isArray(base) && base.length === parentIds.length &&
                                 parentIds.every(id => base.indexOf(id) !== -1)) {
                                 await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                                await repointDependentsIn(request, row.op_id, null);
                                 continue;
                             }
                             await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
@@ -3433,18 +3411,16 @@
                         }
                         for (const row of own) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                            await repointDependentsIn(request, row.op_id, null);
                         }
                         setResult(null);
                         return;
                     }
-                    /* Another Concept's parent set that names this one goes first,
-                     * unchanged: the edge goes only if the deletion succeeds. */
-                    const waitFor = others.map(r => r.op_id);
+                    /* Another Concept's parent set that names this one stays as
+                     * it is; the delete handler sends it first. */
+                    const waitFor = [];
                     for (const row of own) {
                         if (neverSent(row) && row.operation !== 'CREATE_CONCEPT') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                            await repointDependentsIn(request, row.op_id, null);
                         } else {
                             waitFor.push(row.op_id);
                         }

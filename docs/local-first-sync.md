@@ -2510,12 +2510,13 @@ envelope, on both paths.
 is refused rather than cascaded, because deleting it would leave notes pointing
 at nothing. Deleting cancels every unsynchronized operation of the Concept
 that was never attempted. Another Concept's parent set that names it is sent
-first and unchanged, and the deletion waits for it: the server removes the edge
-only when the deletion succeeds, so a refused deletion keeps every parent the
-set chose. When the deleted Concept was created on this device and never sent,
-the set only loses that parent, and a set left equal to its base is cancelled.
-Replacing or cancelling a set that a deletion waits for moves or drops that
-wait.
+first and unchanged: the server removes the edge only when the deletion
+succeeds, so a refused deletion keeps every parent the set chose. The deletion
+is held only while such a set is pending or being sent. A set's success is not
+a prerequisite, so a conflicted, discarded or replaced set does
+not hold the deletion back. When the deleted Concept was created on this device
+and never sent, the set only loses that parent, and a set left equal to its
+base is cancelled.
 
 ### What a pending change reaches, and what an acknowledgement does
 
