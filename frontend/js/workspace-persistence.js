@@ -32,8 +32,8 @@
     let debounceTimer = null;
     /* The autosave text this page last wrote or restored. */
     let lastWritten = '';
-    /* The last autosave write failed, so `lastWritten` is older than the open layout. */
-    let autosaveFailed = false;
+    /* The text of the layout this page last persisted or restored; it differs from `lastWritten` while an autosave write fails. */
+    let lastSeen = '';
     let pagehideBound = false;
     let linkLoaded = false;
     /* The workspace the open layout autosaves into: `{ id, archives, at }`, `at` being the attempt time of the layout beside it. */
@@ -297,7 +297,7 @@
 
     /** Stores the link beside this page's layout, restoring that layout when another page replaced it. */
     function publishLinkBeside(store) {
-        if (!link || autosaveFailed) return;
+        if (!link || lastSeen !== lastWritten) return;
         try {
             if (lastWritten && store.getItem(STORAGE_KEY) !== lastWritten) store.setItem(STORAGE_KEY, lastWritten);
         } catch (_e) {
@@ -384,6 +384,7 @@
             return null;
         }
         lastWritten = rawText;
+        lastSeen = rawText;
         return valid;
     }
 
@@ -415,6 +416,7 @@
                 store.removeItem(ACTIVE_KEY);
             } catch (_e) {}
             lastWritten = '';
+            lastSeen = '';
             warnPersist('live_rejected');
             return;
         }
@@ -427,20 +429,23 @@
         }
         if (!text) return;
         const linked = currentLink();
-        if (text === lastWritten) {
+        const changed = text !== lastSeen;
+        if (!changed) {
             retryOwed(store);
-            republishLink(store, text);
-            return;
+            if (text === lastWritten) {
+                republishLink(store, text);
+                return;
+            }
+        } else {
+            lastSeen = text;
+            /* The workspace is saved before the autosave: a link must never vouch for a layout older than its workspace. */
+            if (linked) saveLayout(store, valid);
         }
-        /* The workspace is saved before the autosave: a link must never vouch for a layout older than its workspace. */
-        if (linked) saveLayout(store, valid);
         try {
             store.setItem(STORAGE_KEY, text);
             lastWritten = text;
-            autosaveFailed = false;
         } catch (_e) {
-            if (!autosaveFailed) warnPersist('write_failed');
-            autosaveFailed = true;
+            if (changed) warnPersist('write_failed');
             return;
         }
         if (link) publishLink(store);
@@ -452,9 +457,7 @@
         try {
             shared = store.getItem(STORAGE_KEY);
         } catch (_e) {}
-        if (shared !== text) return;
-        autosaveFailed = false;
-        if (!link) return;
+        if (shared !== text || !link) return;
         let value = null;
         try {
             value = store.getItem(ACTIVE_KEY);
@@ -541,7 +544,7 @@
     function prksClearWorkspaceSnapshot() {
         pendingState = null;
         lastWritten = '';
-        autosaveFailed = false;
+        lastSeen = '';
         linkLoaded = false;
         link = null;
         owed = null;
@@ -834,7 +837,7 @@
         dropPending(store, id, at);
         setActive(store, id);
         if (link && link.id === id) link.at = at;
-        if (autosaveFailed) writeSnapshot(state);
+        if (lastSeen !== lastWritten) writeSnapshot(state);
         publishLinkBeside(store);
         return result;
     }

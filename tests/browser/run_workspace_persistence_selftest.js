@@ -2292,6 +2292,21 @@ async function run() {
     assert('the opened workspace settles', openingPage.prksSettleNamedWorkspace(wsOpened));
     assertEq('the stored change wins over the opened layout', namedTitle(wsOpened), 'stored change');
 
+    [['record and autosave', (k, id) => k === PREFIX + id || k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY],
+        ['autosave only', (k) => k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY]].forEach(function ([label, fails]) {
+        store.store = Object.create(null);
+        const revertRule = { on: null };
+        const revertPage = timed(failingPage(revertRule));
+        const wsRevert = savedFrom(revertPage, 'Reverted', 'A');
+        revertRule.on = (k) => fails(k, wsRevert);
+        edited(revertPage, 'B');
+        revertRule.on = null;
+        edited(revertPage, 'A');
+        assertEq('returning to the autosaved layout after failed ' + label + ' writes saves it', namedTitle(wsRevert), 'A');
+        assertEq('returning to the autosaved layout after failed ' + label + ' writes leaves nothing owed', pendingFor(wsRevert), null);
+        assert('the page may leave after the revert is saved', revertPage.prksSetActiveNamedWorkspace(null));
+    });
+
     store.store = Object.create(null);
     persist.prksClearWorkspaceSnapshot();
     persist.prksScheduleWorkspacePersistence(liveB);
