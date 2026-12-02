@@ -125,7 +125,9 @@ _RECORD_CLAIMS = """
         if (!window.prksSync || typeof window.prksSync.subscribe !== 'function') return;
         clearInterval(subscribe);
         window.prksSync.subscribe((event) => {
-            const op = event && event.acknowledged && event.op;
+            // A relayed ACK is the server's answer too, received by the tab that sent it.
+            const ack = event && (event.acknowledged ? event : event.relayed);
+            const op = ack && ack.op;
             if (!op) return;
             if (op.operation === 'SET_WORK_RESEARCH_NOTE') {
                 log.push({ kind: 'ack', family: 'note', work: String(op.entity_id),
@@ -558,6 +560,59 @@ class ResearchJourneyFailureTests(_JourneyPage):
             postgres="SELECT status FROM prks.sync_operations WHERE operation_type = 'SET_WORK_RESEARCH_NOTE'")
         self.assertEqual([r["status"] for r in ledger], ["ACKNOWLEDGED"])
         self.assert_no_unproven_claim(self.log(tab))
+
+    def test_a_work_whose_pdf_is_saved_late_stays_available_offline(self):
+        server, page, context = self.start(service_workers="allow")
+        work_id = server.ids["work_a"]
+        o._wait_sw_active(page)
+        held = []
+        page.route("**/api/works/*/pdf",
+                   lambda route: held.append(route) if route.request.method == "POST" else route.fallback())
+        self.open_work(page, work_id)
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/pdf"), timeout=30000):
+            self.highlight(page, work_id)
+            o._wait_entity_cached(page, "work", work_id)
+        page.evaluate("() => 0")
+        require(held, "the PDF save was never held")
+        cached_at = o._cached_entity(page, "work", work_id)["cachedAt"]
+        page.unroute("**/api/works/*/pdf")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/pdf")):
+            for route in held:
+                route.fallback()
+        wait_for_async(
+            page,
+            """([id, before]) => createPrksOfflineStore().getEntity('work', id)
+                .then(row => !!row && row.cachedAt > before)""",
+            arg=[work_id, cached_at], timeout=15000,
+            message="the Work this page shows was dropped after its PDF save and never read again")
+
+    def test_a_note_another_tab_sends_is_shown_saved_in_the_tab_that_wrote_it(self):
+        server, page, context, work_id, ann_id = self.start_on_work()
+        other = context.new_page()
+        other.goto(page.url, wait_until="domcontentloaded")
+        other.wait_for_selector(".CodeMirror")
+        other.evaluate("""() => { window.__journeyRelease = null;
+            navigator.locks.request('prks-sync', () => new Promise(r => { window.__journeyRelease = r; })); }""")
+        other.wait_for_function("() => typeof window.__journeyRelease === 'function'")
+
+        note = self.linked_note(ann_id, "Written here, sent from the other tab.")
+        self.mark(page, "note sent elsewhere")
+        self.write_note(page, note)
+        page.locator(NOTE_STATUS, has_text="Waiting to sync").wait_for(timeout=10000)
+        other.evaluate("() => { window.__journeyRelease(); setTimeout(() => prksSync.wake(), 0); }")
+        self.wait_server_note(other, work_id, note)
+        page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        log = self.log(page)
+        self.assertTrue(self.claims(log[self.since(log, "note sent elsewhere"):], "note"))
+        self.assert_no_unproven_claim(log)
+
+        # The next edit builds on the revision the other tab's ACK named: it is not refused as stale.
+        other.close()
+        later = self.linked_note(ann_id, "Then revised in the tab that wrote it.")
+        self.write_note(page, later)
+        page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        self.assertEqual(self.server_note(server, work_id), later)
+        self.assert_no_unproven_claim(self.log(page))
 
     def test_a_conflicting_edit_from_a_second_tab_is_never_shown_as_saved(self):
         server, page, context, work_id, ann_id = self.start_on_work()

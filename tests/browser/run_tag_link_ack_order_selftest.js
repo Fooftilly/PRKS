@@ -254,6 +254,27 @@ async function droppedWorkIsRefilled() {
     for (let i = 0; i < 30 && !(await cache2.getEntity('work', 'X')); i += 1) await later();
     assert.equal(paths2.length, 2, 'the fenced refill reads again');
     assert.ok(await cache2.getEntity('work', 'X'), 'and the Work is cached');
+
+    /* The page saved the PDF of a Work it shows after a refill had cached
+     * it: the change drops the Work and re-reads it, so it stays offline. */
+    const cache3 = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+    const paths3 = [];
+    const offline3 = createPrksOfflineRuntime({ store: cache3, window: null,
+        prksRequest: async path => {
+            paths3.push(path);
+            return { ok: true, status: 200, json: async () => ({ id: 'X', title: 'Saved PDF', tags: [] }) };
+        } });
+    await cache3.putEntity('work', 'X', { id: 'X', title: 'Before', tags: [] });
+    offline3.markEntityChanged('work', 'X', { refill: true });
+    const title = async () => ((await cache3.getEntity('work', 'X')) || { value: {} }).value.title;
+    for (let i = 0; i < 20 && await title() !== 'Saved PDF'; i += 1) await later();
+    assert.deepEqual(paths3, ['/api/works/X'], 'the changed Work is re-read once');
+    assert.equal(await title(), 'Saved PDF', 'and cached as the server holds it');
+    await cache3.putEntity('work', 'Y', { id: 'Y', title: 'Before', tags: [] });
+    offline3.markEntityChanged('work', 'Y');
+    for (let i = 0; i < 5; i += 1) await later();
+    assert.deepEqual(paths3, ['/api/works/X'], 'a change without refill reads nothing');
+    assert.equal(await cache3.getEntity('work', 'Y'), null, 'and only drops the Work');
 }
 
 /* #1472 C3: an ACK revision is validated before the editor's

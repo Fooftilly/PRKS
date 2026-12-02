@@ -102,6 +102,15 @@
         function permanentlyHeld() {
             return PERMANENT.indexOf(held) !== -1;
         }
+        // Web Locks let one tab send another tab's row: the sender relays the
+        // server's acknowledgement, so the tab that made the change can learn
+        // it. It arrives as `relayed`, never as `acknowledged`: only an owner
+        // that proves the change is its own may take it.
+        if (deps.relay) {
+            deps.relay.subscribe(event => {
+                if (event && event.acknowledged && event.op && !permanentlyHeld()) emit({ relayed: event });
+            });
+        }
         // Another account signed in here, or this one signed out: nothing
         // more is sent from this page.
         if (deps.session && typeof deps.session.subscribe === 'function') {
@@ -437,7 +446,9 @@
                         // family whose ACK deliberately omits part of the
                         // result reconstructs it from the immutable envelope,
                         // and the coordinator needs to know nothing about that.
-                        emit({ acknowledged: data, operation: op.operation, op });
+                        const ack = { acknowledged: data, operation: op.operation, op };
+                        emit(ack);
+                        if (deps.relay) deps.relay.post(ack);
                         // Only now: the cache is reconciled and the live UI has
                         // seen the ACK, so nothing still needs this row.
                         await retire(op.op_id);
@@ -509,7 +520,28 @@
         subscribe(() => { observed = true; if (onObserved) onObserved(); });
         return () => observed && getState() === 'online';
     }
+    /* Acknowledgements between the tabs of one signed-in scope. A message
+     * names its scope's database; another scope's is ignored. */
+    function createAckRelay(scope) {
+        if (typeof root.BroadcastChannel !== 'function' || !scope || typeof scope.dbName !== 'function') return null;
+        let channel;
+        try { channel = new root.BroadcastChannel('prks-sync-acknowledged'); } catch (_) { return null; }
+        const database = () => Promise.resolve().then(() => scope.dbName('local')).catch(() => null);
+        return {
+            post(event) {
+                void database().then(db => { if (db) channel.postMessage({ db, event }); }).catch(() => {});
+            },
+            subscribe(fn) {
+                channel.addEventListener('message', message => {
+                    const data = message && message.data;
+                    if (!data || !data.db) return;
+                    void database().then(db => { if (db === data.db) fn(data.event); });
+                });
+            },
+        };
+    }
     root.createPrksSyncRuntime = createRuntime;
+    root.createPrksSyncAckRelay = createAckRelay;
     root.createPrksConnectivityGate = createConnectivityGate;
     if (!root.document) return;
     const store = root.createPrksLocalStore();
@@ -522,6 +554,7 @@
     const online = createConnectivityGate(root.prksOfflineRuntimeSubscribe,
         root.prksOfflineRuntimeState, () => { if (runtime) runtime.changed(); });
     runtime = createRuntime({ store, online, session: root.prksBrowserScope,
+        relay: createAckRelay(root.prksBrowserScope),
         request: (...args) => root.prksRequest(...args),
         reconcileWorkMerged: result => typeof root.prksOfflineReconcileMergedWork === 'function'
             ? root.prksOfflineReconcileMergedWork(result) : true,

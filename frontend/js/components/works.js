@@ -1502,17 +1502,19 @@ function initEasyMDE(ctx, work, ticket) {
     if (window.prksSync && typeof window.prksSync.subscribe === 'function') {
         workNotes.stopSync = window.prksSync.subscribe(function (event) {
             if (!event) return;
-            if (!event.acknowledged) {
+            /* Another tab may send this tab's note (#1599): its relayed ACK says saved here too. */
+            const ack = event.acknowledged ? event : event.relayed;
+            if (!ack) {
                 void prksCheckResearchNotesRefused(ctx, workNotes, notesGeneration).catch(function () {});
                 return;
             }
-            if (event.operation !== 'SET_WORK_RESEARCH_NOTE') return;
-            if (event.op && event.op.entity_id !== workNotes.workId) return;
+            if (ack.operation !== 'SET_WORK_RESEARCH_NOTE') return;
+            if (ack.op && ack.op.entity_id !== workNotes.workId) return;
             if (workNotes.drafting) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
             const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
             if (!statusEl) return;
-            const text = prksResearchNotesSyncEventStatus(ctx, workNotes, event);
+            const text = prksResearchNotesSyncEventStatus(ctx, workNotes, ack);
             if (text) statusEl.innerText = text;
         });
     }

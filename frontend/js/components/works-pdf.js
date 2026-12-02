@@ -2629,7 +2629,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             throw cowRemountFailed;
         }
         if (typeof prksOfflineMarkEntityChanged === 'function') {
-            prksOfflineMarkEntityChanged('work', workId);
+            prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
         if (typeof prksOfflineMarkPeopleChanged === 'function') {
             // Two independent effects on cached People: a Person's Work cards
@@ -2955,7 +2955,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         }
         runtime.acknowledgedAnnotationSetRevision = replaceGen;
         if (typeof prksOfflineMarkEntityChanged === 'function') {
-            prksOfflineMarkEntityChanged('work', workId);
+            prksOfflineMarkEntityChanged('work', workId, { refill: true });
         }
         if (!stillLive()) return;
         const persisted = await exportAndPersistPdfCopy(replaceGen);

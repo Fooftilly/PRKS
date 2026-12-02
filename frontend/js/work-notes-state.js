@@ -477,6 +477,18 @@
         return ack ? Object.assign({}, ack) : null;
     }
 
+    /* Another tab sent a Research Note: its ACK is this owner's only while
+     * the editor shows that body and holds nothing newer. A tab showing
+     * other text keeps its base, so its edit is still refused as stale. */
+    function showsAcknowledgedBody(ctx, event) {
+        const op = event.op;
+        if (!op || op.operation !== RESEARCH_OP) return false;
+        const notes = ctx.getResource && ctx.getResource('workNotes');
+        return !!(notes && notes.editor && typeof notes.editor.value === 'function' &&
+            String(notes.workId) === String(op.entity_id) && !notes.drafting && !notes.pendingSave &&
+            notes.editor.value() === noteText(op));
+    }
+
     const syncBoundOwners = new WeakSet();
 
     function bindSync(ctx) {
@@ -489,6 +501,7 @@
         }
         const stop = root.prksSync.subscribe(function (event) {
             if (event && event.acknowledged) acceptAck(ctx, event);
+            else if (event && event.relayed && showsAcknowledgedBody(ctx, event.relayed)) acceptAck(ctx, event.relayed);
             void refreshPending();
         });
         syncBoundOwners.add(ctx);
