@@ -710,6 +710,7 @@
   "tests.e2e.test_postgres_library_flows.ProcessingQueueTests.test_upload_preview_edit_import_and_remove": 6.798,
   "tests.e2e.test_postgres_library_flows.ResearchAckFenceTests.test_a_research_note_ack_is_pending_until_the_reindex_completes": 4.9,
   "tests.e2e.test_postgres_library_flows.RestoreRecoveryTests.test_a_restore_through_settings_undoes_later_changes_and_holds_queued_ones": 6.587,
+  "tests.e2e.test_postgres_library_flows.WorkMergeRedirectTests.test_a_merge_from_a_duplicate_warning_keeps_the_listed_work_and_the_old_link_opens_it": 4.49,
   "tests.e2e.test_progress_route_surface.*": 4.0,
   "tests.e2e.test_progress_route_surface.ProgressRouteSurfaceTests.test_main_progress_stays_mounted_when_secondary_navigates": 3.767,
   "tests.e2e.test_publishers_route_surface.*": 3.0,

@@ -750,10 +750,10 @@ interface PrksVueGlobals {
   prksSavedViewRecords?: import('./src/features/saved-views/records').SavedViewRecords
   /** Installed by the Vue Workspaces dialog (`features/workspaces/WorkspacesForm.vue`) for the palette. */
   prksOpenWorkspacesDialog?: () => void
-  /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail. */
+  /** Installed by the Vue merge dialog (`features/work-merge/WorkMergeForm.vue`) for Work detail and the Processing duplicate warning. */
   prksOpenWorkMerge?: (
     work: { id: string, title?: string },
-    options?: { returnFocus?: HTMLElement | null, opener?: { tabId?: string, owns: () => boolean } },
+    options?: import('./src/features/work-merge/model').MergeOpening,
   ) => void
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */

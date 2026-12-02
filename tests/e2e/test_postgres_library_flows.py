@@ -17,8 +17,9 @@ worker. They are deterministic: each waits on an observable state
 - Research-ACK fence: a Research Note's ACK carries ``research_refs`` and
   fences the cached Research Graph; the Concept the note now names lists the
   Work once the worker's ``research.reindex_work`` has run.
-- Work merge: after a merge through the API, opening the merged-away id
-  moves the route to the Work it was merged into.
+- Work merge: after a merge through the API, from Work detail, or from an
+  imported upload's duplicate warning, opening the merged-away id moves the
+  route to the Work it was merged into.
 - Metadata import (#1597): a small .bib file is previewed on the Processing
   page, its duplicate shown and kept out, and the chosen entries imported; a
   DOI lookup in the Work editor is reviewed, copied and saved. The lookup's
@@ -419,6 +420,42 @@ class WorkMergeRedirectTests(unittest.TestCase):
             return text.trim() !== '' && text.indexOf(t) !== -1;
         }""", arg=WORK_A_TITLE)
 
+
+    def test_a_merge_from_a_duplicate_warning_keeps_the_listed_work_and_the_old_link_opens_it(self):
+        server, page, context = _start(self, seed_library)
+        target = server.ids["work_a"]
+        page.wait_for_function("() => typeof window.prksOpenWorkMerge === 'function'")
+        page.evaluate("h => prksNavigate(h)", "#/processing-files")
+        page.locator("[data-processing-list]").wait_for()
+        page.locator("[data-processing-picker]").set_input_files(
+            [{"name": "dup-upload.pdf", "mimeType": "application/pdf", "buffer": MINIMAL_PDF.read_bytes()}])
+        note = page.locator('[data-processing-uploads] li[data-processing-upload-state="done"]', has_text="dup-upload.pdf")
+        note.locator('a[href="#/works/%s"]' % target).wait_for()
+        self.assertEqual(note.locator("[data-processing-merge-into]").count(), 0)
+
+        page.locator("[data-processing-item-id]", has_text="dup-upload.pdf").locator("[data-processing-import]").click()
+        imported = page.locator("[data-processing-imported] a", has_text="dup-upload.pdf")
+        imported.wait_for()
+        source = imported.get_attribute("href").rsplit("/", 1)[-1]
+        note.locator('[data-processing-merge-into="%s"]' % target).click()
+        page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
+        summary = page.locator('[data-prks-role="work-merge-summary"]')
+        summary.wait_for()
+        self.assertIn(WORK_A_TITLE, summary.inner_text())
+        self.assertEqual(page.locator("#work-merge-target-search").input_value(), WORK_A_TITLE)
+        for decision in page.locator("#work-merge-modal fieldset[data-merge-choice]").all():
+            decision.locator('input[value="target"]').check()
+        page.locator("#work-merge-confirm-btn:not([disabled])").click()
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("() => document.getElementById('work-merge-modal').classList.contains('hidden')")
+
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", source)
+        page.wait_for_function("id => location.hash === '#/works/' + encodeURIComponent(id)", arg=target)
+        page.wait_for_function("""t => {
+            const root = prksGetFocusedTabContext().root;
+            const text = root ? root.innerText : '';
+            return text.trim() !== '' && text.indexOf(t) !== -1;
+        }""", arg=WORK_A_TITLE)
 
     def test_a_merge_dialog_whose_tab_went_back_sends_nothing(self):
         server, page, context = _start(self, seed_library)

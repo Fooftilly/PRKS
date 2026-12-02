@@ -97,4 +97,44 @@ describe('Processing queue page', () => {
     expect(update).toHaveBeenCalledWith('a', 1, expect.objectContaining({ title: 'Typed here' }))
     wrapper.unmount()
   })
+
+  it('offers to merge the imported file into each Work its upload duplicates', async () => {
+    const duplicates = { items: [], works: [{ id: 'W-OLD', title: 'Old copy' }], more_items: false, more_works: false }
+    const api = {
+      list: vi.fn(async () => ({ items: [], nextCursor: null })),
+      upload: vi.fn(async () => ({ item: processingItemRow({ id: 'a', original_filename: 'a.pdf' }), created: true, duplicates })),
+      update: vi.fn(),
+      remove: vi.fn(),
+      importOne: vi.fn(async (id: string): Promise<ProcessingItemImported> => ({ itemId: id, workId: 'W-NEW', created: true })),
+      importMany: vi.fn(),
+    } as unknown as ProcessingQueueApi
+    const open = vi.fn()
+    window.prksOpenWorkMerge = open
+    const opener = { tabId: 'tab-1', owns: () => true }
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, {
+      props: { queue, folders: [], docTypes: [], opener },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await queue.upload([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })])
+    await flushPromises()
+    const note = () => wrapper.find('[data-processing-upload-state="done"]')
+    expect(note().find('a[href="#/works/W-OLD"]').text()).toBe('Old copy')
+    // Not imported yet: no Work exists to merge away.
+    expect(note().find('[data-processing-merge-into]').exists()).toBe(false)
+
+    await queue.importOne('a')
+    await flushPromises()
+    const merge = note().find('[data-processing-merge-into="W-OLD"]')
+    expect(merge.attributes('aria-label')).toBe('Merge the imported file into Old copy')
+    await merge.trigger('click')
+    expect(open).toHaveBeenCalledWith({ id: 'W-NEW' }, {
+      target: { id: 'W-OLD', title: 'Old copy' },
+      returnFocus: merge.element,
+      opener,
+    })
+    delete window.prksOpenWorkMerge
+    wrapper.unmount()
+  })
 })

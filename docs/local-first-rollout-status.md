@@ -102,8 +102,9 @@ the server — not a claim that the rest of PRKS is read-only offline.
   changes only the open form; the form's own save is the write.
 * **Publishers vocabulary.** `#/publishers` create/delete/aliases are
   connection-required; the route refuses offline.
-* **Merging one file into another (#1596).** Work detail's **Merge into…**
-  dialog reads `POST /api/works/:id/merge-preview` and then calls
+* **Merging one file into another (#1596).** The **Merge into…** dialog
+  (Work detail, and an imported upload's duplicate warning) reads
+  `POST /api/works/:id/merge-preview` and then calls
   `POST /api/works/:id/merge` with the preview's `plan_token`. Both need a
   connection. The browser has no durable `MERGE_WORKS` family yet. After a
   merge, every pending operation that names the merged file is refused

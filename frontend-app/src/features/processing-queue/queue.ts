@@ -73,6 +73,8 @@ export interface ProcessingUploadNote {
   /** Bytes sent so far, as a whole percentage. */
   percent: number
   message: string
+  /** The queue item the upload became, once the queue answered. */
+  itemId: string | null
   duplicates: ProcessingDuplicates | null
 }
 
@@ -266,7 +268,7 @@ export class ProcessingQueue {
     // updating its own notes, never the new batch's rows.
     if (!this.state.uploading) this.state.uploads = []
     for (const file of files) {
-      this.state.uploads.push({ filename: file.name, state: 'sending', percent: 0, message: '', duplicates: null })
+      this.state.uploads.push({ filename: file.name, state: 'sending', percent: 0, message: '', itemId: null, duplicates: null })
       // The reactive proxy of this file's note, so progress repaints and stays on this row.
       const own = this.state.uploads[this.state.uploads.length - 1]
       const note = () => own
@@ -286,6 +288,7 @@ export class ProcessingQueue {
           state: 'done',
           percent: 100,
           message: uploaded.created ? 'Added to the queue.' : 'Already in the queue.',
+          itemId: uploaded.item.id,
           duplicates: hasDup ? dup : null,
         })
       } catch (error) {
