@@ -72,11 +72,13 @@ class BibtexTests(unittest.TestCase):
                                  stored.split(",")[0] if "," in stored else stored.rpartition(" ")[2])
 
     def test_an_author_list_author_text_cannot_hold_is_skipped(self) -> None:
-        # author_text holds "Family, Given" names: CSL would cite "World Health" "Organization",
-        # or the given name "Jr, John".
+        # author_text holds "Family, Given" names split at the first comma: CSL would cite
+        # "World Health" "Organization", the given name "Jr, John", or the family name "Smith"
+        # of {Smith, Jones}.
         for author in ("{World Health Organization}", "Doe, Jane and {World Health Organization}",
                        "{{World Health Organization}}", "Smith, Jr, John", "Doe, Jane and Smith, Jr., John",
-                       "{Doe; Roe}, Jane", "{A, B} {C D}"):
+                       "{Doe; Roe}, Jane", "{A, B} {C D}", "{Smith, Jones}, Jane", "{Smith, Jr}, John",
+                       "Jane {Smith, Jones}", "Jane {Smith,Jones}", "Doe, {Jane, Ann}"):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{who, title = {Report}, author = {%s}}" % author))
                 self.assertEqual(entry.fields, {"title": "Report", "doc_type": "book"})
@@ -84,11 +86,13 @@ class BibtexTests(unittest.TestCase):
                 self.assertNotIn("author", format_csl("W", entry.fields, [], video=False))
                 self.assertNotIn("author =", format_bibtex(entry.fields, [], {}, video=False))
         for author, stored in (("{Aristotle}", "Aristotle"), ("{\\'E}mile Zola", "\u00c9mile Zola"),
-                               ("Smith {and} Sons", "Smith and Sons"),
-                               ("{Smith, Jr}, John", "Smith, Jr, John")):
+                               ("Smith {and} Sons", "Smith and Sons"), ("{Smith Jones}, Jane", "Smith Jones, Jane")):
             with self.subTest(author=author):
                 entry = only(parse_bibtex("@book{k, title = {T}, author = {%s}}" % author))
                 self.assertEqual(entry.fields["author_text"], stored)
+        credit = format_csl("W", only(parse_bibtex("@book{k, title={T}, author={{Smith Jones}, Jane}}")).fields,
+                            [], video=False)["author"]
+        self.assertEqual(credit, [{"family": "Smith Jones", "given": "Jane"}])
 
     def test_a_braced_family_name_of_several_words_is_stored_family_first(self) -> None:
         # author_text splits "Given Family" at the last space, so CSL would cite family "M\u00e1rquez".
@@ -281,6 +285,14 @@ class RisTests(unittest.TestCase):
             "urldate": "2024-01-02", "abstract": "An abstract wrapped here.", "doc_type": "article",
         })
         self.assertEqual(entry.skipped, ("JO", "KW", "SN", "UR"))
+
+    def test_a_name_or_place_holding_a_semicolon_is_skipped(self) -> None:
+        # author_text and location are "; " lists, so the value would read as two names.
+        entry = only(parse_ris("TY  - RPRT\nTI  - T\nAU  - Research; Development Institute,\nAU  - Doe, Jane\n"
+                               "CY  - Paris; Texas\nCY  - London\nER  -\n"))
+        self.assertEqual((entry.fields["author_text"], entry.fields["location"]), ("Doe, Jane", "London"))
+        self.assertEqual(entry.skipped, ("AU", "CY"))
+        self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"], [{"family": "Doe", "given": "Jane"}])
 
     def test_authors_and_places_keep_their_order_across_tags(self) -> None:
         entry = only(parse_ris("TY  - GEN\nTI  - T\nAU  - One\nA1  - Two\nAU  - Three\n"

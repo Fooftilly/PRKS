@@ -351,29 +351,32 @@ def _bib_names(raw: str) -> Optional[list[str]]:
 
 
 def _bib_name(raw: str) -> Optional[str]:
-    """One BibTeX name as ``author_text`` holds it, which reads ``Family, Given`` or
-    splits ``Given Family`` at the last space. None for a corporate name, a suffix
-    part, a ``;``, or a family name whose given names hold a comma.
+    """One BibTeX name as ``author_text`` holds it, which reads ``Family, Given`` at its
+    first comma or splits ``Given Family`` at the last space. None for a corporate name,
+    a suffix part, a ``;``, or a name part that holds a comma of its own (``{Smith, Jones}``).
 
     In ``First von Last`` the family name starts at the first lowercase word
     (``Johannes Diderik van der Waals``), so it is stored as ``von Last, First``."""
     raw = raw.strip()
     text = _tex_text(raw, keep_paragraphs=False)
-    if ";" in text or _top_level_commas(raw) > 1:
+    commas = _top_level_commas(raw)
+    if ";" in text or len(commas) > 1:
         return None
-    if _top_level_commas(raw):
-        return text
+    if commas:
+        parts = (raw[:commas[0]], raw[commas[0] + 1:])
+        return None if any("," in _tex_text(part, keep_paragraphs=False) for part in parts) else text
     words = _top_level_words(raw)
     if not words:
         return ""
     if len(words) == 1:
-        return None if _group_end(raw, 0) == len(raw) - 1 and " " in text else text
+        corporate = _group_end(raw, 0) == len(raw) - 1 and " " in text
+        return None if corporate or "," in text else text
     von = next((n for n, word in enumerate(words[:-1]) if _lowercase_word(word)), len(words) - 1)
     family = _tex_text(" ".join(words[von:]), keep_paragraphs=False)
-    if von == 0 or " " not in family:
-        return text
     given = _tex_text(" ".join(words[:von]), keep_paragraphs=False)
-    return None if "," in given else f"{family}, {given}"
+    if "," in family or "," in given:
+        return None
+    return text if von == 0 or " " not in family else f"{family}, {given}"
 
 
 def _lowercase_word(word: str) -> bool:
@@ -404,16 +407,18 @@ def _top_level_words(raw: str) -> list[str]:
     return words
 
 
-def _top_level_commas(raw: str) -> int:
-    depth = count = i = 0
+def _top_level_commas(raw: str) -> list[int]:
+    depth = i = 0
+    commas: list[int] = []
     while i < len(raw):
         if raw[i] == "\\":
             i += 2
             continue
         depth += {"{": 1, "}": -1}.get(raw[i], 0)
-        count += raw[i] == "," and depth == 0
+        if raw[i] == "," and depth == 0:
+            commas.append(i)
         i += 1
-    return count
+    return commas
 
 
 def _tex_list(raw: str, *, names: bool) -> list[str]:
@@ -831,8 +836,11 @@ def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
                     skipped.append(tag)
         return chosen
 
-    authors = [value for tag, value in entry.tags if tag in ("AU", "A1")]
-    places = [value for tag, value in entry.tags if tag in ("CY", "PP")]
+    # author_text and location are "; " lists: a value holding ";" would read as several.
+    listed = [(tag, value) for tag, value in entry.tags if tag in ("AU", "A1", "CY", "PP")]
+    skipped.extend(tag for tag, value in listed if ";" in value)
+    authors = [value for tag, value in listed if tag in ("AU", "A1") and ";" not in value]
+    places = [value for tag, value in listed if tag in ("CY", "PP") and ";" not in value]
     for tag in ("AU", "A1", "CY", "PP"):
         values.pop(tag, None)
     key = single("ID")
