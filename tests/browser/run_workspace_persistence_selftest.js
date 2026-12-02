@@ -1326,10 +1326,19 @@ async function run() {
     assertEq('the retry wrote the live layout', JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/people');
     diskFull = true;
     diskLive = liveA;
-    assertEq('a link whose layout cannot be written is refused', pageDisk.prksSetActiveNamedWorkspace(wsB), false);
-    assertEq('a refused link stays unlinked', pageDisk.prksActiveNamedWorkspaceId(), null);
+    const bBeforeCommit = store.getItem(PREFIX + wsB);
+    assertEq('a commit whose autosave fails still links in memory', pageDisk.prksSetActiveNamedWorkspace(wsB), true);
+    assertEq('the open workspace is the committed one', pageDisk.prksActiveNamedWorkspaceId(), wsB);
+    const beforeDiskRecovery = page();
+    beforeDiskRecovery.prksLoadWorkspaceSnapshot();
+    assertEq('a fresh page gets no link beside an older layout', beforeDiskRecovery.prksActiveNamedWorkspaceId(), null);
+    assertEq('the next switch waits for the committed layout to be saved', pageDisk.prksSetActiveNamedWorkspace(null), false);
+    assertEq('the committed workspace is untouched while storage is full', store.getItem(PREFIX + wsB), bBeforeCommit);
     diskFull = false;
-    assertEq('a link after recovery succeeds', pageDisk.prksSetActiveNamedWorkspace(wsB), true);
+    pageDisk.prksScheduleWorkspacePersistence(liveA);
+    pageDisk.prksFlushWorkspacePersistence();
+    assertEq('an edit after recovery saves into the committed workspace',
+        JSON.parse(store.getItem(PREFIX + wsB)).workspace.tabs[0].route, '#/folders');
     const afterRecovery = page();
     assertEq('a fresh page restores the committed layout', afterRecovery.prksLoadWorkspaceSnapshot().tabs[0].route, '#/folders');
     assertEq('a fresh page links the committed workspace', afterRecovery.prksActiveNamedWorkspaceId(), wsB);

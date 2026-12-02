@@ -215,7 +215,9 @@
     }
 
     function writeSnapshot(state) {
-        if (persistDisabled) return;
+        /* While a workspace is linked, each change retries a failed write so recovered storage saves it again. */
+        if (persistDisabled && !activeId) return;
+        persistDisabled = false;
         const store = getStorage();
         if (!store) {
             persistDisabled = true;
@@ -307,7 +309,7 @@
     }
 
     function prksScheduleWorkspacePersistence(state) {
-        if (persistDisabled) return;
+        if (persistDisabled && !activeId) return;
         pendingState = state;
         clearTimer();
         const delay = DEBOUNCE_MS;
@@ -460,6 +462,11 @@
         prksFlushWorkspacePersistence();
         const linked = prksActiveNamedWorkspaceId();
         if (!linked) return true;
+        if (persistDisabled && typeof root.prksWorkspaceSnapshot === 'function') {
+            try {
+                writeSnapshot(root.prksWorkspaceSnapshot());
+            } catch (_e) {}
+        }
         /* After a failed autosave write, only the live layout tells what the open workspace holds. */
         if (activeStale || persistDisabled) {
             let layout = liveLayout();
@@ -487,10 +494,11 @@
                     writeSnapshot(live);
                 } catch (_e) {}
             }
-            /* A link beside an autosave that is not the open layout would send that layout into the workspace. */
-            if (persistDisabled) return false;
         }
+        const unsaved = !!id && persistDisabled;
         setActive(store, id);
+        /* The link stays in memory only; the workspace must receive the live layout before another replaces it. */
+        if (unsaved) activeStale = true;
         return true;
     }
 
