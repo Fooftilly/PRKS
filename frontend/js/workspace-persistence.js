@@ -193,6 +193,7 @@
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
+            if (namedState(store, link.id) === 'ended') return null;
             activeStale = link.owed === true;
             owedPublished = activeStale;
             return link.id;
@@ -274,6 +275,7 @@
 
     /* Another tab may have saved since: only a layout this page still owes replaces its save. */
     function retryOwed(store, text, layout) {
+        activeRecord(store);
         debtStands(store);
         if (linkUnsaved) {
             try {
@@ -382,24 +384,39 @@
         return shape(a) === shape(b);
     }
 
-    function saveToActive(store, layout) {
-        const id = prksActiveNamedWorkspaceId();
-        if (!id) return;
+    /* A damaged value counts as open: it stays linked but is never overwritten. */
+    function namedState(store, id) {
         const key = namedKey(id);
         const record = readNamedRaw(store, key);
-        if (!record) {
-            let present = true;
-            try {
-                present = store.getItem(key) != null;
-            } catch (_e) {}
-            /* A damaged value stays in place and is not overwritten; a deleted one ends the link. */
-            if (!present) setActive(store, null);
-            return;
+        if (record) return record.archived ? 'ended' : record;
+        try {
+            return store.getItem(key) == null ? 'ended' : 'damaged';
+        } catch (_e) {
+            return 'damaged';
         }
-        if (record.archived) {
-            setActive(store, null);
-            return;
-        }
+    }
+
+    /* An archived or deleted workspace ends every tab's link to it, whoever wrote the layout. */
+    function endLinksTo(store, id) {
+        if (prksActiveNamedWorkspaceId() === id) setActive(store, null);
+        try {
+            const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
+            if (link && link.id === id) store.removeItem(ACTIVE_KEY);
+        } catch (_e) {}
+    }
+
+    /** The active workspace record, or null after ending a link to an archived or deleted one. */
+    function activeRecord(store) {
+        const id = prksActiveNamedWorkspaceId();
+        if (!id) return null;
+        const state = namedState(store, id);
+        if (state === 'ended') endLinksTo(store, id);
+        return typeof state === 'object' ? state : null;
+    }
+
+    function saveToActive(store, layout) {
+        const record = activeRecord(store);
+        if (!record) return;
         const was = activeStale;
         activeStale = !sameLayout(record.workspace, layout) &&
             !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
@@ -757,7 +774,7 @@
         } catch (_e) {
             return { ok: false, error: 'write_failed' };
         }
-        if (prksActiveNamedWorkspaceId() === id) setActive(opened.store, null);
+        endLinksTo(opened.store, id);
         notifyNamed();
         return { ok: true };
     }
@@ -773,7 +790,7 @@
             opened.store,
             model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived)
         );
-        if (result.ok && archived && prksActiveNamedWorkspaceId() === id) setActive(opened.store, null);
+        if (result.ok && archived) endLinksTo(opened.store, id);
         return result;
     }
 

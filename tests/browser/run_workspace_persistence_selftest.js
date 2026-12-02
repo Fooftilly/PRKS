@@ -1734,6 +1734,30 @@ async function run() {
     pageKeep.prksSetActiveNamedWorkspace(null);
     pageKeep.prksDeleteNamedWorkspace(keepB.workspace.id);
 
+    /* Archiving or deleting a workspace ends every tab's link to it. */
+    for (const end of ['archive', 'delete']) {
+        const pageEndA = page();
+        pageEndA.prksLoadWorkspaceSnapshot();
+        pageEndA.prksScheduleWorkspacePersistence(liveB);
+        pageEndA.prksFlushWorkspacePersistence();
+        const ended = pageEndA.prksSaveNamedWorkspace('End ' + end, liveB);
+        const pageEndB = page();
+        pageEndB.prksLoadWorkspaceSnapshot();
+        pageEndB.prksScheduleWorkspacePersistence(liveC);
+        pageEndB.prksFlushWorkspacePersistence();
+        const done = end === 'archive'
+            ? pageEndA.prksSetNamedWorkspaceArchived(ended.workspace.id, true)
+            : pageEndA.prksDeleteNamedWorkspace(ended.workspace.id);
+        assert(end + ' in the first tab ok', done.ok);
+        const afterEnd = page();
+        afterEnd.prksLoadWorkspaceSnapshot();
+        assertEq(end + ' ends the link another tab stored', afterEnd.prksActiveNamedWorkspaceId(), null);
+        pageEndB.prksScheduleWorkspacePersistence(liveC);
+        pageEndB.prksFlushWorkspacePersistence();
+        assertEq(end + ' ends the link in the other open tab', pageEndB.prksActiveNamedWorkspaceId(), null);
+        if (end === 'archive') pageEndA.prksDeleteNamedWorkspace(ended.workspace.id);
+    }
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
