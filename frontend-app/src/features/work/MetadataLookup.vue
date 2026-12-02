@@ -92,6 +92,7 @@ function toggle(field: LookupField, on: boolean): void {
 }
 
 function apply(): void {
+  if (props.disabled) return
   const values: Partial<Record<LookupField, string>> = {}
   for (const row of rows.value) if (chosen.value.has(row.field)) values[row.field] = row.found
   emit('apply', values)
@@ -132,7 +133,7 @@ onBeforeUnmount(() => controller?.abort())
       <ul class="prks-metadata-lookup__rows">
         <li v-for="row in rows" :key="row.field" class="prks-metadata-lookup__row" :data-metadata-lookup-field="row.field">
           <label class="prks-metadata-lookup__choice">
-            <input type="checkbox" :checked="chosen.has(row.field)" @change="toggle(row.field, ($event.target as HTMLInputElement).checked)">
+            <input type="checkbox" :checked="chosen.has(row.field)" :disabled="disabled" @change="toggle(row.field, ($event.target as HTMLInputElement).checked)">
             <span class="prks-metadata-lookup__name">{{ row.label }}</span>
           </label>
           <span class="prks-metadata-lookup__found">{{ row.found }}</span>
@@ -140,7 +141,7 @@ onBeforeUnmount(() => controller?.abort())
         </li>
       </ul>
       <div class="prks-form-actions form-actions">
-        <PrksButton variant="primary" size="sm" :disabled="!chosen.size" data-metadata-lookup-apply @click="apply">Copy {{ chosen.size }} {{ chosen.size === 1 ? 'field' : 'fields' }}</PrksButton>
+        <PrksButton variant="primary" size="sm" :disabled="disabled || !chosen.size" data-metadata-lookup-apply @click="apply">Copy {{ chosen.size }} {{ chosen.size === 1 ? 'field' : 'fields' }}</PrksButton>
         <PrksButton size="sm" data-metadata-lookup-discard @click="close">Discard</PrksButton>
       </div>
     </div>
