@@ -237,6 +237,12 @@ describe('named workspaces', () => {
     expect('archived' in makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1)).toBe(false)
   })
 
+  it('round-trips the archive count and omits it at zero', () => {
+    const counted = makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1, false, 2)
+    expect(parseNamedWorkspace(JSON.parse(JSON.stringify(counted)))).toEqual({ ok: true, value: counted })
+    expect('archives' in makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1)).toBe(false)
+  })
+
   it.each([
     ['a bad id', { id: 'nope' }],
     ['an empty name', { name: '  ' }],
@@ -247,6 +253,8 @@ describe('named workspaces', () => {
     ['a malformed workspace', { workspace: { version: 1 } }],
     ['a false archived flag', { archived: false }],
     ['a string archived flag', { archived: 'yes' }],
+    ['a zero archive count', { archives: 0 }],
+    ['a fractional archive count', { archives: 1.5 }],
   ])('refuses %s', (_label, patch) => {
     const raw = { ...makeNamedWorkspace('ws-abc123', 'Thesis', parsed(), 1), ...patch }
     expect(parseNamedWorkspace(raw)).toEqual({ ok: false, reason: 'malformed' })

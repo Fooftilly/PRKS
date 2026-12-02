@@ -106,6 +106,34 @@ describe('switchToNamedWorkspace', () => {
     expect(d.active).toEqual(['ws-before', null, 'ws-before'])
   })
 
+  it('asks to restore only the unlinked workspace when the switch is refused', async () => {
+    const calls: [string | null, boolean | undefined][] = []
+    const d = deps({
+      apply: async () => false,
+      setActive: (id, restore) => {
+        calls.push([id, restore])
+        return true
+      },
+    })
+    await switchToNamedWorkspace('ws-abcd12', d)
+    expect(calls).toEqual([
+      [null, undefined],
+      ['ws-before', true],
+    ])
+  })
+
+  it('links the opened workspace without the restore flag', async () => {
+    const calls: [string | null, boolean | undefined][] = []
+    const d = deps({
+      setActive: (id, restore) => {
+        calls.push([id, restore])
+        return true
+      },
+    })
+    await switchToNamedWorkspace('ws-abcd12', d)
+    expect(calls.at(-1)).toEqual(['ws-abcd12', undefined])
+  })
+
   it('opens nothing while the open workspace holds changes it could not save', async () => {
     const apply = vi.fn(async () => true)
     const d = deps({ apply, setActive: () => false })

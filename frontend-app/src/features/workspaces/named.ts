@@ -30,6 +30,7 @@ export type NamedWorkspaceError =
   | 'not_persistable'
   | 'unavailable'
   | 'write_failed'
+  | 'archived'
 
 export type NamedWorkspaceWrite =
   | { readonly ok: true; readonly workspace?: NamedWorkspaceSummary }
@@ -57,8 +58,11 @@ export interface SwitchDeps {
   readonly apply: (layout: PersistedWorkspace, current: () => boolean, committed: () => void) => Promise<boolean>
   readonly notice: (message: string) => void
   readonly activeId: () => string | null
-  /** Pending changes go to the previous active workspace first; false, with nothing changed, when they could not be saved. */
-  readonly setActive: (id: string | null) => boolean
+  /**
+   * Pending changes go to the previous active workspace first; false, with nothing changed, when they could not be saved.
+   * `restore` relinks the workspace unlinked last only while it is unchanged by archiving; otherwise it links none.
+   */
+  readonly setActive: (id: string | null, restore?: boolean) => boolean
 }
 
 export type SwitchOutcome =
@@ -119,7 +123,7 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       (await window.prksWorkspaceApplyLayout?.(layout, current, committed)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
     activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
-    setActive: (id) => window.prksSetActiveNamedWorkspace?.(id) ?? true,
+    setActive: (id, restore) => window.prksSetActiveNamedWorkspace?.(id, restore ? { restore } : undefined) ?? true,
   }
 }
 
@@ -137,6 +141,8 @@ export function namedWorkspaceErrorMessage(error: NamedWorkspaceError, name = ''
       return 'Workspaces can’t be saved because this browser blocks local storage.'
     case 'write_failed':
       return 'The workspace was not saved. The browser’s local storage may be full.'
+    case 'archived':
+      return 'That workspace is archived. Restore it first.'
   }
 }
 
@@ -174,7 +180,8 @@ let activeBeforeSwitch: string | null | undefined
 /** Only the latest switch settles the link: to its workspace, or back to the one before. */
 function settleActive(deps: SwitchDeps, id?: string): void {
   if (activeBeforeSwitch === undefined) return
-  deps.setActive(id ?? activeBeforeSwitch)
+  if (id) deps.setActive(id)
+  else deps.setActive(activeBeforeSwitch, true)
   activeBeforeSwitch = undefined
 }
 

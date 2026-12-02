@@ -60,7 +60,7 @@ interface PrksClassicGlobals {
     archived: boolean,
   ) => import('./src/features/workspaces/named').NamedWorkspaceWrite
   prksActiveNamedWorkspaceId?: () => string | null
-  prksSetActiveNamedWorkspace?: (id: string | null) => boolean
+  prksSetActiveNamedWorkspace?: (id: string | null, options?: { restore?: boolean }) => boolean
   /** `api.js`: the routes whose record the server reports deleted. */
   prksWorkspaceMissingRoutes?: (routes: string[]) => Promise<string[]>
   /** `workspace-tabs.js`: replaces the open layout after the leave checks; false when refused. */

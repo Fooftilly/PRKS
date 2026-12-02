@@ -1805,6 +1805,98 @@ async function run() {
     assertEq('the other tab is no longer linked', pageRestB.prksActiveNamedWorkspaceId(), null);
     pageRestA.prksDeleteNamedWorkspace(rest.workspace.id);
 
+    /* An archive whose link removal fails still ends the link, also after restore and reload. */
+    const pageGenA = page();
+    let genFull = false;
+    const genStore = Object.create(store);
+    genStore.removeItem = function (k) {
+        if (genFull && k === persist.PRKS_ACTIVE_WORKSPACE_KEY) throw new Error('quota');
+        return store.removeItem(k);
+    };
+    pageGenA.localStorage = genStore;
+    pageGenA.prksLoadWorkspaceSnapshot();
+    pageGenA.prksScheduleWorkspacePersistence(liveB);
+    pageGenA.prksFlushWorkspacePersistence();
+    const gen = pageGenA.prksSaveNamedWorkspace('Generation', liveB);
+    const genId = gen.workspace.id;
+    pageGenA.prksSetActiveNamedWorkspace(null);
+    const pageGenB = page();
+    pageGenB.prksLoadWorkspaceSnapshot();
+    pageGenB.prksSetActiveNamedWorkspace(genId);
+    pageGenB.prksScheduleWorkspacePersistence(liveC);
+    pageGenB.prksFlushWorkspacePersistence();
+    const genSaved = store.getItem(PREFIX + genId);
+    genFull = true;
+    assert('archive with a failing link removal ok', pageGenA.prksSetNamedWorkspaceArchived(genId, true).ok);
+    genFull = false;
+    assertEq('the stale link is still stored', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).id, genId);
+    assert('restore ok', pageGenA.prksSetNamedWorkspaceArchived(genId, false).ok);
+    const pageGenC = page();
+    pageGenC.prksLoadWorkspaceSnapshot();
+    assertEq('a new page rejects a link from before the archive', pageGenC.prksActiveNamedWorkspaceId(), null);
+    const liveG = JSON.parse(JSON.stringify(liveC));
+    liveG.tabs[0].title = 'After stale restore';
+    pageGenB.prksScheduleWorkspacePersistence(liveG);
+    pageGenB.prksFlushWorkspacePersistence();
+    assertEq('the old link does not overwrite the restored workspace',
+        JSON.parse(store.getItem(PREFIX + genId)).workspace.tabs[0].title, JSON.parse(genSaved).workspace.tabs[0].title);
+    assertEq('the old link is not republished', pageGenB.prksActiveNamedWorkspaceId(), null);
+
+    /* An explicit Update after archive and restore elsewhere links the workspace again. */
+    pageGenB.prksSetActiveNamedWorkspace(genId);
+    assert('archive again ok', pageGenA.prksSetNamedWorkspaceArchived(genId, true).ok);
+    assert('restore again ok', pageGenA.prksSetNamedWorkspaceArchived(genId, false).ok);
+    assert('update after restore ok', pageGenB.prksSaveNamedWorkspace('', liveG, { id: genId }).ok);
+    assertEq('update relinks the restored workspace', pageGenB.prksActiveNamedWorkspaceId(), genId);
+    const liveH = JSON.parse(JSON.stringify(liveG));
+    liveH.tabs[0].title = 'After update';
+    pageGenB.prksScheduleWorkspacePersistence(liveH);
+    pageGenB.prksFlushWorkspacePersistence();
+    assertEq('the next edit saves into the updated workspace',
+        JSON.parse(store.getItem(PREFIX + genId)).workspace.tabs[0].title, 'After update');
+
+    /* An explicit Open after archive and restore elsewhere does not see the workspace as already open. */
+    assert('archive a third time ok', pageGenA.prksSetNamedWorkspaceArchived(genId, true).ok);
+    assert('restore a third time ok', pageGenA.prksSetNamedWorkspaceArchived(genId, false).ok);
+    assertEq('the expired link reads as none', pageGenB.prksActiveNamedWorkspaceId(), null);
+    pageGenB.prksSetActiveNamedWorkspace(genId);
+    assertEq('opening links the restored workspace', pageGenB.prksActiveNamedWorkspaceId(), genId);
+
+    /* Update refuses an archived workspace and leaves it archived. */
+    assert('archive before update ok', pageGenA.prksSetNamedWorkspaceArchived(genId, true).ok);
+    const staleUpdate = pageGenB.prksSaveNamedWorkspace('', liveH, { id: genId });
+    assertEq('update of an archived workspace is refused', staleUpdate.error, 'archived');
+    assert('the workspace stays archived', JSON.parse(store.getItem(PREFIX + genId)).archived === true);
+    assertEq('the refused update links nothing', pageGenB.prksActiveNamedWorkspaceId(), null);
+
+    /* A cancelled switch relinks the workspace it unlinked only while archiving left it alone. */
+    assert('restore before switch ok', pageGenA.prksSetNamedWorkspaceArchived(genId, false).ok);
+    pageGenB.prksSetActiveNamedWorkspace(genId);
+    pageGenB.prksSetActiveNamedWorkspace(null);
+    pageGenB.prksSetActiveNamedWorkspace(genId, { restore: true });
+    assertEq('a cancelled switch relinks an unchanged workspace', pageGenB.prksActiveNamedWorkspaceId(), genId);
+    pageGenB.prksSetActiveNamedWorkspace(null);
+    pageGenB.prksSetActiveNamedWorkspace(null);
+    pageGenB.prksSetActiveNamedWorkspace(genId, { restore: true });
+    assertEq('overlapping switches keep the workspace to relink', pageGenB.prksActiveNamedWorkspaceId(), genId);
+    pageGenB.prksSetActiveNamedWorkspace(null);
+    assert('archive during switch ok', pageGenA.prksSetNamedWorkspaceArchived(genId, true).ok);
+    assert('restore during switch ok', pageGenA.prksSetNamedWorkspaceArchived(genId, false).ok);
+    pageGenB.prksSetActiveNamedWorkspace(genId, { restore: true });
+    assertEq('a cancelled switch does not relink a workspace archived and restored meanwhile', pageGenB.prksActiveNamedWorkspaceId(), null);
+    const genBefore = store.getItem(PREFIX + genId);
+    const liveI = JSON.parse(JSON.stringify(liveH));
+    liveI.tabs[0].title = 'After cancelled switch';
+    pageGenB.prksScheduleWorkspacePersistence(liveI);
+    pageGenB.prksFlushWorkspacePersistence();
+    assertEq('the restored workspace keeps its layout', store.getItem(PREFIX + genId), genBefore);
+    pageGenB.prksSetActiveNamedWorkspace(genId);
+    pageGenB.prksSetActiveNamedWorkspace(null);
+    assert('archive during the second switch ok', pageGenA.prksSetNamedWorkspaceArchived(genId, true).ok);
+    pageGenB.prksSetActiveNamedWorkspace(genId, { restore: true });
+    assertEq('a cancelled switch does not relink an archived workspace', pageGenB.prksActiveNamedWorkspaceId(), null);
+    pageGenA.prksDeleteNamedWorkspace(genId);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

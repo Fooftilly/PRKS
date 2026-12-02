@@ -15,8 +15,6 @@
     const STORAGE_KEY = 'prks.workspace.v1';
     const NAMED_KEY_PREFIX = 'prks.workspace.named.v1:';
     const ACTIVE_KEY = 'prks.workspace.active.v1';
-    /* Counts archives per workspace id; a tab linked before an archive stays unlinked after Restore. */
-    const ENDED_KEY = 'prks.workspace.ended.v1';
     const DEBOUNCE_MS = 200;
 
     function loadWorkspaceModel() {
@@ -36,7 +34,10 @@
     let pagehideBound = false;
     let activeLoaded = false;
     let activeId = null;
+    /* The workspace's archive count when this tab linked it; a later archive ends the link, even after Restore. */
     let activeEnded = 0;
+    /* The link a switch set aside, so a refused switch can return to it while it is still valid. */
+    let setAside = null;
     /* The active workspace holds an older layout than the autosave because its last write failed. */
     let activeStale = false;
     /* The stored link records `activeStale`, so any tab may settle it. */
@@ -185,7 +186,10 @@
 
     /* `owed` survives a reload: the workspace still lacks the autosave beside the link. */
     function linkText(id, layout) {
-        return JSON.stringify(activeStale ? { id: id, layout: layout, owed: true } : { id: id, layout: layout });
+        const link = { id: id, layout: layout };
+        if (activeEnded) link.archives = activeEnded;
+        if (activeStale) link.owed = true;
+        return JSON.stringify(link);
     }
 
     /** `autosave` must be the exact text this page restored, never a second read that another page may have changed. */
@@ -197,7 +201,8 @@
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
             if (namedState(store, link.id) === 'ended') return null;
-            activeEnded = endedCount(store, link.id);
+            if ((link.archives || 0) !== archiveCount(store, link.id)) return null;
+            activeEnded = archiveCount(store, link.id);
             activeStale = link.owed === true;
             owedPublished = activeStale;
             return link.id;
@@ -421,38 +426,22 @@
         } catch (_e) {}
     }
 
-    function endedCounts(store) {
-        try {
-            const counts = JSON.parse(store.getItem(ENDED_KEY) || '{}');
-            return counts && typeof counts === 'object' && !Array.isArray(counts) ? counts : {};
-        } catch (_e) {
-            return {};
-        }
+    function archiveCount(store, id) {
+        const record = readNamedRaw(store, namedKey(id));
+        return record && record.archives ? record.archives : 0;
     }
 
-    function endedCount(store, id) {
-        const count = endedCounts(store)[id];
-        return typeof count === 'number' ? count : 0;
-    }
-
-    function setEndedCount(store, id, count) {
-        const counts = endedCounts(store);
-        if ((counts[id] || 0) === count) return;
-        if (count) counts[id] = count;
-        else delete counts[id];
-        try {
-            store.setItem(ENDED_KEY, JSON.stringify(counts));
-        } catch (_e) {}
+    /* A damaged record keeps the link: its archive count cannot be read. */
+    function linkExpired(store) {
+        const state = namedState(store, activeId);
+        if (state === 'ended') return true;
+        return typeof state === 'object' && (state.archives || 0) !== activeEnded;
     }
 
     /** The active workspace record, or null after ending a link to an archived or deleted one. */
     function activeRecord(store) {
         const id = prksActiveNamedWorkspaceId();
         if (!id) return null;
-        if (endedCount(store, id) !== activeEnded) {
-            setActive(store, null);
-            return null;
-        }
         const state = namedState(store, id);
         if (state === 'ended') endLinksTo(store, id);
         return typeof state === 'object' ? state : null;
@@ -463,7 +452,7 @@
         if (!record) return;
         const was = activeStale;
         activeStale = !sameLayout(record.workspace, layout) &&
-            !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
+            !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now(), false, record.archives || 0)).ok;
         if (!activeStale) owedPublished = false;
         if (was !== activeStale) storeOwed(store);
     }
@@ -593,16 +582,20 @@
             } catch (_e) {}
             activeId = store ? readStoredActive(store, autosave) : null;
         }
+        if (activeId) {
+            const store = getStorage();
+            if (store && linkExpired(store)) setActive(store, null);
+        }
         return activeId;
     }
 
     function setActive(store, id) {
         const next = id && model.isNamedWorkspaceId(id) ? id : null;
         activeLoaded = true;
-        if (activeId === next) return;
+        if (activeId === next && !(next && linkExpired(store))) return;
         const outgoing = activeId;
         activeId = next;
-        activeEnded = next ? endedCount(store, next) : 0;
+        activeEnded = next ? archiveCount(store, next) : 0;
         activeStale = false;
         owedPublished = false;
         if (next && lastWritten) {
@@ -657,10 +650,22 @@
      * Changes still pending go to the previous link first. False, with the link unchanged,
      * when those changes could not be saved into the previous workspace.
      */
-    function prksSetActiveNamedWorkspace(id) {
+    function prksSetActiveNamedWorkspace(id, options) {
         const store = getStorage();
         if (!store) return false;
         if (!syncActive(store) && id !== activeId) return false;
+        if (options && options.restore) {
+            /* A cancelled switch relinks only the association it unlinked, and only while that one still holds. */
+            const aside = setAside;
+            setAside = null;
+            const state = id && aside && aside.id === id ? namedState(store, id) : null;
+            const holds = typeof state === 'object' && (state.archives || 0) === aside.archives;
+            if (!holds) id = null;
+        } else if (id) {
+            setAside = null;
+        } else if (activeId) {
+            setAside = { id: activeId, archives: activeEnded };
+        }
         /* A switch links its workspace as the layout commits, before that layout is written. */
         if (id && !activeId) {
             const live = typeof root.prksWorkspaceSnapshot === 'function' ? root.prksWorkspaceSnapshot() : null;
@@ -759,9 +764,11 @@
         if (updateId) {
             const existing = prksReadNamedWorkspace(updateId);
             if (!existing) return { ok: false, error: 'not_found' };
+            /* Only Restore unarchives; an Update confirmed after an archive elsewhere is refused. */
+            if (existing.archived) return { ok: false, error: 'archived' };
             return linked(
                 store,
-                writeNamed(store, model.makeNamedWorkspace(existing.id, existing.name, layout, Date.now())),
+                writeNamed(store, model.makeNamedWorkspace(existing.id, existing.name, layout, Date.now(), false, existing.archives || 0)),
                 state
             );
         }
@@ -793,7 +800,7 @@
         if (nameTaken(opened.store, clean, existing.id)) return { ok: false, error: 'name_taken' };
         return writeNamed(
             opened.store,
-            model.makeNamedWorkspace(existing.id, clean, existing.workspace, existing.savedAt, !!existing.archived)
+            model.makeNamedWorkspace(existing.id, clean, existing.workspace, existing.savedAt, !!existing.archived, existing.archives || 0)
         );
     }
 
@@ -820,7 +827,6 @@
             return { ok: false, error: 'write_failed' };
         }
         endLinksTo(opened.store, id);
-        setEndedCount(opened.store, id, 0);
         notifyNamed();
         return { ok: true };
     }
@@ -833,16 +839,14 @@
         const existing = prksReadNamedWorkspace(id);
         if (!existing) return { ok: false, error: 'not_found' };
         const owed = archived ? owedLayout(opened.store, id) : null;
+        const archives = (existing.archives || 0) + (archived && !existing.archived ? 1 : 0);
         const result = writeNamed(
             opened.store,
             owed
-                ? model.makeNamedWorkspace(existing.id, existing.name, owed, Date.now(), true)
-                : model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived)
+                ? model.makeNamedWorkspace(existing.id, existing.name, owed, Date.now(), true, archives)
+                : model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived, archives)
         );
-        if (result.ok && archived) {
-            setEndedCount(opened.store, id, endedCount(opened.store, id) + 1);
-            endLinksTo(opened.store, id);
-        }
+        if (result.ok && archived) endLinksTo(opened.store, id);
         return result;
     }
 
