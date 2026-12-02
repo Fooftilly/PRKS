@@ -2092,6 +2092,26 @@ async function run() {
     pageOwA.prksDeleteNamedWorkspace(owW);
     pageOwA.prksDeleteNamedWorkspace(owX);
 
+    /* A cancelled switch keeps a damaged workspace linked under its archive count. */
+    const pageCdA = page();
+    pageCdA.prksLoadWorkspaceSnapshot();
+    pageCdA.prksScheduleWorkspacePersistence(liveB);
+    pageCdA.prksFlushWorkspacePersistence();
+    const cdId = pageCdA.prksSaveNamedWorkspace('Damaged switch', liveB).workspace.id;
+    assert('archive ok', pageCdA.prksSetNamedWorkspaceArchived(cdId, true).ok);
+    assert('restore ok', pageCdA.prksSetNamedWorkspaceArchived(cdId, false).ok);
+    assert('update ok', pageCdA.prksSaveNamedWorkspace('', liveB, { id: cdId }).ok);
+    const cdReadable = store.getItem(PREFIX + cdId);
+    store.setItem(PREFIX + cdId, '{broken');
+    assertEq('the damaged workspace stays linked', pageCdA.prksActiveNamedWorkspaceId(), cdId);
+    pageCdA.prksSetActiveNamedWorkspace(null);
+    assert('the cancelled switch relinks', pageCdA.prksSetActiveNamedWorkspace(cdId, { restore: true }));
+    assertEq('a cancelled switch keeps the damaged workspace linked', pageCdA.prksActiveNamedWorkspaceId(), cdId);
+    assertEq('the damaged value is kept', store.getItem(PREFIX + cdId), '{broken');
+    store.setItem(PREFIX + cdId, cdReadable);
+    assertEq('the link keeps its archive count once the record reads', pageCdA.prksActiveNamedWorkspaceId(), cdId);
+    pageCdA.prksDeleteNamedWorkspace(cdId);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

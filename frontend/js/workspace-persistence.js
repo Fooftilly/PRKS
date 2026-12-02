@@ -638,14 +638,15 @@
         return activeId;
     }
 
-    function setActive(store, id) {
+    /** `archives` is the link's count when it is known while the record cannot be read. */
+    function setActive(store, id, archives) {
         const next = id && model.isNamedWorkspaceId(id) ? id : null;
         activeLoaded = true;
         if (activeId === next && !(next && linkExpired(store))) return;
         const outgoing = activeId;
         const outgoingArchives = activeEnded;
         activeId = next;
-        activeEnded = next ? archiveCount(store, next) : 0;
+        activeEnded = !next ? 0 : archives === undefined ? archiveCount(store, next) : archives;
         activeStale = false;
         owedPublished = false;
         if (next && lastWritten) {
@@ -701,7 +702,8 @@
         setAside = null;
         if (!id || !aside || aside.id !== id) return null;
         const state = namedState(store, id);
-        return typeof state === 'object' && (state.archives || 0) === aside.archives ? id : null;
+        if (state === 'damaged') return aside;
+        return typeof state === 'object' && (state.archives || 0) === aside.archives ? aside : null;
     }
 
     /**
@@ -713,8 +715,12 @@
         const store = getStorage();
         if (!store) return false;
         if (!syncActive(store) && id !== activeId) return false;
-        if (options && options.restore) id = takeAside(store, id);
-        else if (id) setAside = null;
+        let archives;
+        if (options && options.restore) {
+            const aside = takeAside(store, id);
+            id = aside && aside.id;
+            archives = aside && aside.archives;
+        } else if (id) setAside = null;
         else if (activeId) setAside = { id: activeId, archives: activeEnded };
         /* A switch links its workspace as the layout commits, before that layout is written. */
         if (id && !activeId) {
@@ -727,7 +733,7 @@
             }
         }
         const unsaved = !!id && persistDisabled;
-        setActive(store, id);
+        setActive(store, id, archives);
         /* The link stays in memory only; the workspace must receive the live layout before another replaces it. */
         if (unsaved) {
             activeStale = true;
