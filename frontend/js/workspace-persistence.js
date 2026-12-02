@@ -36,6 +36,8 @@
     let activeId = null;
     /* The active workspace holds an older layout than the autosave because its last write failed. */
     let activeStale = false;
+    /* The stored active link may not match this page's link after a failed write. */
+    let linkUnsaved = false;
     const namedListeners = new Set();
 
     function warnPersist(code) {
@@ -147,11 +149,13 @@
     }
 
     function storeActive(store) {
+        linkUnsaved = false;
         try {
             /* With autosave writes failing, the stored layout is not the open one. */
             if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, JSON.stringify({ id: activeId, layout: layoutTag(lastWritten) }));
             else store.removeItem(ACTIVE_KEY);
         } catch (_e) {
+            linkUnsaved = true;
             warnPersist('active_write_failed');
         }
     }
@@ -258,6 +262,14 @@
         }
         if (!text) return;
         if (text === lastWritten) {
+            if (linkUnsaved) {
+                try {
+                    if (store.getItem(STORAGE_KEY) !== text) store.setItem(STORAGE_KEY, text);
+                    storeActive(store);
+                } catch (_e) {
+                    warnPersist('write_failed');
+                }
+            }
             saveToActive(store, valid);
             return;
         }

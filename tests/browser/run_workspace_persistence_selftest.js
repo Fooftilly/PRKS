@@ -1432,6 +1432,31 @@ async function run() {
     pageNamed.prksSetActiveNamedWorkspace(null);
     pageNamed.prksDeleteNamedWorkspace(otherNamed.workspace.id);
 
+    /* A failed active-link write is retried on the next flush, even of an unchanged layout. */
+    const pageLink = page();
+    let linkFull = false;
+    const linkStore = Object.create(store);
+    linkStore.setItem = function (k, v) {
+        if (linkFull && k === persist.PRKS_ACTIVE_WORKSPACE_KEY) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageLink.localStorage = linkStore;
+    pageLink.prksLoadWorkspaceSnapshot();
+    pageLink.prksScheduleWorkspacePersistence(liveB);
+    pageLink.prksFlushWorkspacePersistence();
+    linkFull = true;
+    const linkSaved = pageLink.prksSaveNamedWorkspace('Link', liveB);
+    assert('save with a failing link write ok', linkSaved.ok);
+    assertEq('the link stays in memory', pageLink.prksActiveNamedWorkspaceId(), linkSaved.workspace.id);
+    linkFull = false;
+    pageLink.prksScheduleWorkspacePersistence(liveB);
+    pageLink.prksFlushWorkspacePersistence();
+    const afterLink = page();
+    afterLink.prksLoadWorkspaceSnapshot();
+    assertEq('an unchanged flush stores the link again', afterLink.prksActiveNamedWorkspaceId(), linkSaved.workspace.id);
+    pageLink.prksSetActiveNamedWorkspace(null);
+    pageLink.prksDeleteNamedWorkspace(linkSaved.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
