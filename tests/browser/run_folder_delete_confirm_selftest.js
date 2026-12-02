@@ -24,13 +24,14 @@ globalThis.document = {
 };
 
 let body = null;
+let bodySource = 'server';
 let operations = [];
 const confirms = [];
 const deletes = [];
 globalThis.prksSync = { store: { listOperations: async () => operations } };
 globalThis.prksOfflineReadEntity = async function (kind, id) {
     if (!body) throw new Error('offline');
-    return { value: Object.assign({ id }, body), source: 'network', cachedAt: null };
+    return { value: Object.assign({ id }, body), source: bodySource, cachedAt: null };
 };
 globalThis.prksConfirmDestructive = async function (options) {
     confirms.push(options);
@@ -85,8 +86,26 @@ async function run() {
     await deleteFolder('f1');
     assert.match(confirms.pop().message, /Its Reminders will be permanently deleted\. Any tags will be removed/);
 
+    /* A cached blank folder does not prove there is nothing to lose. */
     operations = [];
     body = { private_notes: '', tags: [] };
+    bodySource = 'cache';
+    await deleteFolder('f1');
+    assert.match(confirms.pop().message, /Any Reminders it has will be permanently deleted\. Any tags will be removed/);
+    body = { private_notes: 'Cached plan', tags: [{ id: 't1' }] };
+    await deleteFolder('f1');
+    assert.match(confirms.pop().message, /Its Reminders will be permanently deleted\. Any tags will be removed/);
+    bodySource = 'server';
+
+    /* Nor does an unreadable queue. */
+    body = { private_notes: '', tags: [] };
+    const listOperations = globalThis.prksSync.store.listOperations;
+    globalThis.prksSync.store.listOperations = async () => { throw new Error('blocked'); };
+    await deleteFolder('f1');
+    assert.strictEqual(confirms.pop().message,
+        lead + 'Any Reminders it has will be permanently deleted. This cannot be undone.');
+    globalThis.prksSync.store.listOperations = listOperations;
+
     fields = [{ value: 'Typed in the field' }];
     await deleteFolder('f1');
     assert.match(confirms.pop().message, /Its Reminders \(18 characters\)/);

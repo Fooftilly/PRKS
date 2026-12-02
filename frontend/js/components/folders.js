@@ -672,7 +672,7 @@ async function prksRemoveFolderTag(folderId, tagId, btn) {
 
 /**
  * Delete Folder is offered only without Works and subfolders, but Reminders and tag links still go with it.
- * `reminders` is every copy seen (saved, queued, typed); `savedKnown` is false when the saved copy could not be read.
+ * `reminders` is every copy seen (saved, queued, typed); `savedKnown` is false unless the server and the queue were both read.
  */
 function prksFolderDeleteMessage(reminders, savedKnown, tagCount) {
     const parts = ['This folder has no files or subfolders.'];
@@ -701,14 +701,17 @@ async function prksFolderDeleteContents(folderId) {
         const body = await prksReadFolderBody(folderId);
         const folder = body && body.value;
         if (folder) {
-            savedKnown = true;
+            /* A cached copy shows what is there, never what is not: another device may have added more. */
+            const fromServer = body.source === 'server';
+            savedKnown = fromServer;
             reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
-            tagCount = Array.isArray(folder.tags) ? folder.tags.length : null;
+            tagCount = fromServer && Array.isArray(folder.tags) ? folder.tags.length : null;
         }
     }
     if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
         await prksRefreshPendingFolderNotes();
         reminders.push(prksPendingFolderNoteText(folderId, ''));
+        if (typeof prksPendingFolderNotesRead === 'function' && !prksPendingFolderNotesRead()) savedKnown = false;
     }
     /* Text typed inside the save debounce is in a field, not yet in the queue. */
     const fields = document.querySelectorAll('[id="prks-private-notes-folder-' + String(folderId).replace(/["\\]/g, '\\$&') + '"]');
