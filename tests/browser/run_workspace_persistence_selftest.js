@@ -1677,6 +1677,41 @@ async function run() {
     pageDebtA.prksSetActiveNamedWorkspace(null);
     pageDebtA.prksDeleteNamedWorkspace(debt.workspace.id);
 
+    /* A published save debt that another tab settled is dropped by the tab that owed it. */
+    const pageOrigin = page();
+    let originFull = false;
+    const originStore = Object.create(store);
+    originStore.setItem = function (k, v) {
+        if (originFull && k.indexOf(PREFIX) === 0) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageOrigin.localStorage = originStore;
+    pageOrigin.prksLoadWorkspaceSnapshot();
+    pageOrigin.prksScheduleWorkspacePersistence(liveB);
+    pageOrigin.prksFlushWorkspacePersistence();
+    const origin = pageOrigin.prksSaveNamedWorkspace('Origin', liveB);
+    assert('save before the failing workspace write ok', origin.ok);
+    originFull = true;
+    pageOrigin.prksScheduleWorkspacePersistence(liveC);
+    pageOrigin.prksFlushWorkspacePersistence();
+    originFull = false;
+    const pageSettle = page();
+    const settleLayout = pageSettle.prksLoadWorkspaceSnapshot();
+    pageSettle.prksScheduleWorkspacePersistence(settleLayout);
+    pageSettle.prksFlushWorkspacePersistence();
+    assertEq('the restoring tab settles the debt', JSON.parse(store.getItem(PREFIX + origin.workspace.id)).workspace.tabs[0].route, '#/people');
+    const liveE = JSON.parse(JSON.stringify(liveC));
+    liveE.tabs[0].title = 'Newer';
+    pageSettle.prksScheduleWorkspacePersistence(liveE);
+    pageSettle.prksFlushWorkspacePersistence();
+    pageOrigin.prksScheduleWorkspacePersistence(liveC);
+    pageOrigin.prksFlushWorkspacePersistence();
+    assertEq('the owing tab keeps the newer save', JSON.parse(store.getItem(PREFIX + origin.workspace.id)).workspace.tabs[0].title, 'Newer');
+    pageOrigin.prksSetActiveNamedWorkspace(null);
+    assertEq('unlinking keeps the newer save', JSON.parse(store.getItem(PREFIX + origin.workspace.id)).workspace.tabs[0].title, 'Newer');
+    pageSettle.prksSetActiveNamedWorkspace(null);
+    pageOrigin.prksDeleteNamedWorkspace(origin.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

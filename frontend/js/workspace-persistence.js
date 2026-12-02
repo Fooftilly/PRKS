@@ -36,8 +36,8 @@
     let activeId = null;
     /* The active workspace holds an older layout than the autosave because its last write failed. */
     let activeStale = false;
-    /* `activeStale` came from the stored link, not from a write this page made. */
-    let owedRestored = false;
+    /* The stored link records `activeStale`, so any tab may settle it. */
+    let owedPublished = false;
     /* The stored active link may not match this page's link after a failed write. */
     let linkUnsaved = false;
     /* The stored link when this page's link write failed; a different one was stored by another tab. */
@@ -159,6 +159,7 @@
             if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, linkText(activeId, layoutTag(lastWritten)));
             else store.removeItem(ACTIVE_KEY);
             linkSeen = null;
+            owedPublished = activeStale && !!activeId && !persistDisabled;
         } catch (_e) {
             linkUnsaved = true;
             try {
@@ -176,13 +177,13 @@
     /** `autosave` must be the exact text this page restored, never a second read that another page may have changed. */
     function readStoredActive(store, autosave) {
         activeStale = false;
-        owedRestored = false;
+        owedPublished = false;
         try {
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
             activeStale = link.owed === true;
-            owedRestored = activeStale;
+            owedPublished = activeStale;
             return link.id;
         } catch (_e) {
             return null;
@@ -195,6 +196,7 @@
             if (!link || link.id !== activeId || !!link.owed === activeStale) return;
             const text = linkText(link.id, link.layout);
             store.setItem(ACTIVE_KEY, text);
+            owedPublished = activeStale;
             if (linkUnsaved) linkSeen = text;
         } catch (_e) {}
     }
@@ -245,16 +247,16 @@
         return valid;
     }
 
-    /* A restored debt stands only while the stored link still records it for this layout. */
+    /* A published debt stands only while the stored link still records it for this layout. */
     function debtStands(store) {
-        if (!activeStale || !owedRestored) return activeStale;
+        if (!activeStale || !owedPublished) return activeStale;
         let link = null;
         try {
             link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
         } catch (_e) {}
         if (!link || link.id !== activeId || link.owed !== true || link.layout !== layoutTag(lastWritten)) {
             activeStale = false;
-            owedRestored = false;
+            owedPublished = false;
         }
         return activeStale;
     }
@@ -334,13 +336,13 @@
             /* The stored link would vouch for the older autosave once the workspace holds newer changes. */
             if (prksActiveNamedWorkspaceId()) {
                 activeStale = true;
-                owedRestored = false;
+                owedPublished = false;
                 storeActive(store);
             }
             return;
         }
         prksActiveNamedWorkspaceId();
-        owedRestored = false;
+        owedPublished = false;
         saveToActive(store, valid);
         storeActive(store);
     }
@@ -390,7 +392,7 @@
         const was = activeStale;
         activeStale = !sameLayout(record.workspace, layout) &&
             !writeNamed(store, model.makeNamedWorkspace(record.id, record.name, layout, Date.now())).ok;
-        if (!activeStale) owedRestored = false;
+        if (!activeStale) owedPublished = false;
         if (was !== activeStale) storeOwed(store);
     }
 
@@ -528,7 +530,7 @@
         if (activeId === next) return;
         activeId = next;
         activeStale = false;
-        owedRestored = false;
+        owedPublished = false;
         if (next && lastWritten) {
             /* The link must sit beside this page's layout, not one another page wrote since. */
             try {
@@ -570,7 +572,7 @@
                 saveToActive(store, layout);
             } else {
                 activeStale = true;
-                owedRestored = false;
+                owedPublished = false;
             }
         }
         return !(activeStale && activeId);
@@ -600,7 +602,7 @@
         /* The link stays in memory only; the workspace must receive the live layout before another replaces it. */
         if (unsaved) {
             activeStale = true;
-            owedRestored = false;
+            owedPublished = false;
         }
         return true;
     }
