@@ -410,24 +410,14 @@ def delete_work(req: Request, work_id: str) -> None:
     the orphan sweep removes the bytes (§11.2); the text and Research indexes
     are the database's.
     """
-    from backend.media.derived_caches import prks_delete_pdf_thumbnails_for_work_id
     from backend.domain.works import work_commands
 
-    deleted = work_commands.delete(*req.actor, work_id)
+    work_commands.delete(*req.actor, work_id, thumbs_dir=_thumbs_dir(req))
+
+
+def _thumbs_dir(req: Request) -> Optional[str]:
     storage = req.library.storage
-    thumbs_dir = storage.thumbs_dir if storage is not None else None
-    if deleted is None or not thumbs_dir:
-        return
-    # Log the id the database returned, never the request's own value.
-    logged_id = safe_log_id(deleted.work_id)
-    try:
-        failed = prks_delete_pdf_thumbnails_for_work_id(deleted.work_id, thumbs_dir)
-        if failed:
-            LOGGER.warning("work_delete_thumbnails_cleanup_failed work_id=%s failed_count=%s",
-                           logged_id, len(failed))
-    except Exception as e:  # noqa: BLE001 - the Work is deleted; the thumbnails are best effort
-        LOGGER.warning("work_delete_thumbnails_cleanup_failed work_id=%s error_type=%s",
-                       logged_id, safe_error_type(e))
+    return storage.thumbs_dir if storage is not None else None
 
 
 def delete(req: Request) -> Response:
@@ -594,25 +584,11 @@ def merge_into(req: Request) -> Response:
                                          "code": "invalid_request"})
     source = req.params["work_id"]
     try:
-        merged = work_commands.merge_works(*req.actor, source, target, plan_token, choices)
+        merged = work_commands.merge_works(*req.actor, source, target, plan_token, choices,
+                                           thumbs_dir=_thumbs_dir(req))
     except merge.MergeRefused as refused:
         return _merge_refused(req, refused)
-    _drop_thumbnails(req, source)
     return json_response(req, 200, {"status": "merged", **merged})
-
-
-def _drop_thumbnails(req: Request, work_id: str) -> None:
-    """The merged-away Work's thumbnail files, best effort: its Assets now belong to the target."""
-    from backend.media.derived_caches import prks_delete_pdf_thumbnails_for_work_id
-
-    storage = req.library.storage
-    thumbs_dir = storage.thumbs_dir if storage is not None else None
-    if not thumbs_dir:
-        return
-    try:
-        prks_delete_pdf_thumbnails_for_work_id(work_id, thumbs_dir)
-    except Exception as e:  # noqa: BLE001 - derived files; the merge has committed
-        LOGGER.warning("work_merge_thumbnails_cleanup_failed error_type=%s", safe_error_type(e))
 
 
 def linearize_existing(req: Request) -> Response:

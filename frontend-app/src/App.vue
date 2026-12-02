@@ -9,6 +9,7 @@
     <CreateFormsHost />
     <SettingsDialogs />
     <WorkspacesDialog />
+    <WorkMergeDialog />
   </ModalHost>
   <WorkspaceShell />
   <AppChrome />
@@ -24,6 +25,7 @@ import CommandPalette from './palette/CommandPalette.vue'
 import ModalHost from './modal/ModalHost.vue'
 import WorkspaceShell from './workspace-shell/WorkspaceShell.vue'
 import WorkspacesDialog from './features/workspaces/WorkspacesDialog.vue'
+import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 
 const settingsHostReady = ref(
   typeof document !== 'undefined' && document.getElementById('prks-settings-root') != null,

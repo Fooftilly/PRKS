@@ -2558,7 +2558,7 @@ async function copyBibTeX(workId, btn) {
     }
 }
 
-/** Wire Copy BibTeX / Delete File in #panel-content (right column Details tab). */
+/** Wire Copy BibTeX / Merge into / Delete File in #panel-content (right column Details tab). */
 function initWorkDetailRightPanelActions(work, ownerCtx) {
     const panel = document.getElementById('panel-content');
     if (ownerCtx && typeof prksRightPanelOwnedBy === 'function' && !prksRightPanelOwnedBy(ownerCtx, panel)) return;
@@ -2566,6 +2566,23 @@ function initWorkDetailRightPanelActions(work, ownerCtx) {
     const copyBtn = panel.querySelector('.copy-bibtex-btn');
     if (copyBtn) {
         copyBtn.addEventListener('click', () => void copyBibTeX(work.id, copyBtn));
+    }
+    const mergeBtn = panel.querySelector('.merge-work-btn');
+    if (mergeBtn) {
+        mergeBtn.addEventListener('click', () => {
+            if (typeof window.prksOpenWorkMerge !== 'function') return;
+            const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
+            const generation = ctx && ctx.generation;
+            window.prksOpenWorkMerge({ id: String(work.id), title: work.title || '' }, {
+                returnFocus: mergeBtn,
+                opener: {
+                    tabId: ctx ? ctx.tabId : undefined,
+                    /* As deleteWork: the merge acts for this tab while it still shows this Work. */
+                    owns: () => typeof prksTabContextOwnsEntityRoute !== 'function' ||
+                        prksTabContextOwnsEntityRoute(ctx, generation, 'work', work.id, 'work'),
+                },
+            });
+        });
     }
     const delBtn = panel.querySelector('.delete-work-btn');
     if (delBtn) {

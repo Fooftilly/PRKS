@@ -15612,11 +15612,17 @@
             "description": "The first 200 characters.",
             "title": "Excerpt",
             "type": "string"
+          },
+          "text": {
+            "description": "The whole note, so the two can be compared before choosing.",
+            "title": "Text",
+            "type": "string"
           }
         },
         "required": [
           "chars",
-          "excerpt"
+          "excerpt",
+          "text"
         ],
         "type": "object"
       },

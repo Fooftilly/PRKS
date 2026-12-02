@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -28,7 +29,10 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects.content_url import is_current_version
 from backend.domain.works import projection, queries
+from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.storage.objects import StorageBackend, Writer
+
+LOGGER = logging.getLogger("prks.server")
 
 T = TypeVar("T")
 
@@ -121,12 +125,29 @@ def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: str, plan_token: str,
-                choices: dict[str, str]) -> dict[str, Any]:
-    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``)."""
+                choices: dict[str, str], *, thumbs_dir: Optional[str] = None) -> dict[str, Any]:
+    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``).
+
+    After the commit the merged-away Work's thumbnails under ``thumbs_dir``
+    are removed, best effort: its Assets now belong to the target.
+    """
     from backend.domain.works import merge
 
-    return _command(db, ctx, lambda scope: merge.merge(scope, source_id, target_id, plan_token, choices),
-                    serializable=True)
+    merged = _command(db, ctx, lambda scope: merge.merge(scope, source_id, target_id, plan_token, choices),
+                      serializable=True)
+    if thumbs_dir:
+        try:
+            _drop_thumbnails(source_id, thumbs_dir)
+        except Exception as e:  # noqa: BLE001 - derived files; the merge has committed
+            LOGGER.warning("work_merge_thumbnails_cleanup_failed error_type=%s", safe_error_type(e))
+    return merged
+
+
+def _drop_thumbnails(work_id: str, thumbs_dir: str) -> tuple[str, ...]:
+    """Remove a Work's thumbnail files; the paths that could not be removed."""
+    from backend.media.derived_caches import prks_delete_pdf_thumbnails_for_work_id
+
+    return prks_delete_pdf_thumbnails_for_work_id(work_id, thumbs_dir)
 
 
 def thumbnail_fields(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict]:
@@ -585,12 +606,13 @@ def _patch_work(scope: LibraryScope, work_id: str, synced: dict[str, str],
         metadata.set_synced_field(scope, row, field, wire)
 
 
-def delete(db: Database, ctx: RequestContext, work_id: str) -> Any:
+def delete(db: Database, ctx: RequestContext, work_id: str, *, thumbs_dir: Optional[str] = None) -> Any:
     """Delete the Work and what it owns; a ``DeletedWorkRecord``, or ``None`` for a missing Work.
 
     The delete records the cleanup claims of the stored files no other Asset
     names in its own transaction (``objects.lifecycle.release``); the bytes
-    stay until a settle finds nothing naming them (L-A-1, §11.2).
+    stay until a settle finds nothing naming them (L-A-1, §11.2). After the
+    commit its thumbnails under ``thumbs_dir`` are removed, best effort.
     """
     from backend.domain.works import commands
     from backend.domain.works.rules import DeletedWorkRecord
@@ -598,6 +620,17 @@ def delete(db: Database, ctx: RequestContext, work_id: str) -> Any:
     deleted = _command(db, ctx, lambda scope: commands.delete_work(scope, work_id))
     if deleted is None:
         return None
+    if thumbs_dir:
+        # Log the id the database returned, never the caller's own value.
+        logged_id = safe_log_id(deleted.work_id)
+        try:
+            failed = _drop_thumbnails(deleted.work_id, thumbs_dir)
+            if failed:
+                LOGGER.warning("work_delete_thumbnails_cleanup_failed work_id=%s failed_count=%s",
+                               logged_id, len(failed))
+        except Exception as e:  # noqa: BLE001 - the Work is deleted; the thumbnails are best effort
+            LOGGER.warning("work_delete_thumbnails_cleanup_failed work_id=%s error_type=%s",
+                           logged_id, safe_error_type(e))
     return DeletedWorkRecord(work_id=deleted.work_id, file_path=deleted.file_path,
                              managed_pdf_still_referenced=deleted.managed_pdf_still_referenced)
 

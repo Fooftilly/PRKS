@@ -1,0 +1,86 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { WorkMergePreview as GeneratedPreview, WorkMerged as GeneratedMerged } from './generated/openapi'
+import { previewPayload } from './work-merge.fixtures'
+import {
+  mergeRefusal, mergeWork, parseWorkMergePreview, previewWorkMerge, type WorkMerged, type WorkMergePreview,
+} from './work-merge'
+
+type SameKeys<A, B> = [Exclude<keyof A, keyof B>, Exclude<keyof B, keyof A>] extends [never, never] ? true : false
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('Work merge client', () => {
+  it('reads the keys the generated transport types name', () => {
+    const preview: SameKeys<GeneratedPreview, WorkMergePreview> = true
+    const merged: SameKeys<Omit<GeneratedMerged, 'status'>, WorkMerged> = true
+    expect(preview && merged).toBe(true)
+  })
+
+  it('parses a preview', () => {
+    const preview = parseWorkMergePreview(previewPayload())
+    expect(preview.target).toEqual({ id: 'W-BBBBBBBB', title: 'Ethics' })
+    expect(preview.versions.frozen[0]?.choice).toBe('version:MF-11111111:title')
+    expect(preview.folder.target?.title).toBe('Thesis')
+    expect(preview.playlist.source).toBeNull()
+    expect(preview.notes.research?.target.excerpt).toBe('theirs')
+    expect(preview.notes.research?.target.text).toBe('theirs')
+    const collapsing = parseWorkMergePreview(previewPayload({
+      citations: { arguments: [{ id: 'A-1', name: 'Duty' }], collapsed: [{ argument_id: 'A-1', pages: '12' }] },
+    }))
+    expect(collapsing.citations.collapsed).toEqual([{ argument_id: 'A-1', pages: '12' }])
+  })
+
+  it.each([
+    ['a short token', { plan_token: 'abc' }],
+    ['no target', { target: null }],
+    ['an unknown field', { versions: { moved: 0, files: 0, version_credits: 0, shows_target: [],
+      frozen: [{ manifestation_id: 'MF-1', field: 'notes', value: '', target_value: '', choice: '' }] } }],
+    ['a negative count', { imported_items: -1 }],
+  ])('refuses a preview with %s', (_label, overrides) => {
+    expect(() => parseWorkMergePreview(previewPayload(overrides))).toThrowError(
+      expect.objectContaining({ code: 'invalid_response' }),
+    )
+  })
+
+  it('posts the preview and the merge with the token and the answers', async () => {
+    const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.endsWith('merge-preview')
+        ? previewPayload()
+        : { status: 'merged', work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB', manifestations_moved: 1 },
+    ), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await previewWorkMerge('W-AAAAAAAA', 'W-BBBBBBBB')
+    await expect(mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), { folder: 'target' })).resolves.toEqual({
+      work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB', manifestations_moved: 1,
+    })
+    const [previewUrl, previewInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    const [mergeUrl, mergeInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect(previewUrl).toBe('/api/works/W-AAAAAAAA/merge-preview')
+    expect(JSON.parse(String(previewInit.body))).toEqual({ target_work_id: 'W-BBBBBBBB' })
+    expect(mergeUrl).toBe('/api/works/W-AAAAAAAA/merge')
+    expect(JSON.parse(String(mergeInit.body))).toEqual({
+      target_work_id: 'W-BBBBBBBB', plan_token: 'a'.repeat(64), choices: { folder: 'target' },
+    })
+  })
+
+  it('keeps a refusal code and the names it carries', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      error: 'Choose what to keep for every difference.', code: 'MERGE_CHOICE_REQUIRED', choices: ['folder'],
+    }), { status: 400 })))
+    const failure = await mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {}).catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'MERGE_CHOICE_REQUIRED', status: 400 })
+    expect(mergeRefusal(failure)).toEqual({ plan_token: null, choices: ['folder'], work_id: null, target_work_id: null })
+  })
+
+  it('keeps the Works a WORK_MERGED refusal names', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      error: 'That Work was merged into another one.', code: 'WORK_MERGED',
+      work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB',
+    }), { status: 409 })))
+    const failure = await mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {}).catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'WORK_MERGED', status: 409 })
+    expect(mergeRefusal(failure)).toMatchObject({ work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB' })
+  })
+})

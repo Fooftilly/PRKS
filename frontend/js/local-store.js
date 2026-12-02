@@ -72,6 +72,10 @@
     const WORK_LIFECYCLE_CREATE = 'create';
     const WORK_LIFECYCLE_DELETE = 'delete';
     const WORK_LIFECYCLE_KINDS = Object.freeze([WORK_LIFECYCLE_CREATE, WORK_LIFECYCLE_DELETE]);
+    /* A merge the server committed whose offline-cache repair has not
+     * succeeded yet, keyed by the merged-away Work. The offline cache is
+     * disposable, so the record that it still needs repair lives here. */
+    const META_MERGE_REPAIR_PREFIX = 'merge-repair:';
 
     /** Operation lifecycle. Kept minimal: a retryable failure is `pending`
      *  plus `last_error`/`attempt_count`, not a separate persisted status. */
@@ -632,6 +636,8 @@
          * MAX_RESULT_BYTES; identity is what the next edit is measured
          * against, so it is carried as its own small, never-truncated pair. */
         'current_provider', 'current_provider_id',
+        // WORK_MERGED: the Work the operation named, and the Work it now is.
+        'work_id', 'target_work_id',
     ]);
     const MAX_RESULT_BYTES = 2048;
 
@@ -1587,6 +1593,42 @@
                 }).then(function (row) {
                     setResult(workLifecycleKindFromValue(row ? row.value : null));
                 });
+            });
+        }
+
+        function mergeRepairOf(value) {
+            return value && isNonBlankString(value.work_id) && isNonBlankString(value.target_work_id)
+                ? { work_id: String(value.work_id), target_work_id: String(value.target_work_id) } : null;
+        }
+
+        /** Records that the offline cache still holds what the merge of `work_id` changed. */
+        function recordMergeRepair(repair) {
+            const value = mergeRepairOf(repair);
+            if (!value) return Promise.reject(localStoreError('invalid_merge', 'Not a merge.'));
+            return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
+                await request(STORE_METADATA, s => s.put({ key: META_MERGE_REPAIR_PREFIX + value.work_id, value }));
+            });
+        }
+
+        /** The merges whose offline-cache repair has not succeeded yet. */
+        function listMergeRepairs() {
+            return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
+                const rows = await request(STORE_METADATA, s => s.getAll());
+                setResult((Array.isArray(rows) ? rows : []).filter(row => row && typeof row.key === 'string' &&
+                    row.key.indexOf(META_MERGE_REPAIR_PREFIX) === 0).map(row => mergeRepairOf(row.value)).filter(Boolean));
+            });
+        }
+
+        /** The offline cache was repaired for this merge. */
+        function clearMergeRepair(repair) {
+            const value = mergeRepairOf(repair);
+            if (!value) return Promise.resolve();
+            return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
+                const key = META_MERGE_REPAIR_PREFIX + value.work_id;
+                const row = await request(STORE_METADATA, s => s.get(key));
+                if (row && row.value && row.value.target_work_id === value.target_work_id) {
+                    await request(STORE_METADATA, s => s.delete(key));
+                }
             });
         }
 
@@ -5244,6 +5286,7 @@
             deleteWork: deleteWork,
             createWork: createWork,
             getWorkLifecycle: getWorkLifecycle,
+            recordMergeRepair, listMergeRepairs, clearMergeRepair,
             coalesceWorkTag, coalesceFolderTag, recordWorkOpened, saveWorkMetadataFields, saveWorkNote,
             saveWorkSource,
             saveWorkPersonRole,
