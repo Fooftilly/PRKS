@@ -141,16 +141,16 @@ describe('switchToNamedWorkspace', () => {
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'unsaved' })
     expect(apply).not.toHaveBeenCalled()
     expect(d.notices).toEqual([
-      '“Thesis” was not opened: changes another tab made could not be saved. The browser’s local storage may be full.',
+      '“Thesis” was not opened: its latest changes could not be saved. The browser’s local storage may be full.',
     ])
     expect(d.active).toEqual(['ws-before'])
   })
 
-  it('reads the workspace after settling layouts other tabs owe', async () => {
+  it('reads the workspace after settling a layout still owed to it', async () => {
     const order: string[] = []
     const d = deps({
-      settleOwed: () => {
-        order.push('settle')
+      settleOwed: (id) => {
+        order.push(`settle ${id}`)
         return true
       },
       read: () => {
@@ -159,7 +159,7 @@ describe('switchToNamedWorkspace', () => {
       },
     })
     await switchToNamedWorkspace('ws-abcd12', d)
-    expect(order.slice(0, 2)).toEqual(['settle', 'read'])
+    expect(order.slice(0, 2)).toEqual(['settle ws-abcd12', 'read'])
   })
 
   it('opens nothing while the open workspace holds changes it could not save', async () => {

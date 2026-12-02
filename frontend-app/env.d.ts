@@ -45,7 +45,7 @@ interface PrksClassicGlobals {
   /** Named workspaces in `workspace-persistence.js`, the one owner of workspace storage. */
   prksListNamedWorkspaces?: () => import('./src/features/workspaces/named').NamedWorkspaceSummary[]
   prksReadNamedWorkspace?: (id: string) => import('./src/workspace/persisted').NamedWorkspace | null
-  prksSettleOwedWorkspaces?: () => boolean
+  prksSettleNamedWorkspace?: (id: string) => boolean
   prksSaveNamedWorkspace?: (
     name: string,
     state: unknown,

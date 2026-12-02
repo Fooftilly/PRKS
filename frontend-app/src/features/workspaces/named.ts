@@ -50,8 +50,8 @@ export interface NamedWorkspaceStore {
 
 export interface SwitchDeps {
   readonly read: (id: string) => NamedWorkspace | null
-  /** Saves layouts other tabs still owe their workspaces; false when one could not be saved. */
-  readonly settleOwed: () => boolean
+  /** Writes a layout still owed to the workspace, such as another tab's failed save; false when it could not be written. */
+  readonly settleOwed: (id: string) => boolean
   readonly missingRoutes: (routes: string[]) => Promise<string[]>
   /**
    * `current` turns false once a later switch starts; the layout must not commit after that.
@@ -114,7 +114,7 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       window.prksFlushWorkspacePersistence?.()
       return window.prksReadNamedWorkspace?.(id) ?? null
     },
-    settleOwed: () => window.prksSettleOwedWorkspaces?.() ?? true,
+    settleOwed: (id) => window.prksSettleNamedWorkspace?.(id) ?? true,
     missingRoutes: async (routes) => {
       const [records, views] = await Promise.all([
         window.prksWorkspaceMissingRoutes?.(routes) ?? [],
@@ -207,9 +207,9 @@ async function checkRecord(
   deps: SwitchDeps,
 ): Promise<{ readonly record: NamedWorkspace; readonly missing: Set<string> } | SwitchOutcome> {
   // Another tab's failed save may hold a newer layout of this workspace than its record.
-  if (!deps.settleOwed()) {
+  if (!deps.settleOwed(id)) {
     const name = deps.read(id)?.name
-    deps.notice(`${name ? `“${name}”` : 'The workspace'} was not opened: changes another tab made could not be saved. The browser’s local storage may be full.`)
+    deps.notice(`${name ? `“${name}”` : 'The workspace'} was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
     settleActive(deps)
     return { status: 'unsaved' }
   }

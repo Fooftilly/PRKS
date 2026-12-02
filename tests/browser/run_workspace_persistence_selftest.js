@@ -1196,6 +1196,30 @@ async function run() {
         vm.runInNewContext(persistSource, ctx);
         return ctx;
     }
+    function titled(base, title) {
+        const copy = JSON.parse(JSON.stringify(base));
+        copy.tabs[0].title = title;
+        return copy;
+    }
+    const PENDING = persist.PRKS_PENDING_WORKSPACE_KEY_PREFIX;
+    function pendingFor(id) {
+        const text = store.getItem(PENDING + id);
+        return text ? JSON.parse(text) : null;
+    }
+    function namedTitle(id) {
+        return JSON.parse(store.getItem(PREFIX + id)).workspace.tabs[0].title;
+    }
+    function failingPage(rule) {
+        const ctx = page();
+        const st = Object.create(store);
+        st.setItem = function (k, v) {
+            if (rule.on && rule.on(k)) throw new Error('quota');
+            return store.setItem(k, v);
+        };
+        ctx.localStorage = st;
+        return ctx;
+    }
+
     const liveC = {
         tabs: [{ id: 'tab-1', route: '#/people', title: 'People' }],
         mainTabId: 'tab-1',
@@ -1943,7 +1967,7 @@ async function run() {
     let ogRemoveFull = false;
     const ogAStore = Object.create(store);
     ogAStore.removeItem = function (k) {
-        if (ogRemoveFull && k === persist.PRKS_ACTIVE_WORKSPACE_KEY) throw new Error('quota');
+        if (ogRemoveFull && (k === persist.PRKS_ACTIVE_WORKSPACE_KEY || k.indexOf(PENDING) === 0)) throw new Error('quota');
         return store.removeItem(k);
     };
     pageOgA.localStorage = ogAStore;
@@ -1966,12 +1990,12 @@ async function run() {
     pageOgB.prksScheduleWorkspacePersistence(liveC);
     pageOgB.prksFlushWorkspacePersistence();
     ogNamedFull = false;
-    assert('the failed save is owed', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    assert('the failed save is owed', !!pendingFor(ogId));
     ogRemoveFull = true;
     assert('archive with a failing link removal ok', pageOgA.prksSetNamedWorkspaceArchived(ogId, true).ok);
     ogRemoveFull = false;
     assert('restore ok', pageOgA.prksSetNamedWorkspaceArchived(ogId, false).ok);
-    assert('the old owed link remains', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    assert('the old obligation remains stored', !!pendingFor(ogId) && JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).id === ogId);
     const pageOgC = page();
     const ogCStore = Object.create(store);
     let ogCFull = false;
@@ -1992,26 +2016,7 @@ async function run() {
         JSON.parse(store.getItem(PREFIX + ogId)).workspace.tabs[0].title, 'Updated after restore');
     pageOgA.prksDeleteNamedWorkspace(ogId);
 
-    function titled(base, title) {
-        const copy = JSON.parse(JSON.stringify(base));
-        copy.tabs[0].title = title;
-        return copy;
-    }
-    function namedTitle(id) {
-        return JSON.parse(store.getItem(PREFIX + id)).workspace.tabs[0].title;
-    }
-    function failingPage(rule) {
-        const ctx = page();
-        const st = Object.create(store);
-        st.setItem = function (k, v) {
-            if (rule.on && rule.on(k)) throw new Error('quota');
-            return store.setItem(k, v);
-        };
-        ctx.localStorage = st;
-        return ctx;
-    }
-
-    /* Another workspace's write first saves the layout a tab owes its own workspace. */
+    /* Another workspace's write never touches the layout a tab owes its own workspace. */
     const owA = { on: null };
     const pageOwA = failingPage(owA);
     pageOwA.prksLoadWorkspaceSnapshot();
@@ -2027,20 +2032,22 @@ async function run() {
     owA.on = function (k) { return k === PREFIX + owW; };
     pageOwA.prksScheduleWorkspacePersistence(titled(liveB, 'Owed .6'));
     pageOwA.prksFlushWorkspacePersistence();
-    assert('the failed save is owed', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    assertEq('the failed save is stored for its workspace', pendingFor(owW).workspace.tabs[0].title, 'Owed .6');
     owB.on = function (k) { return k === PREFIX + owW; };
     pageOwB.prksScheduleWorkspacePersistence(titled(liveC, 'X .7'));
     pageOwB.prksFlushWorkspacePersistence();
-    assertEq('a write that cannot settle the debt keeps the owed link', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).id, owW);
-    assertEq('the owed layout stays in the autosave', JSON.parse(store.getItem(persist.PRKS_WORKSPACE_PERSISTENCE_KEY)).tabs[0].title, 'Owed .6');
+    assertEq('another workspace\'s write keeps the obligation', pendingFor(owW).workspace.tabs[0].title, 'Owed .6');
+    assertEq('the other workspace saves its own change', namedTitle(owX), 'X .7');
+    assert('the owing tab may not leave while its save fails', !pageOwA.prksSetActiveNamedWorkspace(null));
     owA.on = null;
     owB.on = null;
     pageOwB.prksScheduleWorkspacePersistence(titled(liveC, 'X .8'));
     pageOwB.prksFlushWorkspacePersistence();
-    assertEq('another workspace\'s write saves the owed layout first', namedTitle(owW), 'Owed .6');
-    assertEq('the other workspace saves its own change', namedTitle(owX), 'X .8');
+    assertEq('the other workspace saves its next change', namedTitle(owX), 'X .8');
+    assertEq('the obligation survives the other workspace\'s writes', pendingFor(owW).workspace.tabs[0].title, 'Owed .6');
     assert('the first tab may leave', pageOwA.prksSetActiveNamedWorkspace(null));
     assertEq('the owed workspace keeps the owed layout', namedTitle(owW), 'Owed .6');
+    assertEq('the settled obligation is removed', pendingFor(owW), null);
 
     /* Opening a workspace first saves the layout another tab owes it. */
     pageOwA.prksSetActiveNamedWorkspace(owW);
@@ -2049,10 +2056,10 @@ async function run() {
     pageOwA.prksScheduleWorkspacePersistence(titled(liveB, 'Owed .9'));
     pageOwA.prksFlushWorkspacePersistence();
     owB.on = function (k) { return k === PREFIX + owW; };
-    assert('opening refuses while the owed layout cannot be saved', !pageOwB.prksSettleOwedWorkspaces());
+    assert('opening refuses while the owed layout cannot be saved', !pageOwB.prksSettleNamedWorkspace(owW));
     owA.on = null;
     owB.on = null;
-    assert('opening settles once storage recovers', pageOwB.prksSettleOwedWorkspaces());
+    assert('opening settles once storage recovers', pageOwB.prksSettleNamedWorkspace(owW));
     assertEq('the workspace to open holds the owed layout', pageOwB.prksReadNamedWorkspace(owW).workspace.tabs[0].title, 'Owed .9');
     pageOwA.prksSetActiveNamedWorkspace(null);
     pageOwB.prksSetActiveNamedWorkspace(null);
@@ -2077,10 +2084,10 @@ async function run() {
     pageSdB.prksScheduleWorkspacePersistence(titled(liveB, 'B .7'));
     pageSdB.prksFlushWorkspacePersistence();
     sdB.on = null;
-    assert('the second tab\'s layout is owed', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    assertEq('the second tab\'s layout is owed', pendingFor(owW).workspace.tabs[0].title, 'B .7');
     assert('the first tab leaves after saving its layout', pageSdA.prksSetActiveNamedWorkspace(null));
     assertEq('the first tab saved its live layout', namedTitle(owW), 'A .6');
-    assert('the second tab\'s debt stays marked', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    assertEq('the second tab\'s obligation stays', pendingFor(owW).workspace.tabs[0].title, 'B .7');
     const pageSdC = page();
     const sdRestored = pageSdC.prksLoadWorkspaceSnapshot();
     assertEq('a new page links the owed layout', pageSdC.prksActiveNamedWorkspaceId(), owW);
@@ -2166,6 +2173,134 @@ async function run() {
     assertEq('archive keeps the pending layout',
         persist.prksReadNamedWorkspace(oneTab.workspace.id).workspace.tabs.length, 2);
     assertEq('archive with pending autosave unlinks', persist.prksActiveNamedWorkspaceId(), null);
+    stopNamed();
+    store.store = Object.create(null);
+    persist.prksClearWorkspaceSnapshot();
+
+    /* Recovery cases the model test reaches only rarely. Pages share one clock so attempt order is fixed. */
+    let clock = 2e12;
+    function timed(ctx) {
+        ctx.prksTestClock = function () { return clock; };
+        vm.runInContext('Date.now = function () { return prksTestClock(); };', ctx);
+        return ctx;
+    }
+    function edited(ctx, title) {
+        clock += 10;
+        ctx.prksScheduleWorkspacePersistence(titled(liveA, title));
+        ctx.prksFlushWorkspacePersistence();
+    }
+    function savedFrom(ctx, name, title) {
+        edited(ctx, title);
+        return ctx.prksSaveNamedWorkspace(name, titled(liveA, title)).workspace.id;
+    }
+    const pendingTitle = (id) => pendingFor(id) && pendingFor(id).workspace.tabs[0].title;
+
+    const olderRule = { on: null };
+    const newerRule = { on: null };
+    const olderPage = timed(failingPage(olderRule));
+    const wsRetry = savedFrom(olderPage, 'Retry order', 'base');
+    const newerPage = timed(failingPage(newerRule));
+    newerPage.prksLoadWorkspaceSnapshot();
+    assertEq('a second page links the saved workspace', newerPage.prksActiveNamedWorkspaceId(), wsRetry);
+    olderRule.on = newerRule.on = (k) => k === PREFIX + wsRetry;
+    edited(olderPage, 'older');
+    edited(newerPage, 'newer');
+    clock += 10;
+    olderPage.prksFlushWorkspacePersistence();
+    assertEq('an older retry never replaces a newer stored change', pendingTitle(wsRetry), 'newer');
+    olderRule.on = null;
+    olderPage.prksFlushWorkspacePersistence();
+    assertEq('the newest stored change wins once storage recovers', namedTitle(wsRetry), 'newer');
+
+    store.store = Object.create(null);
+    const memoryRule = { on: null };
+    const memoryPage = timed(failingPage(memoryRule));
+    const wsMemory = savedFrom(memoryPage, 'Memory only', 'stored');
+    memoryRule.on = (k) => k === PREFIX + wsMemory || k.indexOf(PENDING) === 0;
+    edited(memoryPage, 'only here');
+    assertEq('no obligation is stored while its storage fails', pendingFor(wsMemory), null);
+    memoryRule.on = (k) => k === PREFIX + wsMemory;
+    memoryPage.prksFlushWorkspacePersistence();
+    assertEq('a retry stores the change once obligation storage recovers', pendingTitle(wsMemory), 'only here');
+    memoryRule.on = null;
+    assert('another page settles the stored change', page().prksSettleNamedWorkspace(wsMemory));
+    assertEq('the stored change outlives its page', namedTitle(wsMemory), 'only here');
+
+    store.store = Object.create(null);
+    const damageRule = { on: null };
+    const damagePage = timed(failingPage(damageRule));
+    const wsDamaged = savedFrom(damagePage, 'Damaged later', 'stored');
+    damageRule.on = (k) => k === PREFIX + wsDamaged || k.indexOf(PENDING) === 0;
+    edited(damagePage, 'owed before damage');
+    const goodText = store.getItem(PREFIX + wsDamaged);
+    store.setItem(PREFIX + wsDamaged, '{broken');
+    damageRule.on = null;
+    damagePage.prksFlushWorkspacePersistence();
+    assertEq('a change owed to a damaged record is stored', pendingTitle(wsDamaged), 'owed before damage');
+    assert('settling a damaged record reports nothing lost', page().prksSettleNamedWorkspace(wsDamaged));
+    assertEq('settling never overwrites a damaged record', store.getItem(PREFIX + wsDamaged), '{broken');
+    assertEq('settling a damaged record keeps the stored change', pendingTitle(wsDamaged), 'owed before damage');
+    store.setItem(PREFIX + wsDamaged, goodText);
+    assert('the repaired record settles', page().prksSettleNamedWorkspace(wsDamaged));
+    assertEq('the repaired record takes the stored change', namedTitle(wsDamaged), 'owed before damage');
+
+    store.store = Object.create(null);
+    const heldPage = timed(page());
+    const wsHeld = savedFrom(heldPage, 'Edited while damaged', 'held');
+    const heldText = store.getItem(PREFIX + wsHeld);
+    store.setItem(PREFIX + wsHeld, '{broken');
+    edited(heldPage, 'while damaged');
+    assertEq('a reload while the record is damaged does not link the changed layout', (function () {
+        const reloaded = page();
+        reloaded.prksLoadWorkspaceSnapshot();
+        return reloaded.prksActiveNamedWorkspaceId();
+    })(), null);
+    store.setItem(PREFIX + wsHeld, heldText);
+    const heldReload = page();
+    assertEq('a reload restores the open layout', heldReload.prksLoadWorkspaceSnapshot().tabs[0].title, 'while damaged');
+    assertEq('a reload never links a layout its damaged record could not take', heldReload.prksActiveNamedWorkspaceId(), null);
+
+    store.store = Object.create(null);
+    const generationRule = { on: null };
+    const generationPage = timed(failingPage(generationRule));
+    const wsGeneration = savedFrom(generationPage, 'Archived meanwhile', 'archived layout');
+    generationRule.on = (k) => k === PREFIX + wsGeneration || k.indexOf(PENDING) === 0;
+    edited(generationPage, 'before archive');
+    clock += 10;
+    const archiver = timed(page());
+    assert('another page archives', archiver.prksSetNamedWorkspaceArchived(wsGeneration, true).ok);
+    assert('another page restores', archiver.prksSetNamedWorkspaceArchived(wsGeneration, false).ok);
+    generationRule.on = null;
+    generationPage.prksFlushWorkspacePersistence();
+    assertEq('a restore never revives a change from before the archive', namedTitle(wsGeneration), 'archived layout');
+    assertEq('a restore never relinks the page', generationPage.prksActiveNamedWorkspaceId(), null);
+
+    store.store = Object.create(null);
+    const owingRule = { on: null };
+    const owingPage = timed(failingPage(owingRule));
+    const wsOpened = savedFrom(owingPage, 'Opened elsewhere', 'base');
+    owingRule.on = (k) => k === PREFIX + wsOpened;
+    edited(owingPage, 'stored change');
+    clock += 10;
+    store.removeItem(persist.PRKS_ACTIVE_WORKSPACE_KEY);
+    const openingPage = timed(page());
+    openingPage.prksLoadWorkspaceSnapshot();
+    openingPage.prksWorkspaceSnapshot = function () { return titled(liveA, 'base'); };
+    assert('another page opens the workspace', openingPage.prksSetActiveNamedWorkspace(wsOpened));
+    assertEq('opening a workspace keeps its record', namedTitle(wsOpened), 'base');
+    assertEq('opening a workspace keeps another page\'s stored change', pendingTitle(wsOpened), 'stored change');
+    assert('the opened workspace settles', openingPage.prksSettleNamedWorkspace(wsOpened));
+    assertEq('the stored change wins over the opened layout', namedTitle(wsOpened), 'stored change');
+
+    store.store = Object.create(null);
+    persist.prksClearWorkspaceSnapshot();
+    persist.prksScheduleWorkspacePersistence(liveB);
+    persist.prksFlushWorkspacePersistence();
+    const dupSource = persist.prksSaveNamedWorkspace('Copy source', liveB).workspace.id;
+    persist.prksScheduleWorkspacePersistence(liveA);
+    const dupResult = persist.prksDuplicateNamedWorkspace(dupSource, 'Copy');
+    assertEq('a copy made within the debounce window takes the open layout',
+        dupResult.ok && persist.prksReadNamedWorkspace(dupResult.workspace.id).workspace.tabs.length, liveA.tabs.length);
     stopNamed();
     store.store = Object.create(null);
     persist.prksClearWorkspaceSnapshot();
