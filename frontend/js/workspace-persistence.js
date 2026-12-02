@@ -152,12 +152,23 @@
         return text.length + ':' + (hash >>> 0).toString(16);
     }
 
-    function storeActive(store) {
+    /* Removes only this page's link: another tab's link vouches for its own layout. */
+    function dropOwnLink(store, id) {
+        let link = null;
+        try {
+            link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
+        } catch (_e) {
+            return;
+        }
+        if (link && link.id === id && link.layout === layoutTag(lastWritten)) store.removeItem(ACTIVE_KEY);
+    }
+
+    function storeActive(store, outgoing) {
         /* With autosave writes failing, the stored layout is not the open one; the link waits for it. */
         linkUnsaved = !!activeId && persistDisabled;
         try {
             if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, linkText(activeId, layoutTag(lastWritten)));
-            else store.removeItem(ACTIVE_KEY);
+            else dropOwnLink(store, activeId || outgoing);
             linkSeen = null;
             owedPublished = activeStale && !!activeId && !persistDisabled;
         } catch (_e) {
@@ -528,6 +539,7 @@
         const next = id && model.isNamedWorkspaceId(id) ? id : null;
         activeLoaded = true;
         if (activeId === next) return;
+        const outgoing = activeId;
         activeId = next;
         activeStale = false;
         owedPublished = false;
@@ -537,7 +549,7 @@
                 if (store.getItem(STORAGE_KEY) !== lastWritten) store.setItem(STORAGE_KEY, lastWritten);
             } catch (_e) {}
         }
-        storeActive(store);
+        storeActive(store, outgoing);
         notifyNamed();
     }
 

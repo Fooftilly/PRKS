@@ -1712,6 +1712,28 @@ async function run() {
     pageSettle.prksSetActiveNamedWorkspace(null);
     pageOrigin.prksDeleteNamedWorkspace(origin.workspace.id);
 
+    /* Unlinking leaves the link another tab stored for its own workspace. */
+    const pageLeave = page();
+    pageLeave.prksLoadWorkspaceSnapshot();
+    pageLeave.prksScheduleWorkspacePersistence(liveB);
+    pageLeave.prksFlushWorkspacePersistence();
+    const leaveA = pageLeave.prksSaveNamedWorkspace('Leave A', liveB);
+    const pageKeep = page();
+    pageKeep.prksLoadWorkspaceSnapshot();
+    pageKeep.prksScheduleWorkspacePersistence(liveC);
+    pageKeep.prksFlushWorkspacePersistence();
+    const keepB = pageKeep.prksSaveNamedWorkspace('Keep B', liveC);
+    assert('both tabs save', leaveA.ok && keepB.ok);
+    assert('archive in the first tab ok', pageLeave.prksSetNamedWorkspaceArchived(leaveA.workspace.id, true).ok);
+    const afterLeave = page();
+    afterLeave.prksLoadWorkspaceSnapshot();
+    assertEq('archiving keeps the other tab\'s link', afterLeave.prksActiveNamedWorkspaceId(), keepB.workspace.id);
+    pageLeave.prksSetActiveNamedWorkspace(null);
+    assertEq('unlinking keeps the other tab\'s link', (() => { const p = page(); p.prksLoadWorkspaceSnapshot(); return p.prksActiveNamedWorkspaceId(); })(), keepB.workspace.id);
+    pageLeave.prksDeleteNamedWorkspace(leaveA.workspace.id);
+    pageKeep.prksSetActiveNamedWorkspace(null);
+    pageKeep.prksDeleteNamedWorkspace(keepB.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
