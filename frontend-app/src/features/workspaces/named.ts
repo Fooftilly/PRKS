@@ -185,6 +185,7 @@ function settleActive(deps: SwitchDeps, id?: string): void {
 export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = browserSwitchDeps()): Promise<SwitchOutcome> {
   // The open workspace already holds the live layout; reapplying it could drop changes made during the record checks.
   if (activeBeforeSwitch === undefined && deps.activeId() === id) {
+    latestSwitch += 1
     const open = deps.read(id)
     deps.notice(open ? `Workspace “${open.name}” is already open.` : 'This workspace is already open.')
     return { status: 'already-open' }

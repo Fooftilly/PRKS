@@ -150,6 +150,20 @@ describe('overlapping switches', () => {
     expect(d.notices).toEqual(['Opened workspace “B”.'])
   })
 
+  it('drops a pending switch when the open workspace is chosen again', async () => {
+    let finishB: (routes: string[]) => void = () => {}
+    const d = deps({
+      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      missingRoutes: () => new Promise<string[]>((resolve) => { finishB = resolve }),
+    }, 'ws-aaaaaa')
+    const b = switchToNamedWorkspace('ws-bbbbbb', d)
+    expect(await switchToNamedWorkspace('ws-aaaaaa', d)).toEqual({ status: 'already-open' })
+    finishB([])
+    expect(await b).toEqual({ status: 'superseded' })
+    expect(d.applied).toEqual([])
+    expect(d.active).toEqual(['ws-aaaaaa'])
+  })
+
   it('reports no success for a switch overtaken while its tabs were leaving', async () => {
     let leave: (ok: boolean) => void = () => {}
     const d = deps({
