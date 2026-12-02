@@ -799,18 +799,20 @@ _RIS_DOC_TYPES = {
     "MANSCPT": "unpublished", "PAMP": "booklet", "STAND": "manual", "COMP": "manual", "GEN": "misc",
 }
 _RIS_JOURNAL_TAGS = ("JF", "JO", "T2", "BT", "JA")
-_RIS_SINGLE = {"VL": "volume", "IS": "issue", "PB": "publisher", "ET": "edition", "DO": "doi",
-               "UR": "source_url", "ID": "_key"}
 _RIS_DATE_RE = re.compile(r"^(\d{4})(?:/(\d{0,2})(?:/(\d{0,2})(?:/.*)?)?)?$")
 
 
 def _ris_date(value: str) -> tuple[str, str]:
-    """``(year, YYYY-MM-DD or "")`` of a ``YYYY/MM/DD/other`` RIS date."""
+    """``(Year, YYYY-MM-DD or "")`` of a ``YYYY/MM/DD/other`` RIS date. The Year is ``YYYY-MM``
+    when the month is known but not the day, as a BibLaTeX ``date`` reads."""
     match = _RIS_DATE_RE.match(value.strip())
     if not match:
         return value.strip(), ""
-    year = match.group(1)
-    return year, _full_date(year, match.group(2) or "", match.group(3) or "")
+    year, month = match.group(1), match.group(2) or ""
+    day = _full_date(year, month, match.group(3) or "")
+    if not day and month.isdigit() and 1 <= int(month) <= 12:
+        return f"{year}-{int(month):02d}", ""
+    return year, day
 
 
 @dataclass
@@ -824,88 +826,79 @@ class _RisEntry:
 def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
     fields: dict[str, str] = {"doc_type": _RIS_DOC_TYPES.get(entry.entry_type, "misc")}
     skipped: list[str] = []
-    authors = [value for tag, value in entry.tags if tag in ("AU", "A1")]
-    places = [value for tag, value in entry.tags if tag in ("CY", "PP")]
-    key = ""
     values: dict[str, list[str]] = {}
     for tag, value in entry.tags:
         values.setdefault(tag, []).append(value)
-    for tag, found in values.items():
-        first = found[0]
-        if tag in ("AU", "A1", "CY", "PP"):
-            continue
-        if tag in ("TI", "T1"):
-            if "title" in fields:
-                skipped.append(tag)
-            else:
-                fields["title"] = first
-            skipped.extend([tag] * (len(found) - 1))
-        elif tag in ("PY", "Y1"):
-            if "year" in fields:
-                skipped.append(tag)
-                continue
-            year, date = _ris_date(first)
-            fields["year"] = year
-            if date:
-                fields.setdefault("published_date", date)
-        elif tag == "DA":
-            date = _ris_date(first)[1]
-            if date:
-                fields["published_date"] = date
-            else:
-                skipped.append(tag)
-        elif tag == "Y2":
-            fields["urldate"] = _ris_date(first)[1] or first
-        elif tag in ("AB", "N2"):
-            if "abstract" in fields:
-                skipped.append(tag)
-            else:
-                fields["abstract"] = "\n\n".join(found)
-        elif tag == "SN":
-            isbns = [value for value in found if isbn_keys(value)]
-            if isbns:
-                fields["isbn"] = "; ".join(isbns)
-            if len(isbns) < len(found):
-                skipped.append(tag)
-        elif tag in ("SP", "EP") or tag in _RIS_JOURNAL_TAGS:
-            continue
-        elif tag in _RIS_SINGLE:
-            target = _RIS_SINGLE[tag]
-            unsafe = target == "source_url" and not _is_web_url(first)
-            if target == "_key":
-                key = first
-            elif not unsafe:
-                fields[target] = first
-            if unsafe or len(found) > 1:
-                skipped.append(tag)
-        else:
-            skipped.append(tag)
     book = entry.entry_type in ("BOOK", "EBOOK", "EDBOOK")
-    if book and "BT" in values:
-        # On a book BT is the book's own title, never a container.
-        titles = values.pop("BT")
-        if "title" not in fields:
-            fields["title"] = titles[0]
-        skipped.extend("BT" for title in titles if title != fields["title"])
-    for tag in _RIS_JOURNAL_TAGS:
-        if tag not in values:
-            continue
-        if tag == "T2" and book:
-            skipped.append(tag)
-        elif "journal" in fields:
-            skipped.append(tag)
+
+    def single(*tags: str) -> str:
+        """One field from ``tags`` in order: the first value; a tag holding another value is skipped."""
+        chosen = ""
+        for tag in tags:
+            for value in values.pop(tag, []):
+                if not chosen:
+                    chosen = value
+                elif value and value != chosen:
+                    skipped.append(tag)
+        return chosen
+
+    authors = [value for tag, value in entry.tags if tag in ("AU", "A1")]
+    places = [value for tag, value in entry.tags if tag in ("CY", "PP")]
+    for tag in ("AU", "A1", "CY", "PP"):
+        values.pop(tag, None)
+    key = single("ID")
+    # On a book BT is the book's own title, never a container.
+    fields["title"] = single("TI", "T1", "BT") if book else single("TI", "T1")
+    if book and "T2" in values:
+        values.pop("T2")
+        skipped.append("T2")
+    fields["journal"] = single(*(tag for tag in _RIS_JOURNAL_TAGS if not book or tag not in ("T2", "BT")))
+    for tag, name in (("VL", "volume"), ("IS", "issue"), ("PB", "publisher"), ("ET", "edition"),
+                      ("DO", "doi")):
+        fields[name] = single(tag)
+    url = single("UR")
+    if _is_web_url(url):
+        fields["source_url"] = url
+    elif url:
+        skipped.append("UR")
+    year, published = _ris_date(single("PY", "Y1"))
+    fields["year"] = year
+    day = single("DA")
+    if day:
+        day_year, day_date = _ris_date(day)
+        if day_date:
+            published = day_date
+        elif "-" in day_year and year in ("", day_year[:4], day_year):
+            fields["year"] = day_year
         else:
-            fields["journal"] = values[tag][0]
-    start, end = values.get("SP", [""])[0], values.get("EP", [""])[0]
-    if start and end:
-        fields["pages"] = f"{start}-{end}"
-    elif start or end:
-        fields["pages"] = start or end
+            skipped.append("DA")
+    fields["published_date"] = published
+    accessed = single("Y2")
+    fields["urldate"] = _ris_date(accessed)[1] or accessed
+    start, end = single("SP"), single("EP")
+    fields["pages"] = f"{start}-{end}" if start and end else start or end
+    abstracts = values.pop("AB", [])
+    if abstracts:
+        fields["abstract"] = "\n\n".join(abstracts)
+    if "N2" in values:
+        notes = values.pop("N2")
+        if abstracts:
+            skipped.append("N2")
+        else:
+            fields["abstract"] = "\n\n".join(notes)
+    if "SN" in values:
+        found = values.pop("SN")
+        isbns = [value for value in found if isbn_keys(value)]
+        if isbns:
+            fields["isbn"] = "; ".join(isbns)
+        if len(isbns) < len(found):
+            skipped.append("SN")
+    skipped.extend(values)
     if authors:
         fields["author_text"] = "; ".join(authors)
     if places:
         fields["location"] = "; ".join(places)
-    return key, fields, skipped
+    return key, {name: value for name, value in fields.items() if value}, skipped
 
 
 def parse_ris(text: str, max_entries: Optional[int] = None) -> ParseResult:

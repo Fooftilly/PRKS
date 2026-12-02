@@ -313,8 +313,41 @@ class RisTests(unittest.TestCase):
         self.assertIn("file ends inside it", result.errors[3].message)
 
     def test_only_a_whole_day_is_a_published_date(self) -> None:
-        entry = only(parse_ris("TY  - GEN\nTI  - T\nPY  - 2020/05//\nDA  - 2020/13/01\nER  -\n"))
-        self.assertEqual((entry.fields, entry.skipped), ({"title": "T", "year": "2020", "doc_type": "misc"}, ("DA",)))
+        # A known month without a day is the Year "YYYY-MM", as a BibLaTeX date of that form reads.
+        for dates, fields, skipped, issued in (
+                ("PY  - 2020/05//\nDA  - 2020/13/01\n", {"year": "2020-05"}, ("DA",), [2020, 5]),
+                ("PY  - 2020/05\n", {"year": "2020-05"}, (), [2020, 5]),
+                ("PY  - 2020/13\n", {"year": "2020"}, (), [2020]),
+                ("PY  - 2020\nDA  - 2020/05\n", {"year": "2020-05"}, (), [2020, 5]),
+                ("PY  - 2021\nDA  - 2020/05\n", {"year": "2021"}, ("DA",), [2021]),
+                ("PY  - 2020/05/07/\n", {"year": "2020", "published_date": "2020-05-07"}, (), [2020, 5, 7]),
+                ("Y2  - 2024/05//\n", {"urldate": "2024/05//"}, (), None)):
+            with self.subTest(dates=dates):
+                entry = only(parse_ris("TY  - GEN\nTI  - T\n%sER  -\n" % dates))
+                self.assertEqual((entry.fields, entry.skipped), ({"title": "T", "doc_type": "misc", **fields}, skipped))
+                item = format_csl("W", entry.fields, [], video=False)
+                self.assertEqual(item.get("issued"), issued and {"date-parts": [issued]})
+        bib = only(parse_bibtex("@misc{k, title={T}, date={2020-05}}"))
+        self.assertEqual(bib.fields["year"], "2020-05")
+
+    def test_a_repeated_single_value_tag_keeps_one_value(self) -> None:
+        # The same value under two tags is one value; a different one is listed as skipped.
+        for tags, fields, skipped in (
+                ("PY  - 2020\nY1  - 2020\n", {"year": "2020"}, ()),
+                ("PY  - 2020\nY1  - 2021\n", {"year": "2020"}, ("Y1",)),
+                ("PY  - 2020\nPY  - 2021\n", {"year": "2020"}, ("PY",)),
+                ("DA  - 2020/05/07\nDA  - 2020/05/08\n", {"published_date": "2020-05-07"}, ("DA",)),
+                ("Y2  - 2024/01/02\nY2  - 2024/01/03\n", {"urldate": "2024-01-02"}, ("Y2",)),
+                ("JF  - Full\nJO  - Full\n", {"journal": "Full"}, ()),
+                ("JF  - Full\nJO  - Short\nJA  - Abbr\n", {"journal": "Full"}, ("JA", "JO")),
+                ("T2  - A\nT2  - B\n", {"journal": "A"}, ("T2",)),
+                ("SP  - 1\nSP  - 2\nEP  - 9\nEP  - 9\n", {"pages": "1-9"}, ("SP",)),
+                ("VL  - 3\nVL  - 3\nIS  - 1\nIS  - 2\n", {"volume": "3", "issue": "1"}, ("IS",)),
+                ("TI  - T\nT1  - Y\n", {}, ("T1",)), ("TI  - X\n", {}, ("TI",))):
+            with self.subTest(tags=tags):
+                entry = only(parse_ris("TY  - JOUR\nTI  - T\n%sER  -\n" % tags))
+                self.assertEqual((entry.fields, entry.skipped),
+                                 ({"title": "T", "doc_type": "article", **fields}, skipped))
 
     def test_crlf_bom_and_blank_lines(self) -> None:
         entry = only(parse_ris("﻿TY  - GEN\r\n\r\nTI  - T\r\nER  - \r\n"))
