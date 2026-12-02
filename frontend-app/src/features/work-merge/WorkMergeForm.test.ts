@@ -12,7 +12,7 @@ interface StubWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: unknown) => void
   prksNavigate?: (hash: string, options?: unknown) => void
-  prksOfflineReconcileMergedWork?: (result: unknown) => Promise<boolean>
+  prksOfflineSettleMergedWork?: (result: unknown) => Promise<boolean>
 }
 
 const SOURCE = { id: 'W-AAAAAAAA', title: 'Draft copy' }
@@ -79,7 +79,7 @@ beforeEach(() => {
   w.closeModals = vi.fn()
   w.openModal = vi.fn()
   w.prksNavigate = vi.fn()
-  w.prksOfflineReconcileMergedWork = vi.fn(async () => true)
+  w.prksOfflineSettleMergedWork = vi.fn(async () => true)
   wrapper = mount(WorkMergeForm, { attachTo: '#host' })
 })
 
@@ -92,7 +92,7 @@ afterEach(() => {
   delete w.closeModals
   delete w.openModal
   delete w.prksNavigate
-  delete w.prksOfflineReconcileMergedWork
+  delete w.prksOfflineSettleMergedWork
   document.body.innerHTML = ''
 })
 
@@ -128,7 +128,7 @@ describe('Merge dialog', () => {
       plan_token: 'a'.repeat(64),
       choices: { folder: 'target', 'note:research': 'both', 'version:MF-11111111:title': 'target' },
     })
-    expect(stubs().prksOfflineReconcileMergedWork).toHaveBeenCalledWith({
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
       work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     })
     expect(stubs().closeModals).toHaveBeenCalled()
@@ -164,7 +164,7 @@ describe('Merge dialog', () => {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     }), { status: 200 }))
     await flush()
-    expect(stubs().prksOfflineReconcileMergedWork).toHaveBeenCalledWith({
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
       work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     })
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
@@ -248,7 +248,7 @@ describe('Merge dialog', () => {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     }), { status: 200 }))
     await flush()
-    expect(stubs().prksOfflineReconcileMergedWork).toHaveBeenCalled()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalled()
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 

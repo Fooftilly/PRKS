@@ -610,8 +610,8 @@ interface PrksClassicGlobals {
   prksOfflineNoteRequestSuccess?: unknown
   prksOfflinePeopleFetch?: unknown
   prksOfflineRuntimeGeneration?: unknown
-  /** Published by `offline-runtime.js`: drops both merged Works' snapshots and stales what shows them. */
-  prksOfflineReconcileMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
+  /** Published by `offline-runtime.js`: repairs the cache after a committed merge, durably until it succeeds. */
+  prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
   prksOfflineWorksBrowseFetch?: unknown
   prksPersonCanonicalName?: (person: import('./src/features/create-forms/new-file/runtime').PersonRow) => string

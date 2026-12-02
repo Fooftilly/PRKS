@@ -16,6 +16,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/folder-state.js');
 require('../../frontend/js/position-state.js');
@@ -889,6 +890,65 @@ async function mergedWorkCollectionSweep() {
     assert.equal(await cache.getList('recent:index'), null, 'the replay sweeps Recent');
 }
 
+/* A merge this device POSTed has no queue row to replay. A repair whose sweep
+ * failed MUST survive a restart in the durable local store, MUST keep the
+ * stale list from being served on the next page, and MUST retire once the
+ * sweep succeeds. */
+async function mergedWorkRepairSurvivesRestart() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const localFactory = createFakeIndexedDBFactory();
+    const page = () => {
+        const local = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
+        return createPrksOfflineRuntime({ store: cache, window: null,
+            setTimeout: () => 0, clearTimeout: () => {},
+            mergeRepairs: { record: local.recordMergeRepair, list: local.listMergeRepairs,
+                clear: local.clearMergeRepair },
+            prksRequest: async () => { throw new Error('no network in this test'); } });
+    };
+    const servedRecent = async offline => {
+        offline.noteRequestFailure();
+        const read = await offline.readThroughList('recent:index', '/api/recent',
+            { domain: 'recent', validate: Array.isArray }).catch(() => null);
+        return !!(read && read.source === 'cache');
+    };
+    await cache.putList('recent:index', [{ id: 'W', title: 'Source' }], '');
+    await later();
+    const deleteList = cache.deleteList.bind(cache);
+    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    const merge = { work_id: 'W', target_work_id: 'T', manifestations_moved: 1 };
+    assert.equal(await page().settleMergedWork(merge), false, 'the failed sweep is reported');
+
+    assert.equal(await servedRecent(page()), false, 'a restarted page does not serve the stale Recent');
+
+    cache.deleteList = deleteList;
+    const healed = page();
+    assert.equal(await servedRecent(healed), false, 'nothing is served while the repair runs');
+    for (let i = 0; i < 20 && await cache.getList('recent:index'); i += 1) await later();
+    assert.equal(await cache.getList('recent:index'), null, 'the restarted page repairs Recent');
+    const local = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
+    for (let i = 0; i < 20 && (await local.listMergeRepairs()).length; i += 1) await later();
+    assert.deepEqual(await local.listMergeRepairs(), [], 'and retires the durable repair');
+
+    /* Within one page the repair retries on its own, with no dialog. */
+    await cache.putList('recent:index', [{ id: 'V', title: 'Source' }], '');
+    await later();
+    cache.deleteList = async key => (key === 'recent:index' ? false : deleteList(key));
+    const timers = [];
+    const live = createPrksOfflineRuntime({ store: cache, window: null,
+        setTimeout: fn => timers.push(fn), clearTimeout: () => {},
+        mergeRepairs: { record: local.recordMergeRepair, list: local.listMergeRepairs,
+            clear: local.clearMergeRepair },
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    assert.equal(await live.settleMergedWork({ work_id: 'V', target_work_id: 'T' }), false);
+    assert.equal(timers.length, 1, 'a retry is scheduled');
+    cache.deleteList = deleteList;
+    timers.shift()();
+    for (let i = 0; i < 20 && (await local.listMergeRepairs()).length; i += 1) await later();
+    assert.equal(await cache.getList('recent:index'), null, 'the retry repairs Recent');
+    assert.deepEqual(await local.listMergeRepairs(), [], 'and retires the durable repair');
+}
+
 /* A Playlist field ACK MUST fence the body before it reads it. A GET begun
  * before the server applied the edit MUST NOT publish its older body once the
  * ACK retires, and a body published after the ACK's read MUST NOT be
@@ -982,6 +1042,7 @@ async function main() {
     await mergedWorkReadOrdering();
     await mergedWorkFenceWindow();
     await mergedWorkCollectionSweep();
+    await mergedWorkRepairSurvivesRestart();
     console.log('All ' + runs + ' ACK projection write cases and ' + REPLAYS.length +
         ' replays passed (' + checks + ' checks)');
 }

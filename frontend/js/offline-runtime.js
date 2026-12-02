@@ -474,6 +474,8 @@
                 !(options2.signal && options2.signal.aborted) &&
                 !isEntityIneligible(kind, id) &&
                 !isDomainBlocked(domain)) {
+                const repairing = checkMergeRepairs();
+                if (repairing) await repairing;
                 let cached = null;
                 try { cached = await store.getEntity(kind, id); }
                 catch (_e) { /* a cache failure keeps the normal read-through path */ }
@@ -515,6 +517,8 @@
                 // fallback. Failed probes/offline hints must not.
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
+                    const repairing = checkMergeRepairs();
+                    if (repairing) await repairing;
                     const cached = await store.getEntity(kind, id).catch(function () {
                         return null;
                     });
@@ -564,6 +568,8 @@
         /** Read a disposable cached entity value with no network. Null if missing. */
         async function peekEntity(kind, id) {
             if (!store || typeof store.getEntity !== 'function') return null;
+            const repairing = checkMergeRepairs();
+            if (repairing) await repairing;
             if (isEntityIneligible(kind, id)) return null;
             const generation = currentEntityGeneration(kind, id);
             try {
@@ -3015,6 +3021,81 @@
             return gone && kept;
         }
 
+        function mergeRepairs() {
+            if (Object.prototype.hasOwnProperty.call(options, 'mergeRepairs')) return options.mergeRepairs;
+            return root.prksMergeRepairs || null;
+        }
+
+        const repairRetries = new Map();
+        let repairsChecked = null;
+        let repairsSettled = false;
+
+        /* Resolves once the cache matches `result`, retrying on its own until
+         * it does; the durable record goes only then. `recorded` is that
+         * record's write, which must land before it can be cleared. */
+        async function repairMergedWork(result, recorded, attempt) {
+            const ok = await reconcileMergedWork(result).catch(() => false);
+            await recorded;
+            if (!ok) {
+                const source = result.work_id;
+                if (setTimer && !repairRetries.has(source)) {
+                    const delay = PROBE_BACKOFF_MS[Math.min(attempt, PROBE_BACKOFF_MS.length - 1)];
+                    repairRetries.set(source, setTimer(function () {
+                        repairRetries.delete(source);
+                        void repairMergedWork(result, null, attempt + 1);
+                    }, delay));
+                }
+                return false;
+            }
+            const repairs = mergeRepairs();
+            if (repairs && typeof repairs.clear === 'function') {
+                await Promise.resolve().then(() => repairs.clear(result)).catch(() => {});
+            }
+            return true;
+        }
+
+        /**
+         * A merge this device sent and the server committed. No queue row
+         * replays it, so a repair that has not succeeded is kept in the
+         * durable local store: a later page fences it again before it serves
+         * any cached copy (checkMergeRepairs) and retries it.
+         */
+        function settleMergedWork(result) {
+            if (!result || !result.work_id || !result.target_work_id) return Promise.resolve(false);
+            const repair = { work_id: String(result.work_id), target_work_id: String(result.target_work_id) };
+            const repairs = mergeRepairs();
+            const recorded = repairs && typeof repairs.record === 'function'
+                ? Promise.resolve().then(() => repairs.record(repair)).catch(() => false)
+                : null;
+            return repairMergedWork(repair, recorded, 0);
+        }
+
+        /* Before this page serves its first cached copy: every merge an
+         * earlier page could not repair is fenced again (synchronously, in
+         * reconcileMergedWork) and retried. A slow store is not waited for
+         * past the watermark timeout; its repairs still fence on arrival.
+         * Null once there is nothing to wait for, so a read starts at once. */
+        function checkMergeRepairs() {
+            if (repairsSettled) return null;
+            if (repairsChecked) return repairsChecked;
+            const repairs = mergeRepairs();
+            if (!repairs || typeof repairs.list !== 'function') return null;
+            const listed = Promise.resolve().then(() => repairs.list()).then(function (rows) {
+                (Array.isArray(rows) ? rows : []).forEach(function (repair) {
+                    if (repair && repair.work_id && repair.target_work_id) void repairMergedWork(repair, null, 0);
+                });
+            }, function () {});
+            let timer = null;
+            const late = new Promise(resolve => {
+                timer = setTimer ? setTimer(resolve, WATERMARK_TIMEOUT_MS) : null;
+            });
+            repairsChecked = Promise.race([listed, late]).then(function () {
+                if (timer !== null && clearTimer) clearTimer(timer);
+                repairsSettled = true;
+            });
+            return repairsChecked;
+        }
+
         /**
          * A Work this device constructed that the server has accepted.
          *
@@ -3783,6 +3864,8 @@
                 !(options2.signal && options2.signal.aborted) &&
                 !ineligibleLists.has(listKey) &&
                 !isDomainBlocked(domain)) {
+                const repairing = checkMergeRepairs();
+                if (repairing) await repairing;
                 let cached = null;
                 try { cached = await store.getList(listKey); }
                 catch (_e) { /* Cache failure keeps the normal server-first path. */ }
@@ -3825,6 +3908,8 @@
                 }
                 const fallbackOnlineToken = onlineGeneration;
                 if (store) {
+                    const repairing = checkMergeRepairs();
+                    if (repairing) await repairing;
                     const cached = await store.getList(listKey).catch(function () {
                         return null;
                     });
@@ -3937,6 +4022,7 @@
 
         function init() {
             bindEarlyHints();
+            void checkMergeRepairs();
             // Begin a real reachability probe immediately: a runtime that
             // starts up while the PRKS server is unreachable must reach
             // STATE_OFFLINE on its own, without needing a failed Work
@@ -3990,6 +4076,7 @@
             reconcileCreatedWork,
             reconcileDeletedWork,
             reconcileMergedWork,
+            settleMergedWork,
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
@@ -4287,6 +4374,7 @@
         prksOfflineReconcileCreatedWork: result => production.reconcileCreatedWork(result),
         prksOfflineReconcileDeletedWork: result => production.reconcileDeletedWork(result),
         prksOfflineReconcileMergedWork: result => production.reconcileMergedWork(result),
+        prksOfflineSettleMergedWork: result => production.settleMergedWork(result),
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),

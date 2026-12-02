@@ -48,7 +48,7 @@ interface MergeWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
-  prksOfflineReconcileMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
+  prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
 }
 
 function runtime(): MergeWindow {
@@ -179,8 +179,8 @@ async function onMerge(): Promise<void> {
   try {
     const merged = await mergeWork(from.id, plan.target.id, plan.plan_token, answers)
     // Both Works' cached snapshots and every collection that shows them are
-    // stale now, whether or not this dialog is still open.
-    await runtime().prksOfflineReconcileMergedWork?.(merged).catch(() => false)
+    // stale now. The runtime keeps repairing them after this dialog is gone.
+    await runtime().prksOfflineSettleMergedWork?.(merged).catch(() => false)
     if (mine === opening) {
       busy.value = false
       runtime().closeModals?.()

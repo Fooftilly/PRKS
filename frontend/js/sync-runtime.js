@@ -514,6 +514,8 @@
     if (!root.document) return;
     const store = root.createPrksLocalStore();
     root.prksSyncOrder = { readWatermark: store.readWatermark, operationOrder: store.operationOrder };
+    root.prksMergeRepairs = { record: store.recordMergeRepair, list: store.listMergeRepairs,
+        clear: store.clearMergeRepair };
     // Without a device id a read before the first save has no watermark.
     void store.getOrCreateDeviceId().catch(() => {});
     let runtime = null;
