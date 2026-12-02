@@ -79,7 +79,7 @@ class LookupTests(unittest.TestCase):
 
     def test_nothing_found(self) -> None:
         for kind, value, fetch in (("doi", "10.1000/none", Recorded(None)),
-                                   ("isbn", "9798888888885", Recorded("openlibrary_not_found.json")),
+                                   ("isbn", "9798888888889", Recorded("openlibrary_not_found.json")),
                                    ("doi", "10.1/x", lambda url: b'{"message": {"title": []}}')):
             with self.subTest(kind=kind):
                 with self.assertRaises(lookup.LookupRefused) as caught:
@@ -89,6 +89,7 @@ class LookupTests(unittest.TestCase):
     def test_an_invalid_identifier_sends_nothing(self) -> None:
         fetch = Recorded("crossref_journal_article.json")
         for kind, value in (("doi", "not a doi"), ("doi", ""), ("isbn", "123"), ("isbn", "0306406152 9780140328721"),
+                            ("isbn", "0-306-40615-3"), ("isbn", "978-0-14-032872-2"),
                             ("url", "https://example.org")):
             with self.subTest(kind=kind, value=value):
                 with self.assertRaises(lookup.LookupRefused) as caught:
