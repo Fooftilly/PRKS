@@ -2555,6 +2555,28 @@ async function run() {
             pendingTitle(wsTorn) === 'owed' || namedTitle(wsTorn) === 'owed');
     });
 
+    /* An obligation another page stores while settlement drops a stale one stays. */
+    [2, 3].forEach(function (at) {
+        store.store = Object.create(null);
+        const owner = timed(failingPage({ on: null }));
+        const wsLate = savedFrom(owner, 'Late obligation ' + at, 'base');
+        const saved = JSON.parse(store.getItem(PREFIX + wsLate));
+        const pendingText = (title, when) => JSON.stringify({ version: 1, id: wsLate, archives: 0, at: when, workspace: titled(saved.workspace, title) });
+        store.setItem(PENDING + wsLate, pendingText('stale', saved.savedAt - 5));
+        const reader = page();
+        const st = Object.create(store);
+        let reads = 0;
+        st.getItem = function (k) {
+            if (k === PENDING + wsLate && ++reads === at) store.setItem(k, pendingText('late', saved.savedAt + 5));
+            return store.getItem(k);
+        };
+        reader.localStorage = st;
+        assert('settling with only a stale obligation succeeds (late at read ' + at + ')', reader.prksSettleNamedWorkspace(wsLate));
+        assertEq('an obligation stored during the cleanup stays (read ' + at + ')', pendingTitle(wsLate), 'late');
+        assert('the late obligation settles (read ' + at + ')', page().prksSettleNamedWorkspace(wsLate));
+        assertEq('the record holds the late obligation (read ' + at + ')', namedTitle(wsLate), 'late');
+    });
+
     store.store = Object.create(null);
     persist.prksClearWorkspaceSnapshot();
     persist.prksScheduleWorkspacePersistence(liveB);
