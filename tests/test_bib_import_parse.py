@@ -9,12 +9,15 @@ Profiles and replay: ``tests/hypothesis_profiles.py``.
 from __future__ import annotations
 
 import re
+import time
 import unittest
 from typing import Any
+from unittest import mock
 
 from hypothesis import assume, example, given, strategies as st
 
-from backend.domain.works.bib_import_parse import ParsedEntry, parse_bibtex, parse_ris
+from backend.domain.works import bib_import_parse
+from backend.domain.works.bib_import_parse import ParsedEntry, TooManyEntries, parse_bibtex, parse_ris
 from backend.domain.works.bibtex_format import format_bibtex
 from backend.domain.works.csl_format import format_csl
 from backend.domain.works.identifiers import doi_key, isbn13s, isbn_keys
@@ -394,6 +397,82 @@ class RoundTripProperties(unittest.TestCase):
         entry = only(parse_ris(_ris(record)))
         self.assertEqual(entry.fields, record)
         self.assertEqual(format_csl("W", entry.fields, [], video=False), format_csl("W", record, [], video=False))
+
+
+class _CountedText(str):
+    """File text that counts the characters a reader looks at one by one."""
+
+    reads = 0
+
+    def __getitem__(self, index):  # type: ignore[override]
+        _CountedText.reads += 1
+        return str.__getitem__(self, index)
+
+
+def _reads(text: str) -> int:
+    """Characters ``parse_bibtex`` reads one at a time from ``text``."""
+    original = bib_import_parse._BibReader.__init__
+
+    def counted(reader: Any, raw: str) -> None:
+        original(reader, raw)
+        reader.text = _CountedText(reader.text)
+
+    _CountedText.reads = 0
+    with mock.patch.object(bib_import_parse._BibReader, "__init__", counted):
+        parse_bibtex(text)
+    return _CountedText.reads
+
+
+class HostileFileTests(unittest.TestCase):
+    """Work stays near linear in the file's size, and a file may not grow past it."""
+
+    def test_broken_entries_are_each_read_once(self) -> None:
+        for line in ("@a{k,t={{\n", "@a{k,t=\"\n", "@comment(\n", "@comment{\n"):
+            with self.subTest(line=line):
+                text = line * 2000
+                self.assertLess(_reads(text), 10 * len(text))
+                result = parse_bibtex(text)
+                self.assertEqual(result.entries, ())
+                if "comment" not in line:
+                    self.assertEqual(len(result.errors), 2000)
+
+    def test_chained_macros_stop_at_the_expansion_budget(self) -> None:
+        # Each macro is ten copies of the one before: seven levels is 10**8 characters from 300 bytes.
+        lines = ['@string{m0 = "xxxxxxxxxx"}']
+        lines += ["@string{m%d = %s}" % (n, " # ".join(["m%d" % (n - 1)] * 10)) for n in range(1, 8)]
+        lines.append("@misc{k, title = m7}")
+        result = parse_bibtex("\n".join(lines) + "\n")
+        self.assertEqual(result.entries, ())
+        self.assertIn("@string macros", result.errors[0].message)
+        self.assertEqual(result.errors[-1].number, 1)
+
+    def test_a_macro_used_in_every_entry_is_within_the_budget(self) -> None:
+        text = "@string{j = {%s}}\n" % ("Journal of Long Names " * 10)
+        text += "".join("@article{k%d, title = {T%d}, journal = j}\n" % (n, n) for n in range(500))
+        self.assertEqual(len(parse_bibtex(text).entries), 500)
+
+    def test_ris_continuation_lines_are_joined_once(self) -> None:
+        entry = only(parse_ris("TY  - GEN\nTI  - T\nAB  - first\n" + "x\n" * 3 + "ER  -\n"))
+        self.assertEqual(entry.fields["abstract"], "first x x x")
+        lines = 800_000
+        text = "TY  - GEN\nTI  - T\nN1  - a\n" + "x\n" * lines + "ER  -\n"
+        started = time.perf_counter()
+        parse_ris(text)
+        # Copying the value on each line copies ~6 * 10**11 characters; joining once takes about a second.
+        self.assertLess(time.perf_counter() - started, 10)
+
+    def test_too_many_entries_stops_the_read(self) -> None:
+        for parse, entry in ((parse_bibtex, "@misc{k, title={T}}\n"), (parse_ris, "TY  - GEN\nTI  - T\nER  -\n")):
+            with self.subTest(parse=parse.__name__):
+                self.assertEqual(len(parse(entry * 3, 3).entries), 3)
+                with self.assertRaises(TooManyEntries):
+                    parse(entry * 4, 3)
+
+    def test_an_empty_author_is_no_author(self) -> None:
+        for author in ("", "Doe, Jane and ", " and Doe, Jane", " "):
+            with self.subTest(author=author):
+                entry = only(parse_bibtex("@book{k, title={T}, author={%s}}" % author))
+                self.assertEqual(entry.fields.get("author_text"), "Doe, Jane" if "Doe" in author else None)
 
 
 class LossyNameTests(unittest.TestCase):
