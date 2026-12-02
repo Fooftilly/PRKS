@@ -1,8 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseLookupResult } from '../../api/metadata-lookup'
+import { parseLookupResult, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
-import { lookupRows } from './metadata-lookup'
+import { lookupDateConflict, lookupRows } from './metadata-lookup'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -37,6 +37,40 @@ describe('lookupRows', () => {
     expect(lookupRows(parseLookupResult(FOUND).fields, {}, ['published_date'])[0]?.found).toBe('02/01/2009')
   })
 
+  const DATED = { title: 'T', doc_type: 'article', year: '2020', published_date: '2020-05-07' }
+  const preselected = (rows: ReturnType<typeof lookupRows>) => rows.filter((row) => row.preselected).map((row) => row.field)
+
+  it('does not preselect a found date that disagrees with a kept Year', () => {
+    const rows = lookupRows(DATED, { year: '2021', published_date: '' }, ['year', 'published_date'])
+    expect(rows.map((row) => row.field)).toEqual(['year', 'published_date'])
+    expect(preselected(rows)).toEqual([])
+    expect(preselected(lookupRows(DATED, { year: '2021', published_date: '' }, ['published_date']))).toEqual([])
+  })
+
+  it('does not preselect a found Year that disagrees with a kept date', () => {
+    const rows = lookupRows(DATED, { year: '', published_date: '07/05/2021' }, ['year', 'published_date'])
+    expect(preselected(rows)).toEqual([])
+    expect(preselected(lookupRows(DATED, { year: '', published_date: '07/05/2021' }, ['year']))).toEqual([])
+  })
+
+  it('preselects a date that agrees with the kept Year', () => {
+    expect(preselected(lookupRows(DATED, { year: '2020', published_date: '' }, ['year', 'published_date']))).toEqual(['published_date'])
+    expect(preselected(lookupRows(DATED, { year: '2020-05', published_date: '' }, ['published_date']))).toEqual(['published_date'])
+    expect(preselected(lookupRows(DATED, { year: '2020-06', published_date: '' }, ['published_date']))).toEqual([])
+    expect(preselected(lookupRows(DATED, { year: '', published_date: '' }, ['year', 'published_date']))).toEqual(['year', 'published_date'])
+  })
+
+  it('names the Year and date a choice would leave disagreeing', () => {
+    const current = { year: '2021', published_date: '' }
+    const rows = lookupRows(DATED, current, ['year', 'published_date'])
+    expect(lookupDateConflict(rows, new Set(['published_date']), current)).toEqual({ year: '2021', published_date: '07/05/2020' })
+    expect(lookupDateConflict(rows, new Set(['year', 'published_date']), current)).toBeNull()
+    expect(lookupDateConflict(rows, new Set(['year']), current)).toBeNull()
+    expect(lookupDateConflict(rows, new Set(), current)).toBeNull()
+    const kept = { year: '', published_date: '07/05/2021' }
+    expect(lookupDateConflict(lookupRows(DATED, kept, ['year']), new Set(['year']), kept)).toEqual({ year: '2020', published_date: '07/05/2021' })
+  })
+
   it('refuses an answer that is not a lookup result', () => {
     for (const bad of [null, {}, { ...FOUND, kind: 'url' }, { ...FOUND, fields: { title: 'T' } },
       { ...FOUND, fields: { ...FOUND.fields, year: 2009 } }]) {
@@ -46,9 +80,9 @@ describe('lookupRows', () => {
 })
 
 describe('MetadataLookup', () => {
-  function mountLookup(current: Record<string, string> = {}) {
+  function mountLookup(current: Record<string, string> = {}, accepts: LookupField[] = ['title', 'author_text', 'journal', 'year']) {
     return mount(MetadataLookup, {
-      props: { kind: 'doi', value: '10.1038/nphys1170', current, accepts: ['title', 'author_text', 'journal', 'year'], idPrefix: 't' },
+      props: { kind: 'doi', value: '10.1038/nphys1170', current, accepts, idPrefix: 't' },
     })
   }
 
@@ -126,5 +160,35 @@ describe('MetadataLookup', () => {
     await flushPromises()
     expect(wrapper.get('[data-metadata-lookup-error]').text()).toBe('Crossref has no record of this DOI.')
     expect(wrapper.find('[data-metadata-lookup-review]').exists()).toBe(false)
+  })
+
+  it('warns and holds Copy while the choice leaves Year and date disagreeing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, FOUND)))
+    const wrapper = mountLookup({ year: '2010', published_date: '' }, ['year', 'published_date'])
+    await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+    await flushPromises()
+    const apply = () => wrapper.get('[data-metadata-lookup-apply]')
+    expect(wrapper.find('[data-metadata-lookup-conflict]').exists()).toBe(false)
+    await wrapper.get('[data-metadata-lookup-field="published_date"] input').setValue(true)
+    expect(wrapper.get('[data-metadata-lookup-conflict]').text()).toContain('Year 2010 and Published Date 02/01/2009')
+    expect(apply().attributes('disabled')).toBeDefined()
+    await apply().trigger('click')
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    await wrapper.get('[data-metadata-lookup-field="year"] input').setValue(true)
+    expect(wrapper.find('[data-metadata-lookup-conflict]').exists()).toBe(false)
+    await apply().trigger('click')
+    expect(wrapper.emitted('apply')).toEqual([[{ year: '2009', published_date: '02/01/2009' }]])
+  })
+
+  it('holds Copy for a found Year against a locked date', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, FOUND)))
+    const wrapper = mountLookup({ year: '', published_date: '01/01/2010' }, ['year'])
+    await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+    await flushPromises()
+    const year = wrapper.get('[data-metadata-lookup-field="year"] input')
+    expect((year.element as HTMLInputElement).checked).toBe(false)
+    await year.setValue(true)
+    expect(wrapper.get('[data-metadata-lookup-conflict]').text()).toContain('Year 2009 and Published Date 01/01/2010')
+    expect(wrapper.get('[data-metadata-lookup-apply]').attributes('disabled')).toBeDefined()
   })
 })
