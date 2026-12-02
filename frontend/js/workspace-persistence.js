@@ -396,6 +396,18 @@
         }
     }
 
+    /** The autosave layout that any tab's stored link still owes workspace `id`, or null. */
+    function owedLayout(store, id) {
+        try {
+            const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
+            const text = store.getItem(STORAGE_KEY);
+            if (!link || link.id !== id || link.owed !== true || !text || link.layout !== layoutTag(text)) return null;
+            return prksValidateWorkspaceSnapshot(JSON.parse(text));
+        } catch (_e) {
+            return null;
+        }
+    }
+
     /* An archived or deleted workspace ends every tab's link to it, whoever wrote the layout. */
     function endLinksTo(store, id) {
         if (prksActiveNamedWorkspaceId() === id) setActive(store, null);
@@ -786,9 +798,12 @@
         if (!syncActive(opened.store) && archived && activeId === id) return { ok: false, error: 'write_failed' };
         const existing = prksReadNamedWorkspace(id);
         if (!existing) return { ok: false, error: 'not_found' };
+        const owed = archived ? owedLayout(opened.store, id) : null;
         const result = writeNamed(
             opened.store,
-            model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived)
+            owed
+                ? model.makeNamedWorkspace(existing.id, existing.name, owed, Date.now(), true)
+                : model.makeNamedWorkspace(existing.id, existing.name, existing.workspace, existing.savedAt, !!archived)
         );
         if (result.ok && archived) endLinksTo(opened.store, id);
         return result;

@@ -1758,6 +1758,33 @@ async function run() {
         if (end === 'archive') pageEndA.prksDeleteNamedWorkspace(ended.workspace.id);
     }
 
+    /* Archiving saves a layout another tab still owes the workspace first. */
+    const pageArcA = page();
+    pageArcA.prksLoadWorkspaceSnapshot();
+    pageArcA.prksScheduleWorkspacePersistence(liveB);
+    pageArcA.prksFlushWorkspacePersistence();
+    const owedArc = pageArcA.prksSaveNamedWorkspace('Owed archive', liveB);
+    const pageArcB = page();
+    let arcBFull = false;
+    const arcBStore = Object.create(store);
+    arcBStore.setItem = function (k, v) {
+        if (arcBFull && k.indexOf(PREFIX) === 0) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageArcB.localStorage = arcBStore;
+    pageArcB.prksLoadWorkspaceSnapshot();
+    assertEq('the second tab links the workspace', pageArcB.prksActiveNamedWorkspaceId(), owedArc.workspace.id);
+    arcBFull = true;
+    pageArcB.prksScheduleWorkspacePersistence(liveC);
+    pageArcB.prksFlushWorkspacePersistence();
+    arcBFull = false;
+    assert('archive in the first tab ok', pageArcA.prksSetNamedWorkspaceArchived(owedArc.workspace.id, true).ok);
+    const arcRecord = JSON.parse(store.getItem(PREFIX + owedArc.workspace.id));
+    assertEq('archiving saves the owed layout', arcRecord.workspace.tabs[0].route, '#/people');
+    assert('the workspace is archived', arcRecord.archived === true);
+    pageArcB.prksSetActiveNamedWorkspace(null);
+    pageArcA.prksDeleteNamedWorkspace(owedArc.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
