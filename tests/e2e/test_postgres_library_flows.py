@@ -366,6 +366,32 @@ class ProcessingQueueTests(unittest.TestCase):
             page.close(run_before_unload=True)
         self.assertEqual(dialogs, [])
 
+    def test_ctrl_f_opens_find_in_the_preview(self):
+        server, page, context = _start(self, seed_queue_library)
+        self.open_queue(page)
+        page.locator("[data-processing-picker]").set_input_files([
+            {"name": "queue-find.pdf", "mimeType": "application/pdf", "buffer": MINIMAL_PDF.read_bytes()},
+        ])
+        card = self.card(page, "queue-find.pdf")
+        card.wait_for()
+        card.locator("[data-processing-preview]").click()
+        host = card.locator("[data-processing-preview-host]")
+        host.locator(".prks-pdf-page").first.wait_for(timeout=30000)
+        query = host.locator('[data-prks-role="pdf-search-query"]')
+
+        host.locator('[aria-label="Page number"]').focus()
+        page.keyboard.press("Control+f")
+        page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertFalse(query.is_visible())
+
+        host.locator(".prks-pdf-page").first.click(position={"x": 20, "y": 20})
+        page.keyboard.press("Control+f")
+        query.wait_for(state="visible")
+        self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
+        query.press("Escape")
+        host.locator('[data-prks-role="pdf-search"]').wait_for(state="hidden")
+
+
 class WorkMergeRedirectTests(unittest.TestCase):
     def test_the_old_link_of_a_merged_work_opens_the_work_it_was_merged_into(self):
         server, page, context = _start(self, seed_library)

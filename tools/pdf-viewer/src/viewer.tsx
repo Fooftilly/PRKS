@@ -57,6 +57,17 @@ function normalizeAnnotation(raw: PdfAnnotationObject): PrksAnnotation {
     };
 }
 
+function isFindShortcut(event: KeyboardEvent) {
+    if (event.repeat || (event.key !== 'f' && event.key !== 'F')) return false;
+    return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+}
+
+function isForeignEditable(target: EventTarget | null) {
+    if (!(target instanceof HTMLElement)) return false;
+    if (target.closest('[data-prks-role="pdf-search"]')) return false;
+    return !!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+}
+
 function isNarrowViewer(inside: Element | null) {
     const viewer = inside?.closest<HTMLElement>('.prks-pdf-viewer');
     return !!viewer && viewer.clientWidth < NARROW_VIEWER_PX;
@@ -664,8 +675,17 @@ export async function createPrksPdfViewer(
     if (options.onAnnotationChange) {
         handle.onAnnotationEvent(options.onAnnotationChange);
     }
+    const onFindKey = (event: KeyboardEvent) => {
+        if (!isFindShortcut(event) || event.defaultPrevented || controller.hasSearchDriver()) return;
+        if (isForeignEditable(event.target)) return;
+        event.preventDefault();
+        handle.openSearch();
+    };
+    // A Work runtime binds this shortcut on its surface; a standalone preview has only this one.
+    host.addEventListener('keydown', onFindKey);
     const origDestroy = handle.destroy.bind(handle);
     handle.destroy = () => {
+        host.removeEventListener('keydown', onFindKey);
         origDestroy();
         root.unmount();
         host.remove();
