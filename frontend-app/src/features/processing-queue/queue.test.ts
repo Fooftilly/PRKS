@@ -157,11 +157,12 @@ describe('Processing queue', () => {
     expect(queue.state.items.map((one) => one.id)).toEqual(['good'])
   })
 
-  it('names an upload\'s duplicates', async () => {
+  it('names an upload\'s duplicates and the item it became', async () => {
     const duplicates = { items: [], works: [{ id: 'W-1', title: 'Old' }], more_items: false, more_works: false }
     const queue = new ProcessingQueue(fakeApi({ upload: vi.fn(async () => ({ item: item('a'), created: true, duplicates })) }))
     await queue.upload([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })])
     expect(queue.state.uploads[0].duplicates).toEqual(duplicates)
+    expect(queue.state.uploads[0].itemId).toBe('a')
   })
 
   it('saves at the painted revision and repaints a stale item as it now is', async () => {

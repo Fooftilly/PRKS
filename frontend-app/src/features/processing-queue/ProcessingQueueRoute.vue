@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
+import type { MergeOpener } from '../work-merge/model'
 import CitationImport from './CitationImport.vue'
 import ProcessingQueueCard from './ProcessingQueueCard.vue'
 
@@ -10,6 +11,8 @@ const props = defineProps<{
   queue: ProcessingQueue
   folders: ProcessingQueueOption[]
   docTypes: ProcessingQueueOption[]
+  /** The tab showing this page; a merge started here acts for it while it still does. */
+  opener?: MergeOpener
 }>()
 
 const state = props.queue.state
@@ -50,6 +53,19 @@ function dropped(event: DragEvent): void {
   dragging.value = false
   const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []
   if (files.length) void props.queue.upload(files)
+}
+
+/** The Work an upload was imported as, which a duplicate warning can merge away. */
+function importedWork(itemId: string | null): string | null {
+  return state.imported.find((done) => done.itemId === itemId)?.workId ?? null
+}
+
+function mergeInto(sourceId: string, target: { id: string, title: string }, event: MouseEvent): void {
+  window.prksOpenWorkMerge?.({ id: sourceId }, {
+    target,
+    returnFocus: event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
+    ...(props.opener ? { opener: props.opener } : {}),
+  })
 }
 
 function selectAll(on: boolean): void {
@@ -117,6 +133,13 @@ onMounted(() => {
           Same file as
           <template v-for="work in note.duplicates.works" :key="`w-${work.id}`">
             <a :href="`#/works/${encodeURIComponent(work.id)}`">{{ work.title || 'a Work' }}</a>{{ ' ' }}
+            <PrksButton
+              v-if="importedWork(note.itemId)"
+              size="sm"
+              :aria-label="`Merge the imported file into ${work.title || 'this Work'}`"
+              :data-processing-merge-into="work.id"
+              @click="mergeInto(importedWork(note.itemId)!, work, $event)"
+            >Merge into…</PrksButton>{{ ' ' }}
           </template>
           <template v-for="other in note.duplicates.items" :key="`i-${other.id}`">“{{ other.original_filename }}” </template>
           <template v-if="note.duplicates.more_items || note.duplicates.more_works">and more</template>.

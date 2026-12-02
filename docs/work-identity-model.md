@@ -1213,9 +1213,10 @@ collision is `MERGE_BLOCKED` until `manifestation_credit_overrides` exists.
 Declined duplicate pairs that name the source are dropped. `GET
 /api/works/:id` and `[[W-…]]` links of the source show the target; the
 revision-state reads do not follow. The browser's Work route replaces an old
-link with the target's. Work detail's **Merge into…** dialog
-(`frontend-app/src/features/work-merge/`) shows the preview, asks each
-decision, and previews again after `MERGE_PLAN_CHANGED`. The sync runtime
+link with the target's. The **Merge into…** dialog
+(`frontend-app/src/features/work-merge/`), opened from Work detail or with
+the target picked from an imported upload's duplicate warning, shows the
+preview, asks each decision, and previews again after `MERGE_PLAN_CHANGED`. The sync runtime
 settles `WORK_MERGED` the same way for every family.
 
 ### 10.5 Declined suggestions
