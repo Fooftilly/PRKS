@@ -9,6 +9,7 @@ subject lists trimmed). No test sends a request: each passes its own
 from __future__ import annotations
 
 import ast
+import http.client
 import io
 import unittest
 import urllib.error
@@ -77,6 +78,13 @@ class LookupTests(unittest.TestCase):
         answer = b'{"message": {"title": ["T"], "issued": {"date-parts": [[2020, 2, 3]]}}}'
         self.assertEqual(lookup.lookup("doi", "10.1/x", lambda url: answer)["fields"]["published_date"], "2020-02-03")
 
+    def test_crossref_titles_are_plain_text(self) -> None:
+        answer = (b'{"message": {"title": ["CO<sub>2</sub> &amp; <i>climate</i>"],'
+                  b' "subtitle": ["A <b>new</b> &lt;view&gt;"],'
+                  b' "container-title": ["J. <i>Chem</i> &amp; Phys."]}}')
+        fields = lookup.lookup("doi", "10.1/x", lambda url: answer)["fields"]
+        self.assertEqual((fields["title"], fields["journal"]), ("CO2 & climate: A new <view>", "J. Chem & Phys."))
+
     def test_nothing_found(self) -> None:
         for kind, value, fetch in (("doi", "10.1000/none", Recorded(None)),
                                    ("isbn", "9798888888889", Recorded("openlibrary_not_found.json")),
@@ -142,6 +150,15 @@ class FetchTests(unittest.TestCase):
                 lookup.fetch(url)
             opener.open.return_value = Answer(b"{}")
             self.assertEqual(lookup.fetch(url), b"{}")
+            broken = Answer(b"")
+            broken.read = mock.Mock(side_effect=http.client.IncompleteRead(b"{"))  # type: ignore[method-assign]
+            opener.open.return_value = broken
+            with self.assertRaises(lookup.LookupRefused) as refused:
+                lookup.lookup("doi", "10.1/x")
+            self.assertEqual((refused.exception.code, refused.exception.http_status), ("LOOKUP_UNAVAILABLE", 502))
+            opener.open.side_effect = http.client.BadStatusLine("HTTP/9")
+            with self.assertRaises(OSError):
+                lookup.fetch(url)
             self.assertEqual(opener.open.call_args.kwargs["timeout"], lookup.TIMEOUT_SECONDS)
 
 
