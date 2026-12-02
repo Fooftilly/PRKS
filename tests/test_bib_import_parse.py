@@ -230,6 +230,17 @@ class BibtexTests(unittest.TestCase):
 
 
 class RisTests(unittest.TestCase):
+    def test_only_cr_lf_and_crlf_end_a_line(self) -> None:
+        # An editor numbers lines at \n, \r\n and \r; NEL, a line separator or a form feed
+        # inside a value is part of that line.
+        result = parse_ris("TY  - GEN\r\nTI  - a\x85b\u2028c\x0cd\rER  -\rstray\n")
+        self.assertEqual(result.entries[0].fields["title"], "a\x85b\u2028c\x0cd")
+        self.assertEqual([(e.line, e.message) for e in result.errors],
+                         [(4, "This line is outside an entry (no TY line before it).")])
+        self.assertEqual([e.line for e in parse_ris("\r\x850").errors], [2])
+        bib = parse_bibtex("@misc{a, title={A}}\r\x85\u2028\r\n@misc{b c\r")
+        self.assertEqual([(e.line, e.message) for e in bib.errors], [(3, "Expected , after the citation key.")])
+
     def test_an_entry_becomes_work_fields(self) -> None:
         entry = only(parse_ris(
             "TY  - JOUR\nID  - r1\nTI  - A title\nAU  - Doe, Jane\nA1  - Roe, Rick\n"
@@ -398,6 +409,7 @@ class RoundTripProperties(unittest.TestCase):
     @example(record={"title": "0", "doc_type": "article", "year": "0 00000 000000000 000000000000 0000000000000000"})
     @example(record={"title": "a {b} \\ } { & # $ % _ ~ ^", "doc_type": "misc",
                      "author_text": "Smith and Sons, Bob; and; \\{and\\}"})
+    @example(record={"title": "0", "doc_type": "article", "author_text": "{ and , }"})
     def test_an_exported_entry_reads_back_as_the_same_fields_and_csl_item(self, record: dict[str, str]) -> None:
         exported = format_bibtex(record, [], {}, video=False)
         entry = only(parse_bibtex(exported))
@@ -564,6 +576,20 @@ class HostileFileTests(unittest.TestCase):
                 self.assertEqual(entry.fields.get("author_text"), "Doe, Jane" if "Doe" in author else None)
 
 
+class NameExportTests(unittest.TestCase):
+    def test_a_comma_between_braces_still_separates_family_and_given(self) -> None:
+        # author_text reads "Family, Given" at the comma whatever braces the text holds, so the
+        # export escapes each part on its own and BibTeX sees the same comma.
+        for stored in ("{ and , }", "{Smith, John}", "Doe {Jr, Jane}"):
+            with self.subTest(stored=stored):
+                record = {"title": "T", "doc_type": "misc", "author_text": stored}
+                exported = format_bibtex(record, [], {}, video=False)
+                entry = only(parse_bibtex(exported))
+                self.assertEqual(entry.fields, record, exported)
+                self.assertEqual(format_csl("W", entry.fields, [], video=False),
+                                 format_csl("W", record, [], video=False))
+
+
 class LossyNameTests(unittest.TestCase):
     def test_names_the_export_writes_as_corporate_or_with_a_suffix(self) -> None:
         # The export braces a whole name holding "and" and keeps every comma part, as BibTeX
@@ -597,10 +623,12 @@ class FuzzProperties(unittest.TestCase):
     @example(text="@a{k, t = {\\}")
     @example(text="@a{k, t = \"{\"}")
     @example(text="@string{x = x}")
+    @example(text="\r\x850")
+    @example(text="\r\r0")
     def test_any_text_reads_as_entries_and_errors_without_raising(self, text: str) -> None:
         for parse in (parse_bibtex, parse_ris):
             result = parse(text)
-            lines = text.count("\n") + 2
+            lines = len(re.findall(r"\r\n|\r|\n", text)) + 2
             numbers = [e.number for e in result.entries] + [e.number for e in result.errors if e.number]
             self.assertEqual(len(numbers), len(set(numbers)))
             for found in (*result.entries, *result.errors):
