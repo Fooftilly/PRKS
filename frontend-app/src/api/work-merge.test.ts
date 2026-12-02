@@ -71,6 +71,16 @@ describe('Work merge client', () => {
     }), { status: 400 })))
     const failure = await mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {}).catch((error: unknown) => error)
     expect(failure).toMatchObject({ code: 'MERGE_CHOICE_REQUIRED', status: 400 })
-    expect(mergeRefusal(failure)).toEqual({ plan_token: null, choices: ['folder'] })
+    expect(mergeRefusal(failure)).toEqual({ plan_token: null, choices: ['folder'], work_id: null, target_work_id: null })
+  })
+
+  it('keeps the Works a WORK_MERGED refusal names', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      error: 'That Work was merged into another one.', code: 'WORK_MERGED',
+      work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB',
+    }), { status: 409 })))
+    const failure = await mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {}).catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'WORK_MERGED', status: 409 })
+    expect(mergeRefusal(failure)).toMatchObject({ work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB' })
   })
 })

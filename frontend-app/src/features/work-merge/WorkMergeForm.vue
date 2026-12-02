@@ -176,11 +176,11 @@ async function onMerge(): Promise<void> {
   const owner = opener
   busy.value = true
   error.value = ''
-  try {
-    const merged = await mergeWork(from.id, plan.target.id, plan.plan_token, answers)
+  const finished = async (merged: { work_id: string, target_work_id: string }): Promise<void> => {
     // Both Works' cached snapshots and every collection that shows them are
     // stale now. The runtime keeps repairing them after this dialog is gone.
     await runtime().prksOfflineSettleMergedWork?.(merged).catch(() => false)
+    if (merged.work_id !== from.id || merged.target_work_id !== plan.target.id) return
     if (mine === opening) {
       busy.value = false
       runtime().closeModals?.()
@@ -191,9 +191,20 @@ async function onMerge(): Promise<void> {
     runtime().prksNavigate?.(`#/works/${encodeURIComponent(merged.target_work_id)}`, {
       replace: true, ...(owner?.tabId ? { tabId: owner.tabId } : {}),
     })
+  }
+  try {
+    await finished(await mergeWork(from.id, plan.target.id, plan.plan_token, answers))
   } catch (failure) {
-    if (mine !== opening) return
     const code = failure instanceof PrksApiError ? failure.code : null
+    const refused = mergeRefusal(failure)
+    if (code === 'WORK_MERGED' && refused.work_id && refused.target_work_id) {
+      // A merge whose answer was lost, or one made elsewhere: the cache is
+      // stale either way. Only this exact merge finishes as a success.
+      const merged = { work_id: refused.work_id, target_work_id: refused.target_work_id }
+      await finished(merged)
+      if (merged.work_id === from.id && merged.target_work_id === plan.target.id) return
+    }
+    if (mine !== opening) return
     if (code === 'MERGE_PLAN_CHANGED') {
       notice.value = mergeRefusalMessage(code)
       await loadPreview(plan.target.id, true)

@@ -210,6 +210,37 @@ describe('Merge dialog', () => {
     resetDialogsForTest()
   })
 
+  it('finishes a merge whose answer was lost when the retry is refused WORK_MERGED', async () => {
+    await open({ tabId: 'tab-1', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 409, body: {
+      error: 'That Work was merged into another one.', code: 'WORK_MERGED',
+      work_id: SOURCE.id, target_work_id: TARGET.id,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: TARGET.id })
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-1' })
+  })
+
+  it('repairs the cache but reports a merge into another Work as a refusal', async () => {
+    await open({ tabId: 'tab-1', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 409, body: {
+      error: 'That Work was merged into another one.', code: 'WORK_MERGED',
+      work_id: SOURCE.id, target_work_id: 'W-CCCCCCCC',
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: 'W-CCCCCCCC' })
+    expect(stubs().closeModals).not.toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+    expect(document.getElementById('work-merge-error')?.textContent).toBe('That file was already merged into another one.')
+  })
+
   it('sends no preview once the opening tab moved on', async () => {
     let owns = true
     await open({ tabId: 'tab-1', owns: () => owns })

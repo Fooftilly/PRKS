@@ -90,6 +90,9 @@ export interface WorkMerged {
 export interface MergeRefusalDetail {
   plan_token: string | null
   choices: string[]
+  /** WORK_MERGED: the id merged away, and the Work at the end of its chain. */
+  work_id: string | null
+  target_work_id: string | null
 }
 
 const PREVIEW_ERROR = 'PRKS answered the merge preview in an unexpected shape.'
@@ -244,12 +247,16 @@ export function readMergeRefusal(payload: unknown): MergeRefusalDetail {
   return {
     plan_token: typeof body.plan_token === 'string' ? body.plan_token : null,
     choices: Array.isArray(body.choices) ? body.choices.filter((entry): entry is string => typeof entry === 'string') : [],
+    work_id: typeof body.work_id === 'string' ? body.work_id : null,
+    target_work_id: typeof body.target_work_id === 'string' ? body.target_work_id : null,
   }
 }
 
 /** A refusal's detail, or an empty one. */
 export function mergeRefusal(error: unknown): MergeRefusalDetail {
-  return error instanceof PrksApiError && error.detail ? error.detail as MergeRefusalDetail : { plan_token: null, choices: [] }
+  return error instanceof PrksApiError && error.detail
+    ? error.detail as MergeRefusalDetail
+    : { plan_token: null, choices: [], work_id: null, target_work_id: null }
 }
 
 async function postOnce(path: string, body: unknown): Promise<unknown> {
