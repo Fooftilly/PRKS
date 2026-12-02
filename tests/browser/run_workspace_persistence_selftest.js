@@ -1583,6 +1583,36 @@ async function run() {
     pageNewer.prksSetActiveNamedWorkspace(null);
     pageRetry.prksDeleteNamedWorkspace(retrySaved.workspace.id);
 
+    /* A link-only retry leaves a link another tab stored since for the same layout. */
+    const pageTwin = page();
+    let twinFull = false;
+    const twinStore = Object.create(store);
+    twinStore.setItem = function (k, v) {
+        if (twinFull && k === persist.PRKS_ACTIVE_WORKSPACE_KEY) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageTwin.localStorage = twinStore;
+    pageTwin.prksLoadWorkspaceSnapshot();
+    pageTwin.prksScheduleWorkspacePersistence(liveB);
+    pageTwin.prksFlushWorkspacePersistence();
+    twinFull = true;
+    const twinA = pageTwin.prksSaveNamedWorkspace('Twin A', liveB);
+    assert('save with a failing link write ok', twinA.ok);
+    twinFull = false;
+    const pageTwinB = page();
+    pageTwinB.prksLoadWorkspaceSnapshot();
+    const twinB = pageTwinB.prksSaveNamedWorkspace('Twin B', liveB);
+    assert('the other tab saves the same layout as another workspace', twinB.ok);
+    pageTwin.prksScheduleWorkspacePersistence(liveB);
+    pageTwin.prksFlushWorkspacePersistence();
+    const afterTwin = page();
+    afterTwin.prksLoadWorkspaceSnapshot();
+    assertEq('a link retry keeps the other tab\'s link', afterTwin.prksActiveNamedWorkspaceId(), twinB.workspace.id);
+    pageTwin.prksSetActiveNamedWorkspace(null);
+    pageTwinB.prksSetActiveNamedWorkspace(null);
+    pageTwin.prksDeleteNamedWorkspace(twinA.workspace.id);
+    pageTwin.prksDeleteNamedWorkspace(twinB.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

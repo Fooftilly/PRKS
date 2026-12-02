@@ -38,6 +38,8 @@
     let activeStale = false;
     /* The stored active link may not match this page's link after a failed write. */
     let linkUnsaved = false;
+    /* The stored link when this page's link write failed; a different one was stored by another tab. */
+    let linkSeen = null;
     const namedListeners = new Set();
 
     function warnPersist(code) {
@@ -154,8 +156,12 @@
         try {
             if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, JSON.stringify({ id: activeId, layout: layoutTag(lastWritten) }));
             else store.removeItem(ACTIVE_KEY);
+            linkSeen = null;
         } catch (_e) {
             linkUnsaved = true;
+            try {
+                linkSeen = store.getItem(ACTIVE_KEY);
+            } catch (_e2) {}
             warnPersist('active_write_failed');
         }
     }
@@ -266,7 +272,7 @@
             if (linkUnsaved) {
                 try {
                     const shared = store.getItem(STORAGE_KEY);
-                    if (shared === text || activeStale) {
+                    if (activeStale || (shared === text && store.getItem(ACTIVE_KEY) === linkSeen)) {
                         if (shared !== text) store.setItem(STORAGE_KEY, text);
                         storeActive(store);
                     } else {
