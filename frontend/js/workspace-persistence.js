@@ -279,6 +279,8 @@
         } catch (_e) {
             persistDisabled = true;
             warnPersist('write_failed');
+            /* The stored link would vouch for the older autosave once the workspace holds newer changes. */
+            if (prksActiveNamedWorkspaceId()) storeActive(store);
             return;
         }
         prksActiveNamedWorkspaceId();

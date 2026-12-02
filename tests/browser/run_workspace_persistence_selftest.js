@@ -1499,6 +1499,41 @@ async function run() {
     pageIds.prksSetActiveNamedWorkspace(null);
     pageIds.prksDeleteNamedWorkspace(idsSaved.workspace.id);
 
+    /* A failed autosave write drops the stored link, so a fresh page never takes the older layout as the workspace's. */
+    const pageStale = page();
+    let staleFull = false;
+    const staleStore = Object.create(store);
+    staleStore.setItem = function (k, v) {
+        if (staleFull && k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageStale.localStorage = staleStore;
+    const ratioA = JSON.parse(JSON.stringify(liveA));
+    ratioA.mainSplitRatio = 0.6;
+    let staleLive = liveA;
+    pageStale.prksWorkspaceSnapshot = function () { return staleLive; };
+    pageStale.prksLoadWorkspaceSnapshot();
+    const staleB = pageStale.prksSaveNamedWorkspace('Stale B', liveA);
+    const staleA = pageStale.prksSaveNamedWorkspace('Stale A', liveA);
+    staleFull = true;
+    staleLive = ratioA;
+    pageStale.prksScheduleWorkspacePersistence(ratioA);
+    pageStale.prksFlushWorkspacePersistence();
+    assert('archiving another workspace ok', pageStale.prksSetNamedWorkspaceArchived(staleB.workspace.id, true).ok);
+    assertEq('the open workspace holds the newer layout',
+        JSON.parse(store.getItem(PREFIX + staleA.workspace.id)).workspace.mainSplitRatio, 0.6);
+    const afterStale = page();
+    const staleRestored = afterStale.prksLoadWorkspaceSnapshot();
+    assertEq('a fresh page links nothing beside the older autosave', afterStale.prksActiveNamedWorkspaceId(), null);
+    afterStale.prksScheduleWorkspacePersistence(staleRestored);
+    afterStale.prksFlushWorkspacePersistence();
+    assertEq('its flush leaves the newer layout in place',
+        JSON.parse(store.getItem(PREFIX + staleA.workspace.id)).workspace.mainSplitRatio, 0.6);
+    staleFull = false;
+    pageStale.prksSetActiveNamedWorkspace(null);
+    pageStale.prksDeleteNamedWorkspace(staleA.workspace.id);
+    pageStale.prksDeleteNamedWorkspace(staleB.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
