@@ -70,29 +70,37 @@ def seed_journey_library(storage_root: str) -> dict:
 
 # Recorded from the first script on every page of the context: each save claim
 # a status shows, and each acknowledgement the sync runtime reports. Both go to
-# one ordered log, so a claim can be checked against what preceded it.
+# one ordered log, so a claim can be checked against what preceded it. A status
+# is keyed by its text, its owner and the body the editor shows: a label that
+# stays put while the body under it changes is a new claim about that body.
 _RECORD_CLAIMS = """
 (() => {
     const log = [];
     window.__journeyLog = log;
     const seen = new WeakMap();
-    function notesText() {
+    function focusedNotes() {
         try {
             const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
             const notes = ctx && ctx.getResource && ctx.getResource('workNotes');
-            return notes && notes.editor ? notes.editor.value() : null;
+            return ctx && notes && notes.editor ? { ctx, notes } : null;
         } catch (_) { return null; }
     }
     function scan() {
+        const focused = focusedNotes();
         document.querySelectorAll('[data-prks-role="editor-status"], .work-annotation-sync-status__label')
             .forEach((el) => {
-                const text = (el.innerText || el.textContent || '').trim();
-                if (seen.get(el) === text) return;
-                seen.set(el, text);
                 const family = el.matches('[data-prks-role="editor-status"]') ? 'note' : 'pdf';
-                log.push({ kind: 'status', family, text, shown: family === 'note' ? notesText() : null });
+                const text = (el.innerText || el.textContent || '').trim();
+                const mine = family === 'note' && focused && focused.ctx.root && focused.ctx.root.contains(el);
+                const owner = mine ? { tab: String(focused.ctx.tabId), work: String(focused.notes.workId) } : null;
+                const shown = mine ? focused.notes.editor.value() : null;
+                const key = JSON.stringify([text, owner, shown]);
+                if (seen.get(el) === key) return;
+                seen.set(el, key);
+                log.push({ kind: 'status', family, text, owner, shown });
             });
     }
+    // Editor edits mutate the CodeMirror DOM too, so a body change alone rescans.
     new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
     const subscribe = setInterval(() => {
         if (!window.prksSync || typeof window.prksSync.subscribe !== 'function') return;
@@ -101,7 +109,8 @@ _RECORD_CLAIMS = """
             const op = event && event.acknowledged && event.op;
             if (!op) return;
             if (op.operation === 'SET_WORK_RESEARCH_NOTE') {
-                log.push({ kind: 'ack', family: 'note', text: op.payload && op.payload.text });
+                log.push({ kind: 'ack', family: 'note', work: String(op.entity_id),
+                           text: op.payload && op.payload.text });
             } else if (/_PDF_ANNOTATION$/.test(op.operation || '')) {
                 log.push({ kind: 'ack', family: 'pdf' });
             }
@@ -147,17 +156,19 @@ class _JourneyPage(unittest.TestCase):
     def assert_no_unproven_claim(self, log):
         """Every note claim follows an ACK of exactly the text the editor showed;
         every annotation claim after a local edit follows an annotation ACK."""
-        note_acks = []
+        note_acks = set()
         pdf_acked_since_mark = True
         for index, entry in enumerate(log):
             if entry["kind"] == "mark":
                 pdf_acked_since_mark = pdf_acked_since_mark and not entry["pdf"]
             elif entry["kind"] == "ack" and entry["family"] == "note":
-                note_acks.append(entry["text"])
+                note_acks.add((entry["work"], entry["text"]))
             elif entry["kind"] == "ack":
                 pdf_acked_since_mark = True
             elif _is_claim(entry) and entry["family"] == "note":
-                self.assertIn(entry["shown"], note_acks,
+                # A claim on a status this page cannot tie to a Work and a body proves nothing.
+                self.assertIsNotNone(entry["owner"], "a saved claim with no owner: %r" % log[:index + 1])
+                self.assertIn((entry["owner"]["work"], entry["shown"]), note_acks,
                               "saved was claimed for a note the server never acknowledged: %r" % log[:index + 1])
             elif _is_claim(entry):
                 self.assertTrue(pdf_acked_since_mark,
@@ -353,7 +364,12 @@ class ResearchJourneyFailureTests(_JourneyPage):
 
     def test_a_note_the_server_refuses_is_never_shown_as_saved(self):
         server, page, context, work_id, ann_id = self.start_on_work()
-        before = self.server_note(server, work_id)
+        # First an accepted note, so the saved label is showing when the refused edit starts.
+        accepted = self.linked_note(ann_id, "An accepted reading.")
+        self.write_note(page, accepted)
+        page.locator(NOTE_STATUS, has_text="All changes saved").wait_for(timeout=30000)
+        self.assertEqual(self.server_note(server, work_id), accepted)
+
         # A control character: the server's own note validation refuses it.
         refused = self.linked_note(ann_id, "Pasted with a bell\x07 in it.")
         self.mark(page, "refused note")
@@ -362,7 +378,7 @@ class ResearchJourneyFailureTests(_JourneyPage):
         rows = self.note_rows(page)
         self.assertEqual([(r["text"], r["status"]) for r in rows], [(refused, "conflict")])
         self.assertNotIn(rows[0]["code"], (None, "ACKNOWLEDGED"))
-        self.assertEqual(self.server_note(server, work_id), before)
+        self.assertEqual(self.server_note(server, work_id), accepted)
         log = self.log(page)
         self.assertEqual(self.claims(log[self.since(log, "refused note"):], "note"), [])
         self.assert_no_unproven_claim(log)
@@ -398,6 +414,26 @@ class ResearchJourneyFailureTests(_JourneyPage):
         log = self.log(page)
         self.assertTrue(self.claims(log[since:], "note"), "the reconnected note was never shown as saved")
         self.assert_no_unproven_claim(log)
+
+        # Negative control: the saved label stays showing while the body under it
+        # changes to text the server never acknowledged. The recorder logs that as
+        # a claim on the new body, and the check rejects it.
+        forged = self.linked_note(ann_id, "Never sent anywhere.")
+        last_note = [e for e in self.log(page) if e["kind"] == "status" and e["family"] == "note"][-1]
+        self.assertEqual((last_note["text"], last_note["shown"]), ("All changes saved", note))
+        page.evaluate(
+            """(text) => {
+                const ctx = prksGetFocusedTabContext();
+                ctx.getResource('workNotes').editor.value(text);
+                ctx.query('[data-prks-role="editor-status"]').innerText = 'All changes saved';
+            }""",
+            forged)
+        page.wait_for_function(
+            "text => window.__journeyLog.some(e => e.kind === 'status' && e.family === 'note'"
+            " && e.text === 'All changes saved' && e.shown === text)",
+            arg=forged)
+        with self.assertRaisesRegex(AssertionError, "never acknowledged"):
+            self.assert_no_unproven_claim(self.log(page))
 
     def test_a_tab_closed_while_its_save_is_in_flight_never_showed_it_saved(self):
         server, page, context, work_id, ann_id = self.start_on_work()
