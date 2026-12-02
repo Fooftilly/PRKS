@@ -218,7 +218,11 @@
     /** The record that obligation `o` may still be written into: same archive count, holding an older layout. */
     function owedRecord(store, o) {
         const state = namedState(store, o.id);
-        return typeof state === 'object' && generationOf(state) === o.archives && newer(o, held(state)) ? state : null;
+        return owedBy(state, o) ? state : null;
+    }
+
+    function owedBy(state, o) {
+        return typeof state === 'object' && generationOf(state) === o.archives && newer(o, held(state));
     }
 
     function writeLayout(store, record, layout, at, archived, archives) {
@@ -289,26 +293,33 @@
     /**
      * The newest layout still owed to workspace `id`: by this page, by a stored obligation, or by the autosave
      * the stored link vouches for, which outlives a page whose obligation could not be stored.
+     * All candidates are judged against one read of the record, `state` when given.
      */
-    function newestObligation(store, id) {
+    function newestObligation(store, id, state) {
+        const record = state === undefined ? namedState(store, id) : state;
         let best = null;
         [owed && owed.id === id ? owed : null, readPending(store, id), linkHint(store, id)].forEach(function (o) {
-            if (o && owedRecord(store, o) && (!best || newer(o, best))) best = o;
+            if (o && owedBy(record, o) && (!best || newer(o, best))) best = o;
         });
         return best;
     }
 
     /** Writes the newest layout owed to workspace `id`. False when a layout is still owed to it. */
     function settle(store, id) {
+        const state = namedState(store, id);
         /* A damaged record keeps what is owed to it until it reads again. */
-        if (namedState(store, id) === 'damaged') return true;
-        const o = newestObligation(store, id);
-        /* Another page may write or damage the record between the reads; a readable record that no longer owes `o` holds something newer. */
-        const record = o && owedRecord(store, o);
-        if (!record && namedState(store, id) === 'damaged') return true;
-        if (record && !writeLayout(store, record, o.layout, o.at, false, o.archives).ok) return false;
-        if (o) owedDone(id, o);
-        else if (owed && owed.id === id) owed = null;
+        if (state === 'damaged') return true;
+        const o = newestObligation(store, id, state);
+        if (!o) {
+            if (owed && owed.id === id) owed = null;
+            dropPending(store, id, null);
+            return true;
+        }
+        /* Another page may write or damage the record meanwhile: decide on one fresh read. */
+        const now = namedState(store, id);
+        if (now === 'damaged') return true;
+        if (owedBy(now, o) && !writeLayout(store, now, o.layout, o.at, false, o.archives).ok) return false;
+        owedDone(id, o);
         dropPending(store, id, o);
         return true;
     }
@@ -329,7 +340,7 @@
             }
             return;
         }
-        if (sameLayout(state.workspace, layout) && !(opening ? owed : newestObligation(store, link.id))) {
+        if (sameLayout(state.workspace, layout) && !(opening ? owed : newestObligation(store, link.id, state))) {
             link.at = state.savedAt;
             return;
         }

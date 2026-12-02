@@ -2533,11 +2533,12 @@ async function run() {
         assertEq('the record holds the newer obligation after ' + label, namedTitle(wsRace), 'theirs');
     });
 
-    /* A record damaged while settlement reads it keeps what is owed to it. */
-    [2, 3].forEach(function (from) {
+    /* A record damaged while settlement reads it keeps what is owed to it, also when it reads again later. */
+    [[2, Infinity], [3, Infinity], [2, 2], [3, 3]].forEach(function ([from, to]) {
+        const label = from + (to === Infinity ? ' on' : ' only');
         store.store = Object.create(null);
         const owner = timed(failingPage({ on: null }));
-        const wsTorn = savedFrom(owner, 'Torn read ' + from, 'base');
+        const wsTorn = savedFrom(owner, 'Torn read ' + label, 'base');
         clock += 10;
         const heldLayout = JSON.parse(store.getItem(PREFIX + wsTorn)).workspace;
         store.setItem(PENDING + wsTorn, JSON.stringify({ version: 1, id: wsTorn, archives: 0, at: clock, workspace: titled(heldLayout, 'owed') }));
@@ -2545,12 +2546,13 @@ async function run() {
         const st = Object.create(store);
         let reads = 0;
         st.getItem = function (k) {
-            if (k === PREFIX + wsTorn && ++reads >= from) return '{broken';
+            if (k === PREFIX + wsTorn && ++reads >= from && reads <= to) return '{broken';
             return store.getItem(k);
         };
         reader.localStorage = st;
-        assert('settling reports nothing lost when the record is damaged at read ' + from, reader.prksSettleNamedWorkspace(wsTorn));
-        assertEq('the obligation stays when the record is damaged at read ' + from, pendingTitle(wsTorn), 'owed');
+        assert('settling reports nothing lost when the record is damaged from read ' + label, reader.prksSettleNamedWorkspace(wsTorn));
+        assert('the obligation stays or is written when the record is damaged from read ' + label,
+            pendingTitle(wsTorn) === 'owed' || namedTitle(wsTorn) === 'owed');
     });
 
     store.store = Object.create(null);
