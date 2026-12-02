@@ -103,6 +103,15 @@ describe('switchToNamedWorkspace', () => {
     expect(d.active).toEqual(['ws-before', null, 'ws-before'])
   })
 
+  it('leaves the open workspace alone when it is opened again', async () => {
+    const apply = vi.fn(async () => true)
+    const d = deps({ apply }, 'ws-abcd12')
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'already-open' })
+    expect(apply).not.toHaveBeenCalled()
+    expect(d.active).toEqual(['ws-abcd12'])
+    expect(d.notices).toEqual(['Workspace “Thesis” is already open.'])
+  })
+
   it('keeps the active workspace when nothing is applied', async () => {
     const d = deps({ read: () => null })
     await switchToNamedWorkspace('ws-abcd12', d)

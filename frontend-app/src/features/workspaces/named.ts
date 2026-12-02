@@ -63,7 +63,7 @@ export interface SwitchDeps {
 
 export type SwitchOutcome =
   | { readonly status: 'switched'; readonly skipped: readonly string[] }
-  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' | 'superseded' }
+  | { readonly status: 'cancelled' | 'unreadable' | 'nothing-left' | 'superseded' | 'already-open' }
 
 const UNAVAILABLE: NamedWorkspaceWrite = { ok: false, error: 'unavailable' }
 
@@ -183,6 +183,12 @@ function settleActive(deps: SwitchDeps, id?: string): void {
  * unsaved changes refuses to leave, or a later switch started meanwhile.
  */
 export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = browserSwitchDeps()): Promise<SwitchOutcome> {
+  // The open workspace already holds the live layout; reapplying it could drop changes made during the record checks.
+  if (activeBeforeSwitch === undefined && deps.activeId() === id) {
+    const open = deps.read(id)
+    deps.notice(open ? `Workspace “${open.name}” is already open.` : 'This workspace is already open.')
+    return { status: 'already-open' }
+  }
   const run = ++latestSwitch
   const record = deps.read(id)
   if (!record) {
