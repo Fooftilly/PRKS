@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useSearch } from '@embedpdf/plugin-search/react';
 import type { ViewerController } from './controller';
+import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
 import { pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
 
 function returnFocusToPages(form: HTMLFormElement | null) {
@@ -30,7 +31,12 @@ export function PdfSearchBar({
     const countId = useId();
     const inputRef = useRef<HTMLInputElement | null>(null);
     const formRef = useRef<HTMLFormElement | null>(null);
-    const draftRef = useRef('');
+    const flight = useRef<PdfSearchFlightSlot>({ current: null });
+    const seq = useRef(0);
+    const dropStandaloneSearch = () => {
+        clearPdfSearchFlight(flight.current);
+        seq.current += 1;
+    };
     const [open, setOpen] = useState(false);
     const openRef = useRef(false);
     openRef.current = open;
@@ -43,6 +49,7 @@ export function PdfSearchBar({
         controller.bindSearchChrome({
             open: () => setOpen(true),
             close: () => {
+                dropStandaloneSearch();
                 returnFocusToPages(formRef.current);
                 setOpen(false);
                 setDraft('');
@@ -82,6 +89,7 @@ export function PdfSearchBar({
     const close = () => {
         if (controller.hasSearchDriver()) controller.emitSearchClose();
         else {
+            dropStandaloneSearch();
             try {
                 provides?.stopSearch();
             } catch {
@@ -118,19 +126,17 @@ export function PdfSearchBar({
             controller.emitSearchQuery(value);
             return;
         }
-        draftRef.current = value;
-        try {
-            const task = provides?.searchAllPages(value);
-            task?.toPromise().then(
-                () => {
-                    if (draftRef.current !== value) return;
-                    controller.revealSearchResult(provides?.getState().activeResultIndex ?? -1);
-                },
-                () => {},
-            );
-        } catch {
-            /* document not ready */
-        }
+        commitPdfSearch({
+            query: value,
+            epoch: 0,
+            scope: provides,
+            beginSeq: () => ++seq.current,
+            currentSeq: () => seq.current,
+            settle: (result) => {
+                if (result.total > 0) controller.revealSearchResult(result.activeIndex);
+            },
+            flight: flight.current,
+        });
     };
 
     const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {

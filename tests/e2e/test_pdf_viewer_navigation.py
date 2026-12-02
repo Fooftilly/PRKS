@@ -445,5 +445,24 @@ class PdfViewerNavigationTests(unittest.TestCase):
         page.wait_for_timeout(1000)
         self.assertEqual(self._current_page(viewer), 5)
 
+    def test_standalone_find_reveals_a_query_retyped_with_a_trailing_space(self):
+        server, page = self._start()
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.evaluate(_pdf_js("(pdf.viewer.setSearchDriver(null), true)"))
+        viewer.locator('.prks-pdf-toolbar [aria-label="Find in document"]').click()
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        # Both edits land in one task, so the second reaches EmbedPDF while the first search runs.
+        query.evaluate("""(el) => {
+            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            for (const value of ['quokka again', 'quokka again ']) {
+                set.call(el, value);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        }""")
+        viewer.locator(".prks-pdf-search__count").filter(has_text="1 of 1").wait_for()
+        self._wait_page(viewer, 4)
+
 if __name__ == "__main__":
     unittest.main()
