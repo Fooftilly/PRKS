@@ -56,6 +56,17 @@ class BibtexTests(unittest.TestCase):
         })
         self.assertEqual(entry.skipped, ("keywords", "month"))
 
+    def test_a_name_with_no_first_name_is_all_family_name(self) -> None:
+        # "van der Waals" has no First part: BibTeX reads it all as the family name, which the
+        # trailing comma keeps in author_text; without it CSL would cite family "Waals".
+        entry = only(parse_bibtex("@book{k, title={T}, author={van der Waals and Doe, Jane}}"))
+        self.assertEqual(entry.fields["author_text"], "van der Waals,; Doe, Jane")
+        self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"],
+                         [{"family": "van der Waals"}, {"family": "Doe", "given": "Jane"}])
+        exported = format_bibtex(entry.fields, [], {}, video=False)
+        self.assertIn("  author = {van der Waals, and Doe, Jane},\n", exported)
+        self.assertEqual(only(parse_bibtex(exported)).fields["author_text"], entry.fields["author_text"])
+
     def test_a_von_part_starts_the_family_name(self) -> None:
         # BibTeX reads "First von Last" with the family name from the first lowercase word;
         # author_text keeps it as "von Last, First" so a citation does not split at the last space.
@@ -115,7 +126,23 @@ class BibtexTests(unittest.TestCase):
                 written = f"@misc{{k, title={{T}}, date={{{date}}}" + (f", year={{{year}}}" if year else "") + "}"
                 entry = only(parse_bibtex(written))
                 self.assertEqual({k: v for k, v in entry.fields.items() if k not in ("title", "doc_type")}, fields)
-        self.assertEqual(only(parse_bibtex("@misc{k, title={T}, year=2020, date={2020-03}}")).skipped, ("date",))
+
+    def test_date_outranks_year(self) -> None:
+        # As in BibLaTeX: a year that agrees with date is refined by it, one that does not is skipped.
+        for year, date, fields, skipped, issued in (
+                ("2020", "2020-03", {"year": "2020-03"}, (), [2020, 3]),
+                ("2020", "2020-03-05", {"year": "2020", "published_date": "2020-03-05"}, (), [2020, 3, 5]),
+                ("2020-03", "2020", {"year": "2020-03"}, (), [2020, 3]),
+                ("2021", "2020-05-07", {"published_date": "2020-05-07"}, ("year",), [2020, 5, 7]),
+                ("2021", "2020-05", {"year": "2020-05"}, ("year",), [2020, 5]),
+                ("2020-04", "2020-05-07", {"published_date": "2020-05-07"}, ("year",), [2020, 5, 7]),
+                ("2020", "2020/2021", {"year": "2020"}, ("date",), [2020])):
+            with self.subTest(year=year, date=date):
+                entry = only(parse_bibtex("@misc{k, title={T}, year={%s}, date={%s}}" % (year, date)))
+                self.assertEqual((entry.fields, entry.skipped), ({"title": "T", "doc_type": "misc", **fields}, skipped))
+                self.assertEqual(format_csl("W", entry.fields, [], video=False)["issued"], {"date-parts": [issued]})
+                exported = format_bibtex(entry.fields, [], {}, video=False)
+                self.assertIn("  year = {%s},\n" % fields.get("year", issued[0]), exported)
 
     def test_strings_quotes_concatenation_and_parentheses(self) -> None:
         entry = only(parse_bibtex(
@@ -444,10 +471,10 @@ def _personal(name: str) -> bool:
     """A name the export writes as a personal name. It braces a whole name that holds
     "and" (a corporate name to BibTeX) and keeps a third comma part (a suffix);
     the import skips both (``test_names_the_export_writes_as_corporate_or_with_a_suffix``).
-    It also writes "Given Family" as stored, so a lowercase middle word starts BibTeX's
-    family name (``test_a_von_part_starts_the_family_name``)."""
+    It also writes "Given Family" as stored, so a lowercase word before the last starts
+    BibTeX's family name (``test_a_von_part_starts_the_family_name``)."""
     whole_braced = "," not in name and " " in name and bool(_AND_WORD.search(name))
-    von = "," not in name and any(_starts_lowercase(word) for word in name.split()[1:-1])
+    von = "," not in name and any(_starts_lowercase(word) for word in name.split()[:-1])
     return (";" not in name and name.strip().lower() != "others" and name.count(",") < 2
             and not whole_braced and not von)
 

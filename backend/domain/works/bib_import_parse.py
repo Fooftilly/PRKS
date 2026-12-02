@@ -376,7 +376,10 @@ def _bib_name(raw: str) -> Optional[str]:
     given = _tex_text(" ".join(words[:von]), keep_paragraphs=False)
     if "," in family or "," in given:
         return None
-    return text if von == 0 or " " not in family else f"{family}, {given}"
+    if von == 0:
+        # No first name: "van der Waals" is all family name, which the trailing comma keeps.
+        return f"{family},"
+    return text if " " not in family else f"{family}, {given}"
 
 
 def _lowercase_word(word: str) -> bool:
@@ -611,6 +614,18 @@ def _is_web_url(value: str) -> bool:
 _WEB_URL_RE = re.compile(r"https?://\S", re.IGNORECASE)
 
 
+def _iso_date_key(value: str) -> Optional[str]:
+    """``value`` when it is a valid ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``, else None."""
+    if not _ISO_PREFIX_RE.fullmatch(value):
+        return None
+    parts = value.split("-")
+    if len(parts) == 3:
+        return value if _full_date(*parts) else None
+    if len(parts) == 2:
+        return value if 1 <= int(parts[1]) <= 12 else None
+    return value
+
+
 def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tuple[dict[str, str], list[str]]:
     seen: dict[str, str] = {}
     for name, raw, pos in raw_fields:
@@ -665,11 +680,22 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
     if "date" in seen:
         # A whole day is the published date; a year, a month or a range is what Year holds.
         date = _tex_text(seen["date"], keep_paragraphs=False)
-        whole = _ISO_DATE_RE.fullmatch(date)
-        if whole and _full_date(*whole.groups()):
+        key = _iso_date_key(date)
+        year = fields.get("year")
+        if key is not None:
+            # As in BibLaTeX, date outranks year: a year that agrees is refined, one that does not is skipped.
             used.add("date")
-            fields["published_date"] = date
-        elif "year" not in fields and re.match(r"\d{4}", date):
+            agrees = year is not None and _ISO_PREFIX_RE.fullmatch(year) is not None and (
+                key.startswith(year) or year.startswith(key))
+            if year is not None and not agrees:
+                del fields["year"]
+                used.discard("year")
+                year = None
+            if len(key) == 10:
+                fields["published_date"] = key
+            elif year is None or len(key) > len(year):
+                fields["year"] = key
+        elif year is None and re.match(r"\d{4}", date):
             used.add("date")
             fields["year"] = date
     if entry_type.lower() == "thesis" and "type" in seen:
