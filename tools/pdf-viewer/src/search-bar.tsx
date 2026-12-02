@@ -2,7 +2,15 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useSearch } from '@embedpdf/plugin-search/react';
 import type { ViewerController } from './controller';
+import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
 import { pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
+
+function returnFocusToPages(form: HTMLFormElement | null) {
+    if (!form || !form.contains(document.activeElement)) return;
+    form.closest('.prks-pdf-viewer')
+        ?.querySelector<HTMLElement>('.prks-pdf-viewport')
+        ?.focus({ preventScroll: true });
+}
 
 /**
  * First-party find bar. It overlays the page and does not mount a document.
@@ -22,6 +30,13 @@ export function PdfSearchBar({
     const { state, provides } = useSearch(documentId);
     const countId = useId();
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const formRef = useRef<HTMLFormElement | null>(null);
+    const flight = useRef<PdfSearchFlightSlot>({ current: null });
+    const seq = useRef(0);
+    const dropStandaloneSearch = () => {
+        clearPdfSearchFlight(flight.current);
+        seq.current += 1;
+    };
     const [open, setOpen] = useState(false);
     const openRef = useRef(false);
     openRef.current = open;
@@ -34,6 +49,8 @@ export function PdfSearchBar({
         controller.bindSearchChrome({
             open: () => setOpen(true),
             close: () => {
+                dropStandaloneSearch();
+                returnFocusToPages(formRef.current);
                 setOpen(false);
                 setDraft('');
                 setPending(false);
@@ -72,11 +89,13 @@ export function PdfSearchBar({
     const close = () => {
         if (controller.hasSearchDriver()) controller.emitSearchClose();
         else {
+            dropStandaloneSearch();
             try {
                 provides?.stopSearch();
             } catch {
                 /* session already stopped */
             }
+            returnFocusToPages(formRef.current);
             setOpen(false);
             setDraft('');
         }
@@ -86,12 +105,12 @@ export function PdfSearchBar({
 
     const next = () => {
         if (controller.hasSearchDriver()) controller.emitSearchNext();
-        else provides?.nextResult();
+        else controller.revealSearchResult(provides?.nextResult() ?? -1);
     };
 
     const previous = () => {
         if (controller.hasSearchDriver()) controller.emitSearchPrevious();
-        else provides?.previousResult();
+        else controller.revealSearchResult(provides?.previousResult() ?? -1);
     };
 
     const onDraft = (value: string) => {
@@ -107,11 +126,17 @@ export function PdfSearchBar({
             controller.emitSearchQuery(value);
             return;
         }
-        try {
-            provides?.searchAllPages(value);
-        } catch {
-            /* document not ready */
-        }
+        commitPdfSearch({
+            query: value,
+            epoch: 0,
+            scope: provides,
+            beginSeq: () => ++seq.current,
+            currentSeq: () => seq.current,
+            settle: (result) => {
+                if (result.total > 0) controller.revealSearchResult(result.activeIndex);
+            },
+            flight: flight.current,
+        });
     };
 
     const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -142,6 +167,7 @@ export function PdfSearchBar({
 
     return (
         <form
+            ref={formRef}
             className="prks-pdf-search"
             role="search"
             hidden={!open}

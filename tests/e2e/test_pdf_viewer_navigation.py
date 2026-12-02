@@ -348,14 +348,24 @@ class PdfViewerNavigationTests(unittest.TestCase):
         self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
         count = viewer.locator(".prks-pdf-search__count")
 
+        page_input = viewer.locator('[aria-label="Page number"]').element_handle()
+        self.assertEqual(self._current_page(viewer), 1)
+
+        def match_on(label, page_number):
+            count.filter(has_text=label).wait_for()
+            self._wait_page(viewer, page_number)
+            page.wait_for_function("([el, v]) => el.value === v", arg=[page_input, str(page_number)])
+
         query.fill("quokka")
-        count.filter(has_text="1 of 2").wait_for()
+        match_on("1 of 2", 2)
         viewer.locator('[aria-label="Next match"]').click()
-        count.filter(has_text="2 of 2").wait_for()
+        match_on("2 of 2", 4)
         query.press("Shift+Enter")
-        count.filter(has_text="1 of 2").wait_for()
+        match_on("1 of 2", 2)
+        query.press("Shift+Enter")
+        match_on("2 of 2", 4)
         query.press("Enter")
-        count.filter(has_text="2 of 2").wait_for()
+        match_on("1 of 2", 2)
 
         query.fill("no such phrase")
         count.filter(has_text="No matches").wait_for()
@@ -363,7 +373,96 @@ class PdfViewerNavigationTests(unittest.TestCase):
 
         query.press("Escape")
         viewer.locator('[data-prks-role="pdf-search"]').wait_for(state="hidden")
+        self.assertTrue(viewer.locator(".prks-pdf-viewport").evaluate("(el) => el === document.activeElement"))
 
+    def test_find_opens_from_a_focused_pane_a_clicked_page_and_the_toolbar(self):
+        server, page = self._start()
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        search = viewer.locator('[data-prks-role="pdf-search"]')
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        is_focused = "(el) => el === document.activeElement"
+
+        # Workspace focus restore focuses the pane, outside the viewer.
+        viewer.evaluate("""(root) => {
+            const tile = root.closest('.prks-tile[data-prks-tab-id]');
+            document.activeElement.blur();
+            window.prksWorkspaceApplyRestoredFocus(tile.getAttribute('data-prks-tab-id'));
+        }""")
+        self.assertTrue(page.evaluate("() => document.activeElement.matches('.prks-tile')"))
+        page.keyboard.press("Control+f")
+        query.wait_for(state="visible")
+        self.assertTrue(query.evaluate(is_focused))
+        query.press("Escape")
+        search.wait_for(state="hidden")
+
+        viewer.locator(".prks-pdf-page").first.click(position={"x": 40, "y": 40})
+        page.keyboard.press("Control+f")
+        query.wait_for(state="visible")
+        self.assertTrue(query.evaluate(is_focused))
+        viewer.locator('[aria-label="Close find"]').click()
+        search.wait_for(state="hidden")
+        self.assertTrue(viewer.locator(".prks-pdf-viewport").evaluate(is_focused))
+
+        viewer.locator('.prks-pdf-toolbar [aria-label="Find in document"]').click()
+        query.wait_for(state="visible")
+        self.assertTrue(query.evaluate(is_focused))
+        query.fill("quokka")
+        viewer.locator(".prks-pdf-search__count").filter(has_text="1 of 2").wait_for()
+        self._wait_page(viewer, 2)
+
+    def test_find_reveals_each_query_and_step_but_not_on_rerender(self):
+        server, page = self._start()
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("Control+f")
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        count = viewer.locator(".prks-pdf-search__count")
+        go_to = _pdf_js("pdf.viewer.goToPage(5)")
+
+        query.fill("quokka once")
+        count.filter(has_text="1 of 1").wait_for()
+        self._wait_page(viewer, 2)
+        query.fill("quokka again")
+        count.filter(has_text="1 of 1").wait_for()
+        self._wait_page(viewer, 4)
+
+        viewer.evaluate(go_to)
+        self._wait_page(viewer, 5)
+        query.press("Enter")
+        self._wait_page(viewer, 4)
+        viewer.evaluate(go_to)
+        self._wait_page(viewer, 5)
+        query.press("Shift+Enter")
+        self._wait_page(viewer, 4)
+
+        viewer.evaluate(go_to)
+        self._wait_page(viewer, 5)
+        viewer.evaluate(_pdf_js("(pdf.viewer.setMutationEnabled(false), pdf.viewer.setMutationEnabled(true), true)"))
+        # prks-allow-wait-for-timeout: absence window for a jump back to the active match
+        page.wait_for_timeout(1000)
+        self.assertEqual(self._current_page(viewer), 5)
+
+    def test_standalone_find_reveals_a_query_retyped_with_a_trailing_space(self):
+        server, page = self._start()
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.evaluate(_pdf_js("(pdf.viewer.setSearchDriver(null), true)"))
+        viewer.locator('.prks-pdf-toolbar [aria-label="Find in document"]').click()
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        # Both edits land in one task, so the second reaches EmbedPDF while the first search runs.
+        query.evaluate("""(el) => {
+            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            for (const value of ['quokka again', 'quokka again ']) {
+                set.call(el, value);
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        }""")
+        viewer.locator(".prks-pdf-search__count").filter(has_text="1 of 1").wait_for()
+        self._wait_page(viewer, 4)
 
 if __name__ == "__main__":
     unittest.main()

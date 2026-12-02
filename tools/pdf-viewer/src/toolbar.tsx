@@ -334,6 +334,19 @@ export function Toolbar({
                 >
                     <Icon d={ICONS.outline} />
                 </button>
+                <button
+                    type="button"
+                    title="Find in document (Ctrl+F)"
+                    aria-label="Find in document"
+                    aria-keyshortcuts="Control+F Meta+F"
+                    disabled={!outlineAvailable}
+                    onClick={() => {
+                        closeMenus();
+                        controller.requestSearchOpen();
+                    }}
+                >
+                    <Icon d={ICONS.search} />
+                </button>
             </div>
             <span className="prks-pdf-toolbar__sep" />
             <div className="prks-pdf-toolbar__group">

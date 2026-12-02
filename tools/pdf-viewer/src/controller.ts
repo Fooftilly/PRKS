@@ -37,6 +37,7 @@ type ReadyApi = {
     clearSearchMatches: () => void;
     searchNext: () => number;
     searchPrevious: () => number;
+    revealSearchResult: (index: number) => void;
 };
 
 type SearchChrome = {
@@ -167,6 +168,18 @@ export class ViewerController {
 
     focusSearch() {
         this.searchChrome.focus();
+    }
+
+    /** The toolbar Find control. The runtime owns the open state when it drives search. */
+    requestSearchOpen() {
+        if (this.destroyed || !this.api) return;
+        if (this.searchDriver && typeof this.searchDriver.onOpen === 'function') this.searchDriver.onOpen();
+        else this.api.openSearch();
+    }
+
+    revealSearchResult(index: number) {
+        if (this.destroyed || !this.api) return;
+        this.api.revealSearchResult(index);
     }
 
     emitSearchQuery(query: string) {
