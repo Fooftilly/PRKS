@@ -60,6 +60,25 @@ describe('lookupRows', () => {
     expect(preselected(lookupRows(DATED, { year: '', published_date: '' }, ['year', 'published_date']))).toEqual(['year', 'published_date'])
   })
 
+  it('reads every Year form the citation model reads, era included', () => {
+    const DATE_ONLY = { title: 'T', doc_type: 'article', published_date: '2020-05-07' }
+    const both: LookupField[] = ['published_date']
+    const guard = (year: string) => {
+      const current = { year, published_date: '' }
+      const rows = lookupRows(DATE_ONLY, current, both)
+      return { preselected: preselected(rows), conflict: lookupDateConflict(rows, new Set(['published_date']), current) }
+    }
+    for (const year of ['2021-5-7', '2020-5-8', '2020 BCE', '2020 bc', '950', '0950', '399 BCE', '2021 CE']) {
+      expect(guard(year), year).toEqual({ preselected: [], conflict: { year, published_date: '07/05/2020' } })
+    }
+    for (const year of ['2020-5-7', '2020 CE', '2020 AD', '2020', '2020-05', '2019-20', '2020-5', '19th century']) {
+      expect(guard(year), year).toEqual({ preselected: ['published_date'], conflict: null })
+    }
+    const early = { title: 'T', doc_type: 'article', published_date: '0950-03-01' }
+    expect(preselected(lookupRows(early, { year: '950', published_date: '' }, both))).toEqual(['published_date'])
+    expect(preselected(lookupRows(early, { year: '950 BCE', published_date: '' }, both))).toEqual([])
+  })
+
   it('names the Year and date a choice would leave disagreeing', () => {
     const current = { year: '2021', published_date: '' }
     const rows = lookupRows(DATED, current, ['year', 'published_date'])
@@ -190,5 +209,20 @@ describe('MetadataLookup', () => {
     await year.setValue(true)
     expect(wrapper.get('[data-metadata-lookup-conflict]').text()).toContain('Year 2009 and Published Date 01/01/2010')
     expect(wrapper.get('[data-metadata-lookup-apply]').attributes('disabled')).toBeDefined()
+  })
+
+  it('holds Copy for a found date against an unpadded or era Year', async () => {
+    for (const year of ['2009-1-3', '2009 BCE', '209']) {
+      vi.stubGlobal('fetch', vi.fn(async () => answer(200, FOUND)))
+      const wrapper = mountLookup({ year, published_date: '' }, ['published_date'])
+      await wrapper.get('[data-metadata-lookup-run]').trigger('click')
+      await flushPromises()
+      const date = wrapper.get('[data-metadata-lookup-field="published_date"] input')
+      expect((date.element as HTMLInputElement).checked, year).toBe(false)
+      await date.setValue(true)
+      expect(wrapper.get('[data-metadata-lookup-conflict]').text()).toContain(`Year ${year} and Published Date 02/01/2009`)
+      expect(wrapper.get('[data-metadata-lookup-apply]').attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+    }
   })
 })

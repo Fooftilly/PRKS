@@ -34,20 +34,37 @@ export function lookupFormValue(field: LookupField, value: string): string {
   return iso ? `${iso[3]}/${iso[2]}/${iso[1]}` : value
 }
 
-type DateParts = [string, string?, string?]
+type DateParts = [number, number?, number?]
 
-/** Year holds YYYY, YYYY-MM or YYYY-MM-DD; Published Date holds dd/mm/yyyy, or YYYY-MM-DD from a lookup. */
-function dateParts(field: 'year' | 'published_date', value: string): DateParts | null {
-  const iso = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(value)
-  if (iso) return [iso[1] as string, iso[2], iso[3]]
-  const form = field === 'published_date' ? /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value) : null
-  return form ? [form[3] as string, form[2], form[1]] : null
+/*
+ * The Year forms csl_format.py reads as a date. A padded month, or a day, makes
+ * YYYY-M(-D) an ISO date; 1998-9 and 2019-20 are ranges and stay unread.
+ */
+const YEAR_ISO_RE = /^(\d{4})-(?:(0[1-9]|1[0-2])|(0?[1-9]|1[0-2])-(\d{1,2}))$/
+const YEAR_ERA_RE = /^(\d{1,4})(?:\s*(BCE|BC|CE|AD))?$/i
+
+function yearParts(value: string): DateParts | null {
+  const iso = YEAR_ISO_RE.exec(value)
+  if (iso) return iso[2] ? [Number(iso[1]), Number(iso[2])] : [Number(iso[1]), Number(iso[3]), Number(iso[4])]
+  const era = YEAR_ERA_RE.exec(value)
+  if (!era) return null
+  const year = Number(era[1])
+  // As in CSL, a year before the common era is negative.
+  return [era[2] && /^BC/i.test(era[2]) ? -year : year]
+}
+
+/** Published Date holds dd/mm/yyyy, or YYYY-MM-DD from a lookup. */
+function publishedParts(value: string): DateParts | null {
+  const form = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value)
+  if (form) return [Number(form[3]), Number(form[2]), Number(form[1])]
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value)
+  return iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : null
 }
 
 /** A value PRKS cannot read is no evidence of a disagreement, so only readable parts are compared. */
 function datesAgree(year: string, date: string): boolean {
-  const a = dateParts('year', year)
-  const b = dateParts('published_date', date)
+  const a = yearParts(year)
+  const b = publishedParts(date)
   if (!a || !b) return true
   return a.every((part, index) => part === undefined || b[index] === undefined || part === b[index])
 }
