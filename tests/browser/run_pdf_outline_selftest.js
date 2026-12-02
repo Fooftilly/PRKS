@@ -48,6 +48,16 @@ check('nested outline', shape(tree), [
     ['6', 1, 'Top unknown', 1, null, []],
 ]);
 check('empty outline', buildOutline([], 3), []);
+const negative = buildOutline([
+    { title: 'Below origin', target: dest(XYZ(0, -400)) },
+    { title: 'FitH below origin', target: dest({ pageIndex: 0, zoom: { mode: 3 }, view: [-400] }) },
+    { title: 'FitH without top', target: dest({ pageIndex: 0, zoom: { mode: 3 }, view: [] }) },
+], 1);
+check('negative destination y is kept', negative.map((n) => n.top), [-400, -400, null]);
+check('negative crop box space converts to page coordinates', outlineScrollTarget(negative[0], 792, -792), {
+    pageNumber: 1,
+    pageCoordinates: { x: 0, y: 400 },
+});
 
 const section = tree[0].children[0].children[0];
 check('xyz target converts to page top coordinates', outlineScrollTarget(section, 792), {

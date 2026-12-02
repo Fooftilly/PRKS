@@ -27,16 +27,15 @@ function destinationOf(target: PdfLinkTarget | undefined): PdfDestinationObject 
     return null;
 }
 
+// The engine reports a missing coordinate as 0, so 0 cannot mean a real y.
+function coordinate(y: number | undefined): number | null {
+    return typeof y === 'number' && Number.isFinite(y) && y !== 0 ? y : null;
+}
+
 function destinationTop(dest: PdfDestinationObject): number | null {
     const zoom = dest.zoom;
-    if (zoom.mode === ZOOM_XYZ && 'params' in zoom) {
-        const y = zoom.params.y;
-        return Number.isFinite(y) && y > 0 ? y : null;
-    }
-    if (zoom.mode === ZOOM_FIT_H || zoom.mode === ZOOM_FIT_BH) {
-        const y = dest.view[0];
-        return Number.isFinite(y) && y > 0 ? y : null;
-    }
+    if (zoom.mode === ZOOM_XYZ && 'params' in zoom) return coordinate(zoom.params.y);
+    if (zoom.mode === ZOOM_FIT_H || zoom.mode === ZOOM_FIT_BH) return coordinate(dest.view[0]);
     return null;
 }
 
