@@ -59,12 +59,20 @@ export function buildOutline(bookmarks: readonly PdfBookmarkObject[], pageCount:
     return walk(bookmarks, 1, '');
 }
 
-/** Ignores the destination zoom so the reader keeps theirs. */
-export function outlineScrollTarget(node: OutlineNode, pageHeight: number): OutlineScrollTarget | null {
+/**
+ * Ignores the destination zoom so the reader keeps theirs, and its x so the
+ * view does not shift sideways. `cropBottom` is the CropBox origin, as in the
+ * engine's own page-to-device conversion.
+ */
+export function outlineScrollTarget(
+    node: OutlineNode,
+    pageHeight: number,
+    cropBottom = 0,
+): OutlineScrollTarget | null {
     if (node.pageIndex == null) return null;
     const pageNumber = node.pageIndex + 1;
     if (node.top == null || !(pageHeight > 0)) return { pageNumber };
-    const y = Math.min(pageHeight, Math.max(0, pageHeight - node.top));
+    const y = Math.min(pageHeight, Math.max(0, pageHeight - (node.top - cropBottom)));
     if (y < 1) return { pageNumber };
     return { pageNumber, pageCoordinates: { x: 0, y } };
 }

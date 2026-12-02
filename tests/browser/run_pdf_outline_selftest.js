@@ -62,6 +62,14 @@ check('top below the page clamps to the page bottom', outlineScrollTarget({ ...s
     pageCoordinates: { x: 0, y: 792 },
 });
 check('unknown page height is the page top', outlineScrollTarget(section, 0), { pageNumber: 3 });
+check('crop box origin offsets the destination', outlineScrollTarget(section, 692, 100), {
+    pageNumber: 3,
+    pageCoordinates: { x: 0, y: 400 },
+});
+check('top below the crop box clamps to the page bottom', outlineScrollTarget({ ...section, top: 50 }, 692, 100), {
+    pageNumber: 3,
+    pageCoordinates: { x: 0, y: 692 },
+});
 check('unlinked entry has no target', outlineScrollTarget(tree[2], 792), null);
 
 const ids = (list) => list.map((row) => row.node.id);

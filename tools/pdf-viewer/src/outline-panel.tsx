@@ -182,7 +182,7 @@ export function OutlinePanel({
         const doc = docs?.getDocument(documentId);
         if (!doc || !scroll) return;
         const page = node.pageIndex != null ? doc.pages[node.pageIndex] : undefined;
-        const target = outlineScrollTarget(node, page ? page.size.height : 0);
+        const target = outlineScrollTarget(node, page ? page.size.height : 0, page?.boxes?.crop.bottom ?? 0);
         if (!target) return;
         // 'auto' scrolls synchronously (viewport patch); any other behavior waits a frame.
         scroll.scrollToPage({ ...target, behavior: 'auto' });
