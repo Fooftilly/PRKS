@@ -280,6 +280,29 @@ class PdfViewerNavigationTests(unittest.TestCase):
             )
         )
 
+    def test_outline_jump_ends_the_last_page_restore(self):
+        server, page = self._start(width=2000)
+        work_id = server.ids["work_b"]
+        page.evaluate(
+            "(id) => localStorage.setItem('prks.pdf.lastPage.' + id, JSON.stringify({ p: 4, n: 5 }))",
+            work_id,
+        )
+        self._open_work(page, work_id, WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        self._wait_page(viewer, 4)
+        viewer.locator(_OUTLINE_BUTTON).click()
+        self._wait_focus(page, "Part One")
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        self._wait_focus(page, "Chapter 1.1")
+        page.keyboard.press("Enter")
+        self._wait_page(viewer, 2)
+        # The restore retries every 150 ms for 8 s after the PDF opens; give it
+        # several ticks to pull the reader back to page 4.
+        # prks-allow-wait-for-timeout: absence window for the last-page restore retry
+        page.wait_for_timeout(1000)
+        self.assertEqual(self._current_page(viewer), 2)
+
     def test_find_in_document_counts_and_steps_through_matches(self):
         server, page = self._start()
         self._open_work(page, server.ids["work_b"], WORK_B_TITLE)

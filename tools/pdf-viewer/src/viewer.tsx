@@ -145,6 +145,9 @@ function ApiBinder({
             requestAnimationFrame(applyInitialPage);
         });
         applyInitialPage();
+        controller.bindInitialPageRestore(() => {
+            pendingPageRef.current = 0;
+        });
         const restoreTimer = pendingPageRef.current
             ? window.setInterval(() => {
                   applyInitialPage();
@@ -516,6 +519,7 @@ function ViewerTree({
                                         panelId={outlinePanelId}
                                         returnFocusRef={outlineButtonRef}
                                         onClose={() => setOutlineOpen(false)}
+                                        onNavigate={() => controller.cancelInitialPageRestore()}
                                     />
                                     <GlobalPointerProvider documentId={activeDocumentId}>
                                         <div className="prks-pdf-viewport-host">

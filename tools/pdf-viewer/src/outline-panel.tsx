@@ -115,12 +115,14 @@ export function OutlinePanel({
     open,
     panelId,
     onClose,
+    onNavigate,
     returnFocusRef,
 }: {
     documentId: string;
     open: boolean;
     panelId: string;
     onClose: () => void;
+    onNavigate: () => void;
     returnFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
     const { registry } = useRegistry();
@@ -184,6 +186,7 @@ export function OutlinePanel({
         const page = node.pageIndex != null ? doc.pages[node.pageIndex] : undefined;
         const target = outlineScrollTarget(node, page ? page.size.height : 0, page?.boxes?.crop.bottom ?? 0);
         if (!target) return;
+        onNavigate();
         // 'auto' scrolls synchronously (viewport patch); any other behavior waits a frame.
         scroll.scrollToPage({ ...target, behavior: 'auto' });
         const viewer = panelRef.current?.closest<HTMLElement>('.prks-pdf-viewer');

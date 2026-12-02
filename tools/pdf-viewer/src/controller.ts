@@ -72,6 +72,7 @@ export class ViewerController {
         applySettlement: () => {},
     };
     private outlineChrome: { onSearchPresented: () => void } = { onSearchPresented: () => {} };
+    private cancelInitialPage: () => void = () => {};
     private drawerOpen = false;
     private drawerChrome: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
     /**
@@ -132,6 +133,15 @@ export class ViewerController {
     setAnnotationDrawerOpen(open: boolean) {
         this.drawerOpen = !!open;
         this.drawerChrome.setOpen(this.drawerOpen);
+    }
+
+    bindInitialPageRestore(cancel: () => void) {
+        this.cancelInitialPage = cancel;
+    }
+
+    /** An explicit jump wins over the last-page restore, which keeps retrying for a few seconds. */
+    cancelInitialPageRestore() {
+        this.cancelInitialPage();
     }
 
     bindOutlineChrome(chrome: { onSearchPresented: () => void }) {

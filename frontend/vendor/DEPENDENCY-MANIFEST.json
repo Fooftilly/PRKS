@@ -170,7 +170,7 @@
       "runtime_files": [
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.js",
-          "sha256": "578f6e43dd97766aec8b58f77a26f5629615cc8b8b7a73984613538df9a27b6b"
+          "sha256": "2b19940f5a573863138d3c3c3e97821c94742c373b9b7cac8241689eaf90dd30"
         },
         {
           "path": "/vendor/prks-pdf-viewer/prks-pdf-viewer.css",
