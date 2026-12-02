@@ -184,15 +184,35 @@
         return state === 'damaged' || (typeof state === 'object' && generationOf(state) === archives);
     }
 
-    /** Attempt times of one record only increase: a record's `savedAt` is the attempt time of the layout it holds. */
-    function nextAt(record) {
-        return Math.max(Date.now(), record.savedAt + 1);
+    /**
+     * Attempts `{ at, layout }` are totally ordered: by attempt time, then by layout. Pages that could not see each
+     * other's attempt may pick the same time; every page then agrees which of the two is newer.
+     */
+    function newer(a, b) {
+        if (a.at !== b.at) return a.at > b.at;
+        return layoutShape(a.layout) > layoutShape(b.layout);
+    }
+
+    function held(record) {
+        return { at: record.savedAt, layout: record.workspace };
+    }
+
+    /**
+     * A record's `savedAt` is the attempt time of the layout it holds. A new attempt is later than every attempt
+     * stored, owed or vouched for, so the order does not depend on the clock advancing.
+     */
+    function nextAt(store, record) {
+        let at = Math.max(Date.now(), record.savedAt + 1);
+        [owed && owed.id === record.id ? owed : null, readPending(store, record.id), linkHint(store, record.id)].forEach(function (o) {
+            if (o) at = Math.max(at, o.at + 1);
+        });
+        return at;
     }
 
     /** The record that obligation `o` may still be written into: same archive count, holding an older layout. */
     function owedRecord(store, o) {
         const state = namedState(store, o.id);
-        return typeof state === 'object' && generationOf(state) === o.archives && state.savedAt < o.at ? state : null;
+        return typeof state === 'object' && generationOf(state) === o.archives && newer(o, held(state)) ? state : null;
     }
 
     function writeLayout(store, record, layout, at, archived, archives) {
@@ -214,7 +234,7 @@
     /** Stores obligation `o` unless a newer one for the same workspace is stored. */
     function storePending(store, o) {
         const stored = readPending(store, o.id);
-        if (stored && stored.at >= o.at) return;
+        if (stored && !newer(o, stored)) return;
         try {
             store.setItem(pendingKey(o.id), JSON.stringify({ version: 1, id: o.id, archives: o.archives, at: o.at, workspace: o.layout }));
         } catch (_e) {
@@ -222,19 +242,52 @@
         }
     }
 
-    /** Removes the stored obligation of `id` unless it is newer than `at`. */
-    function dropPending(store, id, at) {
+    /** Removes the stored obligation of `id` unless it is newer than attempt `done`; with no attempt, removes any. */
+    function dropPending(store, id, done) {
         const stored = readPending(store, id);
         try {
-            if (stored ? stored.at <= at : store.getItem(pendingKey(id)) != null) store.removeItem(pendingKey(id));
+            if (stored ? !done || !newer(stored, done) : store.getItem(pendingKey(id)) != null) store.removeItem(pendingKey(id));
         } catch (_e) {}
     }
 
-    /** The newest layout still owed to workspace `id`, by this page or by a stored obligation. */
+    /** This page drops its obligation once attempt `done` is written and is not older than it. */
+    function owedDone(id, done) {
+        if (owed && owed.id === id && !newer(owed, done)) owed = null;
+    }
+
+    /** The autosave layout the stored link vouches for, as an attempt owed to its workspace. */
+    function linkHint(store, id) {
+        const value = readJson(store, ACTIVE_KEY);
+        if (!value || typeof value !== 'object' || value.id !== id || !Number.isSafeInteger(value.at) || value.at <= 0) return null;
+        const archives = value.archives === undefined ? 0 : value.archives;
+        if (!Number.isSafeInteger(archives) || archives < 0) return null;
+        let text = null;
+        try {
+            text = store.getItem(STORAGE_KEY);
+        } catch (_e) {
+            return null;
+        }
+        if (!text || value.layout !== layoutTag(text)) return null;
+        const layout = parseLayout(text);
+        return layout ? { id: id, archives: archives, at: value.at, layout: layout } : null;
+    }
+
+    function parseLayout(text) {
+        try {
+            return prksValidateWorkspaceSnapshot(JSON.parse(text));
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    /**
+     * The newest layout still owed to workspace `id`: by this page, by a stored obligation, or by the autosave
+     * the stored link vouches for, which outlives a page whose obligation could not be stored.
+     */
     function newestObligation(store, id) {
         let best = null;
-        [owed && owed.id === id ? owed : null, readPending(store, id)].forEach(function (o) {
-            if (o && owedRecord(store, o) && (!best || o.at > best.at)) best = o;
+        [owed && owed.id === id ? owed : null, readPending(store, id), linkHint(store, id)].forEach(function (o) {
+            if (o && owedRecord(store, o) && (!best || newer(o, best))) best = o;
         });
         return best;
     }
@@ -245,9 +298,9 @@
         if (namedState(store, id) === 'damaged') return true;
         const o = newestObligation(store, id);
         if (o && !writeLayout(store, owedRecord(store, o), o.layout, o.at, false, o.archives).ok) return false;
-        const at = o ? o.at : Infinity;
-        if (owed && owed.id === id && owed.at <= at) owed = null;
-        dropPending(store, id, at);
+        if (o) owedDone(id, o);
+        else if (owed && owed.id === id) owed = null;
+        dropPending(store, id, o);
         return true;
     }
 
@@ -266,12 +319,11 @@
             link.at = state.savedAt;
             return;
         }
-        /* This page's attempts also increase when the record did not change between them. */
-        const at = Math.max(nextAt(state), owed && owed.id === link.id ? owed.at + 1 : 0);
+        const at = nextAt(store, state);
         link.at = at;
         if (writeLayout(store, state, layout, at, false, link.archives).ok) {
-            if (owed && owed.id === link.id) owed = null;
-            dropPending(store, link.id, at);
+            owedDone(link.id, { at: at, layout: layout });
+            dropPending(store, link.id, { at: at, layout: layout });
             return;
         }
         owed = { id: link.id, archives: link.archives, at: at, layout: layout };
@@ -306,10 +358,11 @@
         publishLink(store);
     }
 
-    /* Removes only this page's stored link: another page's link vouches for its own layout. */
+    /* Removes only this page's stored link: another page's link, or a newer attempt on the same layout, vouches for its own. */
     function dropOwnLink(store, l) {
         const value = readJson(store, ACTIVE_KEY);
         if (!value || value.id !== l.id || (value.archives || 0) !== l.archives || value.layout !== layoutTag(lastWritten)) return;
+        if (Number.isSafeInteger(value.at) && value.at > (l.at || 0)) return;
         try {
             store.removeItem(ACTIVE_KEY);
         } catch (_e) {}
@@ -331,15 +384,13 @@
             link = { id: value.id, archives: archives, at: typeof state === 'object' ? state.savedAt : at };
             return;
         }
+        const layout = parseLayout(autosave);
+        if (!layout) return;
+        const restored = { at: at, layout: layout };
         /* The workspace holds a newer layout than the one restored beside this link. */
-        if (state.savedAt > at) return;
+        if (newer(held(state), restored)) return;
         link = { id: value.id, archives: archives, at: at };
-        if (state.savedAt === at) return;
-        let layout = null;
-        try {
-            layout = prksValidateWorkspaceSnapshot(JSON.parse(autosave));
-        } catch (_e) {}
-        if (layout && !sameLayout(state.workspace, layout)) owed = { id: value.id, archives: archives, at: at, layout: layout };
+        if (newer(restored, held(state))) owed = { id: value.id, archives: archives, at: at, layout: layout };
     }
 
     function prksLoadWorkspaceSnapshot() {
@@ -476,28 +527,29 @@
         if (owed) storePending(store, owed);
     }
 
-    /** Equal up to tab ids: opening a workspace gives its tabs fresh runtime ids. */
-    function sameLayout(a, b) {
-        function shape(layout) {
-            const index = Object.create(null);
-            layout.tabs.forEach(function (tab, i) {
-                index[tab.id] = i;
-            });
-            function tree(node) {
-                if (!node) return null;
-                if (node.type === 'leaf') return Object.assign({}, node, { tabId: index[node.tabId] });
-                return Object.assign({}, node, { first: tree(node.first), second: tree(node.second) });
-            }
-            return JSON.stringify(Object.assign({}, layout, {
-                tabs: layout.tabs.map(function (tab) {
-                    return Object.assign({}, tab, { id: null });
-                }),
-                mainTabId: index[layout.mainTabId],
-                focusedTabId: layout.focusedTabId == null ? layout.focusedTabId : index[layout.focusedTabId],
-                secondaryTree: tree(layout.secondaryTree),
-            }));
+    /** The layout without its tab ids: opening a workspace gives its tabs fresh runtime ids. */
+    function layoutShape(layout) {
+        const index = Object.create(null);
+        layout.tabs.forEach(function (tab, i) {
+            index[tab.id] = i;
+        });
+        function tree(node) {
+            if (!node) return null;
+            if (node.type === 'leaf') return Object.assign({}, node, { tabId: index[node.tabId] });
+            return Object.assign({}, node, { first: tree(node.first), second: tree(node.second) });
         }
-        return shape(a) === shape(b);
+        return JSON.stringify(Object.assign({}, layout, {
+            tabs: layout.tabs.map(function (tab) {
+                return Object.assign({}, tab, { id: null });
+            }),
+            mainTabId: index[layout.mainTabId],
+            focusedTabId: layout.focusedTabId == null ? layout.focusedTabId : index[layout.focusedTabId],
+            secondaryTree: tree(layout.secondaryTree),
+        }));
+    }
+
+    function sameLayout(a, b) {
+        return layoutShape(a) === layoutShape(b);
     }
 
     function clearTimer() {
@@ -817,8 +869,8 @@
             const existing = prksReadNamedWorkspace(updateId);
             if (!existing) return { ok: false, error: 'not_found' };
             if (existing.archived) return { ok: false, error: 'archived' };
-            const at = nextAt(existing);
-            return linked(store, writeLayout(store, existing, layout, at, false, generationOf(existing)), state, at);
+            const at = nextAt(store, existing);
+            return linked(store, writeLayout(store, existing, layout, at, false, generationOf(existing)), state, { at: at, layout: layout });
         }
         const clean = model.normalizeWorkspaceName(name);
         if (!clean) return { ok: false, error: 'name_required' };
@@ -826,18 +878,20 @@
         const id = newNamedId(store);
         if (!id) return { ok: false, error: 'write_failed' };
         const at = Date.now();
-        return linked(store, writeNamed(store, model.makeNamedWorkspace(id, clean, layout, at)), state, at);
+        return linked(store, writeNamed(store, model.makeNamedWorkspace(id, clean, layout, at)), state, { at: at, layout: layout });
     }
 
     /** An explicit save supersedes every older layout owed to the workspace and links it. */
-    function linked(store, result, state, at) {
+    function linked(store, result, state, done) {
         if (!result.ok) return result;
         const id = result.workspace.id;
-        if (owed && owed.id === id && owed.at <= at) owed = null;
-        dropPending(store, id, at);
+        owedDone(id, done);
+        dropPending(store, id, done);
         setActive(store, id);
-        if (link && link.id === id) link.at = at;
+        if (link && link.id === id) link.at = done.at;
         if (lastSeen !== lastWritten) writeSnapshot(state);
+        /* The link vouches for the autosave beside it, which may still hold an earlier layout. */
+        if (link && link.id === id && !holdsWritten({ workspace: done.layout })) link.at = 0;
         publishLinkBeside(store);
         return result;
     }
@@ -873,7 +927,7 @@
 
     /* Archive and delete end every link and obligation to the workspace; a leftover one no longer matches it. */
     function endWorkspace(store, id) {
-        dropPending(store, id, Infinity);
+        dropPending(store, id, null);
         if (owed && owed.id === id) owed = null;
         if (link && link.id === id) {
             link = null;

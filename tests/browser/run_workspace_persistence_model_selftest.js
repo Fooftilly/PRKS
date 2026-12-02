@@ -55,7 +55,8 @@ function runSequence(seed, steps) {
     const KINDS = ['named', 'pending', 'autosave', 'active', 'remove'];
     const noFaults = () => ({ named: false, pending: false, autosave: false, active: false, remove: false });
     const faults = noFaults();
-    const clock = { now: 1700000000000 };
+    /* The clock advances on every read, or only by explicit steps, and it may go back. */
+    const clock = { now: 1700000000000, auto: rand() < 0.5 };
     const log = [];
 
     function storageFor(own) {
@@ -91,7 +92,7 @@ function runSequence(seed, steps) {
             crypto: globalThis.crypto,
             prksParseRoute: globalThis.prksParseRoute,
             prksRouteSupportsTile: globalThis.prksRouteSupportsTile,
-            Date: { now: () => (clock.now += 1) },
+            Date: { now: () => (clock.auto ? (clock.now += 1) : clock.now) },
         };
         ctx.window = ctx;
         vm.runInNewContext(source, ctx);
@@ -112,26 +113,54 @@ function runSequence(seed, steps) {
             return null;
         }
     }
-    /** Attempt times of the stored record and obligation, which tell equal layouts apart. */
+    /**
+     * The stored record and obligation as attempts: time and title. Equal times tell equal layouts apart;
+     * pages that could not see each other may store different layouts under one time.
+     */
     function storedAts(id) {
-        const at = (text, field) => {
+        const read = (text, field) => {
             try {
-                return JSON.parse(text)[field];
+                const value = JSON.parse(text);
+                return { at: value[field], title: value.workspace.tabs[0].title };
             } catch (_e) {
                 return null;
             }
         };
         const w = ws[id];
-        return { record: at(w && w.damaged ? w.damaged : data[NAMED + id], 'savedAt'), pending: at(data[PENDING + id], 'at') };
+        return {
+            record: read(w && w.damaged ? w.damaged : data[NAMED + id], 'savedAt'),
+            pending: read(data[PENDING + id], 'at'),
+            hint: hint(w),
+        };
     }
+    function layoutTag(text) {
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < text.length; i++) {
+            hash ^= text.charCodeAt(i);
+            hash = Math.imul(hash, 0x01000193);
+        }
+        return text.length + ':' + (hash >>> 0).toString(16);
+    }
+    /** The autosave the stored link vouches for, as an attempt on workspace `w`. */
+    function hint(w) {
+        try {
+            const value = JSON.parse(data[ACTIVE]);
+            const text = data[AUTOSAVE];
+            if (!w || value.id !== w.id || !(value.at > 0) || (value.archives || 0) !== w.gen || value.layout !== layoutTag(text)) return null;
+            return { at: value.at, title: JSON.parse(text).tabs[0].title };
+        } catch (_e) {
+            return null;
+        }
+    }
+    const sameAttempt = (x, y) => (x && y ? x.at === y.at && x.title === y.title : x === y);
+    const isAttempt = (a, s) => !!s && a.at === s.at && a.title === s.title;
     /** Attempts of `w` stored before an operation, or written by it; `own` adds the acting page's attempts. */
     function storedBy(w, before, own) {
         const after = storedAts(w.id);
-        const fresh = [];
-        if (after.record !== before.record) fresh.push(title(w.id));
-        if (after.pending !== before.pending) fresh.push(pendingTitle(w.id));
-        return (a) => a.page === own || (a.at !== null && (a.at === before.record || a.at === before.pending)) ||
-            (a.at === null && fresh.includes(a.title));
+        const kinds = ['record', 'pending', 'hint'];
+        const fresh = kinds.filter((k) => after[k] && !sameAttempt(after[k], before[k])).map((k) => after[k]);
+        return (a) => a.page === own || (a.at !== null && kinds.some((k) => isAttempt(a, before[k]))) ||
+            fresh.some((f) => f.title === a.title && (a.at === null || a.at === f.at));
     }
     function pendingTitle(id) {
         try {
@@ -145,21 +174,25 @@ function runSequence(seed, steps) {
             passed += 1;
             return;
         }
-        failed += 1;
+        failed += 1; if (process.env.PRKS_MODEL_DUMP) console.log(name, JSON.stringify(Object.values(ws).map((w) => [w.id.slice(3,6), w.base, w.attempts.map((a) => [a.title, a.seq, a.at, pages.indexOf(a.page), a.sees.map((b) => b.seq)])])));
         if (failures.length < 20) failures.push('seed ' + seed + ': ' + name + (detail ? ' ' + detail : '') + '\n    ' + log.slice(-12).join('\n    '));
     }
     function live(w) {
         return w && !w.deleted && !w.archived;
     }
-    /** The layout owed to the workspace now: the newest attempt in its generation, else its base. */
-    function expected(w, onlyFrom) {
-        let best = null;
-        w.attempts.forEach(function (a) {
-            if (onlyFrom && !onlyFrom(a)) return;
-            if (!best || a.seq > best.seq) best = a;
-        });
-        return best ? best.title : w.base;
+    /**
+     * The layouts the workspace may hold now: each attempt of its generation that no later attempt saw, else its base.
+     * Attempts on pages that could not see each other are concurrent; any one of them may win.
+     */
+    function openAttempts(w, onlyFrom) {
+        const known = w.attempts.filter((a) => !onlyFrom || onlyFrom(a));
+        return known.filter((a) => !known.some((b) => b !== a && b.sees.includes(a)));
     }
+    function expected(w, onlyFrom) {
+        const open = openAttempts(w, onlyFrom);
+        return open.length ? open.map((a) => a.title) : [w.base];
+    }
+    const holds = (w, want) => want.includes(title(w.id));
     let seq = 0;
 
     for (let i = 0; i < 3; i++) {
@@ -186,18 +219,22 @@ function runSequence(seed, steps) {
     function healthy() {
         return !KINDS.some((k) => faults[k] || pages.some((p) => p.own[k]));
     }
-    function attempt(page, w) {
-        /* A change that reached neither the record nor its stored obligation lives only on its page. */
-        w.attempts.push({ title: page.live.tabs[0].title, seq: ++seq, page: page, storable: !failing(page, 'pending'), at: null });
+    /** `before` is what was stored when the page made the attempt; one stored once and since overwritten is not seen. */
+    function attempt(page, w, before) {
+        const now = before;
+        const sees = w.attempts.filter((a) => a.page === page || ['record', 'pending', 'hint'].some((k) => isAttempt(a, now[k])));
+        w.attempts.push({ title: page.live.tabs[0].title, seq: ++seq, page: page, storable: !failing(page, 'pending'), at: null, sees: sees });
     }
 
     function edit(page, title) {
+        const linkedTo = page.link && ws[page.link];
+        const before = linkedTo && storedAts(linkedTo.id);
         page.live = layout(title || next());
         page.seen.push(page.live.tabs[0].title);
         page.ctx.prksScheduleWorkspacePersistence(page.live);
         page.ctx.prksFlushWorkspacePersistence();
         const w = page.link && ws[page.link];
-        if (live(w) && !w.damaged) attempt(page, w);
+        if (live(w) && !w.damaged) attempt(page, w, w === linkedTo ? before : storedAts(w.id));
     }
 
     function endWorkspace(w) {
@@ -222,19 +259,22 @@ function runSequence(seed, steps) {
             const w = { id: result.workspace.id, base: page.live.tabs[0].title, attempts: [], gen: 0 };
             ws[w.id] = w;
             page.link = w.id;
+            page.staleGen = undefined;
             check('a new workspace holds the saved layout', title(w.id) === w.base);
         },
         update(page) {
             const w = pick(Object.values(ws).filter((x) => !x.deleted && !x.damaged));
             if (!w) return;
+            const before = storedAts(w.id);
             const result = page.ctx.prksSaveNamedWorkspace('', page.live, { id: w.id });
             if (w.archived) {
                 check('update refuses an archived workspace', !result.ok && result.error === 'archived', JSON.stringify(result));
                 return;
             }
             if (!result.ok) return;
-            attempt(page, w);
+            attempt(page, w, before);
             page.link = w.id;
+            page.staleGen = undefined;
             check('update writes the layout', title(w.id) === page.live.tabs[0].title);
         },
         beginSwitch(page) {
@@ -244,7 +284,7 @@ function runSequence(seed, steps) {
             if (!page.ctx.prksSettleNamedWorkspace(w.id)) return;
             /* Only a change another page could not store at all is missing. */
             const want = expected(w, storedBy(w, ats, null));
-            check('opening reads the newest stored layout', title(w.id) === want, title(w.id) + ' != ' + want);
+            check('opening reads the newest stored layout', holds(w, want), title(w.id) + ' != ' + want);
             const record = page.ctx.prksReadNamedWorkspace(w.id);
             if (!page.ctx.prksSetActiveNamedWorkspace(null)) return;
             const prev = page.link && ws[page.link];
@@ -280,7 +320,7 @@ function runSequence(seed, steps) {
             if (!result.ok) return;
             /* Another page's change that reached neither the record nor the stored obligation stays on that page. */
             const want = expected(w, storedBy(w, ats, page));
-            check('archiving keeps the newest known layout', title(w.id) === want, title(w.id) + ' != ' + want);
+            check('archiving keeps the newest known layout', holds(w, want), title(w.id) + ' != ' + want);
             w.archived = true;
             w.gen += 1;
             w.base = title(w.id);
@@ -315,7 +355,7 @@ function runSequence(seed, steps) {
             if (!result.ok) return;
             const copy = title(result.workspace.id);
             const known = expected(w, storedBy(w, ats, page));
-            check('a copy takes the newest known layout', copy === known, copy + ' != ' + known);
+            check('a copy takes the newest known layout', known.includes(copy), copy + ' != ' + known);
             ws[result.workspace.id] = { id: result.workspace.id, base: copy, attempts: [], gen: 0 };
         },
         close(page) {
@@ -334,14 +374,19 @@ function runSequence(seed, steps) {
             staleOnStart(page);
             page.aside = null;
             Object.values(ws).forEach(function (w) {
+                /* The new page owes the change its restored layout and link carry, whichever page made it; a damaged record shows no debt. */
+                const adopted = page.link === w.id && !w.damaged && w.attempts.filter((a) => a.title === page.live.tabs[0].title).pop();
+                if (adopted) adopted.page = page;
                 const mine = w.attempts.filter((a) => a.page === page);
                 const stored = storedBy(w, ats[w.id], null);
+                const open = openAttempts(w);
                 const newest = w.attempts[w.attempts.length - 1];
                 mine.forEach(function (a) {
                     /* The new page relinks a change its stored layout and link still carry. */
                     const reopened = page.link === w.id && page.live.tabs[0].title === a.title;
                     const kept = stored(a) || reopened;
-                    if (!kept && a === newest && a.storable && live(w) && !w.damaged) {
+                    /* Only the newest change is checked: an older one may have lost to a concurrent change. */
+                    if (!kept && a === newest && open.includes(a) && a.storable && live(w) && !w.damaged) {
                         check('a closed page keeps its stored change', false, w.id + ' ' + a.title);
                     }
                     if (!kept) w.attempts.splice(w.attempts.indexOf(a), 1);
@@ -396,6 +441,12 @@ function runSequence(seed, steps) {
             Object.assign(faults, noFaults());
             pages.forEach((p) => Object.assign(p.own, noFaults()));
         },
+        tick() {
+            clock.now += pick([0, 1, 1, 5]);
+        },
+        rewind() {
+            clock.now -= pick([1, 50, 100000]);
+        },
         archiveRestore(page) {
             const w = pick(Object.values(ws).filter((x) => live(x) && !x.damaged));
             if (!w) return;
@@ -407,7 +458,7 @@ function runSequence(seed, steps) {
     const weights = [
         ['edit', 30], ['revert', 8], ['flush', 6], ['save', 6], ['update', 6], ['beginSwitch', 8], ['archive', 5], ['restore', 4],
         ['remove', 2], ['rename', 3], ['duplicate', 3], ['reload', 4], ['close', 3], ['damage', 2], ['repair', 3],
-        ['fault', 12], ['heal', 4], ['archiveRestore', 4],
+        ['fault', 12], ['heal', 4], ['archiveRestore', 4], ['tick', 6], ['rewind', 2],
     ];
     const total = weights.reduce((n, w) => n + w[1], 0);
     function chooseOp() {
@@ -422,7 +473,7 @@ function runSequence(seed, steps) {
     for (let step = 0; step < steps; step++) {
         const page = pick(pages);
         let name = chooseOp();
-        const pagePinned = !['fault', 'heal', 'damage', 'repair'].includes(name);
+        const pagePinned = !['fault', 'heal', 'damage', 'repair', 'tick', 'rewind'].includes(name);
         if (pagePinned && page.switching) name = 'endSwitch';
         log.push(step + ' ' + name + ' p' + pages.indexOf(page) + ' faults=' + KINDS.filter((k) => faults[k]).join('+') +
             ' own=' + pages.map((p) => KINDS.filter((k) => p.own[k]).join('+')).join('|'));
@@ -438,20 +489,27 @@ function runSequence(seed, steps) {
             const was = atsBefore[w.id] || { record: null, pending: null };
             const now = storedAts(w.id);
             const fresh = [];
-            if (now.record !== was.record && !w.damaged && name !== 'repair') fresh.push([now.record, title(w.id)]);
-            if (now.pending !== was.pending && now.pending != null) fresh.push([now.pending, pendingTitle(w.id)]);
+            if (!sameAttempt(now.record, was.record) && now.record && !w.damaged && name !== 'repair') fresh.push([now.record.at, title(w.id), was.record, true]);
+            if (!sameAttempt(now.pending, was.pending) && now.pending) fresh.push([now.pending.at, pendingTitle(w.id)]);
+            if (!sameAttempt(now.hint, was.hint) && now.hint) fresh.push([now.hint.at, now.hint.title]);
             /* A change to the layout the record already holds is not written: the record carries it. */
             w.attempts.forEach(function (a) {
-                if (a.seq > seqBefore && a.at === null && !w.damaged && !failing(a.page, 'named') && now.record === was.record && title(w.id) === a.title) a.at = now.record;
+                const owes = now.pending || (now.hint && now.record && now.hint.at > now.record.at) ||
+                    w.attempts.some((b) => b !== a && b.page === a.page && b.at === null);
+                if (a.seq > seqBefore && a.at === null && !w.damaged && !owes && sameAttempt(now.record, was.record) && now.record && title(w.id) === a.title) a.at = now.record.at;
             });
-            fresh.forEach(function ([at, stored]) {
-                for (let k = w.attempts.length - 1; k >= 0; k--) {
-                    const a = w.attempts[k];
-                    if (a.title === stored && (a.at === null || a.at === at)) {
-                        a.at = at;
-                        return;
-                    }
-                }
+            fresh.forEach(function ([at, stored, replaced, isRecord]) {
+                /* An attempt stored again under its own time is that attempt, not a later one with the same layout. */
+                const a = w.attempts.find((x) => x.title === stored && x.at === at) ||
+                    w.attempts.filter((x) => x.title === stored && x.at === null).pop();
+                if (!a) return;
+                a.at = at;
+                /* A record write is ordered after the attempt it replaced and every earlier stored attempt. */
+                w.attempts.forEach((b) => {
+                    const older = isAttempt(b, replaced) ||
+                        (isRecord && b.at !== null && b.at < at && ['pending', 'hint'].some((k) => isAttempt(b, was[k])));
+                    if (b !== a && older && !a.sees.includes(b)) a.sees.push(b);
+                });
             });
         });
         if (process.env.PRKS_MODEL_TRACE) {
@@ -468,7 +526,7 @@ function runSequence(seed, steps) {
         pages.forEach(function (p, i) {
             const got = p.ctx.prksActiveNamedWorkspaceId();
             check('page ' + i + ' links what the model expects', got === p.link, got + ' != ' + p.link);
-            if (got !== p.link || (p === page && ['save', 'update'].includes(name))) p.staleGen = undefined;
+            if (got !== p.link) p.staleGen = undefined;
             p.link = got;
             const w = got && ws[got];
             if (w) check('no page stays linked to an archived or deleted workspace', live(w));
@@ -490,7 +548,7 @@ function runSequence(seed, steps) {
     Object.values(ws).forEach(function (w) {
         if (!live(w)) return;
         check('the workspace settles once storage recovers', pages[0].ctx.prksSettleNamedWorkspace(w.id));
-        check('the workspace holds its newest layout', title(w.id) === expected(w), w.id + ' ' + title(w.id) + ' != ' + expected(w));
+        check('the workspace holds its newest layout', holds(w, expected(w)), w.id + ' ' + title(w.id) + ' != ' + expected(w));
     });
     pages.forEach(function (p, i) {
         check('page ' + i + ' may leave once storage recovers', p.ctx.prksSetActiveNamedWorkspace(null));

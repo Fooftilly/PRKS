@@ -281,8 +281,13 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
     return { status: 'nothing-left' }
   }
   const current = () => run === latestSwitch
-  // Another tab may save the workspace during a leave prompt; adopting the older layout would later overwrite it.
-  const committable = () => current() && stillSaved(record, deps)
+  let unsettled = false
+  // Another tab may save the workspace, or fail to, during a leave prompt; adopting the older layout would later overwrite it.
+  const committable = () => {
+    if (!current()) return false
+    unsettled = !deps.settleOwed(record.id)
+    return !unsettled && stillSaved(record, deps)
+  }
   const before = activeBeforeSwitch === undefined ? deps.activeId() : activeBeforeSwitch
   // Nothing may autosave into either workspace while the layout is replaced.
   if (!deps.setActive(null)) {
@@ -293,7 +298,9 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
   const applied = await deps.apply(next, committable, () => settleActive(deps, record.id))
   if (!current()) return { status: 'superseded' }
   settleActive(deps, applied ? record.id : undefined)
-  if (!applied && !stillSaved(record, deps)) {
+  if (!applied && unsettled) {
+    deps.notice(`“${record.name}” was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
+  } else if (!applied && !stillSaved(record, deps)) {
     deps.notice(`Workspace “${record.name}” changed in another tab while it was opening. Open it again.`)
   }
   if (!applied) return { status: 'cancelled' }

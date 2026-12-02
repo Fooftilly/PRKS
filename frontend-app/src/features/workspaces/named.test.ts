@@ -342,6 +342,55 @@ describe('overlapping switches', () => {
   })
 })
 
+describe('a change owed to the workspace while it opens', () => {
+  function leaving(d: () => TestDeps): SwitchDeps['apply'] {
+    return async (next, committable) => {
+      if (!committable()) return false
+      d().applied.push(next)
+      return true
+    }
+  }
+
+  it('opens nothing while a change another tab made during the leave check cannot be saved', async () => {
+    let owing = false
+    const d: TestDeps = deps({
+      settleOwed: () => !owing,
+      missingRoutes: async () => {
+        owing = true
+        return []
+      },
+      apply: leaving(() => d),
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
+    expect(d.applied).toEqual([])
+    expect(d.notices).toEqual([
+      '“Thesis” was not opened: its latest changes could not be saved. The browser’s local storage may be full.',
+    ])
+    expect(d.activeId()).toBe('ws-before')
+  })
+
+  it('opens nothing when settling at commit writes a newer layout', async () => {
+    let settled = false
+    let started = false
+    const newer: PersistedWorkspace = { ...layout, mode: 'stacked', secondaryTree: null }
+    const d: TestDeps = deps({
+      read: (id) => makeNamedWorkspace(id, 'Thesis', settled ? newer : layout, settled ? 2 : 1),
+      settleOwed: () => {
+        if (started) settled = true
+        return true
+      },
+      missingRoutes: async () => {
+        started = true
+        return []
+      },
+      apply: leaving(() => d),
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
+    expect(d.applied).toEqual([])
+    expect(d.notices).toEqual(['Workspace “Thesis” changed in another tab while it was opening. Open it again.'])
+  })
+})
+
 describe('a switch overtaken by one that opens nothing', () => {
   it('commits nothing once its tabs agree to leave', async () => {
     let leave: () => void = () => {}

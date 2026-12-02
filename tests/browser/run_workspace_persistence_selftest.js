@@ -2264,7 +2264,8 @@ async function run() {
     const generationRule = { on: null };
     const generationPage = timed(failingPage(generationRule));
     const wsGeneration = savedFrom(generationPage, 'Archived meanwhile', 'archived layout');
-    generationRule.on = (k) => k === PREFIX + wsGeneration || k.indexOf(PENDING) === 0;
+    /* The change reaches no other page: neither its obligation nor the link beside it is stored. */
+    generationRule.on = (k) => k === PREFIX + wsGeneration || k.indexOf(PENDING) === 0 || k === ACTIVE;
     edited(generationPage, 'before archive');
     clock += 10;
     const archiver = timed(page());
@@ -2291,6 +2292,104 @@ async function run() {
     assertEq('opening a workspace keeps another page\'s stored change', pendingTitle(wsOpened), 'stored change');
     assert('the opened workspace settles', openingPage.prksSettleNamedWorkspace(wsOpened));
     assertEq('the stored change wins over the opened layout', namedTitle(wsOpened), 'stored change');
+
+    /* Attempts on a clock that stands still or goes back. */
+    function editedAt(ctx, title) {
+        ctx.prksScheduleWorkspacePersistence(titled(liveA, title));
+        ctx.prksFlushWorkspacePersistence();
+    }
+    function sharedPair(name) {
+        store.store = Object.create(null);
+        const ruleA = { on: null };
+        const ruleB = { on: null };
+        const a = timed(failingPage(ruleA));
+        const id = savedFrom(a, name, 'base');
+        const b = timed(failingPage(ruleB));
+        b.prksLoadWorkspaceSnapshot();
+        return { a: a, b: b, ruleA: ruleA, ruleB: ruleB, id: id };
+    }
+
+    const still = sharedPair('Same millisecond');
+    still.ruleA.on = still.ruleB.on = (k) => k === PREFIX + still.id;
+    editedAt(still.a, 'first');
+    editedAt(still.b, 'second');
+    still.ruleA.on = still.ruleB.on = null;
+    still.a.prksFlushWorkspacePersistence();
+    still.b.prksFlushWorkspacePersistence();
+    assertEq('a later change in the same millisecond wins whatever the retry order', namedTitle(still.id), 'second');
+    assert('both pages may leave once the newer change is saved',
+        still.a.prksSetActiveNamedWorkspace(null) && still.b.prksSetActiveNamedWorkspace(null));
+
+    const update = sharedPair('Update in the same millisecond');
+    update.ruleA.on = (k) => k === PREFIX + update.id;
+    editedAt(update.a, 'first');
+    editedAt(update.a, 'second');
+    assert('an explicit Update in the same millisecond is saved', update.b.prksSaveNamedWorkspace('', titled(liveA, 'updated'), { id: update.id }).ok);
+    update.ruleA.on = null;
+    update.a.prksFlushWorkspacePersistence();
+    assertEq('an older failed change never replaces a later Update', namedTitle(update.id), 'updated');
+
+    const vouched = sharedPair('Update after a vouched change');
+    vouched.ruleA.on = (k) => k === PREFIX + vouched.id || k.indexOf(PENDING) === 0;
+    editedAt(vouched.a, 'zz vouched');
+    assert('an Update in the same millisecond as a change only the link vouches for is saved',
+        vouched.b.prksSaveNamedWorkspace('', titled(liveA, 'aa updated'), { id: vouched.id }).ok);
+    vouched.ruleA.on = null;
+    vouched.a.prksFlushWorkspacePersistence();
+    assertEq('the vouched change never replaces the later Update', namedTitle(vouched.id), 'aa updated');
+
+    const outcomes = [true, false].map(function (aFirst) {
+        const tie = sharedPair('Unseen changes');
+        tie.ruleA.on = tie.ruleB.on = (k) => k === PREFIX + tie.id || k.indexOf(PENDING) === 0 || k === ACTIVE;
+        editedAt(tie.a, 'from A');
+        editedAt(tie.b, 'from B');
+        tie.ruleA.on = tie.ruleB.on = null;
+        (aFirst ? [tie.a, tie.b] : [tie.b, tie.a]).forEach((p) => p.prksFlushWorkspacePersistence());
+        assert('pages that could not see each other may both leave once one change is saved',
+            tie.a.prksSetActiveNamedWorkspace(null) && tie.b.prksSetActiveNamedWorkspace(null));
+        return namedTitle(tie.id);
+    });
+    assertEq('changes no page could see are ordered the same whatever the retry order', outcomes[0], outcomes[1]);
+
+    store.store = Object.create(null);
+    const backRule = { on: null };
+    const backPage = timed(failingPage(backRule));
+    const wsBack = savedFrom(backPage, 'Clock back', 'base');
+    const savedBack = JSON.parse(store.getItem(PREFIX + wsBack)).savedAt;
+    clock -= 100000;
+    backRule.on = (k) => k === PREFIX + wsBack;
+    editedAt(backPage, 'first');
+    backRule.on = null;
+    editedAt(backPage, 'second');
+    assertEq('a change after the clock went back is saved', namedTitle(wsBack), 'second');
+    assert('its save time still increases', JSON.parse(store.getItem(PREFIX + wsBack)).savedAt > savedBack);
+    assertEq('nothing is owed after the clock went back', pendingFor(wsBack), null);
+    clock += 100000;
+
+    const hinted = sharedPair('Vouched by the link');
+    hinted.b.prksSetActiveNamedWorkspace(null);
+    hinted.ruleA.on = (k) => k === PREFIX + hinted.id || k.indexOf(PENDING) === 0;
+    edited(hinted.a, 'only beside the link');
+    assertEq('the change is stored nowhere but the autosave and its link', pendingFor(hinted.id), null);
+    assert('another page archives the workspace', hinted.b.prksSetNamedWorkspaceArchived(hinted.id, true).ok);
+    assertEq('archiving takes the change the link vouches for', namedTitle(hinted.id), 'only beside the link');
+
+    const openedHint = sharedPair('Opened beside the link');
+    openedHint.b.prksSetActiveNamedWorkspace(null);
+    openedHint.ruleA.on = (k) => k === PREFIX + openedHint.id || k.indexOf(PENDING) === 0;
+    edited(openedHint.a, 'only beside the link');
+    assert('opening settles the change the link vouches for', openedHint.b.prksSettleNamedWorkspace(openedHint.id));
+    assertEq('the opened workspace holds that change', namedTitle(openedHint.id), 'only beside the link');
+
+    const owner = sharedPair('Same layout updated');
+    clock += 10;
+    assert('another page updates with the same layout', owner.b.prksSaveNamedWorkspace('', titled(liveA, 'base'), { id: owner.id }).ok);
+    assert('the older page unlinks', owner.a.prksSetActiveNamedWorkspace(null));
+    assertEq('an older page never removes a newer link on the same layout', (function () {
+        const fresh = page();
+        fresh.prksLoadWorkspaceSnapshot();
+        return fresh.prksActiveNamedWorkspaceId();
+    })(), owner.id);
 
     [['record and autosave', (k, id) => k === PREFIX + id || k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY],
         ['autosave only', (k) => k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY]].forEach(function ([label, fails]) {
