@@ -292,7 +292,7 @@ function runSequence(seed, steps) {
             const record = page.ctx.prksReadNamedWorkspace(w.id);
             if (!page.ctx.prksSetActiveNamedWorkspace(null)) return;
             const prev = page.link && ws[page.link];
-            page.aside = prev ? { w: prev, gen: prev.gen } : null;
+            page.aside = prev ? { w: prev, gen: page.staleGen !== undefined ? page.staleGen : prev.gen } : null;
             page.link = null;
             page.switching = { w: w, layout: record.workspace };
         },
@@ -380,7 +380,12 @@ function runSequence(seed, steps) {
             page.aside = null;
             Object.values(ws).forEach(function (w) {
                 /* The new page owes the change its restored layout and link carry, whichever page made it; a damaged record shows no debt. */
-                const adopted = page.link === w.id && !w.damaged && w.attempts.filter((a) => a.title === page.live.tabs[0].title).pop();
+                let linkAt = null;
+                try {
+                    linkAt = JSON.parse(data[ACTIVE]).at;
+                } catch (_e) {}
+                const restored = w.attempts.filter((a) => a.title === page.live.tabs[0].title);
+                const adopted = page.link === w.id && !w.damaged && (restored.find((a) => a.at === linkAt) || restored.filter((a) => a.at === null).pop());
                 if (adopted) adopted.page = page;
                 const mine = w.attempts.filter((a) => a.page === page);
                 const stored = storedBy(w, ats[w.id], null);
@@ -497,10 +502,10 @@ function runSequence(seed, steps) {
             if (!sameAttempt(now.record, was.record) && now.record && !w.damaged && name !== 'repair') fresh.push([now.record.at, title(w.id), was.record, true]);
             if (!sameAttempt(now.pending, was.pending) && now.pending) fresh.push([now.pending.at, pendingTitle(w.id)]);
             if (!sameAttempt(now.hint, was.hint) && now.hint) fresh.push([now.hint.at, now.hint.title]);
-            /* A change to the layout the record already holds is not written: the record carries it. */
+            /* A change back to the layout the record holds is not written, unless the page owes a newer one. */
             w.attempts.forEach(function (a) {
                 const owes = now.pending || (now.hint && now.record && now.hint.at > now.record.at) ||
-                    w.attempts.some((b) => b !== a && b.page === a.page && b.at === null);
+                    w.attempts.some((b) => b !== a && b.page === a.page && (b.at === null || (now.record && b.at > now.record.at)));
                 if (a.seq > seqBefore && a.at === null && !w.damaged && !owes && sameAttempt(now.record, was.record) && now.record && title(w.id) === a.title) a.at = now.record.at;
             });
             fresh.forEach(function ([at, stored, replaced, isRecord]) {
