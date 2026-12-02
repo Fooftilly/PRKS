@@ -262,17 +262,21 @@
         }
         if (!text) return;
         if (text === lastWritten) {
-            /* Another tab may have saved the workspace since; only a write this page still owes goes to it. */
-            const owed = activeStale || linkUnsaved;
+            /* Another tab may have saved since: only a layout this page still owes replaces its save. */
             if (linkUnsaved) {
                 try {
-                    if (store.getItem(STORAGE_KEY) !== text) store.setItem(STORAGE_KEY, text);
-                    storeActive(store);
+                    const shared = store.getItem(STORAGE_KEY);
+                    if (shared === text || activeStale) {
+                        if (shared !== text) store.setItem(STORAGE_KEY, text);
+                        storeActive(store);
+                    } else {
+                        linkUnsaved = false;
+                    }
                 } catch (_e) {
                     warnPersist('write_failed');
                 }
             }
-            if (owed) saveToActive(store, valid);
+            if (activeStale) saveToActive(store, valid);
             return;
         }
         try {
@@ -282,7 +286,10 @@
             persistDisabled = true;
             warnPersist('write_failed');
             /* The stored link would vouch for the older autosave once the workspace holds newer changes. */
-            if (prksActiveNamedWorkspaceId()) storeActive(store);
+            if (prksActiveNamedWorkspaceId()) {
+                activeStale = true;
+                storeActive(store);
+            }
             return;
         }
         prksActiveNamedWorkspaceId();

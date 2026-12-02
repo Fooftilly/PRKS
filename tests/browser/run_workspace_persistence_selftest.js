@@ -1551,6 +1551,38 @@ async function run() {
     pageTwo.prksSetActiveNamedWorkspace(null);
     pageOne.prksDeleteNamedWorkspace(shared.workspace.id);
 
+    /* A link-only retry leaves a layout another tab saved since. */
+    const pageRetry = page();
+    let retryFull = false;
+    const retryStore = Object.create(store);
+    retryStore.setItem = function (k, v) {
+        if (retryFull && k === persist.PRKS_ACTIVE_WORKSPACE_KEY) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageRetry.localStorage = retryStore;
+    pageRetry.prksLoadWorkspaceSnapshot();
+    pageRetry.prksScheduleWorkspacePersistence(liveB);
+    pageRetry.prksFlushWorkspacePersistence();
+    retryFull = true;
+    const retrySaved = pageRetry.prksSaveNamedWorkspace('Retry', liveB);
+    assert('save with a failing link write ok', retrySaved.ok);
+    retryFull = false;
+    const pageNewer = page();
+    pageNewer.prksLoadWorkspaceSnapshot();
+    assert('the other tab opens the workspace', pageNewer.prksSetActiveNamedWorkspace(retrySaved.workspace.id));
+    pageNewer.prksScheduleWorkspacePersistence(liveC);
+    pageNewer.prksFlushWorkspacePersistence();
+    pageRetry.prksScheduleWorkspacePersistence(liveB);
+    pageRetry.prksFlushWorkspacePersistence();
+    assertEq('a link retry keeps the newer workspace', JSON.parse(store.getItem(PREFIX + retrySaved.workspace.id)).workspace.tabs[0].route, '#/people');
+    assertEq('a link retry keeps the newer autosave', JSON.parse(store.getItem(persist.PRKS_WORKSPACE_PERSISTENCE_KEY)).tabs[0].route, '#/people');
+    const afterRetry = page();
+    afterRetry.prksLoadWorkspaceSnapshot();
+    assertEq('a link retry keeps the newer link', afterRetry.prksActiveNamedWorkspaceId(), retrySaved.workspace.id);
+    pageRetry.prksSetActiveNamedWorkspace(null);
+    pageNewer.prksSetActiveNamedWorkspace(null);
+    pageRetry.prksDeleteNamedWorkspace(retrySaved.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
