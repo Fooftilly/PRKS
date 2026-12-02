@@ -47,20 +47,22 @@ const message = globalThis.prksFolderDeleteMessage;
 const deleteFolder = globalThis.prksDeleteFolderFromDetail;
 
 async function run() {
-    assert.strictEqual(message('', 0), 'This folder has no files or subfolders. This cannot be undone.');
-    assert.strictEqual(
-        message('  Plan é  ', 2),
-        'This folder has no files or subfolders. Its Reminders (6 characters) will be permanently deleted. ' +
+    const lead = 'This folder has no files or subfolders. ';
+    assert.strictEqual(message([''], true, 0), lead + 'This cannot be undone.');
+    assert.strictEqual(message(['  Plan é  ', 'Plan é'], true, 2),
+        lead + 'Its Reminders (6 characters) will be permanently deleted. ' +
             'Its 2 tags will be removed from it. This cannot be undone.');
-    assert.strictEqual(
-        message('x', 1),
-        'This folder has no files or subfolders. Its Reminders (1 character) will be permanently deleted. ' +
+    assert.strictEqual(message(['x'], true, 1),
+        lead + 'Its Reminders (1 character) will be permanently deleted. ' +
             'Its tag will be removed from it. This cannot be undone.');
-    assert.strictEqual(message('', null),
-        'This folder has no files or subfolders. Any Reminders it has will be permanently deleted, ' +
-            'and any tags removed from it. This cannot be undone.');
-    assert.match(message('Plan', null), /Its Reminders \(4 characters\).*Any tags will be removed from it\./);
-    for (const text of [message('', 0), message('Plan', 3), message('', null)]) {
+    assert.strictEqual(message(['Saved', 'Queued'], true, 0),
+        lead + 'Its Reminders will be permanently deleted. This cannot be undone.');
+    assert.strictEqual(message([], false, null),
+        lead + 'Any Reminders it has will be permanently deleted. Any tags will be removed from it. ' +
+            'This cannot be undone.');
+    assert.strictEqual(message(['Queued'], false, null),
+        lead + 'Its Reminders will be permanently deleted. Any tags will be removed from it. This cannot be undone.');
+    for (const text of [message([''], true, 0), message(['Plan'], true, 3), message([], false, null)]) {
         assert.ok(!/empty/i.test(text), text);
     }
 
@@ -68,15 +70,23 @@ async function run() {
     await deleteFolder('f1');
     assert.match(confirms.pop().message, /Its Reminders \(11 characters\).*Its tag will be removed/);
 
+    /* A queued clear is cancelled by the delete, so the saved text is still what goes. */
     operations = [{
         operation: 'SET_FOLDER_FIELD', entity_type: 'folder', entity_id: 'f1', status: 'pending', sequence: 1,
-        payload: { field: 'private_notes', value: 'Typed offline' },
+        payload: { field: 'private_notes', value: '' },
     }];
+    fields = [{ value: '' }];
+    await deleteFolder('f1');
+    assert.match(confirms.pop().message, /Its Reminders \(11 characters\)/);
+
+    operations[0].payload.value = 'Typed offline';
+    fields = [];
     body = null;
     await deleteFolder('f1');
-    assert.match(confirms.pop().message, /Its Reminders \(13 characters\).*Any tags will be removed/);
+    assert.match(confirms.pop().message, /Its Reminders will be permanently deleted\. Any tags will be removed/);
 
     operations = [];
+    body = { private_notes: '', tags: [] };
     fields = [{ value: 'Typed in the field' }];
     await deleteFolder('f1');
     assert.match(confirms.pop().message, /Its Reminders \(18 characters\)/);

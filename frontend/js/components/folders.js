@@ -670,42 +670,52 @@ async function prksRemoveFolderTag(folderId, tagId, btn) {
     }
 }
 
-/** Delete Folder is offered only without Works and subfolders, but Reminders and tag links still go with it. */
-function prksFolderDeleteMessage(reminders, tagCount) {
+/**
+ * Delete Folder is offered only without Works and subfolders, but Reminders and tag links still go with it.
+ * `reminders` is every copy seen (saved, queued, typed); `savedKnown` is false when the saved copy could not be read.
+ */
+function prksFolderDeleteMessage(reminders, savedKnown, tagCount) {
     const parts = ['This folder has no files or subfolders.'];
-    const length = Array.from(String(reminders || '').trim()).length;
-    if (length) {
+    const copies = Array.from(new Set((reminders || []).map(text => String(text || '').trim()).filter(Boolean)));
+    if (copies.length === 1 && savedKnown) {
+        const length = Array.from(copies[0]).length;
         parts.push(`Its Reminders (${length} ${length === 1 ? 'character' : 'characters'}) will be permanently deleted.`);
+    } else if (copies.length) {
+        parts.push('Its Reminders will be permanently deleted.');
+    } else if (!savedKnown) {
+        parts.push('Any Reminders it has will be permanently deleted.');
     }
-    if (tagCount == null) parts.push(length ? 'Any tags will be removed from it.'
-        : 'Any Reminders it has will be permanently deleted, and any tags removed from it.');
+    if (tagCount == null) parts.push('Any tags will be removed from it.');
     else if (tagCount === 1) parts.push('Its tag will be removed from it.');
     else if (tagCount > 1) parts.push(`Its ${tagCount} tags will be removed from it.`);
     parts.push('This cannot be undone.');
     return parts.join(' ');
 }
 
+/* Deleting cancels queued Reminders edits, so the saved copy goes too: every copy counts. */
 async function prksFolderDeleteContents(folderId) {
-    let reminders = '';
+    const reminders = [];
+    let savedKnown = false;
     let tagCount = null;
     if (typeof prksReadFolderBody === 'function') {
         const body = await prksReadFolderBody(folderId);
         const folder = body && body.value;
         if (folder) {
-            reminders = folder.private_notes == null ? '' : String(folder.private_notes);
+            savedKnown = true;
+            reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
             tagCount = Array.isArray(folder.tags) ? folder.tags.length : null;
         }
     }
     if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
         await prksRefreshPendingFolderNotes();
-        reminders = prksPendingFolderNoteText(folderId, reminders);
+        reminders.push(prksPendingFolderNoteText(folderId, ''));
     }
     /* Text typed inside the save debounce is in a field, not yet in the queue. */
     const fields = document.querySelectorAll('[id="prks-private-notes-folder-' + String(folderId).replace(/["\\]/g, '\\$&') + '"]');
     for (const field of Array.from(fields || [])) {
-        if (field && typeof field.value === 'string' && field.value.trim()) return { reminders: field.value, tagCount };
+        if (field && typeof field.value === 'string') reminders.push(field.value);
     }
-    return { reminders, tagCount };
+    return { reminders, savedKnown, tagCount };
 }
 
 /* A second click while the confirm is being prepared would replace the first confirm. */
@@ -720,7 +730,7 @@ async function prksAskToDeleteFolder(f_id, still) {
         if (typeof still === 'function' && !still()) return false;
         return await prksConfirmDestructive({
             title: 'Delete folder?',
-            message: prksFolderDeleteMessage(contents.reminders, contents.tagCount),
+            message: prksFolderDeleteMessage(contents.reminders, contents.savedKnown, contents.tagCount),
             confirmLabel: 'Delete folder',
         });
     } finally {
