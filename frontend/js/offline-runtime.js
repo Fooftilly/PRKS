@@ -3681,7 +3681,7 @@
             void readThroughEntity('work', id, '/api/works/' + encodeURIComponent(id), {
                 validate: value => !!value && value.id === id, requestPolicy: { dedupe: false },
             }).then(function (read) {
-                /* A later ACK for this Work fenced the read's write: read
+                /* A later change to this Work fenced the read's write: read
                  * again, a few times at most, so the Work is not left out. */
                 if (read && read.source === 'server' && read.value &&
                     currentEntityGeneration(kind, id) !== generation && tries < 3) {
@@ -3706,14 +3706,18 @@
          * Call immediately after a successful canonical mutation. This must
          * happen before any UI ownership test. The returned token gates a
          * later complete Work GET so an older response cannot undo a newer
-         * invalidation.
+         * invalidation. `options.refill`: the page still shows this Work and
+         * no owner will read it again, so it is re-read like a dropped one.
          */
-        function markEntityChanged(kind, id) {
+        function markEntityChanged(kind, id, options) {
             const key = entityKey(kind, id);
             const next = currentEntityGeneration(kind, id) + 1;
             entityCoherence.set(key, next);
             ineligibleEntities.add(key);
-            void invalidateEntity(kind, id);
+            const dropped = invalidateEntity(kind, id);
+            if (options && options.refill) {
+                void dropped.then(function (ok) { if (ok === true) refillDroppedWork(kind, id); });
+            }
             return next;
         }
 
@@ -4187,8 +4191,8 @@
     function prksOfflineInvalidateList(listKey) {
         return production.invalidateList(listKey);
     }
-    function prksOfflineMarkEntityChanged(kind, id) {
-        return production.markEntityChanged(kind, id);
+    function prksOfflineMarkEntityChanged(kind, id, options) {
+        return production.markEntityChanged(kind, id, options);
     }
     function prksOfflineDomainGeneration(domain) {
         return production.currentDomainGeneration(domain);

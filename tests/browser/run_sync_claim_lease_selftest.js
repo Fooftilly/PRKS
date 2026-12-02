@@ -43,12 +43,12 @@ function world() {
     const sent = [];
     const acked = [];
     const reconciled = [];
-    function tab(name, lock) {
+    function tab(name, lock, relay) {
         const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid, now });
         const calls = [];
         const handler = base => Object.assign({}, base,
             { reconcile: async () => { reconciled.push(name); return true; } });
-        const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true, now, lock,
+        const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true, now, lock, relay,
             request: (_path, init) => new Promise((resolve, reject) => {
                 sent.push({ tab: name, op_id: JSON.parse(init.body).op_id });
                 calls.push({ resolve, reject });
@@ -316,6 +316,73 @@ async function lockHeldThroughSlowRequest() {
     b.runtime.stop();
 }
 
+/* B holds the lock and sends A's row: A hears the server's ACK through the
+ * relay as `relayed`, never as its own `acknowledged`. */
+async function anotherTabsAckIsRelayed() {
+    const w = world();
+    let held = false;
+    const lock = async fn => {
+        if (held) return undefined;
+        held = true;
+        try { return await fn(); } finally { held = false; }
+    };
+    const listeners = [];
+    const bus = () => {
+        let own = null;
+        return {
+            post: event => listeners.forEach(fn => { if (fn !== own) fn(structuredClone(event)); }),
+            subscribe: fn => { own = fn; listeners.push(fn); },
+        };
+    };
+    const a = w.tab('A', lock, bus());
+    const b = w.tab('B', lock, bus());
+    const relayed = [];
+    a.runtime.subscribe(event => { if (event.relayed) relayed.push(event.relayed); });
+    held = true;
+    const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    await wakeSettled(a.runtime);
+    held = false;
+    void b.runtime.wake();
+    await waitFor(() => b.calls.length === 1, 'B sends the row A made');
+    b.calls[0].resolve(ok(tagAck));
+    await waitFor(async () => (await b.store.getOperation(op.op_id)) === null, 'B retires the ACK');
+    await waitFor(() => relayed.length === 1, 'A hears the ACK');
+    assert.equal(relayed[0].op.op_id, op.op_id);
+    assert.deepEqual(relayed[0].acknowledged, tagAck, "with the server's answer");
+    assert.deepEqual(w.acked, [{ tab: 'B', op_id: op.op_id }], 'only the sender hears it as its own');
+    assert.deepEqual(w.sent.map(s => s.tab), ['B']);
+    assert.deepEqual(w.reconciled, ['B'], 'the relay reconciles nothing a second time');
+    a.runtime.stop();
+    b.runtime.stop();
+}
+
+/* The browser relay carries an ACK only between tabs of one signed-in scope,
+ * and only for an operation made under the receiving page's Library epoch. */
+async function relayStaysInItsScope() {
+    const scope = (db, epoch) => ({ dbName: async () => db, pageEpoch: () => epoch });
+    const sender = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one', '2'));
+    const same = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one', '2'));
+    const other = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:two', '2'));
+    const restored = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one', '3'));
+    const heard = [];
+    same.subscribe(event => heard.push(['same', event.op.op_id]));
+    other.subscribe(event => heard.push(['other', event.op.op_id]));
+    restored.subscribe(event => heard.push(['restored', event.op.op_id]));
+    const ack = (opId, epoch) => ({ acknowledged: tagAck, operation: 'ADD_WORK_TAG',
+        op: { op_id: opId, library_epoch: epoch } });
+    sender.post(ack('op-1', '2'));
+    await waitFor(() => heard.length === 1, 'the same scope hears it');
+    await settle();
+    assert.deepEqual(heard, [['same', 'op-1']], 'another scope and another epoch hear nothing');
+    sender.post(ack('op-old', '1'));
+    await settle();
+    assert.deepEqual(heard, [['same', 'op-1']], 'an operation of an older epoch is not relayed in');
+    const retired = globalThis.createPrksSyncAckRelay({ dbName: async () => null, pageEpoch: () => null });
+    retired.post(ack('op-2', '2'));
+    await settle();
+    assert.deepEqual(heard, [['same', 'op-1']], 'a retired scope relays nothing');
+}
+
 async function main() {
     await liveClaimIsNotTaken();
     await deadClaimIsRecovered();
@@ -327,6 +394,8 @@ async function main() {
     await claimAfterScanIsWatched();
     await slowExchangeSettles();
     await lockHeldThroughSlowRequest();
+    await anotherTabsAckIsRelayed();
+    await relayStaysInItsScope();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
 
