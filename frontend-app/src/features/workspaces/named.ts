@@ -227,6 +227,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   const run = ++latestSwitch
   const checked = await checkRecord(id, run, deps)
   if ('status' in checked) return checked
+  if (run !== latestSwitch) return { status: 'superseded' }
   const { record, missing } = checked
   const layout = record.workspace
   const dropped = layout.tabs.filter((tab) => missing.has(tab.route))

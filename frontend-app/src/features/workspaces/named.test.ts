@@ -204,6 +204,23 @@ describe('overlapping switches', () => {
     expect(d.notices).toEqual(['Workspace “Thesis” was not opened: it kept changing. Try again.'])
   })
 
+  it('changes no link for a switch overtaken as its record check returns', async () => {
+    let readsA = 0
+    let b: Promise<unknown> = Promise.resolve()
+    const d = deps({
+      read: (id) => {
+        if (id === 'ws-bbbbbb') return null
+        readsA += 1
+        if (readsA === 2) b = switchToNamedWorkspace('ws-bbbbbb', d)
+        return makeNamedWorkspace(id, 'A', layout, 1)
+      },
+    })
+    expect(await switchToNamedWorkspace('ws-aaaaaa', d)).toEqual({ status: 'superseded' })
+    expect(await b).toEqual({ status: 'unreadable' })
+    expect(d.active).toEqual(['ws-before'])
+    expect(d.applied).toEqual([])
+  })
+
   it('reports no success for a switch overtaken while its tabs were leaving', async () => {
     let leave: (ok: boolean) => void = () => {}
     const d = deps({
