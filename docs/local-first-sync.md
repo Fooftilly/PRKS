@@ -2509,11 +2509,13 @@ envelope, on both paths.
 `CONCEPT_IN_USE` is unchanged: a Concept still named by canonical research notes
 is refused rather than cascaded, because deleting it would leave notes pointing
 at nothing. Deleting cancels every unsynchronized operation of the Concept
-that was never attempted. Another Concept's never-attempted parent set that
-names it loses only that parent. The set keeps its other additions and removals
-and its base revision, and the deletion waits for it. A set left with nothing
-the deletion does not do anyway is cancelled. A set that was attempted is never
-rewritten; the deletion waits for it.
+that was never attempted. Another Concept's parent set that names it is sent
+first and unchanged, and the deletion waits for it: the server removes the edge
+only when the deletion succeeds, so a refused deletion keeps every parent the
+set chose. When the deleted Concept was created on this device and never sent,
+the set only loses that parent, and a set left equal to its base is cancelled.
+Replacing or cancelling a set that a deletion waits for moves or drops that
+wait.
 
 ### What a pending change reaches, and what an acknowledgement does
 

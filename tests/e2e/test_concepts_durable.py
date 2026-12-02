@@ -396,26 +396,31 @@ class DurableConceptTests(unittest.TestCase):
         self.drained(page)
         self.assertNotIn(server.ids['concept_unvisited_name'], self.concepts_in_db(server))
 
-    def test_deleting_a_parent_offline_keeps_the_other_parents_of_a_pending_set(self):
+    def test_a_refused_parent_deletion_keeps_every_parent_of_a_pending_set(self):
+        """C is under P, P is still named by a note, and C's pending set adds Q."""
         from backend.domain.research import concept_commands
         server, page, context = self.start()
         target = server.ids['concept_unvisited']
-        kept = server.ids['concept_parent']
-        doomed = server.ids['concept_child']
-        for concept_id in (target, kept, doomed):
+        protected = server.ids['concept_child']
+        added = server.ids['concept_parent']
+        self.db_for(server).run(concept_commands.replace_parents, target, [protected])
+        for concept_id in (target, protected, added):
             self.prepare(page, concept_id)
         self.offline(page, context)
 
-        page.evaluate("([cid, ids]) => putConceptParents(cid, ids)", [target, [kept, doomed]])
+        page.evaluate("([cid, ids]) => putConceptParents(cid, ids)", [target, [protected, added]])
         self.wait_for_family(page, 'SET_CONCEPT_PARENTS')
-        page.evaluate("id => deleteConcept(id)", doomed)
+        page.evaluate("id => deleteConcept(id)", protected)
         self.wait_for_family(page, 'DELETE_CONCEPT')
 
         self.reconnect(page, context)
-        self.drained(page)
-        self.assertNotIn(CONCEPT_CHILD_NAME, self.concepts_in_db(server))
+        self.settled(page)
+        state = page.evaluate(
+            "() => prksSync.store.listOperations().then(rows => (rows.find("
+            "  o => o.operation === 'DELETE_CONCEPT') || {}).server_result)")
+        self.assertEqual(state['code'], 'CONCEPT_IN_USE')
         stored = require(self.db_for(server).run(concept_commands.detail, target))
-        self.assertEqual([p['id'] for p in stored['parents']], [kept])
+        self.assertEqual(sorted(p['id'] for p in stored['parents']), sorted([protected, added]))
 
     def test_a_concept_a_note_still_names_is_refused_and_comes_back(self):
         """The whole deletion contract, in the order a user experiences it.

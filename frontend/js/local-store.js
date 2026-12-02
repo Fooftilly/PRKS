@@ -3394,9 +3394,9 @@
         /**
          * Delete a Concept, cancelling what was never sent.
          *
-         * Another Concept's parent set that names it would be refused once it
-         * is gone, so the deletion waits for that set, minus this Concept when
-         * it was never sent.
+         * Another Concept's parent set that names it is sent first, so a
+         * refused deletion keeps every edge. A Concept never sent only leaves
+         * that set.
          */
         function deleteConcept(conceptId) {
             if (!isNonBlankString(conceptId)) {
@@ -3410,42 +3410,38 @@
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
                     const own = mine.filter(r => r.entity_id === conceptId);
+                    const others = mine.filter(r => r.entity_id !== conceptId);
                     const ownIds = own.map(r => r.op_id);
-                    /* Another Concept's unsent parent set keeps its other choices:
-                     * only this Concept leaves it. */
-                    const keptSets = [];
-                    const without = list => list.filter(id => id !== conceptId);
-                    for (const row of mine) {
-                        if (row.entity_id === conceptId || !neverSent(row)) continue;
-                        const parentIds = without(row.payload.parent_ids);
-                        const base = row.local_context && row.local_context.observed_parent_ids;
-                        /* What is left is what the deletion does anyway. */
-                        if (Array.isArray(base) && without(base).length === parentIds.length &&
-                            parentIds.every(id => base.indexOf(id) !== -1)) {
-                            continue;
-                        }
-                        const kept = Object.assign({}, row, {
-                            payload: Object.assign({}, row.payload, { parent_ids: parentIds }),
-                            depends_on: (row.depends_on || []).filter(id => ownIds.indexOf(id) === -1),
-                        });
-                        await request(STORE_OPERATIONS, s => s.put(kept));
-                        keptSets.push(kept.op_id);
-                    }
                     const creation = own.find(r => r.operation === 'CREATE_CONCEPT');
                     if (creation && neverSent(creation) && mine.every(neverSent)) {
-                        for (const row of mine) {
-                            if (keptSets.indexOf(row.op_id) !== -1) continue;
+                        /* The server never hears of this Concept, so another
+                         * Concept's parent set only drops it. */
+                        const without = list => list.filter(id => id !== conceptId);
+                        for (const row of others) {
+                            const parentIds = without(row.payload.parent_ids);
+                            const base = row.local_context && row.local_context.observed_parent_ids;
+                            if (Array.isArray(base) && base.length === parentIds.length &&
+                                parentIds.every(id => base.indexOf(id) !== -1)) {
+                                await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                                await repointDependentsIn(request, row.op_id, null);
+                                continue;
+                            }
+                            await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                                payload: Object.assign({}, row.payload, { parent_ids: parentIds }),
+                                depends_on: (row.depends_on || []).filter(id => ownIds.indexOf(id) === -1),
+                            })));
+                        }
+                        for (const row of own) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                             await repointDependentsIn(request, row.op_id, null);
                         }
                         setResult(null);
                         return;
                     }
-                    /* The kept set goes first: it drops the edge to this Concept
-                     * at its own base revision, before the delete could move it. */
-                    const waitFor = keptSets.slice();
-                    for (const row of mine) {
-                        if (keptSets.indexOf(row.op_id) !== -1) continue;
+                    /* Another Concept's parent set that names this one goes first,
+                     * unchanged: the edge goes only if the deletion succeeds. */
+                    const waitFor = others.map(r => r.op_id);
+                    for (const row of own) {
                         if (neverSent(row) && row.operation !== 'CREATE_CONCEPT') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                             await repointDependentsIn(request, row.op_id, null);
