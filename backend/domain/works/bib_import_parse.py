@@ -636,7 +636,11 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
                 skipped.append(name)
                 continue
             used.add(name)
-            fields["location"] = "; ".join(_tex_list(seen[name], names=False))
+            # location is a "; " list: a place holding ";" would read as several.
+            places = _tex_list(seen[name], names=False)
+            fields["location"] = "; ".join(place for place in places if ";" not in place)
+            if any(";" in place for place in places):
+                skipped.append(name)
             continue
         if name == "author":
             names = _bib_names(seen[name])
@@ -809,6 +813,23 @@ def _ris_date(value: str) -> tuple[str, str]:
     return year, day
 
 
+_ISO_PREFIX_RE = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
+
+
+def _ris_date_key(value: str) -> Optional[str]:
+    """``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD`` for a RIS date, as precise as written;
+    None when a part written is no calendar month or day."""
+    match = _RIS_DATE_RE.match(value.strip())
+    if not match:
+        return None
+    year, month, day = match.group(1), match.group(2) or "", match.group(3) or ""
+    if day:
+        return _full_date(year, month, day) or None
+    if month:
+        return f"{year}-{int(month):02d}" if month.isdigit() and 1 <= int(month) <= 12 else None
+    return year
+
+
 @dataclass
 class _RisEntry:
     number: int
@@ -859,17 +880,21 @@ def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
     elif url:
         skipped.append("UR")
     year, published = _ris_date(single("PY", "Y1"))
-    fields["year"] = year
+    date = published or year
     day = single("DA")
     if day:
-        day_year, day_date = _ris_date(day)
-        if day_date:
-            published = day_date
-        elif "-" in day_year and year in ("", day_year[:4], day_year):
-            fields["year"] = day_year
-        else:
+        # DA may only make PY more precise: a date that disagrees with PY is skipped.
+        refined = _ris_date_key(day)
+        known = date == "" or _ISO_PREFIX_RE.fullmatch(date) is not None
+        if refined is not None and known and refined.startswith(date):
+            date = refined
+        elif refined is None or not (known and date.startswith(refined)):
             skipped.append("DA")
-    fields["published_date"] = published
+    whole = _ISO_DATE_RE.fullmatch(date)
+    if whole and _full_date(*whole.groups()):
+        fields["year"], fields["published_date"] = date[:4], date
+    else:
+        fields["year"] = date
     accessed = single("Y2")
     fields["urldate"] = _ris_date(accessed)[1] or accessed
     start, end = single("SP"), single("EP")
