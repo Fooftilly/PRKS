@@ -1,0 +1,369 @@
+"""PDF viewer navigation in a real browser: the outline panel and find in document."""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_outline_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.pdf_readiness import _wait_pdf_tab, _wait_pdf_viewer
+
+
+def load_tests(loader, standard_tests, pattern):
+    if os.environ.get("PRKS_E2E") != "1":
+        return unittest.TestSuite()
+    return standard_tests
+
+
+_PW = None
+_BROWSER = None
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    global _PW, _BROWSER
+    try:
+        if _BROWSER is not None:
+            _BROWSER.close()
+    finally:
+        if _PW is not None:
+            _PW.stop()
+        _PW = None
+        _BROWSER = None
+
+
+_VIEWER = '[data-prks-role="pdf-viewer"]'
+_OUTLINE_BUTTON = '.prks-pdf-toolbar [aria-label="Outline"]'
+
+
+
+def _pdf_js(expr):
+    """A page function of a pane's viewer node that evaluates ``expr`` with ``pdf``, that pane's PDF runtime."""
+    return """(root) => {
+        const rows = window.prksTabContextDebugSnapshot().contexts;
+        const ctx = rows.map((row) => window.prksGetTabContext(row.tabId))
+            .find((c) => c && c.root && c.root.contains(root));
+        const pdf = ctx ? ctx.getResource('pdf') : null;
+        return %s;
+    }""" % expr
+
+
+_VISIBLE_ROWS = """(root) => [...root.querySelectorAll('[role="tree"] [role="treeitem"]')].map((el) => [
+    Number(el.getAttribute('aria-level')),
+    el.querySelector('.prks-pdf-outline__title').textContent,
+])"""
+
+_FOCUSED_TITLE = """() => {
+    const el = document.activeElement;
+    const title = el && el.getAttribute('role') === 'treeitem'
+        ? el.querySelector('.prks-pdf-outline__title') : null;
+    return title ? title.textContent : null;
+}"""
+
+_FULL_OUTLINE = [
+    [1, "Part One"],
+    [2, "Chapter 1.1"],
+    [3, "Section 1.1.1"],
+    [2, "Chapter 1.2"],
+    [1, "Part Two"],
+]
+
+
+class PdfViewerNavigationTests(unittest.TestCase):
+    def _start(self, width=1400):
+        server = AppServer(seed_fn=seed_outline_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.set_viewport_size({"width": width, "height": 900})
+        return server, page
+
+    def _open_work(self, page, work_id, title):
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", work_id)
+        page.wait_for_function("t => document.body.innerText.indexOf(t) !== -1", arg=title)
+        _wait_pdf_viewer(page)
+
+    def _current_page(self, viewer):
+        return viewer.evaluate(_pdf_js("pdf.viewer.getCurrentPage()"))
+
+    def _wait_page(self, viewer, number):
+        viewer.page.wait_for_function(
+            _pdf_js("pdf.viewer.getCurrentPage() === %d" % number),
+            arg=viewer.element_handle(),
+        )
+
+    def _wait_focus(self, page, title):
+        page.wait_for_function("(t) => (" + _FOCUSED_TITLE + ")() === t", arg=title)
+
+    def test_outline_lists_nested_entries_and_jumps_without_resetting_the_viewer(self):
+        server, page = self._start(width=2000)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        self.assertEqual(viewer.count(), 1)
+        # A wide viewer keeps the outline open after a jump.
+        self.assertGreaterEqual(viewer.locator(".prks-pdf-viewer").evaluate("(el) => el.clientWidth"), 640)
+        handle = viewer.element_handle()
+        page.evaluate(_pdf_js("(window.__outlineViewer = pdf.viewer, true)"), handle)
+        zoom_before = viewer.locator(".prks-pdf-toolbar__zoom-pct").inner_text()
+
+        button = viewer.locator(_OUTLINE_BUTTON)
+        self.assertEqual(button.get_attribute("aria-expanded"), "false")
+        button.click()
+        panel = viewer.locator('[data-prks-role="pdf-outline"]')
+        panel.wait_for(state="visible")
+        self.assertEqual(button.get_attribute("aria-expanded"), "true")
+        self.assertEqual(button.get_attribute("aria-controls"), panel.get_attribute("id"))
+        self._wait_focus(page, "Part One")
+        self.assertEqual(handle.evaluate(_VISIBLE_ROWS), [[1, "Part One"], [1, "Part Two"]])
+
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("(root) => root.querySelectorAll('[role=\"treeitem\"]').length === 5", arg=handle)
+        self.assertEqual(handle.evaluate(_VISIBLE_ROWS), _FULL_OUTLINE)
+        self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Chapter 1.1")
+        part_one = panel.locator('[role="treeitem"][aria-level="1"]').first
+        self.assertEqual(part_one.get_attribute("aria-expanded"), "true")
+
+        page.keyboard.press("ArrowDown")
+        self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Section 1.1.1")
+        # Enter and the measurement share one task: the jump must land before the
+        # next frame, or page reads that follow it would race the scroll.
+        # The destination is 400pt below the top of page 3, not the page top.
+        offset = handle.evaluate(
+            """(root) => {
+                document.activeElement.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                const vp = root.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+                const img = root.querySelector('.prks-pdf-render-image[alt="Page 3"]');
+                const pageRect = img.closest('.prks-pdf-page').getBoundingClientRect();
+                return { offset: vp.top - pageRect.top, expected: 400 * pageRect.height / 792 };
+            }"""
+        )
+        self.assertAlmostEqual(offset["offset"], offset["expected"], delta=16)
+        self._wait_page(viewer, 3)
+        self.assertTrue(panel.is_visible())
+        self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Section 1.1.1")
+
+        panel.locator(".prks-pdf-outline__title", has_text="Chapter 1.2").click()
+        self._wait_page(viewer, 4)
+        page.wait_for_function(_pdf_js("pdf.pageSession.pageNumber === 4"), arg=handle)
+        self.assertEqual(viewer.locator(".prks-pdf-toolbar__zoom-pct").inner_text(), zoom_before)
+        self.assertTrue(page.evaluate(_pdf_js("pdf.viewer === window.__outlineViewer"), handle))
+
+        page.keyboard.press("Escape")
+        panel.wait_for(state="hidden")
+        self.assertEqual(button.get_attribute("aria-expanded"), "false")
+        self.assertTrue(button.evaluate("(el) => el === document.activeElement"))
+        self.assertEqual(self._current_page(viewer), 4)
+
+        button.click()
+        panel.wait_for(state="visible")
+        self.assertEqual(handle.evaluate(_VISIBLE_ROWS), _FULL_OUTLINE)
+        self._wait_focus(page, "Chapter 1.2")
+        page.keyboard.press("ArrowDown")
+        self._wait_focus(page, "Part Two")
+
+    def test_outline_in_a_narrow_split_pane_and_the_empty_outline(self):
+        server, page = self._start(width=1600)
+        self._open_work(page, server.ids["work_a"], WORK_A_TITLE)
+        page.evaluate(
+            "(id) => window.prksNavigate('#/works/' + id, { target: 'tile' })",
+            arg=server.ids["work_b"],
+        )
+        page.wait_for_function(
+            """() => {
+                const snap = window.prksWorkspaceSnapshot();
+                return snap.mode === 'tiled' && !!(snap.secondaryTree && snap.secondaryTree.tabId);
+            }"""
+        )
+        snap = page.evaluate("() => window.prksWorkspaceSnapshot()")
+        _wait_pdf_tab(page, snap["mainTabId"])
+        _wait_pdf_tab(page, snap["secondaryTree"]["tabId"])
+        main = page.locator(".prks-tile--main " + _VIEWER)
+        secondary = page.locator(".prks-tile:not(.prks-tile--main) " + _VIEWER)
+        secondary.locator(".prks-pdf-page").first.wait_for()
+        narrow = secondary.locator(".prks-pdf-viewer")
+        if narrow.evaluate("(el) => el.clientWidth") >= 640:
+            page.locator(".prks-splitter").focus()
+            page.keyboard.press("End")
+        page.wait_for_function(
+            "(el) => el.clientWidth < 640",
+            arg=narrow.element_handle(),
+        )
+
+        button = secondary.locator(_OUTLINE_BUTTON)
+        button.click()
+        panel = secondary.locator('[data-prks-role="pdf-outline"]')
+        panel.wait_for(state="visible")
+        secondary.locator('[role="treeitem"]').first.wait_for()
+        box = page.evaluate(
+            """([viewer, panel, button]) => {
+                const v = viewer.getBoundingClientRect();
+                const p = panel.getBoundingClientRect();
+                const b = button.getBoundingClientRect();
+                return {
+                    inside: p.left >= v.left - 1 && p.right <= v.right + 1 && p.bottom <= v.bottom + 1,
+                    leavesPage: v.right - p.right >= 40,
+                    buttonInside: b.left >= v.left && b.right <= v.right,
+                    overflow: viewer.scrollWidth - viewer.clientWidth,
+                };
+            }""",
+            [narrow.element_handle(), panel.element_handle(), button.element_handle()],
+        )
+        self.assertEqual(
+            box, {"inside": True, "leavesPage": True, "buttonInside": True, "overflow": 0}
+        )
+
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Chapter 1.2")
+        page.keyboard.press("Enter")
+        self._wait_page(secondary, 4)
+        panel.wait_for(state="hidden")
+        self.assertTrue(
+            secondary.locator(".prks-pdf-viewport").evaluate("(el) => el === document.activeElement")
+        )
+        self.assertEqual(self._current_page(main), 1)
+
+        # The outline and the find bar would overlap here, so each closes the other.
+        search = secondary.locator('[data-prks-role="pdf-search"]')
+        button.click()
+        panel.wait_for(state="visible")
+        page.keyboard.press("Control+f")
+        search.wait_for(state="visible")
+        panel.wait_for(state="hidden")
+        self.assertEqual(button.get_attribute("aria-expanded"), "false")
+        button.click()
+        panel.wait_for(state="visible")
+        search.wait_for(state="hidden")
+
+        main.locator(_OUTLINE_BUTTON).click()
+        empty = main.locator('[data-prks-role="pdf-outline"] [role="status"]')
+        empty.filter(has_text="This PDF has no outline.").wait_for()
+        self.assertEqual(main.locator('[role="tree"]').count(), 0)
+
+    def test_shrinking_below_the_breakpoint_keeps_one_overlay(self):
+        server, page = self._start(width=2000)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        host = viewer.locator(".prks-pdf-viewer")
+        self.assertGreaterEqual(host.evaluate("(el) => el.clientWidth"), 640)
+        viewer.locator(_OUTLINE_BUTTON).click()
+        panel = viewer.locator('[data-prks-role="pdf-outline"]')
+        panel.wait_for(state="visible")
+        page.keyboard.press("Control+f")
+        search = viewer.locator('[data-prks-role="pdf-search"]')
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        search.wait_for(state="visible")
+        self.assertTrue(panel.is_visible())
+        self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
+
+        page.set_viewport_size({"width": 1400, "height": 900})
+        page.wait_for_function("(el) => el.clientWidth < 640", arg=host.element_handle())
+        panel.wait_for(state="hidden")
+        self.assertTrue(search.is_visible())
+        self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
+        self.assertTrue(
+            query.evaluate(
+                """(el) => {
+                    const r = el.getBoundingClientRect();
+                    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+                }"""
+            )
+        )
+
+    def test_outline_jump_ends_the_last_page_restore(self):
+        server, page = self._start(width=2000)
+        work_id = server.ids["work_b"]
+        page.evaluate(
+            "(id) => localStorage.setItem('prks.pdf.lastPage.' + id, JSON.stringify({ p: 4, n: 5 }))",
+            work_id,
+        )
+        self._open_work(page, work_id, WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        self._wait_page(viewer, 4)
+        viewer.locator(_OUTLINE_BUTTON).click()
+        self._wait_focus(page, "Part One")
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        self._wait_focus(page, "Chapter 1.1")
+        page.keyboard.press("Enter")
+        self._wait_page(viewer, 2)
+        # The restore retries every 150 ms for 8 s after the PDF opens; give it
+        # several ticks to pull the reader back to page 4.
+        # prks-allow-wait-for-timeout: absence window for the last-page restore retry
+        page.wait_for_timeout(1000)
+        self.assertEqual(self._current_page(viewer), 2)
+
+    def test_outline_and_find_bar_share_a_viewer_just_above_the_breakpoint(self):
+        server, page = self._start(width=1550)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        host = viewer.locator(".prks-pdf-viewer")
+        width = host.evaluate("(el) => el.clientWidth")
+        self.assertTrue(640 <= width <= 720, width)
+        viewer.locator(_OUTLINE_BUTTON).click()
+        panel = viewer.locator('[data-prks-role="pdf-outline"]')
+        panel.wait_for(state="visible")
+        page.keyboard.press("Control+f")
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        query.fill("no such phrase")
+        viewer.locator(".prks-pdf-search__count").filter(has_text="No matches").wait_for()
+        self.assertTrue(panel.is_visible())
+        reach = page.evaluate(
+            """([query, panel]) => {
+                const q = query.getBoundingClientRect();
+                // Inset past the rounded corners.
+                const points = [
+                    [q.left + 4, q.top + 4], [q.right - 4, q.top + 4],
+                    [q.left + 4, q.bottom - 4], [q.right - 4, q.bottom - 4],
+                    [q.left + q.width / 2, q.top + q.height / 2],
+                ];
+                return {
+                    clear: q.left >= panel.getBoundingClientRect().right,
+                    hits: points.every(([x, y]) => document.elementFromPoint(x, y) === query),
+                };
+            }""",
+            [query.element_handle(), panel.element_handle()],
+        )
+        self.assertEqual(reach, {"clear": True, "hits": True})
+
+    def test_find_in_document_counts_and_steps_through_matches(self):
+        server, page = self._start()
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("Control+f")
+        query = viewer.locator('[data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
+        count = viewer.locator(".prks-pdf-search__count")
+
+        query.fill("quokka")
+        count.filter(has_text="1 of 2").wait_for()
+        viewer.locator('[aria-label="Next match"]').click()
+        count.filter(has_text="2 of 2").wait_for()
+        query.press("Shift+Enter")
+        count.filter(has_text="1 of 2").wait_for()
+        query.press("Enter")
+        count.filter(has_text="2 of 2").wait_for()
+
+        query.fill("no such phrase")
+        count.filter(has_text="No matches").wait_for()
+        self.assertTrue(viewer.locator('[aria-label="Next match"]').is_disabled())
+
+        query.press("Escape")
+        viewer.locator('[data-prks-role="pdf-search"]').wait_for(state="hidden")
+
+
+if __name__ == "__main__":
+    unittest.main()

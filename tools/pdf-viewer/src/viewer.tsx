@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EmbedPDF, useRegistry } from '@embedpdf/core/react';
 import { usePdfiumEngine } from '@embedpdf/engines/react';
@@ -25,6 +25,7 @@ import { PageView } from './page-view';
 import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from './search-commit';
 import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
+import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { WheelZoom } from './gestures';
 import type {
     PrksAnnotation,
@@ -54,6 +55,11 @@ function normalizeAnnotation(raw: PdfAnnotationObject): PrksAnnotation {
         comment,
         raw,
     };
+}
+
+function isNarrowViewer(inside: Element | null) {
+    const viewer = inside?.closest<HTMLElement>('.prks-pdf-viewer');
+    return !!viewer && viewer.clientWidth < NARROW_VIEWER_PX;
 }
 
 function ApiBinder({
@@ -139,6 +145,9 @@ function ApiBinder({
             requestAnimationFrame(applyInitialPage);
         });
         applyInitialPage();
+        controller.bindInitialPageRestore(() => {
+            pendingPageRef.current = 0;
+        });
         const restoreTimer = pendingPageRef.current
             ? window.setInterval(() => {
                   applyInitialPage();
@@ -403,6 +412,34 @@ function ViewerTree({
         fontFallback: null,
     });
     const mode = options.mode || 'work';
+    const [outlineOpen, setOutlineOpen] = useState(false);
+    const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
+    const outlinePanelId = useId();
+
+    useEffect(() => {
+        // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
+        controller.bindOutlineChrome({
+            onSearchPresented: () => {
+                if (isNarrowViewer(outlineButtonRef.current)) setOutlineOpen(false);
+            },
+        });
+        return () => controller.bindOutlineChrome({ onSearchPresented: () => {} });
+    }, [controller]);
+
+    useEffect(() => {
+        if (!outlineOpen) return;
+        const viewer = outlineButtonRef.current?.closest<HTMLElement>('.prks-pdf-viewer');
+        if (!viewer) return;
+        const observer = new ResizeObserver(() => {
+            if (!isNarrowViewer(viewer) || !controller.isSearchOpen()) return;
+            // Keep the overlay that holds focus.
+            const panel = document.getElementById(outlinePanelId);
+            if (panel && panel.contains(document.activeElement)) controller.requestSearchClose();
+            else setOutlineOpen(false);
+        });
+        observer.observe(viewer);
+        return () => observer.disconnect();
+    }, [outlineOpen, controller, outlinePanelId]);
 
     useEffect(() => {
         if (error) {
@@ -440,6 +477,15 @@ function ViewerTree({
                             documentTypeBorder={options.documentTypeBorder}
                             controller={controller}
                             onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
+                            outlineOpen={outlineOpen}
+                            outlinePanelId={outlinePanelId}
+                            outlineButtonRef={outlineButtonRef}
+                            onOutlineToggle={() => {
+                                if (!outlineOpen && controller.isSearchOpen() && isNarrowViewer(outlineButtonRef.current)) {
+                                    controller.requestSearchClose();
+                                }
+                                setOutlineOpen((open) => !open);
+                            }}
                         />
                     ) : null}
                     <div className="prks-pdf-stage">
@@ -466,6 +512,15 @@ function ViewerTree({
                                 }
                                 if (!isLoaded || !activeDocumentId) return null;
                                 return (
+                                    <>
+                                    <OutlinePanel
+                                        documentId={activeDocumentId}
+                                        open={outlineOpen}
+                                        panelId={outlinePanelId}
+                                        returnFocusRef={outlineButtonRef}
+                                        onClose={() => setOutlineOpen(false)}
+                                        onNavigate={() => controller.cancelInitialPageRestore()}
+                                    />
                                     <GlobalPointerProvider documentId={activeDocumentId}>
                                         <div className="prks-pdf-viewport-host">
                                             <Viewport
@@ -503,6 +558,7 @@ function ViewerTree({
                                             </Viewport>
                                         </div>
                                     </GlobalPointerProvider>
+                                    </>
                                 );
                             }}
                         </DocumentContent>

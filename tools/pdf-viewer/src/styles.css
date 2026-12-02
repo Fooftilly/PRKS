@@ -114,7 +114,8 @@
     cursor: default;
 }
 
-.prks-pdf-toolbar button.is-active {
+.prks-pdf-toolbar button.is-active,
+.prks-pdf-toolbar button.is-active:hover:not(:disabled) {
     background: var(--accent, #6d6cf7);
     border-color: var(--accent, #6d6cf7);
     color: #fff;
@@ -313,10 +314,16 @@
 }
 
 .prks-pdf-stage {
+    --prks-pdf-outline-width: min(18rem, calc(100% - 48px));
     flex: 1;
     min-height: 0;
     height: 0;
     position: relative;
+}
+
+/* The find bar wraps to the space right of the outline, so neither covers the other. */
+.prks-pdf-stage:has(> .prks-pdf-outline:not([hidden])) > .prks-pdf-search {
+    max-width: calc(100% - var(--prks-pdf-outline-width) - 16px);
 }
 
 .prks-pdf-search {
@@ -362,6 +369,152 @@
 .prks-pdf-search__query:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+}
+
+.prks-pdf-outline {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: var(--prks-pdf-outline-width);
+    background: var(--surface, #f8fafc);
+    color: var(--text-primary, #1e293b);
+    border-right: 1px solid var(--border, #e2e8f0);
+    box-shadow: 4px 0 16px rgba(15, 23, 42, 0.12);
+}
+
+.prks-pdf-outline[hidden] {
+    display: none;
+}
+
+.prks-pdf-outline:focus {
+    outline: none;
+}
+
+.prks-pdf-outline__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 4px 4px 12px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    flex-shrink: 0;
+}
+
+.prks-pdf-outline__heading {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-secondary, #475569);
+}
+
+.prks-pdf-outline__header button {
+    font: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 5px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.prks-pdf-outline__header button:hover {
+    border-color: var(--text-tertiary, #94a3b8);
+}
+
+.prks-pdf-outline__header button:focus-visible,
+.prks-pdf-outline__item:focus-visible {
+    outline: 2px solid var(--focus-ring, #6d6cf7);
+    outline-offset: -2px;
+}
+
+.prks-pdf-outline__state {
+    margin: 0;
+    padding: 12px;
+    font-size: 0.8rem;
+    color: var(--text-secondary, #475569);
+}
+
+.prks-pdf-outline__state--error {
+    color: var(--text-danger, #b91c1c);
+}
+
+.prks-pdf-outline__tree,
+.prks-pdf-outline__group {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.prks-pdf-outline__tree {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 0;
+}
+
+.prks-pdf-outline__item {
+    cursor: pointer;
+}
+
+.prks-pdf-outline__item[aria-disabled='true'] {
+    cursor: default;
+}
+
+.prks-pdf-outline__row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 2px 8px 2px calc(4px + var(--depth, 0) * 14px);
+    font-size: 0.8rem;
+}
+
+.prks-pdf-outline__item:not([aria-disabled='true']) > .prks-pdf-outline__row:hover {
+    background: var(--hover-overlay, color-mix(in srgb, var(--text-primary, #1e293b) 6%, var(--surface, #f8fafc)));
+}
+
+.prks-pdf-outline__item[aria-disabled='true'] > .prks-pdf-outline__row {
+    color: var(--text-secondary, #475569);
+}
+
+.prks-pdf-outline__twisty {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    color: var(--text-tertiary, #64748b);
+}
+
+.prks-pdf-outline__title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.prks-pdf-outline__page {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary, #64748b);
+}
+
+@media (pointer: coarse) {
+    .prks-pdf-outline__row {
+        min-height: 40px;
+    }
 }
 
 .prks-pdf-stage .ep-viewport,
