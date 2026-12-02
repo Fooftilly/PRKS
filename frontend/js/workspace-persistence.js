@@ -148,7 +148,8 @@
 
     function storeActive(store) {
         try {
-            if (activeId) store.setItem(ACTIVE_KEY, JSON.stringify({ id: activeId, layout: layoutTag(lastWritten) }));
+            /* With autosave writes failing, the stored layout is not the open one. */
+            if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, JSON.stringify({ id: activeId, layout: layoutTag(lastWritten) }));
             else store.removeItem(ACTIVE_KEY);
         } catch (_e) {
             warnPersist('active_write_failed');
@@ -454,13 +455,13 @@
      * Changes still pending go to the previous link first. False, with the link unchanged,
      * when those changes could not be saved into the previous workspace.
      */
-    function prksSetActiveNamedWorkspace(id) {
-        const store = getStorage();
-        if (!store) return false;
+    /** False while the active workspace may lack changes made to the open layout. */
+    function syncActive(store) {
         prksFlushWorkspacePersistence();
         const linked = prksActiveNamedWorkspaceId();
+        if (!linked) return true;
         /* After a failed autosave write, only the live layout tells what the open workspace holds. */
-        if (linked && (activeStale || persistDisabled)) {
+        if (activeStale || persistDisabled) {
             let layout = liveLayout();
             if (!layout && !persistDisabled && lastWritten) {
                 try {
@@ -470,12 +471,24 @@
             if (layout) saveToActive(store, layout);
             else activeStale = true;
         }
-        if (activeStale && activeId && id !== activeId) return false;
+        return !(activeStale && activeId);
+    }
+
+    function prksSetActiveNamedWorkspace(id) {
+        const store = getStorage();
+        if (!store) return false;
+        if (!syncActive(store) && id !== activeId) return false;
         /* A switch links its workspace as the layout commits, before that layout is written. */
-        if (id && !activeId && typeof root.prksWorkspaceSnapshot === 'function') {
-            try {
-                writeSnapshot(root.prksWorkspaceSnapshot());
-            } catch (_e) {}
+        if (id && !activeId) {
+            const live = typeof root.prksWorkspaceSnapshot === 'function' ? root.prksWorkspaceSnapshot() : null;
+            if (live) {
+                persistDisabled = false;
+                try {
+                    writeSnapshot(live);
+                } catch (_e) {}
+            }
+            /* A link beside an autosave that is not the open layout would send that layout into the workspace. */
+            if (persistDisabled) return false;
         }
         setActive(store, id);
         return true;
@@ -560,7 +573,8 @@
             if (!existing) return { ok: false, error: 'not_found' };
             return linked(
                 store,
-                writeNamed(store, model.makeNamedWorkspace(existing.id, existing.name, layout, Date.now()))
+                writeNamed(store, model.makeNamedWorkspace(existing.id, existing.name, layout, Date.now())),
+                state
             );
         }
         const clean = model.normalizeWorkspaceName(name);
@@ -568,11 +582,16 @@
         if (nameTaken(store, clean, null)) return { ok: false, error: 'name_taken' };
         const id = newNamedId(store);
         if (!id) return { ok: false, error: 'write_failed' };
-        return linked(store, writeNamed(store, model.makeNamedWorkspace(id, clean, layout, Date.now())));
+        return linked(store, writeNamed(store, model.makeNamedWorkspace(id, clean, layout, Date.now())), state);
     }
 
-    function linked(store, result) {
-        if (result.ok) setActive(store, result.workspace.id);
+    function linked(store, result, state) {
+        if (!result.ok) return result;
+        setActive(store, result.workspace.id);
+        if (persistDisabled) {
+            persistDisabled = false;
+            writeSnapshot(state);
+        }
         return result;
     }
 
@@ -621,7 +640,7 @@
     function prksSetNamedWorkspaceArchived(id, archived) {
         const opened = namedStoreOr();
         if (opened.error) return opened.error;
-        prksFlushWorkspacePersistence();
+        if (!syncActive(opened.store) && archived && activeId === id) return { ok: false, error: 'write_failed' };
         const existing = prksReadNamedWorkspace(id);
         if (!existing) return { ok: false, error: 'not_found' };
         const result = writeNamed(

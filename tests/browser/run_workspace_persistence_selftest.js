@@ -1324,6 +1324,69 @@ async function run() {
     diskFull = false;
     assertEq('the live layout retry unlinks', pageDisk.prksSetActiveNamedWorkspace(null), true);
     assertEq('the retry wrote the live layout', JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].route, '#/people');
+    diskFull = true;
+    diskLive = liveA;
+    assertEq('a link whose layout cannot be written is refused', pageDisk.prksSetActiveNamedWorkspace(wsB), false);
+    assertEq('a refused link stays unlinked', pageDisk.prksActiveNamedWorkspaceId(), null);
+    diskFull = false;
+    assertEq('a link after recovery succeeds', pageDisk.prksSetActiveNamedWorkspace(wsB), true);
+    const afterRecovery = page();
+    assertEq('a fresh page restores the committed layout', afterRecovery.prksLoadWorkspaceSnapshot().tabs[0].route, '#/folders');
+    assertEq('a fresh page links the committed workspace', afterRecovery.prksActiveNamedWorkspaceId(), wsB);
+    pageDisk.prksSetActiveNamedWorkspace(null);
+
+    /* Saving after a failed autosave write links the saved workspace only beside its own layout. */
+    const pageSave = page();
+    let autosaveFull = false;
+    const saveStore = Object.create(store);
+    saveStore.setItem = function (k, v) {
+        if (autosaveFull && k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageSave.localStorage = saveStore;
+    pageSave.prksLoadWorkspaceSnapshot();
+    autosaveFull = true;
+    pageSave.prksScheduleWorkspacePersistence(liveC);
+    pageSave.prksFlushWorkspacePersistence();
+    const stuck = pageSave.prksSaveNamedWorkspace('Stuck', liveC);
+    assert('save with a failing autosave ok', stuck.ok);
+    const beforeRecovery = page();
+    beforeRecovery.prksLoadWorkspaceSnapshot();
+    assertEq('a fresh page does not link a workspace beside another layout', beforeRecovery.prksActiveNamedWorkspaceId(), null);
+    autosaveFull = false;
+    pageSave.prksSaveNamedWorkspace('', liveC, { id: stuck.workspace.id });
+    const afterSave = page();
+    assertEq('a fresh page restores the saved layout', afterSave.prksLoadWorkspaceSnapshot().tabs[0].route, '#/people');
+    assertEq('a fresh page links the saved workspace', afterSave.prksActiveNamedWorkspaceId(), stuck.workspace.id);
+    pageSave.prksSetActiveNamedWorkspace(null);
+    pageSave.prksDeleteNamedWorkspace(stuck.workspace.id);
+
+    /* Archiving after a failed autosave write saves the live layout first, or refuses. */
+    const pageArc = page();
+    let arcFull = false;
+    const arcStore = Object.create(store);
+    arcStore.setItem = function (k, v) {
+        if (arcFull) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageArc.localStorage = arcStore;
+    let arcLive = liveB;
+    pageArc.prksWorkspaceSnapshot = function () { return arcLive; };
+    pageArc.prksLoadWorkspaceSnapshot();
+    pageArc.prksSetActiveNamedWorkspace(wsA);
+    arcFull = true;
+    arcLive = liveA;
+    pageArc.prksScheduleWorkspacePersistence(liveA);
+    pageArc.prksFlushWorkspacePersistence();
+    assertEq('archive refuses while the live layout cannot be saved',
+        pageArc.prksSetNamedWorkspaceArchived(wsA, true).error, 'write_failed');
+    assertEq('a refused archive keeps the link', pageArc.prksActiveNamedWorkspaceId(), wsA);
+    arcFull = false;
+    assert('archive after recovery ok', pageArc.prksSetNamedWorkspaceArchived(wsA, true).ok);
+    const archivedA = JSON.parse(store.getItem(PREFIX + wsA));
+    assertEq('archive kept the live layout', archivedA.workspace.tabs[0].route, '#/folders');
+    assertEq('archive after recovery unlinks', pageArc.prksActiveNamedWorkspaceId(), null);
+    pageArc.prksSetNamedWorkspaceArchived(wsA, false);
 
     /* A layout that cannot persist drops the link, so a fresh fallback never writes into the workspace. */
     const aText = store.getItem(PREFIX + wsA);
