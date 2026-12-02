@@ -1897,6 +1897,101 @@ async function run() {
     assertEq('a cancelled switch does not relink an archived workspace', pageGenB.prksActiveNamedWorkspaceId(), null);
     pageGenA.prksDeleteNamedWorkspace(genId);
 
+    /* A tab whose link expired leaves alone the newer link another tab made for the same layout. */
+    const pageReA = page();
+    pageReA.prksLoadWorkspaceSnapshot();
+    pageReA.prksScheduleWorkspacePersistence(liveB);
+    pageReA.prksFlushWorkspacePersistence();
+    const re = pageReA.prksSaveNamedWorkspace('Relinked', liveB);
+    const reId = re.workspace.id;
+    const pageReB = page();
+    pageReB.prksLoadWorkspaceSnapshot();
+    assertEq('the second tab links the workspace', pageReB.prksActiveNamedWorkspaceId(), reId);
+    assert('archive ok', pageReA.prksSetNamedWorkspaceArchived(reId, true).ok);
+    assert('restore ok', pageReA.prksSetNamedWorkspaceArchived(reId, false).ok);
+    assert('update with the same layout ok', pageReA.prksSaveNamedWorkspace('', liveB, { id: reId }).ok);
+    assertEq('the expired tab reads no link', pageReB.prksActiveNamedWorkspaceId(), null);
+    const pageReC = page();
+    pageReC.prksLoadWorkspaceSnapshot();
+    assertEq('a new page keeps the link made after the restore', pageReC.prksActiveNamedWorkspaceId(), reId);
+    pageReA.prksDeleteNamedWorkspace(reId);
+
+    /* A damaged record keeps a link made after an archive, also across a reload. */
+    const pageDmA = page();
+    pageDmA.prksLoadWorkspaceSnapshot();
+    pageDmA.prksScheduleWorkspacePersistence(liveB);
+    pageDmA.prksFlushWorkspacePersistence();
+    const dm = pageDmA.prksSaveNamedWorkspace('Damaged later', liveB);
+    const dmId = dm.workspace.id;
+    assert('archive ok', pageDmA.prksSetNamedWorkspaceArchived(dmId, true).ok);
+    assert('restore ok', pageDmA.prksSetNamedWorkspaceArchived(dmId, false).ok);
+    assert('update ok', pageDmA.prksSaveNamedWorkspace('', liveB, { id: dmId }).ok);
+    const dmReadable = store.getItem(PREFIX + dmId);
+    store.setItem(PREFIX + dmId, '{broken');
+    const pageDmB = page();
+    pageDmB.prksLoadWorkspaceSnapshot();
+    assertEq('a reload keeps the damaged workspace linked', pageDmB.prksActiveNamedWorkspaceId(), dmId);
+    pageDmB.prksScheduleWorkspacePersistence(liveC);
+    pageDmB.prksFlushWorkspacePersistence();
+    assertEq('the damaged value is not overwritten', store.getItem(PREFIX + dmId), '{broken');
+    store.setItem(PREFIX + dmId, dmReadable);
+    assertEq('the link holds once the record reads again', pageDmB.prksActiveNamedWorkspaceId(), dmId);
+    pageDmA.prksDeleteNamedWorkspace(dmId);
+
+    /* Archiving ignores a layout owed under an archive count the record no longer has. */
+    const pageOgA = page();
+    let ogRemoveFull = false;
+    const ogAStore = Object.create(store);
+    ogAStore.removeItem = function (k) {
+        if (ogRemoveFull && k === persist.PRKS_ACTIVE_WORKSPACE_KEY) throw new Error('quota');
+        return store.removeItem(k);
+    };
+    pageOgA.localStorage = ogAStore;
+    pageOgA.prksLoadWorkspaceSnapshot();
+    pageOgA.prksScheduleWorkspacePersistence(liveB);
+    pageOgA.prksFlushWorkspacePersistence();
+    const og = pageOgA.prksSaveNamedWorkspace('Old debt', liveB);
+    const ogId = og.workspace.id;
+    const pageOgB = page();
+    let ogNamedFull = false;
+    const ogBStore = Object.create(store);
+    ogBStore.setItem = function (k, v) {
+        if (ogNamedFull && k.indexOf(PREFIX) === 0) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageOgB.localStorage = ogBStore;
+    pageOgB.prksLoadWorkspaceSnapshot();
+    assertEq('the second tab links the workspace', pageOgB.prksActiveNamedWorkspaceId(), ogId);
+    ogNamedFull = true;
+    pageOgB.prksScheduleWorkspacePersistence(liveC);
+    pageOgB.prksFlushWorkspacePersistence();
+    ogNamedFull = false;
+    assert('the failed save is owed', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    ogRemoveFull = true;
+    assert('archive with a failing link removal ok', pageOgA.prksSetNamedWorkspaceArchived(ogId, true).ok);
+    ogRemoveFull = false;
+    assert('restore ok', pageOgA.prksSetNamedWorkspaceArchived(ogId, false).ok);
+    assert('the old owed link remains', JSON.parse(store.getItem(persist.PRKS_ACTIVE_WORKSPACE_KEY)).owed === true);
+    const pageOgC = page();
+    const ogCStore = Object.create(store);
+    let ogCFull = false;
+    ogCStore.setItem = function (k, v) {
+        if (ogCFull && (k === persist.PRKS_WORKSPACE_PERSISTENCE_KEY || k === persist.PRKS_ACTIVE_WORKSPACE_KEY)) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageOgC.localStorage = ogCStore;
+    pageOgC.prksLoadWorkspaceSnapshot();
+    assertEq('a new page rejects the old owed link', pageOgC.prksActiveNamedWorkspaceId(), null);
+    const liveJ = JSON.parse(JSON.stringify(liveC));
+    liveJ.tabs[0].title = 'Updated after restore';
+    ogCFull = true;
+    assert('update while autosave writes fail ok', pageOgC.prksSaveNamedWorkspace('', liveJ, { id: ogId }).ok);
+    ogCFull = false;
+    assert('archive again ok', pageOgA.prksSetNamedWorkspaceArchived(ogId, true).ok);
+    assertEq('archiving keeps the update, not the old owed layout',
+        JSON.parse(store.getItem(PREFIX + ogId)).workspace.tabs[0].title, 'Updated after restore');
+    pageOgA.prksDeleteNamedWorkspace(ogId);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

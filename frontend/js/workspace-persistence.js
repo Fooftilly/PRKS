@@ -157,22 +157,30 @@
     }
 
     /* Removes only this page's link: another tab's link vouches for its own layout. */
-    function dropOwnLink(store, id) {
+    function dropOwnLink(store, id, archives) {
         let link = null;
         try {
             link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
         } catch (_e) {
             return;
         }
-        if (link && link.id === id && link.layout === layoutTag(lastWritten)) store.removeItem(ACTIVE_KEY);
+        if (link && sameLink(link, id, archives) && link.layout === layoutTag(lastWritten)) store.removeItem(ACTIVE_KEY);
     }
 
-    function storeActive(store, outgoing) {
+    function linkArchives(link) {
+        return link.archives === undefined ? 0 : link.archives;
+    }
+
+    function sameLink(link, id, archives) {
+        return link.id === id && linkArchives(link) === archives;
+    }
+
+    function storeActive(store, outgoing, outgoingArchives) {
         /* With autosave writes failing, the stored layout is not the open one; the link waits for it. */
         linkUnsaved = !!activeId && persistDisabled;
         try {
             if (activeId && !persistDisabled) store.setItem(ACTIVE_KEY, linkText(activeId, layoutTag(lastWritten)));
-            else dropOwnLink(store, activeId || outgoing);
+            else dropOwnLink(store, activeId || outgoing, activeId ? activeEnded : outgoingArchives);
             linkSeen = null;
             owedPublished = activeStale && !!activeId && !persistDisabled;
         } catch (_e) {
@@ -200,9 +208,12 @@
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
             if (!autosave || !link || typeof link !== 'object') return null;
             if (!model.isNamedWorkspaceId(link.id) || link.layout !== layoutTag(autosave)) return null;
-            if (namedState(store, link.id) === 'ended') return null;
-            if ((link.archives || 0) !== archiveCount(store, link.id)) return null;
-            activeEnded = archiveCount(store, link.id);
+            const archives = linkArchives(link);
+            if (!Number.isSafeInteger(archives) || archives < 0) return null;
+            /* A damaged record keeps the link's count until it reads again. */
+            const state = namedState(store, link.id);
+            if (state === 'ended' || (state !== 'damaged' && (state.archives || 0) !== archives)) return null;
+            activeEnded = archives;
             activeStale = link.owed === true;
             owedPublished = activeStale;
             return link.id;
@@ -214,7 +225,7 @@
     function storeOwed(store) {
         try {
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
-            if (!link || link.id !== activeId || !!link.owed === activeStale) return;
+            if (!link || !sameLink(link, activeId, activeEnded) || !!link.owed === activeStale) return;
             const text = linkText(link.id, link.layout);
             store.setItem(ACTIVE_KEY, text);
             owedPublished = activeStale;
@@ -275,7 +286,7 @@
         try {
             link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
         } catch (_e) {}
-        if (!link || link.id !== activeId || link.owed !== true || link.layout !== layoutTag(lastWritten)) {
+        if (!link || !sameLink(link, activeId, activeEnded) || link.owed !== true || link.layout !== layoutTag(lastWritten)) {
             activeStale = false;
             owedPublished = false;
         }
@@ -410,7 +421,8 @@
         try {
             const link = JSON.parse(store.getItem(ACTIVE_KEY) || 'null');
             const text = store.getItem(STORAGE_KEY);
-            if (!link || link.id !== id || link.owed !== true || !text || link.layout !== layoutTag(text)) return null;
+            if (!link || !sameLink(link, id, archiveCount(store, id)) || link.owed !== true) return null;
+            if (!text || link.layout !== layoutTag(text)) return null;
             return prksValidateWorkspaceSnapshot(JSON.parse(text));
         } catch (_e) {
             return null;
@@ -594,6 +606,7 @@
         activeLoaded = true;
         if (activeId === next && !(next && linkExpired(store))) return;
         const outgoing = activeId;
+        const outgoingArchives = activeEnded;
         activeId = next;
         activeEnded = next ? archiveCount(store, next) : 0;
         activeStale = false;
@@ -604,7 +617,7 @@
                 if (store.getItem(STORAGE_KEY) !== lastWritten) store.setItem(STORAGE_KEY, lastWritten);
             } catch (_e) {}
         }
-        storeActive(store, outgoing);
+        storeActive(store, outgoing, outgoingArchives);
         notifyNamed();
     }
 
