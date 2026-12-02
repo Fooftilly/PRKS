@@ -286,6 +286,30 @@
         saveToActive(store, valid);
     }
 
+    /** Equal up to tab ids: opening a workspace gives its tabs fresh runtime ids. */
+    function sameLayout(a, b) {
+        function shape(layout) {
+            const index = Object.create(null);
+            layout.tabs.forEach(function (tab, i) {
+                index[tab.id] = i;
+            });
+            function tree(node) {
+                if (!node) return null;
+                if (node.type === 'leaf') return Object.assign({}, node, { tabId: index[node.tabId] });
+                return Object.assign({}, node, { first: tree(node.first), second: tree(node.second) });
+            }
+            return JSON.stringify(Object.assign({}, layout, {
+                tabs: layout.tabs.map(function (tab) {
+                    return Object.assign({}, tab, { id: null });
+                }),
+                mainTabId: index[layout.mainTabId],
+                focusedTabId: layout.focusedTabId == null ? layout.focusedTabId : index[layout.focusedTabId],
+                secondaryTree: tree(layout.secondaryTree),
+            }));
+        }
+        return shape(a) === shape(b);
+    }
+
     function saveToActive(store, layout) {
         const id = prksActiveNamedWorkspaceId();
         if (!id) return;
@@ -304,7 +328,7 @@
             setActive(store, null);
             return;
         }
-        if (JSON.stringify(record.workspace) === JSON.stringify(layout)) {
+        if (sameLayout(record.workspace, layout)) {
             activeStale = false;
             return;
         }
@@ -464,11 +488,6 @@
         }
     }
 
-    /**
-     * Links the open layout to a named workspace, or to none with `null`.
-     * Changes still pending go to the previous link first. False, with the link unchanged,
-     * when those changes could not be saved into the previous workspace.
-     */
     /** False while the active workspace may lack changes made to the open layout. */
     function syncActive(store) {
         prksFlushWorkspacePersistence();
@@ -493,6 +512,11 @@
         return !(activeStale && activeId);
     }
 
+    /**
+     * Links the open layout to a named workspace, or to none with `null`.
+     * Changes still pending go to the previous link first. False, with the link unchanged,
+     * when those changes could not be saved into the previous workspace.
+     */
     function prksSetActiveNamedWorkspace(id) {
         const store = getStorage();
         if (!store) return false;

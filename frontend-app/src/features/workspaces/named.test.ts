@@ -221,6 +221,24 @@ describe('overlapping switches', () => {
     expect(d.applied).toEqual([])
   })
 
+  it('cycles on from a switch that has not finished', async () => {
+    const store = { list: () => ['ws-aaaaaa', 'ws-bbbbbb', 'ws-cccccc'].map((id) => summary(id)) } as unknown as NamedWorkspaceStore
+    const probes: ((routes: string[]) => void)[] = []
+    const d = deps(
+      {
+        read: (id) => makeNamedWorkspace(id, id, layout, 1),
+        missingRoutes: () => new Promise<string[]>((resolve) => probes.push(resolve)),
+      },
+      'ws-aaaaaa',
+    )
+    const first = cycleNamedWorkspace(1, store, d)
+    const second = cycleNamedWorkspace(1, store, d)
+    probes.forEach((resolve) => resolve([]))
+    expect(await first).toEqual({ status: 'superseded' })
+    expect(await second).toEqual({ status: 'switched', skipped: [] })
+    expect(d.activeId()).toBe('ws-cccccc')
+  })
+
   it('reports no success for a switch overtaken while its tabs were leaving', async () => {
     let leave: (ok: boolean) => void = () => {}
     const d = deps({
@@ -403,5 +421,9 @@ describe('cycling saved workspaces', () => {
     const single = deps({}, 'ws-aaaaaa')
     expect(await cycleNamedWorkspace(-1, { list: () => [summary('ws-aaaaaa')] } as unknown as NamedWorkspaceStore, single)).toBeNull()
     expect(single.notices).toEqual(['No other saved workspace to switch to.'])
+    const archivedOnly = deps({}, null)
+    const archivedStore = { list: () => [summary('ws-bbbbbb', { archived: true })] } as unknown as NamedWorkspaceStore
+    expect(await cycleNamedWorkspace(1, archivedStore, archivedOnly)).toBeNull()
+    expect(archivedOnly.notices).toEqual(['Every saved workspace is archived. Restore one to switch to it.'])
   })
 })

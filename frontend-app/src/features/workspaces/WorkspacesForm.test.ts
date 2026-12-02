@@ -177,6 +177,13 @@ describe('Workspaces dialog', () => {
     expect(document.querySelector('.prks-workspaces__archived')).toBeNull()
   })
 
+  it('says every workspace is archived rather than none saved', async () => {
+    await saveAs('Thesis')
+    button('Archive Thesis').click()
+    await flush()
+    expect(document.querySelector('.prks-state--empty')?.textContent).toContain('Every saved workspace is archived')
+  })
+
   it('cycles on Ctrl+Alt+] outside text fields only', async () => {
     await saveAs('Thesis')
     await saveAs('Reading')

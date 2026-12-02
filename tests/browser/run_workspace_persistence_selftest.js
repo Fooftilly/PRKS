@@ -1487,6 +1487,18 @@ async function run() {
     pageBack.prksDeleteNamedWorkspace(backA.workspace.id);
     pageBack.prksDeleteNamedWorkspace(backB.workspace.id);
 
+    /* Fresh tab ids from opening a workspace are not a change to it. */
+    const pageIds = page();
+    pageIds.prksLoadWorkspaceSnapshot();
+    const idsSaved = pageIds.prksSaveNamedWorkspace('Ids', liveA);
+    const idsBefore = store.getItem(PREFIX + idsSaved.workspace.id);
+    const renumbered = JSON.parse(JSON.stringify(liveA).replace(/tab-1/g, 'tab-91').replace(/tab-2/g, 'tab-92'));
+    pageIds.prksScheduleWorkspacePersistence(renumbered);
+    pageIds.prksFlushWorkspacePersistence();
+    assertEq('new tab ids alone leave the saved record as it was', store.getItem(PREFIX + idsSaved.workspace.id), idsBefore);
+    pageIds.prksSetActiveNamedWorkspace(null);
+    pageIds.prksDeleteNamedWorkspace(idsSaved.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;

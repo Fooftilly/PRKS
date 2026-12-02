@@ -242,7 +242,11 @@ useDialogLifecycle({
     <PrksState
       v-if="!activeItems.length"
       kind="empty"
-      message="No saved workspaces yet. Name the layout you have open to come back to it later."
+      :message="
+        archivedItems.length
+          ? 'Every saved workspace is archived. Restore one below, or name the layout you have open.'
+          : 'No saved workspaces yet. Name the layout you have open to come back to it later.'
+      "
     />
     <ul v-else class="prks-workspaces__list" aria-labelledby="prks-workspaces-list-heading">
       <li v-for="item in activeItems" :key="item.id" class="prks-workspaces__row" :data-workspace-id="item.id">

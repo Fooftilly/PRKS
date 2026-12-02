@@ -166,6 +166,8 @@ export function switchedMessage(name: string, skipped: readonly string[]): strin
 }
 
 let latestSwitch = 0
+/** The workspace the latest unfinished switch opens; cycling steps on from it. */
+let pendingTarget: string | null = null
 /** The active workspace before the first of overlapping switches; a failed switch returns to it. */
 let activeBeforeSwitch: string | null | undefined
 
@@ -220,11 +222,21 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   // The open workspace already holds the live layout; reapplying it could drop changes made during the record checks.
   if (activeBeforeSwitch === undefined && deps.activeId() === id) {
     latestSwitch += 1
+    pendingTarget = null
     const open = deps.read(id)
     deps.notice(open ? `Workspace “${open.name}” is already open.` : 'This workspace is already open.')
     return { status: 'already-open' }
   }
   const run = ++latestSwitch
+  pendingTarget = id
+  try {
+    return await runSwitch(id, run, deps)
+  } finally {
+    if (run === latestSwitch) pendingTarget = null
+  }
+}
+
+async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<SwitchOutcome> {
   const checked = await checkRecord(id, run, deps)
   if ('status' in checked) return checked
   if (run !== latestSwitch) return { status: 'superseded' }
@@ -281,10 +293,12 @@ export async function cycleNamedWorkspace(
   deps: SwitchDeps = browserSwitchDeps(),
 ): Promise<SwitchOutcome | null> {
   const items = store.list()
-  const target = cycleTarget(items, deps.activeId(), direction)
+  const target = cycleTarget(items, pendingTarget ?? deps.activeId(), direction)
   if (!target) {
-    const saved = items.some((item) => !item.archived)
-    deps.notice(saved ? 'No other saved workspace to switch to.' : 'No saved workspaces yet.')
+    let message = 'No saved workspaces yet.'
+    if (items.some((item) => !item.archived)) message = 'No other saved workspace to switch to.'
+    else if (items.length) message = 'Every saved workspace is archived. Restore one to switch to it.'
+    deps.notice(message)
     return null
   }
   return switchToNamedWorkspace(target.id, deps)
