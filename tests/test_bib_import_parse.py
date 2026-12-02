@@ -331,6 +331,12 @@ class RisTests(unittest.TestCase):
         self.assertEqual(entry.skipped, ("AU", "CY"))
         self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"], [{"family": "Doe", "given": "Jane"}])
 
+    def test_a_name_with_a_suffix_part_is_skipped(self) -> None:
+        # author_text reads "Family, Given" at the first comma: CSL would cite given "Jr, John".
+        entry = only(parse_ris("TY  - GEN\nTI  - T\nAU  - Smith, Jr, John\nA1  - Doe, Jane\nER  -\n"))
+        self.assertEqual((entry.fields["author_text"], entry.skipped), ("Doe, Jane", ("AU",)))
+        self.assertEqual(format_csl("W", entry.fields, [], video=False)["author"], [{"family": "Doe", "given": "Jane"}])
+
     def test_authors_and_places_keep_their_order_across_tags(self) -> None:
         entry = only(parse_ris("TY  - GEN\nTI  - T\nAU  - One\nA1  - Two\nAU  - Three\n"
                                "PP  - Paris\nCY  - London\nPP  - Rome\nER  -\n"))
@@ -688,11 +694,12 @@ class HostileFileTests(unittest.TestCase):
                 count += event == "line"
                 return trace
 
+            previous = sys.gettrace()
             sys.settrace(trace)
             try:
                 entry = only(parse_bibtex(text))
             finally:
-                sys.settrace(None)
+                sys.settrace(previous)
             self.assertEqual(entry.fields["abstract"], "\\a{" * depth + "x " * 4999 + "x" + "}" * depth)
             return count
 

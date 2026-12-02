@@ -884,10 +884,12 @@ def _ris_fields(entry: _RisEntry) -> tuple[str, dict[str, str], list[str]]:
         return chosen
 
     # author_text and location are "; " lists: a value holding ";" would read as several.
-    listed = [(tag, value) for tag, value in entry.tags if tag in ("AU", "A1", "CY", "PP")]
-    skipped.extend(tag for tag, value in listed if ";" in value)
-    authors = [value for tag, value in listed if tag in ("AU", "A1") and ";" not in value]
-    places = [value for tag, value in listed if tag in ("CY", "PP") and ";" not in value]
+    # A name also reads as "Family, Given" at its first comma, so a suffix part ("Smith, Jr, John") cannot be held.
+    listed = [(tag, value, ";" in value or tag in ("AU", "A1") and value.count(",") > 1)
+              for tag, value in entry.tags if tag in ("AU", "A1", "CY", "PP")]
+    skipped.extend(tag for tag, _value, refused in listed if refused)
+    authors = [value for tag, value, refused in listed if tag in ("AU", "A1") and not refused]
+    places = [value for tag, value, refused in listed if tag in ("CY", "PP") and not refused]
     for tag in ("AU", "A1", "CY", "PP"):
         values.pop(tag, None)
     key = single("ID")
