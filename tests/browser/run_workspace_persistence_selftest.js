@@ -1266,7 +1266,7 @@ async function run() {
             pageA.prksSetActiveNamedWorkspace(null);
             pageA.prksScheduleWorkspacePersistence(liveC);
             pageA.prksFlushWorkspacePersistence();
-            pageA.prksSetActiveNamedWorkspace(wsA);
+            pageA.prksSaveNamedWorkspace('', liveC, { id: wsA });
         }
         return store.getItem(k);
     };
@@ -1534,6 +1534,23 @@ async function run() {
     pageStale.prksDeleteNamedWorkspace(staleA.workspace.id);
     pageStale.prksDeleteNamedWorkspace(staleB.workspace.id);
 
+    /* An unchanged flush leaves a workspace another tab saved since. */
+    const pageOne = page();
+    pageOne.prksLoadWorkspaceSnapshot();
+    pageOne.prksScheduleWorkspacePersistence(liveB);
+    pageOne.prksFlushWorkspacePersistence();
+    const shared = pageOne.prksSaveNamedWorkspace('Shared', liveB);
+    const pageTwo = page();
+    const twoLayout = pageTwo.prksLoadWorkspaceSnapshot();
+    assertEq('the second tab opens the shared workspace', pageTwo.prksActiveNamedWorkspaceId(), shared.workspace.id);
+    pageOne.prksSaveNamedWorkspace('', liveC, { id: shared.workspace.id });
+    pageTwo.prksScheduleWorkspacePersistence(twoLayout);
+    pageTwo.prksFlushWorkspacePersistence();
+    assertEq('the other tab\'s save stays', JSON.parse(store.getItem(PREFIX + shared.workspace.id)).workspace.tabs[0].route, '#/people');
+    pageOne.prksSetActiveNamedWorkspace(null);
+    pageTwo.prksSetActiveNamedWorkspace(null);
+    pageOne.prksDeleteNamedWorkspace(shared.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
@@ -1579,6 +1596,8 @@ async function run() {
     assertEq('a fallback autosave leaves the workspace intact', store.getItem(PREFIX + wsA), aText);
 
     /* Archiving within the debounce window keeps the newest layout. */
+    persist.prksScheduleWorkspacePersistence(liveB);
+    persist.prksFlushWorkspacePersistence();
     const oneTab = persist.prksSaveNamedWorkspace('Pending', liveB);
     persist.prksScheduleWorkspacePersistence(liveA);
     const archivedPending = persist.prksSetNamedWorkspaceArchived(oneTab.workspace.id, true);

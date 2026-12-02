@@ -178,6 +178,18 @@ function settleActive(deps: SwitchDeps, id?: string): void {
   activeBeforeSwitch = undefined
 }
 
+function refuseArchived(record: NamedWorkspace, deps: SwitchDeps): SwitchOutcome {
+  deps.notice(`Workspace “${record.name}” is archived. Restore it to open it.`)
+  settleActive(deps)
+  return { status: 'cancelled' }
+}
+
+/** True while the stored record still holds the layout a switch checked and is about to open. */
+function stillSaved(record: NamedWorkspace, deps: SwitchDeps): boolean {
+  const now = deps.read(record.id)
+  return !!now && !now.archived && JSON.stringify(now.workspace) === JSON.stringify(record.workspace)
+}
+
 /** The record with its missing routes, checked against a reread so a change during the check is not lost. */
 async function checkRecord(
   id: string,
@@ -186,6 +198,7 @@ async function checkRecord(
 ): Promise<{ readonly record: NamedWorkspace; readonly missing: Set<string> } | SwitchOutcome> {
   let record = deps.read(id)
   for (let attempt = 0; record && attempt < 3; attempt += 1) {
+    if (record.archived) return refuseArchived(record, deps)
     const checked = JSON.stringify(record.workspace)
     let missing: Set<string>
     try {
@@ -199,9 +212,10 @@ async function checkRecord(
       return { status: 'already-open' }
     }
     const reread = deps.read(id)
-    if (reread && JSON.stringify(reread.workspace) === checked) return { record: reread, missing }
+    if (reread && !reread.archived && JSON.stringify(reread.workspace) === checked) return { record: reread, missing }
     record = reread
   }
+  if (record?.archived) return refuseArchived(record, deps)
   if (!record) {
     deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
     settleActive(deps)
@@ -250,6 +264,8 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
     return { status: 'nothing-left' }
   }
   const current = () => run === latestSwitch
+  // Another tab may save the workspace during a leave prompt; adopting the older layout would later overwrite it.
+  const committable = () => current() && stillSaved(record, deps)
   const before = activeBeforeSwitch === undefined ? deps.activeId() : activeBeforeSwitch
   // Nothing may autosave into either workspace while the layout is replaced.
   if (!deps.setActive(null)) {
@@ -257,9 +273,12 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
     return { status: 'unsaved' }
   }
   activeBeforeSwitch = before
-  const applied = await deps.apply(next, current, () => settleActive(deps, record.id))
+  const applied = await deps.apply(next, committable, () => settleActive(deps, record.id))
   if (!current()) return { status: 'superseded' }
   settleActive(deps, applied ? record.id : undefined)
+  if (!applied && !stillSaved(record, deps)) {
+    deps.notice(`Workspace “${record.name}” changed in another tab while it was opening. Open it again.`)
+  }
   if (!applied) return { status: 'cancelled' }
   const skipped = dropped.map((tab) => tabLabel(tab.title))
   deps.notice(switchedMessage(record.name, skipped))

@@ -262,6 +262,8 @@
         }
         if (!text) return;
         if (text === lastWritten) {
+            /* Another tab may have saved the workspace since; only a write this page still owes goes to it. */
+            const owed = activeStale || linkUnsaved;
             if (linkUnsaved) {
                 try {
                     if (store.getItem(STORAGE_KEY) !== text) store.setItem(STORAGE_KEY, text);
@@ -270,7 +272,7 @@
                     warnPersist('write_failed');
                 }
             }
-            saveToActive(store, valid);
+            if (owed) saveToActive(store, valid);
             return;
         }
         try {

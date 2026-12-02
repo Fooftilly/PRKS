@@ -176,7 +176,7 @@ describe('overlapping switches', () => {
   })
 
   it('checks and applies the layout saved during the check', async () => {
-    const updated: PersistedWorkspace = { ...layout, tabs: [layout.tabs[0]!], focusedTabId: 'tab-1', secondaryTree: null }
+    const updated: PersistedWorkspace = { ...layout, tabs: [layout.tabs[0]!], focusedTabId: 'tab-1', secondaryTree: null, mode: 'stacked' }
     let saved = layout
     let probes = 0
     const d = deps({
@@ -237,6 +237,34 @@ describe('overlapping switches', () => {
     expect(await first).toEqual({ status: 'superseded' })
     expect(await second).toEqual({ status: 'switched', skipped: [] })
     expect(d.activeId()).toBe('ws-cccccc')
+  })
+
+  it('opens nothing archived during the check', async () => {
+    let archived = false
+    const d = deps({
+      read: (id) => makeNamedWorkspace(id, 'Thesis', layout, 1, archived),
+      missingRoutes: async () => {
+        archived = true
+        return []
+      },
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
+    expect(d.applied).toEqual([])
+    expect(d.notices).toEqual(['Workspace “Thesis” is archived. Restore it to open it.'])
+  })
+
+  it('commits nothing when another tab saves the workspace during the leave prompt', async () => {
+    let saved = layout
+    const d = deps({
+      read: (id) => makeNamedWorkspace(id, 'Thesis', saved, 1),
+      apply: async (_next, current) => {
+        saved = { ...layout, mainSplitRatio: 0.3 }
+        return current()
+      },
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
+    expect(d.active).toEqual(['ws-before', null, 'ws-before'])
+    expect(d.notices).toEqual(['Workspace “Thesis” changed in another tab while it was opening. Open it again.'])
   })
 
   it('reports no success for a switch overtaken while its tabs were leaving', async () => {
