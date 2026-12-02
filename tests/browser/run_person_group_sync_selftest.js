@@ -1798,6 +1798,14 @@ async function aGroupCreatedHereIsNotAskedOfTheServer() {
         const group = await globalThis.prksPersonGroupRecordFor(created.entity_id);
         assert.equal(group && group.name, "Analysts", "the unsent creation is the record");
         assert.deepEqual(reads, [], "the server has no such group yet, so asking would 404");
+        /* Sent but not answered, or reset after a lost answer: the server may
+         * not have it yet, so this still asks nothing. */
+        await store.updateOperationSyncState(created.op_id, { status: "syncing" });
+        assert.equal((await globalThis.prksPersonGroupRecordFor(created.entity_id)).name, "Analysts");
+        assert.deepEqual(reads, [], "an unanswered send is still not asked of the server");
+        await store.updateOperationSyncState(created.op_id, { status: "acknowledged" });
+        await globalThis.prksPersonGroupRecordFor(created.entity_id);
+        assert.equal(reads.length, 1, "once acknowledged, the server record is read");
     } finally {
         names.forEach((name, i) => { globalThis[name] = previous[i]; });
     }
