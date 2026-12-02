@@ -1390,6 +1390,39 @@ async function run() {
     pageAs.prksSetActiveNamedWorkspace(null);
     pageAs.prksDeleteNamedWorkspace(other.workspace.id);
 
+    /* The same holds when only the named write fails. */
+    const pageNamed = page();
+    let namedFull = false;
+    const namedStore = Object.create(store);
+    namedStore.setItem = function (k, v) {
+        if (namedFull && k.indexOf(PREFIX) === 0) throw new Error('quota');
+        return store.setItem(k, v);
+    };
+    pageNamed.localStorage = namedStore;
+    const liveRenamed = JSON.parse(JSON.stringify(liveB));
+    liveRenamed.tabs[0].title = 'Recent again';
+    let namedLive = liveB;
+    pageNamed.prksWorkspaceSnapshot = function () { return namedLive; };
+    pageNamed.prksLoadWorkspaceSnapshot();
+    pageNamed.prksSetActiveNamedWorkspace(wsA);
+    namedFull = true;
+    namedLive = liveRenamed;
+    pageNamed.prksScheduleWorkspacePersistence(liveRenamed);
+    pageNamed.prksFlushWorkspacePersistence();
+    assertEq('the autosave itself was written',
+        JSON.parse(store.getItem(persist.PRKS_WORKSPACE_PERSISTENCE_KEY)).tabs[0].title, 'Recent again');
+    assertEq('save as refuses while only the named write fails',
+        pageNamed.prksSaveNamedWorkspace('Other', liveRenamed).error, 'write_failed');
+    assertEq('a refused save as keeps the open link', pageNamed.prksActiveNamedWorkspaceId(), wsA);
+    namedFull = false;
+    const otherNamed = pageNamed.prksSaveNamedWorkspace('Other', liveRenamed);
+    assert('save as after named recovery ok', otherNamed.ok);
+    assertEq('named recovery updated the open workspace first',
+        JSON.parse(store.getItem(PREFIX + wsA)).workspace.tabs[0].title, 'Recent again');
+    assertEq('save as after named recovery links the new workspace', pageNamed.prksActiveNamedWorkspaceId(), otherNamed.workspace.id);
+    pageNamed.prksSetActiveNamedWorkspace(null);
+    pageNamed.prksDeleteNamedWorkspace(otherNamed.workspace.id);
+
     /* Archiving after a failed autosave write saves the live layout first, or refuses. */
     const pageArc = page();
     let arcFull = false;
