@@ -2555,27 +2555,27 @@ async function run() {
             pendingTitle(wsTorn) === 'owed' || namedTitle(wsTorn) === 'owed');
     });
 
-    /* An obligation another page stores while settlement drops a stale one stays. */
-    [2, 3].forEach(function (at) {
-        store.store = Object.create(null);
-        const owner = timed(failingPage({ on: null }));
-        const wsLate = savedFrom(owner, 'Late obligation ' + at, 'base');
-        const saved = JSON.parse(store.getItem(PREFIX + wsLate));
-        const pendingText = (title, when) => JSON.stringify({ version: 1, id: wsLate, archives: 0, at: when, workspace: titled(saved.workspace, title) });
-        store.setItem(PENDING + wsLate, pendingText('stale', saved.savedAt - 5));
-        const reader = page();
-        const st = Object.create(store);
-        let reads = 0;
-        st.getItem = function (k) {
-            if (k === PENDING + wsLate && ++reads === at) store.setItem(k, pendingText('late', saved.savedAt + 5));
-            return store.getItem(k);
-        };
-        reader.localStorage = st;
-        assert('settling with only a stale obligation succeeds (late at read ' + at + ')', reader.prksSettleNamedWorkspace(wsLate));
-        assertEq('an obligation stored during the cleanup stays (read ' + at + ')', pendingTitle(wsLate), 'late');
-        assert('the late obligation settles (read ' + at + ')', page().prksSettleNamedWorkspace(wsLate));
-        assertEq('the record holds the late obligation (read ' + at + ')', namedTitle(wsLate), 'late');
-    });
+    /* Settlement never removes a stored obligation the record does not owe: a newer one could replace it meanwhile. */
+    store.store = Object.create(null);
+    const lateOwner = timed(failingPage({ on: null }));
+    const wsLate = savedFrom(lateOwner, 'Late obligation', 'base');
+    const lateSaved = JSON.parse(store.getItem(PREFIX + wsLate));
+    const latePending = (title, when) => JSON.stringify({ version: 1, id: wsLate, archives: 0, at: when, workspace: titled(lateSaved.workspace, title) });
+    store.setItem(PENDING + wsLate, latePending('stale', lateSaved.savedAt - 5));
+    const lateReader = page();
+    const lateStore = Object.create(store);
+    let pendingRemoved = false;
+    lateStore.removeItem = function (k) {
+        if (k === PENDING + wsLate) pendingRemoved = true;
+        return store.removeItem(k);
+    };
+    lateReader.localStorage = lateStore;
+    assert('settling with only a stale obligation succeeds', lateReader.prksSettleNamedWorkspace(wsLate));
+    assert('settling never removes a stored obligation the record does not owe', !pendingRemoved);
+    assertEq('a stale obligation never applies', namedTitle(wsLate), 'base');
+    store.setItem(PENDING + wsLate, latePending('late', lateSaved.savedAt + 5));
+    assert('a later obligation settles', page().prksSettleNamedWorkspace(wsLate));
+    assertEq('the record holds the later obligation', namedTitle(wsLate), 'late');
 
     store.store = Object.create(null);
     persist.prksClearWorkspaceSnapshot();

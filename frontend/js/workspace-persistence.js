@@ -260,16 +260,6 @@
         } catch (_e) {}
     }
 
-    /** Removes the stored obligation of `id` that record `state` does not owe; one stored since then stays. */
-    function dropUnowed(store, id, state) {
-        const left = readPending(store, id);
-        if (left && owedBy(state, left)) return;
-        try {
-            const now = readPending(store, id);
-            if (left ? now && !supersedes(now, left) : !now && store.getItem(pendingKey(id)) != null) store.removeItem(pendingKey(id));
-        } catch (_e) {}
-    }
-
     /** This page drops its obligation once attempt `done` is written and is not older than it. */
     function owedDone(id, done) {
         if (owed && owed.id === id && !newer(owed, done)) owed = null;
@@ -321,8 +311,8 @@
         if (state === 'damaged') return true;
         const o = newestObligation(store, id, state);
         if (!o) {
+            /* A stored obligation the record does not owe never applies; removing it could race a newer one. */
             if (owed && owed.id === id) owed = null;
-            dropUnowed(store, id, state);
             return true;
         }
         /* Another page may write or damage the record meanwhile: decide on one fresh read. */
