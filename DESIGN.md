@@ -935,7 +935,7 @@ Creating a Work is a short primary workflow with optional depth, not a database 
 
 Processing Inbox stays a separate production path. This dialog is not a post-creation PDF attach flow.
 
-**Citation files:** The Processing page also takes a `.bib` or `.ris` file (**Import .bib or .ris**). Choosing a file only previews it: every entry is listed with its key, type, authors and year, and the fields PRKS does not import are listed as `Not imported: …`. An entry PRKS cannot read is named with its line. An entry with the DOI or ISBN of a Work in this Library, or of an earlier entry, cannot be chosen; it links to that Work. **Import N entries** creates the chosen entries as Works with no PDF in Uncategorized, all or none, and links each new Work.
+**Citation files:** The Processing page also takes a `.bib` or `.ris` file (**Import .bib or .ris**). Choosing a file only previews it: every entry is listed with its key, type, authors and year, and the fields PRKS does not import are listed as `Not imported: …`. An entry PRKS cannot read is named with its line. An entry with the DOI or ISBN of a Work in this Library, or of an earlier entry, cannot be chosen; it links to that Work. **Import N entries** creates the chosen entries as Works with no PDF in Uncategorized, all or none, and links each new Work. When PRKS refuses an import because an entry now matches a Work, the review stays and marks those entries, unchosen. When PRKS does not confirm an import (no answer, a server error), the review closes and says some entries may have been imported; choosing the file again previews it against the Library as it is now.
 
 ### Settings
 

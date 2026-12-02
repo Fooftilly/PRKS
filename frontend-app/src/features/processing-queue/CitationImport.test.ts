@@ -82,15 +82,63 @@ describe('CitationImport', () => {
     expect(wrapper.get('[data-citation-import-created]').text()).toBe('Imported Three.')
   })
 
-  it('shows a refusal and keeps the review', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/works/import-preview'
-      ? answer(200, PREVIEW)
-      : answer(409, { error: 'An entry matches a Work already in this Library.', code: 'IMPORT_DUPLICATE' })))
+  it('shows a refusal, keeps the review, and marks the refused duplicates', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url === '/api/works/import-preview'
+      ? answer(200, { ...PREVIEW, entries: [...PREVIEW.entries, entry(5, 'Five')] })
+      : answer(409, {
+        error: 'An entry matches a Work already in this Library.', code: 'IMPORT_DUPLICATE',
+        duplicates: [{ number: 1, work_id: 'W-NEW' }, { number: 5, entry: 3 }],
+      }))
+    vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(CitationImport)
     await choose(wrapper, 'refs.ris')
     await wrapper.get('[data-citation-import-run]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-citation-import-error]').text()).toBe('An entry matches a Work already in this Library.')
-    expect(wrapper.find('[data-citation-import-review]').exists()).toBe(true)
+    const review = wrapper.get('[data-citation-import-review]')
+    const box = (n: number) => review.get(`[data-citation-import-entry="${n}"] input`).element as HTMLInputElement
+    expect([1, 3, 5].map((n) => [box(n).checked, box(n).disabled])).toEqual([[false, true], [true, false], [false, true]])
+    expect(review.get('[data-citation-import-entry="1"] [data-citation-import-duplicate] a').attributes('href')).toBe('#/works/W-NEW')
+    expect(review.get('[data-citation-import-entry="5"] [data-citation-import-duplicate]').text()).toBe('Same DOI or ISBN as entry 3.')
+    await review.get('[data-citation-import-run]').trigger('click')
+    await flushPromises()
+    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)).entries).toEqual([3])
+  })
+
+  it('does not offer the same import again when PRKS did not confirm it', async () => {
+    for (const reply of [() => { throw new TypeError('offline') }, () => answer(502, {}), () => answer(200, { created: 'x' })]) {
+      const fetchMock = vi.fn(async (url: string) => url === '/api/works/import-preview' ? answer(200, PREVIEW) : reply())
+      vi.stubGlobal('fetch', fetchMock)
+      const wrapper = mount(CitationImport)
+      await choose(wrapper)
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-citation-import-error]').text()).toBe(
+        'PRKS did not confirm the import, so some entries may have been imported. '
+        + 'Choose the file again: entries with a DOI or ISBN now in this Library are marked.')
+      expect(wrapper.find('[data-citation-import-review]').exists()).toBe(false)
+      expect(wrapper.find('[data-citation-import-run]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
+  it('marks the offline caches changed for every import sent, even a refused or lost one', async () => {
+    const marks = vi.fn()
+    vi.stubGlobal('prksMarkProcessingImportChanged', marks)
+    const replies = [
+      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }] }),
+      () => answer(409, { error: 'Refused.', code: 'IMPORT_DUPLICATE' }),
+      () => { throw new TypeError('offline') },
+    ]
+    for (const reply of replies) {
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/works/import-preview' ? answer(200, PREVIEW) : reply()))
+      const wrapper = mount(CitationImport)
+      await choose(wrapper)
+      expect(marks).toHaveBeenCalledTimes(replies.indexOf(reply))
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      wrapper.unmount()
+    }
+    expect(marks).toHaveBeenCalledTimes(3)
   })
 })

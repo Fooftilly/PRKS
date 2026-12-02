@@ -50,9 +50,33 @@ export async function previewImport(format: ImportFormat, text: string): Promise
   }))
 }
 
+/** An entry an import refused as a duplicate: of a Work in this Library, or of an earlier entry. */
+export interface ImportConflict {
+  number: number
+  workId: string | null
+  entry: number | null
+}
+
+/** The `duplicates` of an `IMPORT_DUPLICATE` refusal, or null when the body holds none. */
+export function readImportConflicts(payload: unknown): ImportConflict[] | null {
+  const found = (payload as { duplicates?: unknown } | null)?.duplicates
+  if (!Array.isArray(found)) return null
+  const conflicts: ImportConflict[] = []
+  for (const one of found as (Record<string, unknown> | null)[]) {
+    if (!one || typeof one.number !== 'number') return null
+    conflicts.push({
+      number: one.number,
+      workId: typeof one.work_id === 'string' && one.work_id ? one.work_id : null,
+      entry: typeof one.entry === 'number' ? one.entry : null,
+    })
+  }
+  return conflicts
+}
+
 export async function importWorks(format: ImportFormat, text: string, entries: readonly number[]): Promise<ImportResult> {
   return parseImportResult(await prksApiRequest('/api/works/import', {
     method: 'POST',
     body: JSON.stringify({ format, text, entries }),
+    readError: readImportConflicts,
   }))
 }

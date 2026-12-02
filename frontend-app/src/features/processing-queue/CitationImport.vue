@@ -7,6 +7,7 @@ import {
   importFormat,
   importWorks,
   previewImport,
+  type ImportConflict,
   type ImportEntry,
   type ImportFormat,
   type ImportPreview,
@@ -29,6 +30,8 @@ const chosen = ref<Set<number>>(new Set())
 const busy = ref<'' | 'reading' | 'importing'>('')
 const error = ref('')
 const created = ref<{ workId: string; title: string }[]>([])
+/** Entries the last import refused as duplicates; they stay unchosen until a file is read again. */
+const conflicts = ref<Map<number, ImportConflict>>(new Map())
 
 const summary = computed(() => {
   const file = loaded.value
@@ -41,11 +44,25 @@ const summary = computed(() => {
 const importable = computed(() => loaded.value?.preview.entries.filter((entry) => !blocked(entry)) ?? [])
 
 function blocked(entry: ImportEntry): boolean {
-  return entry.duplicate != null || entry.duplicate_of_entry != null
+  return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
 }
 
 function message(caught: unknown, fallback: string): string {
   return caught instanceof PrksApiError && caught.status > 0 && caught.message ? caught.message : fallback
+}
+
+/**
+ * Whether PRKS answered an import with a refusal of its own. Any other failure (no
+ * answer, a server error, an answer it cannot read) may follow a commit.
+ */
+function refused(caught: unknown): caught is PrksApiError {
+  return caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500
+}
+
+/** Marks the refused duplicates in the review and takes them out of the choice. */
+function markConflicts(found: ImportConflict[]): void {
+  conflicts.value = new Map(found.map((one) => [one.number, one]))
+  chosen.value = new Set([...chosen.value].filter((number) => !conflicts.value.has(number)))
 }
 
 function pick(): void {
@@ -98,15 +115,28 @@ async function runImport(): Promise<void> {
     created.value = result.created.map((one) => ({ workId: one.work_id, title: titles.get(one.number) ?? '' }))
     close()
   } catch (caught) {
-    error.value = message(caught, 'The import needs a connection to PRKS. Nothing was imported.')
+    if (refused(caught)) {
+      error.value = caught.message || 'PRKS refused the import. Nothing was imported.'
+      if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
+        markConflicts(caught.detail as ImportConflict[])
+      }
+    } else {
+      // The Works may exist: importing again from this review could create them twice.
+      error.value = 'PRKS did not confirm the import, so some entries may have been imported. '
+        + 'Choose the file again: entries with a DOI or ISBN now in this Library are marked.'
+      close()
+    }
   } finally {
     busy.value = ''
+    // Every import sent may have changed Folders, Works and Recently added, even one that failed.
+    ;(globalThis as { prksMarkProcessingImportChanged?: () => void }).prksMarkProcessingImportChanged?.()
   }
 }
 
 function close(): void {
   loaded.value = null
   chosen.value = new Set()
+  conflicts.value = new Map()
 }
 
 function byline(entry: ImportEntry): string {
@@ -190,6 +220,13 @@ function byline(entry: ImportEntry): string {
           </span>
           <span v-else-if="entry.duplicate_of_entry != null" class="meta-row" data-citation-import-duplicate>
             Same DOI or ISBN as entry {{ entry.duplicate_of_entry }}.
+          </span>
+          <span v-else-if="conflicts.get(entry.number)?.workId" class="meta-row" data-citation-import-duplicate>
+            Now in this Library:
+            <a :href="`#/works/${encodeURIComponent(conflicts.get(entry.number)?.workId ?? '')}`">a Work with the same DOI or ISBN</a>
+          </span>
+          <span v-else-if="conflicts.get(entry.number)?.entry != null" class="meta-row" data-citation-import-duplicate>
+            Same DOI or ISBN as entry {{ conflicts.get(entry.number)?.entry }}.
           </span>
           <span v-if="entry.skipped.length" class="meta-row prks-citation-import__skipped">
             Not imported: {{ entry.skipped.join(', ') }}
