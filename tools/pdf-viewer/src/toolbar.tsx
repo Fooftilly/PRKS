@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { useDocumentState } from '@embedpdf/core/react';
 import { ZoomMode, useZoom } from '@embedpdf/plugin-zoom/react';
 import { useScroll } from '@embedpdf/plugin-scroll/react';
 import { usePan } from '@embedpdf/plugin-pan/react';
@@ -193,6 +194,10 @@ export function Toolbar({
     documentTypeBorder,
     controller,
     onAnnotationDrawerToggle,
+    outlineOpen,
+    outlinePanelId,
+    outlineButtonRef,
+    onOutlineToggle,
 }: {
     documentId: string;
     mode: ViewerMode;
@@ -202,6 +207,10 @@ export function Toolbar({
     documentTypeBorder?: string;
     controller: ViewerController;
     onAnnotationDrawerToggle?: () => void;
+    outlineOpen: boolean;
+    outlinePanelId: string;
+    outlineButtonRef: RefObject<HTMLButtonElement | null>;
+    onOutlineToggle: () => void;
 }) {
     const { provides: zoom, state: zoomState } = useZoom(documentId);
     const { provides: scroll, state: scrollState } = useScroll(documentId);
@@ -210,6 +219,8 @@ export function Toolbar({
     const { provides: historyCap } = useHistoryCapability();
     const { provides: interaction } = useInteractionManager(documentId);
     const history = historyCap?.forDocument(documentId);
+    const outlineAvailable = useDocumentState(documentId)?.status === 'loaded';
+    const outlineShown = outlineAvailable && outlineOpen;
     const work = mode === 'work';
     const pct = Math.round((zoomState?.currentZoomLevel || 1) * 100);
     const page = (scroll && scroll.getCurrentPage()) || scrollState.currentPage || 1;
@@ -306,6 +317,25 @@ export function Toolbar({
                     <span className="prks-pdf-toolbar__sep" />
                 </>
             ) : null}
+            <div className="prks-pdf-toolbar__group">
+                <button
+                    ref={outlineButtonRef}
+                    type="button"
+                    className={outlineShown ? 'is-active' : ''}
+                    title="Outline"
+                    aria-label="Outline"
+                    disabled={!outlineAvailable}
+                    aria-expanded={outlineShown}
+                    aria-controls={outlineShown ? outlinePanelId : undefined}
+                    onClick={() => {
+                        closeMenus();
+                        onOutlineToggle();
+                    }}
+                >
+                    <Icon d={ICONS.outline} />
+                </button>
+            </div>
+            <span className="prks-pdf-toolbar__sep" />
             <div className="prks-pdf-toolbar__group">
                 <button
                     type="button"

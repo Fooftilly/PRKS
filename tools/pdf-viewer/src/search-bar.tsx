@@ -23,6 +23,9 @@ export function PdfSearchBar({
     const countId = useId();
     const inputRef = useRef<HTMLInputElement | null>(null);
     const [open, setOpen] = useState(false);
+    const openRef = useRef(false);
+    openRef.current = open;
+    const closeRef = useRef<() => void>(() => {});
     const [draft, setDraft] = useState('');
     const [pending, setPending] = useState(false);
     const [settled, setSettled] = useState<PdfSearchBarSettlement>(null);
@@ -56,6 +59,8 @@ export function PdfSearchBar({
                 setPending(false);
                 setSettled({ total: result.total, activeIndex: result.activeIndex });
             },
+            isOpen: () => openRef.current,
+            requestClose: () => closeRef.current(),
         });
     }, [controller]);
 
@@ -76,6 +81,8 @@ export function PdfSearchBar({
             setDraft('');
         }
     };
+
+    closeRef.current = close;
 
     const next = () => {
         if (controller.hasSearchDriver()) controller.emitSearchNext();

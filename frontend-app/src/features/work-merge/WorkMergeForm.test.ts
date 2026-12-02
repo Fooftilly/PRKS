@@ -1,0 +1,363 @@
+import { defineComponent, h, nextTick } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import WorkMergeForm from './WorkMergeForm.vue'
+import { previewPayload } from '../../api/work-merge.fixtures'
+import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
+
+type Form = InstanceType<typeof WorkMergeForm>
+
+interface StubWindow {
+  prksOfflineWorksBrowseFetch?: () => Promise<{ value: unknown[] | null } | null>
+  closeModals?: () => void
+  openModal?: (id: string, options?: unknown) => void
+  prksNavigate?: (hash: string, options?: unknown) => void
+  prksOfflineSettleMergedWork?: (result: unknown) => Promise<boolean>
+}
+
+const SOURCE = { id: 'W-AAAAAAAA', title: 'Draft copy' }
+const prefix = 'p'.repeat(200)
+const longNotes = {
+  research: {
+    source: { chars: 219, excerpt: prefix, text: `${prefix} kept by the source` },
+    target: { chars: 219, excerpt: prefix, text: `${prefix} kept by the target` },
+  },
+  private: { source: { chars: 0, excerpt: '', text: '' }, target: { chars: 0, excerpt: '', text: '' } },
+}
+const TARGET = { id: 'W-BBBBBBBB', title: 'Ethics' }
+
+let wrapper: VueWrapper | null = null
+let answers: Array<{ status: number, body: unknown }> = []
+let fetchMock: ReturnType<typeof vi.fn>
+const stubs = () => window as unknown as StubWindow
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 12; i++) {
+    await Promise.resolve()
+    await nextTick()
+  }
+}
+
+function confirm(): HTMLButtonElement {
+  return document.getElementById('work-merge-confirm-btn') as HTMLButtonElement
+}
+
+async function open(opener?: { tabId?: string, owns: () => boolean }): Promise<void> {
+  const form = wrapper!.vm as unknown as Form
+  window.prksOpenWorkMerge?.(SOURCE, opener ? { opener } : undefined)
+  await form.prepare(() => true)
+  const search = document.getElementById('work-merge-target-search') as HTMLInputElement
+  search.dispatchEvent(new Event('focus'))
+  await flush()
+}
+
+async function pick(id: string): Promise<void> {
+  const row = document.querySelector(`#work-merge-target-results [data-work-id="${id}"]`)
+  if (!row) throw new Error(`no row ${id}`)
+  row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+  await flush()
+}
+
+async function choose(name: string, value: string): Promise<void> {
+  const input = document.querySelector(`[data-merge-choice="${name}"] input[value="${value}"]`) as HTMLInputElement
+  input.checked = true
+  input.dispatchEvent(new Event('change'))
+  await flush()
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '<div id="host"></div>'
+  answers = []
+  fetchMock = vi.fn(async () => {
+    const next = answers.shift()
+    if (!next) throw new Error('unexpected request')
+    return new Response(JSON.stringify(next.body), { status: next.status })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const w = stubs()
+  w.prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET] })
+  w.closeModals = vi.fn()
+  w.openModal = vi.fn()
+  w.prksNavigate = vi.fn()
+  w.prksOfflineSettleMergedWork = vi.fn(async () => true)
+  wrapper = mount(WorkMergeForm, { attachTo: '#host' })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.unstubAllGlobals()
+  const w = stubs()
+  delete w.prksOfflineWorksBrowseFetch
+  delete w.closeModals
+  delete w.openModal
+  delete w.prksNavigate
+  delete w.prksOfflineSettleMergedWork
+  document.body.innerHTML = ''
+})
+
+describe('Merge dialog', () => {
+  it('opens for a file and lists every other file as the one to keep', async () => {
+    await open()
+    expect(stubs().openModal).toHaveBeenCalledWith('work-merge-modal', undefined)
+    const rows = Array.from(document.querySelectorAll('#work-merge-target-results [data-work-id]'))
+    expect(rows.map((row) => row.getAttribute('data-work-id'))).toEqual([TARGET.id])
+  })
+
+  it('previews, waits for every answer, merges with the token, then opens the file kept', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    expect(document.querySelector('[data-prks-role="work-merge-summary"]')?.textContent).toContain('move to “Ethics”')
+    expect(confirm().disabled).toBe(true)
+    await choose('folder', 'target')
+    expect(confirm().disabled).toBe(true)
+    await choose('note:research', 'both')
+    expect(confirm().disabled).toBe(false)
+    const version = document.querySelector('[data-merge-version="version:MF-11111111:title"]') as HTMLInputElement
+    version.checked = true
+    version.dispatchEvent(new Event('change'))
+    answers.push({ status: 200, body: {
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    } })
+    confirm().click()
+    await flush()
+    const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({
+      target_work_id: TARGET.id,
+      plan_token: 'a'.repeat(64),
+      choices: { folder: 'target', 'note:research': 'both', 'version:MF-11111111:title': 'target' },
+    })
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    })
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
+  })
+
+  it('reads a new preview when the plan changed, and asks again', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 409, body: {
+      error: 'The Works changed since the preview.', code: 'MERGE_PLAN_CHANGED', plan_token: 'b'.repeat(64),
+    } })
+    answers.push({ status: 200, body: previewPayload({ choices: ['folder'], plan_token: 'b'.repeat(64) }) })
+    confirm().click()
+    await flush()
+    expect(document.querySelector('.prks-work-merge')?.textContent).toContain('changed since this preview')
+    expect(document.querySelector('[data-merge-choice="folder"]')).not.toBeNull()
+    expect(confirm().disabled).toBe(true)
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('reconciles both Works after a merge even when the dialog was opened again meanwhile', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    await open()
+    answer(new Response(JSON.stringify({
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    }), { status: 200 }))
+    await flush()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    })
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('navigates only the tab that opened it, while it still shows the source', async () => {
+    await open({ tabId: 'tab-2', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 200, body: {
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-2' })
+  })
+
+  it('still moves the opening tab to the file kept when the dialog closed during the merge', async () => {
+    wrapper!.unmount()
+    const host = mount(defineComponent({
+      setup() {
+        provideDialogId('work-merge-modal')
+        return () => h(WorkMergeForm)
+      },
+    }), { attachTo: document.body })
+    wrapper = host.findComponent(WorkMergeForm) as unknown as VueWrapper
+    await open({ tabId: 'tab-1', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    dialogsClosed()
+    answer(new Response(JSON.stringify({
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    }), { status: 200 }))
+    await flush()
+    expect(stubs().closeModals).not.toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-1' })
+    host.unmount()
+    wrapper = null
+    resetDialogsForTest()
+  })
+
+  it('opens the file kept when closing the dialog starts a new opening', async () => {
+    wrapper!.unmount()
+    const host = mount(defineComponent({
+      setup() {
+        provideDialogId('work-merge-modal')
+        return () => h(WorkMergeForm)
+      },
+    }), { attachTo: document.body })
+    wrapper = host.findComponent(WorkMergeForm) as unknown as VueWrapper
+    stubs().closeModals = vi.fn(() => dialogsClosed())
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 200, body: {
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
+    host.unmount()
+    wrapper = null
+    resetDialogsForTest()
+  })
+
+  it('finishes a merge whose answer was lost when the retry is refused WORK_MERGED', async () => {
+    await open({ tabId: 'tab-1', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 409, body: {
+      error: 'That Work was merged into another one.', code: 'WORK_MERGED',
+      work_id: SOURCE.id, target_work_id: TARGET.id,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: TARGET.id })
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-1' })
+  })
+
+  it('repairs the cache but reports a merge into another Work as a refusal', async () => {
+    await open({ tabId: 'tab-1', owns: () => true })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 409, body: {
+      error: 'That Work was merged into another one.', code: 'WORK_MERGED',
+      work_id: SOURCE.id, target_work_id: 'W-CCCCCCCC',
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: 'W-CCCCCCCC' })
+    expect(stubs().closeModals).not.toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+    expect(document.getElementById('work-merge-error')?.textContent).toBe('That file was already merged into another one.')
+  })
+
+  it('sends no preview once the opening tab moved on', async () => {
+    let owns = true
+    await open({ tabId: 'tab-1', owns: () => owns })
+    owns = false
+    await pick(TARGET.id)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(stubs().closeModals).toHaveBeenCalled()
+  })
+
+  it('sends no merge once the opening tab moved on during the preview', async () => {
+    let owns = true
+    await open({ tabId: 'tab-1', owns: () => owns })
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    await pick(TARGET.id)
+    owns = false
+    answer(new Response(JSON.stringify(previewPayload({ choices: [] })), { status: 200 }))
+    await flush()
+    confirm().click()
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(stubs().closeModals).toHaveBeenCalled()
+  })
+
+  it('reconciles but navigates nothing when the opening tab moved on during the merge', async () => {
+    let owns = true
+    await open({ tabId: 'tab-1', owns: () => owns })
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    owns = false
+    answer(new Response(JSON.stringify({
+      status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    }), { status: 200 }))
+    await flush()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('tells two files with one title apart and previews the one picked', async () => {
+    const twin = { id: 'W-CCCCCCCC', title: 'Ethics', year: '2001', linked_authors: 'Grace Hopper' }
+    const first = { ...TARGET, year: '1999', linked_authors: 'Ada Lovelace', manifestation_count: 2 }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, first, twin] })
+    await open()
+    const rows = Array.from(document.querySelectorAll('#work-merge-target-results [data-work-id]'))
+    expect(rows.map((row) => row.querySelector('.prks-work-merge__detail')?.textContent)).toEqual([
+      'Ada Lovelace · 1999 · 2 Versions · W-BBBBBBBB', 'Grace Hopper · 2001 · W-CCCCCCCC',
+    ])
+    answers.push({ status: 200, body: previewPayload({ target: { id: twin.id, title: twin.title } }) })
+    await pick(twin.id)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ target_work_id: twin.id })
+    expect(document.querySelector('[data-merge-side="target"]')?.textContent).toContain('Grace Hopper · 2001 · W-CCCCCCCC')
+    expect(document.querySelector('[data-merge-side="source"]')?.textContent).toContain(SOURCE.id)
+  })
+
+  it('lets two notes with one start be compared whole before choosing', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ notes: longNotes }) })
+    await pick(TARGET.id)
+    const compare = document.querySelector('[data-merge-choice="note:research"] [data-merge-compare]')
+    expect(compare).not.toBeNull()
+    expect(compare?.querySelector('[data-merge-note="source"]')?.textContent).toBe(`${prefix} kept by the source`)
+    expect(compare?.querySelector('[data-merge-note="target"]')?.textContent).toBe(`${prefix} kept by the target`)
+    expect(document.querySelector('[data-merge-choice="note:research"]')?.textContent)
+      .toContain('the first 200 of 219 characters')
+  })
+
+  it('shows why a blocked merge cannot run, and never enables it', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({
+      choices: [], blocked: ['manifestation_credit_overrides (#60 Slice K): a Work-scoped credit differs'],
+    }) })
+    await pick(TARGET.id)
+    expect(document.querySelector('[data-prks-role="work-merge-blocked"]')?.textContent).toContain('credited differently')
+    expect(confirm().disabled).toBe(true)
+  })
+
+  it('names a refused preview', async () => {
+    await open()
+    answers.push({ status: 409, body: { error: 'merged', code: 'WORK_MERGED', work_id: TARGET.id, target_work_id: 'W-CCCCCCCC' } })
+    await pick(TARGET.id)
+    expect(document.getElementById('work-merge-error')?.textContent).toBe('That file was already merged into another one.')
+  })
+
+  it('removes its bridge on unmount', () => {
+    expect(typeof window.prksOpenWorkMerge).toBe('function')
+    wrapper?.unmount()
+    wrapper = null
+    expect(window.prksOpenWorkMerge).toBeUndefined()
+  })
+})

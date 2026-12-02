@@ -246,6 +246,44 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual((status, result["code"]), (409, "MERGE_BLOCKED"))
         self.assertEqual(self.snapshot(), before)
 
+    def test_the_merge_removes_the_sources_thumbnails_after_it_commits(self) -> None:
+        import os
+        import shutil
+        import tempfile
+
+        from backend.media.derived_caches import prks_thumb_cache_stem
+
+        thumbs = tempfile.mkdtemp(prefix="prks-thumbs-")
+        self.addCleanup(shutil.rmtree, thumbs, True)
+        source, target = self.work("S"), self.work("T")
+        paths = {}
+        for work_id in (source, target):
+            paths[work_id] = os.path.join(thumbs, f"{prks_thumb_cache_stem(work_id, 1)}.webp")
+            with open(paths[work_id], "wb") as handle:
+                handle.write(b"t")
+        token = self.preview(source, target)["plan_token"]
+        with mock.patch("backend.media.derived_caches.prks_delete_pdf_thumbnails_for_work_id",
+                        side_effect=OSError("forced")), self.assertLogs("prks.server", "WARNING") as logged:
+            other, kept = self.work("O"), self.work("K")
+            work_commands.merge_works(self.db, self.ctx, other, kept, self.preview(other, kept)["plan_token"], {},
+                                      thumbs_dir=thumbs)
+        self.assertEqual(self.rows("works", "id", other), [], "a failed cleanup never undoes the merge")
+        self.assertIn("work_merge_thumbnails_cleanup_failed error_type=OSError", "\n".join(logged.output))
+        work_commands.merge_works(self.db, self.ctx, source, target, token, {}, thumbs_dir=thumbs)
+        self.assertFalse(os.path.exists(paths[source]))
+        self.assertTrue(os.path.exists(paths[target]))
+
+    def test_the_preview_carries_both_whole_notes_beyond_the_excerpt(self) -> None:
+        source, target = self.work("S"), self.work("T")
+        prefix = "p" * 200
+        work_commands.update_metadata(self.db, self.ctx, source, {"private_notes": prefix + " kept by the source"})
+        work_commands.update_metadata(self.db, self.ctx, target, {"private_notes": prefix + " kept by the target"})
+        note = self.preview(source, target)["notes"]["private"]
+        self.assertEqual(note["source"]["excerpt"], note["target"]["excerpt"])
+        self.assertEqual((note["source"]["text"], note["target"]["text"]),
+                         (prefix + " kept by the source", prefix + " kept by the target"))
+        self.assertEqual(note["source"]["chars"], len(prefix + " kept by the source"))
+
     def test_joined_notes_over_the_limit_are_refused_before_any_write(self) -> None:
         source, target = self.work("S"), self.work("T")
         half = "x" * (note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES // 2)
