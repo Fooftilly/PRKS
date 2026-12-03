@@ -17,7 +17,7 @@ from backend.api_contract.sync import MergeAttemptOutcome, SyncOperation, SyncRe
 from backend.domain.works import note_rules
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import route
+from backend.web.routing import Body, route
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -68,7 +68,7 @@ ROUTES = (
          409: error("A revision conflict, a reused op_id or another family refusal (its `code`).", SyncResult)},
         request=body(SyncOperation),
         description="The operation, its effects and its ledger row commit in one transaction.")),
-    route("POST", "/api/merge-attempts/{attempt_id}/close", close_merge_attempt, contract=Operation(
+    route("POST", "/api/merge-attempts/{attempt_id}/close", close_merge_attempt, Body.NONE, contract=Operation(
         "closeMergeAttempt", "Learn a merge request's outcome; it can no longer merge", "sync",
         {200: ok(MergeAttemptOutcome, "``merged`` when the merge committed first, else ``closed``."),
          400: error("Not a UUID (invalid_request).")},

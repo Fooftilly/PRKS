@@ -3235,12 +3235,16 @@
             return attempt ? clearMergeAttempt(attempt) : Promise.resolve();
         }
 
-        /* The server answered that this attempt merged. */
+        /* The server answered that this attempt merged. The attempt goes only
+         * once the merge's own repair is done or durable, so a reload always
+         * finds one of the two. */
         async function commitMerge(repair) {
             const attempt = mergeAttempt(repair);
             if (!attempt) return false;
-            const ok = await (attempt.person_id ? settleMergedPerson(attempt) : settleMergedWork(attempt));
-            await clearMergeAttempt(attempt);
+            const pair = mergePair(attempt);
+            const recorded = recordMergeRepair(pair);
+            const ok = await repairMergedWork(pair, recorded, 0);
+            if (ok || await recorded) await clearMergeAttempt(attempt);
             return ok;
         }
 

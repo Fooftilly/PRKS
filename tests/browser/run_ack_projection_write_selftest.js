@@ -1034,6 +1034,34 @@ async function openAttemptHidesARefillInTheSamePage() {
     }
 }
 
+/* A committed attempt is dropped only once its merge's repair is done or
+ * durable: a reload must always find one of the two. */
+async function committedAttemptKeepsItsRecord() {
+    const world = attemptWorld();
+    const held = world.local();
+    let recordFails = true;
+    const deleteKind = world.cache.deleteEntitiesByKind.bind(world.cache);
+    world.cache.deleteEntitiesByKind = async () => false;
+    const page = createPrksOfflineRuntime({ store: world.cache, window: null, now: () => world.clock,
+        setTimeout: () => 0, clearTimeout: () => {},
+        mergeRepairs: {
+            record: async repair => {
+                if (!repair.attempt && recordFails) throw new Error('local store write failed');
+                return held.recordMergeRepair(repair);
+            },
+            list: held.listMergeRepairs, clear: held.clearMergeRepair,
+        },
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'kept' };
+    assert.equal(await page.beginMerge(attempt), true);
+    assert.equal(await page.commitMerge(attempt), false, 'the repair and its record both failed');
+    assert.deepEqual(await world.listed(), ['S:kept'], 'so the attempt stays for a reload to find');
+    recordFails = false;
+    assert.equal(await page.commitMerge(attempt), false, 'the repair still fails');
+    assert.deepEqual(await world.listed(), ['S'], 'but the durable repair now replaces the attempt');
+    world.cache.deleteEntitiesByKind = deleteKind;
+}
+
 /* Settling and abandoning act on one attempt only. */
 async function mergeAttemptsAreExact() {
     const world = attemptWorld();
@@ -1333,6 +1361,7 @@ async function main() {
     await mergeAnswerLostBeforeReload();
     await openAttemptHidesARefillInTheSamePage();
     await mergeAttemptsAreExact();
+    await committedAttemptKeepsItsRecord();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();
