@@ -1,0 +1,227 @@
+[
+  {
+    "name": "sticky note (EmbedPDF TEXT = 1)",
+    "user": true,
+    "link": false,
+    "item": {
+      "id": "sticky",
+      "type": 1,
+      "pageIndex": 0,
+      "subject": "Sticky Note",
+      "contents": "Check this",
+      "rect": {
+        "origin": {
+          "x": 300,
+          "y": 700
+        },
+        "size": {
+          "width": 20,
+          "height": 20
+        }
+      }
+    }
+  },
+  {
+    "name": "sticky note, type as string",
+    "user": true,
+    "link": false,
+    "item": {
+      "id": "sticky-str",
+      "type": "1",
+      "pageIndex": 0,
+      "contents": "Check this",
+      "rect": {
+        "origin": {
+          "x": 300,
+          "y": 600
+        },
+        "size": {
+          "width": 20,
+          "height": 20
+        }
+      }
+    }
+  },
+  {
+    "name": "reply to a highlight",
+    "user": false,
+    "link": false,
+    "item": {
+      "id": "reply",
+      "type": 1,
+      "pageIndex": 0,
+      "subject": "Re: Highlight",
+      "contents": "Agreed",
+      "inReplyToId": "hl",
+      "rect": {
+        "origin": {
+          "x": 300,
+          "y": 700
+        },
+        "size": {
+          "width": 20,
+          "height": 20
+        }
+      }
+    }
+  },
+  {
+    "name": "highlight with subject Link",
+    "user": true,
+    "link": false,
+    "item": {
+      "id": "hl-subj-link",
+      "type": 9,
+      "pageIndex": 0,
+      "subject": "Link",
+      "segmentRects": [
+        {
+          "origin": {
+            "x": 72,
+            "y": 680
+          },
+          "size": {
+            "width": 160,
+            "height": 14
+          }
+        }
+      ],
+      "rect": {
+        "origin": {
+          "x": 72,
+          "y": 680
+        },
+        "size": {
+          "width": 160,
+          "height": 14
+        }
+      }
+    }
+  },
+  {
+    "name": "highlight with comment Link",
+    "user": true,
+    "link": false,
+    "item": {
+      "id": "hl-contents-link",
+      "type": 9,
+      "pageIndex": 0,
+      "contents": "Link",
+      "segmentRects": [
+        {
+          "origin": {
+            "x": 72,
+            "y": 660
+          },
+          "size": {
+            "width": 160,
+            "height": 14
+          }
+        }
+      ],
+      "rect": {
+        "origin": {
+          "x": 72,
+          "y": 660
+        },
+        "size": {
+          "width": 160,
+          "height": 14
+        }
+      }
+    }
+  },
+  {
+    "name": "URI link",
+    "user": false,
+    "link": true,
+    "item": {
+      "id": "link-uri",
+      "type": 2,
+      "pageIndex": 0,
+      "uri": "https://example.test/doc",
+      "rect": {
+        "origin": {
+          "x": 10,
+          "y": 10
+        },
+        "size": {
+          "width": 40,
+          "height": 12
+        }
+      }
+    }
+  },
+  {
+    "name": "flattened type 2 link",
+    "user": false,
+    "link": true,
+    "item": {
+      "id": "link-flat",
+      "type": 2,
+      "pageIndex": 0,
+      "rect": {
+        "origin": {
+          "x": 20,
+          "y": 20
+        },
+        "size": {
+          "width": 30,
+          "height": 10
+        }
+      }
+    }
+  },
+  {
+    "name": "GoTo action",
+    "user": false,
+    "link": true,
+    "item": {
+      "id": "link-goto",
+      "type": 5,
+      "pageIndex": 0,
+      "action": {
+        "type": "GoTo"
+      },
+      "rect": {
+        "origin": {
+          "x": 5,
+          "y": 5
+        },
+        "size": {
+          "width": 10,
+          "height": 10
+        }
+      }
+    }
+  },
+  {
+    "name": "destination",
+    "user": false,
+    "link": true,
+    "item": {
+      "id": "link-dest",
+      "type": 5,
+      "pageIndex": 0,
+      "dest": [
+        0,
+        {
+          "name": "XYZ"
+        },
+        0,
+        0,
+        0
+      ],
+      "rect": {
+        "origin": {
+          "x": 5,
+          "y": 5
+        },
+        "size": {
+          "width": 10,
+          "height": 10
+        }
+      }
+    }
+  }
+]

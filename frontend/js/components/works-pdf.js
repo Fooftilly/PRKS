@@ -203,18 +203,12 @@ function prksAnnotationTypeStr(obj) {
 /** PDF / EmbedPDF link annotations (URI, internal GoTo, etc.) — sidebar list only when filtered. */
 function prksIsPdfLinkAnnotation(item) {
     if (!item || typeof item !== 'object') return false;
-    // pdf.js / common engines: subtype /Link is numeric 1 (string "1" after JSON round-trip).
+    // Numeric types follow EmbedPDF's PdfAnnotationSubtype: TEXT = 1 (sticky note), LINK = 2.
     const rawType = item.type ?? item.annotationType ?? item.subtype ?? item.Subtype;
-    // Legacy engine: numeric 1 as link. Do not treat pdf.js Link (2) as link without URI/dest/action — EmbedPDF may use 2 for markup.
-    if (rawType === 1 || rawType === '1') return true;
     const t = prksAnnotationTypeStr(item);
     if (t.includes('link')) return true;
     const sub = String(item.subtype || item.Subtype || '').toLowerCase();
     if (sub.includes('link')) return true;
-    // Viewer often sets subject/title/contents to the literal "Link" while type stays numeric.
-    const labelFields = [item.contents, item.content, item.comment, item.text, item.subject, item.title, item.body];
-    const labelJoined = labelFields.filter(Boolean).join(' ').trim().toLowerCase();
-    if (labelJoined === 'link') return true;
     const uriLike = (v) =>
         typeof v === 'string' && v.trim() && (/^https?:\/\//i.test(v) || v.includes('://'));
     if (uriLike(item.uri) || uriLike(item.url) || uriLike(item.URL)) return true;
@@ -263,8 +257,15 @@ function prksPdfAnnotationPrimaryTypeNumber(item) {
  * Sidebar list + API persistence: only annotations users create in the editor (highlights, ink, …).
  * Excludes embedded PDF artifacts (links, watermarks, widgets, …).
  */
+/** A comment reply (`/IRT`). PRKS keeps no reply threads, so replies stay in the PDF unmanaged. */
+function prksIsPdfAnnotationReply(item) {
+    if (!item || typeof item !== 'object') return false;
+    return [item.inReplyToId, item.inReplyTo, item.irt, item.IRT].some((v) => v != null && v !== '');
+}
+
 function prksIsUserMarkupAnnotation(item) {
     if (!item || typeof item !== 'object') return false;
+    if (prksIsPdfAnnotationReply(item)) return false;
     if (prksIsPdfLinkAnnotation(item)) return false;
 
     const id = item.id || item.uuid || item.annotationId || item._id || item.annotation_id || item.ID;

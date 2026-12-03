@@ -24,13 +24,13 @@ from backend.pdf.pdf_annotations import (
     normalize_annotation,
 )
 
-# pdf.js / EmbedPDF user markup numbers. Type 1 is NEVER user markup here —
-# browser ``prksIsPdfLinkAnnotation`` treats rawType 1 as a link before any
-# user-type allowlist. Type 2 is link unless EmbedPDF text-markup heuristics.
-_USER_TYPE_NUMS = frozenset({3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
+# EmbedPDF PdfAnnotationSubtype numbers: TEXT = 1 (sticky note), LINK = 2.
+# Type 2 is a link unless it has EmbedPDF text-markup traits.
+_USER_TYPE_NUMS = frozenset({1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
 _DENY_TYPE_NUMS = frozenset(
-    {1, 2, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27}
+    {2, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27}
 )
+_REPLY_KEYS = ("inReplyToId", "inReplyTo", "irt", "IRT")
 _ALLOW_TOKENS = frozenset(
     {
         "highlight",
@@ -246,27 +246,11 @@ def is_pdf_link_annotation(item: dict) -> bool:
         "type",
         item.get("annotationType", item.get("subtype", item.get("Subtype"))),
     )
-    # Legacy engine: numeric 1 is a link. String "1" after JSON round-trip too.
-    if raw_type == 1 or raw_type == "1":
-        return True
     typ_blob = _type_blob(item)
     if "link" in typ_blob:
         return True
     sub = str(item.get("subtype") or item.get("Subtype") or "").lower()
     if "link" in sub:
-        return True
-    # Viewer often sets subject/title/contents to the literal "Link".
-    label_fields = [
-        item.get("contents"),
-        item.get("content"),
-        item.get("comment"),
-        item.get("text"),
-        item.get("subject"),
-        item.get("title"),
-        item.get("body"),
-    ]
-    label_joined = " ".join(str(v) for v in label_fields if v).strip().lower()
-    if label_joined == "link":
         return True
     if (
         _uri_like(item.get("uri"))
@@ -290,10 +274,17 @@ def is_pdf_link_annotation(item: dict) -> bool:
     return False
 
 
+def is_pdf_annotation_reply(item: dict) -> bool:
+    """Mirror browser ``prksIsPdfAnnotationReply``: replies stay unmanaged."""
+    return isinstance(item, dict) and any(
+        item.get(key) not in (None, "") for key in _REPLY_KEYS
+    )
+
+
 def default_is_non_user(item: dict) -> bool:
     if not isinstance(item, dict):
         return True
-    if is_pdf_link_annotation(item):
+    if is_pdf_annotation_reply(item) or is_pdf_link_annotation(item):
         return True
     blob = _type_blob(item)
     return any(tok in blob for tok in ("widget", "watermark"))
@@ -303,8 +294,8 @@ def default_is_user_markup(item: dict) -> bool:
     """Shared equivalent of browser ``prksIsUserMarkupAnnotation``."""
     if not isinstance(item, dict) or not _annotation_id(item):
         return False
-    # Browser returns early for links before any user-type allowlist.
-    if is_pdf_link_annotation(item):
+    # Browser returns early for replies and links before any user-type allowlist.
+    if is_pdf_annotation_reply(item) or is_pdf_link_annotation(item):
         return False
     if default_is_non_user(item):
         return False
