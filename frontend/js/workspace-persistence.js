@@ -1102,7 +1102,9 @@
 
     /** False while this page's changes to its linked workspace are not decided yet. */
     async function syncActive() {
-        await prksFlushWorkspacePersistence();
+        do {
+            await prksFlushWorkspacePersistence();
+        } while (pendingState && !queue.size);
         return !queue.size;
     }
 

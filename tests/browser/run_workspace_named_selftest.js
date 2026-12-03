@@ -430,6 +430,19 @@ async function switching() {
         assertEq('the restored workspace keeps its value', w.title(id), 'a1');
     }
     {
+        const { w, A, id } = await linkedPair();
+        w.db.auto = false;
+        editQueued(A, 'a-first');
+        const leaving = A.prksSetActiveNamedWorkspace(null);
+        await env.settle(4);
+        A.live = layout('a-late');
+        A.prksScheduleWorkspacePersistence(A.live);
+        await drain(w.db);
+        w.db.auto = true;
+        assert('the unlink succeeds', await leaving);
+        assertEq('a change scheduled while the unlink flushed reaches the workspace left', w.title(id), 'a-late');
+    }
+    {
         const { w, A, B, id } = await linkedPair();
         const checked = await B.prksReadNamedWorkspace(id);
         A.live = layout('a-saved');
