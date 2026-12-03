@@ -6,6 +6,7 @@ import { useDialogLifecycle } from '../../modal/dialogs'
 import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
 import { createGroupSaveGate } from './group-save'
+import { serverRuleRefusal } from './server-rules'
 import { bindComboboxKeys, createSubmitKeyHandler, focusField, markComboboxRendered } from './keyboard'
 import {
   createGroupDurably,
@@ -39,6 +40,8 @@ const PARENT_NOT_PICKED = 'Pick a parent group from the list, or clear this fiel
 const groupBusy = ref(false)
 const parentRows = ref<ParentRow[]>([])
 const parentError = ref<string | null>(null)
+const nameError = ref<string | null>(null)
+const descriptionError = ref<string | null>(null)
 /** Name chosen through the Create row; empty when an existing group or nothing is picked. */
 let parentCreateName = ''
 const { hidden: parentHidden, open: parentOpen, show: showParent, hide: hideParent, hideNow: hideParentNow } =
@@ -159,15 +162,40 @@ function pickParent(row: ParentRow): void {
   hideParentNow()
 }
 
+function checkName(): void {
+  nameError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: fieldValue('group-name') })
+}
+
+function checkDescription(): void {
+  descriptionError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { description: fieldValue('group-description') })
+}
+
 async function onSave(): Promise<void> {
   const name = fieldValue('group-name')
   if (!name.trim()) {
     await runtime().prksAlertMessage?.('Group name is required.', 'Validation')
     return
   }
+  checkName()
+  checkDescription()
+  if (nameError.value) {
+    focusField('group-name')
+    return
+  }
   if (parentNotPicked()) {
     parentError.value = PARENT_NOT_PICKED
     focusField('group-parent-search')
+    return
+  }
+  if (parentCreateName) {
+    parentError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName })
+    if (parentError.value) {
+      focusField('group-parent-search')
+      return
+    }
+  }
+  if (descriptionError.value) {
+    focusField('group-description')
     return
   }
   const w = runtime()
@@ -210,6 +238,8 @@ function resetFields(): void {
   setFieldValue('group-parent-id', '')
   parentCreateName = ''
   parentError.value = null
+  nameError.value = null
+  descriptionError.value = null
   hideParentNow()
 }
 
@@ -236,7 +266,7 @@ useDialogLifecycle({
 <template>
   <div class="form-pane" @keydown="onKeydown">
     <p class="modal-helper">Groups can nest (e.g. Philosophy → Frankfurt School). People can belong to multiple groups.</p>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Name" for-id="group-name">
+    <PrksField v-slot="{ labelledBy, describedBy }" label="Name" for-id="group-name" :error="nameError">
       <input
         id="group-name"
         type="text"
@@ -244,6 +274,8 @@ useDialogLifecycle({
         autocomplete="off"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
+        :aria-invalid="nameError ? 'true' : undefined"
+        @input="checkName"
       >
     </PrksField>
     <PrksField
@@ -288,12 +320,19 @@ useDialogLifecycle({
         </div>
       </div>
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Description" for-id="group-description">
+    <PrksField
+      v-slot="{ labelledBy, describedBy }"
+      label="Description"
+      for-id="group-description"
+      :error="descriptionError"
+    >
       <textarea
         id="group-description"
         placeholder="Optional"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
+        :aria-invalid="descriptionError ? 'true' : undefined"
+        @input="checkDescription"
       ></textarea>
     </PrksField>
     <PrksButton

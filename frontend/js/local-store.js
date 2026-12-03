@@ -715,6 +715,80 @@
         return jsonByteLength(payload) <= MAX_PAYLOAD_BYTES;
     }
 
+    /* The server's name and text limits (tests/test_field_limits.py keeps them
+     * equal). A create is sent after its dialog closed, so a value the server
+     * would refuse is refused here, before it becomes durable. Forms ask
+     * prksServerRuleRefusal first to show the same message at the field. */
+    const NAME_TOO_LONG = 'This name is too long. Make it shorter.';
+    const TEXT_TOO_LONG = 'This text is too long. Make it shorter.';
+    const FIELD_LIMITS = Object.freeze({
+        folder: { title: [200, 'bytes'], description: [4000, 'bytes'], private_notes: [4000, 'bytes'] },
+        playlist: { title: [300, 'bytes'], description: [4000, 'bytes'], original_url: [4000, 'bytes'] },
+        group: { name: [200, 'bytes'], description: [2000, 'bytes'] },
+        tag: { name: [200, 'bytes'] },
+        concept: { name: [160, 'nfc-chars'] },
+        position: { name: [240, 'chars'] },
+        argument: { name: [200, 'chars'] },
+    });
+    const LIMITED_OPERATIONS = Object.freeze({
+        CREATE_FOLDER: 'folder', SET_FOLDER_FIELD: 'folder',
+        CREATE_PLAYLIST: 'playlist', SET_PLAYLIST_FIELD: 'playlist',
+        CREATE_PERSON_GROUP: 'group', SET_PERSON_GROUP_FIELD: 'group',
+        CREATE_TAG: 'tag',
+        CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept',
+        CREATE_POSITION: 'position', SET_POSITION_FIELD: 'position',
+        CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
+    });
+
+    function limitedSize(value, unit) {
+        const text = String(value);
+        if (unit === 'bytes') return utf8ByteLength(text.trim());
+        const spaced = unit === 'nfc-chars' ? text.normalize('NFC') : text;
+        return Array.from(spaced.split(/\s+/).filter(Boolean).join(' ')).length;
+    }
+
+    function limitedValues(operation, payload) {
+        if (operation === 'SET_CONCEPT_IDENTITY') {
+            const aliases = Array.isArray(payload.aliases) ? payload.aliases : [];
+            return [['name', payload.name]].concat(aliases.map(alias => ['name', alias]));
+        }
+        if (operation.indexOf('SET_') === 0) return [[payload.field, payload.value]];
+        return Object.keys(payload).map(field => [field, payload[field]]);
+    }
+
+    const PORTRAIT_URL_INVALID = 'Use a web address that starts with http:// or https://.';
+
+    /* The syntax part of the server's portrait URL rule
+     * (backend/media/person_image.normalize_person_image_url). */
+    function portraitUrlAccepted(value) {
+        const text = String(value).trim();
+        if (!text) return true;
+        if (/[\s\u0000-\u001f\u007f#]/.test(text)) return false;
+        const match = /^https?:\/\/([^/?]*)/i.exec(text);
+        if (!match || /[@\\%]/.test(match[1])) return false;
+        let url;
+        try { url = new URL(text); } catch (_e) { return false; }
+        return !!url.host && url.port === '';
+    }
+
+    /* The message for the first value the server would refuse, or null. */
+    function serverRuleRefusal(operation, payload) {
+        if (operation === 'CREATE_PERSON' && typeof payload.image_url === 'string' &&
+            !portraitUrlAccepted(payload.image_url)) return PORTRAIT_URL_INVALID;
+        if (operation === 'SET_PERSON_METADATA_FIELD' && payload.field === 'image_url' &&
+            typeof payload.value === 'string' && !portraitUrlAccepted(payload.value)) return PORTRAIT_URL_INVALID;
+        const limits = FIELD_LIMITS[LIMITED_OPERATIONS[operation]];
+        if (!limits) return null;
+        for (const [field, value] of limitedValues(operation, payload)) {
+            const limit = Object.prototype.hasOwnProperty.call(limits, field) ? limits[field] : null;
+            if (!limit || typeof value !== 'string') continue;
+            if (limitedSize(value, limit[1]) > limit[0]) {
+                return field === 'name' || field === 'title' ? NAME_TOO_LONG : TEXT_TOO_LONG;
+            }
+        }
+        return null;
+    }
+
     /**
      * The terminal results a user may answer with "apply mine anyway".
      *
@@ -859,6 +933,8 @@
         if (!withinLimit) {
             throw localStoreError('payload_too_large', 'Operation payload exceeds the local limit.');
         }
+        const refusal = serverRuleRefusal(operation, payload);
+        if (refusal) throw localStoreError('invalid_envelope', refusal);
         const dependsOn = Object.prototype.hasOwnProperty.call(input, 'depends_on')
             ? input.depends_on
             : [];
@@ -5418,6 +5494,8 @@
         PRKS_LOCAL_MAX_PAYLOAD_BYTES: MAX_PAYLOAD_BYTES,
         PRKS_LOCAL_MAX_ABSTRACT_VALUE_BYTES: MAX_ABSTRACT_VALUE_BYTES,
         PRKS_LOCAL_WORK_FIELD_VALUE_BYTES: WORK_FIELD_VALUE_BYTES,
+        PRKS_LOCAL_FIELD_LIMITS: FIELD_LIMITS,
+        prksServerRuleRefusal: serverRuleRefusal,
     };
 
     Object.keys(api).forEach(function (k) {

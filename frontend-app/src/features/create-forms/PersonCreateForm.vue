@@ -5,10 +5,12 @@ import PrksField from '../../components/PrksField.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { fieldValue, setFieldValue } from './dom'
 import { createPersonSaveGate } from './person-save'
+import { serverRuleRefusal } from './server-rules'
 import { createPersonDurably, finishPersonCreate, type PersonPayload } from './submit'
 import { createSubmitKeyHandler, focusField } from './keyboard'
 
 const personBusy = ref(false)
+const imageError = ref<string | null>(null)
 const gate = createPersonSaveGate()
 
 interface PersonWindow {
@@ -24,6 +26,10 @@ function runtime(): PersonWindow {
 
 function onNameInput(): void {
   runtime().syncPersonAliasesFromNames?.()
+}
+
+function checkImage(): void {
+  imageError.value = serverRuleRefusal('CREATE_PERSON', { image_url: fieldValue('person-image-url') })
 }
 
 function onAliasesInput(): void {
@@ -77,6 +83,11 @@ async function onSave(): Promise<void> {
     await w.prksAlertMessage?.('Last name is required.', 'Validation')
     return
   }
+  checkImage()
+  if (imageError.value) {
+    focusField('person-image-url')
+    return
+  }
   await gate.save({
     modal: () => {
       const el = document.getElementById('person-modal')
@@ -128,6 +139,7 @@ function resetForOpening(): void {
   // New opening: allow a fresh Save. An older in-flight create keeps its own
   // opening token and must not clear this busy flag when it settles.
   personBusy.value = false
+  imageError.value = null
 }
 
 const onKeydown = createSubmitKeyHandler(['person-fname', 'person-lname'], () => void onSave())
@@ -201,13 +213,20 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
         >
       </PrksField>
     </div>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Portrait image URL" for-id="person-image-url">
+    <PrksField
+      v-slot="{ labelledBy, describedBy }"
+      label="Portrait image URL"
+      for-id="person-image-url"
+      :error="imageError"
+    >
       <input
         id="person-image-url"
         type="url"
         placeholder="https://…"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
+        :aria-invalid="imageError ? 'true' : undefined"
+        @input="checkImage"
       >
     </PrksField>
     <PrksField v-slot="{ labelledBy, describedBy }" label="Wikipedia" for-id="person-link-wikipedia">
