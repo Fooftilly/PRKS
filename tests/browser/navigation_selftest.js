@@ -158,7 +158,7 @@
             assertEq(
                 'unknown title',
                 root.prksDocumentTitleText(parse('#/future-feature'), {}),
-                'Section unavailable — PRKS'
+                'Page not found — PRKS'
             );
         }
 
