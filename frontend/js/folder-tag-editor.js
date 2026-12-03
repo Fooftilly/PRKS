@@ -243,7 +243,17 @@
         return [];
     }
 
+    /* The picker lives in the shared right panel, so its key binding follows
+     * the panel, not the owner's durable tag resource. */
+    let panelBinding = null;
+    function releasePicker(owner) {
+        if (!panelBinding || (owner && panelBinding.state !== owner)) return;
+        const unbind = panelBinding.unbind;
+        panelBinding = null;
+        unbind();
+    }
     function bindPicker(ctx, state) {
+        releasePicker();
         const input = document.getElementById('folder-tag-search');
         const results = document.getElementById('folder-tag-search-results');
         if (!input || !results) return;
@@ -294,10 +304,13 @@
         input.onfocus = () => void dropdown(); input.oninput = () => void dropdown();
         input.onblur = () => setTimeout(() => root.prksHideInlineComboboxResults(results), 200);
         if (typeof root.prksBindComboboxKeys === 'function') {
-            root.prksBindComboboxKeys(input, results, {
-                enterCreates: true,
-                onEscape: function () { root.prksHideInlineComboboxResults(results); },
-            });
+            panelBinding = {
+                state,
+                unbind: root.prksBindComboboxKeys(input, results, {
+                    enterCreates: true,
+                    onEscape: function () { root.prksHideInlineComboboxResults(results); },
+                }),
+            };
         }
     }
     function mount(ctx, folderId) {
@@ -317,6 +330,7 @@
                     suspendable: false,
                     dispose: function () {
                         if (stops.sync) stops.sync();
+                        releasePicker(next);
                     },
                 })
                 : 'rejected';
@@ -390,5 +404,6 @@
         }
     }
     root.prksMountFolderTags = mount;
+    root.prksReleaseFolderTagPicker = function () { releasePicker(); };
     root.prksFolderTagEdit = edit;
 })(typeof window === 'undefined' ? globalThis : window);

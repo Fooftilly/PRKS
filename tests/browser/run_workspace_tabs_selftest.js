@@ -1753,6 +1753,20 @@ async function run() {
     assertEq('narrow tileTab announce once', nParked.announcements.length, nParkedBeforeTile + 1);
     assertEq('narrow tileTab announce kind', nParked.announcements[nParkedBeforeTile].kind, 'narrow');
 
+    const nFocus = makeHarness({ hash: '#/concepts/C1' });
+    const prevRestoreFocus = globalThis.prksWorkspaceRestoreFocus;
+    const restoredFocus = [];
+    globalThis.prksWorkspaceRestoreFocus = function (tabId) { restoredFocus.push(tabId); };
+    try {
+        await nFocus.ws.setNarrowFallback(true);
+        assertEq('narrow fallback with no split keeps focus', restoredFocus.length, 0);
+        await nFocus.ws.setNarrowFallback(false);
+        assertEq('widen with no split keeps focus', restoredFocus.length, 0);
+    } finally {
+        if (prevRestoreFocus) globalThis.prksWorkspaceRestoreFocus = prevRestoreFocus;
+        else delete globalThis.prksWorkspaceRestoreFocus;
+    }
+
     /* Passive-fallback layout reconciliation must stay silent: only an explicit split/Show-split
      * attempt announces (and shows visible status in the production announce path). */
     const nQuiet = makeHarness({ hash: '#/works/WA' });
