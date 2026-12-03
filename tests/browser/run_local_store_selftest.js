@@ -448,6 +448,62 @@ async function run() {
             store.enqueueOperation(tagOp('W-3', 'T-3', { payload: astral })), 'payload_too_large');
     }
 
+    /* ---- values the server would refuse after the dialog closed (#370) ---- */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
+        const op = (operation, entityType, payload) => store.enqueueOperation({
+            operation, entity_type: entityType, entity_id: entityType + '-' + seqUuid(), payload });
+        const refused = async (name, promise, message) => {
+            try {
+                await promise;
+                record(name, false, 'expected a refusal');
+            } catch (e) {
+                record(name, e && e.prksLocalStoreCode === 'invalid_envelope' && e.message === message,
+                    'got ' + String(e && e.prksLocalStoreCode) + ': ' + String(e && e.message));
+            }
+        };
+        const NAME = 'This name is too long. Make it shorter.';
+        const TEXT = 'This text is too long. Make it shorter.';
+        const folder = title => ({ title, description: '', parent_id: '', private_notes: '' });
+        await refused('a Folder title over 200 bytes is refused before it is durable',
+            op('CREATE_FOLDER', 'folder', folder('\u0436'.repeat(101))), NAME);
+        const fits = await op('CREATE_FOLDER', 'folder', folder('  ' + '\u0436'.repeat(100) + '  '));
+        assert('a trimmed Folder title of exactly 200 bytes is kept', !!fits && !!fits.op_id);
+        await refused('a Folder text over 4000 bytes is refused',
+            op('SET_FOLDER_FIELD', 'folder', { field: 'description', value: 'x'.repeat(4001) }), TEXT);
+        await refused('a Group name is measured in bytes',
+            op('CREATE_PERSON_GROUP', 'person-group', { name: '\u65e5'.repeat(67), description: '' }), NAME);
+        await refused('a Playlist description over 4000 bytes is refused',
+            op('CREATE_PLAYLIST', 'playlist', { title: 'P', description: '\u00e9'.repeat(2001), original_url: '' }), TEXT);
+        await refused('a Tag name over 200 bytes is refused',
+            op('CREATE_TAG', 'tag', { name: 'x'.repeat(201), color: '#6d6cf7' }), NAME);
+        await refused('a Concept name over 160 characters is refused',
+            op('CREATE_CONCEPT', 'concept', { name: 'c'.repeat(161), description: '' }), NAME);
+        const spaced = await op('CREATE_CONCEPT', 'concept', { name: 'c'.repeat(80) + '     ' + 'c'.repeat(79), description: '' });
+        assert('a Concept name is measured with single spaces, as stored', !!spaced && !!spaced.op_id);
+        await refused('a Concept alias over 160 characters is refused',
+            op('SET_CONCEPT_IDENTITY', 'concept', { name: 'Short', aliases: ['a'.repeat(161)] }), NAME);
+        await refused('a Position name over 240 characters is refused',
+            op('SET_POSITION_FIELD', 'position', { field: 'name', value: 'p'.repeat(241) }), NAME);
+        const text = await op('SET_POSITION_FIELD', 'position', { field: 'description', value: 'p'.repeat(241) });
+        assert('a Position description is not held to the name limit', !!text && !!text.op_id);
+        await refused('an Argument name over 200 characters is refused',
+            op('CREATE_ARGUMENT', 'argument', { name: 'a'.repeat(201), kind: 'argument', main_text: '' }), NAME);
+        const URL_MESSAGE = 'Use a public web address that starts with http:// or https://.';
+        for (const bad of ['javascript:alert(1)', 'ftp://example.org/a.jpg', 'https://user@example.org/a.jpg',
+            'http://example.org:8080/a.jpg', 'https://example.org/a b.jpg', 'https://example.org/a.jpg#x']) {
+            await refused('the portrait URL ' + bad + ' is refused',
+                op('CREATE_PERSON', 'person', { last_name: 'P', image_url: bad }), URL_MESSAGE);
+        }
+        await refused('a portrait URL edit is checked too',
+            op('SET_PERSON_METADATA_FIELD', 'person', { field: 'image_url', value: 'data:image/png;base64,x' }), URL_MESSAGE);
+        for (const good of ['', 'https://example.org/a.jpg', 'HTTP://example.org:80/a.jpg?size=2']) {
+            const kept = await op('CREATE_PERSON', 'person', { last_name: 'P', image_url: good });
+            assert('the portrait URL "' + good + '" is kept', !!kept && !!kept.op_id);
+        }
+    }
+
     /* ---- tightened envelope invariants ---- */
     {
         const idb = createFakeIndexedDBFactory();
