@@ -163,6 +163,29 @@ describe('Workspaces dialog', () => {
     expect(document.getElementById('prks-workspace-save')?.getAttribute('aria-busy')).toBeNull()
   })
 
+  it('never shows a failed save beside a name typed meanwhile', async () => {
+    await saveAs('Thesis')
+    let release: () => void = () => {}
+    const saveCurrent = store.saveCurrent
+    store.saveCurrent = async (name) => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return saveCurrent(name)
+    }
+    const input = document.getElementById('prks-workspace-name') as HTMLInputElement
+    input.value = 'thesis'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flush()
+    input.value = 'Beta'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    release()
+    await flush()
+    expect(document.getElementById('prks-workspace-name-error')?.textContent ?? '').toBe('')
+    expect(input.value).toBe('Beta')
+  })
+
   it('opens from the tab-strip button and the palette bridge', () => {
     const opened: string[] = []
     window.openModal = (id: string) => opened.push(id)

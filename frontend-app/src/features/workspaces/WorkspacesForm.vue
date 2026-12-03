@@ -86,12 +86,14 @@ async function saveNew(): Promise<void> {
   const attempted = name.value
   try {
     const result = await store.saveCurrent(attempted)
-    nameError.value = failed(result, attempted)
+    // A name typed while the save ran is a new draft: the result is not about it.
+    const current = name.value === attempted
+    if (current) nameError.value = failed(result, attempted)
     if (!result.ok) {
-      focusField(NAME_ID)
+      if (current) focusField(NAME_ID)
       return
     }
-    if (name.value === attempted) name.value = ''
+    if (current) name.value = ''
     listError.value = ''
   } finally {
     saving.value = false
@@ -242,7 +244,7 @@ useDialogLifecycle({
           @keydown="onNameKeydown"
         />
       </PrksField>
-      <PrksButton id="prks-workspace-save" variant="primary" :busy="saving" @click="saveNew">Save workspace</PrksButton>
+      <PrksButton id="prks-workspace-save" variant="primary" :busy="saving" busy-label="Saving…" @click="saveNew">Save workspace</PrksButton>
     </div>
 
     <h4 id="prks-workspaces-list-heading" class="prks-workspaces__heading">Saved workspaces</h4>
