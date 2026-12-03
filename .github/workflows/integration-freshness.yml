@@ -48,6 +48,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          if [[ ! -f scripts/ci/integration_freshness.py ]]; then
+            echo "::notice::master has no freshness classifier yet; no status set."
+            exit 0
+          fi
           if [[ -n "$PR_NUMBER" ]]; then
             python3 scripts/ci/integration_freshness.py --pr "$PR_NUMBER"
           else
