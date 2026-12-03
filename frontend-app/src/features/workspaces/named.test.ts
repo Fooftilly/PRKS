@@ -400,6 +400,22 @@ describe('a change owed to the workspace while it opens', () => {
     expect(d.applied).toEqual([])
     expect(d.notices).toEqual(['Workspace “Thesis” changed in another tab while it was opening. Open it again.'])
   })
+
+  it('links with the revision of the last read that held the opened layout', async () => {
+    let reads = 0
+    const checked: unknown[] = []
+    const d: TestDeps = deps({
+      read: async (id) => ({ ...makeNamedWorkspace(id, 'Thesis', layout, 1), revision: (reads += 1) }),
+      setActive: async (id, _restore, revision) => {
+        d.active.push(id)
+        checked.push(revision)
+        return true
+      },
+      apply: leaving(() => d),
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'switched', skipped: [] })
+    expect(checked.at(-1)).toEqual({ revision: reads, archives: 0 })
+  })
 })
 
 describe('a switch overtaken while it settles owed changes', () => {

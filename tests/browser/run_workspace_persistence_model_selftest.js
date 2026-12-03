@@ -304,7 +304,7 @@ async function runSequence(seed, steps) {
                     tabs: record.workspace.tabs.map((t) => Object.assign({}, t, { id: 'tab-o' + titles })),
                     mainTabId: 'tab-o' + titles,
                 });
-                return p.ctx.prksSetActiveNamedWorkspace(id);
+                return p.ctx.prksSetActiveNamedWorkspace(id, chance(0.5) ? { revision: record.revision, archives: record.archives || 0 } : undefined);
             });
         },
         unlink: (p) => dialog(p, 'unlink', () => p.ctx.prksSetActiveNamedWorkspace(null)),

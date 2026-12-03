@@ -431,6 +431,24 @@ async function switching() {
     }
     {
         const { w, A, B, id } = await linkedPair();
+        const checked = await B.prksReadNamedWorkspace(id);
+        A.live = layout('a-saved');
+        assert('A saves after B checked the record', (await A.prksSaveNamedWorkspace('', A.live, { id: id })).ok);
+        B.live = layout('b-skipped');
+        await B.prksSetActiveNamedWorkspace(id, { revision: checked.revision, archives: checked.archives || 0 });
+        await B.prksFlushWorkspacePersistence();
+        assertEq('an open never replaces a save made after its check', w.title(id), 'a-saved');
+    }
+    {
+        const { w, B, id } = await linkedPair();
+        const checked = await B.prksReadNamedWorkspace(id);
+        B.live = layout('b-skipped');
+        assert('B opens the checked revision', await B.prksSetActiveNamedWorkspace(id, { revision: checked.revision, archives: checked.archives || 0 }));
+        await B.prksFlushWorkspacePersistence();
+        assertEq('an open writes a skipped tab over the revision it checked', w.title(id), 'b-skipped');
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
         assertEq('an archived workspace refuses Update', (await B.prksSetNamedWorkspaceArchived(id, true), (await A.prksSaveNamedWorkspace('', layout('x'), { id: id })).error), 'archived');
         assert('restore', (await A.prksSetNamedWorkspaceArchived(id, false)).ok);
         assertEq('restore relinks nobody', A.prksActiveNamedWorkspaceId(), null);
@@ -526,6 +544,46 @@ async function damage() {
         await env.settle();
     }
 
+    {
+        const { w, A, B, id } = await linkedPair();
+        w.bus.auto = false;
+        assert('archive', (await B.prksSetNamedWorkspaceArchived(id, true)).ok);
+        assert('restore', (await B.prksSetNamedWorkspaceArchived(id, false)).ok);
+        B.live = layout('b-gen1');
+        assert('B opens the restored workspace', await B.prksSetActiveNamedWorkspace(id));
+        await B.prksFlushWorkspacePersistence();
+        const restored = w.row(id);
+        w.db.stores.records.set(id, Object.assign({}, restored, { record: '{broken' }));
+        await edit(B, 'b-owed');
+        await edit(A, 'a-gen0');
+        assertEq('a change linked before an archive leaves the later obligation', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'b-owed');
+        assertEq('it keeps the later archive count', w.db.stores.obligations.get(id).archives, 1);
+        assertEq('it ends the link of the page that missed the archive', A.prksActiveNamedWorkspaceId(), null);
+        w.db.stores.records.set(id, restored);
+        await A.prksSettleNamedWorkspace(id);
+        assertEq('the later obligation applies once the record reads again', w.title(id), 'b-owed');
+        w.bus.auto = true;
+        await env.settle();
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
+        B.live = layout('a1');
+        assert('B opens the same revision', await B.prksSetActiveNamedWorkspace(id));
+        w.bus.auto = false;
+        const good = w.row(id);
+        w.db.stores.records.set(id, Object.assign({}, good, { record: '{broken' }));
+        await edit(B, 'b-first');
+        await edit(A, 'a-second');
+        assertEq('of two changes over one revision the first stays owed', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'b-first');
+        w.db.stores.records.set(id, good);
+        await A.prksSettleNamedWorkspace(id);
+        assertEq('it applies once the record reads again', w.title(id), 'b-first');
+        await edit(A, 'a-after');
+        assertEq('the page whose change lost no longer writes', w.title(id), 'b-first');
+        w.bus.auto = true;
+        await env.settle();
+    }
+
     w.db.stores.records.set(id, Object.assign({}, w.row(id), { record: '{broken' }));
     w.db.auto = false;
     const C = await (async () => {
@@ -542,6 +600,19 @@ async function migration() {
     const id = 'ws-legacy01';
     function legacy(w, title, savedAt, extra) {
         w.storage.setItem(LEGACY + id, JSON.stringify(Object.assign({ version: 1, id: id, name: 'Legacy', savedAt: savedAt, workspace: storedLayout(title) }, extra || {})));
+    }
+    /** The autosave with a legacy link that vouches for it. */
+    function hint(w, title, at, archives) {
+        const text = JSON.stringify(storedLayout(title));
+        w.storage.setItem(AUTOSAVE, text);
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < text.length; i++) {
+            hash ^= text.charCodeAt(i);
+            hash = Math.imul(hash, 0x01000193);
+        }
+        const link = { id: id, layout: text.length + ':' + (hash >>> 0).toString(16), at: at };
+        if (archives !== undefined) link.archives = archives;
+        w.storage.setItem(ACTIVE, JSON.stringify(link));
     }
     {
         const w = profile();
@@ -562,19 +633,7 @@ async function migration() {
     {
         const w = profile();
         legacy(w, 'old', 1000);
-        const text = JSON.stringify(storedLayout('hinted'));
-        w.storage.setItem(AUTOSAVE, text);
-        const P0 = env.loadPage({ storage: w.storage, db: w.db });
-        const tag = (function () {
-            let hash = 0x811c9dc5;
-            for (let i = 0; i < text.length; i++) {
-                hash ^= text.charCodeAt(i);
-                hash = Math.imul(hash, 0x01000193);
-            }
-            return text.length + ':' + (hash >>> 0).toString(16);
-        })();
-        P0.closePage();
-        w.storage.setItem(ACTIVE, JSON.stringify({ id: id, layout: tag, at: 2000 }));
+        hint(w, 'hinted', 2000);
         const P = await w.open();
         assertEq('migration folds in the layout the legacy link vouched for', w.title(id), 'hinted');
         assertEq('the reload links the migrated workspace', P.prksActiveNamedWorkspaceId(), id);
@@ -617,6 +676,37 @@ async function migration() {
         assertEq('a damaged legacy record is imported as it is', w.row(id).record, '{broken');
         assertEq('it is not listed', P.prksListNamedWorkspaces().length, 0);
         assertEq('its pending layout becomes its obligation', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'owed');
+    }
+    {
+        const w = profile();
+        legacy(w, 'aaa', 2000);
+        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('zzz') }));
+        await w.open();
+        assertEq('on equal times migration takes the greater layout shape', w.title(id), 'zzz');
+    }
+    {
+        const w = profile();
+        legacy(w, 'zzz', 2000);
+        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('aaa') }));
+        await w.open();
+        assertEq('on equal times migration keeps a record of the greater shape', w.title(id), 'zzz');
+    }
+    {
+        const w = profile();
+        w.storage.setItem(LEGACY + id, '{broken');
+        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 1, at: 1000, workspace: storedLayout('later-archive') }));
+        hint(w, 'earlier-archive', 3000, 0);
+        await w.open();
+        assertEq('for a damaged legacy record the later archive count wins over the later time', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'later-archive');
+        assertEq('the obligation keeps that archive count', w.db.stores.obligations.get(id).archives, 1);
+    }
+    {
+        const w = profile();
+        w.storage.setItem(LEGACY + id, '{broken');
+        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('aaa') }));
+        hint(w, 'zzz', 2000, 0);
+        await w.open();
+        assertEq('for a damaged legacy record equal times take the greater layout shape', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'zzz');
     }
     {
         /* Two pages start on one profile: the import runs once per id and both list it. */

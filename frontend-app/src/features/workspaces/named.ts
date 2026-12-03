@@ -49,8 +49,17 @@ export interface NamedWorkspaceStore {
   subscribe(listener: () => void): () => void
 }
 
+/** A stored workspace with the revision it was read at. */
+export type NamedWorkspaceRead = NamedWorkspace & { readonly revision?: number }
+
+/** The revision and archive count of the record whose layout a switch opened. */
+export interface CheckedRevision {
+  readonly revision: number
+  readonly archives: number
+}
+
 export interface SwitchDeps {
-  readonly read: (id: string) => Promise<NamedWorkspace | null>
+  readonly read: (id: string) => Promise<NamedWorkspaceRead | null>
   /** Writes changes still owed to the workspace, such as one a closed tab left; false when one could not be written. */
   readonly settleOwed: (id: string) => Promise<boolean>
   readonly missingRoutes: (routes: string[]) => Promise<string[]>
@@ -64,8 +73,9 @@ export interface SwitchDeps {
   /**
    * Pending changes go to the previous active workspace first; false, with nothing changed, when they could not be saved.
    * `restore` relinks the workspace unlinked last only while it is unchanged by archiving; otherwise it links none.
+   * `checked` names the record the open layout came from, so a save made since is never replaced by it.
    */
-  readonly setActive: (id: string | null, restore?: boolean) => Promise<boolean>
+  readonly setActive: (id: string | null, restore?: boolean, checked?: CheckedRevision) => Promise<boolean>
 }
 
 export type SwitchOutcome =
@@ -130,8 +140,8 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       (await window.prksWorkspaceApplyLayout?.(layout, current, committed)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
     activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
-    setActive: async (id, restore) =>
-      (await window.prksSetActiveNamedWorkspace?.(id, restore ? { restore } : undefined)) ?? true,
+    setActive: async (id, restore, checked) =>
+      (await window.prksSetActiveNamedWorkspace?.(id, restore ? { restore } : checked ? { ...checked } : undefined)) ?? true,
   }
 }
 
@@ -186,12 +196,16 @@ let pendingTarget: string | null = null
 let activeBeforeSwitch: string | null | undefined
 
 /** Only the latest switch settles the link: to its workspace, or back to the one before. */
-async function settleActive(deps: SwitchDeps, id?: string): Promise<void> {
+async function settleActive(deps: SwitchDeps, id?: string, checked?: CheckedRevision): Promise<void> {
   if (activeBeforeSwitch === undefined) return
   const before = activeBeforeSwitch
   activeBeforeSwitch = undefined
-  if (id) await deps.setActive(id)
+  if (id) await deps.setActive(id, undefined, checked)
   else await deps.setActive(before, true)
+}
+
+function checkedRevision(record: NamedWorkspaceRead): CheckedRevision | undefined {
+  return record.revision === undefined ? undefined : { revision: record.revision, archives: record.archives ?? 0 }
 }
 
 async function refuseArchived(record: NamedWorkspace, deps: SwitchDeps): Promise<SwitchOutcome> {
@@ -200,10 +214,10 @@ async function refuseArchived(record: NamedWorkspace, deps: SwitchDeps): Promise
   return { status: 'cancelled' }
 }
 
-/** True while the stored record still holds the layout a switch checked and is about to open. */
-async function stillSaved(record: NamedWorkspace, deps: SwitchDeps): Promise<boolean> {
+/** The stored record while it still holds the layout a switch checked and is about to open; null otherwise. */
+async function stillSaved(record: NamedWorkspace, deps: SwitchDeps): Promise<NamedWorkspaceRead | null> {
   const now = await deps.read(record.id)
-  return !!now && !now.archived && JSON.stringify(now.workspace) === JSON.stringify(record.workspace)
+  return now && !now.archived && JSON.stringify(now.workspace) === JSON.stringify(record.workspace) ? now : null
 }
 
 /** The record with its missing routes, checked against a reread so a change during the check is not lost. */
@@ -211,7 +225,7 @@ async function checkRecord(
   id: string,
   run: number,
   deps: SwitchDeps,
-): Promise<{ readonly record: NamedWorkspace; readonly missing: Set<string> } | SwitchOutcome> {
+): Promise<{ readonly record: NamedWorkspaceRead; readonly missing: Set<string> } | SwitchOutcome> {
   // A tab that closed before its change was saved may have left a newer layout of this workspace than its record.
   const settled = await deps.settleOwed(id)
   if (run !== latestSwitch) return { status: 'superseded' }
@@ -293,11 +307,15 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
   }
   const current = () => run === latestSwitch
   let unsettled = false
+  let opened: NamedWorkspaceRead = record
   // Another tab may save the workspace, or leave it a change, during a leave prompt; adopting the older layout would later overwrite it.
   const committable = async (): Promise<boolean> => {
     if (!current()) return false
     unsettled = !(await deps.settleOwed(record.id))
-    return !unsettled && current() && (await stillSaved(record, deps)) && current()
+    if (unsettled || !current()) return false
+    const now = await stillSaved(record, deps)
+    if (now) opened = now
+    return !!now && current()
   }
   const first = activeBeforeSwitch === undefined
   const before = first ? deps.activeId() : activeBeforeSwitch
@@ -309,9 +327,9 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
     return { status: 'unsaved' }
   }
   if (!current()) return { status: 'superseded' }
-  const applied = await deps.apply(next, committable, () => void settleActive(deps, record.id))
+  const applied = await deps.apply(next, committable, () => void settleActive(deps, record.id, checkedRevision(opened)))
   if (!current()) return { status: 'superseded' }
-  await settleActive(deps, applied ? record.id : undefined)
+  await settleActive(deps, applied ? record.id : undefined, checkedRevision(opened))
   if (!applied && unsettled) {
     deps.notice(`“${record.name}” was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
   } else if (!applied && !(await stillSaved(record, deps))) {

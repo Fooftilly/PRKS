@@ -44,7 +44,9 @@ interface PrksClassicGlobals {
   prksWorkspaceSnapshot?: () => { focusedTabId?: string | null } | null | undefined
   /** Named workspaces in `workspace-persistence.js`, the one owner of workspace storage. The list is the page's cached copy. */
   prksListNamedWorkspaces?: () => import('./src/features/workspaces/named').NamedWorkspaceSummary[]
-  prksReadNamedWorkspace?: (id: string) => Promise<import('./src/workspace/persisted').NamedWorkspace | null>
+  prksReadNamedWorkspace?: (
+    id: string,
+  ) => Promise<(import('./src/workspace/persisted').NamedWorkspace & { readonly revision?: number }) | null>
   prksSettleNamedWorkspace?: (id: string) => Promise<boolean>
   prksSaveNamedWorkspace?: (
     name: string,
@@ -67,7 +69,10 @@ interface PrksClassicGlobals {
     archived: boolean,
   ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
   prksActiveNamedWorkspaceId?: () => string | null
-  prksSetActiveNamedWorkspace?: (id: string | null, options?: { restore?: boolean }) => Promise<boolean>
+  prksSetActiveNamedWorkspace?: (
+    id: string | null,
+    options?: { restore?: boolean; revision?: number; archives?: number },
+  ) => Promise<boolean>
   /** `api.js`: the routes whose record the server reports deleted. */
   prksWorkspaceMissingRoutes?: (routes: string[]) => Promise<string[]>
   /** `workspace-tabs.js`: replaces the open layout after the leave checks; false when refused. */

@@ -463,7 +463,15 @@
         if (state.kind === 'damaged') {
             if (replay) return { outcome: 'kept' };
             const o = await t.get('obligations', c.id);
-            if (validObligation(o, c.id) && o.writer.page === c.page && o.writer.seq >= c.seq) return { outcome: 'owed' };
+            if (validObligation(o, c.id)) {
+                /* An obligation of a later archive count proves the workspace was archived since this change's link. */
+                if (o.archives > c.archives) return { outcome: 'ended' };
+                if (o.archives === c.archives) {
+                    if (o.writer.page === c.page && o.writer.seq >= c.seq) return { outcome: 'owed' };
+                    /* As for a record: the change made over the newer revision wins, and the first one on a tie. */
+                    if (o.writer.page !== c.page && o.base >= c.base) return { outcome: 'stale', rev: o.base };
+                }
+            }
             await t.put('obligations', { id: c.id, archives: c.archives, base: c.base, writer: { page: c.page, seq: c.seq }, workspace: c.layout });
             return { outcome: 'owed' };
         }
@@ -857,6 +865,12 @@
         return true;
     }
 
+    /** Orders legacy attempts: the later time, then the greater layout shape. */
+    function legacyNewer(a, b) {
+        if (a.at !== b.at) return a.at > b.at;
+        return layoutShape(a.layout) > layoutShape(b.layout);
+    }
+
     /** A legacy record with the newest layout its legacy obligations owed it: a pending key, or the autosave its link vouched for. */
     function legacyImport(store, id, key) {
         if (!model.isNamedWorkspaceId(id)) return null;
@@ -892,23 +906,25 @@
             if (layout) owed.push({ at: hint.at, archives: hint.archives === undefined ? 0 : hint.archives, layout: layout });
         }
         if (!parsed) {
-            const newest = owed.sort(function (a, b) {
-                return b.at - a.at;
-            })[0];
+            /* For a damaged legacy value the attempt of the later archive count wins first. */
+            const newest = owed.reduce(function (best, o) {
+                if (!best) return o;
+                if (o.archives !== best.archives) return o.archives > best.archives ? o : best;
+                return legacyNewer(o, best) ? o : best;
+            }, null);
             return {
                 id: id,
                 record: raw,
                 obligation: newest ? { id: id, archives: newest.archives, base: 0, writer: LEGACY_OBLIGATION_WRITER, workspace: newest.layout } : null,
             };
         }
-        let record = parsed;
+        let best = { at: parsed.savedAt, layout: parsed.workspace };
         if (!parsed.archived) {
             owed.forEach(function (o) {
-                if (o.archives === generationOf(parsed) && o.at > record.savedAt) {
-                    record = model.makeNamedWorkspace(id, parsed.name, o.layout, o.at, false, o.archives);
-                }
+                if (o.archives === generationOf(parsed) && legacyNewer(o, best)) best = o;
             });
         }
+        const record = best.layout === parsed.workspace ? parsed : model.makeNamedWorkspace(id, parsed.name, best.layout, best.at, false, generationOf(parsed));
         return { id: id, record: record, obligation: null };
     }
 
@@ -1074,7 +1090,7 @@
             const state = classify(await run('readonly', function (t) {
                 return t.get('records', id);
             }), id);
-            return state.record || null;
+            return state.record ? Object.assign({}, state.record, { revision: state.rev }) : null;
         } catch (_e) {
             return null;
         }
@@ -1344,6 +1360,7 @@
      * Changes still pending go to the previous link first. False, with the link unchanged,
      * while the previous workspace has a change of this page it could not take yet.
      * With `options.restore`, relinks only the workspace a switch set aside, while it still holds.
+     * `options.revision` and `options.archives` name the record the open layout came from.
      */
     async function prksSetActiveNamedWorkspace(id, options) {
         const store = getStorage();
@@ -1352,6 +1369,7 @@
             await ready();
         } catch (_e) {}
         const restore = !!(options && options.restore);
+        const checked = options && Number.isSafeInteger(options.revision) && Number.isSafeInteger(options.archives) ? { revision: options.revision, archives: options.archives } : null;
         const target = id && model.isNamedWorkspaceId(id) ? id : null;
         if (!restore && link && target === link.id) return true;
         const op = ++linkOps;
@@ -1389,9 +1407,11 @@
             /* A damaged record cannot show its archive count; the link stays until it reads again. */
             link = { id: next, archives: aside.archives, rev: aside.rev };
             if (live) adopt(store, live, !!aside.shape && layoutShape(live) !== aside.shape, true);
-        } else if (state && state.kind === 'live' && (!aside || generationOf(state.record) === aside.archives)) {
-            /* A cancelled switch knows the workspace only as it left it: a save made meanwhile is not replaced. */
-            link = { id: next, archives: generationOf(state.record), rev: aside ? aside.rev : state.rev };
+        } else if (state && state.kind === 'live' && generationOf(state.record) === (aside ? aside.archives : checked ? checked.archives : generationOf(state.record))) {
+            /* The open layout came from a revision the record may have left since: a save made meanwhile is not replaced. */
+            const held = live && sameLayout(live, state.record.workspace);
+            const base = aside ? aside.rev : checked && !held ? Math.min(checked.revision, state.rev) : state.rev;
+            link = { id: next, archives: generationOf(state.record), rev: base };
             /* A switch may commit a layout the workspace does not hold (a skipped tab); a cancelled one may return to a changed layout. */
             if (live) adopt(store, live, !sameLayout(live, state.record.workspace), true);
         }
