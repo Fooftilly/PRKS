@@ -1428,8 +1428,8 @@
             const held = live && sameLayout(live, state.record.workspace);
             const base = aside ? aside.rev : checked && !held ? Math.min(checked.revision, state.rev) : state.rev;
             link = { id: next, archives: generationOf(state.record), rev: base };
-            /* A switch may commit a layout the workspace does not hold (a skipped tab); a cancelled one may return to a changed layout. */
-            if (live) adopt(store, live, !sameLayout(live, state.record.workspace), true);
+            /* A switch may commit a layout the workspace does not hold (a skipped tab); a cancelled one writes only a layout changed while it waited. */
+            if (live) adopt(store, live, aside ? !!aside.shape && layoutShape(live) !== aside.shape : !sameLayout(live, state.record.workspace), true);
         }
         notifyNamed();
         kick();

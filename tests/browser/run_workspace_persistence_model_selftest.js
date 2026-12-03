@@ -296,9 +296,15 @@ async function runSequence(seed, steps) {
                 const record = await p.ctx.prksReadNamedWorkspace(id);
                 if (!record || record.archived) return false;
                 const before = p.ctx.prksActiveNamedWorkspaceId();
+                const left = JSON.stringify(p.ctx.live);
                 if (!(await p.ctx.prksSetActiveNamedWorkspace(null))) return false;
+                const staged = before && p.ctx.model.last.get(before);
                 await tick();
-                if (chance(0.25)) return p.ctx.prksSetActiveNamedWorkspace(before, { restore: true });
+                if (chance(0.25)) {
+                    const relinked = await p.ctx.prksSetActiveNamedWorkspace(before, { restore: true });
+                    if (before && JSON.stringify(p.ctx.live) === left) check('a cancelled switch with an unchanged layout stages nothing', p.ctx.model.last.get(before) === staged, before);
+                    return relinked;
+                }
                 titles += 1;
                 p.ctx.live = Object.assign({}, record.workspace, {
                     tabs: record.workspace.tabs.map((t) => Object.assign({}, t, { id: 'tab-o' + titles })),

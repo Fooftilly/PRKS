@@ -828,6 +828,19 @@ async function carriedRules() {
     }
     {
         const { w, A, B, id } = await linkedPair();
+        B.live = layout('b-update');
+        await B.prksSaveNamedWorkspace('', B.live, { id: id });
+        await env.settle();
+        const rev = w.row(id).rev;
+        await A.prksSetActiveNamedWorkspace(null);
+        A.live = layout('a1');
+        await A.prksSetActiveNamedWorkspace(id, { restore: true });
+        await A.prksFlushWorkspacePersistence();
+        assertEq('a cancelled switch with an unchanged layout keeps a save it saw before', w.title(id), 'b-update');
+        assertEq('it keeps that revision', w.row(id).rev, rev);
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
         await B.prksSetNamedWorkspaceArchived(id, true);
         await B.prksSetNamedWorkspaceArchived(id, false);
         await env.settle();
