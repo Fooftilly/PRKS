@@ -181,7 +181,7 @@ class FakeClient:
         if path == "branches/master":
             if self.tip_fails:
                 self.tip_fails -= 1
-                raise ApiError(502, "bad gateway")
+                raise ApiError(502, "GET", path)
             tip = self.tips.pop(0) if len(self.tips) > 1 else self.tips[0]
             return {"commit": {"sha": tip}}
         if path.startswith("commits/") and "/statuses" in path:
@@ -197,7 +197,7 @@ class FakeClient:
         if path.startswith("contents/"):
             name = path[len("contents/"):].split("?")[0]
             if name in self.unreadable:
-                raise ApiError(500, "server error")
+                raise ApiError(500, "GET", path)
             return {"encoding": "base64", "content": base64.b64encode(self.contents[name].encode()).decode()}
         raise AssertionError(path)
 
