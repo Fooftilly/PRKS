@@ -727,13 +727,30 @@ async function prksFolderDeleteContents(folderId) {
 /* A second click while the confirm is being prepared would replace the first confirm. */
 const prksFolderDeletesAsking = new Set();
 
+function prksFocusedTabForConfirm() {
+    return typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+}
+
+/* Opening a confirm replaces any open confirm or prompt and discards its text. */
+function prksModalSessionOpen() {
+    const host = window.prksModalHost;
+    if (!host) return false;
+    return (
+        (typeof host.isConfirmOpen === 'function' && host.isConfirmOpen()) ||
+        (typeof host.isUnsavedConfirmOpen === 'function' && host.isUnsavedConfirmOpen())
+    );
+}
+
 async function prksAskToDeleteFolder(f_id, still) {
     const key = String(f_id);
     if (prksFolderDeletesAsking.has(key)) return false;
     prksFolderDeletesAsking.add(key);
     try {
+        const owner = prksFocusedTabForConfirm();
         const contents = await prksFolderDeleteContents(f_id);
         if (typeof still === 'function' && !still()) return false;
+        /* The read can outlast the click: a confirm must not appear over work the user has moved on to. */
+        if (prksFocusedTabForConfirm() !== owner || prksModalSessionOpen()) return false;
         return await prksConfirmDestructive({
             title: 'Delete folder?',
             message: prksFolderDeleteMessage(contents.reminders, contents.savedKnown, contents.tagCount),

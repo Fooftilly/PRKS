@@ -29,6 +29,8 @@ let operations = [];
 const confirms = [];
 const deletes = [];
 globalThis.prksSync = { store: { listOperations: async () => operations } };
+let promptOpen = false;
+globalThis.prksModalHost = { isConfirmOpen: () => promptOpen, isUnsavedConfirmOpen: () => false };
 globalThis.prksOfflineReadEntity = async function (kind, id) {
     if (!body) throw new Error('offline');
     return { value: Object.assign({ id }, body), source: bodySource, cachedAt: null };
@@ -140,6 +142,31 @@ async function run() {
     globalThis.prksOfflineReadEntity = realRead;
     assert.strictEqual(confirms.length, 1, 'a second click while the first confirm is prepared asks nothing');
     confirms.pop();
+
+    /* A confirm prepared while the user moved to another tab, or opened a prompt, is dropped. */
+    const tabA = { tabId: 'a' };
+    const tabB = { tabId: 'b' };
+    let focused = tabA;
+    globalThis.prksGetFocusedTabContext = () => focused;
+    for (const move of [() => { focused = tabB; }, () => { promptOpen = true; }]) {
+        focused = tabA;
+        promptOpen = false;
+        let releaseRead;
+        const held = new Promise((resolve) => { releaseRead = resolve; });
+        globalThis.prksOfflineReadEntity = async (...args) => { await held; return realRead(...args); };
+        const pending = deleteFolder('f1');
+        move();
+        releaseRead();
+        await pending;
+        globalThis.prksOfflineReadEntity = realRead;
+        assert.strictEqual(confirms.length, 0, 'the open prompt and its text survive');
+    }
+    focused = tabA;
+    promptOpen = false;
+    await deleteFolder('f1');
+    assert.strictEqual(confirms.length, 1, 'an undisturbed delete still asks');
+    confirms.pop();
+    delete globalThis.prksGetFocusedTabContext;
 
     await deleteFolder('f1', () => false);
     assert.strictEqual(confirms.length, 0);
