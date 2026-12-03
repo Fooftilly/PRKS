@@ -587,6 +587,36 @@ async function run() {
     }).route, '#/works/WA');
     assertEq('pop no push', pop.hist.stats().pushes, pushesPop);
 
+    // A typed address-bar hash adds a browser entry without workspace state.
+    const typed = makeHarness();
+    await typed.ws.navigate('#/works/WA');
+    typed.hist.pushState(null, 'http://127.0.0.1/#/works/WB');
+    await typed.ws.handlePopState(null);
+    assertEq('typed hash shows B', typed.ws.snapshot().tabs[0].route, '#/works/WB');
+    assertEq('typed hash keeps A in tab history', typed.ws.snapshot().tabs[0].history.join(' '), '#/folders #/works/WA #/works/WB');
+    const typedRenders = typed.renders.length;
+    typed.hist.back();
+    await typed.ws.handlePopState(typed.hist.getState());
+    assertEq('back after typed hash shows A', typed.ws.snapshot().tabs[0].route, '#/works/WA');
+    assertEq('back after typed hash renders A', typed.renders.length, typedRenders + 1);
+    assertEq('back after typed hash render hash', typed.renders[typed.renders.length - 1].hash, '#/works/WA');
+    typed.hist.forward();
+    await typed.ws.handlePopState(typed.hist.getState());
+    assertEq('forward after typed hash shows B', typed.ws.snapshot().tabs[0].route, '#/works/WB');
+
+    // A typed hash that names the current route keeps its resolved title.
+    const same = makeHarness();
+    await same.ws.navigate('#/works/WA');
+    const sameTab = same.ws.snapshot().mainTabId;
+    same.ws.setResolvedTitleForTab(sameTab, '#/works/WA', 'Resolved A', same.ws.peekRenderGen());
+    const sameTitle = same.ws.snapshot().tabs[0].title;
+    assertEq('same-route title resolved', sameTitle, 'Resolved A');
+    const sameRenders = same.renders.length;
+    same.hist.pushState(null, 'http://127.0.0.1/#/works/%57A');
+    await same.ws.handlePopState(null);
+    assertEq('same-route typed hash keeps title', same.ws.snapshot().tabs[0].title, sameTitle);
+    assertEq('same-route typed hash does not render', same.renders.length, sameRenders);
+
     const stalePop = makeHarness();
     await stalePop.ws.navigate('#/works/WA');
     await stalePop.ws.navigate('#/people/PB', { target: 'new-tab', activate: true });
