@@ -603,6 +603,19 @@ async function anAliasAckDuringThePinSettlesTheField() {
     assert.equal(reconcile.settleEditBase(stale.pinned, [ack], stale.awaiting), stale.pinned);
 }
 
+/* The session ends during the retired-ACK read of a revert. The delete of
+ * the shown edit must not commit. */
+async function aRevertThatLosesItsSessionKeepsTheQueuedEdit() {
+    const store = newStore();
+    const base = baseAt({ about: 3 }, { about: 'A' });
+    await store.savePersonMetadataFields('P-1', { about: 'B' }, base);
+    const shown = await ownedBase(store, 'P-1', base);
+    let checks = 0;
+    await assert.rejects(() => store.savePersonMetadataFields('P-1', { about: 'A' }, shown, () => ++checks < 4),
+        e => e.prksLocalStoreCode === 'ownership_lost');
+    assert.deepEqual((await fieldRows(store, 'P-1', 'about')).map(r => r.payload.value), ['B']);
+}
+
 async function anotherTabsUnsentEditIsNeverReplaced() {
     const store = newStore();
     const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
@@ -785,6 +798,7 @@ async function main() {
     await anEditorKeepsItsAcknowledgementAfterTheRowRetires();
     await aRetirementAfterSettlementStillMeasuresFromItsAck();
     await anAliasAckDuringThePinSettlesTheField();
+    await aRevertThatLosesItsSessionKeepsTheQueuedEdit();
     await anotherTabsUnsentEditIsNeverReplaced();
     await aFieldChangedBeforeThePinIsUnknown();
     await anOlderSessionCannotCommitAFieldDuringTheRead();

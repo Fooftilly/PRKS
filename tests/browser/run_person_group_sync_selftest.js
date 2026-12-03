@@ -124,6 +124,19 @@ async function reopenedOn(store, base, field) {
         { pending: row.payload.value, pendingOp: row.op_id }) });
 }
 
+/* The session ends during the retired-ACK read of a revert. The delete of
+ * the shown edit must not commit. */
+async function aRevertThatLosesItsSessionKeepsTheQueuedEdit() {
+    const store = newStore();
+    const base = baseAt({ name: 4 }, { name: "Analysts" });
+    await store.savePersonGroupFields("PG-1", { name: "Engineers" }, base);
+    const shown = await reopenedOn(store, base, "name");
+    let checks = 0;
+    await assert.rejects(() => store.savePersonGroupFields("PG-1", { name: "Analysts" }, shown, () => ++checks < 4),
+        e => e.prksLocalStoreCode === "ownership_lost");
+    assert.deepEqual((await rowsFor(store, "SET_PERSON_GROUP_FIELD")).map(r => r.payload.value), ["Engineers"]);
+}
+
 async function fieldEditsCoalesceAndCancel() {
     const store = newStore();
     const base = baseAt({ name: 4 }, { name: "Analysts" });
@@ -1815,6 +1828,7 @@ async function main() {
     await aGroupIsUsableTheMomentItIsCreated();
     await aGroupNeedsAName();
     await fieldEditsCoalesceAndCancel();
+    await aRevertThatLosesItsSessionKeepsTheQueuedEdit();
     await aRevertAfterTheShownRenameSyncedIsSaved();
     await aPendingMoveShowsTheNewParent();
     await equalTextAtAnotherBaseIsNotTheShownEdit();

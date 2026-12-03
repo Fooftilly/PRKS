@@ -2931,10 +2931,10 @@
                          * would commit that removal and skip the replacement. */
                         abandonUnownedWrite(stillOwns, true);
                     }
-                    const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed,
-                        await retiredFieldAckIn(request, 'SET_PERSON_METADATA_FIELD', personId, field));
-                    if (baseRevision === null) continue;
+                    const retired = await retiredFieldAckIn(request, 'SET_PERSON_METADATA_FIELD', personId, field);
                     if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
+                    const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed, retired);
+                    if (baseRevision === null) continue;
                     written.push(await insertEnvelopeIn(request, {
                         operation: 'SET_PERSON_METADATA_FIELD', entity_type: 'person',
                         entity_id: personId, payload: { field, value: desired },
@@ -4539,6 +4539,7 @@
                     const createOp = playlistCreationDependency(rows, playlistId,
                         'it cannot be edited');
                     const written = [];
+                    let mutated = false;
                     for (const field of Object.keys(changes)) {
                         const desired = changes[field];
                         const observed = base[field];
@@ -4556,11 +4557,14 @@
                                 continue;
                             }
                             assertShownUnsentEdit(existing, observed);
+                            if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
                             await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
+                            mutated = true;
                             abandonUnownedWrite(stillOwns, true);
                         }
-                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed,
-                        await retiredFieldAckIn(request, 'SET_PLAYLIST_FIELD', playlistId, field));
+                        const retired = await retiredFieldAckIn(request, 'SET_PLAYLIST_FIELD', playlistId, field);
+                        if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
+                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed, retired);
                         if (baseRevision === null) continue;
                         written.push(await insertEnvelopeIn(request, {
                             operation: 'SET_PLAYLIST_FIELD', entity_type: 'playlist',
@@ -4568,6 +4572,8 @@
                             base_revision: baseRevision,
                             depends_on: createOp ? [createOp.op_id] : [],
                         }, null, stillOwns));
+                        mutated = true;
+                        abandonUnownedWrite(stillOwns, true);
                     }
                     setResult(written);
                 });
@@ -4861,10 +4867,10 @@
                             mutated = true;
                             abandonUnownedWrite(stillOwns, true);
                         }
-                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed,
-                        await retiredFieldAckIn(request, 'SET_PERSON_GROUP_FIELD', groupId, field));
-                        if (baseRevision === null) continue;
+                        const retired = await retiredFieldAckIn(request, 'SET_PERSON_GROUP_FIELD', groupId, field);
                         if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
+                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed, retired);
+                        if (baseRevision === null) continue;
                         /* Moving a group INTO one this device also created
                          * offline waits for that group too: the server
                          * validates the hierarchy, and a parent it has never

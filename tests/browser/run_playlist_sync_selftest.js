@@ -1026,10 +1026,15 @@ async function playlistApiCancellationOrderMembershipAndDeleteContract() {
         const shownQueued = Object.assign({}, base, { title: Object.assign({}, base.title,
             { pending: "Queued", pendingOp: queued.op_id }) });
         let checks = 0;
-        await assert.rejects(store.savePlaylistFields(existing, { title: "Replaced" }, shownQueued, () => ++checks < 2),
+        await assert.rejects(store.savePlaylistFields(existing, { title: "Replaced" }, shownQueued, () => ++checks < 3),
             err => err.prksLocalStoreCode === "ownership_lost");
         assert.deepEqual((await rowsFor(store, "SET_PLAYLIST_FIELD")).map(r => r.payload.value), ["Queued"],
             "the queued row comes back");
+        checks = 0;
+        await assert.rejects(store.savePlaylistFields(existing, { title: base.title.value }, shownQueued, () => ++checks < 4),
+            err => err.prksLocalStoreCode === "ownership_lost");
+        assert.deepEqual((await rowsFor(store, "SET_PLAYLIST_FIELD")).map(r => r.payload.value), ["Queued"],
+            "a revert whose session ends during the retired-ACK read keeps the queued row");
         await store.savePlaylistFields(existing, { title: base.title.value }, shownQueued);
     }
 
