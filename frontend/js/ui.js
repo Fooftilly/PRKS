@@ -2193,6 +2193,8 @@ function prksMarkRightPanelOwner(ctx) {
 }
 
 function prksPrepareRightPanelReplace(ctx) {
+    if (typeof window.prksReleaseWorkTagPicker === 'function') window.prksReleaseWorkTagPicker();
+    if (typeof window.prksReleaseFolderTagPicker === 'function') window.prksReleaseFolderTagPicker();
     if (typeof prksCaptureWorkMetaDraft === 'function') prksCaptureWorkMetaDraft(ctx);
     if (ctx && typeof ctx.getResource === 'function' && ctx.getResource('privateNotesEditor')) {
         if (typeof prksFlushPendingPrivateNotes === 'function') prksFlushPendingPrivateNotes(ctx);

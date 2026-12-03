@@ -23,19 +23,9 @@
         if (!raw.trim()) return '<p class="meta-row">No definition yet.</p>';
         if (typeof EasyMDE === 'function' && typeof root.prksSanitizeMarkdownPreviewHtml === 'function') {
             try {
-                if (!root.__prksResearchMdEngine) {
-                    const ta = document.createElement('textarea');
-                    ta.hidden = true;
-                    (document.body || document.documentElement).appendChild(ta);
-                    root.__prksResearchMdEngine = new EasyMDE({
-                        element: ta,
-                        spellChecker: false,
-                        autoDownloadFontAwesome: false,
-                        toolbar: false,
-                        status: false,
-                    });
-                }
-                return root.prksSanitizeMarkdownPreviewHtml(root.__prksResearchMdEngine.markdown(raw));
+                // An EasyMDE instance would mount a visible editor beside <body>.
+                const html = EasyMDE.prototype.markdown.call({ options: {} }, raw);
+                if (typeof html === 'string') return root.prksSanitizeMarkdownPreviewHtml(html);
             } catch (_e) {}
         }
         return '<p>' + esc(raw) + '</p>';

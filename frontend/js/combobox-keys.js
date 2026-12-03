@@ -11,6 +11,9 @@
  *
  * An open New File list is still closed by the modal Escape stack, which runs
  * before this handler. Other pickers pass onEscape.
+ *
+ * prksBindComboboxKeys returns an unbind function. An owner that replaces the
+ * input on each render must call it on teardown.
  */
 (function (root) {
     'use strict';
@@ -44,8 +47,10 @@
         return el.id;
     }
 
+    function noop() {}
+
     function prksBindComboboxKeys(input, results, options) {
-        if (!input || !results || input.dataset.prksKeysBound === '1') return;
+        if (!input || !results || input.dataset.prksKeysBound === '1') return noop;
         input.dataset.prksKeysBound = '1';
         const enterCreates = !!(options && options.enterCreates);
         const onOpen = options && options.onOpen;
@@ -108,14 +113,15 @@
         // both paints rows and opens the panel keeps the highlight the child
         // observer just applied. A class-only open (rows already painted)
         // still highlights below.
-        new MutationObserver(() => {
+        const rowsObserver = new MutationObserver(() => {
             stale = false;
             const list = items();
             active = highlightOnRender && list.length ? firstRealIndex(list) : -1;
             if (list.length) highlightOnRender = false;
             paint();
-        }).observe(results, { childList: true });
-        new MutationObserver(() => {
+        });
+        rowsObserver.observe(results, { childList: true });
+        const openObserver = new MutationObserver(() => {
             const open = prksComboboxPanelIsOpen(results);
             input.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (!open) {
@@ -136,19 +142,17 @@
             // Rows can already be in the list when it opens. Give them option
             // semantics without selecting one until a key or pointer moves.
             paint();
-        }).observe(results, { attributes: true, attributeFilter: ['class'] });
+        });
+        openObserver.observe(results, { attributes: true, attributeFilter: ['class'] });
         // Capture phase: runs before the list's own input handler, whose render
         // (synchronous or not) is what marks the rows fresh again.
-        input.addEventListener(
-            'input',
-            () => {
-                highlightOnRender = false;
-                stale = true;
-                session.epoch += 1;
-            },
-            true
-        );
-        results.addEventListener('mouseover', (event) => {
+        const onTyped = () => {
+            highlightOnRender = false;
+            stale = true;
+            session.epoch += 1;
+        };
+        input.addEventListener('input', onTyped, true);
+        const onHover = (event) => {
             if (!prksComboboxPanelIsOpen(results)) return;
             const target = event.target;
             const el = target && target.closest ? target.closest('.result-item') : null;
@@ -158,8 +162,9 @@
             if (index < 0 || index === active) return;
             active = index;
             paint();
-        });
-        input.addEventListener('keydown', (e) => {
+        };
+        results.addEventListener('mouseover', onHover);
+        const onKeydown = (e) => {
             if (e.isComposing) return;
             if (e.key === 'Escape') {
                 if (!prksComboboxPanelIsOpen(results)) return;
@@ -205,8 +210,21 @@
             e.preventDefault();
             e.stopPropagation();
             pick.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-        });
+        };
+        input.addEventListener('keydown', onKeydown);
         paint();
+        let bound = true;
+        return function unbind() {
+            if (!bound) return;
+            bound = false;
+            rowsObserver.disconnect();
+            openObserver.disconnect();
+            input.removeEventListener('input', onTyped, true);
+            results.removeEventListener('mouseover', onHover);
+            input.removeEventListener('keydown', onKeydown);
+            if (sessions.get(input) === session) sessions.delete(input);
+            delete input.dataset.prksKeysBound;
+        };
     }
 
     root.prksBindComboboxKeys = prksBindComboboxKeys;
