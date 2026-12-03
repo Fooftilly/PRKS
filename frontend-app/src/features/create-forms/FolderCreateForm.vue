@@ -7,6 +7,7 @@ import { fieldValue, setFieldValue } from './dom'
 import { finishFolderCreate, type FolderDraft, type PendingAttach } from './folder-effects'
 import { FOLDER_TITLE_CONFLICT, folderTitleConflicts, type FolderTitleRow } from './folder-rules'
 import { createFolderSaveGate } from './folder-save'
+import { serverRuleRefusal } from './server-rules'
 import { bindComboboxKeys, createSubmitKeyHandler, focusField, markComboboxRendered } from './keyboard'
 
 interface FolderWindow {
@@ -19,6 +20,7 @@ interface FolderWindow {
 }
 
 const folderError = ref<string | null>(null)
+const descriptionError = ref<string | null>(null)
 const parentError = ref<string | null>(null)
 const folderBusy = ref(false)
 const folderBlocked = ref(false)
@@ -58,8 +60,9 @@ function rowLabel(folder: FolderTitleRow): string {
 function applyChrome(): void {
   const draft = readDraft()
   const duplicate = folderTitleConflicts(draft.title, folders, draft.parentId)
-  folderError.value = duplicate ? FOLDER_TITLE_CONFLICT : null
-  const block = duplicate || folderBusy.value
+  folderError.value = duplicate ? FOLDER_TITLE_CONFLICT : serverRuleRefusal('CREATE_FOLDER', { title: draft.title.trim() })
+  descriptionError.value = serverRuleRefusal('CREATE_FOLDER', { description: draft.description.trim() })
+  const block = !!folderError.value || !!descriptionError.value || folderBusy.value
   folderBlocked.value = block
   folderLabel.value = folderBusy.value ? 'Creating…' : 'Save Folder'
   const button = document.getElementById('save-folder-btn')
@@ -71,7 +74,7 @@ function applyChrome(): void {
   }
   const title = document.getElementById('folder-title')
   if (title) {
-    if (duplicate) title.setAttribute('aria-invalid', 'true')
+    if (folderError.value) title.setAttribute('aria-invalid', 'true')
     else title.removeAttribute('aria-invalid')
   }
 }
@@ -162,6 +165,15 @@ function releaseSave(): void {
 }
 
 function onSave(): void {
+  applyChrome()
+  if (folderError.value) {
+    focusField('folder-title')
+    return
+  }
+  if (descriptionError.value) {
+    focusField('folder-description')
+    return
+  }
   if (parentNotPicked()) {
     parentError.value = PARENT_NOT_PICKED
     focusField('folder-parent-search')
@@ -314,12 +326,19 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Description" for-id="folder-description">
+    <PrksField
+      v-slot="{ labelledBy, describedBy }"
+      label="Description"
+      for-id="folder-description"
+      :error="descriptionError"
+    >
       <textarea
         id="folder-description"
         placeholder="Optional description…"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
+        :aria-invalid="descriptionError ? 'true' : undefined"
+        @input="applyChrome"
       ></textarea>
     </PrksField>
     <!--

@@ -5,6 +5,7 @@ import PrksField from '../../components/PrksField.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { fieldValue, setFieldValue } from './dom'
 import { createPlaylistSaveGate } from './playlist-save'
+import { serverRuleRefusal } from './server-rules'
 import {
   clearPendingPlaylistAttachIfSame,
   readPendingPlaylistAttach,
@@ -12,7 +13,9 @@ import {
 } from './submit'
 import { createSubmitKeyHandler, focusField } from './keyboard'
 
+const TITLE_REQUIRED = 'Playlist title is required.'
 const playlistError = ref('')
+const descriptionError = ref<string | null>(null)
 // A failed create is not a Title problem, so it is shown for the form.
 const saveError = ref('')
 const playlistBusy = ref(false)
@@ -36,10 +39,21 @@ function resetFields(): void {
   setFieldValue('playlist-title', '')
   setFieldValue('playlist-description', '')
   playlistError.value = ''
+  descriptionError.value = null
   saveError.value = ''
   // New opening: allow a fresh Create. An older in-flight save keeps its own
   // opening token and captured pending attachment.
   playlistBusy.value = false
+}
+
+function checkTitle(): void {
+  const title = fieldValue('playlist-title').trim()
+  if (!title && playlistError.value === TITLE_REQUIRED) return
+  playlistError.value = serverRuleRefusal('CREATE_PLAYLIST', { title }) ?? ''
+}
+
+function checkDescription(): void {
+  descriptionError.value = serverRuleRefusal('CREATE_PLAYLIST', { description: fieldValue('playlist-description').trim() })
 }
 
 async function onSave(): Promise<void> {
@@ -48,10 +62,19 @@ async function onSave(): Promise<void> {
   // A new attempt replaces the last failure, whatever this one finds.
   saveError.value = ''
   if (!title) {
-    playlistError.value = 'Playlist title is required.'
+    playlistError.value = TITLE_REQUIRED
     return
   }
-  playlistError.value = ''
+  checkTitle()
+  checkDescription()
+  if (playlistError.value) {
+    focusField('playlist-title')
+    return
+  }
+  if (descriptionError.value) {
+    focusField('playlist-description')
+    return
+  }
   const w = runtime()
   await gate.save({
     modal: () => {
@@ -117,15 +140,23 @@ useDialogLifecycle({ opened: resetFields, focusInitial })
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         :aria-invalid="playlistError ? 'true' : undefined"
+        @input="checkTitle"
       >
     </PrksField>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Description" for-id="playlist-description">
+    <PrksField
+      v-slot="{ labelledBy, describedBy }"
+      label="Description"
+      for-id="playlist-description"
+      :error="descriptionError"
+    >
       <textarea
         id="playlist-description"
         class="textarea-sm"
         placeholder="Optional description…"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
+        :aria-invalid="descriptionError ? 'true' : undefined"
+        @input="checkDescription"
       ></textarea>
     </PrksField>
     <PrksButton

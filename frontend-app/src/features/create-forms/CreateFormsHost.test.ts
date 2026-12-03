@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import CreateFormsHost from './CreateFormsHost.vue'
+import localStoreSource from '../../../../frontend/js/local-store.js?raw'
 import { CREATE_FORM_MODAL_IDS } from './types'
 import {
   beginOpening,
@@ -38,6 +39,7 @@ interface StubWindow {
   __prksPendingPlaylistAttach?: { workId?: string; tabId?: string; generation?: number } | null
   prksCapturedWorkPanelStill?: (pending: { workId?: string } | null | undefined) => boolean
   addWorkToPlaylist?: (playlistId: string, workId: string, still: () => boolean) => Promise<unknown>
+  prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
 }
 
 function stubs(): StubWindow {
@@ -89,6 +91,7 @@ describe('create form host', () => {
     delete w.__prksPendingPlaylistAttach
     delete w.prksCapturedWorkPanelStill
     delete w.addWorkToPlaylist
+    delete w.prksServerRuleRefusal
   })
 
   function install(): void {
@@ -155,6 +158,218 @@ describe('create form host', () => {
     const button = document.getElementById('save-folder-btn') as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(title.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('shows the server limits at the field, before anything is created (#370)', async () => {
+    install()
+    // The durable store's own rule: the same message it would refuse with.
+    new Function(localStoreSource)()
+    const w = stubs()
+    expect(typeof w.prksServerRuleRefusal).toBe('function')
+    const alerts: string[] = []
+    w.prksAlertMessage = async (message) => {
+      alerts.push(String(message))
+    }
+    const input = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const tooLongName = 'This name is too long. Make it shorter.'
+    const tooLongText = 'This text is too long. Make it shorter.'
+
+    w.fetchFolders = async () => []
+    let folders = 0
+    w.createFolder = async () => {
+      folders += 1
+      return 'F-1'
+    }
+    open(document.getElementById('folder-modal'))
+    await flush()
+    // 101 two-byte letters: under 200 characters, over 200 bytes.
+    input('folder-title', '\u0436'.repeat(101))
+    await nextTick()
+    expect(document.getElementById('folder-title-error')?.textContent).toContain(tooLongName)
+    const folderSave = document.getElementById('save-folder-btn') as HTMLButtonElement
+    expect(folderSave.disabled).toBe(true)
+    input('folder-title', '\u0436'.repeat(100))
+    input('folder-description', 'x'.repeat(4001))
+    await nextTick()
+    expect(document.getElementById('folder-title-error')).toBeNull()
+    expect(document.getElementById('folder-description-error')?.textContent).toContain(tooLongText)
+    expect(folderSave.disabled).toBe(true)
+    folderSave.click()
+    await flush()
+    expect(folders).toBe(0)
+
+    w.prksEnsureAllGroupsCache = async () => []
+    let groups = 0
+    w.prksCreatePersonGroupDurably = async () => {
+      groups += 1
+      return { entity_id: 'G-1' }
+    }
+    open(document.getElementById('group-modal'))
+    input('group-name', '\u65e5'.repeat(67))
+    await nextTick()
+    expect(document.getElementById('group-name-error')?.textContent).toContain(tooLongName)
+    document.getElementById('save-group-btn')?.click()
+    await flush()
+    expect(groups).toBe(0)
+    expect(document.activeElement?.id).toBe('group-name')
+
+    let playlists = 0
+    w.createPlaylist = async () => {
+      playlists += 1
+      return 'PL-1'
+    }
+    open(document.getElementById('playlist-modal'))
+    input('playlist-title', 'Lectures')
+    input('playlist-description', '\u00e9'.repeat(2001))
+    document.getElementById('save-playlist-btn')?.click()
+    await flush()
+    expect(document.getElementById('playlist-description-error')?.textContent).toContain(tooLongText)
+    expect(playlists).toBe(0)
+
+    w.parsePersonBirthDeathField = () => ''
+    let persons = 0
+    w.prksCreatePersonDurably = async () => {
+      persons += 1
+      return { entity_id: 'P-1' }
+    }
+    open(document.getElementById('person-modal'))
+    input('person-lname', 'Synthetic')
+    input('person-image-url', 'javascript:alert(1)')
+    await nextTick()
+    expect(document.getElementById('person-image-url-error')?.textContent).toContain('http:// or https://')
+    document.getElementById('save-person-btn')?.click()
+    await flush()
+    expect(persons).toBe(0)
+    expect(alerts).toEqual([])
+  })
+
+  it('checks the trimmed value of each draft against the server limits', async () => {
+    install()
+    new Function(localStoreSource)()
+    const w = stubs()
+    const input = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    // JavaScript trims U+FEFF and the server does not, so only the trimmed value is at the limit.
+    const atLimit = (bytes: number) => '﻿' + 'a'.repeat(bytes) + '﻿'
+
+    w.fetchFolders = async () => []
+    const folderArgs: Array<[string, string]> = []
+    w.createFolder = async (title, description) => {
+      folderArgs.push([title, description])
+      return 'F-1'
+    }
+    w.prksGetFocusedTabContext = () => ({ tabId: 'main', route: { name: 'home' } })
+    w.prksNavigate = () => {}
+    w.closeModals = () => {
+      hideDialogs()
+    }
+    open(document.getElementById('folder-modal'))
+    await flush()
+    input('folder-title', atLimit(200))
+    input('folder-description', atLimit(4000))
+    await nextTick()
+    expect(document.getElementById('folder-title-error')).toBeNull()
+    expect(document.getElementById('folder-description-error')).toBeNull()
+    document.getElementById('save-folder-btn')?.click()
+    await flush()
+    // The durable store trims what the form passes on.
+    expect(folderArgs).toEqual([[atLimit(200), atLimit(4000)]])
+
+    w.prksEnsureAllGroupsCache = async () => []
+    const groupBodies: Array<Record<string, unknown>> = []
+    w.prksCreatePersonGroupDurably = async (body) => {
+      groupBodies.push(body)
+      return { entity_id: 'G-1' }
+    }
+    w.prksResolvePersonGroupParent = async () => ''
+    w.prksTakePersonGroupCreateNavigation = () => ({ mode: 'owner', tabId: 'g-tab' })
+    open(document.getElementById('group-modal'))
+    input('group-name', atLimit(200))
+    input('group-description', atLimit(2000))
+    document.getElementById('save-group-btn')?.click()
+    await flush()
+    await flush()
+    expect(document.getElementById('group-name-error')).toBeNull()
+    expect(groupBodies.map((body) => [body.name, body.description])).toEqual([['a'.repeat(200), 'a'.repeat(2000)]])
+
+    const playlistArgs: Array<[string, string]> = []
+    w.createPlaylist = async (title, description) => {
+      playlistArgs.push([title, description])
+      return 'PL-1'
+    }
+    w.prksTakePlaylistIndexCreateTabId = () => ''
+    open(document.getElementById('playlist-modal'))
+    input('playlist-title', atLimit(300))
+    input('playlist-description', atLimit(4000))
+    document.getElementById('save-playlist-btn')?.click()
+    await flush()
+    expect(document.getElementById('playlist-description-error')).toBeNull()
+    expect(playlistArgs).toEqual([['a'.repeat(300), 'a'.repeat(4000)]])
+  })
+
+  it('keeps a refusal at its field until the value changes', async () => {
+    install()
+    new Function(localStoreSource)()
+    const w = stubs()
+    const input = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+
+    w.fetchFolders = async () => []
+    let folders = 0
+    w.createFolder = async () => {
+      folders += 1
+      return 'F-1'
+    }
+    open(document.getElementById('folder-modal'))
+    await flush()
+    input('folder-title', 'Lectures')
+    input('folder-description', 'x'.repeat(4001))
+    document.getElementById('folder-title')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flush()
+    expect(document.activeElement?.id).toBe('folder-description')
+    expect(folders).toBe(0)
+
+    w.createPlaylist = async () => 'PL-1'
+    open(document.getElementById('playlist-modal'))
+    document.getElementById('save-playlist-btn')?.click()
+    await flush()
+    input('playlist-title', ' ')
+    await nextTick()
+    expect(document.getElementById('playlist-title-error')?.textContent).toContain('Playlist title is required.')
+    input('playlist-title', 'x'.repeat(301))
+    await nextTick()
+    expect(document.getElementById('playlist-title-error')?.textContent).toContain('This name is too long.')
+
+    w.prksEnsureAllGroupsCache = async () => []
+    let groups = 0
+    w.prksCreatePersonGroupDurably = async () => {
+      groups += 1
+      return { entity_id: 'G-1' }
+    }
+    open(document.getElementById('group-modal'))
+    await flush()
+    input('group-name', 'Analysts')
+    input('group-parent-search', '\u65e5'.repeat(67))
+    await nextTick()
+    const create = document.querySelector('#group-parent-results .result-item--create')
+    create?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    document.getElementById('save-group-btn')?.click()
+    await flush()
+    expect(document.getElementById('group-parent-search-error')?.textContent).toContain('This name is too long.')
+    document.getElementById('group-parent-search')?.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(document.getElementById('group-parent-search-error')?.textContent).toContain('This name is too long.')
+    expect(groups).toBe(0)
   })
 
   it('reads a programmatic folder title and creates once for a double click', async () => {

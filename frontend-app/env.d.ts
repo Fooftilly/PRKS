@@ -400,6 +400,7 @@ interface PrksClassicGlobals {
   }
   __prksFolderLibraryBrandHomeReset?: boolean
   prksSync?: { subscribe?: (listener: () => void) => () => void }
+  prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
   prksCreateConceptFlow?: (
     initialName?: string,
     ownerOpts?: {

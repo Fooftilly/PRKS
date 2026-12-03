@@ -15,6 +15,14 @@ export interface PersonSaveDeps {
   afterCreate: (created: { entity_id?: string } | null, stillOpening: () => boolean) => Promise<void>
 }
 
+/** The durable store's own message for a value it refused, or null. */
+function storeRefusal(error: unknown): string | null {
+  const refused = error as { prksLocalStoreCode?: unknown; message?: unknown } | null
+  return refused?.prksLocalStoreCode === 'invalid_envelope' && typeof refused.message === 'string' && refused.message
+    ? refused.message
+    : null
+}
+
 /**
  * One in-flight create per modal opening.
  * Reopening clears the view busy flag for the new draft; an older completion
@@ -48,9 +56,9 @@ export function createPersonSaveGate() {
       let created: { entity_id?: string } | null
       try {
         created = await deps.createPerson(payload)
-      } catch {
+      } catch (error) {
         if (!isLiveOpening()) return
-        await deps.alert('Could not save this person locally. Please retry.', 'Could not save')
+        await deps.alert(storeRefusal(error) ?? 'Could not save this person locally. Please retry.', 'Could not save')
         return
       } finally {
         if (inFlight === saveToken) {
