@@ -591,6 +591,30 @@ async function switching() {
     }
     {
         const { w, A, B, id } = await linkedPair();
+        const C = await w.open('c0');
+        const D = await w.open('d0');
+        for (const p of [B, C, D]) {
+            p.live = layout('a1');
+            assert('fixture: the page links the workspace', await p.prksSetActiveNamedWorkspace(id));
+        }
+        const good = w.row(id);
+        w.db.stores.records.set(id, Object.assign({}, good, { record: '{broken' }));
+        await edit(B, 'b-owed');
+        await env.settle();
+        assertEq('fixture: B leaves an obligation', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'b-owed');
+        w.db.auto = false;
+        editQueued(A, 'a-stale');
+        await env.settle(4);
+        A.closePage();
+        w.db.auto = true;
+        w.db.stores.records.set(id, good);
+        const read = await C.prksReadNamedWorkspace(id);
+        assertEq('a read applies the obligation before a stale entry', read && read.workspace.tabs[0].title, 'b-owed');
+        await env.settle();
+        assertEq('a page that only heard of it learns the revision: its next edit persists', (await edit(D, 'd-after'), w.title(id)), 'd-after');
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
         const checked = await B.prksReadNamedWorkspace(id);
         A.live = layout('a-saved');
         assert('A saves after B checked the record', (await A.prksSaveNamedWorkspace('', A.live, { id: id })).ok);

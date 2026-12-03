@@ -460,6 +460,12 @@
      */
     async function applyChange(t, c, replay) {
         const state = await settled(t, c.id);
+        const result = await decide(t, c, replay, state);
+        /* Settlement may write an obligation even when the change itself does not apply. */
+        return state.wrote && !result.wrote ? Object.assign({}, result, { wrote: true }) : result;
+    }
+
+    async function decide(t, c, replay, state) {
         if (state.kind === 'damaged') {
             if (replay) return { outcome: 'kept' };
             const o = await t.get('obligations', c.id);
@@ -844,7 +850,10 @@
                 trace({ type: 'decided', id: e.id, page: e.page, seq: e.seq, outcome: result.outcome, replay: true });
                 if (result.outcome === 'kept') continue;
                 removeKey(store, e.key);
-                if (result.wrote) announce();
+                if (result.wrote) {
+                    announce();
+                    refresh();
+                }
             } catch (_e) {
                 ok = false;
             }
