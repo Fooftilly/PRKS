@@ -1138,6 +1138,50 @@ async function commitElsewhereFencesAnUnlistedRead() {
     assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'and a later page serves nothing stale');
 }
 
+/* A close that fails while the page stays online is tried again: no
+ * reconnect would resolve the attempt otherwise. */
+async function failedCloseIsRetriedOnline() {
+    const world = attemptWorld();
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'retried' };
+    assert.equal(await world.page().beginMerge(attempt), true);
+    world.clock += 3 * 60 * 1000;
+    const timers = [];
+    const answers = [{ ok: false, status: 503 }, { ok: true, status: 200, json: async () => 'not an outcome' },
+        { ok: true, status: 200, json: async () => ({ attempt_id: 'retried', outcome: 'merged' }) }];
+    const held = world.local();
+    const page = createPrksOfflineRuntime({ store: world.cache, window: null, now: () => world.clock,
+        setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
+        mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+            clear: held.clearMergeRepair },
+        prksRequest: async path => {
+            if (!/^\/api\/merge-attempts\/retried\/close$/.test(path)) throw new Error('no network for ' + path);
+            world.asked.push(path);
+            return answers.shift();
+        } });
+    await page.peekEntity('work', 'W');
+    const closes = async count => {
+        for (let i = 0; i < 40 && world.asked.length < count; i += 1) await later();
+        for (let i = 0; i < 10; i += 1) await later();
+    };
+    await closes(1);
+    assert.equal(world.asked.length, 1, 'an old attempt is closed at once');
+    assert.deepEqual(await world.listed(), ['S:retried'], 'a failed close keeps the attempt');
+    const retry = () => {
+        const next = timers.filter(t => t.ms >= 3000).pop();
+        assert.ok(next, 'and schedules a retry');
+        timers.splice(timers.indexOf(next), 1);
+        next.fn();
+    };
+    retry();
+    await closes(2);
+    assert.deepEqual(await world.listed(), ['S:retried'], 'an answer without an outcome is a failure too');
+    retry();
+    await closes(3);
+    await world.settled();
+    assert.equal(world.asked.length, 3, 'the page stayed online and closed it again');
+    assert.deepEqual(await world.listed(), [], 'a proven merge is repaired and settled');
+}
+
 /* Settling and abandoning act on one attempt only. */
 async function mergeAttemptsAreExact() {
     const world = attemptWorld();
@@ -1440,6 +1484,7 @@ async function main() {
     await committedAttemptKeepsItsRecord();
     await attemptResolvedElsewhereFencesLateReads();
     await commitElsewhereFencesAnUnlistedRead();
+    await failedCloseIsRetriedOnline();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

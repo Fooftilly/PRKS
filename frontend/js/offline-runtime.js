@@ -3125,6 +3125,7 @@
         const heldAttempts = new Set();
         const attemptTimers = new Map();
         const attemptsClosing = new Map();
+        const attemptCloseTries = new Map();
 
         /* Writes the durable record of `repair`; resolves whether it landed. */
         function recordMergeRepair(repair) {
@@ -3233,6 +3234,7 @@
         function forgetAttempt(attempt) {
             openAttempts.delete(attempt.attempt_id);
             heldAttempts.delete(attempt.attempt_id);
+            attemptCloseTries.delete(attempt.attempt_id);
             const timer = attemptTimers.get(attempt.attempt_id);
             if (timer !== undefined && clearTimer) clearTimer(timer);
             attemptTimers.delete(attempt.attempt_id);
@@ -3327,11 +3329,27 @@
             }
             if (state !== STATE_ONLINE) return false;
             if (!attemptsClosing.has(attempt.attempt_id)) {
-                attemptsClosing.set(attempt.attempt_id, closeMergeAttempt(attempt).finally(function () {
-                    attemptsClosing.delete(attempt.attempt_id);
-                }));
+                attemptsClosing.set(attempt.attempt_id, closeMergeAttempt(attempt).catch(() => false)
+                    .then(function (done) {
+                        attemptsClosing.delete(attempt.attempt_id);
+                        if (!done) retryAttemptClose(attempt);
+                        return done;
+                    }));
             }
             return attemptsClosing.get(attempt.attempt_id);
+        }
+
+        /* A page that stays online gets no reconnect to resolve the attempt
+         * again, so a failed close is retried with backoff. */
+        function retryAttemptClose(attempt) {
+            const id = attempt.attempt_id;
+            if (!openAttempts.has(id) || !setTimer || attemptTimers.has(id)) return;
+            const tries = attemptCloseTries.get(id) || 0;
+            attemptCloseTries.set(id, tries + 1);
+            attemptTimers.set(id, setTimer(function () {
+                attemptTimers.delete(id);
+                void resolveMergeAttempt(attempt);
+            }, PROBE_BACKOFF_MS[Math.min(tries, PROBE_BACKOFF_MS.length - 1)]));
         }
 
         async function closeMergeAttempt(attempt) {
@@ -3347,7 +3365,7 @@
             if (!openAttempts.has(attempt.attempt_id)) return true;
             if (body.outcome === 'merged') await commitMerge(attempt);
             else await clearMergeAttempt(attempt);
-            return true;
+            return !openAttempts.has(attempt.attempt_id);
         }
 
         function resolveOpenAttempts() {
