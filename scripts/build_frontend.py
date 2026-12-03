@@ -172,7 +172,7 @@ def write(root: Path, islands: tuple[Island, ...], npm: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description="Build the frontend outputs from their lockfiles and compare them with Git.")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--island", action="append", choices=[island.name for island in ISLANDS])
     parser.add_argument("--write", action="store_true", help="keep the new outputs instead of comparing them")
