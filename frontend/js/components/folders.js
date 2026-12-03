@@ -670,12 +670,101 @@ async function prksRemoveFolderTag(folderId, tagId, btn) {
     }
 }
 
+/**
+ * Delete Folder is offered only without Works and subfolders, but Reminders and tag links still go with it.
+ * `reminders` is every copy seen (saved, queued, typed); `savedKnown` is false unless the server and the queue were both read.
+ */
+function prksFolderDeleteMessage(reminders, savedKnown, tagCount) {
+    const parts = ['This folder has no files or subfolders.'];
+    const copies = Array.from(new Set((reminders || []).map(text => String(text || '').trim()).filter(Boolean)));
+    if (copies.length === 1 && savedKnown) {
+        const length = Array.from(copies[0]).length;
+        parts.push(`Its Reminders (${length} ${length === 1 ? 'character' : 'characters'}) will be permanently deleted.`);
+    } else if (copies.length) {
+        parts.push('Its Reminders will be permanently deleted.');
+    } else {
+        parts.push('Any Reminders it has will be permanently deleted.');
+    }
+    if (tagCount === 1) parts.push('Its tag will be removed from it.');
+    else if (tagCount > 1) parts.push(`Its ${tagCount} tags will be removed from it.`);
+    else parts.push('Any tags will be removed from it.');
+    parts.push('This cannot be undone.');
+    return parts.join(' ');
+}
+
+/*
+ * Deleting cancels queued Reminders edits, so the saved copy goes too: every copy counts.
+ * The reads are not atomic with sync, so they give counts that are present, never proof of absence.
+ */
+async function prksFolderDeleteContents(folderId) {
+    const reminders = [];
+    let savedKnown = false;
+    let tagCount = null;
+    if (typeof prksReadFolderBody === 'function') {
+        const body = await prksReadFolderBody(folderId);
+        const folder = body && body.value;
+        if (folder) {
+            const fromServer = body.source === 'server';
+            savedKnown = fromServer;
+            reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
+            tagCount = fromServer && Array.isArray(folder.tags) ? folder.tags.length : null;
+        }
+    }
+    if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
+        await prksRefreshPendingFolderNotes();
+        reminders.push(prksPendingFolderNoteText(folderId, ''));
+        if (typeof prksPendingFolderNotesRead === 'function' && !prksPendingFolderNotesRead()) savedKnown = false;
+    }
+    /* An unsettled tag change, or a queue that cannot be read, makes the saved tag list no count. */
+    const tagsSettled = typeof prksFolderTagsSettled === 'function' && (await prksFolderTagsSettled(folderId));
+    if (!tagsSettled) tagCount = null;
+    /* Text typed inside the save debounce is in a field, not yet in the queue. */
+    const fields = document.querySelectorAll('[id="prks-private-notes-folder-' + String(folderId).replace(/["\\]/g, '\\$&') + '"]');
+    for (const field of Array.from(fields || [])) {
+        if (field && typeof field.value === 'string') reminders.push(field.value);
+    }
+    return { reminders, savedKnown, tagCount };
+}
+
+/* A second click while the confirm is being prepared would replace the first confirm. */
+const prksFolderDeletesAsking = new Set();
+
+function prksFocusedTabForConfirm() {
+    return typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+}
+
+/* Opening a confirm replaces any open confirm or prompt and discards its text. */
+function prksModalSessionOpen() {
+    const host = window.prksModalHost;
+    if (!host) return false;
+    return (
+        (typeof host.isConfirmOpen === 'function' && host.isConfirmOpen()) ||
+        (typeof host.isUnsavedConfirmOpen === 'function' && host.isUnsavedConfirmOpen())
+    );
+}
+
+async function prksAskToDeleteFolder(f_id, still) {
+    const key = String(f_id);
+    if (prksFolderDeletesAsking.has(key)) return false;
+    prksFolderDeletesAsking.add(key);
+    try {
+        const owner = prksFocusedTabForConfirm();
+        const contents = await prksFolderDeleteContents(f_id);
+        if (typeof still === 'function' && !still()) return false;
+        /* The read can outlast the click: a confirm must not appear over work the user has moved on to. */
+        if (prksFocusedTabForConfirm() !== owner || prksModalSessionOpen()) return false;
+        return await prksConfirmDestructive({
+            title: 'Delete folder?',
+            message: prksFolderDeleteMessage(contents.reminders, contents.savedKnown, contents.tagCount),
+            confirmLabel: 'Delete folder',
+        });
+    } finally {
+        prksFolderDeletesAsking.delete(key);
+    }
+}
+
 async function deleteFolder(f_id, still) {
-    const confirmed = await prksConfirmDestructive({
-        title: 'Delete folder?',
-        message: 'Are you sure you want to delete this empty folder?',
-        confirmLabel: 'Delete folder',
-    });
+    const confirmed = await prksAskToDeleteFolder(f_id, still);
     if (!confirmed) return;
     if (typeof still === 'function' && !still()) return;
     try {
@@ -1001,4 +1090,5 @@ window.prksEffectiveFolderDetailWorks = prksEffectiveFolderDetailWorks;
 window.prksOpenNewFolderFromDetail = prksOpenNewFolderFromDetail;
 window.prksCommitFolderDetailSurface = prksCommitFolderDetailSurface;
 window.prksDeleteFolderFromDetail = deleteFolder;
+window.prksFolderDeleteMessage = prksFolderDeleteMessage;
 window.prksBindFolderDetailLayout = prksBindFolderDetailLayout;

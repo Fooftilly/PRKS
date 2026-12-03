@@ -3366,17 +3366,16 @@
                         entity_id: conceptId, payload: { parent_ids: desired },
                         base_revision: observed.revision,
                         depends_on: waitFor,
-                    }, null));
+                    }, { observed_parent_ids: observed.parent_ids.map(id => String(id).trim()) }));
                 });
         }
 
         /**
          * Delete a Concept, cancelling what was never sent.
          *
-         * A Concept this device had given to another as a PARENT counts as
-         * naming it: sending "put this under that" immediately before "delete
-         * that" asks the server to do work the next operation destroys, and
-         * would make the parent assignment fail.
+         * Another Concept's parent set that names it is kept and sent first
+         * (the delete handler's readiness barrier), so a refused deletion keeps
+         * every edge. A Concept never sent only leaves that set.
          */
         function deleteConcept(conceptId) {
             if (!isNonBlankString(conceptId)) {
@@ -3389,16 +3388,37 @@
                     const already = mine.find(r => r.operation === 'DELETE_CONCEPT');
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
-                    const creation = mine.find(r => r.operation === 'CREATE_CONCEPT');
+                    const own = mine.filter(r => r.entity_id === conceptId);
+                    const others = mine.filter(r => r.entity_id !== conceptId);
+                    const ownIds = own.map(r => r.op_id);
+                    const creation = own.find(r => r.operation === 'CREATE_CONCEPT');
                     if (creation && neverSent(creation) && mine.every(neverSent)) {
-                        for (const row of mine) {
+                        /* The server never hears of this Concept, so another
+                         * Concept's parent set only drops it. */
+                        const without = list => list.filter(id => id !== conceptId);
+                        for (const row of others) {
+                            const parentIds = without(row.payload.parent_ids);
+                            const base = row.local_context && row.local_context.observed_parent_ids;
+                            if (Array.isArray(base) && base.length === parentIds.length &&
+                                parentIds.every(id => base.indexOf(id) !== -1)) {
+                                await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                                continue;
+                            }
+                            await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                                payload: Object.assign({}, row.payload, { parent_ids: parentIds }),
+                                depends_on: (row.depends_on || []).filter(id => ownIds.indexOf(id) === -1),
+                            })));
+                        }
+                        for (const row of own) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
                         setResult(null);
                         return;
                     }
+                    /* Another Concept's parent set that names this one stays as
+                     * it is; the delete handler sends it first. */
                     const waitFor = [];
-                    for (const row of mine) {
+                    for (const row of own) {
                         if (neverSent(row) && row.operation !== 'CREATE_CONCEPT') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         } else {
