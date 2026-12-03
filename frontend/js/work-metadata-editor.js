@@ -649,7 +649,7 @@
             // even if a focus switch gave another Work the shared panel while
             // IndexedDB was resolving. Never paint or update the other panel.
             if (typeof root.prksCommitWorkMetaBaseline === 'function') {
-                root.prksCommitWorkMetaBaseline(ctx, workId, session, snapshot, Object.keys(changes));
+                root.prksCommitWorkMetaBaseline(ctx, workId, session, snapshot, Object.keys(snapshot));
             }
             if (!sessionOwned()) return;
             if (!live(ctx, state)) return;
