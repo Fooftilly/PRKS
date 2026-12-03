@@ -260,6 +260,10 @@ def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
         f"- Gate runs with a failure the map would not have run: **{len(misses)}**",
         f"- Failed gate runs whose failed tests are not all known: {len(incomplete)}",
     ]
+    refused = sum(1 for r in rows if str(r.get("status", "")).startswith("shadow report not downloaded"))
+    if refused:
+        lines.append(f"- Shadow reports GitHub did not let this run download: {refused} "
+                     "(the next daily run tries them again)")
     if compared:
         shown = "" if len(compared) <= _ROWS_SHOWN else f" (newest {_ROWS_SHOWN} of {len(compared)})"
         lines += ["", f"Compared runs{shown}:", "",
@@ -321,6 +325,11 @@ def report(client: sr.Client, rows: list[dict[str, Any]], days: int, run_url: st
     return f"#{number}: {len(rows)} gate runs, {new} new misses"
 
 
+def _reason(error: OSError) -> str:
+    code = getattr(error, "code", None)
+    return f"HTTP {code}" if isinstance(code, int) else type(error).__name__
+
+
 def collect(client: sr.Client, download: Download, days: int, now: dt.datetime) -> list[dict[str, Any]]:
     since = now - dt.timedelta(days=days)
     shadows = shadow_runs(client, since)
@@ -334,12 +343,15 @@ def collect(client: sr.Client, download: Download, days: int, now: dt.datetime) 
             except (ValueError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError) as error:
                 # One bad report (a pull request's code wrote it) never stops the others.
                 shadow = {"selection": None, "status": f"unreadable shadow report ({type(error).__name__})"}
+            except OSError as error:
+                # GitHub refuses artifact downloads when the account's egress is over its limit.
+                shadow = {"selection": None, "status": f"shadow report not downloaded ({_reason(error)})"}
         failed, complete = set(), True
         # Failure logs matter only when there is a selection to check them against.
         if run["conclusion"] == "failure" and shadow and shadow.get("selection") is not None:
             try:
                 failed, complete = gate_failures(client, download, int(run["id"]))
-            except (ValueError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError):
+            except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError):
                 failed, complete = set(), False
         rows.append(compare(run, shadow, failed, complete))
     return rows

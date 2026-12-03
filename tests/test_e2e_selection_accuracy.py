@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import email.message
 import io
 import json
 import re
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -230,6 +232,30 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"], "unreadable shadow report (ValueError)")
         # No selection to compare with: the gate's failure logs are not fetched.
         self.assertFalse(any("actions/runs/7/" in path for _m, path, _b in api.calls))
+
+    def test_a_refused_download_is_one_row_and_the_summary_counts_it(self):
+        api = _Api({
+            r"GET actions/workflows/e2e-selection-shadow\.yml/runs.*": {"workflow_runs": [
+                {"id": 50, "head_sha": "a" * 40}, {"id": 51, "head_sha": "b" * 40}]},
+            r"GET actions/workflows/e2e-gate\.yml/runs.*": {"workflow_runs": [
+                _run("failure"), {**_run("failure"), "id": 8, "head_sha": "b" * 40}]},
+            r"GET actions/runs/50/artifacts.*": {"artifacts": [{"id": 5, "name": "e2e-selection-shadow"}]},
+            r"GET actions/runs/51/artifacts.*": {"artifacts": [{"id": 6, "name": "e2e-selection-shadow"}]},
+            r"GET actions/runs/8/artifacts.*": {"artifacts": [_artifact(2, "e2e-shard-2-of-8-log")]},
+            r"GET actions/runs/8/jobs.*": {"jobs": [_job("E2E (2/8)", "failure")]},
+        })
+        refused = urllib.error.HTTPError("https://storage", 503, "Egress is over the account limit.",
+                                         email.message.Message(), None)
+
+        def download(artifact_id: int) -> bytes:
+            if artifact_id == 6:
+                return _zip("e2e-selection-shadow.json", _raw("subset", [A]))
+            raise refused
+
+        rows = acc.collect(api, download, 7, dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc))
+        self.assertEqual([(r["run_id"], r["status"]) for r in rows],
+                         [(7, "shadow report not downloaded (HTTP 503)"), (8, "failed, test IDs incomplete")])
+        self.assertIn("did not let this run download: 1", acc.summary_comment(rows, 7, "u"))
 
 
     def test_a_malformed_failure_log_is_one_incomplete_row(self):
