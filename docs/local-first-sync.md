@@ -1098,7 +1098,7 @@ so it cannot race a pending client request.
 ## The metadata editor: four durable groups, no online-only save
 
 The editor has no direct-PATCH mutation path left. Every user-editable Work
-metadata value belongs to exactly one bounded save:
+metadata value belongs to exactly one durable group:
 
 | Group | Fields | Operation |
 | --- | --- | --- |
@@ -1107,10 +1107,11 @@ metadata value belongs to exactly one bounded save:
 | **Bibliographic details** | `year`, `published_date`, `author_text`, `publisher`, `location`, `edition`, `journal`, `volume`, `issue`, `pages`, `isbn`, `doi`, `abstract`, `thumb_page`, `source_url` (non-video) | `SET_WORK_METADATA_FIELD` |
 | **Video source** (video Works) | the whole identity | `SET_WORK_SOURCE` |
 
-Each group saves only its own fields, read from the DOM, and reports only its
-own conflicts -- so a DOI conflict never tells the user their Status needs a
-decision. One button covering several groups would rebuild the mixed-atomicity
-contract 2D removed from the online save, inside the durable path.
+Each group is its own transaction and reports only its own conflicts, so a DOI
+conflict never tells the user their Status needs a decision. The editor's one
+**Save changes** writes each group with an unsaved edit in turn, one
+transaction per group; it never puts two groups in one transaction. The video
+source keeps its own Save.
 
 `submitWorkMetaEdit()` is gone. Its last version sent an EMPTY payload, which
 is what finishing the program looks like from the inside. A static test scans
