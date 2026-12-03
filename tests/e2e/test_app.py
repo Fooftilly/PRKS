@@ -568,6 +568,50 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         self.assertEqual(page.locator(".prks-tile--main .person-profile").count(), 0)
         self.assertGreater(page.locator(".prks-tile--secondary .person-profile").count(), 0)
 
+    def test_later_tab_save_does_not_overwrite_an_earlier_profile_save(self):
+        server, page_a, collector = self._start_app(seed_fn=seed_person_profile_draft_library)
+        person_id = server.ids["person_a"]
+        page_b = page_a.context.new_page()
+        for page in (page_a, page_b):
+            page.goto(server.origin + "/#/people/" + person_id)
+            page.locator("#panel-content button", has_text="Edit profile").wait_for()
+            _open_focused_person_editor(page, person_id)
+
+        def eventually(page, script, want):
+            deadline = time.time() + 15
+            got = None
+            while time.time() < deadline:
+                got = page.evaluate(script, person_id)
+                if got == want:
+                    return
+                page.wait_for_timeout(100)
+            self.fail("expected %r, last saw %r" % (want, got))
+
+        server_about = """async (id) => {
+            const res = await fetch('/api/persons/' + encodeURIComponent(id));
+            return (await res.json()).about;
+        }"""
+        about_state = """async (id) => {
+            const ops = await window.prksSync.store.listOperations();
+            const op = ops.find((row) => row.operation === 'SET_PERSON_METADATA_FIELD' &&
+                row.entity_id === id && row.payload.field === 'about' && row.status !== 'acknowledged');
+            return op ? op.status + ':' + op.payload.value : 'none';
+        }"""
+        try:
+            page_a.locator("#pd-about").fill("Saved first in tab A")
+            page_a.locator("#pd-save-btn").click()
+            eventually(page_a, server_about, "Saved first in tab A")
+            eventually(page_a, about_state, "none")
+            page_b.locator("#pd-about").fill("Older draft from tab B")
+            page_b.locator("#pd-save-btn").click()
+            eventually(page_b, about_state, "conflict:Older draft from tab B")
+            self.assertEqual(page_b.evaluate(server_about, person_id), "Saved first in tab A")
+        finally:
+            collector.console_errors[:] = [
+                error for error in collector.console_errors if "409 (Conflict)" not in error
+            ]
+            page_b.close()
+
     def test_focus_round_trip_and_cross_person_groups_use_independent_drafts(self):
         server, page, _collector = self._start_app(seed_fn=seed_person_profile_draft_library)
         person_a = server.ids["person_a"]
@@ -708,8 +752,8 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         hold_active = {"on": False}
 
         def hold_a_patch(route):
-            # The save's in-flight window is now the read of the revision base
-            # it measures against, not a canonical PATCH.
+            # The save's in-flight window is the revision base it measures
+            # against, pinned when Edit opens.
             req = route.request
             if (hold_active["on"]
                     and urlparse(req.url).path == "/api/persons/%s/metadata-state" % person_a):
@@ -720,27 +764,19 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         page.route("**/api/persons/**", hold_a_patch)
         try:
             _focus_workspace_tab(page, tab_a)
-            # Warm metadata-state before arming the save hold (route is already
-            # installed but hold_active is False, so the warm uses fallback).
-            with page.expect_response(
-                lambda r: (
-                    urlparse(r.url).path == "/api/persons/%s/metadata-state" % person_a
-                    and r.ok
-                ),
-                timeout=15000,
-            ):
-                _open_focused_person_editor(page, person_a)
-            page.locator("#pd-first-name").fill("Ada Background Saved")
             hold_active["on"] = True
+            _open_focused_person_editor(page, person_a)
+            page.locator("#pd-first-name").fill("Ada Background Saved")
             page.locator("#pd-save-btn").click()
             deadline = time.time() + 8
             while time.time() < deadline and not held:
                 page.wait_for_timeout(50)
-            self.assertTrue(held, "the profile save never read its revision base")
+            self.assertTrue(held, "the profile edit never read its revision base")
             _focus_workspace_tab(page, tab_b)
             page.locator(".person-sidebar-summary").wait_for()
             hold_active["on"] = False
-            held.pop().continue_()
+            _continue_held_routes(held)
+            held.clear()
             page.wait_for_function(
                 """id => {
                     const ctx = window.prksGetTabContext(id);

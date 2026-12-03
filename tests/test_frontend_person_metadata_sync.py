@@ -55,7 +55,10 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         store = (FRONTEND / 'local-store.js').read_text()
         at = store.index('function savePersonMetadataFields(')
         body = store[at: store.index('\n        function ', at + 10)]
-        self.assertIn('base_revision: observed.revision', body)
+        self.assertIn('base_revision: baseRevision', body)
+        self.assertIn('fieldWriteRevision(rows, existing, isFieldRow, desired, observed)', body)
+        # Another tab's unsent edit is never coalesced over (#689).
+        self.assertIn('assertShownUnsentEdit(existing, observed)', body)
         # And it is ordered behind an unsynchronized creation by the GENERIC
         # mechanism -- never by a rule private to this family.
         self.assertIn('personCreationDependency(', body)
@@ -79,26 +82,19 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
     def test_the_durable_path_is_the_only_one_the_editor_uses(self):
         """Online and offline are the same feature or they are two features."""
         people = (FRONTEND / 'components' / 'people.js').read_text()
-        at = people.index('async function savePersonProfile(')
-        body = people[at: at + 7000]
-        self.assertIn('prksSavePersonFieldsDurably(', body)
+        at = people.index('async function savePersonProfileDraft(')
+        body = people[at: people.index('\n}', at)]
+        self.assertIn('prksWriteDirtyPersonFields(', body)
+        self.assertIn('prksSavePersonFieldsDurably(', self.save_body())
         self.assertNotIn('prksPersonMutationBlocked', body,
                          'a connectivity guard would make this two features')
         self.assertNotIn('window.location.reload', body)
         self.assertNotIn('fetchPersonDetails(', body,
                          'a refetch as the completion condition would fail Save offline')
-        # After the durable write, ownership must use the live generation —
-        # a captured pre-await generation treats a same-Person remount as
-        # "left the route" and skips painting the just-saved values.
-        post = body[body.index('prksSavePersonGroupMemberships('):]
-        self.assertIn(
-            "prksTabContextOwnsEntityRoute(ctx, ctx.generation, 'person', personId, 'person')",
-            post,
-        )
-        self.assertNotIn(
-            "prksTabContextOwnsEntityRoute(ctx, generation, 'person', personId, 'person')",
-            post,
-        )
+        # After the durable write, ownership is the edit session, not a
+        # generation captured before the awaits.
+        post = body[body.index('prksSavePersonGroupIds('):]
+        self.assertIn('prksPersonEditSessionStill(ctx, personId, session)', post)
 
     def test_person_record_for_peeks_cache_before_read_through(self):
         """A post-save paint must not race the durable ACK on the wire.
@@ -126,7 +122,7 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         self.assertIn('prksPendingPersonCreates(', body)
         self.assertIn('if (!state) return null', body)
         save = self.save_body()
-        self.assertIn('if (!base) {', save)
+        self.assertIn('if (!pinned) {', save)
 
     def base_helper(self):
         source = (FRONTEND / 'person-metadata-state.js').read_text()
@@ -135,7 +131,8 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
 
     def save_body(self):
         people = (FRONTEND / 'components' / 'people.js').read_text()
-        return people[people.index('async function savePersonProfile('):][:9000]
+        at = people.index('async function prksWriteDirtyPersonFields(')
+        return people[at: people.index('\n}', at)]
 
     def test_the_base_is_the_acknowledged_record_not_the_one_on_screen(self):
         """Three concepts, and the editor must not collapse two of them.
@@ -151,10 +148,14 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         self.assertIn("prksOfflineReadEntity('person'", body,
                       'the acknowledged record comes from the cache, not from a caller')
         people = (FRONTEND / 'components' / 'people.js').read_text()
-        at = people.index('async function prksReadPersonProfileBase(')
+        at = people.index('async function prksReadPersonProfileEditPin(')
         reader = people[at: people.index('\n}', at)]
         self.assertNotIn("getEntity('person')", reader)
-        self.assertIn('prksAcknowledgedPersonBase(', reader)
+        self.assertIn('prksPinPersonProfileEditBase(', reader)
+        source = (FRONTEND / 'person-metadata-state.js').read_text()
+        at = source.index('async function pinPersonProfileEditBase(')
+        self.assertIn('acknowledgedPersonBase(personId, operations)',
+                      source[at: source.index('\n    }', at)])
 
     def test_a_pending_creation_is_its_own_construction_base(self):
         """Revision 0 is KNOWN for a Person the server has never heard of --
@@ -168,14 +169,21 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         conflicted field refuse the whole form -- destroying exactly the
         independence a per-field conflict unit exists to give."""
         save = self.save_body()
-        self.assertIn('prksDirtyPersonFields(personId, desired, base, operations)', save)
-        self.assertIn('if (Object.keys(changes).length) {', save)
-        source = (FRONTEND / 'person-metadata-state.js').read_text()
-        at = source.index('function dirtyPersonFields(')
-        body = source[at: source.index('\n    }', at)]
-        # Measured against what the form was SHOWING: the pending value where
-        # there is one, so an untouched field never looks dirty.
-        self.assertIn('pending.has(field) ? pending.get(field) : observed.value', body)
+        self.assertIn('pinnedEdits(pin.shown, desired, pinned)', save)
+        self.assertIn('if (!Object.keys(edits.changes).length)', save)
+
+    def test_the_base_is_pinned_when_the_edit_session_starts(self):
+        """#689: a base read at Save holds whatever another tab or device
+        stored meanwhile, so an older draft measured against it silently
+        replaces that save."""
+        people = (FRONTEND / 'components' / 'people.js').read_text()
+        at = people.index('function prksBindPersonProfileDraft(')
+        bind = people[at: people.index('\n}', at)]
+        self.assertIn('prksStartPersonProfileEditPin(ctx, id)', bind)
+        save = self.save_body()
+        self.assertIn('prksPersonProfileEditPin(ctx, personId, session)', save)
+        self.assertNotIn('prksAcknowledgedPersonBase(', save)
+        self.assertNotIn('prksPinPersonProfileEditBase(', save)
 
     def test_group_membership_stayed_out_of_the_profile_vocabulary(self):
         """A membership is a relationship, not a profile scalar.
@@ -188,7 +196,7 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         """
         self.assertNotIn('group_ids', person_metadata_rules.SYNCED_FIELDS)
         people = (FRONTEND / 'components' / 'people.js').read_text()
-        at = people.index('async function prksSavePersonGroupMemberships(')
+        at = people.index('async function prksSavePersonGroupIds(')
         body = people[at: people.index('\n}', at)]
         self.assertIn('prksSetPersonGroupMembership(', body, 'its own durable family')
         self.assertIn('added.concat(removed)', body, 'one intent per pair, not a replacement')

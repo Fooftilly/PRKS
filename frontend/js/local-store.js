@@ -2906,9 +2906,10 @@
                 for (const field of Object.keys(changes)) {
                     const desired = changes[field];
                     const observed = base[field];
-                    const existing = rows.find(r => r.operation === 'SET_PERSON_METADATA_FIELD' &&
+                    const isFieldRow = r => r.operation === 'SET_PERSON_METADATA_FIELD' &&
                         r.entity_type === 'person' && r.entity_id === personId &&
-                        r.payload.field === field && r.status !== STATUS_ACKNOWLEDGED);
+                        r.payload.field === field;
+                    const existing = rows.find(r => isFieldRow(r) && r.status !== STATUS_ACKNOWLEDGED);
                     if (existing) {
                         /* Only a NEVER SENT row may be rewritten. A retry after
                          * a lost response might already be ledgered, and a
@@ -2918,6 +2919,7 @@
                             throw localStoreError('scope_busy', 'This field is syncing or needs resolution.');
                         }
                         if (existing.payload.value === desired) { written.push(existing); continue; }
+                        assertShownUnsentEdit(existing, observed);
                         if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                         mutated = true;
@@ -2925,12 +2927,13 @@
                          * would commit that removal and skip the replacement. */
                         abandonUnownedWrite(stillOwns, true);
                     }
-                    if (desired === observed.value) continue;
+                    const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed);
+                    if (baseRevision === null) continue;
                     if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
                     written.push(await insertEnvelopeIn(request, {
                         operation: 'SET_PERSON_METADATA_FIELD', entity_type: 'person',
                         entity_id: personId, payload: { field, value: desired },
-                        base_revision: observed.revision,
+                        base_revision: baseRevision,
                         depends_on: createOp ? [createOp.op_id] : [],
                     }, null, stillOwns));
                     mutated = true;

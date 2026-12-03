@@ -160,7 +160,7 @@ class PersonGroupSyncFrontendTests(unittest.TestCase):
         self.assertNotIn('prksOfflineGuardMutation', groups)
         self.assertNotIn('prksPersonGroupMutationBlocked', groups)
         people = (FRONTEND / 'components' / 'people.js').read_text()
-        at = people.index('async function prksSavePersonGroupMemberships(')
+        at = people.index('async function prksSavePersonGroupIds(')
         membership = people[at: people.index('\n}', at)]
         self.assertNotIn('prksPersonMutationBlocked', membership)
         self.assertNotIn("prksPersonRuntimeState() !== 'online'", membership)

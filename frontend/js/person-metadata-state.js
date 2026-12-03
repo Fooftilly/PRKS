@@ -12,6 +12,9 @@
  */
 (function (root) {
     'use strict';
+    const reconcileCore = root.prksSyncReconcile ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./sync-reconcile.js') : null);
 
     const FIELDS = root.PRKS_LOCAL_PERSON_FIELDS || Object.freeze([
         'first_name', 'last_name', 'aliases', 'about', 'image_url',
@@ -237,37 +240,36 @@
         return person ? observedPersonFields(person, state) : null;
     }
 
+    /* This device's unsent edit per field: the value the form shows and the
+     * revision it was measured against. */
+    function pendingFieldBases(operations, personId) {
+        const out = {};
+        pendingFieldOps(operations, personId)
+            .slice()
+            .sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
+            .forEach(function (op) {
+                const field = op.payload && op.payload.field;
+                if (!isSupportedField(field)) return;
+                out[field] = {
+                    value: String((op.payload && op.payload.value) || ''),
+                    revision: op.base_revision,
+                    pendingOp: op.op_id,
+                };
+            });
+        return out;
+    }
+
     /**
-     * What the user actually changed, measured against what the form was
-     * SHOWING -- the pending value where there is one, the acknowledged value
-     * otherwise.
-     *
-     * Measuring against the acknowledged base alone would be wrong in both
-     * directions: a field still displaying an untouched pending value would
-     * look dirty on every save, and a field edited back to its server value
-     * would look unchanged and quietly leave its pending operation in place.
-     *
-     * Sending every field on every save is worse than merely wasteful. One
-     * field that is syncing or in conflict would refuse the entire form, so a
-     * single stuck biography would make the birth date uneditable -- which is
-     * exactly the independence the per-field conflict unit exists to give.
-     *
-     * `draft` is field -> the canonical desired string; the caller has already
-     * interpreted anything the form spells loosely, such as a date.
+     * The base a profile edit session saves against, pinned when Edit opens
+     * (#689). A base read at Save holds whatever another tab or device stored
+     * meanwhile, so an older draft measured against it would silently replace
+     * that save. `shown` is the stored form of every field the editor opened
+     * on. Null when the revisions cannot be read here.
      */
-    function dirtyPersonFields(personId, draft, base, operations) {
-        const changes = {};
-        if (!draft || !base) return changes;
-        const pending = pendingFieldValues(operations, personId);
-        FIELDS.forEach(function (field) {
-            if (!Object.prototype.hasOwnProperty.call(draft, field)) return;
-            const observed = base[field];
-            if (!observed || typeof observed.value !== 'string') return;
-            const shown = pending.has(field) ? pending.get(field) : observed.value;
-            const desired = String(draft[field] == null ? '' : draft[field]);
-            if (desired !== shown) changes[field] = desired;
-        });
-        return changes;
+    async function pinPersonProfileEditBase(personId, shown, operations) {
+        const read = await acknowledgedPersonBase(personId, operations);
+        if (!read) return null;
+        return reconcileCore.pinEditBase(shown, read, pendingFieldBases(operations, personId));
     }
 
     /* ---- the pending-name map ---- */
@@ -414,7 +416,7 @@
         prksObservedPersonFields: observedPersonFields,
         prksPendingPersonFieldValues: pendingFieldValues,
         prksAcknowledgedPersonBase: acknowledgedPersonBase,
-        prksDirtyPersonFields: dirtyPersonFields,
+        prksPinPersonProfileEditBase: pinPersonProfileEditBase,
         prksIsPersonMetadataStateShape: isPersonMetadataStateShape,
         prksReadPersonMetadataState: readPersonMetadataState,
         prksNewPersonMetadataState: newPersonMetadataState,

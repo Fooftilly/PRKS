@@ -21,6 +21,7 @@ const {
     runtimeForStore,
 } = require('./lib/ownership_flip.js');
 const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
+const reconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/sync-runtime.js');
 require('../../frontend/js/person-state.js');
 require('../../frontend/js/person-metadata-state.js');
@@ -42,6 +43,21 @@ function baseAt(revisions, values) {
         };
     });
     return base;
+}
+
+/* The base an editor that opened on this device's unsent edits passes. */
+async function ownedBase(store, personId, base) {
+    const out = Object.assign({}, base);
+    (await store.listOperations())
+        .filter(r => r.operation === 'SET_PERSON_METADATA_FIELD' && r.entity_id === personId &&
+            r.status !== 'acknowledged')
+        .forEach(function (r) {
+            const field = r.payload.field;
+            out[field] = Object.assign({}, out[field], {
+                revision: r.base_revision, pending: r.payload.value, pendingOp: r.op_id,
+            });
+        });
+    return out;
 }
 
 function fieldAck(op, revision) {
@@ -85,7 +101,7 @@ async function fieldsAreIndependent() {
             baseAt({ about: 4 })),
         e => e.prksLocalStoreCode === 'scope_busy');
     const other = await store.savePersonMetadataFields('P-1', { birth_date: '1815-12-11' },
-        baseAt({ birth_date: 9 }));
+        await ownedBase(store, 'P-1', baseAt({ birth_date: 9 })));
     assert.equal(other.length, 1, 'the rest of the form stays editable');
 }
 
@@ -93,7 +109,8 @@ async function fieldsAreIndependent() {
 async function repeatedEditsCoalesce() {
     const store = newStore();
     await store.savePersonMetadataFields('P-1', { about: 'First' }, baseAt());
-    await store.savePersonMetadataFields('P-1', { about: 'Second' }, baseAt());
+    await store.savePersonMetadataFields('P-1', { about: 'Second' },
+        await ownedBase(store, 'P-1', baseAt()));
     const rows = (await store.listOperations())
         .filter(r => r.operation === 'SET_PERSON_METADATA_FIELD');
     assert.equal(rows.length, 1, 'a never-sent row is rewritten, not stacked');
@@ -102,7 +119,8 @@ async function repeatedEditsCoalesce() {
     /* Edited back to what the server already holds. A -> B -> A is not two
      * changes, it is none -- and leaving an operation behind would send the
      * server a write it does not need and a revision it would advance. */
-    await store.savePersonMetadataFields('P-1', { about: '' }, baseAt());
+    await store.savePersonMetadataFields('P-1', { about: '' },
+        await ownedBase(store, 'P-1', baseAt()));
     assert.equal((await store.listOperations())
         .filter(r => r.operation === 'SET_PERSON_METADATA_FIELD').length, 0);
 }
@@ -266,7 +284,9 @@ async function observedBaseIsValueAndRevision() {
 /* What the caches hold. `acknowledgedPersonBase` reads them exactly the way
  * the application does -- through the ordinary read-through -- so a test can
  * drive the real helper instead of a second copy of its rules. */
+let stubbedPerson = null;
 function stubCaches(person, revisions) {
+    stubbedPerson = person;
     globalThis.prksOfflineReadEntity = async function (kind, id) {
         if (kind === 'person') {
             return { value: person && person.id === id ? person : null,
@@ -296,15 +316,40 @@ async function editorSession(store, personId, acknowledged) {
         acknowledged || { id: personId }, ops);
 }
 
-async function saveEditor(store, personId, typed) {
-    const operations = await store.listOperations();
-    const base = await globalThis.prksAcknowledgedPersonBase(personId, operations);
-    if (!base) return null;
-    const changes = globalThis.prksDirtyPersonFields(personId, typed, base, operations);
-    if (Object.keys(changes).length) {
-        await store.savePersonMetadataFields(personId, changes, base);
+/* Opens the editor: the form shows `record`, and the base is pinned now. */
+async function openEditor(store, personId, record) {
+    const shown = {};
+    globalThis.PRKS_PERSON_METADATA_FIELDS.forEach(function (name) {
+        shown[name] = String(record[name] == null ? '' : record[name]);
+    });
+    const pinned = await globalThis.prksPinPersonProfileEditBase(
+        personId, shown, await store.listOperations());
+    return { personId, shown, pinned };
+}
+
+/* Saves what the opened editor changed, measured against its pinned base. */
+async function saveOpened(store, editor, typed) {
+    if (!editor.pinned) return null;
+    const draft = {};
+    globalThis.PRKS_PERSON_METADATA_FIELDS.forEach(function (name) {
+        if (Object.prototype.hasOwnProperty.call(typed, name)) {
+            draft[name] = String(typed[name] == null ? '' : typed[name]);
+        }
+    });
+    const edits = reconcile.pinnedEdits(editor.shown, draft, editor.pinned);
+    if (edits.unknown.length) {
+        throw Object.assign(new Error('changed elsewhere'), { code: 'changed_elsewhere' });
     }
-    return changes;
+    if (Object.keys(edits.changes).length) {
+        await store.savePersonMetadataFields(editor.personId, edits.changes, edits.base);
+    }
+    return edits.changes;
+}
+
+/* Open and save with nothing in between. */
+async function saveEditor(store, personId, typed, shownRecord) {
+    const record = shownRecord || await editorSession(store, personId, stubbedPerson || { id: personId });
+    return saveOpened(store, await openEditor(store, personId, record), typed);
 }
 
 const fieldRows = async (store, personId, field) => (await store.listOperations())
@@ -415,11 +460,11 @@ async function aPendingCreationIsTheBaseForItsOwnEdits() {
     assert.equal(base.last_name.revision, 0, 'at revision 0 -- known, not assumed');
 
     const shown = globalThis.prksPendingPersonDetail(created);
-    assert.deepEqual(await saveEditor(store, personId, shown), {},
+    assert.deepEqual(await saveEditor(store, personId, shown, shown), {},
         'the creation form and the editor agree, so reopening changes nothing');
 
     const changed = await saveEditor(store, personId,
-        Object.assign({}, shown, { last_name: 'Byron' }));
+        Object.assign({}, shown, { last_name: 'Byron' }), shown);
     assert.deepEqual(Object.keys(changed), ['last_name']);
     const [edit] = await fieldRows(store, personId, 'last_name');
     assert.deepEqual(edit.depends_on, [created.op_id],
@@ -431,8 +476,63 @@ async function aPendingCreationIsTheBaseForItsOwnEdits() {
     // And reverting it cancels, against the construction base like any other.
     const back = await editorSession(store, personId, shown);
     assert.equal(back.last_name, 'Byron');
-    await saveEditor(store, personId, Object.assign({}, back, { last_name: 'Doe' }));
+    await saveEditor(store, personId, Object.assign({}, back, { last_name: 'Doe' }), back);
     assert.equal((await fieldRows(store, personId, 'last_name')).length, 0);
+}
+
+/* ---- a later Save never measures an older draft against a newer base (#689) ---- */
+async function aLaterSaveKeepsTheBaseItOpenedOn() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
+    stubCaches(cached, { about: 3 });
+    const tabA = await openEditor(store, 'P-1', cached);
+    const tabB = await openEditor(store, 'P-1', cached);
+    await saveOpened(store, tabA, { about: 'Text from A' });
+    const [fromA] = await fieldRows(store, 'P-1', 'about');
+    await store.updateOperationSyncState(fromA.op_id,
+        { status: 'acknowledged', server_revision: 4 });
+    stubCaches(Object.assign({}, cached, { about: 'Text from A' }), { about: 4 });
+
+    await saveOpened(store, tabB, { about: 'Text from B' });
+    const fromB = (await fieldRows(store, 'P-1', 'about')).find(r => r.status !== 'acknowledged');
+    assert.equal(fromB.base_revision, 3,
+        'B is measured against the revision it opened on, so the server refuses it as a conflict');
+}
+
+async function anotherTabsUnsentEditIsNeverReplaced() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
+    stubCaches(cached, { about: 3 });
+    const tabA = await openEditor(store, 'P-1', cached);
+    const tabB = await openEditor(store, 'P-1', cached);
+    await saveOpened(store, tabA, { about: 'Text from A' });
+    await assert.rejects(() => saveOpened(store, tabB, { about: 'Text from B' }),
+        e => e.prksLocalStoreCode === 'pending_elsewhere');
+    let rows = await fieldRows(store, 'P-1', 'about');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].payload.value, 'Text from A', 'A\'s unsent edit is kept');
+
+    // Reopened, B sees A's text, and replacing it is now a deliberate choice.
+    const reopened = await openEditor(store, 'P-1', await editorSession(store, 'P-1', cached));
+    assert.equal(reopened.shown.about, 'Text from A');
+    await saveOpened(store, reopened, { about: 'Text from B' });
+    rows = await fieldRows(store, 'P-1', 'about');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].payload.value, 'Text from B');
+    assert.equal(rows[0].base_revision, 3);
+}
+
+async function aFieldChangedBeforeThePinIsUnknown() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
+    stubCaches(Object.assign({}, cached, { about: 'Newer' }), { about: 4 });
+    // The form shows text older than the base the pin reads.
+    const editor = await openEditor(store, 'P-1', cached);
+    await assert.rejects(() => saveOpened(store, editor, { about: 'Mine' }),
+        e => e.code === 'changed_elsewhere');
+    assert.equal((await fieldRows(store, 'P-1', 'about')).length, 0);
+    assert.deepEqual(await saveOpened(store, editor, { last_name: 'Byron' }), { last_name: 'Byron' },
+        'an untouched field elsewhere does not block the rest of the form');
 }
 
 /* ---- an unknown field never reaches the queue ---- */
@@ -452,18 +552,19 @@ async function anOlderSessionCannotCommitAFieldDuringTheRead() {
     const base = baseAt();
     const seeded = await store.savePersonMetadataFields('P-1', { about: 'Kept' }, base);
     assert.equal(seeded.length, 1);
+    const owned = await ownedBase(store, 'P-1', base);
     const before = operationFingerprint(await store.listOperations());
     const session = { owned: true };
     loseOwnershipOnNextOperationsRead(idb, session);
     const written = await globalThis.prksSavePersonFieldsDurably(
-        'P-1', { about: 'Stolen' }, base, () => session.owned);
+        'P-1', { about: 'Stolen' }, owned, () => session.owned);
     assert.deepEqual(written, []);
     assert.equal(session.owned, false, 'ownership changed during the awaited read');
     assert.equal(operationFingerprint(await store.listOperations()), before,
         'the older session did not delete or replace the field operation');
 
     const live = await globalThis.prksSavePersonFieldsDurably(
-        'P-1', { about: 'Stolen' }, base, () => true);
+        'P-1', { about: 'Stolen' }, owned, () => true);
     assert.equal(live.length, 1);
     assert.equal(live[0].payload.value, 'Stolen', 'a session that still owns the edit still writes');
     await settle();
@@ -491,11 +592,12 @@ async function anOlderSessionCannotCommitAHalfAppliedFieldReplacement() {
     const base = baseAt();
     const seeded = await store.savePersonMetadataFields('P-1', { about: 'Old' }, base);
     assert.equal(seeded[0].payload.value, 'Old');
+    const owned = await ownedBase(store, 'P-1', base);
     const before = operationFingerprint(await store.listOperations());
     const duringDelete = { owned: true };
     loseOwnershipOnNextOperationsDelete(idb, duringDelete);
     const deleted = await globalThis.prksSavePersonFieldsDurably(
-        'P-1', { about: 'New' }, base, () => duringDelete.owned);
+        'P-1', { about: 'New' }, owned, () => duringDelete.owned);
     assert.deepEqual(deleted, []);
     assert.equal(duringDelete.owned, false, 'ownership changed during the delete');
     const afterDelete = await store.listOperations();
@@ -507,7 +609,7 @@ async function anOlderSessionCannotCommitAHalfAppliedFieldReplacement() {
     const duringInsert = { owned: true };
     loseOwnershipOnNextOperationsPut(idb, duringInsert);
     const inserted = await globalThis.prksSavePersonFieldsDurably(
-        'P-1', { about: 'New' }, base, () => duringInsert.owned);
+        'P-1', { about: 'New' }, owned, () => duringInsert.owned);
     assert.deepEqual(inserted, []);
     assert.equal(duringInsert.owned, false, 'ownership changed during the insert');
     const afterInsert = await store.listOperations();
@@ -574,6 +676,9 @@ async function main() {
     await revertingAFieldRemovesTheIntent();
     await oneBusyFieldNeverRefusesTheForm();
     await aPendingCreationIsTheBaseForItsOwnEdits();
+    await aLaterSaveKeepsTheBaseItOpenedOn();
+    await anotherTabsUnsentEditIsNeverReplaced();
+    await aFieldChangedBeforeThePinIsUnknown();
     await anOlderSessionCannotCommitAFieldDuringTheRead();
     await anOlderSessionCannotCommitAHalfAppliedFieldReplacement();
     await aCommittedFieldWriteStillNotifiesAfterTheEditorMovesOn();
