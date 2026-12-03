@@ -207,6 +207,29 @@ describe('overlapping switches', () => {
     expect(d.notices).toEqual(['Opened workspace “B”.'])
   })
 
+  it('gives the layout a fence that a later switch closes', async () => {
+    let fence: () => boolean = () => true
+    let release: (ok: boolean) => void = () => {}
+    let applies = 0
+    const d = deps({
+      read: async (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      apply: async (_next, _current, _committed, owned) => {
+        applies += 1
+        if (applies > 1) return true
+        fence = owned
+        return new Promise<boolean>((resolve) => { release = resolve })
+      },
+    })
+    const a = switchToNamedWorkspace('ws-aaaaaa', d)
+    await vi.waitFor(() => expect(applies).toBe(1))
+    expect(fence()).toBe(true)
+    const b = switchToNamedWorkspace('ws-bbbbbb', d)
+    expect(fence()).toBe(false)
+    release(false)
+    expect(await a).toEqual({ status: 'superseded' })
+    expect(await b).toEqual({ status: 'switched', skipped: [] })
+  })
+
   it('drops a pending switch when the open workspace is chosen again', async () => {
     let finishB: (routes: string[]) => void = () => {}
     const d = deps({

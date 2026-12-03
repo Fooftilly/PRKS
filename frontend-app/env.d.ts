@@ -80,6 +80,7 @@ interface PrksClassicGlobals {
     layout: import('./src/workspace/persisted').PersistedWorkspace,
     current?: () => boolean | Promise<boolean>,
     committed?: () => void,
+    owned?: () => boolean,
   ) => Promise<boolean>
   prksWorkspaceNotice?: (message: string) => void
   /** `ui.js`: whether any feature modal is open. */

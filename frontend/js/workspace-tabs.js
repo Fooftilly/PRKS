@@ -521,8 +521,9 @@
         }
 
         /* `current` answers whether the caller still wants this layout; a
-         * leave preflight can outlast the request that started it. */
-        function applyLayout(loaded, current, committed) {
+         * leave preflight can outlast the request that started it. `owned`
+         * answers it synchronously, right before the old tabs are destroyed. */
+        function applyLayout(loaded, current, committed, owned) {
             const next = layoutState(withFreshTabIds(loaded));
             if (!next) return Promise.resolve(false);
             const preflighted = Object.create(null);
@@ -573,6 +574,7 @@
 
             function commitNow() {
                 if (mountedAwaitingLeave().length) return preflightThenApply();
+                if (typeof owned === 'function' && !owned()) return false;
                 const oldIds = state.tabs.map(function (tab) {
                     return tab.id;
                 });
@@ -3308,12 +3310,12 @@
     }
 
     /** `committed` runs once the new layout replaces the old one, before its routes finish rendering. */
-    function prksWorkspaceApplyLayout(layout, current, committed) {
+    function prksWorkspaceApplyLayout(layout, current, committed, owned) {
         if (!productionReady || !production) return Promise.resolve(false);
         const valid =
             typeof root.prksValidateWorkspaceSnapshot === 'function' ? root.prksValidateWorkspaceSnapshot(layout) : null;
         if (!valid) return Promise.resolve(false);
-        return Promise.resolve(production.applyLayout(valid, current, committed)).catch(function () {
+        return Promise.resolve(production.applyLayout(valid, current, committed, owned)).catch(function () {
             return false;
         });
     }

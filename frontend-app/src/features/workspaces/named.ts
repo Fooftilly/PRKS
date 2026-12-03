@@ -67,7 +67,12 @@ export interface SwitchDeps {
    * `current` turns false once a later switch starts; the layout must not commit after that.
    * `committed` runs when the new layout replaces the old one, which can be well before routes render.
    */
-  readonly apply: (layout: PersistedWorkspace, current: () => Promise<boolean>, committed: () => void) => Promise<boolean>
+  readonly apply: (
+    layout: PersistedWorkspace,
+    current: () => Promise<boolean>,
+    committed: () => void,
+    owned: () => boolean,
+  ) => Promise<boolean>
   readonly notice: (message: string) => void
   readonly activeId: () => string | null
   /**
@@ -137,8 +142,8 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       ])
       return [...records, ...views]
     },
-    apply: async (layout, current, committed) =>
-      (await window.prksWorkspaceApplyLayout?.(layout, current, committed)) === true,
+    apply: async (layout, current, committed, owned) =>
+      (await window.prksWorkspaceApplyLayout?.(layout, current, committed, owned)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
     activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
     setActive: async (id, restore, checked) =>
@@ -329,9 +334,14 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
   }
   if (!current()) return { status: 'superseded' }
   let linking: Promise<boolean> | undefined
-  const applied = await deps.apply(next, committable, () => {
-    linking = settleActive(deps, record.id, checkedRevision(opened))
-  })
+  const applied = await deps.apply(
+    next,
+    committable,
+    () => {
+      linking = settleActive(deps, record.id, checkedRevision(opened))
+    },
+    current,
+  )
   if (!current()) return { status: 'superseded' }
   const linked = await (linking ?? settleActive(deps, applied ? record.id : undefined, checkedRevision(opened)))
   if (!applied && unsettled) {

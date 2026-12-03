@@ -919,6 +919,27 @@ async function run() {
     const clean = await lateHarness.ws.applyLayout(incoming, function () { return Promise.resolve(true); });
     assertEq('a clean tab after the record check lets the switch commit', clean, true);
 
+    /* A newer request made while the tabs are asked again owns the switch; the older one commits nothing. */
+    let owner = true;
+    let fenceAsked = 0;
+    const fenceHarness = makeRealPersistHarness({
+        hash: '#/folders',
+        canLeave: function () {
+            fenceAsked += 1;
+            if (fenceAsked === 2) owner = false;
+            return true;
+        },
+    });
+    const beforeFence = JSON.stringify(fenceHarness.ws.snapshot());
+    const fenced = await fenceHarness.ws.applyLayout(
+        incoming,
+        function () { return Promise.resolve(owner); },
+        undefined,
+        function () { return owner; }
+    );
+    assertEq('a switch superseded during the second leave check commits nothing', fenced, false);
+    assertEq('the superseded switch keeps the layout', JSON.stringify(fenceHarness.ws.snapshot()), beforeFence);
+
     /* A layout whose Main names the same Work still destroys the mounted PDF context. */
     const pdfRt = require(path.join(rootDir, 'frontend/js/pdf-work-runtime.js'));
     const realPending = global.prksHasPendingWorkAnnotationSync;
