@@ -43,7 +43,7 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   exactly what makes every other device's staleness check lie.
 - `GET /api/works/:id/metadata-state` is its own projection, cached as
   `work-metadata-state`. Do not move revisions onto the Work detail.
-- One Save is one IndexedDB transaction across every changed field. "Changed"
+- One group is one IndexedDB transaction across its changed fields. "Changed"
   is measured against what the form was SHOWING (pending value, else server
   value), not against the server base -- otherwise editing back to the server
   value strands the pending operation.

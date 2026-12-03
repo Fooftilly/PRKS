@@ -610,10 +610,12 @@ and it is applied on every Work detail render rather than only while editing.
 One renderer produces the bibliographic rows for both the first paint and the
 overlay repaint, so they cannot drift.
 
-**One Save, one transaction, however many fields it touched.** The user pressed
-a single button; durably storing three of their four edits and then reporting
-"Saved locally" is a lie that only surfaces later. Every field in one save
-commits together or none does.
+**One transaction per group, however many fields it touched.** Save writes
+each group that holds an edit, in form order. Every field of one group commits
+together or none does. A later group that fails keeps its own error and its
+unsaved draft, and an earlier group stays stored. Each group reports only its
+own result, so the editor never says "Saved locally" for a group it did not
+store.
 
 Only fields the user actually changed become operations, and "changed" is
 measured against what the form was **showing** -- the pending value if there is
