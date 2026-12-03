@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import build_frontend  # noqa: E402
+from scripts.ci.deploy_scope import image_sources  # noqa: E402
+
+
+def _stages(dockerfile: str) -> list[str]:
+    return re.split(r"(?m)^FROM ", dockerfile)[1:]
+
+
+class BuildFrontendTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.island = build_frontend.Island("demo", "tools/demo", ("frontend/vendor/demo", "frontend/js/demo.js"))
+        self._write("frontend/vendor/demo/demo.min.js", "lib")
+        self._write("frontend/vendor/demo/VERSION", "1.0.0\n")
+        self._write("frontend/js/demo.js", "model")
+        for rel in build_frontend.SHARED_OUTPUTS:
+            self._write(rel, rel)
+
+    def _write(self, rel: str, text: str) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def _run(self, fake_build) -> int:
+        with (
+            mock.patch.object(build_frontend, "ISLANDS", (self.island,)),
+            mock.patch.object(build_frontend, "build", side_effect=fake_build),
+            mock.patch.object(build_frontend.shutil, "which", return_value="/usr/bin/npm"),
+        ):
+            return build_frontend.main(["--root", str(self.root)])
+
+    def _rebuild(self, *, lib: str = "lib", extra: bool = False, skip_version: bool = False):
+        def fake(root: Path, island, npm: str) -> None:
+            self.assertFalse((root / "frontend/vendor/demo").exists())
+            self.assertFalse((root / "frontend/js/demo.js").exists())
+            self._write("frontend/vendor/demo/demo.min.js", lib)
+            if not skip_version:
+                self._write("frontend/vendor/demo/VERSION", "1.0.0\n")
+            self._write("frontend/js/demo.js", "model")
+            if extra:
+                self._write("frontend/vendor/demo/stray.map", "map")
+
+        return fake
+
+    def test_identical_rebuild_passes(self) -> None:
+        self.assertEqual(self._run(self._rebuild()), 0)
+
+    def test_changed_missing_or_extra_output_fails(self) -> None:
+        cases = {
+            "changed: frontend/vendor/demo/demo.min.js": {"lib": "other"},
+            "missing: frontend/vendor/demo/VERSION": {"skip_version": True},
+            "extra: frontend/vendor/demo/stray.map": {"extra": True},
+        }
+        for want, kwargs in cases.items():
+            with self.subTest(want=want), mock.patch("sys.stderr") as stderr:
+                self.setUp()
+                self.assertEqual(self._run(self._rebuild(**kwargs)), 1)
+                written = "".join(call.args[0] for call in stderr.write.call_args_list)
+                self.assertIn(want, written)
+
+    def test_shared_output_drift_fails(self) -> None:
+        def fake(root: Path, island, npm: str) -> None:
+            self._rebuild()(root, island, npm)
+            self._write("frontend/sw.js", "const DEPENDENCY_REVISION = 'new';")
+
+        with mock.patch("sys.stderr"):
+            self.assertEqual(self._run(fake), 1)
+
+    def test_npm_ci_runs_lifecycle_scripts_only_where_declared(self) -> None:
+        calls: list[list[str]] = []
+        with (
+            mock.patch.object(build_frontend.subprocess, "run", side_effect=lambda argv, **_: calls.append(argv)),
+            mock.patch("builtins.print"),
+        ):
+            for island in build_frontend.ISLANDS:
+                calls.clear()
+                build_frontend.build(self.root, island, "npm")
+                self.assertEqual(calls[0][:2], ["npm", "ci"])
+                self.assertEqual("--ignore-scripts" not in calls[0], island.name == "pdf-viewer")
+                self.assertEqual(any("guard" in argv for argv in calls), island.name == "pdf-viewer")
+
+    def test_islands_own_every_committed_vendor_folder_except_raw_vendors(self) -> None:
+        owned = {out for island in build_frontend.ISLANDS for out in island.outputs}
+        vendor = {
+            f"frontend/vendor/{path.name}" for path in (ROOT / "frontend" / "vendor").iterdir() if path.is_dir()
+        }
+        self.assertEqual(vendor - owned, {"frontend/vendor/csl", "frontend/vendor/inter"})
+        for rel in owned:
+            self.assertTrue((ROOT / rel).exists(), rel)
+
+
+class DockerfileFrontendBuildTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.stages = _stages(self.dockerfile)
+
+    def test_builder_rebuilds_and_compares_before_classic_bundling(self) -> None:
+        builder = next(stage for stage in self.stages if " AS frontend-builder" in stage.splitlines()[0])
+        self.assertLess(
+            builder.index("RUN python scripts/build_frontend.py"),
+            builder.index("scripts.build_classic_distribution"),
+        )
+        for source in ("frontend-app", "tools", "scripts/build_frontend.py", "scripts/dependency_gate.py"):
+            self.assertIn(source, image_sources(self.dockerfile))
+
+    def test_runtime_stage_has_no_node(self) -> None:
+        runtime = self.stages[-1]
+        self.assertNotIn("node-toolchain", runtime)
+        self.assertNotIn("npm", runtime)
+        self.assertIn("COPY --from=frontend-builder /build/dist/frontend ./frontend", runtime)
+
+    def test_build_context_carries_sources_but_not_node_modules(self) -> None:
+        ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("**/node_modules", ignored)
+        self.assertNotIn("frontend-app/", ignored)
+        self.assertNotIn("tools/", ignored)
+
+
+if __name__ == "__main__":
+    unittest.main()

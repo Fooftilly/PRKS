@@ -1,8 +1,19 @@
 # Frontend build outputs
 
-This page lists the frontend files in Git that a build writes, the build that writes each one, and the check that keeps it in step with its inputs. Issue #340 owns the plan to move these outputs out of Git.
+This page lists the frontend files in Git that a build writes, the build that writes each one, and the check that keeps it in step with its inputs. Issue #340 owns the plan to move these outputs out of Git after 1.0.
 
-Node and npm are build tools only. A PRKS runtime, including the Docker image, never runs them.
+Node and npm are build tools only. A PRKS runtime never runs them, and the Docker runtime image does not contain them.
+
+## Development assets and production build outputs
+
+| | Development assets | Production build outputs |
+| --- | --- | --- |
+| What | The committed outputs in Git | The same files, built again from the lockfiles in the Docker `frontend-builder` stage |
+| Used by | `python prks_app.py --testing`, the test suites, any run from a source checkout | The Docker image and every release |
+| Built by | A maintainer or agent, with the island build, before the commit | `scripts/build_frontend.py`, on every image build |
+| Rule | Must match a fresh build | Must match the committed outputs byte for byte, or the image build fails |
+
+A change to an island source or lockfile MUST commit the rebuilt outputs in the same pull request.
 
 ## Classes
 
@@ -18,7 +29,7 @@ Node and npm are build tools only. A PRKS runtime, including the Docker image, n
 | --- | --- | --- |
 | `frontend/vue/prks-vue.js`, `frontend/vue/BUILD-MANIFEST.json`, `frontend/vue/THIRD_PARTY_LICENSES.md`, `frontend-app/THIRD_PARTY_LICENSES.md` | `npm run build --prefix frontend-app` | `frontend-app/src/**`, `frontend-app/package-lock.json`, Vite configuration |
 | `frontend/js/workspace-model.js`, `work-route-projection.js`, `search-query-codec.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `route-model.js`, `sync-reconcile.js` | the same `frontend-app` build (`scripts/build-*.mjs`) | TypeScript entries under `frontend-app/src/` |
-| `frontend/vendor/dompurify/`, `easymde/`, `codemirror/`, `lucide/`, `citeproc/`, `swagger-ui/` | `npm run build --prefix tools/frontend-vendor` | `tools/frontend-vendor/package-lock.json` |
+| `frontend/vendor/dompurify/`, `easymde/`, `codemirror/`, `lucide/`, `citeproc/`, `idb/`, `swagger-ui/` | `npm run build --prefix tools/frontend-vendor` | `tools/frontend-vendor/package-lock.json` |
 | `frontend/vendor/cytoscape/` | `npm run build --prefix tools/research-graph` | `tools/research-graph/package-lock.json` |
 | `frontend/vendor/prks-pdf-viewer/` | `npm run build --prefix tools/pdf-viewer`, then `npm run guard` | `tools/pdf-viewer/package-lock.json`, `tools/pdf-viewer/src/**`, `tools/pdf-viewer/patches/**` |
 | `frontend/vendor/DEPENDENCY-MANIFEST.json`, the `DEPENDENCY_REVISION` line of `frontend/sw.js` | every build above, through `scripts/dependency_gate.py` | all files under `frontend/vendor/` and `frontend/vue/` |
@@ -31,16 +42,17 @@ Node and npm are build tools only. A PRKS runtime, including the Docker image, n
 | --- | --- |
 | `frontend/vendor/csl/` | Citation styles and the en-US locale come from the CSL styles and locales repositories at a pinned commit. They have no npm package. |
 | `frontend/vendor/inter/` | The npm package changes the CSS and `woff2` file names that `inter.css` refers to. |
-| `frontend/vendor/idb/` | The UMD file of `idb` 8.0.3. Dependabot does not watch it. |
 
 `tools/frontend-vendor/README.md` gives the update steps for each raw vendor.
 
 ## Checks
 
+- **Image builds:** `scripts/build_frontend.py` removes the outputs of all four islands, runs `npm ci` and each build, and fails on any missing, extra or changed file. `Deployment validation gate` (required) builds the image for every pull request that changes `frontend/`, `frontend-app/`, `tools/` or the Dockerfile.
 - **Pull requests:** `Vue typecheck, test, and build` (required) runs the `frontend-app` build and fails when a committed output differs.
-- **Every unit run:** `scripts/dependency_gate.py --repo` checks the vendor versions against the lockfiles, the hashes in `DEPENDENCY-MANIFEST.json` and the service worker revision.
-- **No CI job rebuilds `tools/frontend-vendor`, `tools/research-graph` or `tools/pdf-viewer`.** The dependency gate checks their recorded versions and hashes, not a rebuild. On 2026-12-03 all three islands and `frontend-app` rebuilt from their lockfiles with no change to any committed file (Node 22.23).
+- **Every unit run:** `scripts/dependency_gate.py --repo` checks the vendor versions against the lockfiles, the hashes in `DEPENDENCY-MANIFEST.json` and the service worker revision. It also checks that the Dockerfile's Node image is inside the `frontend-app` `engines` range.
+
+`python scripts/build_frontend.py` runs the same check on a checkout. `--island NAME` limits it to one island.
 
 ## Release build
 
-The Dockerfile's `frontend-builder` stage reads the committed `frontend/` tree. It builds the classic script bundles with Python only (`docs/classic-script-distribution.md`). The runtime stage copies the result. The release workflow builds that image once and tests it (`docs/releases.md`).
+The Dockerfile's `frontend-builder` stage copies Node and npm from a digest-pinned `node` image. It runs `scripts/build_frontend.py`, which needs the npm registry. It then builds the classic script bundles from the fresh files (`docs/classic-script-distribution.md`). The runtime stage copies only the result, so the image has no Node or npm. The release workflow builds that image once, checks that it has no Node or npm, and tests it (`docs/releases.md`).

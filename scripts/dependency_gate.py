@@ -164,6 +164,12 @@ _INVENTORY_STRUCTURAL_NAMES = frozenset(
 _DOCKER_FROM_PYTHON_RE = re.compile(
     r"(?im)^\s*FROM\s+(?:--\S+\s+)*python:(\d+)\.(\d+)(?:[^\s]*)?"
 )
+# `FROM node:X.Y.Z…` builder image tag.
+_DOCKER_FROM_NODE_RE = re.compile(
+    r"(?im)^\s*FROM\s+(?:--\S+\s+)*node:(\d+)\.(\d+)\.(\d+)(?:[^\s]*)?"
+)
+_DOCKER_FROM_NODE_ANY_RE = re.compile(r"(?im)^\s*FROM\s+(?:--\S+\s+)*node[:@]")
+_NODE_ENGINES_RE = re.compile(r"\A>=(\d+)\.(\d+)\.(\d+) <(\d+)\Z")
 # Every `FROM <image> [AS <stage>]` line; group 1 is the image reference.
 _DOCKER_FROM_RE = re.compile(r"(?im)^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?")
 _DOCKER_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}\Z")
@@ -1151,8 +1157,36 @@ def derived_dockerfile_inventory_names(repo_root: Path | None = None) -> set[str
     names: set[str] = set()
     if dockerfile_python_base_version(text) is not None:
         names.add("python-base-image")
+    if _DOCKER_FROM_NODE_ANY_RE.search(text):
+        names.add("node-build-image")
     names.update(dockerfile_apt_packages(text))
     return names
+
+
+def validate_dockerfile_node(root: Path, text: str) -> GateResult:
+    """Every ``FROM node:`` tag is an exact version inside frontend-app's engines range."""
+    result = GateResult(ok=True)
+    path = str(root / "Dockerfile")
+    if not _DOCKER_FROM_NODE_ANY_RE.search(text):
+        return result
+    engines = (load_json(root / "frontend-app" / "package.json").get("engines") or {}).get("node", "")
+    bounds = _NODE_ENGINES_RE.match(engines)
+    if not bounds:
+        result.fail("node_engines_format", f"frontend-app engines.node {engines!r} is not '>=X.Y.Z <M'", path)
+        return result
+    low = tuple(int(part) for part in bounds.groups()[:3])
+    high = int(bounds.group(4))
+    tags = [tuple(int(part) for part in m.groups()) for m in _DOCKER_FROM_NODE_RE.finditer(text)]
+    if len(tags) != len(_DOCKER_FROM_NODE_ANY_RE.findall(text)):
+        result.fail("dockerfile_node_tag", "Dockerfile FROM node: must name an exact X.Y.Z version", path)
+    for tag in tags:
+        if not (low <= tag and tag[0] < high):
+            result.fail(
+                "dockerfile_node_version",
+                f"Dockerfile FROM node:{'.'.join(map(str, tag))} is outside frontend-app engines {engines}",
+                path,
+            )
+    return result
 
 
 def validate_dockerfile(repo_root: Path | None = None) -> GateResult:
@@ -1204,6 +1238,8 @@ def validate_dockerfile(repo_root: Path | None = None) -> GateResult:
             f"Dockerfile FROM {image} has no @sha256: digest pin",
             str(path),
         )
+
+    result.extend(validate_dockerfile_node(root, text))
 
     if not inv_path.is_file():
         return result
@@ -1472,6 +1508,9 @@ def validate_inventory(repo_root: Path | None = None) -> GateResult:
                     "inventory_bad_manifest",
                     f"{dep.get('name')}: manifest {manifest} missing",
                 )
+        lockfile = dep.get("lockfile")
+        if lockfile and not (root / lockfile).is_file():
+            result.fail("inventory_bad_lockfile", f"{dep.get('name')}: lockfile {lockfile} missing")
     return result
 
 

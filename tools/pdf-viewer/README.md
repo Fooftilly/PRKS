@@ -1,6 +1,6 @@
 # PRKS PDF viewer
 
-Maintainer-only Node island. Application runtime and Docker serve the files already in `frontend/vendor/prks-pdf-viewer/`. Do not run npm in the container.
+Node island for `frontend/vendor/prks-pdf-viewer/`. The Docker builder stage rebuilds these files through `scripts/build_frontend.py`. The runtime image has no Node or npm.
 
 Rebuild:
 

@@ -252,6 +252,7 @@ assert.throws(() => renderLicenseInventory(source, pkg, future), /Unreviewed SPD
             "!THIRD_PARTY_NOTICES.md",
             "!frontend/vue/THIRD_PARTY_LICENSES.md",
             "!frontend/vendor/prks-pdf-viewer/THIRD_PARTY.md",
+            "!frontend-app/THIRD_PARTY_LICENSES.md",
         ):
             self.assertIn(exception, dockerignore)
     def test_vendor_notices_remain_present(self):

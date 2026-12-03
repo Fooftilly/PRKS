@@ -1,0 +1,157 @@
+"""Build the committed frontend outputs from their lockfiles and compare them.
+
+For each npm island this script removes the outputs the island owns, runs
+``npm ci`` and the island build, and then requires every output file to be
+byte-identical to the file that was there before. A missing, extra or
+changed file fails the run.
+
+The Docker ``frontend-builder`` stage runs it, so a release image serves
+freshly built files that also match Git. Maintainers can run it locally.
+
+Usage::
+
+    python scripts/build_frontend.py [--island NAME ...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+_FRONTEND_APP_JS = tuple(
+    f"frontend/js/{name}.js"
+    for name in (
+        "workspace-model",
+        "work-route-projection",
+        "search-query-codec",
+        "tab-leave",
+        "owner-resource",
+        "editor-recovery",
+        "route-model",
+        "sync-reconcile",
+    )
+)
+
+
+@dataclass(frozen=True)
+class Island:
+    name: str
+    directory: str
+    outputs: tuple[str, ...]
+    lifecycle_scripts: bool = False
+    guard: bool = False
+
+
+ISLANDS = (
+    Island(
+        "frontend-vendor",
+        "tools/frontend-vendor",
+        tuple(
+            f"frontend/vendor/{name}"
+            for name in ("dompurify", "easymde", "codemirror", "lucide", "citeproc", "idb", "swagger-ui")
+        ),
+    ),
+    Island("research-graph", "tools/research-graph", ("frontend/vendor/cytoscape",)),
+    # EmbedPDF applies the reviewed patches in its postinstall script.
+    Island(
+        "pdf-viewer",
+        "tools/pdf-viewer",
+        ("frontend/vendor/prks-pdf-viewer",),
+        lifecycle_scripts=True,
+        guard=True,
+    ),
+    Island("frontend-app", "frontend-app", ("frontend/vue", *_FRONTEND_APP_JS)),
+)
+
+# Every island build rewrites these, but they also hold hand-written text, so
+# they are compared and never removed.
+SHARED_OUTPUTS = (
+    "frontend/vendor/DEPENDENCY-MANIFEST.json",
+    "frontend/sw.js",
+    "frontend-app/THIRD_PARTY_LICENSES.md",
+)
+
+
+def _files(root: Path, rel: str) -> dict[str, str]:
+    path = root / rel
+    if path.is_file():
+        return {rel: hashlib.sha256(path.read_bytes()).hexdigest()}
+    found: dict[str, str] = {}
+    if path.is_dir():
+        for child in sorted(path.rglob("*")):
+            if child.is_file():
+                found[child.relative_to(root).as_posix()] = hashlib.sha256(child.read_bytes()).hexdigest()
+    return found
+
+
+def snapshot(root: Path, islands: tuple[Island, ...]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for rel in (*(out for island in islands for out in island.outputs), *SHARED_OUTPUTS):
+        found.update(_files(root, rel))
+    return found
+
+
+def differences(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    lines = [f"missing: {path}" for path in sorted(before.keys() - after.keys())]
+    lines += [f"extra: {path}" for path in sorted(after.keys() - before.keys())]
+    lines += [f"changed: {path}" for path in sorted(before.keys() & after.keys()) if before[path] != after[path]]
+    return lines
+
+
+def remove_outputs(root: Path, island: Island) -> None:
+    for rel in island.outputs:
+        path = root / rel
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
+
+
+def build(root: Path, island: Island, npm: str) -> None:
+    prefix = str(root / island.directory)
+    install = [npm, "ci", "--no-audit", "--no-fund", "--prefix", prefix]
+    if not island.lifecycle_scripts:
+        install.insert(2, "--ignore-scripts")
+    steps = [install, [npm, "run", "build", "--prefix", prefix]]
+    if island.guard:
+        steps.append([npm, "run", "guard", "--prefix", prefix])
+    for argv in steps:
+        print("+", " ".join(argv[:-2] + [island.directory]), flush=True)
+        subprocess.run(argv, cwd=root, check=True)  # nosec B603 - fixed argv
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--island", action="append", choices=[island.name for island in ISLANDS])
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    islands = tuple(island for island in ISLANDS if not args.island or island.name in args.island)
+    npm = shutil.which("npm")
+    if npm is None:
+        print("npm is not on PATH", file=sys.stderr)
+        return 2
+
+    before = snapshot(root, islands)
+    for island in islands:
+        remove_outputs(root, island)
+        build(root, island, npm)
+    diff = differences(before, snapshot(root, islands))
+    if diff:
+        print("Fresh frontend build differs from the committed outputs:", file=sys.stderr)
+        for line in diff:
+            print(f"  {line}", file=sys.stderr)
+        return 1
+    print(f"Fresh frontend build matches {len(before)} committed files.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

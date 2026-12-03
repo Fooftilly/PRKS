@@ -1,6 +1,6 @@
-# Maintainer-only ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, idb, Swagger UI).
+# Ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, idb, Swagger UI).
 
-Not used at PRKS application runtime. Docker does not run npm.
+Not used at PRKS application runtime. The Docker builder stage runs this build through `scripts/build_frontend.py`. The runtime image has no Node or npm.
 
 ```bash
 cd tools/frontend-vendor

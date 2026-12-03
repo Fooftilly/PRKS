@@ -18,7 +18,7 @@ The application must not silently install or upgrade packages at runtime.
 
 The shipped shell still loads legacy JavaScript plus vendored frontend assets and a vendored/custom PDF viewer. Vendored code must be treated as a tracked dependency rather than an invisible copy.
 
-The Vue 3 application source lives in `frontend-app/` (its own `package.json` and lockfile), including `@tanstack/vue-query` for disposable server state and `@vueuse/core` for selective generic browser lifecycle helpers. `openapi-typescript` is a build-time types generator only: it writes committed compile-time transport types from checked-in OpenAPI artifacts and is not part of `prks-vue.js`. `npm run build` writes the committed runtime bundle `frontend/vue/prks-vue.js`, with component CSS inlined into that file. Node `>=24.15.0 <25` stays a maintainer/build-time tool; the Python application serves that file and does not install npm packages.
+The Vue 3 application source lives in `frontend-app/` (its own `package.json` and lockfile), including `@tanstack/vue-query` for disposable server state and `@vueuse/core` for selective generic browser lifecycle helpers. `openapi-typescript` is a build-time types generator only: it writes committed compile-time transport types from checked-in OpenAPI artifacts and is not part of `prks-vue.js`. `npm run build` writes the committed runtime bundle `frontend/vue/prks-vue.js`, with component CSS inlined into that file. Node `>=24.15.0 <25` is a build-time tool; the Python application serves that file and does not install npm packages. The Docker builder stage rebuilds every committed frontend output from its lockfile and fails when a file differs from Git. The runtime image has no Node or npm ([Frontend build outputs](https://github.com/Fooftilly/PRKS/blob/master/docs/frontend-build-outputs.md)).
 
 `dependency-inventory.json` records dependency inventory used by the repository's dependency checks.
 
@@ -82,6 +82,8 @@ follow-up PR that adds the rebuild, and revert a breaking major there while addi
 an `ignore` rule for it in `.github/dependabot.yml` until it is migrated.
 The `Dockerfile` pins its base images by digest; Dependabot moves the digest when
 the tag gets a new image, and the dependency gate fails on a `FROM` without one.
+The gate also fails when the Node builder image is outside the `frontend-app`
+`engines` range.
 When the batch touches several npm islands, rebuild each one: the gate run at
 the end of each refresh reports the islands not yet rebuilt, so only the last
 refresh is expected to pass.

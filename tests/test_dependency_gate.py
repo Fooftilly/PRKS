@@ -38,6 +38,7 @@ from scripts.dependency_gate import (
     dockerfile_apt_packages,
     dockerfile_python_base_version,
     dockerfile_python_versions,
+    derived_dockerfile_inventory_names,
     run_repo_gate,
     validate_dockerfile,
     validate_inventory,
@@ -1171,6 +1172,15 @@ class InventoryCoverageTests(unittest.TestCase):
         declared = {d["name"] for d in inv["dependencies"]}
         self.assertEqual(declared, derived_inventory_names(_PROJECT))
 
+    def test_runtime_pins_name_the_hashed_image_lock(self):
+        inv = json.loads((_PROJECT / "dependency-inventory.json").read_text(encoding="utf-8"))
+        for dep in inv["dependencies"]:
+            if dep["manifest"] == "requirements.txt":
+                with self.subTest(name=dep["name"]):
+                    self.assertEqual(dep["lockfile"], "requirements-lock.txt")
+            if dep["lockfile"]:
+                self.assertTrue((_PROJECT / dep["lockfile"]).is_file(), dep["name"])
+
     def test_missing_inventory_entry_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1369,6 +1379,32 @@ class DockerfileConsistencyTests(unittest.TestCase):
                 ),
                 result.issues,
             )
+
+    def _node_root(self, root: Path, dockerfile: str) -> None:
+        app = root / "frontend-app"
+        app.mkdir()
+        (app / "package.json").write_text(
+            json.dumps({"engines": {"node": ">=24.15.0 <25"}}), encoding="utf-8"
+        )
+        (root / "Dockerfile").write_text(
+            dockerfile + "FROM python:3.14-slim AS frontend-builder\nFROM python:3.14-slim\n",
+            encoding="utf-8",
+        )
+
+    def test_node_builder_image_must_satisfy_frontend_engines(self):
+        cases = {
+            "FROM node:24.22.3-trixie-slim AS node-toolchain\n": set(),
+            "FROM node:24.14.9-trixie-slim AS node-toolchain\n": {"dockerfile_node_version"},
+            "FROM node:25.0.0-trixie-slim AS node-toolchain\n": {"dockerfile_node_version"},
+            "FROM node:24-trixie-slim AS node-toolchain\n": {"dockerfile_node_tag"},
+        }
+        for line, want in cases.items():
+            with self.subTest(line=line), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._node_root(root, line)
+                codes = {i.code for i in validate_dockerfile(root).issues} - {"dockerfile_base_digest"}
+                self.assertEqual(codes, want)
+                self.assertIn("node-build-image", derived_dockerfile_inventory_names(root))
 
     def test_ci_python_matches_minimum_and_image(self):
         need = python_min_version(_PROJECT)[:2]

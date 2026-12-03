@@ -97,7 +97,8 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
-  # Keep the Python base image in the root Dockerfile visible to Dependabot.
+  # Keep the Python base image and the Node builder image in the root
+  # Dockerfile visible to Dependabot.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
@@ -108,9 +109,12 @@ updates:
       default-days: 7
     # Python 3.15 has no onnxruntime wheel (needed by PyMuPDF), and the
     # image's Python must match CI's python-version pins.
+    # The Node builder must stay inside frontend-app's engines range.
     ignore:
       - dependency-name: "python"
         versions: [">= 3.15"]
+      - dependency-name: "node"
+        versions: [">= 25"]
 
   # Keep GitHub Actions used by CI and security workflows current.
   - package-ecosystem: "github-actions"
