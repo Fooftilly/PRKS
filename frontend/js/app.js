@@ -115,6 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksConnectivityIndicator();
     initPrksPdfLastPageVisibilityFlush();
     initPrksConceptDetailReturnRefresh();
+    initPrksRefusedRenameRepaint();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -364,6 +365,30 @@ function initPrksConceptDetailReturnRefresh() {
     };
     document.addEventListener('visibilitychange', schedule);
     window.addEventListener('focus', schedule);
+}
+
+/**
+ * A refused rename stops naming its Concept or Group (#661). A detail page
+ * that showed the refused name repaints with the name the server kept.
+ */
+function initPrksRefusedRenameRepaint() {
+    if (window.__prksRefusedRenameRepaintBound) return;
+    if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
+    window.__prksRefusedRenameRepaintBound = true;
+    prksSync.subscribe(function (event) {
+        const op = event && event.refused;
+        if (!op || typeof prksRefusedRename !== 'function' || !prksRefusedRename(op)) return;
+        if (typeof prksForEachMountedTabContext !== 'function') return;
+        prksForEachMountedTabContext(function (ctx) {
+            if (op.operation === 'SET_CONCEPT_IDENTITY') {
+                const route = ctx.lastResolvedRoute || ctx.route;
+                if (route && route.name === 'concept-detail' && route.params &&
+                    route.params.conceptId === op.entity_id) void prksReloadConceptDetail(ctx);
+            } else if (typeof prksRerenderPersonGroupDetail === 'function') {
+                void prksRerenderPersonGroupDetail(ctx, op.entity_id);
+            }
+        });
+    });
 }
 
 /** Whether unsettled Concept parent edits require names from the catalogue. */

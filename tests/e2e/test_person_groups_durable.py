@@ -267,6 +267,40 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.settled(page)
         self.assertIn('Renamed Offline', self.groups_in_db(server))
 
+    def test_a_rename_to_a_taken_name_says_so_and_the_next_rename_lands(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        self.create_group(page, 'Taken Group')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+
+        notice = page.locator('[data-prks-role="refused-change"]')
+        notice.wait_for()
+        self.assertIn('Taken Group', notice.inner_text())
+        o._wait_content_contains(page, PERSON_GROUP_NAME, timeout=30000)
+        self.open_editor(page)
+        self.assertEqual(page.locator('#gd-name').input_value(), PERSON_GROUP_NAME,
+                         'the editor opens on the name the server kept')
+        page.locator('#gd-name').fill('Renamed After Refusal')
+        self.save_editor(page)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the next rename never landed')
+        self.assertIn('Renamed After Refusal', self.groups_in_db(server))
+        notice.wait_for(state='detached')
+
     def test_a_rename_taken_back_before_it_is_sent_leaves_no_intent(self):
         """A -> B -> A is not two changes, it is none -- and that can only be
         got right by measuring against the ACKNOWLEDGED name rather than the

@@ -7,6 +7,7 @@ export interface RefusedOperation {
   readonly entity_id: string
   readonly status: string
   readonly payload?: Readonly<Record<string, unknown>> | null
+  readonly server_result?: Readonly<Record<string, unknown>> | null
 }
 
 interface Family {
@@ -18,6 +19,8 @@ interface Family {
   readonly detail?: readonly [string, string]
   /** A detail page also shows refused creates placed inside it. */
   readonly nests?: boolean
+  /** The operation whose refused renames the pages show. */
+  readonly rename?: string
 }
 
 const FAMILIES: readonly Family[] = [
@@ -29,19 +32,36 @@ const FAMILIES: readonly Family[] = [
     index: ['people-groups'],
     detail: ['person-group-detail', 'groupId'],
     nests: true,
+    rename: 'SET_PERSON_GROUP_FIELD',
   },
   { create: 'CREATE_PLAYLIST', remove: 'DELETE_PLAYLIST', index: ['playlists'], detail: ['playlist-detail', 'playlistId'] },
   { create: 'CREATE_TAG', remove: 'DELETE_TAG', index: ['tags'] },
-  { create: 'CREATE_CONCEPT', remove: 'DELETE_CONCEPT', index: ['concepts'], detail: ['concept-detail', 'conceptId'] },
+  {
+    create: 'CREATE_CONCEPT',
+    remove: 'DELETE_CONCEPT',
+    index: ['concepts'],
+    detail: ['concept-detail', 'conceptId'],
+    rename: 'SET_CONCEPT_IDENTITY',
+  },
   { create: 'CREATE_POSITION', remove: 'DELETE_POSITION', index: ['positions'], detail: ['position-detail', 'positionId'] },
   { create: 'CREATE_ARGUMENT', remove: 'DELETE_ARGUMENT', index: ['arguments'], detail: ['argument-detail', 'argumentId'] },
 ]
 
+function windowRefusedRename(op: RefusedOperation): boolean {
+  const rule = typeof window === 'undefined' ? undefined : window.prksRefusedRename
+  return typeof rule === 'function' && rule(op)
+}
+
 /**
- * The refused creates and deletes a page must name: those of the family the
- * route lists, or of the one entity it shows. Order is the queue's order.
+ * The refused creates, deletes and renames a page must name: those of the
+ * family the route lists, or of the one entity it shows. Order is the queue's
+ * order.
  */
-export function refusedForRoute(hash: string, operations: readonly RefusedOperation[]): RefusedOperation[] {
+export function refusedForRoute(
+  hash: string,
+  operations: readonly RefusedOperation[],
+  refusedRename: (op: RefusedOperation) => boolean = windowRefusedRename,
+): RefusedOperation[] {
   const route = parseRoute(hash)
   const family = FAMILIES.find((f) => f.index.includes(route.name) || f.detail?.[0] === route.name)
   if (!family) return []
@@ -49,7 +69,8 @@ export function refusedForRoute(hash: string, operations: readonly RefusedOperat
   const id = family.detail?.[0] === route.name ? String(params[family.detail[1]] ?? '') : null
   return operations.filter((op) => {
     if (!op || op.status !== 'conflict') return false
-    if (op.operation !== family.create && op.operation !== family.remove) return false
+    const rename = op.operation === family.rename && refusedRename(op)
+    if (op.operation !== family.create && op.operation !== family.remove && !rename) return false
     if (id === null || op.entity_id === id) return true
     return !!family.nests && op.operation === family.create && op.payload?.parent_id === id
   })

@@ -404,6 +404,7 @@ interface PrksClassicGlobals {
     store?: { listOperations?: () => Promise<unknown> }
   }
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
+  prksRefusedRename?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
   prksCreateConceptFlow?: (
     initialName?: string,

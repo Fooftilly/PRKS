@@ -124,6 +124,29 @@ async function reopenedOn(store, base, field) {
         { pending: row.payload.value, pendingOp: row.op_id }) });
 }
 
+async function aRefusedRenameNamesNothingAndTheNextRenameReplacesIt() {
+    const store = newStore();
+    const base = baseAt({ name: 4 }, { name: "Analysts" });
+    const [refused] = await store.savePersonGroupFields("PG-1", { name: "Engineers" }, base);
+    await store.updateOperationSyncState(refused.op_id,
+        { status: "conflict", server_result: { code: "NAME_TAKEN" } });
+    let ops = await store.listOperations();
+    const groups = globalThis.prksEffectivePersonGroups([{ id: "PG-1", name: "Analysts" }], ops);
+    assert.equal(groups[0].name, "Analysts", "the server kept the old name, so PRKS shows it");
+    assert.equal(globalThis.prksPendingPersonGroupNames(ops).size, 0, "chips show the kept name too");
+
+    const [next] = await store.savePersonGroupFields("PG-1", { name: "Mathematicians" }, base);
+    ops = await store.listOperations();
+    assert.deepEqual(ops.map(r => r.op_id), [next.op_id], "the next rename replaces the refused one");
+    assert.equal(next.base_revision, 4);
+
+    /* Any other refusal of a field still waits for a decision. */
+    await store.updateOperationSyncState(next.op_id,
+        { status: "conflict", server_result: { code: "REVISION_CONFLICT", current_revision: 5, current_value: "Analysts" } });
+    await assert.rejects(() => store.savePersonGroupFields("PG-1", { name: "Other" }, base),
+        e => e.prksLocalStoreCode === "scope_busy");
+}
+
 async function fieldEditsCoalesceAndCancel() {
     const store = newStore();
     const base = baseAt({ name: 4 }, { name: "Analysts" });
@@ -1853,6 +1876,7 @@ async function main() {
     await serverRevisionsNeverPairWithCachedValues();
     await aMembershipAckNamesItsGroupAsAPairOrNotAtAll();
     await aGroupCreatedHereIsNotAskedOfTheServer();
+    await aRefusedRenameNamesNothingAndTheNextRenameReplacesIt();
     console.log("All " + checks + " person group checks passed");
 }
 

@@ -252,6 +252,41 @@ class DurableConceptTests(unittest.TestCase):
         self.assertIn(CONCEPT_CHILD_NAME, stored['aliases'],
                       'the old name stays reachable, so existing notes still resolve')
 
+    def test_a_rename_to_a_taken_name_says_so_and_the_next_rename_lands(self):
+        from backend.domain.research import concept_commands
+        server, page, context = self.start()
+        child = server.ids['concept_child']
+        self.prepare(page, child)
+        rename = ("async ([id, name]) => updateConcept(id, { name: name }, "
+                  "{ identityEdit: await prksBeginConceptAliasesEdit(id) })")
+        page.evaluate(rename, [child, CONCEPT_PARENT_NAME])
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'CONCEPT_EXISTS'))",
+            timeout=30000, message='the taken name was never refused')
+
+        self.detail(page, child)
+        notice = page.locator('[data-prks-role="refused-change"]')
+        notice.wait_for()
+        self.assertIn('Another concept already has that name or alias.', notice.inner_text())
+        o._wait_content_contains(page, CONCEPT_CHILD_NAME)
+        heading = page.evaluate(
+            "() => window.prksGetFocusedTabContext().root.querySelector('h1, h2').textContent")
+        self.assertIn(CONCEPT_CHILD_NAME, heading)
+        self.index(page)
+        page.wait_for_function(
+            """([id, name]) => {
+                const row = window.prksGetFocusedTabContext().root
+                    .querySelector('a[href="#/concepts/' + id + '"]');
+                return !!row && row.textContent.indexOf(name) !== -1;
+            }""", arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
+
+        page.evaluate(rename, [child, 'Renamed After Refusal'])
+        self.drained(page)
+        stored = require(self.db_for(server).run(concept_commands.detail, child))
+        self.assertEqual(stored['name'], 'Renamed After Refusal')
+
     def test_an_alias_set_edited_offline_survives_a_reload(self):
         from backend.domain.research import concept_commands
         server, page, context = self.start()
