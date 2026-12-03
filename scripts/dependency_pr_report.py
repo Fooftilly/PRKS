@@ -75,11 +75,10 @@ def pins(path: str, text: str) -> dict[str, str]:
         return {}
     if path.endswith("package.json"):
         data = json.loads(text)
-        sections = ("peerDependencies", "optionalDependencies", "devDependencies", "dependencies")
-        declared = [(name, section, version) for section in sections for name, version in data.get(section, {}).items()]
-        names = [name for name, _, _ in declared]
-        return {name if names.count(name) == 1 else f"{name} ({section})": version
-                for name, section, version in declared}
+        sections = {"dependencies": "", "devDependencies": " (dev)", "peerDependencies": " (peer)",
+                    "optionalDependencies": " (optional)"}
+        return {name + suffix: version for section, suffix in sections.items()
+                for name, version in data.get(section, {}).items()}
     if path == "Dockerfile":
         stages = _FROM.findall(text)
         # Key by stage: several stages MAY share one image with different pins.

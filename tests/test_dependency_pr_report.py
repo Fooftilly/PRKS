@@ -94,7 +94,7 @@ class UpdateTypeTests(unittest.TestCase):
         package = json.dumps({"dependencies": {"vue": "3.5.0"}, "devDependencies": {"vite": "7.0.0"},
                               "optionalDependencies": {"fsevents": "2.3.3"}, "peerDependencies": {"react": "^18"}})
         self.assertEqual(pins("frontend-app/package.json", package),
-                         {"vue": "3.5.0", "vite": "7.0.0", "fsevents": "2.3.3", "react": "^18"})
+                         {"vue": "3.5.0", "vite (dev)": "7.0.0", "fsevents (optional)": "2.3.3", "react (peer)": "^18"})
         self.assertEqual(pins("requirements.txt", "Pillow==12.3.0\n# x==1\npydantic == 2.14.4 ; python_version>'3'\n"),
                          {"Pillow": "12.3.0", "pydantic": "2.14.4"})
         self.assertEqual(pins("Dockerfile", "FROM node:24.22.3-slim@sha256:ab AS n\nFROM python:3.14-slim\n"),
@@ -132,7 +132,13 @@ class UpdateTypeTests(unittest.TestCase):
         before = json.dumps({"peerDependencies": {"vue": "^3.5.0"}, "devDependencies": {"vue": "3.5.13", "vite": "7"}})
         after = before.replace("^3.5.0", "^4.0.0")
         self.assertEqual(version_changes(pins("package.json", before), pins("package.json", after)),
-                         [("vue (peerDependencies)", "^3.5.0", "^4.0.0", "major")])
+                         [("vue (peer)", "^3.5.0", "^4.0.0", "major")])
+        peer_only = json.dumps({"peerDependencies": {"vue": "^3.5.0"}})
+        self.assertEqual(version_changes(pins("package.json", peer_only), pins("package.json", after)),
+                         [("vite (dev)", "(new)", "7", "added"), ("vue (dev)", "(new)", "3.5.13", "added"),
+                          ("vue (peer)", "^3.5.0", "^4.0.0", "major")])
+        self.assertEqual(version_changes(pins("package.json", after), pins("package.json", peer_only))[-1],
+                         ("vue (peer)", "^4.0.0", "^3.5.0", "downgrade"))
 
     def test_table_cells_cannot_add_columns_or_rows(self) -> None:
         output = render({"a.yml"}, [("a.yml", "owner/x", "v1 @a | v2 @b", "v3\n@c", "unknown")])
