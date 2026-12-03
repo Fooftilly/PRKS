@@ -578,14 +578,12 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             _open_focused_person_editor(page, person_id)
 
         def eventually(page, script, want):
-            deadline = time.time() + 15
-            got = None
-            while time.time() < deadline:
-                got = page.evaluate(script, person_id)
-                if got == want:
-                    return
-                page.wait_for_timeout(100)
-            self.fail("expected %r, last saw %r" % (want, got))
+            wait_for_async(
+                page,
+                "async ([id, want]) => (await (" + script + ")(id)) === want",
+                arg=[person_id, want],
+                message="expected %r" % (want,),
+            )
 
         server_about = """async (id) => {
             const res = await fetch('/api/persons/' + encodeURIComponent(id));
