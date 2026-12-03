@@ -80,6 +80,31 @@
         });
     }
 
+    /* Merges committed in one page, told to the other pages of the same
+     * signed-in scope. A message names its scope's database; another
+     * scope's is ignored. */
+    function createMergeChannel() {
+        if (typeof root.BroadcastChannel !== 'function') return null;
+        let channel;
+        try { channel = new root.BroadcastChannel('prks-merged'); } catch (_) { return null; }
+        const database = () => Promise.resolve().then(function () {
+            const scope = root.prksBrowserScope;
+            return scope && typeof scope.dbName === 'function' ? scope.dbName('local') : null;
+        }).catch(() => null);
+        return {
+            post(pair) {
+                void database().then(db => { if (db) channel.postMessage({ db, pair }); }).catch(() => {});
+            },
+            subscribe(fn) {
+                channel.addEventListener('message', function (message) {
+                    const data = message && message.data;
+                    if (!data || !data.db) return;
+                    void database().then(db => { if (db === data.db) fn(data.pair); });
+                });
+            },
+        };
+    }
+
     function defaultNow() {
         return Date.now();
     }
@@ -3071,6 +3096,22 @@
             return root.prksMergeRepairs || null;
         }
 
+        /* Another page's read begun before a merge committed must not
+         * publish after it, though that page may never list the merge's
+         * records: every page of this scope fences the merged pair. */
+        const mergeChannel = options.mergeChannel || null;
+        function announceMerge(result) {
+            if (mergeChannel && isMergeRepair(result)) mergeChannel.post(mergePair(result));
+        }
+        if (mergeChannel) {
+            mergeChannel.subscribe(function (pair) {
+                if (!isMergeRepair(pair)) return;
+                const merged = mergePair(pair);
+                void (merged.person_id ? reconcileMergedPerson(merged) : reconcileMergedWork(merged))
+                    .catch(() => false);
+            });
+        }
+
         const repairRetries = new Map();
         let repairsListing = null;
         // Durable records this page has acted on, by repairKey.
@@ -3154,6 +3195,7 @@
          */
         function settleMergedWork(result) {
             if (!result || !result.work_id || !result.target_work_id) return Promise.resolve(false);
+            announceMerge(result);
             const repair = mergePair(result);
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
@@ -3161,6 +3203,7 @@
         /* settleMergedWork for a Person merge this device sent. */
         function settleMergedPerson(result) {
             if (!result || !result.person_id || !result.target_person_id) return Promise.resolve(false);
+            announceMerge(result);
             const repair = mergePair(result);
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
@@ -3242,6 +3285,7 @@
             const attempt = mergeAttempt(repair);
             if (!attempt) return false;
             const pair = mergePair(attempt);
+            announceMerge(pair);
             const recorded = recordMergeRepair(pair);
             const ok = await repairMergedWork(pair, recorded, 0);
             if (ok || await recorded) await clearMergeAttempt(attempt);
@@ -4352,7 +4396,7 @@
             reconcileMergedTag,
             reconcileCreatedWork,
             reconcileDeletedWork,
-            reconcileMergedWork,
+            reconcileMergedWork: result => { announceMerge(result); return reconcileMergedWork(result); },
             settleMergedWork,
             settleMergedPerson,
             beginMerge,
@@ -4363,7 +4407,7 @@
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
-            reconcileMergedPerson,
+            reconcileMergedPerson: result => { announceMerge(result); return reconcileMergedPerson(result); },
             reconcileCreatedPersonGroup,
             reconcilePersonGroupField,
             reconcilePersonGroupMember,
@@ -4403,7 +4447,7 @@
         }
     }
 
-    const production = createPrksOfflineRuntime({});
+    const production = createPrksOfflineRuntime({ mergeChannel: root.document ? createMergeChannel() : null });
 
     function prksOfflineRuntimeInit() {
         production.init();

@@ -925,11 +925,21 @@ function attemptWorld() {
         indexedDB: createFakeIndexedDBFactory() }));
     const localFactory = createFakeIndexedDBFactory();
     const local = () => createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
-    const world = { cache, local, clock: 1000, outcomes: {}, asked: [], reads: {} };
+    const world = { cache, local, clock: 1000, outcomes: {}, asked: [], reads: {}, pages: [] };
+    // One BroadcastChannel endpoint per page: a message reaches every other page.
+    world.channel = () => {
+        const endpoint = { listeners: [] };
+        world.pages.push(endpoint);
+        endpoint.post = pair => world.pages.forEach(other => {
+            if (other !== endpoint) other.listeners.forEach(fn => setTimeout(() => fn(pair), 0));
+        });
+        endpoint.subscribe = fn => { endpoint.listeners.push(fn); };
+        return endpoint;
+    };
     world.page = () => {
         const held = local();
         return createPrksOfflineRuntime({ store: cache, window: null, now: () => world.clock,
-            setTimeout: () => 0, clearTimeout: () => {},
+            setTimeout: () => 0, clearTimeout: () => {}, mergeChannel: world.channel(),
             mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
                 clear: held.clearMergeRepair },
             prksRequest: async (path, init) => {
@@ -1094,6 +1104,38 @@ async function attemptResolvedElsewhereFencesLateReads() {
     for (let i = 0; i < 20; i += 1) await later();
     assert.equal(await value(cache, 'work', 'W'), null, 'the late read does not refill the cache');
     assert.equal(await servedOffline(observer, 'work', 'W'), false, 'and nothing stale is served');
+}
+
+/* A page that never listed the attempt still fences the merged pair once
+ * another page commits it: its read begun before the commit must not publish. */
+async function commitElsewhereFencesAnUnlistedRead() {
+    const world = attemptWorld();
+    const { cache } = world;
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'unlisted' };
+    const sender = world.page();
+    let answer = null;
+    const held = world.local();
+    const observer = createPrksOfflineRuntime({ store: cache, window: null, now: () => world.clock,
+        setTimeout: () => 0, clearTimeout: () => {}, mergeChannel: world.channel(),
+        mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+            clear: held.clearMergeRepair },
+        prksRequest: async path => {
+            if (path !== '/api/works/W') throw new Error('no network for ' + path);
+            const body = await new Promise(resolve => { answer = resolve; });
+            return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body),
+                headers: { get: () => 'application/json' } };
+        } });
+    const late = observer.readThroughEntity('work', 'W', '/api/works/W');
+    for (let i = 0; i < 20 && !answer; i += 1) await later();
+    assert.equal(await sender.beginMerge(attempt), true);
+    assert.equal(await sender.commitMerge(attempt), true, 'the sending page commits and settles');
+    assert.deepEqual(await world.listed(), [], 'and clears its records before the observer lists them');
+    for (let i = 0; i < 10; i += 1) await later();
+    answer({ id: 'W', title: 'Read before the merge committed' });
+    assert.equal((await late).source, 'server');
+    for (let i = 0; i < 20; i += 1) await later();
+    assert.equal(await value(cache, 'work', 'W'), null, 'the late read does not refill the cache');
+    assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'and a later page serves nothing stale');
 }
 
 /* Settling and abandoning act on one attempt only. */
@@ -1397,6 +1439,7 @@ async function main() {
     await mergeAttemptsAreExact();
     await committedAttemptKeepsItsRecord();
     await attemptResolvedElsewhereFencesLateReads();
+    await commitElsewhereFencesAnUnlistedRead();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();
