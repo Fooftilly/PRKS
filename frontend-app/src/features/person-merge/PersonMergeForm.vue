@@ -13,6 +13,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { PrksApiError } from '../../api/http'
+import { mergeRefused } from '../../api/merge-outcome'
 import {
   mergePerson,
   personMergeRefusal,
@@ -41,6 +42,8 @@ interface MergeWindow {
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
   prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
+  prksOfflineBeginMerge?: (repair: { person_id: string, target_person_id: string }) => Promise<boolean>
+  prksOfflineAbandonMerge?: (repair: { person_id: string, target_person_id: string }) => Promise<void>
 }
 
 function runtime(): MergeWindow {
@@ -144,6 +147,14 @@ async function onMerge(): Promise<void> {
   busy.value = true
   targets.hideNow()
   error.value = ''
+  const pair = { person_id: from.id, target_person_id: plan.target.id }
+  if (!await (runtime().prksOfflineBeginMerge?.(pair) ?? Promise.resolve(true)).catch(() => false)) {
+    if (mine === opening) {
+      busy.value = false
+      error.value = 'This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.'
+    }
+    return
+  }
   const finished = async (merged: { person_id: string, target_person_id: string }): Promise<void> => {
     await runtime().prksOfflineSettleMergedPerson?.(merged).catch(() => false)
     if (merged.person_id !== from.id || merged.target_person_id !== plan.target.id) return
@@ -172,6 +183,10 @@ async function onMerge(): Promise<void> {
       await finished(merged)
       if (merged.person_id === from.id && merged.target_person_id === plan.target.id) return
     }
+    // A refusal changed nothing. Any other failure may follow a committed
+    // merge whose answer was lost, so the repair runs as for a success.
+    if (mergeRefused(failure)) void runtime().prksOfflineAbandonMerge?.(pair)
+    else void runtime().prksOfflineSettleMergedPerson?.(pair).catch(() => false)
     if (mine !== opening) return
     if (code === 'MERGE_PLAN_CHANGED') {
       notice.value = mergeRefusalMessage(code)

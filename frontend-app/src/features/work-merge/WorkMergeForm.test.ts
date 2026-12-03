@@ -14,6 +14,8 @@ interface StubWindow {
   openModal?: (id: string, options?: unknown) => void
   prksNavigate?: (hash: string, options?: unknown) => void
   prksOfflineSettleMergedWork?: (result: unknown) => Promise<boolean>
+  prksOfflineBeginMerge?: (repair: unknown) => Promise<boolean>
+  prksOfflineAbandonMerge?: (repair: unknown) => Promise<void>
 }
 
 const SOURCE = { id: 'W-AAAAAAAA', title: 'Draft copy' }
@@ -85,6 +87,8 @@ beforeEach(() => {
   w.openModal = vi.fn()
   w.prksNavigate = vi.fn()
   w.prksOfflineSettleMergedWork = vi.fn(async () => true)
+  w.prksOfflineBeginMerge = vi.fn(async () => true)
+  w.prksOfflineAbandonMerge = vi.fn(async () => {})
   wrapper = mount(WorkMergeForm, { attachTo: '#host' })
 })
 
@@ -99,6 +103,8 @@ afterEach(() => {
   delete w.openModal
   delete w.prksNavigate
   delete w.prksOfflineSettleMergedWork
+  delete w.prksOfflineBeginMerge
+  delete w.prksOfflineAbandonMerge
   document.body.innerHTML = ''
 })
 
@@ -270,6 +276,42 @@ describe('Merge dialog', () => {
     expect(stubs().closeModals).not.toHaveBeenCalled()
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
     expect(document.getElementById('work-merge-error')?.textContent).toBe('That file was already merged into another one.')
+  })
+
+  it('makes the repair durable before it sends the merge, and sends nothing when it cannot', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    const sentBefore: number[] = []
+    stubs().prksOfflineBeginMerge = vi.fn(async () => {
+      sentBefore.push(fetchMock.mock.calls.length)
+      return false
+    })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: TARGET.id })
+    expect(sentBefore).toEqual([1])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(document.getElementById('work-merge-error')?.textContent).toContain('Nothing was merged')
+    expect(confirm().disabled).toBe(false)
+  })
+
+  it('drops the repair after a refusal, and runs it when the answer was lost', async () => {
+    const pair = { work_id: SOURCE.id, target_work_id: TARGET.id }
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 404, body: { error: 'Gone.', code: 'ENTITY_NOT_FOUND' } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
+    fetchMock.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledTimes(1)
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
   it('sends no preview once the opening tab moved on', async () => {

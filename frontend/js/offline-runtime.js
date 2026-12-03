@@ -3124,6 +3124,21 @@
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
 
+        /* A merge about to be sent. Its repair is made durable first: an answer
+         * that never arrives (a lost response, a closed page) still leaves the
+         * repair for the next page. Resolves whether the record landed. */
+        function beginMerge(repair) {
+            if (!isMergeRepair(repair)) return Promise.resolve(false);
+            return recordMergeRepair(repair);
+        }
+
+        /* The server refused the merge, so nothing changed and nothing is repaired. */
+        function abandonMerge(repair) {
+            const repairs = mergeRepairs();
+            if (!isMergeRepair(repair) || !repairs || typeof repairs.clear !== 'function') return Promise.resolve();
+            return Promise.resolve().then(() => repairs.clear(repair)).catch(() => {});
+        }
+
         /* Before this page serves a cached copy: every merge an earlier page
          * could not repair is fenced again (synchronously, in
          * reconcileMergedWork) and retried. Resolves true once that is done;
@@ -4145,6 +4160,8 @@
             reconcileMergedWork,
             settleMergedWork,
             settleMergedPerson,
+            beginMerge,
+            abandonMerge,
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
@@ -4445,6 +4462,8 @@
         prksOfflineReconcileMergedWork: result => production.reconcileMergedWork(result),
         prksOfflineSettleMergedWork: result => production.settleMergedWork(result),
         prksOfflineSettleMergedPerson: result => production.settleMergedPerson(result),
+        prksOfflineBeginMerge: repair => production.beginMerge(repair),
+        prksOfflineAbandonMerge: repair => production.abandonMerge(repair),
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),

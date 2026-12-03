@@ -916,6 +916,47 @@ async function mergedPersonRepairSurvivesRestart() {
     assert.deepEqual(await local().listMergeRepairs(), [], 'and retires the durable repair');
 }
 
+/* A merge whose answer never arrived: the page that sent it is gone, and the
+ * next page repairs both pairs from the record written before sending. A
+ * refused merge leaves no record. */
+async function mergeAnswerLostBeforeReload() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const localFactory = createFakeIndexedDBFactory();
+    const local = () => createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
+    const page = () => {
+        const held = local();
+        return createPrksOfflineRuntime({ store: cache, window: null,
+            setTimeout: () => 0, clearTimeout: () => {},
+            mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+                clear: held.clearMergeRepair },
+            prksRequest: async () => { throw new Error('no network in this test'); } });
+    };
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
+    await cache.putEntity('person', 'S', { id: 'S', first_name: 'Gone' });
+    await cache.putEntity('work', 'WS', { id: 'WS', title: 'Merged away' });
+    await later();
+    const person = { person_id: 'S', target_person_id: 'T' };
+    const work = { work_id: 'WS', target_work_id: 'WT' };
+    const sender = page();
+    assert.equal(await sender.beginMerge(person), true, 'the repair is durable before the merge is sent');
+    assert.equal(await sender.beginMerge(work), true);
+    assert.equal(await sender.beginMerge({ person_id: 'S' }), false, 'a pair names both sides');
+
+    assert.equal(await servedOffline(page(), 'work', 'W'), false, 'the next page serves no stale Work');
+    for (let i = 0; i < 20 && await cache.getEntity('work', 'W'); i += 1) await later();
+    assert.equal(await value(cache, 'person', 'S'), null, 'it drops the merged Person');
+    assert.equal(await value(cache, 'work', 'WS'), null, 'and the merged Work');
+    for (let i = 0; i < 20 && (await local().listMergeRepairs()).length; i += 1) await later();
+    assert.deepEqual(await local().listMergeRepairs(), [], 'and retires both records');
+
+    await sender.beginMerge(person);
+    await sender.abandonMerge({ person_id: 'S', target_person_id: 'X' });
+    assert.deepEqual(await local().listMergeRepairs(), [person], 'abandoning another pair keeps this one');
+    await sender.abandonMerge(person);
+    assert.deepEqual(await local().listMergeRepairs(), [], 'a refused merge leaves nothing to repair');
+}
+
 async function mergedWorkCollectionSweep() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
@@ -1183,6 +1224,7 @@ async function main() {
     await mergedWorkCollectionSweep();
     await mergedPersonDropsWorks();
     await mergedPersonRepairSurvivesRestart();
+    await mergeAnswerLostBeforeReload();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

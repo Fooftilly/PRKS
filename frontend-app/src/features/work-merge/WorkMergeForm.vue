@@ -14,6 +14,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { PrksApiError } from '../../api/http'
+import { mergeRefused } from '../../api/merge-outcome'
 import {
   mergeRefusal,
   mergeWork,
@@ -52,6 +53,8 @@ interface MergeWindow {
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
   prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
+  prksOfflineBeginMerge?: (repair: { work_id: string, target_work_id: string }) => Promise<boolean>
+  prksOfflineAbandonMerge?: (repair: { work_id: string, target_work_id: string }) => Promise<void>
 }
 
 function runtime(): MergeWindow {
@@ -184,6 +187,14 @@ async function onMerge(): Promise<void> {
   const owner = opener
   busy.value = true
   error.value = ''
+  const pair = { work_id: from.id, target_work_id: plan.target.id }
+  if (!await (runtime().prksOfflineBeginMerge?.(pair) ?? Promise.resolve(true)).catch(() => false)) {
+    if (mine === opening) {
+      busy.value = false
+      error.value = 'This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.'
+    }
+    return
+  }
   const finished = async (merged: { work_id: string, target_work_id: string }): Promise<void> => {
     // Both Works' cached snapshots and every collection that shows them are
     // stale now. The runtime keeps repairing them after this dialog is gone.
@@ -214,6 +225,10 @@ async function onMerge(): Promise<void> {
       await finished(merged)
       if (merged.work_id === from.id && merged.target_work_id === plan.target.id) return
     }
+    // A refusal changed nothing. Any other failure may follow a committed
+    // merge whose answer was lost, so the repair runs as for a success.
+    if (mergeRefused(failure)) void runtime().prksOfflineAbandonMerge?.(pair)
+    else void runtime().prksOfflineSettleMergedWork?.(pair).catch(() => false)
     if (mine !== opening) return
     if (code === 'MERGE_PLAN_CHANGED') {
       notice.value = mergeRefusalMessage(code)

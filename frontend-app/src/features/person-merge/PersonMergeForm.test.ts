@@ -13,6 +13,8 @@ interface StubWindow {
   openModal?: (id: string, options?: unknown) => void
   prksNavigate?: (hash: string, options?: unknown) => void
   prksOfflineSettleMergedPerson?: (result: unknown) => Promise<boolean>
+  prksOfflineBeginMerge?: (repair: unknown) => Promise<boolean>
+  prksOfflineAbandonMerge?: (repair: unknown) => Promise<void>
 }
 
 const SOURCE = { id: `P-${'A'.repeat(32)}`, first_name: 'I.', last_name: 'Kant', aliases: '' }
@@ -95,6 +97,8 @@ beforeEach(() => {
   w.openModal = vi.fn()
   w.prksNavigate = vi.fn()
   w.prksOfflineSettleMergedPerson = vi.fn(async () => true)
+  w.prksOfflineBeginMerge = vi.fn(async () => true)
+  w.prksOfflineAbandonMerge = vi.fn(async () => {})
   wrapper = mount(PersonMergeForm, { attachTo: '#host' })
 })
 
@@ -109,6 +113,8 @@ afterEach(() => {
   delete w.openModal
   delete w.prksNavigate
   delete w.prksOfflineSettleMergedPerson
+  delete w.prksOfflineBeginMerge
+  delete w.prksOfflineAbandonMerge
   resetDialogsForTest()
   document.body.innerHTML = ''
 })
@@ -205,6 +211,42 @@ describe('Person merge dialog', () => {
     answer(new Response(JSON.stringify(MERGED), { status: 200 }))
     await flush()
     expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+  })
+
+  it('makes the repair durable before it sends the merge, and sends nothing when it cannot', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    const sentBefore: number[] = []
+    stubs().prksOfflineBeginMerge = vi.fn(async () => {
+      sentBefore.push(fetchMock.mock.calls.length)
+      return false
+    })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith({ person_id: SOURCE.id, target_person_id: TARGET.id })
+    expect(sentBefore).toEqual([1])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(document.getElementById('person-merge-error')?.textContent).toContain('Nothing was merged')
+    expect(confirm().disabled).toBe(false)
+  })
+
+  it('drops the repair after a refusal, and runs it when the answer was lost', async () => {
+    const pair = { person_id: SOURCE.id, target_person_id: TARGET.id }
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 404, body: { error: 'Gone.', code: 'ENTITY_NOT_FOUND' } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
+    fetchMock.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledTimes(1)
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
