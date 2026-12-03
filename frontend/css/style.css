@@ -11214,14 +11214,16 @@ button.prks-research-row {
 .prks-arg-form textarea {
     display: block;
     width: 100%;
+    min-height: var(--control-height-md);
     margin-top: 0;
-    padding: 9px 14px;
+    padding: 0 var(--space-md);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--surface-muted);
     color: var(--text-primary);
     font-family: var(--font-family);
-    font-size: inherit;
+    font-size: var(--text-sm);
+    line-height: var(--line-normal);
     box-sizing: border-box;
     color-scheme: inherit;
 }
@@ -11236,6 +11238,7 @@ button.prks-research-row {
 
 .prks-arg-form textarea {
     min-height: 10rem;
+    padding: var(--space-sm) var(--space-md);
     resize: vertical;
     line-height: 1.45;
 }
