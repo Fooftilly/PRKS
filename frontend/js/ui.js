@@ -394,11 +394,11 @@ function prksConfirmDeletePdfAnnotation() {
     if (typeof prksConfirmDestructive === 'function') {
         return prksConfirmDestructive({
             title: 'Delete annotation?',
-            message: 'This annotation will be removed from the PDF.',
+            message: 'This annotation and any comment on it will be permanently deleted.',
             confirmLabel: 'Delete',
         });
     }
-    return Promise.resolve(window.confirm('Delete this annotation from the PDF?'));
+    return Promise.resolve(window.confirm('Delete this annotation and any comment on it?'));
 }
 
 function prksConfirmDestructive(options) {

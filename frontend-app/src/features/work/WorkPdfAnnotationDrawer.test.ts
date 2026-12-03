@@ -877,7 +877,7 @@ describe('annotation delete confirm focus', () => {
     if (!api) return Promise.resolve(false)
     return api.confirm({
       title: 'Delete annotation?',
-      message: 'This annotation will be removed from the PDF.',
+      message: 'This annotation and any comment on it will be permanently deleted.',
       confirmLabel: 'Delete',
       danger: true,
     })
