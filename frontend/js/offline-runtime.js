@@ -3125,7 +3125,7 @@
         const heldAttempts = new Set();
         const attemptTimers = new Map();
         const attemptsClosing = new Map();
-        const attemptCloseTries = new Map();
+        const attemptRetries = new Map();
 
         /* Writes the durable record of `repair`; resolves whether it landed. */
         function recordMergeRepair(repair) {
@@ -3234,7 +3234,7 @@
         function forgetAttempt(attempt) {
             openAttempts.delete(attempt.attempt_id);
             heldAttempts.delete(attempt.attempt_id);
-            attemptCloseTries.delete(attempt.attempt_id);
+            attemptRetries.delete(attempt.attempt_id);
             const timer = attemptTimers.get(attempt.attempt_id);
             if (timer !== undefined && clearTimer) clearTimer(timer);
             attemptTimers.delete(attempt.attempt_id);
@@ -3291,6 +3291,7 @@
             const recorded = recordMergeRepair(pair);
             const ok = await repairMergedWork(pair, recorded, 0);
             if (ok || await recorded) await clearMergeAttempt(attempt);
+            else retryAttempt(attempt, commitMerge);
             return ok;
         }
 
@@ -3332,23 +3333,23 @@
                 attemptsClosing.set(attempt.attempt_id, closeMergeAttempt(attempt).catch(() => false)
                     .then(function (done) {
                         attemptsClosing.delete(attempt.attempt_id);
-                        if (!done) retryAttemptClose(attempt);
+                        if (!done) retryAttempt(attempt, resolveMergeAttempt);
                         return done;
                     }));
             }
             return attemptsClosing.get(attempt.attempt_id);
         }
 
-        /* A page that stays online gets no reconnect to resolve the attempt
-         * again, so a failed close is retried with backoff. */
-        function retryAttemptClose(attempt) {
+        /* Runs `step` for the attempt again, with backoff, until the attempt
+         * is retired: a page that stays online gets no reconnect to drive it. */
+        function retryAttempt(attempt, step) {
             const id = attempt.attempt_id;
             if (!openAttempts.has(id) || !setTimer || attemptTimers.has(id)) return;
-            const tries = attemptCloseTries.get(id) || 0;
-            attemptCloseTries.set(id, tries + 1);
+            const tries = attemptRetries.get(id) || 0;
+            attemptRetries.set(id, tries + 1);
             attemptTimers.set(id, setTimer(function () {
                 attemptTimers.delete(id);
-                void resolveMergeAttempt(attempt);
+                if (openAttempts.has(id)) void step(attempt);
             }, PROBE_BACKOFF_MS[Math.min(tries, PROBE_BACKOFF_MS.length - 1)]));
         }
 

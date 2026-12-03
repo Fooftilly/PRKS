@@ -1050,10 +1050,11 @@ async function committedAttemptKeepsItsRecord() {
     const world = attemptWorld();
     const held = world.local();
     let recordFails = true;
+    const timers = [];
     const deleteKind = world.cache.deleteEntitiesByKind.bind(world.cache);
     world.cache.deleteEntitiesByKind = async () => false;
     const page = createPrksOfflineRuntime({ store: world.cache, window: null, now: () => world.clock,
-        setTimeout: () => 0, clearTimeout: () => {},
+        setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
         mergeRepairs: {
             record: async repair => {
                 if (!repair.attempt && recordFails) throw new Error('local store write failed');
@@ -1062,14 +1063,22 @@ async function committedAttemptKeepsItsRecord() {
             list: held.listMergeRepairs, clear: held.clearMergeRepair,
         },
         prksRequest: async () => { throw new Error('no network in this test'); } });
+    const retries = async () => {
+        timers.splice(0).forEach(fn => fn());
+        for (let i = 0; i < 20; i += 1) await later();
+    };
     const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'kept' };
     assert.equal(await page.beginMerge(attempt), true);
     assert.equal(await page.commitMerge(attempt), false, 'the repair and its record both failed');
     assert.deepEqual(await world.listed(), ['S:kept'], 'so the attempt stays for a reload to find');
     recordFails = false;
-    assert.equal(await page.commitMerge(attempt), false, 'the repair still fails');
-    assert.deepEqual(await world.listed(), ['S'], 'but the durable repair now replaces the attempt');
+    await retries();
+    assert.deepEqual(await world.listed(), ['S'], 'a retry makes the repair durable and retires the attempt');
     world.cache.deleteEntitiesByKind = deleteKind;
+    await retries();
+    assert.deepEqual(await world.listed(), [], 'and the repair is done without another call');
+    await world.cache.putEntity('work', 'W', { id: 'W', title: 'Read after the merge' });
+    assert.equal(await servedOffline(page, 'work', 'W'), true, 'so this page serves its cache again');
 }
 
 /* An attempt another page resolved may have merged. A read this page began
