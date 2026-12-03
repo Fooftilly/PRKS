@@ -63,7 +63,7 @@ def classify(paths: set[str]) -> list[tuple[str, str, str, bool]]:
 
 
 _PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*==\s*([^\s;#]+)", re.MULTILINE)
-_FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s@:]+):([^\s@]+)", re.MULTILINE | re.IGNORECASE)
+_FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s@:]+):(\S+)", re.MULTILINE | re.IGNORECASE)
 _NUMBERS = re.compile(r"\d+(?:\.\d+)*")
 
 
@@ -73,7 +73,8 @@ def pins(path: str, text: str) -> dict[str, str]:
         return {}
     if path.endswith("package.json"):
         data = json.loads(text)
-        return {**data.get("devDependencies", {}), **data.get("dependencies", {})}
+        sections = ("peerDependencies", "optionalDependencies", "devDependencies", "dependencies")
+        return {name: version for section in sections for name, version in data.get(section, {}).items()}
     if path == "Dockerfile":
         return {image: tag for image, tag in _FROM.findall(text)}
     return dict(_PIN.findall(text))

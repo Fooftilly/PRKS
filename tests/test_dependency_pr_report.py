@@ -83,12 +83,16 @@ class UpdateTypeTests(unittest.TestCase):
                 self.assertEqual(update_type(old, new), want)
 
     def test_pins_read_each_manifest_kind(self) -> None:
-        package = json.dumps({"dependencies": {"vue": "3.5.0"}, "devDependencies": {"vite": "7.0.0"}})
-        self.assertEqual(pins("frontend-app/package.json", package), {"vue": "3.5.0", "vite": "7.0.0"})
+        package = json.dumps({"dependencies": {"vue": "3.5.0"}, "devDependencies": {"vite": "7.0.0"},
+                              "optionalDependencies": {"fsevents": "2.3.3"}, "peerDependencies": {"react": "^18"}})
+        self.assertEqual(pins("frontend-app/package.json", package),
+                         {"vue": "3.5.0", "vite": "7.0.0", "fsevents": "2.3.3", "react": "^18"})
         self.assertEqual(pins("requirements.txt", "Pillow==12.3.0\n# x==1\npydantic == 2.14.4 ; python_version>'3'\n"),
                          {"Pillow": "12.3.0", "pydantic": "2.14.4"})
         self.assertEqual(pins("Dockerfile", "FROM node:24.22.3-slim@sha256:ab AS n\nFROM python:3.14-slim\n"),
-                         {"node": "24.22.3-slim", "python": "3.14-slim"})
+                         {"node": "24.22.3-slim@sha256:ab", "python": "3.14-slim"})
+        digest_only = version_changes({"python": "3.14-slim@sha256:aa"}, {"python": "3.14-slim@sha256:bb"})
+        self.assertEqual(digest_only, [("python", "3.14-slim@sha256:aa", "3.14-slim@sha256:bb", "other")])
         self.assertEqual(pins("Dockerfile", ""), {})
 
     def test_version_changes_and_render_flag_majors(self) -> None:
