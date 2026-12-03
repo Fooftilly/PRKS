@@ -551,6 +551,24 @@ async function run() {
         assert('reject ' + name, got == null);
     }
 
+    {
+        /* An unknown Secondary tab falls back to a route that cannot tile.
+         * Its leaf leaves the tree and the surviving split keeps its shape. */
+        const live = validSnapshot();
+        live.secondaryTree.id = 'split-1';
+        live.secondaryTree.second.id = 'split-2';
+        live.tabs[2].route = '#/not-a-route';
+        const stored = persist.prksValidateWorkspaceSnapshot(
+            JSON.parse(JSON.stringify(persist.prksSerializeWorkspaceSnapshot(live))));
+        assert('unknown Secondary tab: snapshot stays valid', !!stored);
+        assertEq('unknown Secondary tab: stored at home',
+            stored.tabs.find(function (t) { return t.id === 'tab-3'; }).route, '#/folders');
+        const kept = stored.secondaryTree;
+        assertEq('unknown Secondary tab: pruned tree',
+            [kept.axis, kept.ratio, kept.first.tabId, kept.second.tabId].join(','), 'top-bottom,0.62,tab-2,tab-4');
+        assertEq('unknown Secondary tab: still tiled', stored.mode, 'tiled');
+    }
+
     rejectCase('wrong version', function (s) { s.version = 2; });
     rejectCase('missing Main', function (s) { s.mainTabId = 'tab-99'; });
     rejectCase('duplicate tab ids', function (s) { s.tabs[1].id = 'tab-1'; });

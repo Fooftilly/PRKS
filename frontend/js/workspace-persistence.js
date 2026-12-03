@@ -163,13 +163,10 @@
         return HOME_ROUTE;
     }
 
-    function pruneTree(node, keep) {
-        if (!node) return null;
-        if (node.type !== 'split') return keep(node.tabId) ? node : null;
-        const first = pruneTree(node.first, keep);
-        const second = pruneTree(node.second, keep);
-        if (first && second) return Object.assign({}, node, { first: first, second: second });
-        return first || second;
+    function pruneTree(tree, keep) {
+        return model.collectLeafTabIds(tree).reduce(function (node, tabId) {
+            return keep(tabId) ? node : model.normalizeTree(model.removeLeaf(node, tabId));
+        }, tree || null);
     }
 
     // One tab on an unknown route must not make the whole snapshot invalid (#371).
@@ -768,7 +765,7 @@
         if (!snapshot) return;
         const valid = prksValidateWorkspaceSnapshot(snapshot);
         if (!valid) {
-            /* The live workspace reached a state persistence cannot represent (a tab parked on an unknown route).
+            /* The live workspace reached a state persistence cannot represent (a Secondary pane on a route that cannot tile).
              * A stored snapshot must not look authoritative for a workspace that no longer exists in memory, and
              * its link must not tie a later fallback to the named workspace. Persistence resumes with the next
              * persistable snapshot. */
