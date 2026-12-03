@@ -3666,6 +3666,33 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         self.assertEqual(_server_annotation(page, work_id, ann_id)["contents"], "second of two")
         self.assertEqual(_popup_comment(page, ann_id), "second of two")
 
+    def test_leaving_with_an_unsaved_comment_asks_first(self):
+        server, page, _collector = self._start_app()
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        popup = _open_annotation_popup(page, ann_id)
+        text = popup.locator('[data-prks-role="pdf-annotation-popup-text"]')
+        text.fill("A long unsaved note")
+
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm.wait_for()
+        page.locator("#prks-modal-confirm-cancel").click()
+        confirm.wait_for(state="hidden")
+        self.assertIn("#/works/" + work_id, page.url)
+        self.assertEqual(text.input_value(), "A long unsaved note")
+
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        confirm.wait_for()
+        page.locator("#prks-modal-confirm-ok").click()
+        page.wait_for_function("() => location.hash === '#/recent'")
+
     def test_second_save_survives_the_first_save_failing(self):
         server, page, _collector = self._start_app()
         work_id = server.ids["work_a"]

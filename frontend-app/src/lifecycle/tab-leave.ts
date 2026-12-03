@@ -10,7 +10,8 @@
  * This module does not own that lifetime.
  *
  * Probe order is part of the contract: pdf-sync 10, person-profile 20,
- * work-metadata 30. The PDF probe stays synchronous and runs before any
+ * work-metadata 30, processing-queue 40, playlist-edit 50,
+ * pdf-annotation-comment 60. The PDF probe stays synchronous and runs before any
  * async draft confirmation. Adapters that call classic dirty/flush functions
  * retire when that feature registers its own probe from Vue-owned state.
  */
