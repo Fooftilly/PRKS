@@ -1,3 +1,5 @@
+# TODO: callers keep `uses: ./.github/actions/docs-scope` until actionlint accepts
+# `$/` (1.7.12 reports a missing ref); zizmor notes it as self-repository syntax.
 name: Classify a documentation-only pull request
 description: >-
   Outputs docs_only=true only for a pull request that the base commit's
