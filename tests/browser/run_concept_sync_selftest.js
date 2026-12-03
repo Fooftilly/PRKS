@@ -859,6 +859,38 @@ async function deletingAParentKeepsTheOtherParentsOfAPendingSet() {
     }
 }
 
+async function aParentSetStuckBehindARefusedCreationDoesNotHoldADeletion() {
+    const store = newStore();
+    const p = "C-" + "F".repeat(32);
+    const c = "C-" + "1".repeat(32);
+    const q = await store.createConcept({ name: "Taken elsewhere" });
+    const set = await store.setConceptParents(c, [p, q.entity_id], parentsBase([], 0));
+    const deletion = await store.deleteConcept(p);
+    assert.equal(await deleteReady(store, deletion), false, "the set can still send");
+
+    const sent = [];
+    const runtime = runtimeFor(store, async (_path, options) => {
+        const body = JSON.parse(options.body);
+        sent.push(body.operation);
+        if (body.operation === "CREATE_CONCEPT") {
+            return { ok: false, status: 409, json: async () =>
+                ({ code: "CONCEPT_EXISTS", concept_id: body.entity_id }) };
+        }
+        return { ok: true, status: 200, json: async () =>
+            ({ code: "ACKNOWLEDGED", concept_id: body.entity_id, changed: true }) };
+    });
+    await runtime.wake();
+    await settle();
+    runtime.stop();
+    assert.deepEqual(sent, ["CREATE_CONCEPT", "DELETE_CONCEPT"],
+        "a set that cannot send until the refused creation is resolved does not hold P's deletion");
+    const left = await store.listOperations();
+    const kept = left.find(r => r.op_id === set.op_id);
+    assert.ok(kept, "the parent edit stays for the user to resolve");
+    assert.equal(kept.status, "pending");
+    assert.equal(left.find(r => r.op_id === q.op_id).status, "conflict");
+}
+
 async function aSentParentAssignmentIsWaitedForRatherThanRewritten() {
     const store = newStore();
     const id = "C-" + "6".repeat(32);
@@ -1358,6 +1390,7 @@ async function main() {
     await aPendingHierarchyShowsAtBothEnds();
     await deletingCancelsWhatWasNeverSent();
     await deletingAParentKeepsTheOtherParentsOfAPendingSet();
+    await aParentSetStuckBehindARefusedCreationDoesNotHoldADeletion();
     await aSentParentAssignmentIsWaitedForRatherThanRewritten();
     await deletingAConceptCreatedHereFoldsItAway();
     await aPendingDeletionIsATombstone();

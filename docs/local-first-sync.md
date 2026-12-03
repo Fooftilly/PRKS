@@ -2512,9 +2512,10 @@ at nothing. Deleting cancels every unsynchronized operation of the Concept
 that was never attempted. Another Concept's parent set that names it is sent
 first and unchanged: the server removes the edge only when the deletion
 succeeds, so a refused deletion keeps every parent the set chose. The deletion
-is held only while such a set is pending or being sent. A set's success is not
-a prerequisite, so a conflicted, discarded or replaced set does
-not hold the deletion back. When the deleted Concept was created on this device
+is held only while such a set can still be sent. A set's success is not a
+prerequisite, so a conflicted, discarded or replaced set, or one stuck behind a
+refused prerequisite, does not hold the deletion back. A stuck set stays
+queued for the user to resolve. When the deleted Concept was created on this device
 and never sent, the set only loses that parent, and a set left equal to its
 base is cancelled.
 
