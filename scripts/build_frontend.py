@@ -24,6 +24,7 @@ import hashlib
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -150,11 +151,37 @@ def _declared(rel: str, islands: tuple[Island, ...]) -> bool:
     return any(rel == out or rel.startswith(out + "/") for out in owned)
 
 
+def _copy(source: Path, target: Path) -> None:
+    if source.is_dir():
+        shutil.copytree(source, target)
+    elif source.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+
+def rebuild(root: Path, islands: tuple[Island, ...], npm: str) -> None:
+    """Rebuild each island from empty outputs; a failed build puts the old outputs back."""
+    owned = (*(out for island in islands for out in island.outputs), *SHARED_OUTPUTS)
+    with tempfile.TemporaryDirectory() as backup:
+        for rel in owned:
+            _copy(root / rel, Path(backup) / rel)
+        try:
+            for island in islands:
+                remove_outputs(root, island)
+                build(root, island, npm)
+        except BaseException:
+            for rel in owned:
+                if (root / rel).is_dir():
+                    shutil.rmtree(root / rel)
+                elif (root / rel).exists():
+                    (root / rel).unlink()
+                _copy(Path(backup) / rel, root / rel)
+            raise
+
+
 def write(root: Path, islands: tuple[Island, ...], npm: str) -> int:
     before = _dirty(root)
-    for island in islands:
-        remove_outputs(root, island)
-        build(root, island, npm)
+    rebuild(root, islands, npm)
     after = _dirty(root)
     touched = sorted(rel for rel in before.keys() | after.keys() if before.get(rel, "") != after.get(rel, ""))
     undeclared = [rel for rel in touched if not _declared(rel, islands)]
@@ -188,9 +215,7 @@ def main(argv: list[str] | None = None) -> int:
         return write(root, islands, npm)
 
     before = snapshot(root, islands)
-    for island in islands:
-        remove_outputs(root, island)
-        build(root, island, npm)
+    rebuild(root, islands, npm)
     diff = differences(before, snapshot(root, islands))
     if diff:
         print("Fresh frontend build differs from the committed outputs:", file=sys.stderr)

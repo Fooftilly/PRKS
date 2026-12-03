@@ -83,6 +83,17 @@ class BuildFrontendTests(unittest.TestCase):
         with mock.patch("sys.stderr"):
             self.assertEqual(self._run(fake), 1)
 
+    def test_failed_build_restores_the_previous_outputs(self) -> None:
+        before = build_frontend.snapshot(self.root, (self.island,))
+
+        def fail(root: Path, island, npm: str) -> None:
+            self._write("frontend/vendor/demo/partial.js", "half")
+            raise build_frontend.subprocess.CalledProcessError(1, ["npm", "ci"])
+
+        with self.assertRaises(build_frontend.subprocess.CalledProcessError):
+            self._run(fail)
+        self.assertEqual(build_frontend.snapshot(self.root, (self.island,)), before)
+
     def test_npm_ci_runs_lifecycle_scripts_only_where_declared(self) -> None:
         calls: list[list[str]] = []
         with (
