@@ -312,6 +312,7 @@ var prksSyncReconcile = (function(exports) {
 		if (!isRevision(revision)) return null;
 		return {
 			op_id: op.op_id,
+			entity_id: String(op.entity_id ?? ""),
 			server_revision: revision,
 			value: String(op.payload?.value ?? "")
 		};

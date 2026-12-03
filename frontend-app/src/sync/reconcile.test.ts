@@ -432,16 +432,16 @@ describe('edit-session bases', () => {
   })
 
   it('settles only the pin\'s own acknowledged writes', () => {
-    const op = { op_id: 'op-b', operation: 'SET_X', payload: { field: 'name', value: 'B' } }
+    const op = { op_id: 'op-b', operation: 'SET_X', entity_id: 7, payload: { field: 'name', value: 'B' } }
     const own = fieldAckOf({ relayed: { acknowledged: { server_revision: 4 }, op } }, 'SET_X')
-    expect(own).toEqual({ op_id: 'op-b', server_revision: 4, value: 'B' })
+    expect(own).toEqual({ op_id: 'op-b', entity_id: '7', server_revision: 4, value: 'B' })
     expect(fieldAckOf({ acknowledged: { server_revision: 4 }, op }, 'SET_Y')).toBeNull()
     expect(fieldAckOf({ acknowledged: { server_revision: 'x' }, op }, 'SET_X')).toBeNull()
     const pinned = {
       name: { value: 'A', revision: 3, pending: 'B', pendingOp: 'op-b' },
       about: { value: 'x', revision: 1 },
     }
-    const other = { op_id: 'op-z', server_revision: 9, value: 'Z' }
+    const other = { op_id: 'op-z', entity_id: '7', server_revision: 9, value: 'Z' }
     expect(settleEditBase(pinned, [other, own!])).toEqual({
       name: { value: 'B', revision: 4 },
       about: { value: 'x', revision: 1 },

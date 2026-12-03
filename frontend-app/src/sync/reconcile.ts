@@ -567,6 +567,7 @@ export function advanceEditBase(
 
 export interface OwnFieldAck {
   op_id: string
+  entity_id: string
   server_revision: Revision
   value: string
 }
@@ -575,11 +576,16 @@ export interface OwnFieldAck {
 export function fieldAckOf(event: unknown, operation: string): OwnFieldAck | null {
   const raw = event as { relayed?: unknown; acknowledged?: { server_revision?: unknown }; op?: unknown } | null
   const ev = (raw && raw.relayed ? raw.relayed : raw) as typeof raw
-  const op = ev && (ev.op as { op_id?: unknown; operation?: unknown; payload?: { value?: unknown } } | undefined)
+  const op = ev && (ev.op as { op_id?: unknown; operation?: unknown; entity_id?: unknown; payload?: { value?: unknown } } | undefined)
   if (!ev || !ev.acknowledged || !op || op.operation !== operation || typeof op.op_id !== 'string') return null
   const revision = ev.acknowledged.server_revision
   if (!isRevision(revision)) return null
-  return { op_id: op.op_id, server_revision: revision, value: String(op.payload?.value ?? '') }
+  return {
+    op_id: op.op_id,
+    entity_id: String(op.entity_id ?? ''),
+    server_revision: revision,
+    value: String(op.payload?.value ?? ''),
+  }
 }
 
 /**

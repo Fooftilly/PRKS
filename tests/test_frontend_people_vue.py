@@ -313,6 +313,46 @@ function moved() {
         self.assertEqual(payload["writes"], 0)
         self.assertEqual(payload["memberships"], 0)
 
+    def test_an_open_editor_keeps_its_ack_through_unrelated_traffic(self):
+        """The sync runtime retires an ACK row at once. Many later ACKs for
+        other edits must not evict the one this open editor still needs."""
+        people = (FRONTEND / "components" / "people.js").read_text()
+        script = _profile_save_script(
+            people,
+            (
+                "const listeners = [];",
+                "window.prksSync = { subscribe(fn) { listeners.push(fn); return () => {}; } };",
+                "const emit = (op_id, entity_id, server_revision, value) => listeners.forEach((fn) => fn({ acknowledged: { server_revision }, op: { op_id, operation: 'SET_PERSON_METADATA_FIELD', entity_id, payload: { field: 'about', value } } }));",
+                "const prksPinPersonProfileEditBase = () => null;",
+                "const prksReadPersonProfileEditPin = async () => { emit('op-own', 'P1', 4, 'First'); return Object.assign({}, PINNED, { about: { value: '', revision: 3, pending: 'First', pendingOp: 'op-own' } }); };",
+                "const bases = [];",
+                "const prksSavePersonFieldsDurably = async (_id, _changes, base) => { bases.push(base.about); return []; };",
+            ),
+            r"""
+const ctx = {
+  ui: { personDetailEditing: true, personEditSession: 2 },
+  lastResolvedRoute: { name: 'person', params: { personId: 'P1' } },
+  getEntity: () => Object.assign({ id: 'P1' }, SHOWN, { about: 'First' }),
+};
+(async () => {
+  prksStartPersonProfileEditPin(ctx, 'P1');
+  for (let index = 0; index < 300; index += 1) emit('op-' + index, index % 2 ? 'P1' : 'P2', 10 + index, 'x');
+  const result = await prksWriteDirtyPersonFields(ctx, 'P1', { about: 'Second' }, 2);
+  if (!result.ok) throw new Error(result.message);
+  const pin = ctx.ui.personProfileEditPin;
+  ctx.ui.personProfileEditPin = null;
+  emit('op-late', 'P1', 99, 'y');
+  process.stdout.write(JSON.stringify({ base: bases[0], tracked: prksPersonEditPins.size, kept: pin.acks.has('op-late') }));
+})().catch((error) => { console.error(error); process.exit(1); });
+""",
+        )
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["base"], {"value": "First", "revision": 4})
+        self.assertEqual(payload["tracked"], 0)
+        self.assertFalse(payload["kept"])
+
     def test_retained_same_person_refresh_still_writes_once(self):
         people = (FRONTEND / "components" / "people.js").read_text()
         guard = people[
@@ -504,8 +544,9 @@ _PROFILE_SAVE_SETUP = (
     "window.prksSyncReconcile = require(%s);" % json.dumps(str(FRONTEND / "sync-reconcile.js")),
     "const SHOWN = { first_name: 'Ada', last_name: 'Lovelace', aliases: '', about: '', image_url: '', link_wikipedia: '', link_stanford_encyclopedia: '', link_iep: '', links_other: '', birth_date: '', death_date: '' };",
     "const PINNED = Object.fromEntries(Object.entries(SHOWN).map(([field, value]) => [field, { value, revision: 1 }]));",
-    "const pinFor = (base) => ({ personId: 'P1', session: 2, shown: SHOWN, base });",
-    "const prksPersonFieldAcks = new Map();",
+    "const pinFor = (base) => ({ personId: 'P1', session: 2, shown: SHOWN, acks: new Map(), base });",
+    "const prksPersonEditPins = new Set();",
+    "let prksPersonFieldAcksWatched = null;",
 )
 
 _PROFILE_SAVE_FUNCTIONS = (
@@ -518,6 +559,10 @@ _PROFILE_SAVE_FUNCTIONS = (
     "prksPersonProfileDesiredChanges",
     "prksPersonProfileWriteStillOwned",
     "prksPersonProfileEditPin",
+    "prksPersonEditPinLive",
+    "prksPrunePersonEditPins",
+    "prksWatchPersonFieldAcks",
+    "prksStartPersonProfileEditPin",
     "prksWriteDirtyPersonFields",
     "prksSavePersonGroupIds",
     "prksFinishPersonProfileSave",

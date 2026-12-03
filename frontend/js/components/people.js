@@ -828,10 +828,23 @@ async function prksReadPersonProfileEditPin(personId, shown) {
     }
 }
 
-/* The sync runtime retires an acknowledged row at once, so an open editor
- * keeps the ACKs of its own writes here. Matched by operation id only. */
-const prksPersonFieldAcks = new Map();
+/* The sync runtime retires an acknowledged row at once, so each open editor
+ * keeps the ACKs for its Person until its session ends. Unrelated traffic
+ * never evicts them. */
+const prksPersonEditPins = new Set();
 let prksPersonFieldAcksWatched = null;
+
+function prksPersonEditPinLive(entry) {
+    const ui = entry.ctx && !entry.ctx.destroyed ? entry.ctx.ui : null;
+    return !!ui && ui.personProfileEditPin === entry.pin
+        && entry.pin.session === prksPersonEditSessionToken(entry.ctx);
+}
+
+function prksPrunePersonEditPins() {
+    prksPersonEditPins.forEach((entry) => {
+        if (!prksPersonEditPinLive(entry)) prksPersonEditPins.delete(entry);
+    });
+}
 
 function prksWatchPersonFieldAcks() {
     const sync = window.prksSync;
@@ -840,8 +853,10 @@ function prksWatchPersonFieldAcks() {
     sync.subscribe(event => {
         const ack = window.prksSyncReconcile.fieldAckOf(event, 'SET_PERSON_METADATA_FIELD');
         if (!ack) return;
-        prksPersonFieldAcks.set(ack.op_id, ack);
-        if (prksPersonFieldAcks.size > 256) prksPersonFieldAcks.delete(prksPersonFieldAcks.keys().next().value);
+        prksPrunePersonEditPins();
+        prksPersonEditPins.forEach((entry) => {
+            if (entry.pin.personId === ack.entity_id) entry.pin.acks.set(ack.op_id, ack);
+        });
     });
 }
 
@@ -855,12 +870,18 @@ function prksStartPersonProfileEditPin(ctx, personId) {
     PRKS_PERSON_PROFILE_FIELDS.forEach((key) => {
         shown[key] = String(person[key] == null ? '' : person[key]);
     });
-    ctx.ui.personProfileEditPin = {
+    /* Tracked before the base is read, so an ACK that lands during the read is kept. */
+    const pin = {
         personId: String(personId),
         session: prksPersonEditSessionToken(ctx),
         shown: shown,
-        base: prksReadPersonProfileEditPin(String(personId), shown),
+        acks: new Map(),
+        base: null,
     };
+    ctx.ui.personProfileEditPin = pin;
+    prksPrunePersonEditPins();
+    prksPersonEditPins.add({ ctx: ctx, pin: pin });
+    pin.base = prksReadPersonProfileEditPin(pin.personId, shown);
 }
 
 function prksPersonProfileEditPin(ctx, personId, session) {
@@ -941,6 +962,7 @@ function prksFinishPersonProfileSave(ctx, person) {
         ctx.ui.personProfileDraft = null;
         ctx.ui.personProfileEditPin = null;
         ctx.ui.personEditSession = prksPersonEditSessionToken(ctx) + 1;
+        prksPrunePersonEditPins();
         if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     }
     if (person && ctx.root && ctx.mounted) renderPersonDetails(ctx, person, ctx.root);
@@ -984,7 +1006,7 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     const pin = prksPersonProfileEditPin(ctx, personId, session);
     const held = pin ? await pin.base : null;
     if (!prksPersonProfileWriteStillOwned(ctx, personId, session)) return { ok: true, skipped: true, message: '' };
-    const pinned = held && window.prksSyncReconcile.settleEditBase(held, prksPersonFieldAcks.values());
+    const pinned = held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values());
     if (!pinned) {
         return {
             ok: false,
