@@ -6,6 +6,11 @@ export interface PersonSaveDeps {
   setBusy: (busy: boolean) => void
   readPayload: () => PersonPayload | null
   createPerson: (payload: PersonPayload) => Promise<{ entity_id?: string } | null>
+  /**
+   * False keeps the draft open: the user chose not to create a same-name
+   * Person, or `stillApplies` turned false before the question was asked.
+   */
+  confirmCreate?: (payload: PersonPayload, stillApplies: () => boolean) => Promise<boolean>
   alert: (message: string, title: string) => Promise<void>
   afterCreate: (created: { entity_id?: string } | null, stillOpening: () => boolean) => Promise<void>
 }
@@ -32,6 +37,14 @@ export function createPersonSaveGate() {
     inFlight = saveToken
     deps.setBusy(true)
     try {
+      if (deps.confirmCreate) {
+        // The fields stay editable while the lookup runs: a changed draft
+        // waits for a new Save instead of writing the one that was read.
+        const captured = JSON.stringify(payload)
+        const stillApplies = () => isLiveOpening() && JSON.stringify(deps.readPayload()) === captured
+        const proceed = await deps.confirmCreate(payload, stillApplies).catch(() => true)
+        if (!proceed || !stillApplies()) return
+      }
       let created: { entity_id?: string } | null
       try {
         created = await deps.createPerson(payload)

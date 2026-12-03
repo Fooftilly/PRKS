@@ -79,6 +79,8 @@ const personLocked = ref(false)
 const works = ref<WorkRow[]>([])
 /** Each opening's number. Work that outlives its opening changes nothing. */
 let opening = 0
+/** The current opening's dialog is still the one shown: a dismiss does not change `opening`. */
+let dialogShown: () => boolean = () => false
 let quietFocus = false
 
 // ---- People --------------------------------------------------------------
@@ -103,6 +105,8 @@ function personLabel(person: PersonRow): string {
 }
 
 function renderPeople(): void {
+  // A pending quick-create owns the search until it settles: no other pick.
+  if (personLocked.value) return
   const raw = fieldValue('role-person-search')
   const query = raw.toLowerCase()
   const w = runtime()
@@ -127,6 +131,7 @@ function refreshPicker(person: PersonRow | null): void {
 }
 
 function pickPerson(row: PersonOption): void {
+  if (personLocked.value) return
   setFieldValue('role-person-search', row.label)
   setFieldValue('role-person-id', String(row.person.id))
   refreshPicker(row.person)
@@ -141,7 +146,8 @@ function quickCreate(): void {
   const create = runtime().prksQuickCreatePersonForSearchField
   if (typeof create !== 'function') return
   const mine = opening
-  const stillApplies = () => mine === opening
+  const shown = dialogShown
+  const stillApplies = () => mine === opening && shown()
   personLocked.value = true
   // The helper selects the new Person (search, hidden id and credit picker)
   // only while this opening still applies, and reports its own failure.
@@ -266,6 +272,7 @@ function resetFields(): void {
  */
 async function prepare(stillOpening: () => boolean): Promise<void> {
   resetFields()
+  dialogShown = stillOpening
   const mine = opening
   const w = runtime()
   const [peopleList, workList] = await Promise.all([
