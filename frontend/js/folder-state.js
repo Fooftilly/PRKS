@@ -847,6 +847,28 @@
         return pendingNoteRows;
     }
 
+    /**
+     * Watches for an acknowledged change of this Folder, here or relayed from
+     * another tab. `stop()` ends the watch and says whether one arrived; null
+     * when the queue cannot be watched.
+     */
+    function watchFolderAcks(folderId) {
+        const runtime = root.prksSync;
+        if (!runtime || typeof runtime.subscribe !== 'function') return null;
+        let seen = false;
+        const unsubscribe = runtime.subscribe(event => {
+            const ack = event && (event.relayed || event);
+            const op = ack && ack.acknowledged && ack.op;
+            if (op && op.entity_type === 'folder' && op.entity_id === String(folderId)) seen = true;
+        });
+        return {
+            stop() {
+                if (typeof unsubscribe === 'function') unsubscribe();
+                return seen;
+            },
+        };
+    }
+
     /** True when the queue was read and holds no unsettled tag change of this Folder. */
     async function folderTagsSettled(folderId) {
         const runtime = root.prksSync;
@@ -1124,6 +1146,7 @@
         prksPendingFolderNoteRow: pendingFolderNoteRow,
         prksPendingFolderNotesRead: pendingFolderNotesRead,
         prksFolderTagsSettled: folderTagsSettled,
+        prksWatchFolderAcks: watchFolderAcks,
         /* What the server stores for Reminders text (`str.strip()` parity). */
         prksCanonicalFolderNoteText: text => canonicalFieldValue(PRIVATE_NOTES_FIELD, text),
         prksBindFolderNotesSync: bindFolderNotesSync,

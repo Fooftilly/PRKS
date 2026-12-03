@@ -697,25 +697,36 @@ async function prksFolderDeleteContents(folderId) {
     const reminders = [];
     let savedKnown = false;
     let tagCount = null;
-    if (typeof prksReadFolderBody === 'function') {
-        const body = await prksReadFolderBody(folderId);
-        const folder = body && body.value;
-        if (folder) {
-            /* A cached copy shows what is there, never what is not: another device may have added more. */
-            const fromServer = body.source === 'server';
-            savedKnown = fromServer;
-            reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
-            tagCount = fromServer && Array.isArray(folder.tags) ? folder.tags.length : null;
+    /* The body and the queue are read at different times: a change acknowledged between them is in neither. */
+    const acks = typeof prksWatchFolderAcks === 'function' ? prksWatchFolderAcks(folderId) : null;
+    let acknowledgedMeanwhile = true;
+    try {
+        if (typeof prksReadFolderBody === 'function') {
+            const body = await prksReadFolderBody(folderId);
+            const folder = body && body.value;
+            if (folder) {
+                /* A cached copy shows what is there, never what is not: another device may have added more. */
+                const fromServer = body.source === 'server';
+                savedKnown = fromServer;
+                reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
+                tagCount = fromServer && Array.isArray(folder.tags) ? folder.tags.length : null;
+            }
         }
+        if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
+            await prksRefreshPendingFolderNotes();
+            reminders.push(prksPendingFolderNoteText(folderId, ''));
+            if (typeof prksPendingFolderNotesRead === 'function' && !prksPendingFolderNotesRead()) savedKnown = false;
+        }
+        /* An unsettled tag change, or a queue that cannot be read, makes the saved tag list no count. */
+        const tagsSettled = typeof prksFolderTagsSettled === 'function' && (await prksFolderTagsSettled(folderId));
+        if (!tagsSettled) tagCount = null;
+    } finally {
+        acknowledgedMeanwhile = !acks || acks.stop();
     }
-    if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
-        await prksRefreshPendingFolderNotes();
-        reminders.push(prksPendingFolderNoteText(folderId, ''));
-        if (typeof prksPendingFolderNotesRead === 'function' && !prksPendingFolderNotesRead()) savedKnown = false;
+    if (acknowledgedMeanwhile) {
+        savedKnown = false;
+        tagCount = null;
     }
-    /* An unsettled tag change, or a queue that cannot be read, makes the saved tag list no count. */
-    const tagsSettled = typeof prksFolderTagsSettled === 'function' && (await prksFolderTagsSettled(folderId));
-    if (!tagsSettled) tagCount = null;
     /* Text typed inside the save debounce is in a field, not yet in the queue. */
     const fields = document.querySelectorAll('[id="prks-private-notes-folder-' + String(folderId).replace(/["\\]/g, '\\$&') + '"]');
     for (const field of Array.from(fields || [])) {

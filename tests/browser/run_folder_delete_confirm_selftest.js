@@ -28,7 +28,12 @@ let bodySource = 'server';
 let operations = [];
 const confirms = [];
 const deletes = [];
-globalThis.prksSync = { store: { listOperations: async () => operations } };
+const syncListeners = new Set();
+globalThis.prksSync = {
+    store: { listOperations: async () => operations },
+    subscribe: (fn) => { syncListeners.add(fn); return () => syncListeners.delete(fn); },
+};
+const emitSync = (event) => syncListeners.forEach((fn) => fn(event));
 let promptOpen = false;
 globalThis.prksModalHost = { isConfirmOpen: () => promptOpen, isUnsavedConfirmOpen: () => false };
 globalThis.prksOfflineReadEntity = async function (kind, id) {
@@ -102,6 +107,31 @@ async function run() {
     operations[0].entity_id = 'f2';
     await deleteFolder('f1');
     assert.strictEqual(confirms.pop().message, lead + 'This cannot be undone.', 'another folder\'s tag change');
+
+    /* A tag link acknowledged between the body read and the queue read is in neither. */
+    operations = [];
+    body = { private_notes: '', tags: [] };
+    for (const relayed of [false, true]) {
+        let releaseRead;
+        const held = new Promise((resolve) => { releaseRead = resolve; });
+        const plainRead = globalThis.prksOfflineReadEntity;
+        globalThis.prksOfflineReadEntity = async (...args) => { await held; return plainRead(...args); };
+        const pending = deleteFolder('f1');
+        await new Promise((resolve) => setImmediate(resolve));
+        const ack = { acknowledged: { code: 'ACKNOWLEDGED' }, operation: 'ADD_FOLDER_TAG',
+            op: { operation: 'ADD_FOLDER_TAG', entity_type: 'folder', entity_id: 'f1' } };
+        emitSync(relayed ? { relayed: ack } : ack);
+        releaseRead();
+        await pending;
+        globalThis.prksOfflineReadEntity = plainRead;
+        assert.strictEqual(confirms.pop().message,
+            lead + 'Any Reminders it has will be permanently deleted. Any tags will be removed from it. ' +
+                'This cannot be undone.', relayed ? 'relayed' : 'local');
+    }
+    emitSync({ acknowledged: {}, op: { entity_type: 'folder', entity_id: 'f1' } });
+    await deleteFolder('f1');
+    assert.strictEqual(confirms.pop().message, lead + 'This cannot be undone.', 'an earlier acknowledgement does not count');
+    assert.strictEqual(syncListeners.size, 0, 'the watch ends with the read');
 
     /* A cached blank folder does not prove there is nothing to lose. */
     operations = [];
