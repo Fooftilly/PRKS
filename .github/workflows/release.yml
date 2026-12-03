@@ -370,6 +370,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
+    outputs:
+      sums: ${{ steps.published.outputs.sums }}
     permissions:
       contents: write # create the tag and the GitHub Release
       packages: write # push the image to GHCR
@@ -405,6 +407,14 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          if skopeo inspect --raw "docker://$IMAGE:$VERSION" > "$RUNNER_TEMP/existing.json" 2> "$RUNNER_TEMP/inspect.log"; then
+            existing="sha256:$(sha256sum < "$RUNNER_TEMP/existing.json" | cut -d' ' -f1)"
+            [[ "$existing" == "$MANIFEST" ]] || { echo "::error::$IMAGE:$VERSION exists as $existing; a version is published once."; exit 1; }
+          elif ! grep -qiE 'manifest unknown|name unknown' "$RUNNER_TEMP/inspect.log"; then
+            cat "$RUNNER_TEMP/inspect.log"
+            echo "::error::Cannot tell whether $IMAGE:$VERSION exists."
+            exit 1
+          fi
           skopeo copy --preserve-digests --retry-times 3 \
             "oci-archive:$RUNNER_TEMP/release/prks-image.oci.tar" "docker://$IMAGE:$VERSION"
           pushed="sha256:$(skopeo inspect --raw "docker://$IMAGE:$VERSION" | sha256sum | cut -d' ' -f1)"
@@ -424,6 +434,23 @@ jobs:
             ${{ runner.temp }}/release/prks-*-source.tar.gz
             ${{ runner.temp }}/sbom/prks-runtime.spdx.json
 
+      - name: Write the checksums of the published files
+        id: published
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/published"
+          mkdir "$out"
+          cp "$RUNNER_TEMP/release/prks-$VERSION-source.tar.gz" "$RUNNER_TEMP/release/image-digest.txt" \
+            "$RUNNER_TEMP/sbom/prks-runtime.spdx.json" "$out/"
+          cd "$out"
+          [[ "$(cat image-digest.txt)" == "$MANIFEST" ]] || { echo "::error::image-digest.txt is not $MANIFEST."; exit 1; }
+          sha256sum -- "prks-$VERSION-source.tar.gz" image-digest.txt prks-runtime.spdx.json > SHA256SUMS
+          cat SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Create the tag and the GitHub Release with the tested files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -432,11 +459,11 @@ jobs:
           PRERELEASE: ${{ needs.candidate.outputs.prerelease }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/release"
-          flags=(--draft --target "$SHA" --title "PRKS $TAG" --notes-file release-notes.md)
+          cd "$RUNNER_TEMP/published"
+          flags=(--draft --target "$SHA" --title "PRKS $TAG" --notes-file "$RUNNER_TEMP/release/release-notes.md")
           [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
-            prks-*-source.tar.gz image-digest.txt SHA256SUMS "$RUNNER_TEMP/sbom/prks-runtime.spdx.json"
+            prks-*-source.tar.gz image-digest.txt prks-runtime.spdx.json SHA256SUMS
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
   verify:
@@ -471,15 +498,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.candidate.outputs.tag }}
-          SUMS: ${{ needs.build.outputs.sums }}
+          SUMS: ${{ needs.publish.outputs.sums }}
           SHA: ${{ needs.candidate.outputs.sha }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/published"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir"
           cd "$dir"
-          [[ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" == "$SUMS" ]]
-          sha256sum --check --strict --ignore-missing SHA256SUMS
+          [[ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" == "$SUMS" ]] || { echo "::error::SHA256SUMS changed."; exit 1; }
+          sha256sum --check --strict SHA256SUMS
+          python3 "$GITHUB_WORKSPACE/scripts/release/release.py" published --version "$VERSION" --manifest "$MANIFEST"
           gh attestation verify prks-runtime.spdx.json --repo "$GITHUB_REPOSITORY"
           gh attestation verify prks-*-source.tar.gz --repo "$GITHUB_REPOSITORY"
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$SHA" ]]

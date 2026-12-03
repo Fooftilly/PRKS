@@ -10,7 +10,7 @@ PRKS is self-hosted. A release publishes files that operators install; nothing i
 | `prks-<version>-source.tar.gz` | GitHub Release | The source of the release commit. |
 | `prks-runtime.spdx.json` | GitHub Release | The SPDX JSON SBOM of the image. SPDX JSON is the only SBOM format. |
 | `image-digest.txt` | GitHub Release | The image's manifest digest. |
-| `SHA256SUMS` | GitHub Release | Checksums of the files the build made. |
+| `SHA256SUMS` | GitHub Release | Checksums of the other three release files. |
 
 The image, the source archive and the SBOM each have a build provenance attestation.
 
@@ -41,17 +41,21 @@ The image, the source archive and the SBOM each have a build provenance attestat
 
 ## Upgrade
 
-1. Back up each Library: `prks_app.py admin backup --root /data --library <id> --out <folder>`.
+An upgrade migrates the database. Pinning the previous digest again is not a rollback: the old release cannot read the migrated database.
+
+1. Prepare a rollback. Choose one:
+   - **Offline copy.** Stop the stack with `docker compose stop`. Copy the database's data directory and the data root at the same moment. To roll back, stop the stack, put both copies back together, pin the previous digest and start.
+   - **Library backups.** Back up each Library: `prks_app.py admin backup --root /data --library <id> --out <folder>`. To roll back, start the previous release as a fresh instance, with a new database volume and its own new data root. Set up the owner with `admin bootstrap`, then restore each backup into a Library there: `prks_app.py admin restore --root <new data root> --library <new library id> --archive <file> --owner <login>`. Never restore into the old database on this data root.
 2. Put the new digest in `compose.release.yml` and pull it.
 3. Run `docker compose -f docker-compose.yml -f compose.release.yml up --detach --no-build`. The one-shot `migrate` service applies the new schema before web and worker start.
-4. If the upgrade fails, stop the stack, pin the previous digest, and restore the backup with `prks_app.py admin restore`.
+4. If the upgrade fails, use the rollback from step 1. Never start the previous release against the migrated database.
 
 ## Verify a release
 
 ```sh
 gh attestation verify oci://ghcr.io/fooftilly/prks@<digest> --repo Fooftilly/PRKS
 gh release download v<version> --repo Fooftilly/PRKS
-sha256sum --check --ignore-missing SHA256SUMS
+sha256sum --check --strict SHA256SUMS
 gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS
 gh attestation verify prks-<version>-source.tar.gz --repo Fooftilly/PRKS
 ```
@@ -68,12 +72,12 @@ The `Release` workflow (`.github/workflows/release.yml`) builds a candidate once
    - builds the image and the source archive once and records their checksums and the image digests;
    - loads that image and tests it: no Node or npm, the runtime smoke with a backup and restore round trip, the Compose acceptance (migrations, restarts, stale copies, a recreated volume) and an upgrade from the latest published release;
    - generates the SBOM from the image archive. A Grype scan of it is advisory and cannot block the release.
-4. With `publish` set, a job checks that the `release` environment requires the maintainer's review. The publish job then waits for that review. It verifies every file against the build's checksums, pushes the image by digest and checks the registry's digest, attests the image, the source archive and the SBOM, and creates the tag and the GitHub Release.
-5. A last job pulls the image by digest, verifies its attestation, runs the runtime smoke on it, and checks the published files against the checksums and their attestations.
+4. With `publish` set, a job checks the `release` environment: the maintainer is a required reviewer, self-review is allowed, and only the `master` branch may deploy. The publish job then waits for that review. It verifies every file against the build's checksums. It refuses an image tag that exists with another digest, pushes the image by digest and checks the registry's digest. It attests the image, the source archive and the SBOM, writes `SHA256SUMS` for the published files, and creates the tag and the GitHub Release.
+5. A last job pulls the image by digest, verifies its attestation, runs the runtime smoke on it, and checks that the release holds exactly the published files, that `SHA256SUMS` covers each of them, that `image-digest.txt` names the built image, and the attestations.
 
 A pull request that changes the release path rehearses the build, the tests, the SBOM and the notes. It never publishes.
 
 One-time setup before the first publish:
 
-- Create the `release` environment with the maintainer as required reviewer, limited to the `master` branch.
+- Create the `release` environment with the maintainer as required reviewer and self-review allowed. Under **Deployment branches and tags**, choose **Selected branches and tags** and add the branch rule `master` only.
 - After the first push, make the `prks` package on GitHub Container Registry public.

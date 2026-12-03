@@ -6,6 +6,7 @@ Commands::
     release.py gate --workflow WORKFLOW --sha SHA      # that gate passed on exactly SHA
     release.py notes --version VERSION                 # release notes from CHANGELOG.md, on stdout
     release.py oci                                     # digests of ./prks-image.oci.tar
+    release.py published --version V --manifest DIGEST # ./ holds exactly the published files
     release.py environment --name release              # publishing needs a reviewer
 
 Each check prints why it failed and exits 1. ``candidate`` and ``oci`` write
@@ -15,6 +16,7 @@ their results to ``GITHUB_OUTPUT`` when it is set.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -57,7 +59,7 @@ def _git(*args: str, root: Path = ROOT) -> str:
 
 def changelog_section(text: str, version: str) -> str | None:
     """The body under ``## <version>``, up to the next ``## `` heading."""
-    match = re.search(rf"^## {re.escape(version)}(?:\s.*)?$", text, re.MULTILINE)
+    match = re.search(rf"^## {re.escape(version)}(?:[ \t].*)?$", text, re.MULTILINE)
     if match is None:
         return None
     rest = text[match.end():]
@@ -124,7 +126,7 @@ def release_notes(version: str, *, root: Path = ROOT) -> str:
             "## Verify\n\n"
             f"```sh\ngh attestation verify oci://{image}@<digest> --repo {repo}\n"
             f"gh attestation verify prks-runtime.spdx.json --repo {repo}\n"
-            "sha256sum --check SHA256SUMS\n```\n")
+            "sha256sum --check --strict SHA256SUMS\n```\n")
 
 
 def oci_digests(archive: Path) -> dict[str, str]:
@@ -150,8 +152,39 @@ def oci_digests(archive: Path) -> dict[str, str]:
     return {"manifest": digest, "config": config}
 
 
+def published_files(version: str) -> tuple[str, ...]:
+    """The files of a GitHub Release that ``SHA256SUMS`` covers."""
+    return (f"prks-{version}-source.tar.gz", "image-digest.txt", "prks-runtime.spdx.json")
+
+
+def check_published(folder: Path, version: str, manifest: str) -> str:
+    """``folder`` holds exactly the published files, ``SHA256SUMS`` covers each, and the digest is ``manifest``."""
+    if VERSION.fullmatch(version) is None:
+        raise ReleaseError(f"version {version!r} is not X.Y.Z or X.Y.ZrcN")
+    expected = set(published_files(version))
+    files = {path.name: path for path in folder.iterdir()}
+    found = set(files)
+    if found != expected | {"SHA256SUMS"}:
+        raise ReleaseError(f"the release holds {sorted(found)}, not {sorted(expected | {'SHA256SUMS'})}")
+    listed: dict[str, str] = {}
+    for line in files["SHA256SUMS"].read_text(encoding="utf-8").splitlines():
+        digest, _, name = line.partition("  ")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or name in listed:
+            raise ReleaseError(f"bad SHA256SUMS line {line!r}")
+        listed[name] = digest
+    if set(listed) != expected:
+        raise ReleaseError(f"SHA256SUMS lists {sorted(listed)}, not {sorted(expected)}")
+    for name, digest in listed.items():
+        if hashlib.sha256(files[name].read_bytes()).hexdigest() != digest:
+            raise ReleaseError(f"{name} does not match SHA256SUMS")
+    recorded = files["image-digest.txt"].read_text(encoding="utf-8").strip()
+    if recorded != manifest:
+        raise ReleaseError(f"image-digest.txt holds {recorded!r}, not the built image {manifest}")
+    return f"the release holds exactly the {len(expected)} files SHA256SUMS lists"
+
+
 def check_environment(client: Client, name: str) -> str:
-    """Publishing MUST wait for the maintainer: the environment needs him as a required reviewer.
+    """Publishing MUST wait for the maintainer's review, and only master may deploy to the environment.
 
     GitHub creates a missing environment without protection on first use, so
     the publish job would otherwise run unreviewed.
@@ -161,13 +194,24 @@ def check_environment(client: Client, name: str) -> str:
     except ApiError as error:
         raise ReleaseError(f"environment {name!r} is not readable ({error.status}); it must exist with a "
                            "required reviewer before a publish") from None
-    for rule in environment.get("protection_rules") or []:
-        if rule.get("type") != "required_reviewers":
-            continue
-        reviewers = [entry.get("reviewer") or {} for entry in rule.get("reviewers") or []]
-        if any(reviewer.get("id") == MAINTAINER_ID for reviewer in reviewers):
-            return f"environment {name!r} requires the maintainer's review"
-    raise ReleaseError(f"environment {name!r} does not require the maintainer's review")
+    rules = [rule for rule in environment.get("protection_rules") or [] if rule.get("type") == "required_reviewers"]
+    reviewers = [(entry.get("reviewer") or {}).get("id") for rule in rules for entry in rule.get("reviewers") or []]
+    if MAINTAINER_ID not in reviewers:
+        raise ReleaseError(f"environment {name!r} does not require the maintainer's review")
+    # The maintainer starts every publish and is its only reviewer.
+    if any(rule.get("prevent_self_review") for rule in rules):
+        raise ReleaseError(f"environment {name!r} prevents self-review, so the maintainer cannot approve")
+    policy = environment.get("deployment_branch_policy") or {}
+    if not policy.get("custom_branch_policies") or policy.get("protected_branches"):
+        raise ReleaseError(f"environment {name!r} must allow selected branches only: master")
+    try:
+        listed = client.request("GET", f"environments/{name}/deployment-branch-policies?per_page=100") or {}
+    except ApiError as error:
+        raise ReleaseError(f"the branch policies of environment {name!r} are not readable ({error.status})") from None
+    branches = sorted((entry.get("type") or "branch", entry.get("name")) for entry in listed.get("branch_policies") or [])
+    if branches != [("branch", "master")]:
+        raise ReleaseError(f"environment {name!r} allows {branches}, not only the branch master")
+    return f"environment {name!r} requires the maintainer's review and allows only master"
 
 
 def _output(values: dict[str, str]) -> None:
@@ -196,6 +240,9 @@ def main(argv: list[str] | None = None) -> int:
     notes = commands.add_parser("notes")
     notes.add_argument("--version", required=True)
     commands.add_parser("oci")
+    published = commands.add_parser("published")
+    published.add_argument("--version", required=True)
+    published.add_argument("--manifest", required=True)
     environment = commands.add_parser("environment")
     environment.add_argument("--name", required=True)
     args = parser.parse_args(argv)
@@ -208,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(release_notes(args.version))
         elif args.command == "oci":
             _output(oci_digests(Path(IMAGE_ARCHIVE)))
+        elif args.command == "published":
+            print(check_published(Path.cwd(), args.version, args.manifest))
         else:
             print(check_environment(_client(), args.name))
     except ReleaseError as error:

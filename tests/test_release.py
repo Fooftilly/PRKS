@@ -29,10 +29,12 @@ OTHER = "b" * 40
 
 class FakeClient:
     def __init__(self, head: str = HEAD, tags: set[str] | None = None,
-                 environment: dict[str, Any] | None = None) -> None:
+                 environment: dict[str, Any] | None = None,
+                 branch_policies: list[dict[str, Any]] | None = None) -> None:
         self.head = head
         self.tags = tags or set()
         self.environment = environment
+        self.branch_policies = branch_policies
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         if path == "branches/master":
@@ -41,6 +43,10 @@ class FakeClient:
             if path.rsplit("/", 1)[1] in self.tags:
                 return {"ref": path}
             raise ApiError(404, method, path)
+        if "/deployment-branch-policies" in path:
+            if self.branch_policies is None:
+                raise ApiError(404, method, path)
+            return {"total_count": len(self.branch_policies), "branch_policies": self.branch_policies}
         if path.startswith("environments/"):
             if self.environment is None:
                 raise ApiError(404, method, path)
@@ -56,6 +62,13 @@ class ChangelogTests(unittest.TestCase):
         self.assertIsNone(release.changelog_section(self.text, "0.9.0"))
         self.assertIsNone(release.changelog_section(self.text, "1.0"))
         self.assertIsNone(release.changelog_section(self.text, "2.0.0"))
+
+    def test_a_heading_without_a_blank_line_or_body(self):
+        self.assertEqual(release.changelog_section("## 1.0.0\n- first\n## 0.9.0\n- old\n", "1.0.0"), "- first")
+        self.assertIsNone(release.changelog_section("## 1.0.0\n## 0.9.0\n- old\n", "1.0.0"))
+        self.assertIsNone(release.changelog_section("## 1.0.0\n\n## 0.9.0\n- old\n", "1.0.0"))
+        self.assertEqual(release.changelog_section("## 1.0.0 - 2026-12-31\n### Fixed\n- x\n", "1.0.0"),
+                         "### Fixed\n- x")
 
     def test_the_repository_changelog_has_an_unreleased_section(self):
         text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -188,16 +201,90 @@ class OciTests(unittest.TestCase):
 
 
 class EnvironmentTests(unittest.TestCase):
-    def test_requires_the_maintainer_as_reviewer(self):
-        good = {"protection_rules": [{"type": "required_reviewers",
-                                      "reviewers": [{"type": "User", "reviewer": {"id": release.MAINTAINER_ID}}]}]}
-        self.assertIn("requires", release.check_environment(FakeClient(environment=good), "release"))
+    reviewers = {"type": "required_reviewers", "prevent_self_review": False,
+                 "reviewers": [{"type": "User", "reviewer": {"id": release.MAINTAINER_ID}}]}
+    branches = {"protected_branches": False, "custom_branch_policies": True}
+    master = [{"id": 1, "name": "master", "type": "branch"}]
+
+    def _check(self, environment: dict[str, Any] | None, policies: list[dict[str, Any]] | None = None) -> str:
+        client = FakeClient(environment=environment, branch_policies=self.master if policies is None else policies)
+        return release.check_environment(client, "release")
+
+    def test_requires_the_maintainer_as_reviewer_on_master_only(self):
+        good = {"protection_rules": [self.reviewers], "deployment_branch_policy": self.branches}
+        self.assertIn("allows only master", self._check(good))
         for environment in (None, {}, {"protection_rules": [{"type": "wait_timer"}]},
                             {"protection_rules": [{"type": "required_reviewers",
-                                                   "reviewers": [{"reviewer": {"id": 1}}]}]}):
+                                                   "reviewers": [{"reviewer": {"id": 1}}]}],
+                             "deployment_branch_policy": self.branches}):
             with self.subTest(environment=environment):
-                with self.assertRaises(ReleaseError):
-                    release.check_environment(FakeClient(environment=environment), "release")
+                with self.assertRaisesRegex(ReleaseError, "review"):
+                    self._check(environment)
+
+    def test_self_review_must_stay_allowed(self):
+        environment = {"protection_rules": [dict(self.reviewers, prevent_self_review=True)],
+                       "deployment_branch_policy": self.branches}
+        with self.assertRaisesRegex(ReleaseError, "self-review"):
+            self._check(environment)
+
+    def test_refuses_any_branch_but_master(self):
+        for branches in (None, {"protected_branches": True, "custom_branch_policies": False},
+                         {"protected_branches": False, "custom_branch_policies": False}):
+            with self.subTest(branches=branches):
+                with self.assertRaisesRegex(ReleaseError, "selected branches"):
+                    self._check({"protection_rules": [self.reviewers], "deployment_branch_policy": branches})
+        environment = {"protection_rules": [self.reviewers], "deployment_branch_policy": self.branches}
+        for policies in ([], [{"name": "*", "type": "branch"}], [{"name": "master", "type": "tag"}],
+                         self.master + [{"name": "release/*", "type": "branch"}]):
+            with self.subTest(policies=policies):
+                with self.assertRaisesRegex(ReleaseError, "not only the branch master"):
+                    self._check(environment, policies)
+
+
+class PublishedTests(unittest.TestCase):
+    manifest = "sha256:" + "c" * 64
+
+    def _release(self, folder: Path, *, digest: str | None = None, extra: str | None = None) -> None:
+        files = {"prks-1.0.0-source.tar.gz": b"source", "image-digest.txt": (digest or self.manifest).encode() + b"\n",
+                 "prks-runtime.spdx.json": b"{}"}
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+        listed = [name for name in files if name != extra]
+        with (folder / "SHA256SUMS").open("w", encoding="utf-8") as sums:
+            subprocess.run(["sha256sum", "--", *listed], cwd=folder, check=True, stdout=sums)
+
+    def test_accepts_exactly_the_published_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._release(Path(tmp))
+            self.assertIn("exactly the 3 files", release.check_published(Path(tmp), "1.0.0", self.manifest))
+
+    def test_a_missing_or_unlisted_file_fails(self):
+        for name in release.published_files("1.0.0"):
+            with self.subTest(missing=name), tempfile.TemporaryDirectory() as tmp:
+                self._release(Path(tmp))
+                (Path(tmp) / name).unlink()
+                with self.assertRaisesRegex(ReleaseError, "the release holds"):
+                    release.check_published(Path(tmp), "1.0.0", self.manifest)
+            with self.subTest(unlisted=name), tempfile.TemporaryDirectory() as tmp:
+                self._release(Path(tmp), extra=name)
+                with self.assertRaisesRegex(ReleaseError, "SHA256SUMS lists"):
+                    release.check_published(Path(tmp), "1.0.0", self.manifest)
+        with tempfile.TemporaryDirectory() as tmp:
+            self._release(Path(tmp))
+            (Path(tmp) / "extra.txt").write_text("x", encoding="utf-8")
+            with self.assertRaisesRegex(ReleaseError, "the release holds"):
+                release.check_published(Path(tmp), "1.0.0", self.manifest)
+
+    def test_a_changed_file_or_another_digest_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._release(Path(tmp))
+            (Path(tmp) / "prks-runtime.spdx.json").write_bytes(b"[]")
+            with self.assertRaisesRegex(ReleaseError, "does not match"):
+                release.check_published(Path(tmp), "1.0.0", self.manifest)
+        with tempfile.TemporaryDirectory() as tmp:
+            self._release(Path(tmp), digest="sha256:" + "d" * 64)
+            with self.assertRaisesRegex(ReleaseError, "not the built image"):
+                release.check_published(Path(tmp), "1.0.0", self.manifest)
 
 
 class NotesTests(unittest.TestCase):
@@ -299,9 +386,27 @@ class WorkflowTests(unittest.TestCase):
         for command in ('gh attestation verify "oci://$IMAGE@$MANIFEST"',
                         "gh attestation verify prks-runtime.spdx.json",
                         'bash scripts/ci/runtime_smoke.sh "$IMAGE@$MANIFEST"',
-                        "sha256sum --check --strict --ignore-missing SHA256SUMS"):
+                        "sha256sum --check --strict SHA256SUMS",
+                        'release.py" published --version "$VERSION" --manifest "$MANIFEST"'):
             with self.subTest(command=command):
                 self.assertIn(command, runs)
+        self.assertNotIn("--ignore-missing", WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual(self.jobs["verify"]["steps"][-1]["env"]["SUMS"], "${{ needs.publish.outputs.sums }}")
+
+    def test_the_published_checksums_cover_exactly_the_uploaded_files(self):
+        steps = {s["name"]: s.get("run", "") for s in self.jobs["publish"]["steps"]}
+        sums = steps["Write the checksums of the published files"]
+        self.assertIn('sha256sum -- "prks-$VERSION-source.tar.gz" image-digest.txt prks-runtime.spdx.json > SHA256SUMS',
+                      sums)
+        create = steps["Create the tag and the GitHub Release with the tested files"]
+        self.assertIn('cd "$RUNNER_TEMP/published"', create)
+        self.assertIn("prks-*-source.tar.gz image-digest.txt prks-runtime.spdx.json SHA256SUMS", create)
+
+    def test_an_existing_image_tag_with_another_digest_is_refused(self):
+        push = next(s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", ""))
+        self.assertLess(push.index('skopeo inspect --raw "docker://$IMAGE:$VERSION" > '), push.index("skopeo copy"))
+        self.assertIn('[[ "$existing" == "$MANIFEST" ]]', push)
+        self.assertIn("manifest unknown|name unknown", push)
 
 
 if __name__ == "__main__":
