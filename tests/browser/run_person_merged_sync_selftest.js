@@ -33,6 +33,7 @@ function handlers() {
     return {
         SET_PERSON_METADATA_FIELD: stub(globalThis.prksPersonMetadataSyncHandler),
         ADD_WORK_PERSON_ROLE: stub(globalThis.prksWorkRoleSyncHandler),
+        CREATE_PERSON: stub(globalThis.prksPersonSyncHandler),
     };
 }
 
@@ -96,6 +97,22 @@ async function editsBecomeConflicts() {
     assert.equal(blocked.status, 'conflict');
     assert.equal(blocked.server_result.code, 'DEPENDENCY_FAILED');
     assert.equal(await store.getOperation(unrelated.op_id), null, 'an operation on another Person retires');
+}
+
+/* ---- a create replayed after the Person was merged elsewhere keeps the link ---- */
+async function createBecomesConflict() {
+    const store = newStore();
+    const create = await store.createPerson({ first_name: 'Ann', last_name: 'Lee' });
+    const merged = { code: 'PERSON_MERGED', person_id: create.entity_id, target_person_id: TARGET };
+    const sent = [];
+    const run = runtime(store, () => [409, merged], sent);
+    await run.wake();
+    await settle();
+    run.stop();
+    assert.deepEqual(sent, ['CREATE_PERSON:' + create.entity_id]);
+    const row = await store.getOperation(create.op_id);
+    assert.equal(row.status, 'conflict', 'Diagnostics keeps the create and links the Person kept');
+    assert.deepEqual(row.server_result, merged);
 }
 
 /* ---- the refusal stales the cache first; a failed stale keeps the row ---- */
@@ -179,6 +196,7 @@ async function repairAfterRestart() {
 
 (async () => {
     await editsBecomeConflicts();
+    await createBecomesConflict();
     await malformedIsRetried();
     await refusalReconcilesTheCache();
     await repairAfterRestart();

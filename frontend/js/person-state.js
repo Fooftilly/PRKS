@@ -135,6 +135,8 @@
     };
 
     function terminal(data) {
+        // The Person was created, then merged elsewhere: Diagnostics links the one kept.
+        if (data && data.code === 'PERSON_MERGED') return { conflict: { code: data.code } };
         return { discard: data && data.code };
     }
 
