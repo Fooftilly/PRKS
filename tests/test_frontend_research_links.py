@@ -355,6 +355,11 @@ class FrontendResearchLinksTests(unittest.TestCase):
         css = _read(os.path.join(_FRONTEND, "css", "style.css"))
         self.assertIn(".prks-arg-form input[type=\"text\"]", css)
         self.assertIn("background: var(--surface-muted)", css)
+        at = css.index(".prks-arg-form input[type=\"text\"],")
+        fields = css[at:css.index("\n}", at)]
+        self.assertIn("min-height: var(--control-height-md)", fields)
+        self.assertIn("font-size: var(--text-sm)", fields)
+        self.assertNotIn('size="sm"\n              data-remove=', args)
         self.assertIn(".research-entity", css)
 
 
