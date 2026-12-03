@@ -5,8 +5,8 @@ name: Integration freshness
 # something related since the pull request's checks ran, so the branch must
 # be updated and retested; unrelated master changes keep it green. The job
 # runs master's classifier and reads the pull request's files as text through
-# the API. A pull request from a fork has a read-only token; the next master
-# run sets its status.
+# the API. Every run checks every open pull request, so a fork pull request,
+# whose own run has a read-only token, gets its status from the next run.
 on:
   pull_request:
     types: [opened, reopened, synchronize, edited]
@@ -15,14 +15,17 @@ on:
   push:
     branches:
       - master
+  schedule:
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  # One queue per pull request and one for master. Each run re-reads the
-  # current state, so a pending run replaced by a newer one loses nothing.
-  group: integration-freshness-${{ github.event.pull_request.number || 'master' }}
+  # One queue for every event, so two runs never write a status out of
+  # order. Each run checks every open pull request, so a pending run that a
+  # newer one replaces loses nothing.
+  group: integration-freshness
   cancel-in-progress: false
 
 jobs:
@@ -43,17 +46,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set the status of the pull request, or of every open one
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set the status of every open pull request
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [[ ! -f scripts/ci/integration_freshness.py ]]; then
             echo "::notice::master has no freshness classifier yet; no status set."
             exit 0
           fi
-          if [[ -n "$PR_NUMBER" ]]; then
-            python3 scripts/ci/integration_freshness.py --pr "$PR_NUMBER"
-          else
-            python3 scripts/ci/integration_freshness.py --all
-          fi
+          python3 scripts/ci/integration_freshness.py --all

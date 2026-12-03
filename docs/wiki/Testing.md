@@ -158,19 +158,21 @@ The job waits for the run and fails when the run fails, so a failed night opens 
 
 ## Integration freshness
 
-Branch protection does not require a branch to contain master's tip. Parallel work merges often, and a forced update of every branch would rerun the full gates for unrelated merges. Instead, [`integration-freshness.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/integration-freshness.yml) sets the commit status **Integration freshness** on each open pull request to `master` ([`scripts/ci/integration_freshness.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/integration_freshness.py)). It runs when a pull request is opened or updated and when master moves. A pull request from a fork gets its status from the next master run.
+Branch protection does not require a branch to contain master's tip. Parallel work merges often, and a forced update of every branch would rerun the full gates for unrelated merges. Instead, [`integration-freshness.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/integration-freshness.yml) sets the commit status **Integration freshness** on each open pull request to `master` ([`scripts/ci/integration_freshness.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/integration_freshness.py)).
 
 A pull request's checks ran on its merge with `pull_request.base.sha`. When master has moved since, the status compares master's newer changes with the pull request's own changes, renamed paths at both names. It fails, and names the path, when:
 
-- one side changes a shared path and the other side changes a file that the shared path can affect: runtime dependencies and Python files, development dependencies and Python tests, the frontend manifests and build configuration and frontend files, the database schema and API contract and backend, test and frontend files, and the deployment files, `prks_app.py`, `run_tests.py` and `tests/conftest.py` and any code;
+- one side changes a shared path and the other side changes a file that the shared path can affect: runtime dependencies and Python files, development dependencies and Python tests, the frontend manifests and build configuration and frontend files, the database schema and API contract and backend, test and frontend files, and the deployment files, `prks_app.py`, `run_tests.py` and `tests/conftest.py` and any code, and the workflows of required checks and any change;
 - both sides change the same product module (three folder levels under `backend/`, `frontend/`, `frontend-app/` and `tools/`, four under `backend/domain/` and `frontend-app/src/features/`), or the same file elsewhere;
 - a changed file on one side imports, directly, a file changed on the other side (Python imports, and relative script imports).
 
-Markdown that no code reads never counts. A failed comparison sets `error`. A failure means: update the branch and let the checks run again. Unrelated master changes keep the status green.
+Markdown that no code reads never counts. A file that cannot be read or parsed, or a failed comparison, sets `error`. A failure means: update the branch and let the checks run again. Unrelated master changes keep the status green.
 
-Gate workflows and lint configuration are not shared paths: they cannot change product behaviour, and master CI runs every gate on the merged tree each night. Before a release, the release candidate passes full validation on its exact commit.
+Lint configuration is not a shared path; master CI runs every gate on the merged tree each night. Before a release, the release candidate passes full validation on its exact commit.
 
-On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master they merged into, 72 had only unrelated master changes, and 75 would have needed an update.
+All runs share one queue, so two runs never write a status out of order. Each run checks every open pull request and skips a head whose status already names the same base and master commits. Runs start on pull request events, on master pushes and every hour. A pull request from a fork gets its status from the next run, at most one hour later.
+
+On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master they merged into, 50 had only unrelated master changes, and 97 would have needed an update.
 
 ## Scheduled results as issues
 

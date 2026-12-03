@@ -6,7 +6,8 @@ compares master's newer changes with the pull request's own changes. The
 status fails, naming the path and the rule, when
 
 - either side changes a shared path (dependencies, schema, API contract,
-  deployment, test harness) and the other side changes a file it affects;
+  deployment, test harness, required gate workflows) and the other side
+  changes a file it affects;
 - both sides change files in the same module; or
 - a file on one side imports a file that the other side changed.
 
@@ -25,6 +26,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import os
 import posixpath
@@ -47,9 +49,12 @@ CONTEXT = "Integration freshness"
 BRANCH = "master"
 _PYTHON = (".py",)
 _FRONTEND = ("frontend/", "frontend-app/")
+# Workflows whose checks a merge requires. A change to one changes the
+# evidence that every other pull request's checks gave.
+GATE_WORKFLOWS = tuple(f".github/workflows/{name}" for name in (
+    "actionlint.yml", "codeql.yml", "deployment-validation.yml", "e2e-gate.yml", "static-analysis.yml",
+    "test-gate.yml"))
 # Shared paths, each with the files on the other side that it can affect.
-# Gate workflows and lint configuration are absent on purpose: they cannot
-# change product behaviour, and nightly master CI runs them on the merged tree.
 SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("requirements.txt", "requirements-lock.txt"),
      lambda path: path.endswith(_PYTHON)),
@@ -63,6 +68,7 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh", "docker/", "prks_app.py",
       "run_tests.py", "tests/conftest.py"),
      lambda path: is_code(path)),
+    (GATE_WORKFLOWS, lambda path: True),
 )
 PRODUCT_DIRS = ("backend/", "frontend/", "frontend-app/", "tools/")
 # Folders whose subfolders are separate modules one level deeper.
@@ -71,9 +77,12 @@ CODE_SUFFIXES = (".py", ".ts", ".js", ".mjs", ".vue")
 MAX_PR_FILES = 3000
 MAX_FETCHED = 200
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
-_PY_IMPORT = re.compile(r"^\s*(?:from\s+(\.*[\w.]*)\s+import\s+([\w*, ()]+)|import\s+([\w.]+))", re.MULTILINE)
 _JS_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}/[^'"]+)['"]""")
 _JS_SUFFIXES = ("", ".ts", ".js", ".mjs", ".vue", "/index.ts", "/index.js")
+
+
+class Unreadable(Exception):
+    """A changed file that exists but cannot be read or parsed."""
 
 
 def counts(path: str) -> bool:
@@ -115,21 +124,25 @@ def imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
     """Repository files that ``text`` (the file at ``path``) imports directly."""
     found: set[str] = set()
     if path.endswith(".py"):
+        try:
+            tree = ast.parse(text, filename=path)
+        except (SyntaxError, ValueError) as error:
+            raise Unreadable(path) from error
         package = posixpath.dirname(path)
-        for source, names, plain in _PY_IMPORT.findall(text):
-            if plain:
-                candidates = [plain]
-            else:
-                level = len(source) - len(source.lstrip("."))
-                base = source.lstrip(".")
-                if level:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                candidates = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
                     parts = package.split("/") if package else []
-                    if level - 1 > len(parts):
+                    if node.level - 1 > len(parts):
                         continue
-                    anchor = ".".join(parts[:len(parts) - (level - 1)])
+                    anchor = ".".join(parts[:len(parts) - (node.level - 1)])
                     base = ".".join(part for part in (anchor, base) if part)
-                listed = [name.strip() for name in names.replace("(", "").replace(")", "").split(",")]
-                candidates = [base] + [f"{base}.{name}" for name in listed if name and name != "*"]
+                candidates = [base] + [f"{base}.{alias.name}" for alias in node.names if alias.name != "*"]
+            else:
+                continue
             for dotted in candidates:
                 stem = dotted.replace(".", "/")
                 for candidate in (stem + ".py", stem + "/__init__.py"):
@@ -159,7 +172,20 @@ def _first(paths: Iterable[str]) -> str:
 def judge(intervening: Iterable[str], pr_paths: Iterable[str],
           read_pr: Callable[[str], str | None], read_master: Callable[[str], str | None],
           exists: Callable[[str], bool]) -> Verdict:
-    """Compare master's newer changes with the pull request's own changes."""
+    """Compare master's newer changes with the pull request's own changes.
+
+    A reader returns ``None`` only for a file that its side removed, and
+    raises :class:`Unreadable` for any other file it cannot read.
+    """
+    try:
+        return _judge(intervening, pr_paths, read_pr, read_master, exists)
+    except Unreadable as error:
+        return Verdict("error", f"Cannot read {error}; update branch or rerun")
+
+
+def _judge(intervening: Iterable[str], pr_paths: Iterable[str],
+           read_pr: Callable[[str], str | None], read_master: Callable[[str], str | None],
+           exists: Callable[[str], bool]) -> Verdict:
     theirs = {path for path in intervening if counts(path)}
     ours = {path for path in pr_paths if counts(path)}
     if not theirs:
@@ -221,9 +247,11 @@ class Repo:
             return None
         return [os.fsdecode(part) for part in out.split(b"\0") if part]
 
-    def read(self, sha: str, path: str) -> str | None:
+    def read(self, sha: str, path: str) -> str:
         out = self._git("show", f"{sha}:{path}")
-        return out.decode("utf-8", "replace") if out is not None else None
+        if out is None:
+            raise Unreadable(f"{path} at {sha[:12]}")
+        return out.decode("utf-8", "replace")
 
     def files(self, sha: str) -> set[str] | None:
         out = self._git("ls-tree", "-r", "--name-only", "-z", sha)
@@ -240,13 +268,13 @@ def pr_files(client: Client, number: int) -> list[dict[str, Any]] | None:
     return None
 
 
-def pr_text(client: Client, path: str, sha: str) -> str | None:
+def pr_text(client: Client, path: str, sha: str) -> str:
     try:
         body = client.request("GET", f"contents/{path}?ref={sha}") or {}
-    except ApiError:
-        return None
+    except ApiError as error:
+        raise Unreadable(f"{path} ({error.status})") from error
     if body.get("encoding") != "base64":
-        return None
+        raise Unreadable(f"{path} (no inline content)")
     return base64.b64decode(body.get("content", "")).decode("utf-8", "replace")
 
 
@@ -264,26 +292,48 @@ def evaluate(client: Client, repo: Repo, pr: dict[str, Any], tip: str) -> Verdic
     if listed is None:
         return Verdict("failure", "Update branch: too many changed files to compare")
     ours: set[str] = set()
+    kept: set[str] = set()
     for entry in listed:
-        ours.add(str(entry.get("filename")))
+        name = str(entry.get("filename"))
+        ours.add(name)
+        if entry.get("status") != "removed":
+            kept.add(name)
         if entry.get("previous_filename"):
             ours.add(str(entry["previous_filename"]))
     tree = repo.files(tip)
     if tree is None:
         return Verdict("error", "Cannot list master's files")
-    present = tree | ours
+    # A path that one side removed still names a dependency of the other side.
+    present = tree | ours | set(intervening)
     return judge(intervening, ours,
-                 lambda path: pr_text(client, path, head),
-                 lambda path: repo.read(tip, path),
+                 lambda path: pr_text(client, path, head) if path in kept else None,
+                 lambda path: repo.read(tip, path) if path in tree else None,
                  present.__contains__)
 
 
-def publish(client: Client, pr: dict[str, Any], verdict: Verdict, run_url: str, dry_run: bool) -> None:
+def _stamp(pr: dict[str, Any], tip: str) -> str:
+    """The commits a verdict compared, so a later run can skip an unchanged pull request."""
+    return f" [{str((pr.get('base') or {}).get('sha') or '')[:7]}..{tip[:7]}]"
+
+
+def unchanged(client: Client, pr: dict[str, Any], tip: str) -> bool:
+    """The head already has a success or failure for the same base and master tip."""
+    statuses = client.request("GET", f"commits/{pr['head']['sha']}/statuses?per_page=100") or []
+    for status in statuses:
+        if status.get("context") == CONTEXT:
+            return (status.get("state") in ("success", "failure")
+                    and str(status.get("description") or "").endswith(_stamp(pr, tip)))
+    return False
+
+
+def publish(client: Client, pr: dict[str, Any], verdict: Verdict, tip: str, run_url: str, dry_run: bool) -> None:
     head = pr["head"]["sha"]
     print(f"#{pr['number']} {head[:12]}: {verdict.state}: {verdict.description}")
     if dry_run:
         return
-    body = {"state": verdict.state, "context": CONTEXT, "description": verdict.description[:140]}
+    stamp = _stamp(pr, tip)
+    body = {"state": verdict.state, "context": CONTEXT,
+            "description": verdict.description[:140 - len(stamp)] + stamp}
     if run_url:
         body["target_url"] = run_url
     client.request("POST", f"statuses/{head}", body)
@@ -297,7 +347,11 @@ def master_tip(client: Client) -> str:
 
 
 def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *, dry_run: bool = False) -> int:
-    """Evaluate and publish; re-evaluate when master moves meanwhile. Returns failures to publish."""
+    """Evaluate and publish; re-evaluate when master moves meanwhile. Returns failures to publish.
+
+    A pull request whose head already has a verdict for the same base and
+    master tip is skipped.
+    """
     if numbers is None:
         prs = []
         for page in range(1, 11):
@@ -311,19 +365,28 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
     for pr in prs:
         if not pr or pr.get("state") != "open" or (pr.get("base") or {}).get("ref") != BRANCH:
             continue
-        verdict = Verdict("error", "Master kept moving during the check")
+        verdict: Verdict | None = Verdict("error", "Master kept moving during the check")
+        tip = ""
         for _ in range(3):
-            tip = master_tip(client)
-            repo.refresh()
             try:
+                tip = master_tip(client)
+                if unchanged(client, pr, tip):
+                    verdict = None
+                    break
+                repo.refresh()
                 current = evaluate(client, repo, pr, tip)
-            except (ApiError, KeyError, TypeError, ValueError) as error:
-                current = Verdict("error", f"Freshness check failed: {type(error).__name__}")
-            if master_tip(client) == tip:
+                settled = master_tip(client) == tip
+            except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
+                verdict = Verdict("error", f"Freshness check failed: {type(error).__name__}")
+                break
+            if settled:
                 verdict = current
                 break
+        if verdict is None:
+            print(f"#{pr['number']}: unchanged since the last verdict")
+            continue
         try:
-            publish(client, pr, verdict, run_url, dry_run)
+            publish(client, pr, verdict, tip, run_url, dry_run)
         except ApiError as error:
             print(f"#{pr.get('number')}: status not written: {error}", file=sys.stderr)
             errors += 1
