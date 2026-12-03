@@ -98,7 +98,7 @@ async function runSequence(seed, steps) {
     }
 
     /* ---- Rules checked at every commit ---- */
-    db.onCommit = function ({ before, after }) {
+    db.onCommit = function ({ job, before, after }) {
         before.records.forEach(function (b, id) {
             if (after.records.has(id)) return;
             check('only a readable record is deleted', !!parse(b));
@@ -148,6 +148,14 @@ async function runSequence(seed, steps) {
                 changeApplies(id, o.writer, b, bArch);
                 base = { rev: b.rev + 1, writer: o.writer };
             }
+            /* Archive, Duplicate and a read apply the entries other pages left, in order, in one transaction. */
+            const committer = job.page && job.page.model ? job.page.model.pageId : undefined;
+            if (a.writer.page !== committer && a.rev > base.rev + 1) {
+                const c = changes.get(a.writer.page + ':' + a.writer.seq);
+                check('a replay writes only changes pages left', !!c && c.archives === bArch, id);
+                if (c) check('a replayed change keeps its own layout', titleOf(ar) === c.title, titleOf(ar) + ' != ' + c.title);
+                return;
+            }
             check('a layout write is the next revision', a.rev === base.rev + 1, b.rev + ' -> ' + a.rev);
             const c = changeApplies(id, a.writer, base, bArch);
             if (c) check('a change writes its own layout', titleOf(ar) === c.title, titleOf(ar) + ' != ' + c.title);
@@ -180,6 +188,7 @@ async function runSequence(seed, steps) {
         events += 1;
         const c = Object.assign({ title: event.layout.tabs[0].title, at: events }, event);
         changes.set(event.page + ':' + event.seq, c);
+        ctx.model.pageId = event.page;
         ctx.model.last.set(event.id, c);
         wrote(event.id, ctx.model);
     }

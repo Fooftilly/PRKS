@@ -844,6 +844,29 @@
         return ok;
     }
 
+    /**
+     * Applies, inside transaction `t`, the entries other pages left for workspace `id`.
+     * Call it after the transaction's first request, so it sees every entry written until the transaction started.
+     */
+    async function replayIn(t, store, id) {
+        const replayed = [];
+        if (!store) return replayed;
+        const entries = otherEntries(store, id);
+        for (let i = 0; i < entries.length; i++) replayed.push({ entry: entries[i], result: await applyChange(t, entries[i], true) });
+        return replayed;
+    }
+
+    /** After the transaction of `replayIn` commits: removes the decided entries. */
+    function replayDone(store, replayed) {
+        let wrote = false;
+        replayed.forEach(function (r) {
+            trace({ type: 'decided', id: r.entry.id, page: r.entry.page, seq: r.entry.seq, outcome: r.result.outcome, replay: true });
+            if (r.result.outcome !== 'kept') removeKey(store, r.entry.key);
+            wrote = wrote || !!r.result.wrote;
+        });
+        return wrote;
+    }
+
     function readEntry(store, key) {
         const raw = readJson(store, key);
         if (!raw || raw.version !== 1 || !model.isNamedWorkspaceId(raw.id)) return null;
@@ -1106,13 +1129,19 @@
         };
     }
 
+    /** The workspace with every change other pages left for it, read in the transaction that applies them. */
     async function prksReadNamedWorkspace(id) {
         if (!model.isNamedWorkspaceId(id)) return null;
+        const store = getStorage();
+        let replayed = [];
         try {
             await ready();
-            const state = classify(await run('readonly', function (t) {
-                return t.get('records', id);
-            }), id);
+            const state = await run('readwrite', async function (t) {
+                await t.get('records', id);
+                replayed = await replayIn(t, store, id);
+                return settled(t, id);
+            });
+            if (replayDone(store, replayed)) announce();
             return state.record ? Object.assign({}, state.record, { revision: state.rev }) : null;
         } catch (_e) {
             return null;
@@ -1292,8 +1321,12 @@
         if (!(await prksSettleNamedWorkspace(id))) return { ok: false, error: 'write_failed' };
         seq += 1;
         const writer = { page: pageId, seq: seq };
+        const store = getStorage();
+        let replayed = [];
         try {
             const result = await run('readwrite', async function (t) {
+                await t.get('records', id);
+                replayed = await replayIn(t, store, id);
                 const source = await settled(t, id);
                 if (!source.record) return { ok: false, error: 'not_found' };
                 if (nameTaken(readable(await t.getAll('records')), clean, null)) return { ok: false, error: 'name_taken' };
@@ -1307,7 +1340,11 @@
                 await t.put('records', row(record, writer, 1));
                 return { ok: true, record: record };
             });
-            if (!result.ok) return result;
+            const wrote = replayDone(store, replayed);
+            if (!result.ok) {
+                if (wrote) announce();
+                return result;
+            }
             announce();
             await refresh();
             return { ok: true, workspace: summary(result.record) };
@@ -1372,10 +1409,7 @@
                     await t.get('records', id);
                     /* A change scheduled since the drain goes into the archived value: archive again after it. */
                     if (archived && owesOwn(id)) return { retry: true };
-                    if (archived && store) {
-                        const entries = otherEntries(store, id);
-                        for (let i = 0; i < entries.length; i++) replayed.push({ entry: entries[i], result: await applyChange(t, entries[i], true) });
-                    }
+                    if (archived) replayed = await replayIn(t, store, id);
                     const existing = await settled(t, id);
                     if (!existing.record) return { ok: false, error: 'not_found' };
                     const r = existing.record;
@@ -1390,10 +1424,7 @@
                 return failure(e);
             }
         }
-        replayed.forEach(function (r) {
-            trace({ type: 'decided', id: r.entry.id, page: r.entry.page, seq: r.entry.seq, outcome: r.result.outcome, replay: true });
-            if (r.result.outcome !== 'kept') removeKey(store, r.entry.key);
-        });
+        replayDone(store, replayed);
         if (!result.ok) return result;
         if (archived) endedHere(id);
         announce();

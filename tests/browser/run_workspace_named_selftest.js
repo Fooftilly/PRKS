@@ -554,6 +554,41 @@ async function switching() {
     }
     {
         const { w, A, B, id } = await linkedPair();
+        B.live = layout('a1');
+        await B.prksSetActiveNamedWorkspace(id);
+        w.db.auto = false;
+        const copying = A.prksDuplicateNamedWorkspace(id, 'Copy');
+        /* The settlement runs first; the copy transaction then waits while a page leaves a change and closes. */
+        for (let i = 0; i < 50 && !w.db.waiting().length; i++) await env.settle(1);
+        await w.db.runNext();
+        for (let i = 0; i < 50 && !w.db.waiting().length; i++) await env.settle(1);
+        editQueued(B, 'b-late');
+        await env.settle(4);
+        B.closePage();
+        await drain(w.db);
+        w.db.auto = true;
+        const copy = await copying;
+        assert('a duplicate with a closing page succeeds', copy.ok);
+        assertEq('the copy takes the change a page left until its transaction ran', copy.ok && w.title(copy.workspace.id), 'b-late');
+        assertEq('the source takes it too', w.title(id), 'b-late');
+        assertEq('the entry the copy applied is removed', w.entries().length, 0);
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
+        B.live = layout('a1');
+        await B.prksSetActiveNamedWorkspace(id);
+        assert('fixture: A settles the workspace', await A.prksSettleNamedWorkspace(id));
+        w.db.auto = false;
+        editQueued(B, 'b-late');
+        await env.settle(4);
+        B.closePage();
+        w.db.auto = true;
+        const read = await A.prksReadNamedWorkspace(id);
+        assertEq('the final open check reads a change a page left after the settlement', read && read.workspace.tabs[0].title, 'b-late');
+        assertEq('the entry the read applied is removed', w.entries().length, 0);
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
         const checked = await B.prksReadNamedWorkspace(id);
         A.live = layout('a-saved');
         assert('A saves after B checked the record', (await A.prksSaveNamedWorkspace('', A.live, { id: id })).ok);
