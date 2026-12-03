@@ -2201,7 +2201,7 @@
                     else {
                         // No workspace state: a typed or pasted hash added this entry. It
                         // must not overwrite the current slot, or Back cannot reach it.
-                        if (raw) applyWantToTab(tab, want);
+                        if (raw || !routeChanging) applyWantToTab(tab, want);
                         else navigateTabHistory(tab, want.route, false);
                         patchHistoryState();
                     }

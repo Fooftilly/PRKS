@@ -604,6 +604,19 @@ async function run() {
     await typed.ws.handlePopState(typed.hist.getState());
     assertEq('forward after typed hash shows B', typed.ws.snapshot().tabs[0].route, '#/works/WB');
 
+    // A typed hash that names the current route keeps its resolved title.
+    const same = makeHarness();
+    await same.ws.navigate('#/works/WA');
+    const sameTab = same.ws.snapshot().mainTabId;
+    same.ws.setResolvedTitleForTab(sameTab, '#/works/WA', 'Resolved A', same.ws.peekRenderGen());
+    const sameTitle = same.ws.snapshot().tabs[0].title;
+    assertEq('same-route title resolved', sameTitle, 'Resolved A');
+    const sameRenders = same.renders.length;
+    same.hist.pushState(null, 'http://127.0.0.1/#/works/%57A');
+    await same.ws.handlePopState(null);
+    assertEq('same-route typed hash keeps title', same.ws.snapshot().tabs[0].title, sameTitle);
+    assertEq('same-route typed hash does not render', same.renders.length, sameRenders);
+
     const stalePop = makeHarness();
     await stalePop.ws.navigate('#/works/WA');
     await stalePop.ws.navigate('#/people/PB', { target: 'new-tab', activate: true });
