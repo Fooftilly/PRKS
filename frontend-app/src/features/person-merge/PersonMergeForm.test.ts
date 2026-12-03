@@ -1,7 +1,8 @@
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PersonMergeForm from './PersonMergeForm.vue'
+import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
 
 type Form = InstanceType<typeof PersonMergeForm>
 
@@ -49,8 +50,21 @@ function confirm(): HTMLButtonElement {
   return document.getElementById('person-merge-confirm-btn') as HTMLButtonElement
 }
 
+/** The form as the body of its dialog, so `closeModals` runs its `closed()`. */
+function mountInDialog(): void {
+  wrapper?.unmount()
+  const Host = defineComponent({
+    setup() {
+      provideDialogId('person-merge-modal')
+      return () => h(PersonMergeForm)
+    },
+  })
+  wrapper = mount(Host, { attachTo: '#host' })
+  stubs().closeModals = vi.fn(() => dialogsClosed())
+}
+
 async function open(opener?: { tabId?: string, owns: () => boolean }): Promise<void> {
-  const form = wrapper!.vm as unknown as Form
+  const form = wrapper!.findComponent(PersonMergeForm).vm as unknown as Form
   window.prksOpenPersonMerge?.({ id: SOURCE.id, name: 'I. Kant' }, opener ? { opener } : undefined)
   await form.prepare(() => true)
   document.getElementById('person-merge-target-search')!.dispatchEvent(new Event('focus'))
@@ -92,6 +106,7 @@ afterEach(() => {
   delete w.openModal
   delete w.prksNavigate
   delete w.prksOfflineSettleMergedPerson
+  resetDialogsForTest()
   document.body.innerHTML = ''
 })
 
@@ -159,6 +174,35 @@ describe('Person merge dialog', () => {
     })
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true })
     expect(document.getElementById('person-merge-error')?.textContent).toBe('')
+  })
+
+  it('opens the Person kept although closing the dialog starts a new opening', async () => {
+    mountInDialog()
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 200, body: MERGED })
+    confirm().click()
+    await flush()
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true })
+  })
+
+  it('reconciles without navigating when the opening tab moved on during the merge', async () => {
+    mountInDialog()
+    let owns = true
+    await open({ owns: () => owns })
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    owns = false
+    answer(new Response(JSON.stringify(MERGED), { status: 200 }))
+    await flush()
+    expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalled()
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
   it('sends nothing when the opening tab moved on', async () => {
