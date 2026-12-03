@@ -407,7 +407,7 @@ class WorkspacePagesTests(unittest.TestCase):
 
     def listed(self, page, name):
         return page.evaluate(
-            "(name) => window.prksListNamedWorkspaces().some((w) => w.name === name)", name
+            "(name) => window.prksListNamedWorkspaces().some((w) => w.name === name && !w.archived)", name
         )
 
     def linked(self, page):
