@@ -109,7 +109,10 @@ def _bind_mount_sources(rest: str) -> set[str]:
     for token in tokens:
         if not token.startswith("--mount="):
             continue
-        options = dict(part.partition("=")[::2] for part in token[len("--mount="):].split(","))
+        options: dict[str, str] = {}
+        for part in token[len("--mount="):].split(","):
+            key, _, value = part.partition("=")
+            options[key] = value
         if options.get("type", "bind") != "bind" or "from" in options:
             continue
         sources.add(_normalize(options.get("source") or options.get("src") or "."))
