@@ -1308,8 +1308,8 @@ elsewhere" message and the draft is kept. This device's own unsent edit counts
 as shown, at the revision it was measured against. An unsent edit the form
 did not show belongs to another edit session on this device (another tab), and
 the store refuses to replace it (`pending_elsewhere`) instead of dropping it.
-Person Groups (#783) and Playlists (#894) save this way; Concept Definitions
-already did (#568).
+Person Groups (#783), Playlists (#894) and Person profiles (#689) save this
+way; Concept Definitions already did (#568).
 Online-only editors follow the same rule on the server: a Saved View carries
 a `revision`, and an update names the one its dialog opened on (`base_revision`)
 or is refused with `409 revision_conflict` (#873). BibTeX export toggles send
@@ -1843,23 +1843,27 @@ that only shows up later.
   is populated from.
 * The **draft** is what is currently typed.
 
-A save measures the draft against the **effective** value to decide what
-changed, and hands the **acknowledged** base to the store to decide what to do
-about it. Swapping either is a real defect:
+The editor opens on the effective value. When its edit session starts, it pins
+each field's base (`prksPinPersonProfileEditBase`): the acknowledged value and
+revision where they hold what the form shows, or this device's own unsent edit
+at the revision it was measured against. A Save sends only the fields the user
+changed, each measured against that pinned base (`pinnedEdits`), never against a
+base read at Save. Getting this wrong is a real defect:
 
+* Base read at Save: another tab's or device's save is already acknowledged, so
+  an older draft is measured against its revision and silently replaces it
+  (#689).
 * Base taken from the effective record: editing a field back to the value the
   server actually holds looks like a change, so the pending operation is
   replaced instead of cancelled and the queue keeps asking for a value nobody
   changed. `A -> B -> A` must leave *zero* operations.
-* Dirtiness measured against the acknowledged base: a field still displaying an
-  untouched pending value looks dirty on every save.
-* No dirtiness test at all -- saving the whole form every time: one syncing or
-  conflicted field refuses the entire save, so a single undecided biography
-  makes the birth date uneditable. That destroys exactly the independence the
-  per-field conflict unit exists to provide.
+* Saving the whole form every time: one syncing or conflicted field refuses the
+  entire save, so a single undecided biography makes the birth date
+  uneditable. That destroys exactly the independence the per-field conflict
+  unit exists to provide.
 
-`prksAcknowledgedPersonBase` and `prksDirtyPersonFields` own these rules, so a
-component never reads the durable queue itself and cannot grow a second
+`prksAcknowledgedPersonBase` and `prksPinPersonProfileEditBase` own these rules,
+so a component never reads the durable queue itself and cannot grow a second
 interpretation of what a pending operation means.
 
 ### Parity with the ordinary PATCH

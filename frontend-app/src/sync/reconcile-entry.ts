@@ -5,12 +5,15 @@
  */
 export {
   acknowledgeEditBase,
+  advanceEditBase,
   adoptFresh,
   applyOwnerAck,
+  awaitedEditOps,
   carryObservation,
   compareRevisions,
   decideAck,
   entityKey,
+  fieldAckOf,
   isRevision,
   newerEditBase,
   observe,
@@ -22,4 +25,5 @@ export {
   orderOf,
   planAck,
   readBefore,
+  settleEditBase,
 } from './reconcile'
