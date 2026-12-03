@@ -25,6 +25,7 @@ const props = defineProps<{
   tabId: string
   anchor: () => HTMLElement | null
   boundary: () => HTMLElement | null
+  onDraft?: (text: string) => void
   onSave: (text: string, ticket: { generation: number; annId: string; epoch: number }) => void
   onClose: (ticket: { generation: number; annId: string; epoch: number }) => void
   onDelete: (ticket: { generation: number; annId: string; epoch: number }) => void
@@ -98,6 +99,10 @@ watch(
   },
   { immediate: true },
 )
+
+watch(draft, (text) => {
+  props.onDraft?.(text)
+}, { immediate: true })
 
 function releasePosition() {
   stopPosition()
