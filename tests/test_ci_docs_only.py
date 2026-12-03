@@ -651,12 +651,6 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
         )[0]
         self.assertIn("name: Unit / API / contract tests", unit)
         self.assertIn("Classify documentation-only PR (fail closed)", unit)
-        self.assertIn("git fetch --no-tags --depth=1 origin", unit)
-        self.assertIn(
-            'git show "$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py"', unit
-        )
-        self.assertIn('python "$base_classifier" --base "$PRKS_PR_BASE_SHA"', unit)
-        self.assertNotIn("python -m scripts.ci.docs_only --base", unit)
         self.assertNotIn("needs:", unit)
 
         def step(name: str) -> str:
@@ -687,7 +681,7 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
         self.assertIn("if: steps.docs-scope.outputs.docs_only == 'true'", docs_python)
         self.assertIn('python-version: "3.14"', docs_python)
         classifier = step("Classify documentation-only PR (fail closed)")
-        self.assertIn('if base_classifier="$(mktemp)"; then', classifier)
+        self.assertEqual(classifier, "        id: docs-scope\n        uses: ./.github/actions/docs-scope\n\n")
         self.assertIn("if: steps.docs-scope.outputs.docs_only == 'true'", docs)
         self.assertIn("if: steps.docs-scope.outputs.docs_only == 'true'", install)
         self.assertIn("run: python scripts/ci/install_pinned_python.py docs", install)
@@ -724,16 +718,13 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
                 if not line.lstrip().startswith("#")
             )
 
-        # Identical fail-closed script; only the PostgreSQL jobs ask for the
+        # The same fail-closed action; only the PostgreSQL jobs ask for the
         # wider Markdown-only scope.
-        unit_call = 'python "$base_classifier" --base "$PRKS_PR_BASE_SHA")"'
-        plan_call = 'python "$base_classifier" --base "$PRKS_PR_BASE_SHA" --scope postgres)"'
         unit_script = code(script(unit, "Classify documentation-only PR (fail closed)"))
-        self.assertIn(unit_call, unit_script)
-        self.assertNotIn("--scope", unit_script)
+        self.assertNotIn("scope:", unit_script)
         self.assertEqual(
             code(script(plan, "Classify docs-only scope for PostgreSQL jobs (fail closed)")),
-            unit_script.replace(unit_call, plan_call),
+            unit_script + "\n        with:\n          scope: postgres",
         )
         expected_guard = (
             "!cancelled() && github.event_name != 'schedule' && "
