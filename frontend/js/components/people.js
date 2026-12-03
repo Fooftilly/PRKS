@@ -828,9 +828,27 @@ async function prksReadPersonProfileEditPin(personId, shown) {
     }
 }
 
+/* The sync runtime retires an acknowledged row at once, so an open editor
+ * keeps the ACKs of its own writes here. Matched by operation id only. */
+const prksPersonFieldAcks = new Map();
+let prksPersonFieldAcksWatched = null;
+
+function prksWatchPersonFieldAcks() {
+    const sync = window.prksSync;
+    if (!sync || sync === prksPersonFieldAcksWatched || typeof sync.subscribe !== 'function') return;
+    prksPersonFieldAcksWatched = sync;
+    sync.subscribe(event => {
+        const ack = window.prksSyncReconcile.fieldAckOf(event, 'SET_PERSON_METADATA_FIELD');
+        if (!ack) return;
+        prksPersonFieldAcks.set(ack.op_id, ack);
+        if (prksPersonFieldAcks.size > 256) prksPersonFieldAcks.delete(prksPersonFieldAcks.keys().next().value);
+    });
+}
+
 /* Pins the base when an edit session starts, from the record the form opened on (#689). */
 function prksStartPersonProfileEditPin(ctx, personId) {
     if (!ctx || !ctx.ui || typeof prksPinPersonProfileEditBase !== 'function') return;
+    prksWatchPersonFieldAcks();
     const person = ctx.getEntity ? ctx.getEntity('person') : null;
     if (!person || String(person.id) !== String(personId)) return;
     const shown = {};
@@ -964,8 +982,9 @@ function prksPersonProfileWriteStillOwned(ctx, personId, session) {
 
 async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     const pin = prksPersonProfileEditPin(ctx, personId, session);
-    const pinned = pin ? await pin.base : null;
+    const held = pin ? await pin.base : null;
     if (!prksPersonProfileWriteStillOwned(ctx, personId, session)) return { ok: true, skipped: true, message: '' };
+    const pinned = held && window.prksSyncReconcile.settleEditBase(held, prksPersonFieldAcks.values());
     if (!pinned) {
         return {
             ok: false,

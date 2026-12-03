@@ -12,6 +12,7 @@ export {
   compareRevisions,
   decideAck,
   entityKey,
+  fieldAckOf,
   isRevision,
   newerEditBase,
   observe,
@@ -23,4 +24,5 @@ export {
   orderOf,
   planAck,
   readBefore,
+  settleEditBase,
 } from './reconcile'

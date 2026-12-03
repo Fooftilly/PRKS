@@ -302,6 +302,41 @@ var prksSyncReconcile = (function(exports) {
 		}
 		return next;
 	}
+	/** The acknowledged field write a sync event carries, local or relayed from another tab. */
+	function fieldAckOf(event, operation) {
+		const raw = event;
+		const ev = raw && raw.relayed ? raw.relayed : raw;
+		const op = ev && ev.op;
+		if (!ev || !ev.acknowledged || !op || op.operation !== operation || typeof op.op_id !== "string") return null;
+		const revision = ev.acknowledged.server_revision;
+		if (!isRevision(revision)) return null;
+		return {
+			op_id: op.op_id,
+			server_revision: revision,
+			value: String(op.payload?.value ?? "")
+		};
+	}
+	/**
+	* The pin once the server acknowledged this session's own unsent edits: each
+	* is the server's value at its acknowledged revision. Only an operation id the
+	* pin holds is taken, so a newer revision from anyone else never is.
+	*/
+	function settleEditBase(pinned, acks) {
+		const byOp = /* @__PURE__ */ new Map();
+		for (const ack of acks) byOp.set(ack.op_id, ack);
+		let next = null;
+		for (const field of Object.keys(pinned)) {
+			const entry = pinned[field];
+			const ack = isFieldBase(entry) && typeof entry.pendingOp === "string" ? byOp.get(entry.pendingOp) : void 0;
+			if (!ack) continue;
+			next = next || { ...pinned };
+			next[field] = {
+				value: ack.value,
+				revision: ack.server_revision
+			};
+		}
+		return next || pinned;
+	}
 	/**
 	* The fields this session changed, each measured against its pinned base. A
 	* changed field whose base is unknown is listed in `unknown` and must not be
@@ -334,6 +369,7 @@ var prksSyncReconcile = (function(exports) {
 	exports.compareRevisions = compareRevisions;
 	exports.decideAck = decideAck;
 	exports.entityKey = entityKey;
+	exports.fieldAckOf = fieldAckOf;
 	exports.isRevision = isRevision;
 	exports.newerEditBase = newerEditBase;
 	exports.observe = observe;
@@ -345,6 +381,7 @@ var prksSyncReconcile = (function(exports) {
 	exports.pinnedEdits = pinnedEdits;
 	exports.planAck = planAck;
 	exports.readBefore = readBefore;
+	exports.settleEditBase = settleEditBase;
 	return exports;
 })({});
 if (typeof module === "object" && module != null && module.exports) module.exports = prksSyncReconcile;

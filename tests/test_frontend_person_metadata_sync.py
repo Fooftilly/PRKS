@@ -196,6 +196,18 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         message = people[at: people.index('\n}', at)]
         self.assertIn("code === 'pending_elsewhere'", message)
 
+    def test_a_save_settles_its_own_retired_acknowledgements(self):
+        """The runtime retires an ACK row at once. The open editor keeps the
+        ACKs of its own writes, so its next Save is not measured from the
+        revision that write replaced."""
+        save = self.save_body()
+        self.assertIn('prksSyncReconcile.settleEditBase(held, prksPersonFieldAcks.values())', save)
+        people = (FRONTEND / 'components' / 'people.js').read_text()
+        at = people.index('function prksStartPersonProfileEditPin(')
+        self.assertIn('prksWatchPersonFieldAcks();', people[at: people.index('\n}', at)])
+        watch = people[people.index('function prksWatchPersonFieldAcks('):]
+        self.assertIn("fieldAckOf(event, 'SET_PERSON_METADATA_FIELD')", watch[: watch.index('\n}')])
+
     def test_group_membership_stayed_out_of_the_profile_vocabulary(self):
         """A membership is a relationship, not a profile scalar.
 

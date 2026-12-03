@@ -505,6 +505,7 @@ _PROFILE_SAVE_SETUP = (
     "const SHOWN = { first_name: 'Ada', last_name: 'Lovelace', aliases: '', about: '', image_url: '', link_wikipedia: '', link_stanford_encyclopedia: '', link_iep: '', links_other: '', birth_date: '', death_date: '' };",
     "const PINNED = Object.fromEntries(Object.entries(SHOWN).map(([field, value]) => [field, { value, revision: 1 }]));",
     "const pinFor = (base) => ({ personId: 'P1', session: 2, shown: SHOWN, base });",
+    "const prksPersonFieldAcks = new Map();",
 )
 
 _PROFILE_SAVE_FUNCTIONS = (

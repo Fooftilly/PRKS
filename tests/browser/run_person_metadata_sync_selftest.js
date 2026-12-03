@@ -336,6 +336,7 @@ async function saveOpened(store, editor, typed) {
             draft[name] = String(typed[name] == null ? '' : typed[name]);
         }
     });
+    editor.pinned = reconcile.settleEditBase(editor.pinned, editor.acks || []);
     const edits = reconcile.pinnedEdits(editor.shown, draft, editor.pinned);
     if (edits.unknown.length) {
         throw Object.assign(new Error('changed elsewhere'), { code: 'changed_elsewhere' });
@@ -526,6 +527,26 @@ async function anOpenEditorReplacesItsOwnEarlierSave() {
         'returning to the opened value is a real change once an edit reached the server');
 }
 
+/* The runtime retires an acknowledged row as soon as it is emitted. */
+async function anEditorKeepsItsAcknowledgementAfterTheRowRetires() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
+    stubCaches(cached, { about: 3 });
+    const editor = await openEditor(store, 'P-1', cached);
+    await saveOpened(store, editor, { about: 'First' });
+    const [row] = await fieldRows(store, 'P-1', 'about');
+    await store.updateOperationSyncState(row.op_id, { status: 'acknowledged', server_revision: 4 });
+    const event = { relayed: { acknowledged: { server_revision: 4 }, operation: row.operation, op: row } };
+    editor.acks = [reconcile.fieldAckOf(event, 'SET_PERSON_METADATA_FIELD'),
+        reconcile.fieldAckOf({ acknowledged: { server_revision: 9 }, op: Object.assign({}, row, { op_id: 'other' }) },
+            'SET_PERSON_METADATA_FIELD')];
+    await store.deleteAcknowledgedOperation(row.op_id);
+    await saveOpened(store, editor, { about: 'Second' });
+    const rows = await fieldRows(store, 'P-1', 'about');
+    assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [['Second', 4]],
+        'the next edit is measured from the retired acknowledgement, not from any other');
+}
+
 async function anotherTabsUnsentEditIsNeverReplaced() {
     const store = newStore();
     const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
@@ -705,6 +726,7 @@ async function main() {
     await aPendingCreationIsTheBaseForItsOwnEdits();
     await aLaterSaveKeepsTheBaseItOpenedOn();
     await anOpenEditorReplacesItsOwnEarlierSave();
+    await anEditorKeepsItsAcknowledgementAfterTheRowRetires();
     await anotherTabsUnsentEditIsNeverReplaced();
     await aFieldChangedBeforeThePinIsUnknown();
     await anOlderSessionCannotCommitAFieldDuringTheRead();

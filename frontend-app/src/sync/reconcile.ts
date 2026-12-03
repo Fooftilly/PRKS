@@ -565,6 +565,42 @@ export function advanceEditBase(
   return next
 }
 
+export interface OwnFieldAck {
+  op_id: string
+  server_revision: Revision
+  value: string
+}
+
+/** The acknowledged field write a sync event carries, local or relayed from another tab. */
+export function fieldAckOf(event: unknown, operation: string): OwnFieldAck | null {
+  const raw = event as { relayed?: unknown; acknowledged?: { server_revision?: unknown }; op?: unknown } | null
+  const ev = (raw && raw.relayed ? raw.relayed : raw) as typeof raw
+  const op = ev && (ev.op as { op_id?: unknown; operation?: unknown; payload?: { value?: unknown } } | undefined)
+  if (!ev || !ev.acknowledged || !op || op.operation !== operation || typeof op.op_id !== 'string') return null
+  const revision = ev.acknowledged.server_revision
+  if (!isRevision(revision)) return null
+  return { op_id: op.op_id, server_revision: revision, value: String(op.payload?.value ?? '') }
+}
+
+/**
+ * The pin once the server acknowledged this session's own unsent edits: each
+ * is the server's value at its acknowledged revision. Only an operation id the
+ * pin holds is taken, so a newer revision from anyone else never is.
+ */
+export function settleEditBase(pinned: PinnedBase, acks: Iterable<OwnFieldAck>): PinnedBase {
+  const byOp = new Map<string, OwnFieldAck>()
+  for (const ack of acks) byOp.set(ack.op_id, ack)
+  let next: PinnedBase | null = null
+  for (const field of Object.keys(pinned)) {
+    const entry = pinned[field]
+    const ack = isFieldBase(entry) && typeof entry.pendingOp === 'string' ? byOp.get(entry.pendingOp) : undefined
+    if (!ack) continue
+    next = next || { ...pinned }
+    next[field] = { value: ack.value, revision: ack.server_revision }
+  }
+  return next || pinned
+}
+
 /**
  * The fields this session changed, each measured against its pinned base. A
  * changed field whose base is unknown is listed in `unknown` and must not be
