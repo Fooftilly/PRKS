@@ -80,5 +80,9 @@ A pull request that changes the release path rehearses the build, the tests, the
 
 One-time setup before the first publish:
 
-- Create the `release` environment with the maintainer as the only required reviewer and self-review allowed. Under **Deployment branches and tags**, choose **Selected branches and tags** and add the branch rule `master` only.
+- Create the `release` environment (**Settings → Environments → New environment**, name `release`) with exactly these settings. The approval job refuses to publish unless the reviewer and branch settings match.
+  - **Required reviewers**: the maintainer (`Fooftilly`) only. **Prevent self-review**: off.
+  - **Deployment branches and tags**: **Selected branches and tags**, with one branch rule, `master`.
+  - **Wait timer**: off. **Allow administrators to bypass configured protection rules**: off, so every publish has an approval record.
+  - No environment secrets or variables. The publish job uses only the workflow token.
 - After the first push, make the `prks` package on GitHub Container Registry public.
