@@ -286,7 +286,9 @@ jobs:
       - name: Verify they are the files the build made
         env:
           SUMS: ${{ needs.build.outputs.sums }}
-        run: bash scripts/release/verify_files.sh "$RUNNER_TEMP/release" "$SUMS"
+        run: |
+          bash scripts/release/verify_files.sh "$RUNNER_TEMP/release" "$SUMS"
+          mkdir -p "$RUNNER_TEMP/sbom"
 
       - name: Export the SPDX SBOM of the image archive
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
