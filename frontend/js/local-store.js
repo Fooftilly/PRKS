@@ -1255,7 +1255,15 @@
          * the queue; an older one (a page loaded before a restore) is
          * refused. `request.libraryEpoch` names it for the rows written.
          */
+        const conflictListeners = new Set();
+        /* Another tab learns of a refusal made here only through this signal. */
+        function onConflictsChanged(fn) {
+            conflictListeners.add(fn);
+            return () => conflictListeners.delete(fn);
+        }
+
         function runIntent(fn) {
+            let conflictsChanged = false;
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const epoch = epochOf(pageEpoch());
                 if (!epoch) throw localStoreError('unavailable', 'Sign in to keep changes on this device.');
@@ -1266,7 +1274,11 @@
                 }
                 if (!stored || compareEpochs(epoch, stored) > 0) await advanceEpochIn(request, epoch);
                 request.libraryEpoch = epoch;
+                request.conflictsChanged = () => { conflictsChanged = true; };
                 return fn(request, setResult);
+            }).then(result => {
+                if (conflictsChanged) conflictListeners.forEach(listener => { try { listener(); } catch (_) { /* the next read shows it */ } });
+                return result;
             });
         }
 
@@ -2496,6 +2508,7 @@
             for (const row of owned) {
                 await request(STORE_OPERATIONS, s => s.delete(row.op_id));
             }
+            if (marked.size || owned.some(r => r.status === STATUS_CONFLICT)) request.conflictsChanged();
         }
 
         function deletePerson(personId) {
@@ -4999,6 +5012,7 @@
                     }
                 }
                 await request(STORE_OPERATIONS, s => s.delete(opId));
+                request.conflictsChanged();
                 setResult(replacement);
             });
         }
@@ -5403,7 +5417,7 @@
             savePersonGroupFields: savePersonGroupFields,
             setPersonGroupMember: setPersonGroupMember,
             deletePersonGroup: deletePersonGroup,
-            resolveConflict, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
+            resolveConflict, onConflictsChanged, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
             markDependentsFailed: markDependentsFailed,
             getOperation: getOperation,
             listOperations: listOperations,
