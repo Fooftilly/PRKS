@@ -1,0 +1,283 @@
+"""The release pipeline: build once, test those files, publish them only after approval."""
+
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from scripts.ci import master_ci
+from scripts.ci.scheduled_report import ApiError
+from scripts.release import release
+from scripts.release.release import ReleaseError
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/release.yml"
+HEAD = "a" * 40
+OTHER = "b" * 40
+
+
+class FakeClient:
+    def __init__(self, head: str = HEAD, tags: set[str] | None = None,
+                 environment: dict[str, Any] | None = None) -> None:
+        self.head = head
+        self.tags = tags or set()
+        self.environment = environment
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if path == "branches/master":
+            return {"commit": {"sha": self.head}}
+        if path.startswith("git/ref/tags/"):
+            if path.rsplit("/", 1)[1] in self.tags:
+                return {"ref": path}
+            raise ApiError(404, method, path)
+        if path.startswith("environments/"):
+            if self.environment is None:
+                raise ApiError(404, method, path)
+            return self.environment
+        raise AssertionError(path)
+
+
+class ChangelogTests(unittest.TestCase):
+    text = "# Changelog\n\n## Unreleased\n\n- next\n\n## 1.0.0 - 2026-12-31\n\n- first\n- second\n\n## 0.9.0\n\n"
+
+    def test_reads_one_section(self):
+        self.assertEqual(release.changelog_section(self.text, "1.0.0"), "- first\n- second")
+        self.assertIsNone(release.changelog_section(self.text, "0.9.0"))
+        self.assertIsNone(release.changelog_section(self.text, "1.0"))
+        self.assertIsNone(release.changelog_section(self.text, "2.0.0"))
+
+    def test_the_repository_changelog_has_an_unreleased_section(self):
+        text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIsNotNone(release.changelog_section(text, "Unreleased"))
+
+
+class CandidateTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self._git("init", "-q", "-b", "master")
+        self._git("config", "user.email", "ci@example.invalid")
+        self._git("config", "user.name", "ci")
+        self._write("backend/version.py", 'PRKS_VERSION = "1.0.0"\n')
+        self._write("CHANGELOG.md", "# Changelog\n\n## 1.0.0\n\n- first\n")
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", "v")
+        self.sha = self._git("rev-parse", "HEAD").strip()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True).stdout
+
+    def _write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def check(self, client=None, sha=None, version="1.0.0"):
+        return release.check_candidate(client or FakeClient(self.sha), sha or self.sha, version, root=self.root)
+
+    def test_a_released_master_head_passes(self):
+        self.assertEqual(self.check(), {"tag": "v1.0.0", "prerelease": "false"})
+
+    def test_a_release_candidate_is_a_prerelease(self):
+        self._write("backend/version.py", 'PRKS_VERSION = "1.0.0rc1"\n')
+        self._write("CHANGELOG.md", "## 1.0.0rc1\n\n- try\n")
+        self._git("commit", "-qam", "rc")
+        sha = self._git("rev-parse", "HEAD").strip()
+        self.assertEqual(self.check(FakeClient(sha), sha, "1.0.0rc1")["prerelease"], "true")
+
+    def test_refusals(self):
+        with self.assertRaisesRegex(ReleaseError, "full 40-character"):
+            self.check(sha="abc")
+        with self.assertRaisesRegex(ReleaseError, "is not X.Y.Z"):
+            self.check(version="1.0")
+        with self.assertRaisesRegex(ReleaseError, "declares 1.0.0"):
+            self.check(version="1.0.1")
+        with self.assertRaisesRegex(ReleaseError, "not master's head"):
+            self.check(FakeClient(OTHER))
+        with self.assertRaisesRegex(ReleaseError, "exists already"):
+            self.check(FakeClient(self.sha, tags={"v1.0.0"}))
+
+    def test_a_version_without_changelog_section_is_refused(self):
+        self._write("CHANGELOG.md", "## Unreleased\n\n- first\n")
+        self._git("commit", "-qam", "no section")
+        sha = self._git("rev-parse", "HEAD").strip()
+        with self.assertRaisesRegex(ReleaseError, "no section"):
+            self.check(FakeClient(sha), sha)
+
+
+class GateTests(unittest.TestCase):
+    def _patch(self, passed, newest):
+        original = (release.run_workflow, release.dispatched_runs)
+        release.run_workflow = lambda client, workflow, sleep=None: (passed, f"{workflow}: done")  # type: ignore[assignment]
+        release.dispatched_runs = lambda client, workflow: [newest] if newest else []  # type: ignore[assignment]
+        self.addCleanup(lambda: setattr(release, "run_workflow", original[0]))
+        self.addCleanup(lambda: setattr(release, "dispatched_runs", original[1]))
+
+    def test_passes_only_on_exactly_the_candidate(self):
+        self._patch(True, {"head_sha": HEAD, "conclusion": "success"})
+        self.assertIn("done", release.check_gate(FakeClient(), "test-gate.yml", HEAD))
+
+    def test_refusals(self):
+        for passed, newest in ((False, {"head_sha": HEAD, "conclusion": "failure"}),
+                               (True, {"head_sha": OTHER, "conclusion": "success"}),
+                               (True, None)):
+            with self.subTest(passed=passed, newest=newest):
+                self._patch(passed, newest)
+                with self.assertRaises(ReleaseError):
+                    release.check_gate(FakeClient(), "test-gate.yml", HEAD)
+
+    def test_master_moved_or_unknown_workflow(self):
+        self._patch(True, {"head_sha": HEAD, "conclusion": "success"})
+        with self.assertRaisesRegex(ReleaseError, "master moved"):
+            release.check_gate(FakeClient(OTHER), "test-gate.yml", HEAD)
+        with self.assertRaisesRegex(ReleaseError, "not a gate"):
+            release.check_gate(FakeClient(), "release.yml", HEAD)
+
+
+def _oci(path: Path, manifests: list[dict[str, Any]], blobs: dict[str, bytes]) -> None:
+    with tarfile.open(path, "w") as tar:
+        for name, data in {"index.json": json.dumps({"manifests": manifests}).encode(), **blobs}.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
+class OciTests(unittest.TestCase):
+    def test_reads_manifest_and_config(self):
+        manifest = "sha256:" + "1" * 64
+        config = "sha256:" + "2" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "image.tar"
+            _oci(path, [{"digest": manifest}], {"blobs/sha256/" + "1" * 64: json.dumps({"config": {"digest": config}}).encode()})
+            self.assertEqual(release.oci_digests(path), {"manifest": manifest, "config": config})
+
+    def test_refuses_several_images_or_bad_digests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "image.tar"
+            for manifests in ([], [{"digest": "sha256:" + "1" * 64}] * 2, [{"digest": "md5:x"}]):
+                with self.subTest(manifests=manifests):
+                    _oci(path, manifests, {})
+                    with self.assertRaises(ReleaseError):
+                        release.oci_digests(path)
+
+
+class EnvironmentTests(unittest.TestCase):
+    def test_requires_the_maintainer_as_reviewer(self):
+        good = {"protection_rules": [{"type": "required_reviewers",
+                                      "reviewers": [{"type": "User", "reviewer": {"id": release.MAINTAINER_ID}}]}]}
+        self.assertIn("requires", release.check_environment(FakeClient(environment=good), "release"))
+        for environment in (None, {}, {"protection_rules": [{"type": "wait_timer"}]},
+                            {"protection_rules": [{"type": "required_reviewers",
+                                                   "reviewers": [{"reviewer": {"id": 1}}]}]}):
+            with self.subTest(environment=environment):
+                with self.assertRaises(ReleaseError):
+                    release.check_environment(FakeClient(environment=environment), "release")
+
+
+class NotesTests(unittest.TestCase):
+    def test_notes_carry_the_section_and_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "CHANGELOG.md").write_text("## 1.0.0\n\n- first\n", encoding="utf-8")
+            notes = release.release_notes("1.0.0", root=Path(tmp))
+            self.assertTrue(notes.startswith("- first"))
+            self.assertIn("gh attestation verify oci://ghcr.io/", notes)
+            self.assertIn("/blob/v1.0.0/docs/releases.md", notes)
+            with self.assertRaises(ReleaseError):
+                release.release_notes("2.0.0", root=Path(tmp))
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.flow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.jobs = self.flow["jobs"]
+
+    def _needs(self, job: str) -> set[str]:
+        needs = self.jobs[job].get("needs", [])
+        found: set[str] = set()
+        for name in [needs] if isinstance(needs, str) else needs:
+            found |= {name} | self._needs(name)
+        return found
+
+    def test_gates_are_master_ci_gates(self):
+        self.assertEqual(self.jobs["gates"]["strategy"]["matrix"]["workflow"], list(master_ci.WORKFLOWS))
+
+    def test_publishing_waits_for_every_check_and_the_approval(self):
+        self.assertEqual(self._needs("publish"), {"candidate", "gates", "build", "test", "sbom", "approval"})
+        self.assertNotIn("grype", self._needs("publish") | self._needs("verify"))
+        condition = self.jobs["approval"]["if"]
+        for part in ("github.event_name == 'workflow_dispatch'", "inputs.publish",
+                     "needs.candidate.outputs.rehearsal == 'false'"):
+            self.assertIn(part, condition)
+        self.assertNotIn("if", self.jobs["publish"])
+
+    def test_only_publish_writes(self):
+        self.assertEqual(self.flow["permissions"], {})
+        for name, job in self.jobs.items():
+            if name == "publish":
+                continue
+            with self.subTest(job=name):
+                self.assertNotIn("write", [v for k, v in job["permissions"].items() if k != "actions"])
+        self.assertEqual(self.jobs["gates"]["permissions"]["actions"], "write")
+
+    def test_every_job_that_downloads_the_files_verifies_them_first(self):
+        for name, job in self.jobs.items():
+            steps = job["steps"]
+            if not any("download-artifact" in s.get("uses", "") and s["with"]["name"] == "prks-release"
+                       for s in steps):
+                continue
+            downloads = [i for i, s in enumerate(steps) if "download-artifact" in s.get("uses", "")]
+            verified = [i for i, s in enumerate(steps) if "verify_files.sh" in s.get("run", "")
+                        or "sha256sum --check --strict SHA256SUMS" in s.get("run", "")]
+            with self.subTest(job=name):
+                self.assertTrue(verified)
+                self.assertEqual(verified[0], downloads[-1] + 1)
+
+    def test_the_image_is_built_once(self):
+        builds = [(name, s) for name, job in self.jobs.items() for s in job["steps"]
+                  if "docker build" in s.get("run", "")]
+        self.assertEqual([name for name, _ in builds], ["build"])
+        published = [s["run"] for s in self.jobs["publish"]["steps"] if "skopeo copy" in s.get("run", "")]
+        self.assertEqual(len(published), 1)
+        self.assertIn("--preserve-digests", published[0])
+        self.assertIn('[[ "$pushed" == "$MANIFEST" ]]', published[0])
+
+    def test_tests_run_on_the_loaded_artifact(self):
+        runs = "\n".join(s.get("run", "") for s in self.jobs["test"]["steps"])
+        for command in ('docker load --input "$RUNNER_TEMP/release/prks-image.oci.tar"',
+                        'bash scripts/ci/runtime_smoke.sh "$IMAGE:$VERSION"',
+                        "bash scripts/ci/test_postgres_compose.sh",
+                        "bash scripts/release/upgrade_check.sh",
+                        "! command -v node && ! command -v npm"):
+            with self.subTest(command=command):
+                self.assertIn(command, runs)
+        env = [s.get("env", {}) for s in self.jobs["test"]["steps"]]
+        self.assertIn({"PRKS_COMPOSE_SKIP_BUILD": "1"}, env)
+
+    def test_sbom_comes_from_the_archive(self):
+        export = [s for s in self.jobs["sbom"]["steps"] if "sbom-action" in s.get("uses", "")][0]
+        self.assertEqual(export["with"]["image"], "oci-archive:${{ runner.temp }}/release/prks-image.oci.tar")
+        self.assertEqual(export["with"]["format"], "spdx-json")
+
+    def test_verify_checks_the_published_release(self):
+        runs = "\n".join(s.get("run", "") for s in self.jobs["verify"]["steps"])
+        for command in ('gh attestation verify "oci://$IMAGE@$MANIFEST"',
+                        "gh attestation verify prks-runtime.spdx.json",
+                        'bash scripts/ci/runtime_smoke.sh "$IMAGE@$MANIFEST"',
+                        "sha256sum --check --strict --ignore-missing SHA256SUMS"):
+            with self.subTest(command=command):
+                self.assertIn(command, runs)
+
+
+if __name__ == "__main__":
+    unittest.main()
