@@ -595,8 +595,10 @@
             const draft = {};
             if (source) {
                 names.forEach(field => {
+                    if (submitted && !Object.prototype.hasOwnProperty.call(submitted, field)) return;
                     draft[field] = source[field] == null ? '' : String(source[field]);
                 });
+                if (!Object.keys(draft).length) return;
             } else if (section) {
                 groupInputs(section).forEach(input => {
                     draft[input.dataset.prksWorkField] = input.value;
@@ -673,12 +675,23 @@
         const state = ctx && ctx.getResource('workMetadataEditor');
         if (!state || !live(ctx, state) || state.workId !== workId || state.savingEdits) return;
         const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
-        /* Saves what was on screen at Save. Typing during the writes stays unsaved. */
-        const draft = ctx.ui && ctx.ui.workMetaDraft ? Object.assign({}, ctx.ui.workMetaDraft) : null;
+        /* Saves the edits on screen at Save. Typing during the writes stays unsaved.
+         * A clean field is left out: an ACK may move it while an earlier group writes. */
+        const source = ctx.ui && ctx.ui.workMetaDraft;
         const baseline = (ctx.ui && ctx.ui.workMetaBaseline) || {};
         const work = ctx.getEntity('work');
-        const dirty = SAVE_GROUPS.filter(group => !draft || fieldsFor(group, work).some(field =>
-            String(draft[field] == null ? '' : draft[field]) !== String(baseline[field] == null ? '' : baseline[field])));
+        const draft = source ? {} : null;
+        const dirty = SAVE_GROUPS.filter(group => {
+            if (!source) return true;
+            let edited = false;
+            fieldsFor(group, work).forEach(field => {
+                const value = source[field] == null ? '' : String(source[field]);
+                if (value === String(baseline[field] == null ? '' : baseline[field])) return;
+                draft[field] = value;
+                edited = true;
+            });
+            return edited;
+        });
         if (!dirty.length) return;
         const panel = panelOf();
         const button = panel && panel.querySelector('#save-work-metadata-btn');

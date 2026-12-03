@@ -441,6 +441,58 @@ async function aRevertDuringTheBatchStaysUnsaved() {
     harness.teardown();
 }
 
+/* ---- an ACK for a clean field during the batch is never overwritten ---- */
+async function aCleanFieldKeepsItsAckDuringTheBatch() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '2000', revision: 4 },
+        publisher: { value: 'Old Press', revision: 1 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({
+        workId: 'W-M', fields: { year: '2000', publisher: 'Old Press' }, observed, store,
+    });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+    const draft = { status: 'Planned', year: '2001', publisher: 'Old Press' };
+    const ui = {
+        workDetailsMode: 'metadata', workMetaDraftWorkId: 'W-M', workMetaEditSession: 1,
+        workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '2000', publisher: 'Old Press' },
+    };
+    const pane = {
+        destroyed: false, generation: 1, ui,
+        lastResolvedRoute: { name: 'work', params: { workId: 'W-M' } },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) =>
+        ({ identity: [], status: ['status'], bib: ['year', 'publisher'] })[name] || [];
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        if (writes === 1) {
+            observed.publisher = { value: 'New Press', revision: 2 };
+            work.publisher = 'New Press';
+            draft.publisher = 'New Press';
+            ui.workMetaBaseline.publisher = 'New Press';
+        }
+        return realSave(...args);
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]).sort(),
+        [['status', 'Planned'], ['year', '2001']],
+        'the batch writes only edited fields; an acknowledged clean field is left alone');
+    assert.equal(ui.workMetaBaseline.publisher, 'New Press');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    harness.teardown();
+}
+
 /* ---- editor Save path: pending stays editable; diffs use displayed pending ----
  *
  * Store coalescing() alone does not load work-metadata-editor.js. A regression
@@ -2421,6 +2473,7 @@ async function main() {
     await oneSaveStaysWithItsPane();
     await oneSaveWritesWhatWasOnScreen();
     await aRevertDuringTheBatchStaysUnsaved();
+    await aCleanFieldKeepsItsAckDuringTheBatch();
     await independence();
     await atomicity();
     await overlay();
