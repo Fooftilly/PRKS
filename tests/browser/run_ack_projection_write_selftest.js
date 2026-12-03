@@ -1062,6 +1062,40 @@ async function committedAttemptKeepsItsRecord() {
     world.cache.deleteEntitiesByKind = deleteKind;
 }
 
+/* An attempt another page resolved may have merged. A read this page began
+ * before that commit must not publish afterwards. */
+async function attemptResolvedElsewhereFencesLateReads() {
+    const world = attemptWorld();
+    const { cache } = world;
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'elsewhere' };
+    const sender = world.page();
+    assert.equal(await sender.beginMerge(attempt), true);
+    let answer = null;
+    const held = world.local();
+    const observer = createPrksOfflineRuntime({ store: cache, window: null, now: () => world.clock,
+        setTimeout: () => 0, clearTimeout: () => {},
+        mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+            clear: held.clearMergeRepair },
+        prksRequest: async path => {
+            if (path !== '/api/works/W') throw new Error('no network for ' + path);
+            const body = await new Promise(resolve => { answer = resolve; });
+            return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body),
+                headers: { get: () => 'application/json' } };
+        } });
+    assert.equal(await observer.peekEntity('work', 'W'), null);
+    for (let i = 0; i < 40; i += 1) await later();
+    const late = observer.readThroughEntity('work', 'W', '/api/works/W');
+    for (let i = 0; i < 20 && !answer; i += 1) await later();
+    assert.equal(await sender.commitMerge(attempt), true, 'the sending page commits and settles');
+    assert.deepEqual(await world.listed(), [], 'and clears its attempt');
+    await observer.peekEntity('work', 'X');
+    answer({ id: 'W', title: 'Read before the merge committed' });
+    assert.equal((await late).source, 'server');
+    for (let i = 0; i < 20; i += 1) await later();
+    assert.equal(await value(cache, 'work', 'W'), null, 'the late read does not refill the cache');
+    assert.equal(await servedOffline(observer, 'work', 'W'), false, 'and nothing stale is served');
+}
+
 /* Settling and abandoning act on one attempt only. */
 async function mergeAttemptsAreExact() {
     const world = attemptWorld();
@@ -1362,6 +1396,7 @@ async function main() {
     await openAttemptHidesARefillInTheSamePage();
     await mergeAttemptsAreExact();
     await committedAttemptKeepsItsRecord();
+    await attemptResolvedElsewhereFencesLateReads();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

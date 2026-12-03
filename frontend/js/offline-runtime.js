@@ -3338,7 +3338,13 @@
                         seenRepairs.add(key);
                     });
                     openAttempts.forEach(function (attempt) {
-                        if (!listed.has(repairKey(attempt))) forgetAttempt(attempt);
+                        if (listed.has(repairKey(attempt))) return;
+                        // Resolved by another page, maybe as merged: a read begun
+                        // before that commit must not publish after it.
+                        forgetAttempt(attempt);
+                        const pair = mergePair(attempt);
+                        void (pair.person_id ? reconcileMergedPerson(pair) : reconcileMergedWork(pair))
+                            .catch(() => false);
                     });
                     seenRepairs.forEach(function (key) {
                         if (!listed.has(key)) seenRepairs.delete(key);
