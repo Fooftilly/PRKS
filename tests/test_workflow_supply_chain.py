@@ -30,8 +30,8 @@ ACTIONS_READERS = {
     ("scheduled-report.yml", "ci-report"): "downloads advisory artifacts of master runs",
 }
 ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
-# The one job that signs: it attests the SBOM release asset, then attaches it.
-ATTESTING_JOB = ("runtime-sbom-pilot.yml", "release-sbom")
+# The one job that signs: it attests the tested image and files, then publishes them.
+ATTESTING_JOB = ("release.yml", "publish")
 RELEASE_SBOM = "${{ runner.temp }}/sbom/prks-runtime.spdx.json"
 # (workflow, job) pairs that push with the job-scoped GITHUB_TOKEN.
 PERSISTED_CREDENTIALS = {("project3-agent-queue.yml", "publish")}
@@ -174,37 +174,40 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                 for event in re.findall(r"github\.event_name == '([a-z_]+)'", condition):
                     self.assertIn(event, ("schedule", "workflow_dispatch"))
 
-    def test_only_the_release_sbom_job_signs_attestations(self):
+    def test_only_the_release_publish_job_signs_or_pushes_packages(self):
         signers = set()
         for name, workflow in self.workflows.items():
             for job_name, job in workflow["jobs"].items():
                 permissions = job.get("permissions") or {}
-                if isinstance(permissions, dict) and (
-                    "id-token" in permissions or "attestations" in permissions
+                if isinstance(permissions, dict) and "write" in (
+                    permissions.get("id-token"), permissions.get("attestations"), permissions.get("packages")
                 ):
                     signers.add((name, job_name))
         self.assertEqual(signers, {ATTESTING_JOB})
 
-    def test_release_sbom_is_attested_before_it_is_attached(self):
+    def test_release_files_are_attested_before_they_are_published(self):
         name, job_name = ATTESTING_JOB
         job = self.workflows[name]["jobs"][job_name]
-        self.assertEqual(
-            job["permissions"],
-            {"contents": "write", "id-token": "write", "attestations": "write"},
-        )
+        self.assertEqual(job["permissions"], {
+            "contents": "write", "packages": "write", "id-token": "write", "attestations": "write"})
+        self.assertEqual(job["environment"], "release")
+        self.assertIn("approval", job["needs"])
         steps = _steps(job)
-        attest = [
-            i for i, step in enumerate(steps)
-            if step.get("uses", "").startswith("actions/attest-build-provenance@")
-        ]
-        upload = [i for i, step in enumerate(steps) if "gh release upload" in step.get("run", "")]
-        self.assertEqual(len(attest), 1)
-        self.assertEqual(len(upload), 1)
-        self.assertLess(attest[0], upload[0])
-        self.assertEqual(steps[attest[0]]["with"], {"subject-path": RELEASE_SBOM})
-        self.assertNotIn("continue-on-error", steps[attest[0]])
-        self.assertNotIn("if", steps[attest[0]])
-        self.assertIn(RELEASE_SBOM.replace("${{ runner.temp }}", "$RUNNER_TEMP"), steps[upload[0]]["run"])
+        attest = [i for i, step in enumerate(steps)
+                  if step.get("uses", "").startswith("actions/attest-build-provenance@")]
+        publish = [i for i, step in enumerate(steps) if "gh release create" in step.get("run", "")]
+        push = [i for i, step in enumerate(steps) if "skopeo copy --preserve-digests" in step.get("run", "")]
+        self.assertEqual(len(attest), 2)
+        self.assertEqual(len(publish), 1)
+        self.assertEqual(len(push), 1)
+        self.assertLess(push[0], attest[0])
+        self.assertLess(attest[-1], publish[0])
+        self.assertIn(RELEASE_SBOM, steps[attest[1]]["with"]["subject-path"])
+        self.assertEqual(steps[attest[0]]["with"]["subject-digest"], "${{ needs.build.outputs.manifest }}")
+        for index in attest:
+            self.assertNotIn("continue-on-error", steps[index])
+            self.assertNotIn("if", steps[index])
+        self.assertNotIn("actions/checkout@", repr(steps))
 
     def test_vulnerability_scanners_never_fail_a_pull_request(self):
         advisory = {"anchore/scan-action": ("fail-build", False), "actions/dependency-review-action": ("warn-only", True)}

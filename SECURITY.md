@@ -99,9 +99,10 @@ These rules apply to every workflow in `.github/workflows/`. `tests/test_workflo
 - Each container image in a workflow or in `docker-compose.yml` MUST be pinned by tag and digest. Every place that runs PostgreSQL uses the same pin.
 - Secrets go only to the step that needs them. A pull request from a fork gets no secrets and a read-only token. A job that uses the project automation token runs in the `project-automation` environment.
 - Grype and Dependency Review MUST stay advisory: they MUST NOT fail a pull request (`fail-build: false`, `warn-only: true`), and they are not required checks in branch protection. The maintainer decided this on 2026-11-30 (#861).
-- Only the release job that attaches the SBOM MAY have `id-token: write` and `attestations: write`. It attests the build provenance of the SBOM before it attaches it.
+- Only the `publish` job of `release.yml` MAY have `id-token: write`, `attestations: write` or `packages: write`. It runs in the `release` environment, which MUST require the maintainer's review, and only after a job has checked that it does. It checks out no code, verifies every file against the checksums the build job recorded, pushes the tested image by digest, and attests the image, the source archive and the SBOM before it creates the release.
+- A release publishes the files that its build job made and its test job tested. Nothing is rebuilt after the tests (`docs/releases.md`).
 
-Verify a downloaded release SBOM with `gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS`.
+Verify a release with `gh attestation verify oci://ghcr.io/fooftilly/prks@<digest> --repo Fooftilly/PRKS` and `gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS`.
 
 ## Security Scope
 

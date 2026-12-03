@@ -61,7 +61,7 @@ gh attestation verify prks-<version>-source.tar.gz --repo Fooftilly/PRKS
 The `Release` workflow (`.github/workflows/release.yml`) builds a candidate once and publishes those same bytes. It never rebuilds after the tests.
 
 1. Merge a pull request that sets `PRKS_VERSION` in `backend/version.py` and adds a `## <version>` section to `CHANGELOG.md`. Use `X.Y.Z`, or `X.Y.ZrcN` for a release candidate, which is published as a prerelease.
-2. Run the workflow with `sha` set to master's head and the same `version`. Leave `publish` unset for a dry run.
+2. Run the workflow on `master` with `sha` set to master's head and the same `version`. Every job uses the commit the run started on; `sha` MUST name that commit. Leave `publish` unset for a dry run.
 3. The workflow then:
    - refuses a commit that is not master's head, a version that `backend/version.py` does not declare, a version without a changelog section, and a tag that exists;
    - runs every gate that master CI runs on exactly that commit;

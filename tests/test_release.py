@@ -209,6 +209,16 @@ class WorkflowTests(unittest.TestCase):
             found |= {name} | self._needs(name)
         return found
 
+    def test_every_job_checks_out_the_dispatched_commit(self):
+        for name, job in self.jobs.items():
+            for step in job["steps"]:
+                if "actions/checkout" in step.get("uses", ""):
+                    with self.subTest(job=name):
+                        self.assertNotIn("ref", step.get("with", {}))
+        check = next(s for s in self.jobs["candidate"]["steps"] if s["name"] == "Check the requested commit")
+        self.assertIn('[[ "$REF" == "refs/heads/master" ]]', check["run"])
+        self.assertIn('[[ "$SHA" == "$GITHUB_SHA" ]]', check["run"])
+
     def test_gates_are_master_ci_gates(self):
         self.assertEqual(self.jobs["gates"]["strategy"]["matrix"]["workflow"], list(master_ci.WORKFLOWS))
 

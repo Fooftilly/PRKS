@@ -608,7 +608,7 @@ def _maintenance_storage(root: str) -> StorageBackend:
 def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Write a verified backup of ``--library`` into ``--out`` (§11.4)."""
     from backend.domain.maintenance import backup
-    from backend.domain.maintenance.format import PRKS_VERSION
+    from backend.version import PRKS_VERSION
 
     out = os.path.realpath(args.out)
     if not os.path.isdir(out):

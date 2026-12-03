@@ -55,17 +55,19 @@ jobs:
       prerelease: ${{ steps.candidate.outputs.prerelease }}
       rehearsal: ${{ steps.candidate.outputs.rehearsal }}
     steps:
+      # Jobs check out the dispatched commit, never a commit an input names.
       - name: Check the requested commit
         if: github.event_name == 'workflow_dispatch'
         env:
           SHA: ${{ inputs.sha }}
+          REF: ${{ github.ref }}
         run: |
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full lower-case commit SHA."; exit 1; }
+          [[ "$REF" == "refs/heads/master" ]] || { echo "::error::Run the release on master, not $REF."; exit 1; }
+          [[ "$SHA" == "$GITHUB_SHA" ]] || { echo "::error::sha $SHA is not the dispatched master head $GITHUB_SHA."; exit 1; }
 
       - name: Checkout the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
 
       - name: Refuse a candidate that is not an exact, versioned, unreleased master head
@@ -119,10 +121,9 @@ jobs:
           - e2e-classic-distribution-gate.yml
           - deployment-validation.yml
     steps:
-      - name: Checkout master
+      - name: Checkout the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: master
           persist-credentials: false
 
       - name: Require a pass on exactly the candidate
@@ -147,7 +148,6 @@ jobs:
       - name: Checkout the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
 
       - name: Build the image and the source archive
@@ -210,7 +210,6 @@ jobs:
       - name: Checkout the candidate's test scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
 
       - name: Download the release files
@@ -276,7 +275,6 @@ jobs:
       - name: Checkout the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
 
       - name: Download the release files
@@ -348,10 +346,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout master
+      - name: Checkout the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: master
           persist-credentials: false
 
       # GitHub creates a missing environment without protection on first use,
@@ -453,7 +450,6 @@ jobs:
       - name: Checkout the candidate's test scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
 
       - name: Verify the image, its provenance and a fresh start
