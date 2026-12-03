@@ -64,12 +64,24 @@ class JudgeTests(unittest.TestCase):
             ("backend/api_contract/works.py", "frontend-app/src/api/client.ts"),
             ("Dockerfile", "scripts/build.py"),
             ("docker/postgres/initdb/01.sh", "backend/jobs/worker.py"),
+            ("scripts/test-postgres", "backend/db/database.py"),
+            ("tests/e2e/policy.py", "frontend-app/src/features/work/WorkView.vue"),
+            ("tests/e2e/harness.py", "frontend/js/app.js"),
+            ("scripts/ci/docs_only.py", "backend/api/works.py"),
         ):
             for theirs, ours in (([shared], [other]), ([other], [shared])):
                 with self.subTest(theirs=theirs, ours=ours):
                     verdict = _judge(theirs, ours)
                     self.assertEqual(verdict.state, "failure")
                     self.assertIn(shared, verdict.description)
+
+    def test_the_harness_list_names_existing_files(self):
+        for path in fresh.TEST_HARNESS:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+
+    def test_an_e2e_test_file_is_not_harness(self):
+        self.assertEqual(_judge(["tests/e2e/test_app.py"], ["frontend/js/app.js"]).state, "success")
 
     def test_shared_paths_ignore_files_they_cannot_affect(self):
         self.assertEqual(_judge(["frontend-app/package-lock.json"], ["backend/api/works.py"]).state, "success")

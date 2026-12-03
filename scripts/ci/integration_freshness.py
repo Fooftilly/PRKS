@@ -58,6 +58,11 @@ _FRONTEND = ("frontend/", "frontend-app/")
 GATE_WORKFLOWS = tuple(f".github/workflows/{name}" for name in (
     "actionlint.yml", "codeql.yml", "deployment-validation.yml", "e2e-gate.yml", "static-analysis.yml",
     "test-gate.yml"))
+# The runners, selectors and fixtures that the required gates execute.
+TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "scripts/ci/docs_only.py",
+                "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (
+                    "run", "policy", "harness", "sharding", "fixtures", "inventory", "postgres_identity",
+                    "library_store", "pdf_readiness", "install_browser"))
 # Shared paths, each with the files on the other side that it can affect.
 SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("requirements.txt", "requirements-lock.txt"),
@@ -69,9 +74,9 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
      lambda path: path.startswith(_FRONTEND)),
     (("backend/db/schema/", "backend/api_contract/"),
      lambda path: path.startswith(("backend/", "tests/", "frontend-app/src/", "frontend/js/", "prks_app.py"))),
-    (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh", "docker/", "prks_app.py",
-      "run_tests.py", "tests/conftest.py"),
+    (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh", "docker/", "prks_app.py"),
      lambda path: is_code(path)),
+    (TEST_HARNESS, lambda path: is_code(path)),
     (GATE_WORKFLOWS, lambda path: True),
 )
 PRODUCT_DIRS = ("backend/", "frontend/", "frontend-app/", "tools/")
