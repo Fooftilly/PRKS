@@ -4662,9 +4662,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     updatePanelContent('details');
                 }
                 contentDiv.innerHTML =
-                    '<div class="prks-page-header page-header"><h2 class="prks-page-title">Section In Development</h2></div><p class="prks-dev-path-msg prks-inline-message"></p>';
-                const devPathEl = contentDiv.querySelector('.prks-dev-path-msg');
-                if (devPathEl) devPathEl.textContent = `The requested path (${route.hash}) is not yet fully implemented.`;
+                    '<div class="prks-page-header page-header"><h2 class="prks-page-title">Page not found</h2></div>' +
+                    '<div class="prks-state prks-state--empty"><p class="prks-not-found-path"></p>' +
+                    '<p><a href="#/folders">Go to Folders</a></p></div>';
+                const pathEl = contentDiv.querySelector('.prks-not-found-path');
+                if (pathEl) pathEl.textContent = `PRKS has no page at ${route.hash}. Check the link, or go back.`;
                 break;
             }
         }

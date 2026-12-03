@@ -1060,7 +1060,8 @@ async function carriedRules() {
     }
     {
         const { w, A, id } = await linkedPair();
-        A.live = { tabs: [{ id: 'tab-1', route: '#/no-such-route', title: 'x' }], mainTabId: 'tab-1', secondaryTree: null, mode: 'stacked', mainSplitRatio: 0.58 };
+        // A Secondary leaf on a route that cannot tile.
+        A.live = { tabs: [{ id: 'tab-1', route: '#/works/W1', title: 'x' }, { id: 'tab-2', route: '#/people', title: 'y' }], mainTabId: 'tab-1', secondaryTree: { type: 'leaf', tabId: 'tab-2' }, mode: 'tiled', mainSplitRatio: 0.58 };
         A.prksScheduleWorkspacePersistence(A.live);
         await A.prksFlushWorkspacePersistence();
         assertEq('an unpersistable layout removes the autosave', w.storage.getItem(AUTOSAVE), null);
