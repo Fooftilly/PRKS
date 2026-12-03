@@ -1,7 +1,7 @@
 """Static checks of ``docker-compose.yml`` (§12.3; L-D-1 #630).
 
 The running stack is exercised by ``scripts/ci/test_postgres_compose.sh``
-(the "PostgreSQL Compose acceptance" workflow); these pin the rules a
+(the "PostgreSQL Compose acceptance" job of deployment validation); these pin the rules a
 careless edit could drop without that workflow running.
 """
 

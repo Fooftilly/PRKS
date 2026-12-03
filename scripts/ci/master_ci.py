@@ -61,6 +61,7 @@ WORKFLOWS = (
     "sonarcloud.yml",
     # Most pull requests run only the packaged smoke; master runs every test there.
     "e2e-classic-distribution-gate.yml",
+    "deployment-validation.yml",
 )
 # Advisory scans that pull requests run only when their paths change. On the
 # Monday night run master-ci.yml starts each on master, whatever merged, so

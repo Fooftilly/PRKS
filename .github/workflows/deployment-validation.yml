@@ -1,0 +1,135 @@
+name: Deployment validation
+
+# The production image and the Compose stack, for every pull request whose
+# change reaches the image or the deployment files (#339). The scope job runs
+# the base commit's scripts/ci/deploy_scope.py and fails closed: any doubt
+# runs both jobs. "Deployment validation gate" is the one required check and
+# reports success only after both jobs pass, or after both skip on a verified
+# irrelevant change. Master runs both nightly from master-ci.yml.
+on:
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A re-run of an older commit gets its own group, so it cannot cancel the
+  # run of the current head.
+  group: deployment-validation-${{ github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && github.run_id || 'first' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scope:
+    name: Deployment scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - name: Checkout exact code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Classify with the base commit's classifier (fail closed)
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -uo pipefail
+          run=true
+          if [[ "$EVENT" == "pull_request" && "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+            # A pull request must not narrow its own scope, so the classifier
+            # comes from the base commit. A base without it runs everything.
+            base_tree="$RUNNER_TEMP/prks-base"
+            if git fetch --no-tags --quiet --depth=1 origin "$BASE" \
+              && git worktree add --quiet --detach "$base_tree" "$BASE" \
+              && [[ -f "$base_tree/scripts/ci/deploy_scope.py" ]]; then
+              decision="$(python3 -I "$base_tree/scripts/ci/deploy_scope.py" --base "$BASE")" || decision=run
+              [[ "$decision" == "skip" ]] && run=false
+            else
+              echo "::warning::Base classifier unavailable; running deployment validation."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Deployment validation runs: $run"
+
+  runtime:
+    name: Docker runtime startup and API smoke
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build production runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --tag prks-ci-runtime-smoke:latest .
+
+      - name: Start production image and validate application API
+        shell: bash
+        run: bash scripts/ci/runtime_smoke.sh prks-ci-runtime-smoke:latest
+
+  compose:
+    name: PostgreSQL Compose acceptance
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # First-run setup, restarts, an upgrade-style migrate, a stale database
+      # copy, a crashed start-generation bump and a recreated database volume.
+      - name: Run the PostgreSQL Compose stack through its acceptance checks
+        shell: bash
+        run: bash scripts/ci/test_postgres_compose.sh
+
+  gate:
+    name: Deployment validation gate
+    needs: [scope, runtime, compose]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require both deployment jobs, or a verified skip of both
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          RUN: ${{ needs.scope.outputs.run }}
+          RUNTIME: ${{ needs.runtime.result }}
+          COMPOSE: ${{ needs.compose.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "scope=$SCOPE run=$RUN runtime=$RUNTIME compose=$COMPOSE"
+          if [[ "$SCOPE" != "success" ]]; then
+            echo "::error::Deployment scope did not succeed: $SCOPE"
+            exit 1
+          fi
+          if [[ "$RUN" == "false" ]]; then
+            if [[ "$RUNTIME" != "skipped" || "$COMPOSE" != "skipped" ]]; then
+              echo "::error::A skipped scope must skip both jobs."
+              exit 1
+            fi
+            echo "Verified: no change reaches the image or the deployment files."
+            exit 0
+          fi
+          if [[ "$RUN" != "true" || "$RUNTIME" != "success" || "$COMPOSE" != "success" ]]; then
+            echo "::error::Deployment validation did not pass."
+            exit 1
+          fi
+          echo "Docker runtime smoke and PostgreSQL Compose acceptance passed."

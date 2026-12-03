@@ -480,10 +480,12 @@ CI_WORKFLOWS = (
     "static-analysis.yml",
     "sonarcloud.yml",
     "e2e-classic-distribution-gate.yml",
+    "deployment-validation.yml",
 )
 # Jobs that only check their dependencies' results (``needs`` with
-# ``always()``): their failure follows the failure of a dependency.
+# ``always()`` or ``!cancelled()``): their failure follows the failure of a dependency.
 AGGREGATORS = {
+    "deployment-validation.yml": frozenset({"Deployment validation gate"}),
     "e2e-gate.yml": frozenset({"Full E2E gate"}),
     "test-gate.yml": frozenset({"PostgreSQL helper tests"}),
 }
@@ -690,6 +692,8 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
         return (f"rerun-{run.get('head_sha')}-" if attempt > 1 else "") + key
     if workflow == "e2e-classic-distribution-gate.yml":
         return key if event == "pull_request" else None
+    if workflow == "deployment-validation.yml":
+        return f"{key}-{run.get('id') if attempt > 1 else 'first'}" if event == "pull_request" else None
     return key
 
 
