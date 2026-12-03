@@ -3666,6 +3666,73 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         self.assertEqual(_server_annotation(page, work_id, ann_id)["contents"], "second of two")
         self.assertEqual(_popup_comment(page, ann_id), "second of two")
 
+    def test_leaving_with_an_unsaved_comment_asks_first(self):
+        server, page, _collector = self._start_app()
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        popup = _open_annotation_popup(page, ann_id)
+        text = popup.locator('[data-prks-role="pdf-annotation-popup-text"]')
+        text.fill("A long unsaved note")
+
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm.wait_for()
+        page.locator("#prks-modal-confirm-cancel").click()
+        confirm.wait_for(state="hidden")
+        self.assertIn("#/works/" + work_id, page.url)
+        self.assertEqual(text.input_value(), "A long unsaved note")
+
+        popup.get_by_role("button", name="Save comment").click()
+        page.wait_for_function(
+            """(id) => {
+                const v = %s;
+                const a = (v.getAnnotations() || []).find(row => String(row.id) === id);
+                const obj = a && a.raw ? a.raw : a;
+                return !!obj && obj.contents === 'A long unsaved note';
+            }"""
+            % _FOCUSED_VIEWER,
+            arg=ann_id,
+        )
+        page.evaluate("() => { void window.prksNavigate('#/recent'); }")
+        page.wait_for_function("() => location.hash === '#/recent'")
+        self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
+
+    def test_a_discarded_comment_does_not_return_with_a_parked_tab(self):
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1600, "height": 900})
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        work_tab = page.evaluate("() => window.prksWorkspaceSnapshot().mainTabId")
+        popup = _open_annotation_popup(page, ann_id)
+        popup.locator('[data-prks-role="pdf-annotation-popup-text"]').fill("Discard me")
+
+        page.evaluate("() => { void window.prksWorkspaceOpenTab('#/folders', { activate: true }); }")
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?").wait_for()
+        page.locator("#prks-modal-confirm-ok").click()
+        page.wait_for_function(
+            "(id) => window.prksWorkspaceSnapshot().mainTabId !== id", arg=work_tab)
+        self.assertFalse(page.evaluate(
+            "() => { const e = new Event('beforeunload', { cancelable: true });"
+            " window.dispatchEvent(e); return e.defaultPrevented; }"))
+
+        page.evaluate("async (id) => await window.prksWorkspaceActivateTab(id)", arg=work_tab)
+        text = page.locator(
+            '.prks-tile--main [data-prks-role="pdf-annotation-popup-text"]')
+        text.wait_for()
+        self.assertEqual(text.input_value(), "")
+
     def test_second_save_survives_the_first_save_failing(self):
         server, page, _collector = self._start_app()
         work_id = server.ids["work_a"]
