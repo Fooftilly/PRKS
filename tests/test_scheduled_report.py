@@ -32,6 +32,8 @@ NOT_TEST_RUNS = (
     "project3-view-sync.yml",
     # Its own schedule is the weekly CI report, not a test run.
     "scheduled-report.yml",
+    # Its hourly schedule sets pull request statuses; it runs no tests.
+    "integration-freshness.yml",
 )
 
 

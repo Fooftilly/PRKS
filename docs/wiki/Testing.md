@@ -168,6 +168,24 @@ Pull requests pass the full gates before they merge, so a merge does not rerun t
 
 The job waits for the run and fails when the run fails, so a failed night opens the issue "Scheduled check failing: Master CI after merges", and the failed job's name says which workflow failed. Fast Static Analysis gets the commit of its last passing master CI run as `diff_base` (or, before any run has passed, the first commit it checked), so a failed night is checked again from the same base and its diff-aware guards see everything merged since. A person's own manual dispatch never counts as master CI's run (a person re-running one of master CI's runs does). To check `master` sooner, run "Master CI after merges" by hand from the Actions page.
 
+## Integration freshness
+
+Branch protection does not require a branch to contain master's tip. Parallel work merges often, and a forced update of every branch would rerun the full gates for unrelated merges. Instead, [`integration-freshness.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/integration-freshness.yml) sets the commit status **Integration freshness** on each open pull request to `master` ([`scripts/ci/integration_freshness.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/integration_freshness.py)).
+
+A pull request's checks ran on GitHub's merge of its head into master. The first parent of that merge is the tested master. The run of the pull request event (opened, reopened, synchronize) reads it from the merge, and the status records it for later runs. Without that evidence the status uses `pull_request.base.sha`, which is never newer. When master has moved since, the status compares master's newer changes with the pull request's own changes, renamed paths at both names. It fails, and names the path, when:
+
+- one side changes a shared path and the other side changes a file that the shared path can affect: runtime dependencies and Python files, development dependencies and Python tests, the frontend manifests and build configuration and frontend files, the database schema and API contract and backend, test and frontend files, the deployment files and `prks_app.py` and any code, the test harness that the required gates run (`run_tests.py`, `tests/conftest.py`, `scripts/test-postgres`, the docs-only and Python setup scripts, and the E2E runner, selection policy, sharding and fixtures under `tests/e2e/`) and any code, the shared frontend core that the E2E selection policy runs in full (`shared-frontend-core` in `tests/e2e/policy.py`, such as `frontend/index.html`, `frontend/sw.js` and `frontend/js/app.js`) and frontend files, and the workflows of required checks and any change;
+- both sides change the same product module (three folder levels under `backend/`, `frontend/`, `frontend-app/` and `tools/`, four under `backend/domain/` and `frontend-app/src/features/`), or the same file elsewhere;
+- a changed file on one side imports, directly, a file changed on the other side (Python imports with the initializer of each parent package, and relative script imports).
+
+Markdown that no code reads never counts. A file that cannot be read or parsed, or a failed comparison, sets `error`. A failure means: update the branch and let the checks run again. Unrelated master changes keep the status green.
+
+Lint configuration is not a shared path; master CI runs every gate on the merged tree each night. Before a release, the release candidate passes full validation on its exact commit.
+
+All runs that write share one queue, so two runs never write a status out of order. Each run checks every open pull request and skips a head whose status already names the same tested base, master commit and classifier revision. When a newer run replaces a pending one, that event's tested merge is lost, and the status falls back to the older base. Runs start on pull request events, on master pushes and every hour. A pull request from a fork gets its status from the next run, at most one hour later.
+
+On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master they merged into, 50 had only unrelated master changes, and 97 would have needed an update.
+
 ## Scheduled results as issues
 
 Scheduled runs report to issues, so nobody has to read the Actions page ([`scripts/ci/scheduled_report.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/scheduled_report.py)).

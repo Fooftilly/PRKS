@@ -1,0 +1,525 @@
+"""Set the ``Integration freshness`` commit status of open pull requests.
+
+A pull request's checks ran on GitHub's merge of its head into master, and
+that merge's first parent is the master they tested. The run of a pull
+request event reads it from the merge (``GITHUB_SHA``); each status records
+it, so later runs reuse it. Without that evidence the older
+``pull_request.base.sha`` stands in. When master has moved since, this module
+compares master's newer changes with the pull request's own changes. The
+status fails, naming the path and the rule, when
+
+- either side changes a shared path (dependencies, schema, API contract,
+  deployment, test harness, required gate workflows) and the other side
+  changes a file it affects;
+- both sides change files in the same module; or
+- a file on one side imports a file that the other side changed.
+
+Otherwise it passes and says that the newer master changes are unrelated.
+Markdown that no code reads never counts. Every doubt fails the status.
+
+Only trusted code runs: the workflow checks out master, and pull request
+files are read as text through the API, never executed.
+
+Usage::
+
+    python scripts/ci/integration_freshness.py --pr 123 [--dry-run]
+    python scripts/ci/integration_freshness.py --all [--dry-run]
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import base64
+import json
+import os
+import posixpath
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.ci.docs_only import is_approved_markdown, is_audited_config  # noqa: E402
+from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
+from tests.e2e.policy import AFFECTED_RULES  # noqa: E402
+
+CONTEXT = "Integration freshness"
+BRANCH = "master"
+_PYTHON = (".py",)
+_FRONTEND = ("frontend/", "frontend-app/")
+# Workflows whose checks a merge requires. A change to one changes the
+# evidence that every other pull request's checks gave.
+GATE_WORKFLOWS = tuple(f".github/workflows/{name}" for name in (
+    "actionlint.yml", "codeql.yml", "deployment-validation.yml", "e2e-gate.yml", "static-analysis.yml",
+    "test-gate.yml"))
+# The runners, selectors and fixtures that the required gates execute.
+TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "scripts/ci/docs_only.py",
+                "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (
+                    "run", "policy", "harness", "sharding", "fixtures", "inventory", "postgres_identity",
+                    "library_store", "pdf_readiness", "install_browser"))
+
+
+def _policy_paths(name: str) -> tuple[str, ...]:
+    """The paths of an E2E selection rule, a trailing ``/**`` as a folder prefix."""
+    paths = next(tuple(rule["paths"]) for rule in AFFECTED_RULES if rule["name"] == name)
+    converted = tuple(path[:-2] if path.endswith("/**") else path for path in paths)
+    if any(char in path for path in converted for char in "*?["):
+        raise ValueError(f"unsupported pattern in E2E rule {name}")
+    return converted
+
+
+# The script loaders and shell that every frontend page runs; the E2E gate
+# runs its full suite for them.
+FRONTEND_CORE = _policy_paths("shared-frontend-core")
+# Shared paths, each with the files on the other side that it can affect.
+SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
+    (("requirements.txt", "requirements-lock.txt"),
+     lambda path: path.endswith(_PYTHON)),
+    (("requirements-dev.txt",),
+     lambda path: path.startswith("tests/") and path.endswith(_PYTHON)),
+    (("frontend-app/package.json", "frontend-app/package-lock.json", "frontend-app/vite.config.ts",
+      "frontend-app/tsconfig.json"),
+     lambda path: path.startswith(_FRONTEND)),
+    (("backend/db/schema/", "backend/api_contract/"),
+     lambda path: path.startswith(("backend/", "tests/", "frontend-app/src/", "frontend/js/", "prks_app.py"))),
+    (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh", "docker/", "prks_app.py"),
+     lambda path: is_code(path)),
+    (TEST_HARNESS, lambda path: is_code(path)),
+    (FRONTEND_CORE, lambda path: path.startswith(_FRONTEND)),
+    (GATE_WORKFLOWS, lambda path: True),
+)
+PRODUCT_DIRS = ("backend/", "frontend/", "frontend-app/", "tools/")
+# Folders whose subfolders are separate modules one level deeper.
+DEEP_DIRS = ("frontend-app/src/features/", "backend/domain/")
+CODE_SUFFIXES = (".py", ".ts", ".js", ".mjs", ".vue")
+MAX_PR_FILES = 3000
+MAX_FETCHED = 200
+_SHA = re.compile(r"[0-9a-f]{40}\Z")
+# " [tested base..master tip/classifier revision]", each abbreviated to 7.
+_STAMP = re.compile(r" \[([0-9a-f]{7})\.\.([0-9a-f]{7})/([0-9a-f]{7})\]\Z")
+# Pull request events whose runs also start the required gates.
+_TESTED_ACTIONS = ("opened", "reopened", "synchronize")
+_JS_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}/[^'"]+)['"]""")
+_JS_SUFFIXES = ("", ".ts", ".js", ".mjs", ".vue", "/index.ts", "/index.js")
+
+
+class Unreadable(Exception):
+    """A changed file that exists but cannot be read or parsed."""
+
+
+def counts(path: str) -> bool:
+    """A path whose change can alter some check's outcome."""
+    return not (is_approved_markdown(path) or is_audited_config(path))
+
+
+def _matches(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(path == pattern or (pattern.endswith("/") and path.startswith(pattern)) for pattern in patterns)
+
+
+def shared_hit(side: set[str], other: set[str]) -> str | None:
+    """A shared path on ``side`` that can affect a file on ``other``."""
+    for patterns, affects in SHARED:
+        hits = sorted(path for path in side if _matches(path, patterns))
+        if hits and any(affects(path) for path in other):
+            return hits[0]
+    return None
+
+
+def is_code(path: str) -> bool:
+    return path.endswith(CODE_SUFFIXES)
+
+
+def module(path: str) -> str:
+    """The folder that counts as one product module, else the file itself.
+
+    Product code groups by three folder levels, four in ``DEEP_DIRS``. Tests,
+    scripts, workflows and documents relate only through the same file or an
+    import.
+    """
+    parts = posixpath.dirname(path).split("/")
+    if not path.startswith(PRODUCT_DIRS) or len(parts) < 2:
+        return path
+    return "/".join(parts[:4 if path.startswith(DEEP_DIRS) else 3])
+
+
+def imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
+    """Repository files that ``text`` (the file at ``path``) imports directly."""
+    if path.endswith(".py"):
+        return _python_imports(path, text, exists)
+    if path.endswith(CODE_SUFFIXES):
+        return _js_imports(path, text, exists)
+    return set()
+
+
+def _python_modules(path: str, text: str) -> Iterator[str]:
+    try:
+        tree = ast.parse(text, filename=path)
+    except (SyntaxError, ValueError) as error:
+        raise Unreadable(path) from error
+    package = posixpath.dirname(path)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parts = package.split("/") if package else []
+                if node.level - 1 > len(parts):
+                    continue
+                anchor = ".".join(parts[:len(parts) - (node.level - 1)])
+                base = ".".join(part for part in (anchor, base) if part)
+            yield base
+            yield from (f"{base}.{alias.name}" for alias in node.names if alias.name != "*")
+
+
+def _python_imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
+    found: set[str] = set()
+    for dotted in _python_modules(path, text):
+        if not dotted:
+            continue
+        parts = dotted.split(".")
+        # Importing a submodule also runs every parent package's initializer.
+        candidates = ["/".join(parts[:end]) + "/__init__.py" for end in range(1, len(parts) + 1)]
+        found.update(candidate for candidate in (*candidates, "/".join(parts) + ".py") if exists(candidate))
+    return found
+
+
+def _js_imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
+    found: set[str] = set()
+    folder = posixpath.dirname(path)
+    for spec in _JS_IMPORT.findall(text):
+        target = posixpath.normpath(posixpath.join(folder, spec))
+        match = next((target + suffix for suffix in _JS_SUFFIXES if exists(target + suffix)), None)
+        if match:
+            found.add(match)
+    return found
+
+
+@dataclass(frozen=True)
+class Verdict:
+    state: str  # success, failure or error
+    description: str
+
+
+def _first(paths: Iterable[str]) -> str:
+    return sorted(paths)[0]
+
+
+def judge(intervening: Iterable[str], pr_paths: Iterable[str],
+          read_pr: Callable[[str], str | None], read_master: Callable[[str], str | None],
+          exists: Callable[[str], bool]) -> Verdict:
+    """Compare master's newer changes with the pull request's own changes.
+
+    A reader returns ``None`` only for a file that its side removed, and
+    raises :class:`Unreadable` for any other file it cannot read.
+    """
+    try:
+        return _judge(intervening, pr_paths, read_pr, read_master, exists)
+    except Unreadable as error:
+        return Verdict("error", f"Cannot read {error}; update branch or rerun")
+
+
+def _judge(intervening: Iterable[str], pr_paths: Iterable[str],
+           read_pr: Callable[[str], str | None], read_master: Callable[[str], str | None],
+           exists: Callable[[str], bool]) -> Verdict:
+    theirs = {path for path in intervening if counts(path)}
+    ours = {path for path in pr_paths if counts(path)}
+    if not theirs:
+        return Verdict("success", "Master changed nothing that a check reads since this was tested")
+    if not ours:
+        return Verdict("success", "This pull request changes nothing that a check reads")
+    for side, other in ((theirs, ours), (ours, theirs)):
+        hit = shared_hit(side, other)
+        if hit:
+            owner = "master" if side is theirs else "this pull request"
+            return Verdict("failure", f"Update branch: {owner} changed shared {hit}")
+    shared = {module(path) for path in theirs} & {module(path) for path in ours}
+    if shared:
+        return Verdict("failure", f"Update branch: master also changed module {_first(shared)}")
+    our_code = sorted(path for path in ours if is_code(path))
+    their_code = sorted(path for path in theirs if is_code(path))
+    if len(our_code) > MAX_FETCHED or len(their_code) > MAX_FETCHED:
+        return Verdict("failure", "Update branch: too many changed code files to compare imports")
+    for path in our_code:
+        text = read_pr(path)
+        if text is None:
+            continue
+        hit = imports(path, text, exists) & theirs
+        if hit:
+            return Verdict("failure", f"Update branch: {path} imports {_first(hit)}, changed on master")
+    for path in their_code:
+        text = read_master(path)
+        if text is None:
+            continue
+        hit = imports(path, text, exists) & ours
+        if hit:
+            return Verdict("failure", f"Update branch: master's {path} imports {_first(hit)}")
+    return Verdict("success", f"Master changed {len(theirs)} unrelated file(s) since this was tested")
+
+
+class Repo:
+    """The master checkout this workflow runs from."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def _git(self, *args: str) -> bytes | None:
+        try:
+            result = subprocess.run(  # nosec B603,B607 - fixed git argv, validated SHAs
+                ["git", *args], cwd=self.root, capture_output=True, check=False)
+        except OSError:
+            return None
+        return None if result.returncode else result.stdout
+
+    def refresh(self, tip: str) -> None:
+        """Fetch master when ``tip`` is newer than the checkout."""
+        if self._git("cat-file", "-e", f"{tip}^{{commit}}") is None:
+            self._git("fetch", "--no-tags", "--quiet", "origin", BRANCH)
+
+    def changed(self, base: str, head: str) -> list[str] | None:
+        if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
+            return None
+        out = self._git("diff", "--no-renames", "--name-only", "-z", base, head, "--")
+        if out is None:
+            return None
+        return [os.fsdecode(part) for part in out.split(b"\0") if part]
+
+    def read(self, sha: str, path: str) -> str:
+        out = self._git("show", f"{sha}:{path}")
+        if out is None:
+            raise Unreadable(f"{path} at {sha[:12]}")
+        return out.decode("utf-8", "replace")
+
+    def files(self, sha: str) -> set[str] | None:
+        out = self._git("ls-tree", "-r", "--name-only", "-z", sha)
+        return {os.fsdecode(part) for part in out.split(b"\0") if part} if out is not None else None
+
+    def revision(self) -> str:
+        """The checked-out commit, whose classifier this run executes."""
+        out = self._git("rev-parse", "HEAD")
+        sha = out.decode("ascii", "replace").strip() if out is not None else ""
+        return sha if _SHA.fullmatch(sha) else ""
+
+    def parents(self, sha: str) -> list[str] | None:
+        if not _SHA.fullmatch(sha):
+            return None
+        if self._git("cat-file", "-e", f"{sha}^{{commit}}") is None:
+            self._git("fetch", "--no-tags", "--quiet", "origin", sha)
+        out = self._git("cat-file", "-p", sha)
+        if out is None:
+            return None
+        return [line.split()[1].decode("ascii", "replace")
+                for line in out.splitlines() if line.startswith(b"parent ")]
+
+    def master_commit(self, prefix: str, tip: str) -> str | None:
+        """The master commit that ``prefix`` abbreviates, if exactly one does."""
+        out = self._git("rev-parse", "--verify", "--quiet", f"{prefix}^{{commit}}")
+        sha = out.decode("ascii", "replace").strip() if out is not None else ""
+        if not _SHA.fullmatch(sha) or self._git("merge-base", "--is-ancestor", sha, tip) is None:
+            return None
+        return sha
+
+
+def pr_files(client: Client, number: int) -> list[dict[str, Any]] | None:
+    found: list[dict[str, Any]] = []
+    for page in range(1, MAX_PR_FILES // 100 + 1):
+        batch = client.request("GET", f"pulls/{number}/files?per_page=100&page={page}") or []
+        found += batch
+        if len(batch) < 100:
+            return found
+    return None
+
+
+def pr_text(client: Client, path: str, sha: str) -> str:
+    try:
+        body = client.request("GET", f"contents/{path}?ref={sha}") or {}
+    except ApiError as error:
+        raise Unreadable(f"{path} ({error.status})") from error
+    if body.get("encoding") != "base64":
+        raise Unreadable(f"{path} (no inline content)")
+    return base64.b64decode(body.get("content", "")).decode("utf-8", "replace")
+
+
+def tested_base(repo: Repo, pr: dict[str, Any], merge: str | None, last: dict[str, Any] | None, tip: str) -> str:
+    """The master commit the pull request's head was tested on.
+
+    Evidence first: the merge this run's event tested, then the base the last
+    status recorded for this head. ``pull_request.base.sha`` is never newer
+    than the tested master, so it is the conservative fallback.
+    """
+    head = str((pr.get("head") or {}).get("sha") or "")
+    if merge:
+        parents = repo.parents(merge)
+        if parents and len(parents) == 2 and parents[1] == head and _SHA.fullmatch(parents[0]):
+            return parents[0]
+    recorded = _STAMP.search(str((last or {}).get("description") or ""))
+    if recorded:
+        found = repo.master_commit(recorded.group(1), tip)
+        if found:
+            return found
+    return str((pr.get("base") or {}).get("sha") or "")
+
+
+def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str) -> Verdict:
+    head = str((pr.get("head") or {}).get("sha") or "")
+    if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
+        return Verdict("error", "Pull request base or head unreadable")
+    if base == tip:
+        return Verdict("success", "Tested on the current master")
+    intervening = repo.changed(base, tip)
+    if intervening is None:
+        return Verdict("error", f"Cannot diff master {base[:12]}..{tip[:12]}; update branch")
+    listed = pr_files(client, int(pr["number"]))
+    if listed is None:
+        return Verdict("failure", "Update branch: too many changed files to compare")
+    ours: set[str] = set()
+    kept: set[str] = set()
+    for entry in listed:
+        name = str(entry.get("filename"))
+        ours.add(name)
+        if entry.get("status") != "removed":
+            kept.add(name)
+        if entry.get("previous_filename"):
+            ours.add(str(entry["previous_filename"]))
+    tree = repo.files(tip)
+    if tree is None:
+        return Verdict("error", "Cannot list master's files")
+    # A path that one side removed still names a dependency of the other side.
+    present = tree | ours | set(intervening)
+    return judge(intervening, ours,
+                 lambda path: pr_text(client, path, head) if path in kept else None,
+                 lambda path: repo.read(tip, path) if path in tree else None,
+                 present.__contains__)
+
+
+def _stamp(base: str, tip: str, revision: str) -> str:
+    """What a verdict compared and which classifier judged, so a later run can reuse it."""
+    return f" [{base[:7]}..{tip[:7]}/{revision[:7]}]"
+
+
+def last_status(client: Client, head: str) -> dict[str, Any] | None:
+    """The newest status of this context on ``head``."""
+    for status in client.request("GET", f"commits/{head}/statuses?per_page=100") or []:
+        if status.get("context") == CONTEXT:
+            return status
+    return None
+
+
+def unchanged(last: dict[str, Any] | None, stamp: str) -> bool:
+    """The head already has a success or failure for the same commits and classifier."""
+    return (last is not None and last.get("state") in ("success", "failure")
+            and _STAMP.search(stamp) is not None
+            and str(last.get("description") or "").endswith(stamp))
+
+
+def publish(client: Client, pr: dict[str, Any], verdict: Verdict, stamp: str, run_url: str, dry_run: bool) -> None:
+    head = pr["head"]["sha"]
+    print(f"#{pr['number']} {head[:12]}: {verdict.state}: {verdict.description}")
+    if dry_run:
+        return
+    body = {"state": verdict.state, "context": CONTEXT,
+            "description": verdict.description[:140 - len(stamp)] + stamp}
+    if run_url:
+        body["target_url"] = run_url
+    client.request("POST", f"statuses/{head}", body)
+
+
+def master_tip(client: Client) -> str:
+    sha = (client.request("GET", f"branches/{BRANCH}") or {}).get("commit", {}).get("sha", "")
+    if not isinstance(sha, str) or not _SHA.fullmatch(sha):
+        raise RuntimeError(f"unexpected {BRANCH} head: {sha!r}")
+    return sha
+
+
+def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *,
+          dry_run: bool = False, tested: dict[int, str] | None = None) -> int:
+    """Evaluate and publish; re-evaluate when master moves meanwhile. Returns failures to publish.
+
+    ``tested`` maps a pull request number to the merge commit its gates ran
+    on. A head that already has a verdict for the same tested base, master
+    tip and classifier revision is skipped.
+    """
+    if numbers is None:
+        prs = []
+        for page in range(1, 11):
+            batch = client.request("GET", f"pulls?state=open&base={BRANCH}&per_page=100&page={page}") or []
+            prs += batch
+            if len(batch) < 100:
+                break
+    else:
+        prs = [client.request("GET", f"pulls/{number}") for number in numbers]
+    revision = repo.revision()
+    errors = 0
+    for pr in prs:
+        if not pr or pr.get("state") != "open" or (pr.get("base") or {}).get("ref") != BRANCH:
+            continue
+        verdict: Verdict | None = Verdict("error", "Master kept moving during the check")
+        stamp = _stamp("", "", "")
+        for _ in range(3):
+            try:
+                tip = master_tip(client)
+                last = last_status(client, str(pr["head"]["sha"]))
+                repo.refresh(tip)
+                base = tested_base(repo, pr, (tested or {}).get(int(pr["number"])), last, tip)
+                stamp = _stamp(base, tip, revision)
+                if unchanged(last, stamp):
+                    verdict = None
+                    break
+                current = evaluate(client, repo, pr, base, tip)
+                settled = master_tip(client) == tip
+            except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
+                verdict = Verdict("error", f"Freshness check failed: {type(error).__name__}")
+                break
+            if settled:
+                verdict = current
+                break
+        if verdict is None:
+            print(f"#{pr['number']}: unchanged since the last verdict")
+            continue
+        try:
+            publish(client, pr, verdict, stamp, run_url, dry_run)
+        except ApiError as error:
+            print(f"#{pr.get('number')}: status not written: {error}", file=sys.stderr)
+            errors += 1
+    return errors
+
+
+def event_merge() -> dict[int, str]:
+    """The merge commit that a pull request event's gates check out, by pull request number."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        return {}
+    try:
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
+            event = json.load(handle)
+        action, number = event["action"], int(event["number"])
+    except (KeyError, OSError, TypeError, ValueError):
+        return {}
+    merge = os.environ.get("GITHUB_SHA", "")
+    return {number: merge} if action in _TESTED_ACTIONS and _SHA.fullmatch(merge) else {}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--pr", type=int)
+    target.add_argument("--all", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    client = GitHubClient(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"])
+    run_url = ""
+    if os.environ.get("GITHUB_RUN_ID"):
+        run_url = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
+                   f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
+    numbers = None if args.all else [args.pr]
+    return 1 if check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run, tested=event_merge()) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

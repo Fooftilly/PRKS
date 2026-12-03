@@ -1,0 +1,62 @@
+name: Integration freshness
+
+# Sets the commit status "Integration freshness" on open pull requests to
+# master (scripts/ci/integration_freshness.py). It fails when master changed
+# something related since the pull request's checks ran, so the branch must
+# be updated and retested; unrelated master changes keep it green. The job
+# runs master's classifier and reads the pull request's files as text through
+# the API. Every run checks every open pull request, so a fork pull request,
+# whose own run has a read-only token, gets its status from the next run.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+    branches:
+      - master
+  push:
+    branches:
+      - master
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  freshness:
+    name: Freshness check
+    if: github.repository == 'Fooftilly/PRKS' && !github.event.pull_request.head.repo.fork
+    # One queue for every run that writes, so two never write out of order.
+    # On the job, so a skipped fork run cannot replace a pending one. Each run
+    # checks every open pull request; a replaced pending run loses only its
+    # tested-merge evidence, and the status then falls back to the older base.
+    concurrency:
+      group: integration-freshness
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write # the "Integration freshness" commit status
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set the status of every open pull request
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -f scripts/ci/integration_freshness.py ]]; then
+            echo "::notice::master has no freshness classifier yet; no status set."
+            exit 0
+          fi
+          python3 scripts/ci/integration_freshness.py --all

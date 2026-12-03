@@ -1,0 +1,503 @@
+"""Risk-based branch freshness status (#651 merge integration decision)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import yaml
+
+from scripts.ci import integration_freshness as fresh
+from scripts.ci.integration_freshness import Repo, Unreadable, imports, judge, module
+from scripts.ci.scheduled_report import ApiError
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/integration-freshness.yml"
+
+
+def _judge(theirs, ours, pr_text=None, master_text=None, files=()):
+    present = set(files) | set(theirs) | set(ours)
+    return judge(theirs, ours, lambda p: (pr_text or {}).get(p), lambda p: (master_text or {}).get(p),
+                 present.__contains__)
+
+
+class JudgeTests(unittest.TestCase):
+    def test_unrelated_changes_pass(self):
+        verdict = _judge(["backend/api/works.py", "tests/pg/test_a.py"],
+                         ["frontend-app/src/features/folders/x.ts", "tests/pg/test_b.py"])
+        self.assertEqual(verdict.state, "success")
+        self.assertIn("unrelated", verdict.description)
+
+    def test_unread_markdown_never_counts(self):
+        self.assertEqual(_judge(["docs/untracked-note.md"], ["backend/api/works.py"]).state, "success")
+        self.assertEqual(_judge(["backend/api/works.py"], ["docs/untracked-note.md"]).state, "success")
+
+    def test_same_module_fails(self):
+        verdict = _judge(["backend/api/works.py"], ["backend/api/folders.py"])
+        self.assertEqual(verdict.state, "failure")
+        self.assertIn("backend/api", verdict.description)
+
+    def test_deep_folders_split_modules(self):
+        self.assertEqual(_judge(["frontend-app/src/features/work/a.ts"],
+                                ["frontend-app/src/features/folders/b.ts"]).state, "success")
+        self.assertEqual(_judge(["frontend-app/src/features/work/a.ts"],
+                                ["frontend-app/src/features/work/sub/b.ts"]).state, "failure")
+
+    def test_tests_and_workflows_relate_only_through_the_same_file(self):
+        self.assertEqual(_judge(["tests/pg/test_a.py"], ["tests/pg/test_b.py"]).state, "success")
+        self.assertEqual(_judge([".github/workflows/a.yml"], [".github/workflows/b.yml"]).state, "success")
+        self.assertEqual(_judge(["tests/pg/test_a.py"], ["tests/pg/test_a.py"]).state, "failure")
+
+    def test_shared_paths_fail_in_both_directions(self):
+        for shared, other in (
+            ("requirements-lock.txt", "backend/api/works.py"),
+            ("requirements-dev.txt", "tests/pg/test_a.py"),
+            ("frontend-app/package-lock.json", "frontend/js/folder-state.js"),
+            ("backend/db/schema/040_sync.sql", "tests/pg/test_a.py"),
+            ("backend/api_contract/works.py", "frontend-app/src/api/client.ts"),
+            ("Dockerfile", "scripts/build.py"),
+            ("docker/postgres/initdb/01.sh", "backend/jobs/worker.py"),
+            ("scripts/test-postgres", "backend/db/database.py"),
+            ("tests/e2e/policy.py", "frontend-app/src/features/work/WorkView.vue"),
+            ("tests/e2e/harness.py", "frontend/js/app.js"),
+            ("scripts/ci/docs_only.py", "backend/api/works.py"),
+            ("frontend/index.html", "frontend/js/components/folders.js"),
+            ("frontend/sw.js", "frontend-app/src/main.ts"),
+        ):
+            for theirs, ours in (([shared], [other]), ([other], [shared])):
+                with self.subTest(theirs=theirs, ours=ours):
+                    verdict = _judge(theirs, ours)
+                    self.assertEqual(verdict.state, "failure")
+                    self.assertIn(shared, verdict.description)
+
+    def test_the_harness_list_names_existing_files(self):
+        for path in fresh.TEST_HARNESS:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+
+    def test_the_frontend_core_follows_the_e2e_shared_core_rule(self):
+        self.assertIn("frontend/index.html", fresh.FRONTEND_CORE)
+        self.assertIn("backend/web/", fresh.FRONTEND_CORE)
+        self.assertNotIn("backend/web/**", fresh.FRONTEND_CORE)
+        self.assertEqual(_judge(["frontend/index.html"], ["backend/jobs/worker.py"]).state, "success")
+
+    def test_an_e2e_test_file_is_not_harness(self):
+        self.assertEqual(_judge(["tests/e2e/test_app.py"], ["frontend/js/app.js"]).state, "success")
+
+    def test_shared_paths_ignore_files_they_cannot_affect(self):
+        self.assertEqual(_judge(["frontend-app/package-lock.json"], ["backend/api/works.py"]).state, "success")
+        self.assertEqual(_judge(["requirements-dev.txt"], ["backend/api/works.py"]).state, "success")
+        self.assertEqual(_judge(["requirements.txt"], ["frontend/js/app.js"]).state, "success")
+
+    def test_a_pull_request_file_importing_a_master_change_fails(self):
+        verdict = _judge(["backend/sync/protocol.py"], ["tests/pg/test_sync.py"],
+                         pr_text={"tests/pg/test_sync.py": "from backend.sync.protocol import apply\n"})
+        self.assertEqual(verdict.state, "failure")
+        self.assertIn("imports backend/sync/protocol.py", verdict.description)
+
+    def test_a_master_package_initializer_run_by_a_pull_request_import_fails(self):
+        verdict = _judge(["backend/db/__init__.py"], ["backend/domain/works/work_commands.py"],
+                         pr_text={"backend/domain/works/work_commands.py":
+                                  "from backend.db.database import Database, Isolation\n"},
+                         files=["backend/__init__.py", "backend/db/database.py"])
+        self.assertEqual(verdict.state, "failure")
+        self.assertIn("imports backend/db/__init__.py", verdict.description)
+
+    def test_a_master_file_importing_a_pull_request_change_fails(self):
+        verdict = _judge(["tests/pg/test_sync.py"], ["backend/sync/protocol.py"],
+                         master_text={"tests/pg/test_sync.py": "import backend.sync.protocol\n"})
+        self.assertEqual(verdict.state, "failure")
+        self.assertIn("master's tests/pg/test_sync.py", verdict.description)
+
+    def test_a_required_gate_workflow_relates_to_every_change(self):
+        for theirs, ours in (([".github/workflows/test-gate.yml"], ["tests/pg/test_a.py"]),
+                             (["docs/untracked-note.md", "scripts/x.py"], [".github/workflows/e2e-gate.yml"])):
+            with self.subTest(theirs=theirs):
+                verdict = _judge(theirs, ours)
+                self.assertEqual(verdict.state, "failure")
+                self.assertIn(".github/workflows/", verdict.description)
+
+    def test_an_unreadable_file_is_an_error(self):
+        def unreadable(path):
+            raise Unreadable(path)
+        verdict = judge(["backend/sync/protocol.py"], ["tests/pg/test_sync.py"], unreadable, lambda p: None,
+                        lambda p: True)
+        self.assertEqual(verdict.state, "error")
+        self.assertIn("tests/pg/test_sync.py", verdict.description)
+
+    def test_unparsable_python_is_an_error(self):
+        verdict = _judge(["backend/sync/protocol.py"], ["tests/pg/test_sync.py"],
+                         pr_text={"tests/pg/test_sync.py": "def broken(:\n"})
+        self.assertEqual(verdict.state, "error")
+
+    def test_too_many_code_files_fail_closed(self):
+        ours = [f"tests/pg/test_{n}.py" for n in range(fresh.MAX_FETCHED + 1)]
+        self.assertEqual(_judge(["scripts/x.py"], ours).state, "failure")
+
+    def test_nothing_on_either_side(self):
+        self.assertEqual(_judge([], ["backend/api/works.py"]).state, "success")
+        self.assertEqual(_judge(["backend/api/works.py"], []).state, "success")
+
+
+class ImportTests(unittest.TestCase):
+    files = {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py",
+             "backend/sync/ledger.py", "frontend-app/src/api/client.ts", "frontend-app/src/api/index.ts",
+             "frontend-app/src/App.vue"}
+
+    def _imports(self, path, text):
+        return imports(path, text, self.files.__contains__)
+
+    def test_python_forms(self):
+        self.assertEqual(self._imports("tests/a.py", "import backend.sync.protocol\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
+        self.assertEqual(self._imports("tests/a.py", "from backend.sync import protocol, ledger\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py", "backend/sync/ledger.py"})
+        self.assertEqual(self._imports("backend/sync/ledger.py", "from .protocol import x\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
+        self.assertEqual(self._imports("backend/sync/ledger.py", "from . import protocol\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
+        self.assertEqual(self._imports("backend/sync/ledger.py", "from ....x import y\n"), set())
+
+    def test_python_aliases_lists_and_nested_imports(self):
+        self.assertEqual(self._imports("tests/a.py", "from backend.sync import protocol as p\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
+        self.assertEqual(self._imports("tests/a.py", "from backend.sync import (\n    protocol,\n    ledger,\n)\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py", "backend/sync/ledger.py"})
+        self.assertEqual(self._imports("tests/a.py", "import os, backend.sync.ledger as l\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/ledger.py"})
+        self.assertEqual(self._imports("tests/a.py", "def f():\n    import backend.sync.protocol\n"),
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
+
+    def test_script_forms(self):
+        text = ("import { a } from './api/client'\nimport App from './App.vue'\n"
+                "const m = await import('./api')\nimport 'vue'\n")
+        self.assertEqual(self._imports("frontend-app/src/main.ts", text),
+                         {"frontend-app/src/api/client.ts", "frontend-app/src/App.vue",
+                          "frontend-app/src/api/index.ts"})
+
+    def test_module_rule(self):
+        self.assertEqual(module("backend/api/works.py"), "backend/api")
+        self.assertEqual(module("backend/domain/identity/scope/x.py"), "backend/domain/identity/scope")
+        self.assertEqual(module("prks_app.py"), "prks_app.py")
+        self.assertEqual(module("tests/pg/test_a.py"), "tests/pg/test_a.py")
+        self.assertEqual(module("backend/server.py"), "backend/server.py")
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+class FakeClient:
+    def __init__(self, tips: list[str], prs: dict[int, dict[str, Any]], files: dict[int, list[dict[str, Any]]],
+                 contents: dict[str, str] | None = None) -> None:
+        self.tips = tips
+        self.prs = prs
+        self.files = files
+        self.contents = contents or {}
+        self.statuses: list[tuple[str, dict[str, Any]]] = []
+        self.unreadable: set[str] = set()
+        self.tip_fails = 0
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if method == "POST":
+            self.statuses.append((path, body or {}))
+            return {}
+        if path == "branches/master":
+            if self.tip_fails:
+                self.tip_fails -= 1
+                raise ApiError(502, "GET", path)
+            tip = self.tips.pop(0) if len(self.tips) > 1 else self.tips[0]
+            return {"commit": {"sha": tip}}
+        if path.startswith("commits/") and "/statuses" in path:
+            sha = path.split("/")[1]
+            return [body for posted, body in reversed(self.statuses) if posted == "statuses/" + sha]
+        if path.startswith("pulls?"):
+            return list(self.prs.values()) if path.endswith("page=1") else []
+        if path.startswith("pulls/") and "/files" in path:
+            number = int(path.split("/")[1])
+            return self.files[number] if path.endswith("page=1") else []
+        if path.startswith("pulls/"):
+            return self.prs[int(path.split("/")[1])]
+        if path.startswith("contents/"):
+            name = path[len("contents/"):].split("?")[0]
+            if name in self.unreadable:
+                raise ApiError(500, "GET", path)
+            return {"encoding": "base64", "content": base64.b64encode(self.contents[name].encode()).decode()}
+        raise AssertionError(path)
+
+
+class CheckTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        _git(self.root, "init", "-q", "-b", "master")
+        _git(self.root, "config", "user.email", "ci@example.invalid")
+        _git(self.root, "config", "user.name", "ci")
+        for name in ("backend/api/works.py", "backend/jobs/worker.py", "tests/test_a.py"):
+            self._write(name, "x = 1\n")
+        self.t0 = self._commit()
+        self._write("backend/api/works.py", "x = 2\n")
+        self.t1 = self._commit()
+        self.repo = Repo(self.root)
+        self.repo.refresh = lambda tip: None  # type: ignore[method-assign]
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def _commit(self):
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "c")
+        return _git(self.root, "rev-parse", "HEAD")
+
+    def _pr(self, base, number=7):
+        return {"number": number, "state": "open", "base": {"ref": "master", "sha": base},
+                "head": {"sha": "f" * 39 + str(number % 10)}}
+
+    def test_tested_on_current_master_passes(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t1)}, {7: [{"filename": "backend/api/works.py"}]})
+        self.assertEqual(fresh.check(client, self.repo, [7], "https://run"), 0)
+        path, body = client.statuses[0]
+        self.assertEqual(path, "statuses/" + "f" * 39 + "7")
+        self.assertEqual(body["state"], "success")
+        self.assertEqual(body["context"], "Integration freshness")
+        self.assertEqual(body["target_url"], "https://run")
+
+    def test_related_master_change_fails_and_unrelated_passes(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t0), 8: self._pr(self.t0, 8)},
+                            {7: [{"filename": "backend/api/folders.py"}],
+                             8: [{"filename": "backend/jobs/worker.py"}]},
+                            {"backend/jobs/worker.py": "import json\n"})
+        fresh.check(client, self.repo, None, "")
+        states = [body["state"] for _, body in client.statuses]
+        self.assertEqual(states, ["failure", "success"])
+
+    def test_rename_counts_its_old_path(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t0)},
+                            {7: [{"filename": "tests/works.py", "previous_filename": "backend/api/works.py"}]})
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "failure")
+
+    def test_unknown_base_is_an_error(self):
+        client = FakeClient([self.t1], {7: self._pr("0" * 40)}, {7: []})
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "error")
+
+    def test_reevaluates_when_master_moves_meanwhile(self):
+        self._write("backend/jobs/worker.py", "y = 2\n")
+        t2 = self._commit()
+        client = FakeClient([self.t1, t2, t2, t2], {7: self._pr(self.t1)},
+                            {7: [{"filename": "backend/jobs/other.py"}]})
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "failure")
+
+    def test_a_master_that_never_settles_is_an_error(self):
+        client = FakeClient([self.t0, self.t1] * 3 + [self.t0], {7: self._pr(self.t0)}, {7: []})
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "error")
+
+    def test_dry_run_writes_nothing(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t1)}, {7: []})
+        fresh.check(client, self.repo, [7], "", dry_run=True)
+        self.assertEqual(client.statuses, [])
+
+    def test_an_unchanged_verdict_is_not_written_again(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t0)}, {7: [{"filename": "backend/api/folders.py"}]})
+        fresh.check(client, self.repo, None, "")
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 1)
+        self.assertTrue(client.statuses[0][1]["description"].endswith(
+            f" [{self.t0[:7]}..{self.t1[:7]}/{self.t1[:7]}]"))
+        self.assertLessEqual(len(client.statuses[0][1]["description"]), 140)
+        self._write("tests/test_a.py", "x = 3\n")
+        client.tips = [self._commit()]
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 2)
+
+    def test_an_error_is_evaluated_again(self):
+        client = FakeClient([self.t1], {7: self._pr("0" * 40)}, {7: []})
+        fresh.check(client, self.repo, None, "")
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["error", "error"])
+
+    def test_an_unreadable_pull_request_file_is_an_error(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t0)}, {7: [{"filename": "tests/test_b.py"}]},
+                            {"tests/test_b.py": "import json\n"})
+        client.unreadable.add("tests/test_b.py")
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "error")
+
+    def test_a_removed_pull_request_file_is_not_read(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t0)},
+                            {7: [{"filename": "tests/test_a.py", "status": "removed"}]})
+        client.unreadable.add("tests/test_a.py")
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "success")
+
+    def test_a_module_that_master_deleted_still_relates(self):
+        self._write("backend/sync/protocol.py", "x = 1\n")
+        t2 = self._commit()
+        (self.root / "backend/sync/protocol.py").unlink()
+        t3 = self._commit()
+        client = FakeClient([t3], {7: self._pr(t2)}, {7: [{"filename": "tests/test_sync.py", "status": "added"}]},
+                            {"tests/test_sync.py": "from backend.sync.protocol import apply\n"})
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses[0][1]["state"], "failure")
+        self.assertIn("backend/sync/protocol.py", client.statuses[0][1]["description"])
+
+    def test_a_failed_tip_read_is_an_error_and_the_next_pull_request_still_runs(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t1), 8: self._pr(self.t1, 8)}, {7: [], 8: []})
+        client.tip_fails = 1
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["error", "success"])
+
+    def _merge(self, base: str, change: str) -> tuple[str, str]:
+        """A pull request head off ``base`` that changes ``change``, and GitHub's merge of it into master."""
+        _git(self.root, "checkout", "-q", "--detach", base)
+        self._write(change, "pr = 1\n")
+        head = self._commit()
+        _git(self.root, "checkout", "-q", "master")
+        tree = _git(self.root, "rev-parse", "master^{tree}")
+        merge = _git(self.root, "commit-tree", tree, "-p", "master", "-p", head, "-m", "merge")
+        return head, merge
+
+    def _real_pr(self, base: str, head: str, number: int = 7) -> dict[str, Any]:
+        return {"number": number, "state": "open", "base": {"ref": "master", "sha": base}, "head": {"sha": head}}
+
+    def test_the_tested_merge_is_the_baseline(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        files = {7: [{"filename": "backend/api/folders.py"}]}
+        stale = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, files)
+        fresh.check(stale, self.repo, [7], "")
+        self.assertEqual(stale.statuses[0][1]["state"], "failure")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, files)
+        fresh.check(client, self.repo, [7], "", tested={7: merge})
+        self.assertEqual(client.statuses[0][1]["state"], "success")
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[0][1]["description"])
+
+    def test_a_merge_of_another_head_is_no_evidence(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        other = dict(self._real_pr(self.t0, head), head={"sha": "e" * 40})
+        client = FakeClient([self.t1], {7: other}, {7: [{"filename": "backend/api/folders.py"}]})
+        fresh.check(client, self.repo, [7], "", tested={7: merge})
+        self.assertIn(f"[{self.t0[:7]}..", client.statuses[0][1]["description"])
+
+    def test_later_runs_reuse_the_recorded_tested_base(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)},
+                            {7: [{"filename": "backend/api/folders.py"}]}, {"backend/api/folders.py": "x = 1\n"})
+        fresh.check(client, self.repo, [7], "", tested={7: merge})
+        self._write("tests/test_a.py", "x = 3\n")
+        client.tips = [self._commit()]
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["success", "success"])
+        self.assertIn(f"[{self.t1[:7]}..", client.statuses[1][1]["description"])
+
+    def test_a_new_classifier_revision_judges_again(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t0)}, {7: [{"filename": "backend/api/folders.py"}]})
+        fresh.check(client, self.repo, None, "")
+        fresh.check(client, self.repo, None, "")
+        self.repo.revision = lambda: "c" * 40  # type: ignore[method-assign]
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 2)
+        self.assertTrue(client.statuses[1][1]["description"].endswith("/ccccccc]"))
+
+    def test_an_unknown_classifier_revision_is_never_reused(self):
+        self.repo.revision = lambda: ""  # type: ignore[method-assign]
+        client = FakeClient([self.t1], {7: self._pr(self.t0)}, {7: [{"filename": "backend/api/folders.py"}]})
+        fresh.check(client, self.repo, None, "")
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 2)
+
+    def test_closed_or_other_base_is_left_alone(self):
+        other = dict(self._pr(self.t0), base={"ref": "release", "sha": self.t0})
+        client = FakeClient([self.t1], {7: other}, {7: []})
+        fresh.check(client, self.repo, [7], "")
+        self.assertEqual(client.statuses, [])
+
+
+class EventMergeTests(unittest.TestCase):
+    def _merge(self, event_name: str, action: str, sha: str = "a" * 40) -> dict[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps({"action": action, "number": 12}), encoding="utf-8")
+            env = {"GITHUB_EVENT_NAME": event_name, "GITHUB_EVENT_PATH": str(path), "GITHUB_SHA": sha}
+            with mock.patch.dict(os.environ, env):
+                return fresh.event_merge()
+
+    def test_only_events_that_start_the_gates_give_evidence(self):
+        for action in ("opened", "reopened", "synchronize"):
+            with self.subTest(action=action):
+                self.assertEqual(self._merge("pull_request", action), {12: "a" * 40})
+        self.assertEqual(self._merge("pull_request", "edited"), {})
+        self.assertEqual(self._merge("push", "synchronize"), {})
+        self.assertEqual(self._merge("pull_request", "synchronize", "main"), {})
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+        self.flow = yaml.safe_load(self.text)
+
+    def test_runs_only_trusted_code(self):
+        job = self.flow["jobs"]["freshness"]
+        checkout = job["steps"][0]
+        self.assertIn("actions/checkout@", checkout["uses"])
+        self.assertEqual(checkout["with"]["ref"], "master")
+        self.assertFalse(checkout["with"]["persist-credentials"])
+        for head in ("pull_request.head.sha", "pull_request.head.ref", "github.head_ref"):
+            self.assertNotIn(head, self.text)
+        self.assertEqual(self.flow["permissions"], {})
+        self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "read", "statuses": "write"})
+
+    def test_triggers(self):
+        triggers = self.flow[True]
+        self.assertNotIn("pull_request_target", triggers)
+        self.assertEqual(triggers["pull_request"]["types"], ["opened", "reopened", "synchronize", "edited"])
+        self.assertIn("!github.event.pull_request.head.repo.fork", self.flow["jobs"]["freshness"]["if"])
+        self.assertEqual(triggers["schedule"], [{"cron": "23 * * * *"}])
+        self.assertEqual(triggers["push"], {"branches": ["master"]})
+        self.assertIn("workflow_dispatch", triggers)
+
+    def test_one_queue_checks_every_pull_request(self):
+        self.assertNotIn("concurrency", self.flow)
+        self.assertEqual(self.flow["jobs"]["freshness"]["concurrency"],
+                         {"group": "integration-freshness", "cancel-in-progress": False})
+        run = self.flow["jobs"]["freshness"]["steps"][-1]["run"]
+        self.assertIn("python3 scripts/ci/integration_freshness.py --all", run)
+        self.assertNotIn("--pr", run)
+
+    def test_no_classifier_on_master_sets_no_status(self):
+        run = self.flow["jobs"]["freshness"]["steps"][-1]["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(["bash", "-e", "-c", run], cwd=tmp, capture_output=True, text=True,
+                                    env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("no status set", result.stdout)
+
+    def test_no_other_workflow_or_script_sets_the_status(self):
+        own = {WORKFLOW, ROOT / "scripts/ci/integration_freshness.py"}
+        for folder, pattern in ((".github/workflows", "*.yml"), ("scripts", "**/*.py")):
+            for path in sorted((ROOT / folder).glob(pattern)):
+                if path in own:
+                    continue
+                with self.subTest(path=path.name):
+                    self.assertNotIn(fresh.CONTEXT, path.read_text(encoding="utf-8"))
+
+    def test_job_name_differs_from_the_status_context(self):
+        self.assertNotEqual(self.flow["jobs"]["freshness"]["name"], fresh.CONTEXT)
+
+
+if __name__ == "__main__":
+    unittest.main()
