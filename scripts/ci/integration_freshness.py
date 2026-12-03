@@ -37,7 +37,7 @@ import posixpath
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -151,40 +151,51 @@ def module(path: str) -> str:
 
 def imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
     """Repository files that ``text`` (the file at ``path``) imports directly."""
-    found: set[str] = set()
     if path.endswith(".py"):
-        try:
-            tree = ast.parse(text, filename=path)
-        except (SyntaxError, ValueError) as error:
-            raise Unreadable(path) from error
-        package = posixpath.dirname(path)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                candidates = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                base = node.module or ""
-                if node.level:
-                    parts = package.split("/") if package else []
-                    if node.level - 1 > len(parts):
-                        continue
-                    anchor = ".".join(parts[:len(parts) - (node.level - 1)])
-                    base = ".".join(part for part in (anchor, base) if part)
-                candidates = [base] + [f"{base}.{alias.name}" for alias in node.names if alias.name != "*"]
-            else:
-                continue
-            for dotted in candidates:
-                stem = dotted.replace(".", "/")
-                for candidate in (stem + ".py", stem + "/__init__.py"):
-                    if stem and exists(candidate):
-                        found.add(candidate)
-    elif path.endswith(CODE_SUFFIXES):
-        folder = posixpath.dirname(path)
-        for spec in _JS_IMPORT.findall(text):
-            target = posixpath.normpath(posixpath.join(folder, spec))
-            for suffix in _JS_SUFFIXES:
-                if exists(target + suffix):
-                    found.add(target + suffix)
-                    break
+        return _python_imports(path, text, exists)
+    if path.endswith(CODE_SUFFIXES):
+        return _js_imports(path, text, exists)
+    return set()
+
+
+def _python_modules(path: str, text: str) -> Iterator[str]:
+    try:
+        tree = ast.parse(text, filename=path)
+    except (SyntaxError, ValueError) as error:
+        raise Unreadable(path) from error
+    package = posixpath.dirname(path)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parts = package.split("/") if package else []
+                if node.level - 1 > len(parts):
+                    continue
+                anchor = ".".join(parts[:len(parts) - (node.level - 1)])
+                base = ".".join(part for part in (anchor, base) if part)
+            yield base
+            yield from (f"{base}.{alias.name}" for alias in node.names if alias.name != "*")
+
+
+def _python_imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
+    found: set[str] = set()
+    for dotted in _python_modules(path, text):
+        stem = dotted.replace(".", "/")
+        if stem:
+            found.update(candidate for candidate in (stem + ".py", stem + "/__init__.py") if exists(candidate))
+    return found
+
+
+def _js_imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
+    found: set[str] = set()
+    folder = posixpath.dirname(path)
+    for spec in _JS_IMPORT.findall(text):
+        target = posixpath.normpath(posixpath.join(folder, spec))
+        match = next((target + suffix for suffix in _JS_SUFFIXES if exists(target + suffix)), None)
+        if match:
+            found.add(match)
     return found
 
 
