@@ -24,6 +24,14 @@ class OperationDependencyTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('work merged sync checks passed', proc.stdout)
 
+    def test_person_merged_selftests(self):
+        # #807: PERSON_MERGED settles once as a conflict and blocks dependents.
+        proc = subprocess.run(
+            ['node', str(ROOT / 'tests' / 'browser' / 'run_person_merged_sync_selftest.js')],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('person merged sync checks passed', proc.stdout)
+
     def test_claim_lease_selftests(self):
         # #1072: without Web Locks a new tab never recovers a live tab's claim.
         proc = subprocess.run(

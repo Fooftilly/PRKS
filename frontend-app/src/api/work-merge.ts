@@ -6,7 +6,7 @@
  * carries its `plan_token`, so the server refuses any plan the user did not
  * see. What a refusal means for the dialog stays with the dialog.
  */
-import { PrksApiError, noteFinalPrksTransportFailure, prksApiRequest } from './http'
+import { PrksApiError, prksCoordinatedMutation } from './http'
 
 export type MergeSide = 'source' | 'target'
 export type MergeAnswer = MergeSide | 'both'
@@ -259,13 +259,8 @@ export function mergeRefusal(error: unknown): MergeRefusalDetail {
     : { plan_token: null, choices: [], work_id: null, target_work_id: null }
 }
 
-async function postOnce(path: string, body: unknown): Promise<unknown> {
-  try {
-    return await prksApiRequest(path, { method: 'POST', body: JSON.stringify(body), readError: readMergeRefusal })
-  } catch (error) {
-    noteFinalPrksTransportFailure(error)
-    throw error
-  }
+function postOnce(path: string, body: unknown): Promise<unknown> {
+  return prksCoordinatedMutation(path, { body: JSON.stringify(body), readError: readMergeRefusal })
 }
 
 function mergePath(sourceId: string, action: 'merge-preview' | 'merge'): string {
@@ -281,8 +276,9 @@ export async function mergeWork(
   targetId: string,
   planToken: string,
   choices: Record<string, MergeAnswer>,
+  attemptId: string,
 ): Promise<WorkMerged> {
   return parseWorkMerged(await postOnce(mergePath(sourceId, 'merge'), {
-    target_work_id: targetId, plan_token: planToken, choices,
+    target_work_id: targetId, plan_token: planToken, choices, attempt_id: attemptId,
   }))
 }

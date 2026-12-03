@@ -2541,6 +2541,54 @@
       },
       "row_security": true
     },
+    "prks.merge_attempts": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "attempt_id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "outcome",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "decided_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "merge_attempts_attempt_id_not_null": "NOT NULL attempt_id",
+        "merge_attempts_decided_at_not_null": "NOT NULL decided_at",
+        "merge_attempts_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
+        "merge_attempts_library_id_not_null": "NOT NULL library_id",
+        "merge_attempts_outcome_check": "CHECK (outcome = ANY (ARRAY['merged'::text, 'closed'::text]))",
+        "merge_attempts_outcome_not_null": "NOT NULL outcome",
+        "merge_attempts_pkey": "PRIMARY KEY (library_id, attempt_id)"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "merge_attempts_pkey": "CREATE UNIQUE INDEX merge_attempts_pkey ON prks.merge_attempts USING btree (library_id, attempt_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.object_cleanup_claims": {
       "columns": [
         {
@@ -2776,6 +2824,57 @@
         "person_groups_library_id_name_key_key": "CREATE UNIQUE INDEX person_groups_library_id_name_key_key ON prks.person_groups USING btree (library_id, name_key)",
         "person_groups_parent": "CREATE INDEX person_groups_parent ON prks.person_groups USING btree (library_id, parent_id) WHERE (parent_id IS NOT NULL)",
         "person_groups_pkey": "CREATE UNIQUE INDEX person_groups_pkey ON prks.person_groups USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.person_merges": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "person_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "target_person_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "merged_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "person_merges_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "person_merges_library_id_not_null": "NOT NULL library_id",
+        "person_merges_merged_at_not_null": "NOT NULL merged_at",
+        "person_merges_person_id_check": "CHECK (person_id ~ '^P-[0-9A-F]{32}$'::text)",
+        "person_merges_person_id_not_null": "NOT NULL person_id",
+        "person_merges_pkey": "PRIMARY KEY (person_id)",
+        "person_merges_target_check": "CHECK (target_person_id <> person_id)",
+        "person_merges_target_person_id_check": "CHECK (target_person_id ~ '^P-[0-9A-F]{32}$'::text)",
+        "person_merges_target_person_id_not_null": "NOT NULL target_person_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "person_merges_pkey": "CREATE UNIQUE INDEX person_merges_pkey ON prks.person_merges USING btree (person_id)",
+        "person_merges_target": "CREATE INDEX person_merges_target ON prks.person_merges USING btree (library_id, target_person_id)"
       },
       "policies": {
         "library_isolation": [

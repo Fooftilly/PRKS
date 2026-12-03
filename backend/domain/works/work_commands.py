@@ -125,7 +125,7 @@ def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: str, plan_token: str,
-                choices: dict[str, str], *, thumbs_dir: Optional[str] = None) -> dict[str, Any]:
+                choices: dict[str, str], attempt_id: str, *, thumbs_dir: Optional[str] = None) -> dict[str, Any]:
     """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.merge``).
 
     After the commit the merged-away Work's thumbnails under ``thumbs_dir``
@@ -133,7 +133,8 @@ def merge_works(db: Database, ctx: RequestContext, source_id: str, target_id: st
     """
     from backend.domain.works import merge
 
-    merged = _command(db, ctx, lambda scope: merge.merge(scope, source_id, target_id, plan_token, choices),
+    merged = _command(db, ctx, lambda scope: merge.merge(scope, source_id, target_id, plan_token, choices,
+                                                          attempt_id),
                       serializable=True)
     if thumbs_dir:
         try:

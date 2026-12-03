@@ -856,6 +856,366 @@ async function mergedWorkFenceWindow() {
 /* A merge MUST fence the collections that show the source before its first
  * await, and MUST NOT retire while one of their sweeps failed: a restarted
  * runtime would serve the old list again with nothing left to replay. */
+/* A Person merge drops every cached Work and its people state, even when
+ * neither Person's snapshot names the Works it credits; a failed sweep
+ * keeps the refusal queued. */
+async function mergedPersonDropsWorks() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const runtime = () => createPrksOfflineRuntime({ store: cache, window: null,
+        setTimeout: () => 0, clearTimeout: () => {},
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
+    await cache.putEntity('work-people-state', 'W', { work_id: 'W', scopes: [] });
+    await cache.putEntity('person-metadata-state', 'T', { person_id: 'T', fields: {} });
+    // Group G's state from before the merge: S a member, T not.
+    await cache.putEntity('person-group-state', 'G', { group_id: 'G', fields: {},
+        members: [{ person_id: 'S', present: true, revision: 1 }] });
+    await later();
+    const sweep = cache.deleteEntitiesByKind.bind(cache);
+    cache.deleteEntitiesByKind = async kind => (kind === 'work-people-state' ? false : sweep(kind));
+    assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), false,
+        'a failed sweep keeps the refusal queued');
+    cache.deleteEntitiesByKind = sweep;
+    assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), true);
+    for (const [kind, id] of [['work', 'W'], ['work-people-state', 'W'], ['person-metadata-state', 'T'],
+        ['person-group-state', 'G']]) {
+        assert.equal(await value(cache, kind, id), null, kind + ' ' + id + ' is dropped');
+    }
+}
+
+/* A Person merge this device sent keeps a durable repair until the cache
+ * matches, and a restarted page finishes it. */
+async function mergedPersonRepairSurvivesRestart() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const localFactory = createFakeIndexedDBFactory();
+    const local = () => createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
+    const page = () => {
+        const held = local();
+        return createPrksOfflineRuntime({ store: cache, window: null,
+            setTimeout: () => 0, clearTimeout: () => {},
+            mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+                clear: held.clearMergeRepair },
+            prksRequest: async () => { throw new Error('no network in this test'); } });
+    };
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
+    await later();
+    const sweep = cache.deleteEntitiesByKind.bind(cache);
+    cache.deleteEntitiesByKind = async kind => (kind === 'work' ? false : sweep(kind));
+    const merge = { person_id: 'S', target_person_id: 'T' };
+    assert.equal(await page().settleMergedPerson(merge), false, 'the failed sweep is reported');
+    assert.deepEqual(await local().listMergeRepairs(), [merge], 'and kept as a durable repair');
+
+    assert.equal(await servedOffline(page(), 'work', 'W'), false, 'a restarted page does not serve the stale Work');
+    cache.deleteEntitiesByKind = sweep;
+    assert.equal(await servedOffline(page(), 'work', 'W'), false, 'nothing is served while the repair runs');
+    for (let i = 0; i < 20 && await cache.getEntity('work', 'W'); i += 1) await later();
+    assert.equal(await value(cache, 'work', 'W'), null, 'the restarted page repairs the cache');
+    for (let i = 0; i < 20 && (await local().listMergeRepairs()).length; i += 1) await later();
+    assert.deepEqual(await local().listMergeRepairs(), [], 'and retires the durable repair');
+}
+
+/* A merge whose answer never arrived. The attempt recorded before sending
+ * outlives the page that sent it: every later page drops and hides what
+ * either side cached until the server proves how the attempt ended. A
+ * refused merge leaves no record. */
+function attemptWorld() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const localFactory = createFakeIndexedDBFactory();
+    const local = () => createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
+    const world = { cache, local, clock: 1000, outcomes: {}, asked: [], reads: {}, pages: [] };
+    // One BroadcastChannel endpoint per page: a message reaches every other page.
+    world.channel = () => {
+        const endpoint = { listeners: [] };
+        world.pages.push(endpoint);
+        endpoint.post = pair => world.pages.forEach(other => {
+            if (other !== endpoint) other.listeners.forEach(fn => setTimeout(() => fn(pair), 0));
+        });
+        endpoint.subscribe = fn => { endpoint.listeners.push(fn); };
+        return endpoint;
+    };
+    world.page = () => {
+        const held = local();
+        return createPrksOfflineRuntime({ store: cache, window: null, now: () => world.clock,
+            setTimeout: () => 0, clearTimeout: () => {}, mergeChannel: world.channel(),
+            mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+                clear: held.clearMergeRepair },
+            prksRequest: async (path, init) => {
+                const closing = /^\/api\/merge-attempts\/([^/]+)\/close$/.exec(path);
+                if (closing && init && init.method === 'POST' && world.outcomes[closing[1]]) {
+                    world.asked.push(closing[1]);
+                    const body = { attempt_id: closing[1], outcome: world.outcomes[closing[1]] };
+                    return { ok: true, status: 200, json: async () => body };
+                }
+                if (world.reads[path]) {
+                    const body = world.reads[path];
+                    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body),
+                        headers: { get: () => 'application/json' } };
+                }
+                throw new Error('no network for ' + path);
+            } });
+    };
+    world.listed = async () => (await local().listMergeRepairs())
+        .map(row => (row.person_id || row.work_id) + (row.attempt ? ':' + row.attempt_id : '')).sort();
+    world.settled = async () => {
+        for (let i = 0; i < 60 && (await local().listMergeRepairs()).length; i += 1) await later();
+    };
+    return world;
+}
+
+async function mergeAnswerLostBeforeReload() {
+    const world = attemptWorld();
+    const { cache } = world;
+    const seed = async () => {
+        await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
+        await cache.putEntity('person', 'S', { id: 'S', first_name: 'Gone' });
+        await cache.putEntity('work', 'WS', { id: 'WS', title: 'Merged away' });
+        await later();
+    };
+    const drained = async () => {
+        for (let i = 0; i < 20 && (await cache.getEntity('work', 'W') || await cache.getEntity('work', 'WS'));
+            i += 1) await later();
+    };
+    const person = { person_id: 'S', target_person_id: 'T', attempt_id: 'a-person' };
+    const work = { work_id: 'WS', target_work_id: 'WT', attempt_id: 'a-work' };
+    await seed();
+    const sender = world.page();
+    assert.equal(await sender.beginMerge(person), true, 'the attempt is durable before the merge is sent');
+    assert.equal(await sender.beginMerge(work), true);
+    assert.equal(await sender.beginMerge({ person_id: 'S', target_person_id: 'T' }), false, 'an attempt names its id');
+    assert.equal(await sender.beginMerge({ person_id: 'S', attempt_id: 'x' }), false, 'and both sides');
+
+    assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'the next page serves no stale Work');
+    await drained();
+    assert.equal(await value(cache, 'person', 'S'), null, 'it drops the merged Person');
+    assert.equal(await value(cache, 'work', 'WS'), null, 'and the merged Work');
+    await later();
+    assert.deepEqual(await world.listed(), ['S:a-person', 'WS:a-work'], 'and keeps both attempts: the outcome is unknown');
+
+    await seed();
+    assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'a refill before the merge commits is not served');
+
+    world.clock += 3 * 60 * 1000;
+    world.outcomes = { 'a-person': 'merged', 'a-work': 'closed' };
+    await world.page().peekEntity('work', 'W');
+    await world.settled();
+    assert.deepEqual(world.asked.sort(), ['a-person', 'a-work'], 'an old attempt is closed on the server');
+    assert.deepEqual(await world.listed(), [],
+        'a committed merge is repaired and settled, and one that can no longer commit is dropped');
+}
+
+/* The page that found an attempt keeps hiding what its merge changes: a read
+ * made before the merge commits must not be served offline later. The
+ * outcome comes from the server when the page is back online. */
+async function openAttemptHidesARefillInTheSamePage() {
+    for (const outcome of ['merged', 'closed']) {
+        const world = attemptWorld();
+        const { cache } = world;
+        const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'live-' + outcome };
+        assert.equal(await world.page().beginMerge(attempt), true);
+        const survivor = world.page();
+        assert.equal(await survivor.peekEntity('work', 'W'), null);
+        // The sweep the attempt starts ends before the read below begins.
+        for (let i = 0; i < 40; i += 1) await later();
+        world.reads['/api/works/W'] = { id: 'W', title: 'Still credits S' };
+        const read = await survivor.readThroughEntity('work', 'W', '/api/works/W');
+        assert.equal(read.source, 'server', outcome + ': a read before the merge commits answers from the server');
+        for (let i = 0; i < 20 && !await cache.getEntity('work', 'W'); i += 1) await later();
+        assert.ok(await cache.getEntity('work', 'W'), 'and refills the cache');
+        assert.equal(await servedOffline(survivor, 'work', 'W'), false, 'which this page never serves offline');
+        assert.equal(await survivor.peekEntity('work', 'W'), null, 'nor peeks');
+        assert.deepEqual(world.asked, [], 'a young attempt is not closed: its page may still be sending it');
+
+        world.clock += 3 * 60 * 1000;
+        world.outcomes[attempt.attempt_id] = outcome;
+        survivor.noteRequestSuccess();
+        await world.settled();
+        assert.deepEqual(world.asked, [attempt.attempt_id], 'the reconnect closes the attempt');
+        assert.deepEqual(await world.listed(), []);
+        if (outcome === 'merged') {
+            for (let i = 0; i < 20 && await cache.getEntity('work', 'W'); i += 1) await later();
+            assert.equal(await value(cache, 'work', 'W'), null, 'a merge that committed drops the refill');
+        } else {
+            assert.equal(await servedOffline(survivor, 'work', 'W'), true,
+                'a merge that can no longer commit leaves the refill servable');
+        }
+    }
+}
+
+/* A committed attempt is dropped only once its merge's repair is done or
+ * durable: a reload must always find one of the two. */
+async function committedAttemptKeepsItsRecord() {
+    const world = attemptWorld();
+    const held = world.local();
+    let recordFails = true;
+    const timers = [];
+    const deleteKind = world.cache.deleteEntitiesByKind.bind(world.cache);
+    world.cache.deleteEntitiesByKind = async () => false;
+    const page = createPrksOfflineRuntime({ store: world.cache, window: null, now: () => world.clock,
+        setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+        mergeRepairs: {
+            record: async repair => {
+                if (!repair.attempt && recordFails) throw new Error('local store write failed');
+                return held.recordMergeRepair(repair);
+            },
+            list: held.listMergeRepairs, clear: held.clearMergeRepair,
+        },
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    const retries = async () => {
+        timers.splice(0).forEach(fn => fn());
+        for (let i = 0; i < 20; i += 1) await later();
+    };
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'kept' };
+    assert.equal(await page.beginMerge(attempt), true);
+    assert.equal(await page.commitMerge(attempt), false, 'the repair and its record both failed');
+    assert.deepEqual(await world.listed(), ['S:kept'], 'so the attempt stays for a reload to find');
+    recordFails = false;
+    await retries();
+    assert.deepEqual(await world.listed(), ['S'], 'a retry makes the repair durable and retires the attempt');
+    world.cache.deleteEntitiesByKind = deleteKind;
+    await retries();
+    assert.deepEqual(await world.listed(), [], 'and the repair is done without another call');
+    await world.cache.putEntity('work', 'W', { id: 'W', title: 'Read after the merge' });
+    assert.equal(await servedOffline(page, 'work', 'W'), true, 'so this page serves its cache again');
+}
+
+/* An attempt another page resolved may have merged. A read this page began
+ * before that commit must not publish afterwards. */
+async function attemptResolvedElsewhereFencesLateReads() {
+    const world = attemptWorld();
+    const { cache } = world;
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'elsewhere' };
+    const sender = world.page();
+    assert.equal(await sender.beginMerge(attempt), true);
+    let answer = null;
+    const held = world.local();
+    const observer = createPrksOfflineRuntime({ store: cache, window: null, now: () => world.clock,
+        setTimeout: () => 0, clearTimeout: () => {},
+        mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+            clear: held.clearMergeRepair },
+        prksRequest: async path => {
+            if (path !== '/api/works/W') throw new Error('no network for ' + path);
+            const body = await new Promise(resolve => { answer = resolve; });
+            return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body),
+                headers: { get: () => 'application/json' } };
+        } });
+    assert.equal(await observer.peekEntity('work', 'W'), null);
+    for (let i = 0; i < 40; i += 1) await later();
+    const late = observer.readThroughEntity('work', 'W', '/api/works/W');
+    for (let i = 0; i < 20 && !answer; i += 1) await later();
+    assert.equal(await sender.commitMerge(attempt), true, 'the sending page commits and settles');
+    assert.deepEqual(await world.listed(), [], 'and clears its attempt');
+    await observer.peekEntity('work', 'X');
+    answer({ id: 'W', title: 'Read before the merge committed' });
+    assert.equal((await late).source, 'server');
+    for (let i = 0; i < 20; i += 1) await later();
+    assert.equal(await value(cache, 'work', 'W'), null, 'the late read does not refill the cache');
+    assert.equal(await servedOffline(observer, 'work', 'W'), false, 'and nothing stale is served');
+}
+
+/* A page that never listed the attempt still fences the merged pair once
+ * another page commits it: its read begun before the commit must not publish. */
+async function commitElsewhereFencesAnUnlistedRead() {
+    const world = attemptWorld();
+    const { cache } = world;
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'unlisted' };
+    const sender = world.page();
+    let answer = null;
+    const held = world.local();
+    const observer = createPrksOfflineRuntime({ store: cache, window: null, now: () => world.clock,
+        setTimeout: () => 0, clearTimeout: () => {}, mergeChannel: world.channel(),
+        mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+            clear: held.clearMergeRepair },
+        prksRequest: async path => {
+            if (path !== '/api/works/W') throw new Error('no network for ' + path);
+            const body = await new Promise(resolve => { answer = resolve; });
+            return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body),
+                headers: { get: () => 'application/json' } };
+        } });
+    const late = observer.readThroughEntity('work', 'W', '/api/works/W');
+    for (let i = 0; i < 20 && !answer; i += 1) await later();
+    assert.equal(await sender.beginMerge(attempt), true);
+    assert.equal(await sender.commitMerge(attempt), true, 'the sending page commits and settles');
+    assert.deepEqual(await world.listed(), [], 'and clears its records before the observer lists them');
+    for (let i = 0; i < 10; i += 1) await later();
+    answer({ id: 'W', title: 'Read before the merge committed' });
+    assert.equal((await late).source, 'server');
+    for (let i = 0; i < 20; i += 1) await later();
+    assert.equal(await value(cache, 'work', 'W'), null, 'the late read does not refill the cache');
+    assert.equal(await servedOffline(world.page(), 'work', 'W'), false, 'and a later page serves nothing stale');
+}
+
+/* A close that fails while the page stays online is tried again: no
+ * reconnect would resolve the attempt otherwise. */
+async function failedCloseIsRetriedOnline() {
+    const world = attemptWorld();
+    const attempt = { person_id: 'S', target_person_id: 'T', attempt_id: 'retried' };
+    assert.equal(await world.page().beginMerge(attempt), true);
+    world.clock += 3 * 60 * 1000;
+    const timers = [];
+    const answers = [{ ok: false, status: 503 }, { ok: true, status: 200, json: async () => 'not an outcome' },
+        { ok: true, status: 200, json: async () => ({ attempt_id: 'retried', outcome: 'merged' }) }];
+    const held = world.local();
+    const page = createPrksOfflineRuntime({ store: world.cache, window: null, now: () => world.clock,
+        setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
+        mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+            clear: held.clearMergeRepair },
+        prksRequest: async path => {
+            if (!/^\/api\/merge-attempts\/retried\/close$/.test(path)) throw new Error('no network for ' + path);
+            world.asked.push(path);
+            return answers.shift();
+        } });
+    await page.peekEntity('work', 'W');
+    const closes = async count => {
+        for (let i = 0; i < 40 && world.asked.length < count; i += 1) await later();
+        for (let i = 0; i < 10; i += 1) await later();
+    };
+    await closes(1);
+    assert.equal(world.asked.length, 1, 'an old attempt is closed at once');
+    assert.deepEqual(await world.listed(), ['S:retried'], 'a failed close keeps the attempt');
+    const retry = () => {
+        const next = timers.filter(t => t.ms >= 3000).pop();
+        assert.ok(next, 'and schedules a retry');
+        timers.splice(timers.indexOf(next), 1);
+        next.fn();
+    };
+    retry();
+    await closes(2);
+    assert.deepEqual(await world.listed(), ['S:retried'], 'an answer without an outcome is a failure too');
+    retry();
+    await closes(3);
+    await world.settled();
+    assert.equal(world.asked.length, 3, 'the page stayed online and closed it again');
+    assert.deepEqual(await world.listed(), [], 'a proven merge is repaired and settled');
+}
+
+/* Settling and abandoning act on one attempt only. */
+async function mergeAttemptsAreExact() {
+    const world = attemptWorld();
+    const pair = { person_id: 'S', target_person_id: 'T' };
+    const first = Object.assign({ attempt_id: 'g1' }, pair);
+    const second = Object.assign({ attempt_id: 'g2' }, pair);
+    const sender = world.page();
+    const other = world.page();
+    assert.equal(await sender.beginMerge(first), true);
+    assert.equal(await other.beginMerge(second), true, 'a second attempt of the same pair keeps the first');
+    assert.deepEqual(await world.listed(), ['S:g1', 'S:g2']);
+    await sender.abandonMerge(first);
+    assert.deepEqual(await world.listed(), ['S:g2'], 'a late refusal of the first drops only the first');
+    await world.local().recordMergeRepair(pair);
+    assert.equal(await sender.beginMerge(Object.assign({ attempt_id: 'g3' }, pair)), true);
+    assert.deepEqual(await world.listed(), ['S', 'S:g2', 'S:g3'], 'beginning never overwrites a committed repair');
+    await other.abandonMerge(second);
+    await sender.abandonMerge({ person_id: 'S', target_person_id: 'X', attempt_id: 'g3' });
+    assert.deepEqual(await world.listed(), ['S', 'S:g3'], 'an abandon names its pair as well as its id');
+    assert.equal(await sender.holdMerge(Object.assign({ attempt_id: 'g3' }, pair)), true, 'a lost answer repairs now');
+    assert.deepEqual(await world.listed(), ['S', 'S:g3'], 'and keeps the attempt while it is offline');
+    await assert.rejects(world.local().recordMergeRepair(Object.assign({ attempt: true }, pair)),
+        /Not a merge/, 'an attempt without its id is not stored');
+}
+
 async function mergedWorkCollectionSweep() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
@@ -970,7 +1330,11 @@ async function mergeRepairDiscoveryGatesTheCache() {
     };
 
     let answer;
-    const slow = page(() => new Promise(resolve => { answer = resolve; }));
+    let slowLists = 0;
+    const slow = page(() => {
+        slowLists += 1;
+        return slowLists === 1 ? new Promise(resolve => { answer = resolve; }) : Promise.resolve(pendingRepairs);
+    });
     const peek = slow.offline.peekEntity('work', 'W');
     slow.offline.noteRequestFailure();
     const read = slow.offline.readThroughEntity('work', 'W', '/api/test/W', {}).catch(() => null);
@@ -993,7 +1357,7 @@ async function mergeRepairDiscoveryGatesTheCache() {
     assert.equal((await failing.offline.peekEntity('work', 'X') || {}).title, 'Unrelated',
         'the next read lists again and serves once it succeeds');
     assert.equal(await failing.offline.peekEntity('work', 'W'), null, 'with the merged Work fenced');
-    assert.equal(lists, 2);
+    assert.equal(lists, 3, 'each read lists again: another page may have recorded a merge since');
 }
 
 /* A repair whose durable record failed to land MUST write it again with
@@ -1121,6 +1485,15 @@ async function main() {
     await mergedWorkReadOrdering();
     await mergedWorkFenceWindow();
     await mergedWorkCollectionSweep();
+    await mergedPersonDropsWorks();
+    await mergedPersonRepairSurvivesRestart();
+    await mergeAnswerLostBeforeReload();
+    await openAttemptHidesARefillInTheSamePage();
+    await mergeAttemptsAreExact();
+    await committedAttemptKeepsItsRecord();
+    await attemptResolvedElsewhereFencesLateReads();
+    await commitElsewhereFencesAnUnlistedRead();
+    await failedCloseIsRetriedOnline();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

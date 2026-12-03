@@ -106,7 +106,7 @@ Desktop research applications benefit from discoverability. Keep primary and com
 
 ### People and profiles
 
-People index rows prioritize identity, lifespan, short biography, roles, and Person Group classification over external-reference completeness. Person profiles present research content and library relationships before maintenance controls. Linked-file relationship editing belongs in the Linked files section; normal profile actions keep Edit profile and View in graph direct, while template and deletion actions remain secondary. Person Group relationships are canonical route anchors. Profile edit presentation may group fields for scanning, but Person persistence and template formats remain unchanged.
+People index rows prioritize identity, lifespan, short biography, roles, and Person Group classification over external-reference completeness. Person profiles present research content and library relationships before maintenance controls. Linked-file relationship editing belongs in the Linked files section; normal profile actions keep Edit profile and View in graph direct, while template, merge and deletion actions remain secondary. `Merge into…` needs a connection: it previews what moves to the Person kept, and a confirmed merge opens that Person. Person Group relationships are canonical route anchors. Profile edit presentation may group fields for scanning, but Person persistence and template formats remain unchanged.
 
 Person profile editing survives global right-panel ownership changes while its Person TabContext remains live. Its draft and selected Groups belong only to that TabContext; another Person context can never read or mutate them.
 

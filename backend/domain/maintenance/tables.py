@@ -68,6 +68,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.roles",
     "prks.person_groups",
     "prks.person_group_members",
+    "prks.person_merges",
     "prks.publishers",
     "prks.publisher_aliases",
     "prks.publisher_keys",
@@ -109,6 +110,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     # Revisions and the sync ledger (040_sync.sql, §7.3).
     "prks.entity_revisions",
     "prks.sync_operations",
+    "prks.merge_attempts",
 )
 
 # Never exported, never touched by a restore (§11.4, "Not exported").

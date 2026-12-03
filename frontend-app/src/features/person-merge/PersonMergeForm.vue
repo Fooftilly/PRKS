@@ -1,0 +1,367 @@
+<script setup lang="ts">
+/**
+ * Merge this Person into another (#807). ModalHost renders it as the body of
+ * the `#person-merge-modal` ModalDialog; the Person profile's `Merge into…`
+ * opens it through `window.prksOpenPersonMerge`.
+ *
+ * The user picks the Person to keep, reads the server's preview, and
+ * confirms. The merge carries the preview's plan token, so a plan that
+ * changed since is refused and previewed again.
+ */
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { useDialogLifecycle } from '../../modal/dialogs'
+import { PrksApiError } from '../../api/http'
+import { mergeRefused, newMergeAttemptId } from '../../api/merge-outcome'
+import {
+  mergePerson,
+  personMergeRefusal,
+  previewPersonMerge,
+  type PersonMergePreview,
+} from '../../api/person-merge'
+import { setFieldValue, fieldValue } from '../create-forms/dom'
+import { useInlineCombobox } from '../create-forms/new-file/combobox'
+import {
+  mergeRefusalMessage,
+  mergeSummary,
+  personDetail,
+  personName,
+  type PersonMergeOpener,
+  type PersonMergeOpening,
+  type PersonMergeRow,
+} from './model'
+
+const MODAL_ID = 'person-merge-modal'
+const SEARCH_ID = 'person-merge-target-search'
+const RESULTS_ID = 'person-merge-target-results'
+
+type PersonMergeAttempt = { person_id: string, target_person_id: string, attempt_id: string }
+
+interface MergeWindow {
+  prksOfflinePeopleFetch?: () => Promise<{ value?: PersonMergeRow[] | null } | null>
+  closeModals?: () => void
+  openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
+  prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
+  prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
+  prksOfflineBeginMerge?: (attempt: PersonMergeAttempt) => Promise<boolean>
+  prksOfflineAbandonMerge?: (attempt: PersonMergeAttempt) => Promise<void>
+  prksOfflineCommitMerge?: (attempt: PersonMergeAttempt) => Promise<boolean>
+  prksOfflineHoldMerge?: (attempt: PersonMergeAttempt) => Promise<boolean>
+}
+
+function runtime(): MergeWindow {
+  return window as unknown as MergeWindow
+}
+
+const source = ref<{ id: string, name: string } | null>(null)
+const people = ref<PersonMergeRow[]>([])
+const preview = ref<PersonMergePreview | null>(null)
+const error = ref('')
+const notice = ref('')
+const loading = ref(false)
+const busy = ref(false)
+const peopleFailed = ref(false)
+/** Each opening's and each preview's number: a late answer changes nothing. */
+let opening = 0
+let request = 0
+let pendingSource: { id: string, name: string } | null = null
+let opener: PersonMergeOpener | null = null
+let pendingOpener: PersonMergeOpener | null = null
+
+/** Whether the opening tab moved on; the dialog then closes and sends nothing. */
+function openerMovedOn(): boolean {
+  if (!opener || opener.owns()) return false
+  runtime().closeModals?.()
+  return true
+}
+
+interface TargetOption {
+  key: string
+  label: string
+  detail: string
+}
+
+const targetRows = ref<TargetOption[]>([])
+
+function renderTargets(): void {
+  if (busy.value) return
+  const query = fieldValue(SEARCH_ID).toLowerCase()
+  const own = source.value?.id
+  targetRows.value = people.value
+    .filter((row) => row.id !== own && (`${personName(row)} ${row.aliases || ''}`.toLowerCase().includes(query)
+      || row.id.toLowerCase().includes(query)))
+    .slice(0, 50)
+    .map((row) => ({ key: row.id, label: personName(row) || row.id, detail: personDetail(row) }))
+  targets.shown()
+}
+
+const targets = useInlineCombobox(SEARCH_ID, RESULTS_ID, { onOpen: renderTargets })
+
+function clearPreview(): void {
+  request += 1
+  preview.value = null
+  loading.value = false
+}
+
+async function loadPreview(targetId: string, keepNotice = false): Promise<void> {
+  const from = source.value
+  if (!from || openerMovedOn()) return
+  clearPreview()
+  if (!keepNotice) notice.value = ''
+  error.value = ''
+  const mine = ++request
+  loading.value = true
+  try {
+    const next = await previewPersonMerge(from.id, targetId)
+    if (mine !== request) return
+    preview.value = next
+  } catch (failure) {
+    if (mine !== request) return
+    error.value = mergeRefusalMessage(failure instanceof PrksApiError ? failure.code : null)
+  } finally {
+    if (mine === request) loading.value = false
+  }
+}
+
+function pickTarget(row: TargetOption): void {
+  if (busy.value) return
+  setFieldValue(SEARCH_ID, row.label)
+  targets.hide()
+  void loadPreview(row.key)
+}
+
+function onSearchInput(): void {
+  if (busy.value) return
+  clearPreview()
+  error.value = ''
+  notice.value = ''
+  renderTargets()
+}
+
+const summary = () => (preview.value ? mergeSummary(preview.value) : [])
+
+async function onMerge(): Promise<void> {
+  const plan = preview.value
+  const from = source.value
+  if (busy.value || !plan || !from) return
+  if (openerMovedOn()) return
+  const mine = opening
+  const owner = opener
+  busy.value = true
+  targets.hideNow()
+  error.value = ''
+  const attempt: PersonMergeAttempt = {
+    person_id: from.id, target_person_id: plan.target.id, attempt_id: newMergeAttemptId(),
+  }
+  if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
+    if (mine === opening) {
+      busy.value = false
+      error.value = 'This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.'
+    }
+    return
+  }
+  const finished = async (merged: { person_id: string, target_person_id: string }, ours: boolean): Promise<void> => {
+    await (ours ? runtime().prksOfflineCommitMerge?.(attempt) : runtime().prksOfflineSettleMergedPerson?.(merged))
+      ?.catch(() => false)
+    if (merged.person_id !== from.id || merged.target_person_id !== plan.target.id) return
+    // Closing runs `closed()`, which starts a new opening: read it first.
+    const current = mine === opening
+    if (current) {
+      busy.value = false
+      runtime().closeModals?.()
+    }
+    // The source is gone, so a tab still showing it moves to the Person kept
+    // even if the dialog was closed meanwhile.
+    if (owner ? !owner.owns() : !current) return
+    runtime().prksNavigate?.(`#/people/${encodeURIComponent(merged.target_person_id)}`, {
+      replace: true, ...(owner?.tabId ? { tabId: owner.tabId } : {}),
+    })
+  }
+  try {
+    await finished(await mergePerson(from.id, plan.target.id, plan.plan_token, attempt.attempt_id), true)
+  } catch (failure) {
+    const code = failure instanceof PrksApiError ? failure.code : null
+    const refused = personMergeRefusal(failure)
+    // A refusal changed nothing. Any other failure may follow a committed
+    // merge whose answer was lost: the attempt is kept until that is known.
+    if (mergeRefused(failure)) void runtime().prksOfflineAbandonMerge?.(attempt)
+    else void runtime().prksOfflineHoldMerge?.(attempt).catch(() => false)
+    if (code === 'PERSON_MERGED' && refused.person_id && refused.target_person_id) {
+      // A merge made by an earlier attempt or elsewhere: the cache is stale
+      // either way. Only this exact pair finishes as a success.
+      const merged = { person_id: refused.person_id, target_person_id: refused.target_person_id }
+      await finished(merged, false)
+      if (merged.person_id === from.id && merged.target_person_id === plan.target.id) return
+    }
+    if (mine !== opening) return
+    if (code === 'MERGE_PLAN_CHANGED') {
+      notice.value = mergeRefusalMessage(code)
+      await loadPreview(plan.target.id, true)
+    } else {
+      error.value = mergeRefusalMessage(code)
+    }
+  } finally {
+    if (mine === opening) busy.value = false
+  }
+}
+
+async function listPeople(): Promise<PersonMergeRow[] | null> {
+  try {
+    const result = await runtime().prksOfflinePeopleFetch?.()
+    if (!result || !Array.isArray(result.value)) return null
+    return result.value.filter((row) => row && typeof row.id === 'string')
+  } catch {
+    return null
+  }
+}
+
+async function prepare(stillOpening: () => boolean): Promise<void> {
+  opening += 1
+  source.value = pendingSource
+  opener = pendingOpener
+  pendingSource = null
+  pendingOpener = null
+  setFieldValue(SEARCH_ID, '')
+  clearPreview()
+  error.value = ''
+  notice.value = ''
+  busy.value = false
+  targets.hideNow()
+  stillShown = stillOpening
+  await loadPeople()
+}
+
+let stillShown: () => boolean = () => false
+
+async function loadPeople(): Promise<void> {
+  const mine = opening
+  peopleFailed.value = false
+  const list = await listPeople()
+  if (mine !== opening || !stillShown()) return
+  people.value = list || []
+  peopleFailed.value = !list
+}
+
+function focusInitial(): void {
+  const el = document.getElementById(SEARCH_ID)
+  if (el instanceof HTMLInputElement) el.focus({ preventScroll: true })
+}
+
+function closed(): void {
+  opening += 1
+  clearPreview()
+}
+
+/**
+ * Opens the dialog for `person`, the one that goes away. `opener` is the tab
+ * that asks: the preview and the merge are sent only while it still shows
+ * that Person, and only that tab is navigated to the Person kept.
+ */
+function openFor(person: { id: string, name?: string }, options?: PersonMergeOpening): void {
+  pendingSource = { id: String(person.id), name: String(person.name || '') }
+  pendingOpener = options?.opener ?? null
+  runtime().openModal?.(MODAL_ID, options?.returnFocus === undefined ? undefined : { returnFocus: options.returnFocus })
+}
+
+onMounted(() => {
+  window.prksOpenPersonMerge = openFor
+})
+
+onBeforeUnmount(() => {
+  if (window.prksOpenPersonMerge === openFor) delete window.prksOpenPersonMerge
+})
+
+useDialogLifecycle({
+  opened: (current) => prepare(current.isCurrent),
+  focusInitial,
+  closed,
+  dismissInnerLayer: () => targets.close(),
+})
+
+defineExpose({ openFor, prepare, loadPreview })
+</script>
+
+<template>
+  <div class="form-pane prks-work-merge">
+    <p class="modal-helper">
+      Merge <strong>{{ source?.name || preview?.source.name || 'this person' }}</strong> into another person. Their
+      credits, groups and names move there, and this person goes away. Links to them open the person you keep.
+    </p>
+    <label for="person-merge-target-search">Person to keep</label>
+    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+      <div class="tag-add-shell__field">
+        <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
+        <input
+          id="person-merge-target-search"
+          type="text"
+          class="tag-add-shell__input"
+          placeholder="Search people…"
+          autocomplete="off"
+          :readonly="busy"
+          @focus="renderTargets"
+          @input="onSearchInput"
+          @blur="targets.onBlur"
+        >
+      </div>
+      <div
+        id="person-merge-target-results"
+        class="combobox-results combobox-results--tag-panel"
+        :class="{ hidden: targets.hidden.value, 'is-open': targets.open.value }"
+      >
+        <div v-if="peopleFailed" class="result-item no-results">The list of people could not be loaded.</div>
+        <div v-else-if="targetRows.length === 0" class="result-item no-results">No results found</div>
+        <div
+          v-for="row in targetRows"
+          :key="row.key"
+          class="result-item"
+          :data-person-id="row.key"
+          @mousedown.prevent="pickTarget(row)"
+        >
+          <span class="prks-work-merge__label">{{ row.label }}</span>
+          <span class="prks-work-merge__detail">{{ row.detail }}</span>
+        </div>
+      </div>
+    </div>
+
+    <PrksInlineMessage v-if="peopleFailed" tone="error" data-prks-role="person-merge-people-error">
+      Could not load the list of people.
+      <PrksButton variant="secondary" size="sm" @click="loadPeople">Try again</PrksButton>
+    </PrksInlineMessage>
+    <PrksInlineMessage v-if="loading">Reading what the merge would change…</PrksInlineMessage>
+    <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
+
+    <template v-if="preview">
+      <dl class="prks-work-merge__pair" data-prks-role="person-merge-pair">
+        <dt>Goes away</dt>
+        <dd data-merge-side="source">
+          <span class="prks-work-merge__label">{{ preview.source.name || preview.source.id }}</span>
+          <span v-if="preview.source.aliases" class="prks-work-merge__detail">Aliases: {{ preview.source.aliases }}</span>
+        </dd>
+        <dt>Kept</dt>
+        <dd data-merge-side="target">
+          <span class="prks-work-merge__label">{{ preview.target.name || preview.target.id }}</span>
+          <span v-if="preview.target.aliases" class="prks-work-merge__detail">Aliases: {{ preview.target.aliases }}</span>
+        </dd>
+      </dl>
+      <ul class="prks-work-merge__summary" data-prks-role="person-merge-summary">
+        <li v-for="line in summary()" :key="line">{{ line }}</li>
+      </ul>
+    </template>
+
+    <p
+      id="person-merge-error"
+      class="folder-field-error"
+      :class="{ hidden: !error }"
+      role="alert"
+    >{{ error }}</p>
+    <PrksButton
+      id="person-merge-confirm-btn"
+      variant="danger"
+      :busy="busy"
+      busy-label="Merging…"
+      :disabled="!preview"
+      @click="onMerge"
+    >Merge</PrksButton>
+  </div>
+</template>

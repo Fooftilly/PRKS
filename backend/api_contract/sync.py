@@ -8,7 +8,7 @@ objects here; ``code`` is always present.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -42,3 +42,12 @@ class SyncResult(BaseModel):
 
     code: str = Field(description="`ACKNOWLEDGED`, or a refusal such as `REVISION_CONFLICT`, "
                                   "`INVALID_ENVELOPE`, `OP_ID_REUSE`, `UNSATISFIED_DEPENDENCY`.")
+
+
+class MergeAttemptOutcome(BaseModel):
+    """A closed merge attempt: ``merged`` when its merge committed first, else ``closed``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attempt_id: str
+    outcome: Literal["merged", "closed"]

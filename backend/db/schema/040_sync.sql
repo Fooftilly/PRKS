@@ -36,3 +36,14 @@ CREATE TABLE prks.sync_operations (
   FOREIGN KEY (user_id, device_id) REFERENCES prks.devices (user_id, id)
 );
 CREATE INDEX sync_operations_device ON prks.sync_operations (device_id, applied_at);
+
+-- A Work or Person merge request names its attempt. The merge writes `merged`
+-- in its own transaction; a client that lost the answer writes `closed`. The
+-- first writer wins, so a closed attempt never commits.
+CREATE TABLE prks.merge_attempts (
+  library_id text NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
+  attempt_id uuid NOT NULL,
+  outcome    text NOT NULL CHECK (outcome IN ('merged', 'closed')),
+  decided_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (library_id, attempt_id)
+);

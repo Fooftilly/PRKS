@@ -493,6 +493,8 @@ class WorkMergeRequest(BaseModel):
 
     target_work_id: str
     plan_token: str = Field(description="The preview's ``plan_token``.")
+    attempt_id: str = Field(description="A UUID the client makes for this request. Closing it "
+                                        "(``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.")
     choices: dict[str, Literal["source", "target", "both"]] = Field(
         default_factory=dict,
         description="One answer per name in the preview's ``choices``; ``both`` joins the two notes. "

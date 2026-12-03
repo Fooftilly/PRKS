@@ -119,6 +119,14 @@ the server — not a claim that the rest of PRKS is read-only offline.
   against its current revision (§14.2) is not built yet (#1616), so the
   user reapplies it by hand. A refusal for a file merged on another device
   also drops what this device cached of both files.
+* **Merging one Person into another (#807).** The Person profile's
+  **Merge into…** dialog reads `POST /api/persons/:id/merge-preview` and
+  then calls `POST /api/persons/:id/merge` with the preview's `plan_token`.
+  Both need a connection. After a merge, every pending operation that names
+  the merged Person is refused `PERSON_MERGED` once. It becomes a conflict
+  that links the Person kept, and operations that depend on it are blocked.
+  The user reapplies the change there by hand. A link to the merged Person
+  opens the Person kept.
 * **Bulk Organize.** `POST /api/works/bulk` (status / folder / tags) stays
   server-backed and guarded; per-Work durable paths cover the same decisions
   one file at a time.

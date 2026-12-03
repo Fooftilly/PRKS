@@ -39,7 +39,7 @@ class WorkMergeTestCase(MergeTestCase):
         preview = self.preview(source, target)
         return work_commands.merge_works(self.db, self.ctx, source, target,
                                          plan_token or preview["plan_token"],
-                                         self.answers(preview) if choices is None else choices)
+                                         self.answers(preview) if choices is None else choices, str(uuid.uuid4()))
 
     def merge_refused(self, source: str, target: str, choices: Optional[dict[str, str]] = None,
                       plan_token: Optional[str] = None) -> tuple[int, dict[str, Any]]:
@@ -112,7 +112,7 @@ class MergeWritesTests(WorkMergeTestCase):
         preview = self.preview(source, target)
         self.assertIn("note:private", preview["choices"])
         merged = work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
-                                           {**self.answers(preview), "note:private": "both"})
+                                           {**self.answers(preview), "note:private": "both"}, str(uuid.uuid4()))
 
         self.assertEqual((merged["work_id"], merged["target_work_id"], merged["manifestations_moved"]),
                          (source, target, 2))
@@ -200,7 +200,7 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual({mid: (e["value"], e["target_value"]) for mid, e in frozen.items()},
                          {kept: ("Source title", "Target title"), inherits: ("Source title", "Target title")})
         work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
-                                  {frozen[inherits]["choice"]: "target"})
+                                  {frozen[inherits]["choice"]: "target"}, str(uuid.uuid4()))
         titles = {row["id"]: row["title"] for row in self.rows("manifestations", "work_id", target)}
         self.assertEqual((titles[kept], titles[inherits]), ("Source title", None))
         self.assertEqual(self.revision(merge.MANIFESTATION_FIELD_SCOPE_TYPE, json.dumps([inherits, "title"],
@@ -266,10 +266,10 @@ class MergeWritesTests(WorkMergeTestCase):
                         side_effect=OSError("forced")), self.assertLogs("prks.server", "WARNING") as logged:
             other, kept = self.work("O"), self.work("K")
             work_commands.merge_works(self.db, self.ctx, other, kept, self.preview(other, kept)["plan_token"], {},
-                                      thumbs_dir=thumbs)
+                                      str(uuid.uuid4()), thumbs_dir=thumbs)
         self.assertEqual(self.rows("works", "id", other), [], "a failed cleanup never undoes the merge")
         self.assertIn("work_merge_thumbnails_cleanup_failed error_type=OSError", "\n".join(logged.output))
-        work_commands.merge_works(self.db, self.ctx, source, target, token, {}, thumbs_dir=thumbs)
+        work_commands.merge_works(self.db, self.ctx, source, target, token, {}, str(uuid.uuid4()), thumbs_dir=thumbs)
         self.assertFalse(os.path.exists(paths[source]))
         self.assertTrue(os.path.exists(paths[target]))
 
@@ -692,7 +692,7 @@ class ConcurrencyTests(WorkMergeTestCase):
         token = self.preview(source, target)["plan_token"]
         tag_commands.tag_work(self.db, self.ctx, source, tag)
         with self.assertRaises(merge.MergeRefused) as caught:
-            work_commands.merge_works(self.db, self.ctx, source, target, token, {})
+            work_commands.merge_works(self.db, self.ctx, source, target, token, {}, str(uuid.uuid4()))
         self.assertEqual(caught.exception.result["code"], "MERGE_PLAN_CHANGED")
         self.merge(source, target)
         self.assertEqual([row["tag_id"] for row in self.rows("work_tags", "work_id", target)], [tag])
@@ -709,7 +709,8 @@ class RouteTests(WorkMergeTestCase):
         self.assertEqual((preview["source"]["title"], preview["target"]["title"]), ("Source", "Target"))
         self.assertEqual(self.rows("works", "id", source)[0]["id"], source)
         status, merged = self.route("POST", f"/api/works/{source}/merge", {
-            "target_work_id": target, "plan_token": preview["plan_token"], "choices": {}})
+            "target_work_id": target, "plan_token": preview["plan_token"], "choices": {},
+            "attempt_id": str(uuid.uuid4())})
         self.assertEqual((status, merged), (200, {"status": "merged", "work_id": source, "target_work_id": target,
                                                   "manifestations_moved": 1}))
         status, detail = self.route("GET", f"/api/works/{source}")
@@ -718,15 +719,21 @@ class RouteTests(WorkMergeTestCase):
     def test_refusals_carry_their_code(self) -> None:
         source, target = self.work("Source"), self.work("Target")
         missing = "W-" + uuid.uuid4().hex.upper()
+        attempt = str(uuid.uuid4())
         for path, body, expected in (
                 ("merge-preview", {"target_work_id": source}, (400, "MERGE_SAME_WORK")),
                 ("merge-preview", {"target_work_id": missing}, (404, "ENTITY_NOT_FOUND")),
                 ("merge-preview", {}, (400, "invalid_request")),
                 ("merge-preview", {"target_work_id": "W-\x00"}, (400, "invalid_request")),
                 ("merge-preview", {"target_work_id": "Target"}, (400, "invalid_request")),
-                ("merge", {"target_work_id": target + "\x00", "plan_token": "0" * 64}, (400, "invalid_request")),
-                ("merge", {"target_work_id": target, "plan_token": "0" * 64}, (409, "MERGE_PLAN_CHANGED")),
-                ("merge", {"target_work_id": target, "plan_token": "t", "choices": {"x": "y"}},
+                ("merge", {"target_work_id": target + "\x00", "plan_token": "0" * 64, "attempt_id": attempt},
+                 (400, "invalid_request")),
+                ("merge", {"target_work_id": target, "plan_token": "0" * 64}, (400, "invalid_request")),
+                ("merge", {"target_work_id": target, "plan_token": "0" * 64, "attempt_id": "x"},
+                 (400, "invalid_request")),
+                ("merge", {"target_work_id": target, "plan_token": "0" * 64, "attempt_id": attempt},
+                 (409, "MERGE_PLAN_CHANGED")),
+                ("merge", {"target_work_id": target, "plan_token": "t", "choices": {"x": "y"}, "attempt_id": attempt},
                  (400, "invalid_request"))):
             with self.subTest(path=path, body=body):
                 status, answer = self.route("POST", f"/api/works/{source}/{path}", body)
@@ -743,6 +750,6 @@ class RouteTests(WorkMergeTestCase):
         token = self.preview(source, target)["plan_token"]
         before = self.snapshot()
         with self.assertRaises(AccessRefused):
-            work_commands.merge_works(self.db, self.reader_context(), source, target, token, {})
+            work_commands.merge_works(self.db, self.reader_context(), source, target, token, {}, str(uuid.uuid4()))
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(len(self.rows("works", "id", source)), 1)

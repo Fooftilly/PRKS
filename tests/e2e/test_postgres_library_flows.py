@@ -34,6 +34,7 @@ import shutil
 import stat
 import tempfile
 import unittest
+import uuid
 
 import psycopg
 
@@ -401,6 +402,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         self.assertEqual(preview["status"], 200, preview)
         merged = _api(page, "POST", "/api/works/%s/merge" % source, {
             "target_work_id": target, "plan_token": preview["body"]["plan_token"],
+            "attempt_id": str(uuid.uuid4()),
             "choices": {name: "target" for name in preview["body"]["choices"]}})
         self.assertEqual(merged["status"], 200, merged)
 
@@ -523,6 +525,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         preview = _api(page, "POST", "/api/works/%s/merge-preview" % source, {"target_work_id": target})
         merged = _api(page, "POST", "/api/works/%s/merge" % source, {
             "target_work_id": target, "plan_token": preview["body"]["plan_token"],
+            "attempt_id": str(uuid.uuid4()),
             "choices": {name: "target" for name in preview["body"]["choices"]}})
         self.assertEqual(merged["status"], 200, merged)
 

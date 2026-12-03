@@ -30,7 +30,7 @@ from backend.domain.people import person_rules as rules
 from backend.db.database import Isolation
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.people import persons, queries
+from backend.domain.people import lifecycle, persons, queries
 from backend.sync.families import Environment, FamilyHandler, Result
 
 # A create finds the id taken but no row of its own Library at most this
@@ -49,6 +49,9 @@ def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
     for _ in range(_ATTEMPTS):
         if persons.share(scope, person_id):
             return _acknowledged(scope, person_id, False)
+        merged = lifecycle.refusal_if_merged(scope, person_id)
+        if merged is not None:
+            return merged
         if persons.create_person(scope, person_id, fields, if_absent=True):
             return _acknowledged(scope, person_id, True)
         # The id exists: a concurrent create of it committed (and may since
@@ -70,6 +73,10 @@ def apply_delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
     deleted, linked = persons.delete_person(scope, person_id)
     if linked:
         return 409, {"code": "PERSON_HAS_LINKS", "person_id": person_id, "current_revision": linked}
+    if not deleted:
+        merged = lifecycle.refusal_if_merged(scope, person_id)
+        if merged is not None:
+            return merged
     return 200, {"code": "ACKNOWLEDGED", "person_id": person_id, "changed": deleted}
 
 

@@ -1554,6 +1554,25 @@ function prksIsPersonShape(value, personId) {
     return Array.isArray(value.groups) && value.groups.every(prksIsPersonGroupRowShape);
 }
 
+/**
+ * The Person a merged-away route id now reads as, or null. The read of a
+ * merged-away id answers with the target and `merged_from`.
+ */
+function prksMergedPersonTarget(personId, value) {
+    if (!value || typeof value !== 'object' || value.merged_from !== personId) return null;
+    return typeof value.id === 'string' && value.id !== personId && prksIsPersonShape(value, value.id)
+        ? value.id : null;
+}
+
+/** True when `value` is a merged-away Person's redirect: the tab then opens the Person kept. */
+function prksFollowMergedPerson(ctx, personId, value, internalRefresh) {
+    const target = prksMergedPersonTarget(personId, value);
+    if (!target || typeof prksNavigate !== 'function') return false;
+    prksNavigate('#/people/' + encodeURIComponent(target),
+        { replace: true, tabId: ctx.tabId, internalRefresh: internalRefresh });
+    return true;
+}
+
 const PRKS_PERSON_GROUPS_LIST_KEY = 'person-groups:index';
 const PRKS_PERSON_GROUPS_DOMAIN = 'person-groups';
 
@@ -4535,11 +4554,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                             // cache-missing detail reads still use the server.
                             preferCacheWhenOffline: true,
                             validate: function (value) {
-                                return prksIsPersonShape(value, personId);
+                                return prksIsPersonShape(value, personId) ||
+                                    !!prksMergedPersonTarget(personId, value);
                             },
                         }
                     );
                 if (stale()) return;
+                if (prksFollowMergedPerson(ctx, personId, offlinePerson && offlinePerson.value, internalRefresh)) return;
                 const resolvedPerson = prksResolveOfflinePerson(offlinePerson, personId);
                 if (personDeleted) {
                     resolvedPerson.unavailable = true;

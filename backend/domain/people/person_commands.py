@@ -6,8 +6,9 @@ cached portrait. A read runs in one
 authorized for ``READ_LIBRARY`` (reads are not fenced by epoch); a write is
 one :func:`~backend.domain.identity.library_scope.library_command`
 transaction needing ``EDIT_LIBRARY``, fenced by maintenance and the epoch.
-A profile edit naming a group set, and a delete, run SERIALIZABLE; the rest
-run READ COMMITTED. Refusals are ``ValueError`` with SQLite's message, and
+A profile edit naming a group set, a delete, and a merge and its preview
+(:mod:`backend.domain.people.merge`) run SERIALIZABLE; the rest run READ
+COMMITTED. Refusals are ``ValueError`` with SQLite's message, and
 ``AccessRefused``.
 
 Portraits (:mod:`backend.domain.objects.portraits`) live in the Library's
@@ -29,7 +30,7 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import portraits
-from backend.domain.people import persons, queries
+from backend.domain.people import lifecycle, merge, persons, queries
 from backend.domain.entity_ids import generate, is_distributed
 from backend.media.person_image import PortraitImage, identify_cached_portrait_subtype
 from backend.storage.objects import StorageBackend, StorageObjectError
@@ -55,8 +56,20 @@ def catalog(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
 
 
 def detail(db: Database, ctx: RequestContext, person_id: str) -> Optional[dict[str, Any]]:
-    """The Person with its Works and groups; ``None`` when absent."""
-    return library_query(db, ctx, lambda scope: queries.person_detail(scope, person_id))
+    """The Person with its Works and groups; ``None`` when absent.
+
+    An id merged away reads as the Person it was merged into, with
+    ``merged_from`` naming the id asked for.
+    """
+    def read(scope: LibraryScope) -> Optional[dict[str, Any]]:
+        found = queries.person_detail(scope, person_id)
+        if found is not None:
+            return found
+        target = lifecycle.merged_into(scope, person_id)
+        found = None if target is None else queries.person_detail(scope, target)
+        return None if found is None else {**found, "merged_from": person_id}
+
+    return library_query(db, ctx, read)
 
 
 def metadata_state(db: Database, ctx: RequestContext, person_id: str) -> Optional[dict[str, Any]]:
@@ -118,6 +131,22 @@ def delete_if_unlinked(db: Database, ctx: RequestContext, person_id: str) -> Non
         raise ValueError("Cannot delete person with linked works.")
     if not deleted:
         raise ValueError("Person not found.")
+
+
+def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: str) -> dict[str, Any]:
+    """The merge of ``source_id`` into ``target_id`` as the user would confirm it; writes nothing.
+
+    Raises :class:`~backend.domain.people.merge.MergeRefused`.
+    """
+    return _command(db, ctx, lambda scope: merge.describe(scope, merge.plan(scope, source_id, target_id)),
+                    serializable=True)
+
+
+def merge_persons(db: Database, ctx: RequestContext, source_id: str, target_id: str,
+                  plan_token: str, attempt_id: str) -> dict[str, Any]:
+    """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.apply``)."""
+    return _command(db, ctx, lambda scope: merge.apply(scope, source_id, target_id, plan_token, attempt_id),
+                    serializable=True)
 
 
 # -- Portraits -----------------------------------------------------------------

@@ -199,6 +199,7 @@ const REFUSALS: Record<string, string> = {
   MERGE_PLAN_CHANGED: 'The files changed since this preview. Review the new preview, then merge again.',
   MERGE_CHOICE_REQUIRED: 'Choose what to keep for every difference.',
   MERGE_NOTE_TOO_LONG: 'The joined notes would be too long. Keep one of them.',
+  MERGE_ATTEMPT_CLOSED: 'This merge was stopped before it ran. Nothing was merged. Try again.',
 }
 
 export function mergeRefusalMessage(code: string | null | undefined): string {

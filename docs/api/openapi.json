@@ -3697,6 +3697,78 @@
         ]
       }
     },
+    "/api/merge-attempts/{attempt_id}/close": {
+      "parameters": [
+        {
+          "name": "attempt_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "closeMergeAttempt",
+        "summary": "Learn a merge request's outcome; it can no longer merge",
+        "tags": [
+          "sync"
+        ],
+        "description": "A Work or Person merge that names this attempt_id later is refused MERGE_ATTEMPT_CLOSED.",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "``merged`` when the merge committed first, else ``closed``.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeAttemptOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a UUID (invalid_request). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "operationId": "getOpenApiDocument",
@@ -4554,7 +4626,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The Person.",
+            "description": "The Person; for an id merged away, the Person it was merged into, with merged_from.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4744,6 +4816,243 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/persons/{person_id}/merge": {
+      "parameters": [
+        {
+          "name": "person_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "mergePerson",
+        "summary": "Merge this Person into another",
+        "tags": [
+          "persons"
+        ],
+        "description": "One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations that name this Person are refused PERSON_MERGED.",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonMergeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merged: the target holds every credit, group and name of this Person, and this id reads as the target.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonMerged"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Self-merge or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PersonMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Either Person is not in this Library (ENTITY_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonMergeRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Merged away already (PERSON_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PersonMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/persons/{person_id}/merge-preview": {
+      "parameters": [
+        {
+          "name": "person_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "previewPersonMerge",
+        "summary": "What merging this Person into another changes",
+        "tags": [
+          "persons"
+        ],
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonMergePreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The plan to confirm. Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonMergePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Merging a Person into itself (MERGE_SAME_PERSON), or no target_person_id. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PersonMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Either Person is not in this Library (ENTITY_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonMergeRefusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Either Person was merged away (PERSON_MERGED, with target_person_id). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PersonMergeRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -11003,7 +11312,7 @@
             }
           },
           "409": {
-            "description": "Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token) or not possible yet (MERGE_BLOCKED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token), not possible yet (MERGE_BLOCKED), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16376,6 +16685,51 @@
         ],
         "type": "object"
       },
+      "MergeAliases": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "after": {
+            "description": "The kept Person's aliases after the merge, comma-separated.",
+            "title": "After",
+            "type": "string"
+          }
+        },
+        "required": [
+          "added",
+          "after"
+        ],
+        "type": "object"
+      },
+      "MergeAttemptOutcome": {
+        "additionalProperties": false,
+        "description": "A closed merge attempt: ``merged`` when its merge committed first, else ``closed``.",
+        "properties": {
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "merged",
+              "closed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "MergeCitations": {
         "additionalProperties": false,
         "properties": {
@@ -16418,6 +16772,101 @@
         ],
         "type": "object"
       },
+      "MergeCredits": {
+        "additionalProperties": false,
+        "properties": {
+          "moved": {
+            "description": "Credits that become the kept Person's.",
+            "title": "Moved",
+            "type": "integer"
+          },
+          "shared": {
+            "description": "Credits both hold on one Work, role and Version: the kept one stays.",
+            "title": "Shared",
+            "type": "integer"
+          },
+          "works": {
+            "title": "Works",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "moved",
+          "shared",
+          "works"
+        ],
+        "type": "object"
+      },
+      "MergeDropped": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "value": {
+            "description": "The first 200 characters.",
+            "title": "Value",
+            "type": "string"
+          },
+          "kept": {
+            "description": "The kept Person's value; the first 200 characters.",
+            "title": "Kept",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "kept"
+        ],
+        "type": "object"
+      },
+      "MergeFields": {
+        "additionalProperties": false,
+        "properties": {
+          "filled": {
+            "description": "Empty fields of the kept Person that take this one's value.",
+            "items": {
+              "$ref": "#/components/schemas/MergeFilled"
+            },
+            "title": "Filled",
+            "type": "array"
+          },
+          "dropped": {
+            "description": "Values of this Person that differ from the kept one's and go.",
+            "items": {
+              "$ref": "#/components/schemas/MergeDropped"
+            },
+            "title": "Dropped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filled",
+          "dropped"
+        ],
+        "type": "object"
+      },
+      "MergeFilled": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "value": {
+            "description": "The first 200 characters.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
       "MergeFrozenValue": {
         "additionalProperties": false,
         "properties": {
@@ -16453,6 +16902,48 @@
           "value",
           "target_value",
           "choice"
+        ],
+        "type": "object"
+      },
+      "MergeGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MergeGroups": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/MergeGroup"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "shared": {
+            "items": {
+              "$ref": "#/components/schemas/MergeGroup"
+            },
+            "title": "Shared",
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "shared"
         ],
         "type": "object"
       },
@@ -16512,6 +17003,29 @@
         "required": [
           "source",
           "target"
+        ],
+        "type": "object"
+      },
+      "MergePersonRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "aliases": {
+            "title": "Aliases",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "aliases"
         ],
         "type": "object"
       },
@@ -17792,6 +18306,11 @@
             },
             "title": "Groups",
             "type": "array"
+          },
+          "merged_from": {
+            "description": "The id asked for, when it was merged into this Person; left out otherwise.",
+            "title": "Merged From",
+            "type": "string"
           }
         },
         "required": [
@@ -18278,6 +18797,135 @@
         "required": [
           "person_id",
           "groups"
+        ],
+        "type": "object"
+      },
+      "PersonMergePreview": {
+        "additionalProperties": false,
+        "description": "What merging the source into the target changes, as the user confirms it.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/MergePersonRef"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MergePersonRef"
+          },
+          "plan_token": {
+            "title": "Plan Token",
+            "type": "string"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/MergeCredits"
+          },
+          "groups": {
+            "$ref": "#/components/schemas/MergeGroups"
+          },
+          "aliases": {
+            "$ref": "#/components/schemas/MergeAliases"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/MergeFields"
+          },
+          "drafts": {
+            "description": "Processing drafts that credit this Person.",
+            "title": "Drafts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "plan_token",
+          "credits",
+          "groups",
+          "aliases",
+          "fields",
+          "drafts"
+        ],
+        "type": "object"
+      },
+      "PersonMergePreviewRequest": {
+        "properties": {
+          "target_person_id": {
+            "title": "Target Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_person_id"
+        ],
+        "type": "object"
+      },
+      "PersonMergeRefusal": {
+        "additionalProperties": true,
+        "description": "A refused merge: its ``code`` and the pair.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "type": "object"
+      },
+      "PersonMergeRequest": {
+        "description": "``POST /api/persons/:id/merge``: the plan the user confirmed.",
+        "properties": {
+          "target_person_id": {
+            "title": "Target Person Id",
+            "type": "string"
+          },
+          "plan_token": {
+            "description": "The preview's ``plan_token``.",
+            "title": "Plan Token",
+            "type": "string"
+          },
+          "attempt_id": {
+            "description": "A UUID the client makes for this request. Closing it (``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.",
+            "title": "Attempt Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_person_id",
+          "plan_token",
+          "attempt_id"
+        ],
+        "type": "object"
+      },
+      "PersonMerged": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "merged",
+            "title": "Status",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "target_person_id": {
+            "title": "Target Person Id",
+            "type": "string"
+          },
+          "credits_moved": {
+            "title": "Credits Moved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "person_id",
+          "target_person_id",
+          "credits_moved"
         ],
         "type": "object"
       },
@@ -24849,6 +25497,11 @@
             "title": "Plan Token",
             "type": "string"
           },
+          "attempt_id": {
+            "description": "A UUID the client makes for this request. Closing it (``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.",
+            "title": "Attempt Id",
+            "type": "string"
+          },
           "choices": {
             "additionalProperties": {
               "enum": [
@@ -24865,7 +25518,8 @@
         },
         "required": [
           "target_work_id",
-          "plan_token"
+          "plan_token",
+          "attempt_id"
         ],
         "type": "object"
       },
