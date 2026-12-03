@@ -618,6 +618,7 @@ interface PrksClassicGlobals {
   prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
   prksOfflineBeginMerge?: (repair: MergeRepair) => Promise<boolean>
   prksOfflineAbandonMerge?: (repair: MergeRepair) => Promise<void>
+  prksOfflineHoldMerge?: (repair: MergeRepair) => Promise<boolean>
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
   prksOfflineWorksBrowseFetch?: unknown
   prksPersonCanonicalName?: (person: import('./src/features/create-forms/new-file/runtime').PersonRow) => string

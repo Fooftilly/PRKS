@@ -16,6 +16,7 @@ interface StubWindow {
   prksOfflineSettleMergedWork?: (result: unknown) => Promise<boolean>
   prksOfflineBeginMerge?: (repair: unknown) => Promise<boolean>
   prksOfflineAbandonMerge?: (repair: unknown) => Promise<void>
+  prksOfflineHoldMerge?: (repair: unknown) => Promise<boolean>
 }
 
 const SOURCE = { id: 'W-AAAAAAAA', title: 'Draft copy' }
@@ -89,6 +90,7 @@ beforeEach(() => {
   w.prksOfflineSettleMergedWork = vi.fn(async () => true)
   w.prksOfflineBeginMerge = vi.fn(async () => true)
   w.prksOfflineAbandonMerge = vi.fn(async () => {})
+  w.prksOfflineHoldMerge = vi.fn(async () => true)
   wrapper = mount(WorkMergeForm, { attachTo: '#host' })
 })
 
@@ -105,6 +107,7 @@ afterEach(() => {
   delete w.prksOfflineSettleMergedWork
   delete w.prksOfflineBeginMerge
   delete w.prksOfflineAbandonMerge
+  delete w.prksOfflineHoldMerge
   document.body.innerHTML = ''
 })
 
@@ -296,7 +299,7 @@ describe('Merge dialog', () => {
     expect(confirm().disabled).toBe(false)
   })
 
-  it('drops the repair after a refusal, and runs it when the answer was lost', async () => {
+  it('drops the attempt after a refusal, and holds it when the answer was lost', async () => {
     const pair = { work_id: SOURCE.id, target_work_id: TARGET.id }
     await open()
     answers.push({ status: 200, body: previewPayload({ choices: [] }) })
@@ -309,7 +312,8 @@ describe('Merge dialog', () => {
     fetchMock.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
     expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledTimes(1)
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })

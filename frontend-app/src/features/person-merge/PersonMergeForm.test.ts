@@ -15,6 +15,7 @@ interface StubWindow {
   prksOfflineSettleMergedPerson?: (result: unknown) => Promise<boolean>
   prksOfflineBeginMerge?: (repair: unknown) => Promise<boolean>
   prksOfflineAbandonMerge?: (repair: unknown) => Promise<void>
+  prksOfflineHoldMerge?: (repair: unknown) => Promise<boolean>
 }
 
 const SOURCE = { id: `P-${'A'.repeat(32)}`, first_name: 'I.', last_name: 'Kant', aliases: '' }
@@ -99,6 +100,7 @@ beforeEach(() => {
   w.prksOfflineSettleMergedPerson = vi.fn(async () => true)
   w.prksOfflineBeginMerge = vi.fn(async () => true)
   w.prksOfflineAbandonMerge = vi.fn(async () => {})
+  w.prksOfflineHoldMerge = vi.fn(async () => true)
   wrapper = mount(PersonMergeForm, { attachTo: '#host' })
 })
 
@@ -115,6 +117,7 @@ afterEach(() => {
   delete w.prksOfflineSettleMergedPerson
   delete w.prksOfflineBeginMerge
   delete w.prksOfflineAbandonMerge
+  delete w.prksOfflineHoldMerge
   resetDialogsForTest()
   document.body.innerHTML = ''
 })
@@ -232,7 +235,7 @@ describe('Person merge dialog', () => {
     expect(confirm().disabled).toBe(false)
   })
 
-  it('drops the repair after a refusal, and runs it when the answer was lost', async () => {
+  it('drops the attempt after a refusal, and holds it when the answer was lost', async () => {
     const pair = { person_id: SOURCE.id, target_person_id: TARGET.id }
     await open()
     answers.push({ status: 200, body: previewPayload() })
@@ -245,7 +248,8 @@ describe('Person merge dialog', () => {
     fetchMock.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
     expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledTimes(1)
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })

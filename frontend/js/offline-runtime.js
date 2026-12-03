@@ -3098,6 +3098,9 @@
                 }
                 return false;
             }
+            // An attempt keeps its record: a server read may still refill
+            // what was dropped before the merge commits.
+            if (result.attempt) return true;
             const repairs = mergeRepairs();
             if (repairs && typeof repairs.clear === 'function') {
                 await Promise.resolve().then(() => repairs.clear(result)).catch(() => {});
@@ -3124,19 +3127,76 @@
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
 
-        /* A merge about to be sent. Its repair is made durable first: an answer
-         * that never arrives (a lost response, a closed page) still leaves the
-         * repair for the next page. Resolves whether the record landed. */
-        function beginMerge(repair) {
-            if (!isMergeRepair(repair)) return Promise.resolve(false);
-            return recordMergeRepair(repair);
+        function mergeAttempt(repair, at) {
+            const pair = repair.person_id
+                ? { person_id: String(repair.person_id), target_person_id: String(repair.target_person_id) }
+                : { work_id: String(repair.work_id), target_work_id: String(repair.target_work_id) };
+            return Object.assign(pair, { attempt: true, at: at });
         }
 
-        /* The server refused the merge, so nothing changed and nothing is repaired. */
-        function abandonMerge(repair) {
+        function clearMergeAttempt(attempt) {
             const repairs = mergeRepairs();
-            if (!isMergeRepair(repair) || !repairs || typeof repairs.clear !== 'function') return Promise.resolve();
-            return Promise.resolve().then(() => repairs.clear(repair)).catch(() => {});
+            if (!repairs || typeof repairs.clear !== 'function') return Promise.resolve();
+            return Promise.resolve().then(() => repairs.clear(attempt)).catch(() => {});
+        }
+
+        /* A merge about to be sent is recorded first as an attempt: an answer
+         * that never arrives (a lost response, a closed page) still leaves it
+         * for every later page, which drops what either side cached until the
+         * outcome is known. Resolves whether the record landed. */
+        function beginMerge(repair) {
+            if (!isMergeRepair(repair)) return Promise.resolve(false);
+            return recordMergeRepair(mergeAttempt(repair, now()));
+        }
+
+        /* The server refused the merge, so nothing changed. */
+        function abandonMerge(repair) {
+            if (!isMergeRepair(repair)) return Promise.resolve();
+            return clearMergeAttempt(mergeAttempt(repair, 0));
+        }
+
+        /* The merge got no readable answer: it may have committed. The cache is
+         * repaired now, and the attempt stays until its outcome is known. */
+        function holdMerge(repair) {
+            if (!isMergeRepair(repair)) return Promise.resolve(false);
+            return repairMergedWork(mergeAttempt(repair, now()), null, 0);
+        }
+
+        /* Long enough that a merge request sent by a page that is gone has
+         * either committed or failed by now. */
+        const MERGE_ATTEMPT_SETTLE_MS = 10 * 60 * 1000;
+
+        /* Asks the server whether an old attempt's source was merged. A merged
+         * source answers as the entity kept, with `merged_from`: that merge is
+         * repaired and settled. A source that answers as itself was not
+         * merged, and one that is gone left nothing more to repair. */
+        async function resolveMergeAttempt(attempt) {
+            if (!requestImpl || state !== STATE_ONLINE || now() - attempt.at < MERGE_ATTEMPT_SETTLE_MS) return false;
+            const person = !!attempt.person_id;
+            const source = person ? attempt.person_id : attempt.work_id;
+            let response;
+            try {
+                response = await requestImpl((person ? '/api/persons/' : '/api/works/') + encodeURIComponent(source),
+                    {}, { priority: 'background' });
+            } catch (_e) {
+                return false;
+            }
+            if (response && response.status === 404) {
+                await clearMergeAttempt(attempt);
+                return true;
+            }
+            if (!response || !response.ok) return false;
+            const body = await response.json().catch(() => null);
+            if (!body || typeof body.id !== 'string') return false;
+            if (body.merged_from === source && body.id !== source) {
+                await (person ? settleMergedPerson({ person_id: source, target_person_id: body.id })
+                    : settleMergedWork({ work_id: source, target_work_id: body.id }));
+                await clearMergeAttempt(attempt);
+                return true;
+            }
+            if (body.id !== source) return false;
+            await clearMergeAttempt(attempt);
+            return true;
         }
 
         /* Before this page serves a cached copy: every merge an earlier page
@@ -3153,7 +3213,11 @@
             if (!repairsListing) {
                 repairsListing = Promise.resolve().then(() => repairs.list()).then(function (rows) {
                     (Array.isArray(rows) ? rows : []).forEach(function (repair) {
-                        if (isMergeRepair(repair)) void repairMergedWork(repair, null, 0);
+                        if (!isMergeRepair(repair)) return;
+                        void repairMergedWork(repair, null, 0).then(function (ok) {
+                            if (ok && repair.attempt) return resolveMergeAttempt(repair);
+                            return ok;
+                        });
                     });
                     repairsSettled = true;
                     return true;
@@ -4162,6 +4226,8 @@
             settleMergedPerson,
             beginMerge,
             abandonMerge,
+            holdMerge,
+            resolveMergeAttempt,
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
@@ -4464,6 +4530,7 @@
         prksOfflineSettleMergedPerson: result => production.settleMergedPerson(result),
         prksOfflineBeginMerge: repair => production.beginMerge(repair),
         prksOfflineAbandonMerge: repair => production.abandonMerge(repair),
+        prksOfflineHoldMerge: repair => production.holdMerge(repair),
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),

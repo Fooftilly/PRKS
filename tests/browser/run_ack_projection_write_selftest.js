@@ -916,45 +916,79 @@ async function mergedPersonRepairSurvivesRestart() {
     assert.deepEqual(await local().listMergeRepairs(), [], 'and retires the durable repair');
 }
 
-/* A merge whose answer never arrived: the page that sent it is gone, and the
- * next page repairs both pairs from the record written before sending. A
- * refused merge leaves no record. */
+/* A merge whose answer never arrived. The attempt recorded before sending
+ * outlives the page that sent it: every later page drops what either side
+ * cached, until a server read says how the merge ended. A refused merge
+ * leaves no record. */
 async function mergeAnswerLostBeforeReload() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
     const localFactory = createFakeIndexedDBFactory();
     const local = () => createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
-    const page = () => {
+    let clock = 1000;
+    const page = (answer) => {
         const held = local();
-        return createPrksOfflineRuntime({ store: cache, window: null,
+        return createPrksOfflineRuntime({ store: cache, window: null, now: () => clock,
             setTimeout: () => 0, clearTimeout: () => {},
             mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
                 clear: held.clearMergeRepair },
-            prksRequest: async () => { throw new Error('no network in this test'); } });
+            prksRequest: answer || (async () => { throw new Error('no network in this test'); }) });
     };
-    await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
-    await cache.putEntity('person', 'S', { id: 'S', first_name: 'Gone' });
-    await cache.putEntity('work', 'WS', { id: 'WS', title: 'Merged away' });
-    await later();
+    const seed = async () => {
+        await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
+        await cache.putEntity('person', 'S', { id: 'S', first_name: 'Gone' });
+        await cache.putEntity('work', 'WS', { id: 'WS', title: 'Merged away' });
+        await later();
+    };
+    const drained = async () => {
+        for (let i = 0; i < 20 && (await cache.getEntity('work', 'W') || await cache.getEntity('work', 'WS'));
+            i += 1) await later();
+    };
     const person = { person_id: 'S', target_person_id: 'T' };
     const work = { work_id: 'WS', target_work_id: 'WT' };
+    const attempts = async () => (await local().listMergeRepairs())
+        .map(row => [row.person_id || row.work_id, row.attempt === true]).sort();
+    await seed();
     const sender = page();
-    assert.equal(await sender.beginMerge(person), true, 'the repair is durable before the merge is sent');
+    assert.equal(await sender.beginMerge(person), true, 'the attempt is durable before the merge is sent');
     assert.equal(await sender.beginMerge(work), true);
     assert.equal(await sender.beginMerge({ person_id: 'S' }), false, 'a pair names both sides');
 
     assert.equal(await servedOffline(page(), 'work', 'W'), false, 'the next page serves no stale Work');
-    for (let i = 0; i < 20 && await cache.getEntity('work', 'W'); i += 1) await later();
+    await drained();
     assert.equal(await value(cache, 'person', 'S'), null, 'it drops the merged Person');
     assert.equal(await value(cache, 'work', 'WS'), null, 'and the merged Work');
-    for (let i = 0; i < 20 && (await local().listMergeRepairs()).length; i += 1) await later();
-    assert.deepEqual(await local().listMergeRepairs(), [], 'and retires both records');
+    await later();
+    assert.deepEqual(await attempts(), [['S', true], ['WS', true]], 'and keeps both attempts: the outcome is unknown');
+
+    await seed();
+    assert.equal(await servedOffline(page(), 'work', 'W'), false, 'a refill before the merge commits is dropped again');
+    await drained();
+    assert.equal(await value(cache, 'work', 'WS'), null);
+
+    clock += 11 * 60 * 1000;
+    const asked = [];
+    const resolver = page(async (path) => {
+        asked.push(path);
+        const body = path === '/api/persons/S' ? { id: 'T', merged_from: 'S' } : { id: 'WS', title: 'Merged away' };
+        return { ok: true, status: 200, json: async () => body };
+    });
+    await resolver.peekEntity('work', 'W');
+    for (let i = 0; i < 40 && (await local().listMergeRepairs()).length; i += 1) await later();
+    assert.deepEqual(asked.sort(), ['/api/persons/S', '/api/works/WS'], 'an old attempt asks the server how it ended');
+    assert.deepEqual(await local().listMergeRepairs(), [],
+        'a committed merge is repaired and settled, and one that did not commit is dropped');
 
     await sender.beginMerge(person);
+    assert.equal(await sender.holdMerge(person), true, 'a lost answer repairs now');
+    assert.deepEqual(await attempts(), [['S', true]], 'and holds the attempt');
     await sender.abandonMerge({ person_id: 'S', target_person_id: 'X' });
-    assert.deepEqual(await local().listMergeRepairs(), [person], 'abandoning another pair keeps this one');
+    assert.deepEqual(await attempts(), [['S', true]], 'abandoning another pair keeps this one');
     await sender.abandonMerge(person);
     assert.deepEqual(await local().listMergeRepairs(), [], 'a refused merge leaves nothing to repair');
+    await local().recordMergeRepair(person);
+    await sender.abandonMerge(person);
+    assert.deepEqual(await attempts(), [['S', false]], 'and never drops a committed merge\'s repair');
 }
 
 async function mergedWorkCollectionSweep() {

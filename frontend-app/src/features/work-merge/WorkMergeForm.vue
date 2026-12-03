@@ -55,6 +55,7 @@ interface MergeWindow {
   prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
   prksOfflineBeginMerge?: (repair: { work_id: string, target_work_id: string }) => Promise<boolean>
   prksOfflineAbandonMerge?: (repair: { work_id: string, target_work_id: string }) => Promise<void>
+  prksOfflineHoldMerge?: (repair: { work_id: string, target_work_id: string }) => Promise<boolean>
 }
 
 function runtime(): MergeWindow {
@@ -226,9 +227,9 @@ async function onMerge(): Promise<void> {
       if (merged.work_id === from.id && merged.target_work_id === plan.target.id) return
     }
     // A refusal changed nothing. Any other failure may follow a committed
-    // merge whose answer was lost, so the repair runs as for a success.
+    // merge whose answer was lost: the attempt is kept until that is known.
     if (mergeRefused(failure)) void runtime().prksOfflineAbandonMerge?.(pair)
-    else void runtime().prksOfflineSettleMergedWork?.(pair).catch(() => false)
+    else void runtime().prksOfflineHoldMerge?.(pair).catch(() => false)
     if (mine !== opening) return
     if (code === 'MERGE_PLAN_CHANGED') {
       notice.value = mergeRefusalMessage(code)

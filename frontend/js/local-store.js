@@ -1599,7 +1599,8 @@
         }
 
         /* A repair names one merged pair, `<kind>_id` and `target_<kind>_id`.
-         * Work and Person ids never collide, so the source id alone keys it. */
+         * Work and Person ids never collide, so the source id alone keys it.
+         * An `attempt` is a merge sent at `at` whose outcome is not known yet. */
         const MERGE_REPAIR_KINDS = ['work', 'person'];
         function mergeRepairOf(value) {
             if (!value) return null;
@@ -1607,7 +1608,10 @@
                 const source = value[kind + '_id'];
                 const target = value['target_' + kind + '_id'];
                 if (isNonBlankString(source) && isNonBlankString(target)) {
-                    return { [kind + '_id']: String(source), ['target_' + kind + '_id']: String(target) };
+                    const pair = { [kind + '_id']: String(source), ['target_' + kind + '_id']: String(target) };
+                    return value.attempt === true
+                        ? Object.assign(pair, { attempt: true, at: Number.isFinite(value.at) ? value.at : 0 })
+                        : pair;
                 }
             }
             return null;
@@ -1633,7 +1637,7 @@
             });
         }
 
-        /** The offline cache was repaired for this merge. */
+        /** The offline cache was repaired for this merge, or this attempt was resolved. */
         function clearMergeRepair(repair) {
             const value = mergeRepairOf(repair);
             if (!value) return Promise.resolve();
@@ -1641,7 +1645,8 @@
                 const key = mergeRepairKey(value);
                 const row = await request(STORE_METADATA, s => s.get(key));
                 const held = row && mergeRepairOf(row.value);
-                if (held && mergeRepairKey(held) === key && mergeRepairTarget(held) === mergeRepairTarget(value)) {
+                if (held && mergeRepairKey(held) === key && mergeRepairTarget(held) === mergeRepairTarget(value) &&
+                    !!held.attempt === !!value.attempt) {
                     await request(STORE_METADATA, s => s.delete(key));
                 }
             });
