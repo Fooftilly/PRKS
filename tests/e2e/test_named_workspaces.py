@@ -333,13 +333,13 @@ _HOLD = """(name) => new Promise((resolve, reject) => {
     };
 })"""
 
-# Counts the readwrite transactions the page creates from now on, so a test can wait until one is queued.
+# Counts the readwrite transactions the page creates on the workspace database from now on, so a test can wait until one is queued.
 _COUNT_WRITES = """() => {
     if (window.__prksWrites !== undefined) return;
     window.__prksWrites = 0;
     const create = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (stores, mode) {
-        if (mode === 'readwrite') window.__prksWrites += 1;
+        if (mode === 'readwrite' && this.name === 'prks-workspaces-v1') window.__prksWrites += 1;
         return create.apply(this, arguments);
     };
 }"""
