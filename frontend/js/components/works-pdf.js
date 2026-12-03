@@ -4369,6 +4369,15 @@ export function initPdfViewerForWork(ctx, work) {
                 kind: 'pdf',
                 value: runtime,
                 suspendable: true,
+                // Parking follows an approved leave, so an unsaved popup comment is discarded here.
+                suspend: function () {
+                    if (typeof window.prksVueDismissWorkPdfAnnotationPopup === 'function') {
+                        window.prksVueDismissWorkPdfAnnotationPopup(ctx);
+                    }
+                },
+                resume: function () {
+                    prksSyncAnnotationPopup(ctx);
+                },
                 dispose: function () {
                     const pane = typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
                     runtime.destroy();
