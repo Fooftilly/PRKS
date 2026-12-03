@@ -66,6 +66,10 @@ class ImageSourcesTests(unittest.TestCase):
         with self.assertRaises(Unbounded):
             image_sources("FROM x\nCOPY app.py ./\nRUN --mount=target=/src make\n")
 
+    def test_comments_inside_a_continued_instruction_are_dropped(self):
+        dockerfile = "FROM x\nCOPY first.txt \\\n# a note\n\n  second.txt /app/\nCOPY app.py ./\n"
+        self.assertEqual(image_sources(dockerfile), frozenset({"first.txt", "second.txt", "app.py"}))
+
     def test_an_escape_directive_is_unbounded(self):
         with self.assertRaises(Unbounded):
             image_sources("# escape=`\nFROM x\nCOPY first.txt `\n  second.txt /app/\n")
@@ -162,6 +166,13 @@ class DecideTests(unittest.TestCase):
     def test_a_new_copy_in_the_same_pull_request_widens_the_scope(self):
         self._write("Dockerfile", DOCKERFILE + "COPY scripts/other.py ./\n")
         self.assertEqual(self._commit(), "run")
+        self.base = _git(self.root, "rev-parse", "HEAD")
+        self._write("scripts/other.py", "z = 3\n")
+        self.assertEqual(self._commit(), "run")
+
+    def test_an_input_after_a_comment_in_a_continued_copy_runs(self):
+        self._write("Dockerfile", DOCKERFILE + "COPY scripts/build.py \\\n# the second input\n  scripts/other.py ./\n")
+        self._commit()
         self.base = _git(self.root, "rev-parse", "HEAD")
         self._write("scripts/other.py", "z = 3\n")
         self.assertEqual(self._commit(), "run")

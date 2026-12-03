@@ -77,7 +77,8 @@ def _instructions(dockerfile: str) -> list[str]:
         stripped = raw.strip()
         if not lines and not current and _ESCAPE_DIRECTIVE.match(stripped):
             raise Unbounded(stripped)
-        if not current and (not stripped or stripped.startswith("#")):
+        # Docker drops comment and empty lines, also inside a continued instruction.
+        if not stripped or stripped.startswith("#"):
             continue
         if stripped.endswith("\\"):
             current += stripped[:-1] + " "
