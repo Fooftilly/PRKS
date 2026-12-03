@@ -275,6 +275,87 @@ var prksSyncReconcile = (function(exports) {
 		} : null;
 	}
 	/**
+	* The pin after this session saved `changes` and queued `writes`. Each written
+	* field now shows its queued value as this session's own unsent edit, so the
+	* next Save of the same session replaces it instead of refusing it as another
+	* session's. A change that queued nothing returned the field to its base.
+	*/
+	function advanceEditBase(pinned, changes, writes) {
+		const next = { ...pinned };
+		for (const field of Object.keys(changes)) {
+			const entry = pinned[field];
+			const write = writes.find((w) => w.payload.field === field);
+			if (!isFieldBase(entry)) next[field] = null;
+			else if (!write) next[field] = changes[field] === entry.value ? {
+				value: entry.value,
+				revision: entry.revision
+			} : null;
+			else {
+				const value = write.base_revision === entry.revision ? entry.value : typeof entry.pending === "string" ? entry.pending : null;
+				next[field] = value === null || !isRevision(write.base_revision) ? null : {
+					value,
+					revision: write.base_revision,
+					pendingOp: write.op_id,
+					...write.payload.value === value ? {} : { pending: write.payload.value }
+				};
+			}
+		}
+		return next;
+	}
+	/** The acknowledged field write a sync event carries, local or relayed from another tab. */
+	function fieldAckOf(event, operation) {
+		const raw = event;
+		const ev = raw && raw.relayed ? raw.relayed : raw;
+		const op = ev && ev.op;
+		if (!ev || !ev.acknowledged || !op || op.operation !== operation || typeof op.op_id !== "string") return null;
+		const revision = ev.acknowledged.server_revision;
+		if (!isRevision(revision)) return null;
+		return {
+			op_id: op.op_id,
+			entity_id: String(op.entity_id ?? ""),
+			server_revision: revision,
+			value: String(op.payload?.value ?? "")
+		};
+	}
+	/**
+	* The unsent edits the form shows but the pin could not pair with the read, by field.
+	* The server may store an edit in another spelling, so a read that already
+	* holds it can differ from the queued value. Its ACK settles the field.
+	*/
+	function awaitedEditOps(shown, pinned, pending) {
+		const out = {};
+		for (const field of Object.keys(pinned)) {
+			if (pinned[field]) continue;
+			const own = pending ? pending[field] : void 0;
+			const value = shown[field] == null ? "" : String(shown[field]);
+			if (own && own.value === value && typeof own.pendingOp === "string") out[field] = own.pendingOp;
+		}
+		return out;
+	}
+	/**
+	* The pin once the server acknowledged this session's own unsent edits: each
+	* is the server's value at its acknowledged revision. Only an operation id the
+	* pin holds, or one `awaiting` names for a field, is taken, so a newer
+	* revision from anyone else never is.
+	*/
+	function settleEditBase(pinned, acks, awaiting) {
+		const byOp = /* @__PURE__ */ new Map();
+		for (const ack of acks) byOp.set(ack.op_id, ack);
+		let next = null;
+		for (const field of Object.keys(pinned)) {
+			const entry = pinned[field];
+			const opId = isFieldBase(entry) ? entry.pendingOp : entry ? void 0 : awaiting?.[field];
+			const ack = typeof opId === "string" ? byOp.get(opId) : void 0;
+			if (!ack) continue;
+			next = next || { ...pinned };
+			next[field] = {
+				value: ack.value,
+				revision: ack.server_revision
+			};
+		}
+		return next || pinned;
+	}
+	/**
 	* The fields this session changed, each measured against its pinned base. A
 	* changed field whose base is unknown is listed in `unknown` and must not be
 	* sent: the caller tells the user it changed elsewhere and keeps the draft.
@@ -300,11 +381,14 @@ var prksSyncReconcile = (function(exports) {
 	}
 	exports.acknowledgeEditBase = acknowledgeEditBase;
 	exports.adoptFresh = adoptFresh;
+	exports.advanceEditBase = advanceEditBase;
 	exports.applyOwnerAck = applyOwnerAck;
+	exports.awaitedEditOps = awaitedEditOps;
 	exports.carryObservation = carryObservation;
 	exports.compareRevisions = compareRevisions;
 	exports.decideAck = decideAck;
 	exports.entityKey = entityKey;
+	exports.fieldAckOf = fieldAckOf;
 	exports.isRevision = isRevision;
 	exports.newerEditBase = newerEditBase;
 	exports.observe = observe;
@@ -316,6 +400,7 @@ var prksSyncReconcile = (function(exports) {
 	exports.pinnedEdits = pinnedEdits;
 	exports.planAck = planAck;
 	exports.readBefore = readBefore;
+	exports.settleEditBase = settleEditBase;
 	return exports;
 })({});
 if (typeof module === "object" && module != null && module.exports) module.exports = prksSyncReconcile;

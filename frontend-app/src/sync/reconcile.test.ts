@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   acknowledgeEditBase,
+  advanceEditBase,
+  awaitedEditOps,
+  fieldAckOf,
+  settleEditBase,
   newerEditBase,
   adoptFresh,
   applyOwnerAck,
@@ -406,6 +410,66 @@ describe('edit-session bases', () => {
       base: pinned,
       unknown: [],
     })
+  })
+
+  it('advances the pin to the edits this session queued', () => {
+    const pinned = {
+      name: { value: 'A', revision: 3 },
+      about: { value: 'x', revision: 1, pending: 'y', pendingOp: 'op-y' },
+      image_url: { value: 'u', revision: 2, pending: 'v', pendingOp: 'op-v' },
+      aliases: null,
+    }
+    const next = advanceEditBase(pinned, { name: 'B', about: 'z', image_url: 'u', aliases: 'q' }, [
+      { op_id: 'op-b', base_revision: 3, payload: { field: 'name', value: 'B' } },
+      { op_id: 'op-z', base_revision: 4, payload: { field: 'about', value: 'z' } },
+    ])
+    expect(next).toEqual({
+      name: { value: 'A', revision: 3, pending: 'B', pendingOp: 'op-b' },
+      about: { value: 'y', revision: 4, pending: 'z', pendingOp: 'op-z' },
+      image_url: { value: 'u', revision: 2 },
+      aliases: null,
+    })
+    expect(pinned.name).toEqual({ value: 'A', revision: 3 })
+  })
+
+  it('settles only the pin\'s own acknowledged writes', () => {
+    const op = { op_id: 'op-b', operation: 'SET_X', entity_id: 7, payload: { field: 'name', value: 'B' } }
+    const own = fieldAckOf({ relayed: { acknowledged: { server_revision: 4 }, op } }, 'SET_X')
+    expect(own).toEqual({ op_id: 'op-b', entity_id: '7', server_revision: 4, value: 'B' })
+    expect(fieldAckOf({ acknowledged: { server_revision: 4 }, op }, 'SET_Y')).toBeNull()
+    expect(fieldAckOf({ acknowledged: { server_revision: 'x' }, op }, 'SET_X')).toBeNull()
+    const pinned = {
+      name: { value: 'A', revision: 3, pending: 'B', pendingOp: 'op-b' },
+      about: { value: 'x', revision: 1 },
+    }
+    const other = { op_id: 'op-z', entity_id: '7', server_revision: 9, value: 'Z' }
+    expect(settleEditBase(pinned, [other, own!])).toEqual({
+      name: { value: 'B', revision: 4 },
+      about: { value: 'x', revision: 1 },
+    })
+    expect(settleEditBase(pinned, [other])).toBe(pinned)
+  })
+
+  it('settles a shown edit the read holds in another spelling once its ACK arrives', () => {
+    const shown = { aliases: 'Alpha,Beta', about: 'Mine' }
+    const read = { aliases: { value: 'Alpha, Beta', revision: 4 }, about: { value: 'Theirs', revision: 5 } }
+    const pending = {
+      aliases: { value: 'Alpha,Beta', revision: 3, pendingOp: 'op-a' },
+      about: { value: 'Other tab', revision: 4, pendingOp: 'op-o' },
+    }
+    const pinned = pinEditBase(shown, read, pending)!
+    expect(pinned).toEqual({ aliases: null, about: null })
+    const awaiting = awaitedEditOps(shown, pinned, pending)
+    expect(awaiting).toEqual({ aliases: 'op-a' })
+    const acks = [
+      { op_id: 'op-a', entity_id: '7', server_revision: 4, value: 'Alpha,Beta' },
+      { op_id: 'op-o', entity_id: '7', server_revision: 5, value: 'Other tab' },
+    ]
+    expect(settleEditBase(pinned, acks, awaiting)).toEqual({
+      aliases: { value: 'Alpha,Beta', revision: 4 },
+      about: null,
+    })
+    expect(settleEditBase(pinned, acks.slice(1), awaiting)).toBe(pinned)
   })
 
   it('refuses a changed field whose base is unknown, but not an untouched one', () => {
