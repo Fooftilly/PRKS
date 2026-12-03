@@ -716,7 +716,7 @@ async function deletePersonGroupEditor(ctx, groupId, session) {
     });
     if (!confirmed || !stillOwns()) return { ok: true, quiet: true };
     try {
-        await prksDeletePersonGroupDurably(groupId);
+        await prksDeletePersonGroupDurably(groupId, group && group.name);
     } catch (error) {
         if (!stillOwns()) return { ok: true, quiet: true };
         return { ok: false, kind: prksPersonGroupRefusalKind(error), reason: 'delete_failed',

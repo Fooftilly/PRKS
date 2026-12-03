@@ -173,7 +173,7 @@ interface PrksClassicGlobals {
   ) => Promise<boolean>
   prksTagsAddAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
   prksTagsRemoveAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
-  prksTagsDelete?: (tagId: string) => Promise<TagsMutationOutcome>
+  prksTagsDelete?: (tagId: string, name?: string) => Promise<TagsMutationOutcome>
   prksTagsMerge?: (sourceId: string, targetId: string) => Promise<TagsMutationOutcome>
   fetchTags?: (options?: { used?: boolean; signal?: AbortSignal }) => Promise<unknown>
   prksTagVocabularyMessage?: (error: unknown, action: string) => string
@@ -399,7 +399,11 @@ interface PrksClassicGlobals {
     [key: string]: unknown
   }
   __prksFolderLibraryBrandHomeReset?: boolean
-  prksSync?: { subscribe?: (listener: () => void) => () => void }
+  prksSync?: {
+    subscribe?: (listener: () => void) => () => void
+    store?: { listOperations?: () => Promise<unknown> }
+  }
+  prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
   prksCreateConceptFlow?: (
     initialName?: string,
@@ -454,7 +458,7 @@ interface PrksClassicGlobals {
     session: import('./src/features/arguments/types').ArgumentEditSession,
   ) => Promise<{ id?: string } | null>
   prksArgumentSaveMessage?: (err: unknown, fallback: string) => string
-  deleteArgument?: (id: string) => Promise<{ status?: string } | unknown>
+  deleteArgument?: (id: string, label?: string) => Promise<{ status?: string } | unknown>
   createArgument?: (body: {
     name: string
     kind?: string
@@ -532,7 +536,7 @@ interface PrksClassicGlobals {
   prksBeginConceptAliasesEdit?: (
     conceptId: string,
   ) => Promise<import('./src/features/concepts/types').ConceptAliasesEdit | null>
-  deleteConcept?: (id: string) => Promise<unknown>
+  deleteConcept?: (id: string, label?: string) => Promise<unknown>
   putConceptAliases?: (
     id: string,
     aliases: string[],

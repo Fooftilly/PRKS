@@ -93,6 +93,8 @@ Its database is `PRKS_DATABASE_URL`, or by default the one `scripts/dev-postgres
 
 ## Docker
 
+To run a published release image instead of a local build, follow [`docs/releases.md`](docs/releases.md).
+
 `docker-compose.yml` runs PRKS as the PostgreSQL design lays it out ([`docs/postgresql-architecture.md`](docs/postgresql-architecture.md) §12.3). Four services:
 
 | Service | What it does |

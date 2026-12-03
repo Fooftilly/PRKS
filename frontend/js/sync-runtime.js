@@ -112,14 +112,22 @@
         function permanentlyHeld() {
             return PERMANENT.indexOf(held) !== -1;
         }
+        let stopConflictRelay = null;
         // Web Locks let one tab send another tab's row: the sender relays the
-        // server's acknowledgement, so the tab that made the change can learn
-        // it. It arrives as `relayed`, never as `acknowledged`: only an owner
-        // that proves the change is its own may take it.
+        // server's answer, so the tab that made the change can learn it. An
+        // ACK arrives as `relayed`, never as `acknowledged`: only an owner
+        // that proves the change is its own may take it. A refusal, from the
+        // server or from a local change, is already in the shared store, so
+        // subscribers only read it again.
         if (deps.relay) {
             deps.relay.subscribe(event => {
-                if (event && event.acknowledged && event.op && !permanentlyHeld()) emit({ relayed: event });
+                if (!event || permanentlyHeld()) return;
+                if (event.acknowledged && event.op) emit({ relayed: event });
+                else if (event.conflicted) emit();
             });
+            if (typeof store.onConflictsChanged === 'function') {
+                stopConflictRelay = store.onConflictsChanged(() => deps.relay.post({ conflicted: true }));
+            }
         }
         // Another account signed in here, or this one signed out: nothing
         // more is sent from this page.
@@ -234,6 +242,7 @@
                     await blockDependents(op.op_id);
                 }
                 emit();
+                if (deps.relay) deps.relay.post({ conflicted: true, op });
                 return;
             }
             /* The consumed row records WHY it was consumed.
@@ -324,7 +333,10 @@
                 if (!terminalConflict && !consumedRefusal) continue;
                 try {
                     const marked = await store.markDependentsFailed(op.op_id);
-                    if (marked.length) emit();
+                    if (marked.length) {
+                        emit();
+                        if (deps.relay) deps.relay.post({ conflicted: true, op });
+                    }
                 } catch (_) {
                     // Keep trying after durable write failures without blocking
                     // unrelated pending work in the send loop below.
@@ -513,7 +525,7 @@
         }
         return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, changed() { emit(); void wake(); },
-            stop() { clearTimeout(timer); clearTimeout(leaseTimer); },
+            stop() { clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a
@@ -529,9 +541,9 @@
         subscribe(() => { observed = true; if (onObserved) onObserved(); });
         return () => observed && getState() === 'online';
     }
-    /* Acknowledgements between the tabs of one signed-in scope. A message
-     * names its scope's database; another scope's is ignored, and so is an
-     * operation made under another Library epoch than this page's. */
+    /* Acknowledgements and refusals between the tabs of one signed-in scope.
+     * A message names its scope's database; another scope's is ignored, and
+     * so is one made under another Library epoch than this page's. */
     function createAckRelay(scope) {
         if (typeof root.BroadcastChannel !== 'function' || !scope || typeof scope.dbName !== 'function') return null;
         let channel;
@@ -539,7 +551,8 @@
         const database = () => Promise.resolve().then(() => scope.dbName('local')).catch(() => null);
         return {
             post(event) {
-                void database().then(db => { if (db) channel.postMessage({ db, event }); }).catch(() => {});
+                const epoch = typeof scope.pageEpoch === 'function' ? scope.pageEpoch() : null;
+                void database().then(db => { if (db) channel.postMessage({ db, epoch, event }); }).catch(() => {});
             },
             subscribe(fn) {
                 channel.addEventListener('message', message => {
@@ -547,8 +560,9 @@
                     if (!data || !data.db) return;
                     void database().then(db => {
                         const op = data.event && data.event.op;
+                        const made = op ? op.library_epoch : data.epoch;
                         const epoch = typeof scope.pageEpoch === 'function' ? scope.pageEpoch() : null;
-                        if (db === data.db && op && epoch && op.library_epoch === epoch) fn(data.event);
+                        if (db === data.db && epoch && made === epoch) fn(data.event);
                     });
                 });
             },

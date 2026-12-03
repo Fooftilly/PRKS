@@ -10,6 +10,22 @@ from backend.sync import envelope
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / 'frontend' / 'js'
 
+_REASON_JS = """
+require(process.argv[1]);
+const [entity_type, operation, code] = process.argv.slice(2);
+const change = globalThis.prksRefusedChange({ operation, entity_type, entity_id: 'X-1', payload: {},
+    status: 'conflict', server_result: { code } });
+process.stdout.write(change.why);
+"""
+
+
+def refusal_reason(entity_type, operation, code):
+    """The reason Diagnostics gives for one refused operation."""
+    proc = subprocess.run(['node', '-e', _REASON_JS, str(FRONTEND / 'sync-diagnostics.js'),
+                           entity_type, operation, code],
+                          capture_output=True, text=True, timeout=60, check=True)
+    return proc.stdout
+
 
 def js_string_list(source, name):
     body = source[source.index(name):]
@@ -202,9 +218,10 @@ class ConceptSyncFrontendTests(unittest.TestCase):
                 self.assertIn(code, diagnostics)
         # PARENT_NOT_FOUND is shared with Person Groups, whose wording is wrong
         # for a Concept, so it is answered per family.
+        self.assertEqual(refusal_reason('concept', 'CREATE_CONCEPT', 'PARENT_NOT_FOUND'),
+                         'A concept it would go under no longer exists.')
         at = diagnostics.index('function conflictDetail(')
         body = diagnostics[at: diagnostics.index('\n    }', at)]
-        self.assertIn("result.code === 'PARENT_NOT_FOUND' && op.entity_type === 'concept'", body)
         self.assertIn("op.operation === 'SET_CONCEPT_PARENTS'", body)
 
     def test_no_concept_surface_guards_connectivity_any_more(self):

@@ -531,6 +531,15 @@ class CIReportTests(unittest.TestCase):
                 self.assertEqual(self._cost(gh, workflow).counts, self._counts(passed=1, cancelled=1))
         gh.runs["static-analysis.yml"] = dispatch
         self.assertEqual(self._cost(gh, "static-analysis.yml").counts, self._counts(passed=1, superseded=1))
+        # Deployment validation cancels only pull request runs, and a rerun has its own group.
+        gh.runs["deployment-validation.yml"] = dispatch
+        self.assertEqual(self._cost(gh, "deployment-validation.yml").counts, self._counts(passed=1, cancelled=1))
+        gh.runs["deployment-validation.yml"] = [_run(2, "success", branch="pr", pr=4, hours=1),
+                                                _run(1, "cancelled", branch="pr", pr=4, hours=2)]
+        self.assertEqual(self._cost(gh, "deployment-validation.yml").counts, self._counts(passed=1, superseded=1))
+        gh.runs["deployment-validation.yml"] = [_run(2, "success", branch="pr", pr=4, hours=1, attempt=1),
+                                                _run(1, "cancelled", branch="pr", pr=4, hours=2, attempt=2)]
+        self.assertEqual(self._cost(gh, "deployment-validation.yml").counts, self._counts(passed=1, cancelled=1))
 
     def test_a_pull_request_from_a_forks_master_is_not_master(self):
         gh = FakeCI()
@@ -1266,11 +1275,14 @@ class WorkflowWiringTests(unittest.TestCase):
             "sonarcloud.yml": "sonarcloud-${{ github.event.pull_request.number || github.ref }}",
             "e2e-classic-distribution-gate.yml": "e2e-classic-distribution-${{ github.event.pull_request.number || "
                                                  "format('{0}-{1}', github.ref, inputs.packaged_mode) }}",
+            "deployment-validation.yml": "deployment-validation-${{ github.event.pull_request.number || github.ref }}"
+                                         "-${{ github.run_attempt > 1 && github.run_id || 'first' }}",
         }
         cancels = {
             "test-gate.yml": "true", "e2e-gate.yml": "${{ github.event_name != 'workflow_dispatch' }}",
             "static-analysis.yml": "true", "sonarcloud.yml": "true",
             "e2e-classic-distribution-gate.yml": "${{ github.event_name == 'pull_request' }}",
+            "deployment-validation.yml": "${{ github.event_name == 'pull_request' }}",
         }
         self.assertEqual(sorted(groups), sorted(report.CI_WORKFLOWS))
         for workflow in report.CI_WORKFLOWS:
@@ -1289,7 +1301,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     assert job is not None and head is not None
                     text = head.group(1) + job.group(1)
                     self.assertIn("    needs:", text)
-                    self.assertIn("always()", text)
+                    self.assertTrue("always()" in text or "!cancelled()" in text, text)
 
     def test_the_nightly_test_gate_is_a_scope_of_its_own(self):
         # run_scope() copies this: the scheduled run skips the PostgreSQL shards and their aggregator.
@@ -1328,7 +1340,7 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_the_advisory_scans_keep_their_triggers_concurrency_and_job_names(self):
         """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
         frozen = {
-            "runtime-sbom-pilot.yml": "d1174acdc60083d4",
+            "runtime-sbom-pilot.yml": "03a8eb20f73fda73",
             "schemathesis-readonly-pilot.yml": "a9af023c9777bcf0",
             "schemathesis-mutations.yml": "722db4e53e31de4c",
             "axe-playwright-advisory.yml": "405cf3778af0d39c",

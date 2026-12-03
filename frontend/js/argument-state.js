@@ -102,6 +102,7 @@
         function (op) {
             return !!op && op.status !== 'acknowledged' && op.status !== 'conflict';
         };
+    const creationAwaitsServer = root.prksDurableCreationAwaitsServer || deletionAwaitsServer;
 
     function pendingDeletions(operations) {
         return new Set(unsettled(operations, 'DELETE_ARGUMENT', null)
@@ -162,7 +163,7 @@
     function effectiveArguments(rows, operations) {
         if (!Array.isArray(rows)) return rows;
         const byId = new Map(rows.map(row => [row && row.id, row]));
-        pendingCreates(operations).forEach(function (op) {
+        pendingCreates(operations).filter(creationAwaitsServer).forEach(function (op) {
             const row = catalogRowFromOp(op);
             if (row) byId.set(row.id, row);
         });
@@ -689,8 +690,8 @@
         return after(await sync().store.setArgumentTargets(argumentId, targets, observed, expected), true);
     }
 
-    async function deleteArgumentDurably(argumentId) {
-        return after(await sync().store.deleteArgument(argumentId), true);
+    async function deleteArgumentDurably(argumentId, label) {
+        return after(await sync().store.deleteArgument(argumentId, label), true);
     }
 
     /** A draft as the commit compares it: every scalar field, and the rows that name something. */

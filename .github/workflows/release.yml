@@ -1,0 +1,520 @@
+name: Release
+
+# Builds a release candidate once, tests those exact files, and publishes the
+# same bytes only after the maintainer approves (docs/releases.md). A manual
+# run checks master's head against every gate; with publish unset it stops
+# before publishing. A pull request that changes the release path rehearses
+# build, test, SBOM and notes, and never publishes.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Candidate commit: master's head, as a full SHA"
+        required: true
+        type: string
+      version:
+        description: "Version that backend/version.py declares (X.Y.Z or X.Y.ZrcN)"
+        required: true
+        type: string
+      publish:
+        description: "Publish after every check passes (waits for the maintainer's approval)"
+        type: boolean
+        default: false
+  pull_request:
+    branches:
+      - master
+    paths:
+      - .github/workflows/release.yml
+      - CHANGELOG.md
+      - Dockerfile
+      - backend/version.py
+      - scripts/ci/runtime_smoke.sh
+      - scripts/ci/test_postgres_compose.sh
+      - scripts/release/**
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || 'dispatch' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/fooftilly/prks
+
+jobs:
+  candidate:
+    name: Release candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.candidate.outputs.sha }}
+      version: ${{ steps.candidate.outputs.version }}
+      tag: ${{ steps.candidate.outputs.tag }}
+      prerelease: ${{ steps.candidate.outputs.prerelease }}
+      rehearsal: ${{ steps.candidate.outputs.rehearsal }}
+    steps:
+      # Jobs check out the dispatched commit, never a commit an input names.
+      - name: Check the requested commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SHA: ${{ inputs.sha }}
+          REF: ${{ github.ref }}
+        run: |
+          [[ "$REF" == "refs/heads/master" ]] || { echo "::error::Run the release on master, not $REF."; exit 1; }
+          [[ "$SHA" == "$GITHUB_SHA" ]] || { echo "::error::sha $SHA is not the dispatched master head $GITHUB_SHA."; exit 1; }
+
+      - name: Checkout the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Refuse a candidate that is not an exact, versioned, unreleased master head
+        id: candidate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ inputs.sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            python3 scripts/release/release.py candidate --sha "$SHA" --version "$VERSION"
+            {
+              echo "sha=$SHA"
+              echo "version=$VERSION"
+              echo "rehearsal=false"
+            } >> "$GITHUB_OUTPUT"
+          else
+            version="$(python3 -c 'from backend.version import PRKS_VERSION; print(PRKS_VERSION)')"
+            {
+              echo "sha=$(git rev-parse HEAD)"
+              echo "version=$version"
+              echo "tag=v$version"
+              echo "prerelease=true"
+              echo "rehearsal=true"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+  gates:
+    name: Gate on the candidate (${{ matrix.workflow }})
+    needs: candidate
+    if: needs.candidate.outputs.rehearsal == 'false'
+    runs-on: ubuntu-24.04
+    # The job only waits; the Full E2E Gate is the longest workflow it waits for.
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: write # list runs and dispatch the gates on master
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in sync with WORKFLOWS in scripts/ci/master_ci.py (tested).
+        workflow:
+          - e2e-gate.yml
+          - test-gate.yml
+          - static-analysis.yml
+          - codeql.yml
+          - zizmor.yml
+          - sonarcloud.yml
+          - e2e-classic-distribution-gate.yml
+          - deployment-validation.yml
+    steps:
+      - name: Checkout the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require a pass on exactly the candidate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ matrix.workflow }}
+          SHA: ${{ needs.candidate.outputs.sha }}
+        run: python3 scripts/release/release.py gate --workflow "$WORKFLOW" --sha "$SHA"
+
+  build:
+    name: Build the release files once
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      manifest: ${{ steps.digest.outputs.manifest }}
+      config: ${{ steps.digest.outputs.config }}
+      sums: ${{ steps.sums.outputs.sums }}
+    steps:
+      - name: Checkout the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image and the source archive
+        env:
+          SHA: ${{ needs.candidate.outputs.sha }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          REHEARSAL: ${{ needs.candidate.outputs.rehearsal }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          docker build --pull --tag "$IMAGE:$VERSION" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" .
+          docker save --output "$out/prks-image.oci.tar" "$IMAGE:$VERSION"
+          git archive --format=tar.gz --prefix="prks-$VERSION/" --output "$out/prks-$VERSION-source.tar.gz" "$SHA"
+          if ! python3 scripts/release/release.py notes --version "$VERSION" > "$out/release-notes.md"; then
+            [[ "$REHEARSAL" == "true" ]] || exit 1
+            echo "Rehearsal: CHANGELOG.md has no section for $VERSION." > "$out/release-notes.md"
+          fi
+
+      - name: Record the image digests
+        id: digest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          digests="$(python3 "$GITHUB_WORKSPACE/scripts/release/release.py" oci)"
+          sed -n 's/^manifest=//p' <<< "$digests" > image-digest.txt
+
+      - name: Record the checksums
+        id: sums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the release files for the later jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prks-release
+          path: ${{ runner.temp }}/release/
+          retention-days: 30
+          if-no-files-found: error
+
+  test:
+    name: Test the built image
+    needs: [candidate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read # pull the previous release for the upgrade check
+    steps:
+      - name: Checkout the candidate's test scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release
+          path: ${{ runner.temp }}/release
+
+      - name: Verify they are the files the build made
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: bash scripts/release/verify_files.sh "$RUNNER_TEMP/release" "$SUMS"
+
+      - name: Load the image and check its identity
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+          CONFIG: ${{ needs.build.outputs.config }}
+        run: |
+          set -euo pipefail
+          docker load --input "$RUNNER_TEMP/release/prks-image.oci.tar"
+          id="$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")"
+          [[ "$id" == "$MANIFEST" || "$id" == "$CONFIG" ]] || { echo "::error::Loaded image $id is not the built one."; exit 1; }
+          # Node and npm are build-time tools only.
+          docker run --rm --entrypoint sh "$IMAGE:$VERSION" -c '! command -v node && ! command -v npm'
+          docker tag "$IMAGE:$VERSION" prks:latest
+
+      - name: Start, set up, back up and restore
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: bash scripts/ci/runtime_smoke.sh "$IMAGE:$VERSION"
+
+      - name: Run the Compose stack through its acceptance checks
+        env:
+          PRKS_COMPOSE_SKIP_BUILD: "1"
+        run: bash scripts/ci/test_postgres_compose.sh
+
+      - name: Upgrade from the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+          CONFIG: ${{ needs.build.outputs.config }}
+        run: |
+          set -euo pipefail
+          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 \
+            --json tagName --jq '.[0].tagName // ""')"
+          if [[ -z "$previous" ]]; then
+            echo "::notice::No published release yet: the upgrade check has nothing to start from."
+            exit 0
+          fi
+          # A rehearsal may carry the published version, and the pull then moves that tag.
+          new="$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")"
+          [[ "$new" == "$MANIFEST" || "$new" == "$CONFIG" ]] || { echo "::error::$new is not the built image."; exit 1; }
+          old="$IMAGE:${previous#v}"
+          printf '%s' "$GH_TOKEN" | docker login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          docker pull "$old"
+          bash scripts/release/upgrade_check.sh "$old" "$new"
+
+  sbom:
+    name: SBOM of the built image
+    needs: [candidate, build, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release
+          path: ${{ runner.temp }}/release
+
+      - name: Verify they are the files the build made
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: |
+          bash scripts/release/verify_files.sh "$RUNNER_TEMP/release" "$SUMS"
+          mkdir -p "$RUNNER_TEMP/sbom"
+
+      - name: Export the SPDX SBOM of the image archive
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: oci-archive:${{ runner.temp }}/release/prks-image.oci.tar
+          syft-version: v1.42.3
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom/prks-runtime.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+
+      - name: Check that the SBOM records the APT package versions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/sbom"
+          python3 "$GITHUB_WORKSPACE/scripts/ci/summarize_runtime_sbom.py" --sbom-only
+
+      - name: Keep the SBOM for publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prks-release-sbom
+          path: ${{ runner.temp }}/sbom/prks-runtime.spdx.json
+          retention-days: 30
+          if-no-files-found: error
+
+  grype:
+    # Advisory: nothing needs this job, so a scanner failure cannot block or
+    # skip a release (SECURITY.md, Vulnerability Triage).
+    name: Grype scan of the SBOM (advisory)
+    needs: sbom
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Download the SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release-sbom
+          path: ${{ runner.temp }}/sbom
+
+      - name: Scan the SBOM with Grype (advisory vulnerabilities)
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          sbom: ${{ runner.temp }}/sbom/prks-runtime.spdx.json
+          grype-version: v0.121.0
+          fail-build: false
+          output-format: table
+
+  approval:
+    name: Publishing needs the maintainer
+    needs: [candidate, gates, build, test, sbom]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && needs.candidate.outputs.rehearsal == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # GitHub creates a missing environment without protection on first use,
+      # so the publish job would otherwise run without a review.
+      - name: Require the maintainer as the release environment's reviewer
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ACTOR_ID" == "46610174" ]] || { echo "::error::Only the maintainer starts a publish."; exit 1; }
+          python3 scripts/release/release.py environment --name release
+
+  publish:
+    name: Publish the tested files
+    needs: [candidate, build, sbom, approval]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    outputs:
+      sums: ${{ steps.published.outputs.sums }}
+    permissions:
+      contents: write # create the tag and the GitHub Release
+      packages: write # push the image to GHCR
+      id-token: write # sign the provenance attestations
+      attestations: write # store them
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release
+          path: ${{ runner.temp }}/release
+
+      - name: Download the SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prks-release-sbom
+          path: ${{ runner.temp }}/sbom
+
+      - name: Verify they are the files the build made
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          [[ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" == "$SUMS" ]] || { echo "::error::SHA256SUMS changed."; exit 1; }
+          sha256sum --check --strict SHA256SUMS
+
+      - name: Push the tested image by its digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          if skopeo inspect --raw "docker://$IMAGE:$VERSION" > "$RUNNER_TEMP/existing.json" 2> "$RUNNER_TEMP/inspect.log"; then
+            existing="sha256:$(sha256sum < "$RUNNER_TEMP/existing.json" | cut -d' ' -f1)"
+            [[ "$existing" == "$MANIFEST" ]] || { echo "::error::$IMAGE:$VERSION exists as $existing; a version is published once."; exit 1; }
+          elif ! grep -qiE 'manifest unknown|name unknown' "$RUNNER_TEMP/inspect.log"; then
+            cat "$RUNNER_TEMP/inspect.log"
+            echo "::error::Cannot tell whether $IMAGE:$VERSION exists."
+            exit 1
+          fi
+          skopeo copy --preserve-digests --retry-times 3 \
+            "oci-archive:$RUNNER_TEMP/release/prks-image.oci.tar" "docker://$IMAGE:$VERSION"
+          pushed="sha256:$(skopeo inspect --raw "docker://$IMAGE:$VERSION" | sha256sum | cut -d' ' -f1)"
+          [[ "$pushed" == "$MANIFEST" ]] || { echo "::error::Registry holds $pushed, not $MANIFEST."; exit 1; }
+
+      - name: Attest the image's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.build.outputs.manifest }}
+          push-to-registry: true
+
+      - name: Attest the release files' build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release/prks-*-source.tar.gz
+            ${{ runner.temp }}/sbom/prks-runtime.spdx.json
+
+      - name: Write the checksums of the published files
+        id: published
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/published"
+          mkdir "$out"
+          cp "$RUNNER_TEMP/release/prks-$VERSION-source.tar.gz" "$RUNNER_TEMP/release/image-digest.txt" \
+            "$RUNNER_TEMP/sbom/prks-runtime.spdx.json" "$out/"
+          cd "$out"
+          [[ "$(cat image-digest.txt)" == "$MANIFEST" ]] || { echo "::error::image-digest.txt is not $MANIFEST."; exit 1; }
+          sha256sum -- "prks-$VERSION-source.tar.gz" image-digest.txt prks-runtime.spdx.json > SHA256SUMS
+          cat SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Create the tag and the GitHub Release with the tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.candidate.outputs.sha }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          PRERELEASE: ${{ needs.candidate.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/published"
+          flags=(--draft --target "$SHA" --title "PRKS $TAG" --notes-file "$RUNNER_TEMP/release/release-notes.md")
+          [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
+            prks-*-source.tar.gz image-digest.txt prks-runtime.spdx.json SHA256SUMS
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  verify:
+    name: Verify the published release
+    needs: [candidate, build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - name: Checkout the candidate's test scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify the image, its provenance and a fresh start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          gh attestation verify "oci://$IMAGE@$MANIFEST" --repo "$GITHUB_REPOSITORY"
+          docker pull "$IMAGE@$MANIFEST"
+          [[ "$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE@$MANIFEST")" == "$IMAGE@$MANIFEST" ]]
+          bash scripts/ci/runtime_smoke.sh "$IMAGE@$MANIFEST"
+
+      - name: Verify the release files and their provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          SUMS: ${{ needs.publish.outputs.sums }}
+          SHA: ${{ needs.candidate.outputs.sha }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/published"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir"
+          cd "$dir"
+          [[ "$(sha256sum SHA256SUMS | cut -d' ' -f1)" == "$SUMS" ]] || { echo "::error::SHA256SUMS changed."; exit 1; }
+          sha256sum --check --strict SHA256SUMS
+          python3 "$GITHUB_WORKSPACE/scripts/release/release.py" published --version "$VERSION" --manifest "$MANIFEST"
+          gh attestation verify prks-runtime.spdx.json --repo "$GITHUB_REPOSITORY"
+          gh attestation verify prks-*-source.tar.gz --repo "$GITHUB_REPOSITORY"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$SHA" ]]

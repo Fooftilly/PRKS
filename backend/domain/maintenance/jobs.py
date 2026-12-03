@@ -49,7 +49,8 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.maintenance import backup, restore
 from backend.domain.maintenance.connection import maintenance_connection
-from backend.domain.maintenance.format import BACKUP_EXTENSION, PRKS_VERSION
+from backend.domain.maintenance.format import BACKUP_EXTENSION
+from backend.version import PRKS_VERSION
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun

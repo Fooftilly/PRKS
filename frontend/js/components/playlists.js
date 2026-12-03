@@ -447,9 +447,9 @@ async function reorderPlaylist(playlistId, workIds) {
 }
 
 /** Delete a Playlist durably. A tombstone: its videos survive it. */
-async function deletePlaylistCanonical(playlistId) {
+async function deletePlaylistCanonical(playlistId, label) {
     try {
-        await prksDeletePlaylistDurably(playlistId);
+        await prksDeletePlaylistDurably(playlistId, label);
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'delete this playlist'));
     }
@@ -492,7 +492,7 @@ async function deletePlaylistFromDetail(ctx, pl, generation) {
             : true;
     if (!confirmed || !stillOwnsPlaylist()) return;
     try {
-        await deletePlaylistCanonical(playlistId);
+        await deletePlaylistCanonical(playlistId, pl.title);
         if (!stillOwnsPlaylist()) return;
         if (ctx && ctx.ui) ctx.ui.playlistEditing = false;
         if (typeof prksNavigate === 'function') {

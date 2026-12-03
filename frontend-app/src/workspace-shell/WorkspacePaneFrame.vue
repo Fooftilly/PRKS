@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onUpdated, ref } from 'vue'
+import RefusedChangesNotice from '../features/refused-changes/RefusedChangesNotice.vue'
 import WorkspacePaneHeader from './WorkspacePaneHeader.vue'
 import { vOwnedClass } from './owned-class'
 import { workspaceProjectionKey } from './projection'
@@ -17,9 +18,8 @@ const slotRef = ref<HTMLElement | null>(null)
 const isMain = computed(() => projectionRef?.value?.state.mainTabId === props.tabId)
 const isFocused = computed(() => projectionRef?.value?.state.focusedTabId === props.tabId)
 const visualTiled = computed(() => !!projectionRef?.value?.visualTiled)
-const title = computed(
-  () => projectionRef?.value?.state.tabs.find((item) => item.id === props.tabId)?.title || 'Page',
-)
+const tab = computed(() => projectionRef?.value?.state.tabs.find((item) => item.id === props.tabId))
+const title = computed(() => tab.value?.title || 'Page')
 const mainLabel = computed(() => (visualTiled.value && isMain.value ? 'Main pane: ' + title.value : undefined))
 
 const owned = computed(() => ({
@@ -48,6 +48,7 @@ onUpdated(placeHost)
     v-owned-class="owned"
   >
     <WorkspacePaneHeader :tab-id="tabId" />
+    <RefusedChangesNotice :route="tab?.route || ''" />
     <!-- Constant v-html so Vue does not clear the stable content host on patch. -->
     <div ref="slotRef" class="prks-content-host-slot" v-html="HOST_MARKER"></div>
   </section>

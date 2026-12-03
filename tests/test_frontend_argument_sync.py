@@ -57,7 +57,10 @@ class ArgumentSyncFrontendTests(unittest.TestCase):
         store = self.store[self.store.index("function deleteArgument("):
                            self.store.index("/* ---- Playlists", self.store.index("function deleteArgument("))]
         self.assertIn("row.entity_id === argumentId", store)
-        self.assertIn("Array.isArray(r.depends_on)", store)
+        self.assertIn("awaitedOutside(rows, mine, row)", store)
+        outside = self.store[self.store.index("function awaitedOutside("):
+                             self.store.index("function foldable(")]
+        self.assertIn("Array.isArray(r.depends_on)", outside)
         coordinator = (JS / "sync-runtime.js").read_text()
         coordinator = coordinator[:coordinator.index("root.createPrksSyncRuntime = createRuntime;")]
         self.assertNotIn("SET_ARGUMENT_SOURCES", coordinator)

@@ -28,6 +28,7 @@
         function (op) {
             return !!op && op.status !== 'acknowledged' && op.status !== 'conflict';
         };
+    const creationAwaitsServer = root.prksDurableCreationAwaitsServer || deletionAwaitsServer;
 
     function pendingDeletions(operations) {
         return new Set(unsettled(operations, 'DELETE_TAG')
@@ -66,7 +67,7 @@
     function effectiveTagCatalogue(rows, operations) {
         if (!Array.isArray(rows)) return rows;
         const byId = new Map(rows.map(row => [row && row.id, row]));
-        pendingCreates(operations).forEach(function (op) {
+        pendingCreates(operations).filter(creationAwaitsServer).forEach(function (op) {
             const row = catalogRowFromOp(op);
             if (row) byId.set(row.id, row);
         });
@@ -106,12 +107,12 @@
         return op;
     }
 
-    async function deleteTagDurably(tagId) {
+    async function deleteTagDurably(tagId, label) {
         const sync = root.prksSync;
         if (!sync || !sync.store || typeof sync.store.deleteTag !== 'function') {
             throw new Error('Tag deletion is not available.');
         }
-        const op = await sync.store.deleteTag(tagId);
+        const op = await sync.store.deleteTag(tagId, label);
         if (typeof sync.changed === 'function') sync.changed();
         return op;
     }

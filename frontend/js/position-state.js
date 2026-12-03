@@ -68,6 +68,7 @@
         function (op) {
             return !!op && op.status !== 'acknowledged' && op.status !== 'conflict';
         };
+    const creationAwaitsServer = root.prksDurableCreationAwaitsServer || deletionAwaitsServer;
 
     function pendingDeletions(operations) {
         return new Set(unsettled(operations, 'DELETE_POSITION', null)
@@ -108,7 +109,7 @@
     function effectivePositions(rows, operations) {
         if (!Array.isArray(rows)) return rows;
         const byId = new Map(rows.map(row => [row && row.id, row]));
-        pendingCreates(operations).forEach(function (op) {
+        pendingCreates(operations).filter(creationAwaitsServer).forEach(function (op) {
             const row = catalogRowFromOp(op);
             if (row) byId.set(row.id, row);
         });
@@ -417,9 +418,9 @@
         return written;
     }
 
-    async function deletePositionDurably(positionId) {
+    async function deletePositionDurably(positionId, label) {
         const runtime = sync();
-        const op = await runtime.store.deletePosition(positionId);
+        const op = await runtime.store.deletePosition(positionId, label);
         await refreshPendingPositionNames();
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;

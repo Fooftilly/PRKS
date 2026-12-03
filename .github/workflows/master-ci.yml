@@ -43,6 +43,7 @@ jobs:
           - zizmor.yml
           - sonarcloud.yml
           - e2e-classic-distribution-gate.yml
+          - deployment-validation.yml
     steps:
       - name: Checkout PRKS
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

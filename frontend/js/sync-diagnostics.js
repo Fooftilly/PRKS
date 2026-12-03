@@ -46,6 +46,11 @@
     }
 
     /** What the user actually changed, in their words rather than the protocol's. */
+    function deletion(op, noun, unnamed) {
+        const label = op.local_context && op.local_context.label;
+        return label ? 'Delete ' + noun + ' "' + bounded(label) + '"' : 'Delete ' + unnamed;
+    }
+
     function describe(op) {
         const context = op.local_context || {};
         if (op.operation === 'MARK_WORK_OPENED') {
@@ -110,7 +115,7 @@
             return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
         }
         if (op.operation === 'DELETE_FOLDER') {
-            return 'Delete a folder';
+            return deletion(op, 'folder', 'a folder');
         }
         if (op.operation === 'SET_WORK_FOLDER') {
             const where = (context.folder && context.folder.title) || op.payload.folder_id;
@@ -125,7 +130,7 @@
             return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
         }
         if (op.operation === 'DELETE_POSITION') {
-            return 'Delete a position';
+            return deletion(op, 'position', 'a position');
         }
         if (op.operation === 'CREATE_ARGUMENT') {
             const kind = op.payload.kind === 'stance' ? 'stance' : 'argument';
@@ -151,7 +156,7 @@
                 (count === 1 ? ' target' : ' targets');
         }
         if (op.operation === 'DELETE_ARGUMENT') {
-            return 'Delete an argument or stance';
+            return deletion(op, 'argument or stance', 'an argument or stance');
         }
         if (op.operation === 'CREATE_CONCEPT') {
             return 'Create concept "' + bounded(op.payload.name) + '"';
@@ -176,7 +181,7 @@
                 : 'Move concept to the top level';
         }
         if (op.operation === 'DELETE_CONCEPT') {
-            return 'Delete a concept';
+            return deletion(op, 'concept', 'a concept');
         }
         if (op.operation === 'CREATE_PLAYLIST') {
             return 'Create playlist "' + bounded(op.payload.title) + '"';
@@ -193,7 +198,7 @@
             return 'Reorder ' + count + (count === 1 ? ' video' : ' videos') + ' in a playlist';
         }
         if (op.operation === 'DELETE_PLAYLIST') {
-            return 'Delete a playlist';
+            return deletion(op, 'playlist', 'a playlist');
         }
         if (op.operation === 'SET_WORK_PLAYLIST') {
             const where = (context.playlist && context.playlist.title) || op.payload.playlist_id;
@@ -204,7 +209,7 @@
             return 'Create tag "' + bounded(op.payload.name) + '"';
         }
         if (op.operation === 'DELETE_TAG') {
-            return 'Delete a tag';
+            return deletion(op, 'tag', 'a tag');
         }
         if (op.operation === 'MERGE_TAG') {
             return 'Merge a tag into ' + bounded(op.payload.target_tag_id);
@@ -216,7 +221,7 @@
             return 'Delete a file';
         }
         if (op.operation === 'DELETE_PERSON') {
-            return 'Delete a person';
+            return deletion(op, 'person', 'a person');
         }
         if (op.operation === 'CREATE_PERSON_GROUP') {
             return 'Create group "' + bounded(op.payload.name) + '"';
@@ -239,7 +244,7 @@
                 ' a group';
         }
         if (op.operation === 'DELETE_PERSON_GROUP') {
-            return 'Delete a group';
+            return deletion(op, 'group', 'a group');
         }
         if (op.operation === 'ADD_WORK_TAG' || op.operation === 'REMOVE_WORK_TAG') {
             return (op.operation === 'ADD_WORK_TAG' ? 'Add ' : 'Remove ') +
@@ -467,6 +472,16 @@
         CONCEPT_CYCLE: 'That would put the concept inside one of its own subconcepts.',
         CONCEPT_IN_USE: 'It is still referenced in research notes, so it cannot be deleted.',
         ENTITY_NOT_FOUND: 'It no longer exists on the server.',
+        INVALID_ENVELOPE: 'The server does not accept one of its values. A name or text may be too long.',
+    });
+
+    /* A code shared by families needs each family's words. */
+    const FAMILY_REFUSALS = Object.freeze({
+        concept: Object.freeze({ PARENT_NOT_FOUND: 'A concept it would go under no longer exists.' }),
+        folder: Object.freeze({
+            PARENT_NOT_FOUND: 'The folder it would go inside no longer exists.',
+            PARENT_CYCLE: 'That would put the folder inside one of its own subfolders.',
+        }),
     });
 
     function conflictDetail(op) {
@@ -481,11 +496,8 @@
         /* Named per code. A group refused because its name is taken and one
          * refused because its parent would make a cycle are different problems
          * with different fixes, and "Needs a decision" is neither of them. */
-        /* A code shared by two families needs the family's words. "The group it
-         * would go inside no longer exists" is actively wrong on a Concept. */
-        if (result.code === 'PARENT_NOT_FOUND' && op.entity_type === 'concept') {
-            return ' A concept it would go under no longer exists.';
-        }
+        const family = FAMILY_REFUSALS[op.entity_type];
+        if (family && family[result.code]) return ' ' + family[result.code];
         if (NAMED_REFUSALS[result.code]) return ' ' + NAMED_REFUSALS[result.code];
         /* An order carries no "current value" to report -- a long playlist's
          * ids would not fit the durable result -- so it says what actually
@@ -630,6 +642,13 @@
             section.appendChild(row);
         }
     }
+
+    /** A refused change in the user's words: what it was, and why it was not saved. */
+    /* A page lists several refusals, so one without a name keeps its id. */
+    root.prksRefusedChange = op => {
+        const named = !/^DELETE_/.test(op.operation) || (op.local_context && op.local_context.label);
+        return { what: describe(op) + (named ? '' : ' ' + op.entity_id), why: conflictDetail(op).trim() };
+    };
 
     root.prksRenderSyncDiagnostics = async host => {
         let section = host.parentElement.querySelector('[data-sync-diagnostics]');

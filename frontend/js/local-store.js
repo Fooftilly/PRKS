@@ -310,6 +310,31 @@
      * is the same one: nothing on this device is destroyed, and a refusal
      * brings the entity back.
      */
+    /* Creations whose conflict only a discard ends: the entity will never
+     * exist, so nothing may wait on it. Keep in sync with the families'
+     * `failDependentsOnConflict`. */
+    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON']);
+
+    /* An unsent or refused row changed nothing on the server, so a delete
+     * of an entity made only of such rows folds it away locally. */
+    function neverApplied(row) {
+        return (row.status === STATUS_PENDING && !row.attempt_count) || row.status === STATUS_CONFLICT;
+    }
+
+    function awaitedOutside(rows, mine, row) {
+        return rows.some(r => r.status !== STATUS_ACKNOWLEDGED &&
+            !mine.some(m => m.op_id === r.op_id) &&
+            Array.isArray(r.depends_on) && r.depends_on.indexOf(row.op_id) !== -1);
+    }
+
+    /* A refused creation is doomed with everything that waits on it, so a
+     * fold may remove it. An unsent one is not: its dependents still expect
+     * it to be sent. */
+    function foldable(rows, mine, creation) {
+        return !!creation && mine.every(neverApplied) &&
+            (creation.status === STATUS_CONFLICT || !mine.some(r => awaitedOutside(rows, mine, r)));
+    }
+
     function deletionAwaitsServer(op) {
         return !!op && op.status !== STATUS_ACKNOWLEDGED && op.status !== STATUS_CONFLICT;
     }
@@ -1712,7 +1737,21 @@
          * the queue; an older one (a page loaded before a restore) is
          * refused. `request.libraryEpoch` names it for the rows written.
          */
+        const conflictListeners = new Set();
+        /* Another tab learns of a refusal made here only through this signal. */
+        function onConflictsChanged(fn) {
+            conflictListeners.add(fn);
+            return () => conflictListeners.delete(fn);
+        }
+
+        /* The name the user saw, so a refusal can say which item it was. */
+        function deleteContext(label) {
+            if (!isNonBlankString(label)) return null;
+            return { label: Array.from(label.trim()).slice(0, 300).join('') };
+        }
+
         function runIntent(fn) {
+            let conflictsChanged = false;
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const epoch = epochOf(pageEpoch());
                 if (!epoch) throw localStoreError('unavailable', 'Sign in to keep changes on this device.');
@@ -1723,7 +1762,11 @@
                 }
                 if (!stored || compareEpochs(epoch, stored) > 0) await advanceEpochIn(request, epoch);
                 request.libraryEpoch = epoch;
+                request.conflictsChanged = () => { conflictsChanged = true; };
                 return fn(request, setResult);
+            }).then(result => {
+                if (conflictsChanged) conflictListeners.forEach(listener => { try { listener(); } catch (_) { /* the next read shows it */ } });
+                return result;
             });
         }
 
@@ -2218,7 +2261,7 @@
          * work the next operation destroys -- and one that may be on the wire
          * is waited for instead of rewritten.
          */
-        function deleteTag(tagId) {
+        function deleteTag(tagId, label) {
             if (!isNonBlankString(tagId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid tag.'));
             }
@@ -2250,7 +2293,7 @@
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'DELETE_TAG', entity_type: 'tag', entity_id: tagId,
                         payload: {}, base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -2934,7 +2977,29 @@
          *
          * A Person created on this device and never sent folds away entirely.
          */
-        function deletePerson(personId) {
+        /* What waits on a removed row can never be sent, so it becomes a
+         * refusal in the same transaction. */
+        async function foldAway(request, rows, owned) {
+            const removed = new Set(owned.map(r => r.op_id));
+            const marked = new Set();
+            for (const row of owned) {
+                for (const doomed of unresolvedDependentClosure(rows, row.op_id)) {
+                    if (removed.has(doomed.op_id) || marked.has(doomed.op_id) ||
+                        doomed.status === STATUS_CONFLICT) continue;
+                    marked.add(doomed.op_id);
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, doomed, {
+                        status: STATUS_CONFLICT, last_error: null,
+                        server_result: { code: DEPENDENCY_FAILED },
+                    })));
+                }
+            }
+            for (const row of owned) {
+                await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+            }
+            if (marked.size || owned.some(r => r.status === STATUS_CONFLICT)) request.conflictsChanged();
+        }
+
+        function deletePerson(personId, label) {
             if (!isNonBlankString(personId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid person.'));
             }
@@ -2946,10 +3011,8 @@
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_PERSON');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        await foldAway(request, rows, mine);
                         setResult(null);
                         return;
                     }
@@ -2965,7 +3028,7 @@
                         operation: 'DELETE_PERSON', entity_type: 'person',
                         entity_id: personId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -3416,7 +3479,7 @@
          * operation destroys -- and would make the deletion fail, because a
          * folder holding files is protected.
          */
-        function deleteFolder(folderId) {
+        function deleteFolder(folderId, label) {
             if (!isNonBlankString(folderId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid folder.'));
             }
@@ -3428,10 +3491,8 @@
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_FOLDER');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        await foldAway(request, rows, mine);
                         setResult(null);
                         return;
                     }
@@ -3447,7 +3508,7 @@
                         operation: 'DELETE_FOLDER', entity_type: 'folder',
                         entity_id: folderId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -3554,7 +3615,7 @@
          * deletion here is a tombstone: if it is refused, the Position comes
          * back.
          */
-        function deletePosition(positionId) {
+        function deletePosition(positionId, label) {
             if (!isNonBlankString(positionId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid position.'));
             }
@@ -3585,7 +3646,7 @@
                         operation: 'DELETE_POSITION', entity_type: 'position',
                         entity_id: positionId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -3881,7 +3942,7 @@
          * (the delete handler's readiness barrier), so a refused deletion keeps
          * every edge. A Concept never sent only leaves that set.
          */
-        function deleteConcept(conceptId) {
+        function deleteConcept(conceptId, label) {
             if (!isNonBlankString(conceptId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid concept.'));
             }
@@ -3933,7 +3994,7 @@
                         operation: 'DELETE_CONCEPT', entity_type: 'concept',
                         entity_id: conceptId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -4306,7 +4367,7 @@
          * asks the server to do work the next operation destroys, and the
          * server would then refuse the deletion for being targeted.
          */
-        function deleteArgument(argumentId) {
+        function deleteArgument(argumentId, label) {
             if (!isNonBlankString(argumentId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid argument.'));
             }
@@ -4322,18 +4383,14 @@
                      * a live ordering barrier, not depends_on: deleting the
                      * Argument supersedes its unsent source selection, so the
                      * source can be cancelled and the Work delete released. */
-                    const hasExternalDependent = row => rows.some(r =>
-                        r.status !== STATUS_ACKNOWLEDGED &&
-                        !mine.some(m => m.op_id === r.op_id) &&
-                        Array.isArray(r.depends_on) &&
-                        r.depends_on.indexOf(row.op_id) !== -1);
+                    const hasExternalDependent = row => awaitedOutside(rows, mine, row);
                     const creation = mine.find(r => r.operation === 'CREATE_ARGUMENT' &&
                         r.entity_id === argumentId);
-                    if (creation && neverSent(creation) &&
-                        mine.every(r => neverSent(r) && !hasExternalDependent(r))) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        /* Another Argument's target list names this one, but
+                         * it is that Argument's whole change: it stays. */
+                        await foldAway(request, rows, mine.filter(r =>
+                            r.entity_type === 'argument' && r.entity_id === argumentId));
                         setResult(null);
                         return;
                     }
@@ -4359,7 +4416,7 @@
                         operation: 'DELETE_ARGUMENT', entity_type: 'argument',
                         entity_id: argumentId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -4613,7 +4670,7 @@
          * whose deletion a file would refuse, here the membership simply
          * becomes work the deletion undoes.
          */
-        function deletePlaylist(playlistId) {
+        function deletePlaylist(playlistId, label) {
             if (!isNonBlankString(playlistId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid playlist.'));
             }
@@ -4644,7 +4701,7 @@
                         operation: 'DELETE_PLAYLIST', entity_type: 'playlist',
                         entity_id: playlistId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -4909,7 +4966,7 @@
          * folding away: the creation is cancelled too, and nothing about the
          * group ever reaches the server.
          */
-        function deletePersonGroup(groupId) {
+        function deletePersonGroup(groupId, label) {
             if (!isNonBlankString(groupId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid group.'));
             }
@@ -4996,7 +5053,7 @@
                         operation: 'DELETE_PERSON_GROUP', entity_type: 'person-group',
                         entity_id: groupId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -5296,7 +5353,9 @@
          * rather than each deciding for itself what a healthy dependency is.
          */
         function dependencyTerminallyFailed(row) {
-            return !!row && row.status === STATUS_ACKNOWLEDGED && !dependencySucceeded(row);
+            if (!row) return false;
+            if (row.status === STATUS_CONFLICT) return TERMINAL_CREATE_CONFLICTS.indexOf(row.operation) !== -1;
+            return row.status === STATUS_ACKNOWLEDGED && !dependencySucceeded(row);
         }
 
         /**
@@ -5441,6 +5500,7 @@
                     }
                 }
                 await request(STORE_OPERATIONS, s => s.delete(opId));
+                request.conflictsChanged();
                 setResult(replacement);
             });
         }
@@ -5845,7 +5905,7 @@
             savePersonGroupFields: savePersonGroupFields,
             setPersonGroupMember: setPersonGroupMember,
             deletePersonGroup: deletePersonGroup,
-            resolveConflict, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
+            resolveConflict, onConflictsChanged, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
             markDependentsFailed: markDependentsFailed,
             getOperation: getOperation,
             listOperations: listOperations,
@@ -5878,6 +5938,9 @@
         PRKS_LOCAL_PERSON_FIELDS: PERSON_FIELDS,
         PRKS_LOCAL_FOLDER_FIELDS: FOLDER_FIELDS,
         prksDurableDeletionAwaitsServer: deletionAwaitsServer,
+        /* A refused creation is no entity: lists and pickers leave it out,
+         * so nothing is filed into it. Diagnostics and the page notice keep it. */
+        prksDurableCreationAwaitsServer: deletionAwaitsServer,
         PRKS_LOCAL_POSITION_FIELDS: POSITION_FIELDS,
         PRKS_LOCAL_ARGUMENT_FIELDS: ARGUMENT_FIELDS,
         PRKS_LOCAL_ARGUMENT_KINDS: ARGUMENT_KINDS,
