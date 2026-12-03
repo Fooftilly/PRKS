@@ -159,4 +159,42 @@ mime="$(curl --fail --silent --show-error --max-time 5 \
   http://127.0.0.1:18080/sw.js)"
 python scripts/ci/check_runtime_smoke.py \
   --asset worker "$mime" "$expected_sha" < "$asset"
+
+# Backup and restore round trip through the shipped admin commands: a Tag
+# made before the backup survives the restore, and one made after it does not.
+session="$(curl --fail --silent --show-error --max-time 5 --cookie "$jar" http://127.0.0.1:18080/api/session)"
+library="$(jq -er '.library.id' <<<"$session")"
+epoch="$(jq -er '.library.epoch' <<<"$session")"
+make_tag() {
+  curl --fail --silent --show-error --max-time 5 --cookie "$jar" \
+    --header 'Content-Type: application/json' --header 'Origin: http://127.0.0.1:18080' \
+    --header "PRKS-Library-Epoch: $1" --data "{\"name\": \"$2\"}" \
+    --output /dev/null http://127.0.0.1:18080/api/tags
+}
+tag_names() {
+  curl --fail --silent --show-error --max-time 5 --cookie "$jar" http://127.0.0.1:18080/api/tags \
+    | jq -c '[.[].name] | sort'
+}
+make_tag "$epoch" "kept-by-backup"
+docker exec "$container" mkdir -p /tmp/prks-backup
+admin_root=(docker exec "$container" python /app/prks_app.py admin)
+"${admin_root[@]}" backup --root /data --library "$library" --out /tmp/prks-backup
+archive="$(docker exec "$container" sh -c 'ls /tmp/prks-backup/*.prks-backup')"
+make_tag "$epoch" "dropped-by-restore"
+[[ "$(tag_names)" == '["dropped-by-restore","kept-by-backup"]' ]]
+"${admin_root[@]}" restore --root /data --library "$library" --archive "$archive" --owner owner
+for attempt in $(seq 1 30); do
+  # A restore gives the Library a new epoch; sign in again, as a client would.
+  curl --silent --fail --max-time 5 --output /dev/null --cookie-jar "$jar" \
+    --header 'Content-Type: application/json' --header 'Origin: http://127.0.0.1:18080' \
+    --data @"$sign_in" http://127.0.0.1:18080/api/login || true
+  names="$(tag_names 2>/dev/null)" && [[ "$names" == '["kept-by-backup"]' ]] && break
+  if [[ "$attempt" -eq 30 ]]; then
+    echo "::error::After restore the Tags are ${names:-unreadable}, not the backed-up set."
+    exit 1
+  fi
+  sleep 1
+done
+echo "Backup and restore round trip: PASS"
+
 echo "Production Docker startup, works API, byte-matched JS bundles and service worker: PASS"
