@@ -255,15 +255,18 @@ class WorkflowTests(unittest.TestCase):
         job = self.flow["jobs"]["freshness"]
         checkout = job["steps"][0]
         self.assertIn("actions/checkout@", checkout["uses"])
-        self.assertNotIn("ref", checkout["with"])
+        self.assertEqual(checkout["with"]["ref"], "master")
         self.assertFalse(checkout["with"]["persist-credentials"])
-        self.assertNotIn("github.event.pull_request.head", self.text)
+        for head in ("pull_request.head.sha", "pull_request.head.ref", "github.head_ref"):
+            self.assertNotIn(head, self.text)
         self.assertEqual(self.flow["permissions"], {})
         self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "read", "statuses": "write"})
 
     def test_triggers(self):
         triggers = self.flow[True]
-        self.assertEqual(triggers["pull_request_target"]["types"], ["opened", "reopened", "synchronize", "edited"])
+        self.assertNotIn("pull_request_target", triggers)
+        self.assertEqual(triggers["pull_request"]["types"], ["opened", "reopened", "synchronize", "edited"])
+        self.assertIn("!github.event.pull_request.head.repo.fork", self.flow["jobs"]["freshness"]["if"])
         self.assertEqual(triggers["push"], {"branches": ["master"]})
         self.assertIn("workflow_dispatch", triggers)
 

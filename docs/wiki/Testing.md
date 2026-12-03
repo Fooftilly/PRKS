@@ -158,7 +158,7 @@ The job waits for the run and fails when the run fails, so a failed night opens 
 
 ## Integration freshness
 
-Branch protection does not require a branch to contain master's tip. Parallel work merges often, and a forced update of every branch would rerun the full gates for unrelated merges. Instead, [`integration-freshness.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/integration-freshness.yml) sets the commit status **Integration freshness** on each open pull request to `master` ([`scripts/ci/integration_freshness.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/integration_freshness.py)). It runs when a pull request is opened or updated and when master moves.
+Branch protection does not require a branch to contain master's tip. Parallel work merges often, and a forced update of every branch would rerun the full gates for unrelated merges. Instead, [`integration-freshness.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/integration-freshness.yml) sets the commit status **Integration freshness** on each open pull request to `master` ([`scripts/ci/integration_freshness.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/integration_freshness.py)). It runs when a pull request is opened or updated and when master moves. A pull request from a fork gets its status from the next master run.
 
 A pull request's checks ran on its merge with `pull_request.base.sha`. When master has moved since, the status compares master's newer changes with the pull request's own changes, renamed paths at both names. It fails, and names the path, when:
 
