@@ -1108,6 +1108,8 @@
         if (prepped === null) return false;
         if (/^[\x00-\x7f]*$/.test(prepped)) return prepped.length > 0 && prepped.length < 64;
         if (prepped.toLowerCase().startsWith('xn--')) return false;
+        /* Punycode writes at least one character per code point. */
+        if (Array.from(prepped).length > 59) return false;
         return 4 + punycodeLength(prepped) < 64;
     }
 
