@@ -202,7 +202,7 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
         self.assertEqual(self.annotations(work_id)[0]["id"], "tok")
         self.assertEqual(self.get(f"/api/works/{work_id}/save-confirm?token=x").status, 404)
 
-    def test_byte_only_markup_is_adopted_and_links_are_skipped(self) -> None:
+    def test_byte_only_markup_is_adopted_and_links_and_replies_are_skipped(self) -> None:
         work_id = self.pdf_work("Ann Adopt")
         meta = {"id": "meta-only", "type": 9, "contents": "m", "pageIndex": 0,
                 "segmentRects": [{"origin": {"x": 1, "y": 1}, "size": {"width": 2, "height": 2}}],
@@ -217,13 +217,15 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
              "segmentRects": [{"origin": {"x": 3, "y": 3}, "size": {"width": 2, "height": 2}}],
              "custom": {"prksComment": "b"}},
             {"id": "link-skip", "type": 2, "uri": "https://example.test/x", "pageIndex": 0},
-            {"id": "link-type1", "type": 1, "pageIndex": 0,
-             "rect": {"origin": {"x": 8, "y": 8}, "size": {"width": 20, "height": 8}}},
+            {"id": "sticky", "type": 1, "subject": "Sticky Note", "contents": "s", "pageIndex": 0,
+             "rect": {"origin": {"x": 8, "y": 8}, "size": {"width": 20, "height": 20}}},
+            {"id": "reply", "type": 1, "contents": "r", "inReplyToId": "byte-only", "pageIndex": 0,
+             "rect": {"origin": {"x": 8, "y": 8}, "size": {"width": 20, "height": 20}}},
             meta,
         ]
         adopted = self.ok(self.send("POST", f"/api/works/{work_id}/annotations/adopt", {"viewer_annotations": viewer}))
-        self.assertEqual(adopted.get("adopted"), ["byte-only"])
-        self.assertEqual({item["id"] for item in self.annotations(work_id)}, {"meta-only", "byte-only"})
+        self.assertEqual((adopted.get("adopted"), adopted.get("skipped_non_user")), (["byte-only", "sticky"], 2))
+        self.assertEqual({item["id"] for item in self.annotations(work_id)}, {"meta-only", "byte-only", "sticky"})
 
 
 class MaterializationClaimTests(AnnotationHttpTestCase):

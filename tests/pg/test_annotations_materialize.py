@@ -651,13 +651,12 @@ class AdoptionTests(MaterializeTestCase):
         self.assertEqual(self.adopt([])["adopted_count"], 0)
         self.assertEqual(annotation_commands.materialization(self.db, self.ctx, self.work), before)
 
-    def test_links_are_skipped_and_managed_user_types_adopted(self) -> None:
+    def test_links_and_replies_are_skipped_and_managed_user_types_adopted(self) -> None:
         links = [
-            {"id": "link-type1", "type": 1, "pageIndex": 0, "rect": {"origin": {"x": 10, "y": 10}}},
             {"id": "link-type2-flat", "type": 2, "pageIndex": 0, "rect": {"origin": {"x": 20, "y": 20}}},
-            {"id": "link-label", "type": 9, "pageIndex": 0, "contents": "Link",
-             "segmentRects": [{"origin": {"x": 1, "y": 1}, "size": {"width": 2, "height": 2}}]},
             {"id": "link-dest", "type": 5, "pageIndex": 0, "dest": [0, {"name": "XYZ"}, 0, 0, 0]},
+            {"id": "reply-1", "type": 1, "pageIndex": 0, "contents": "Agreed", "inReplyToId": "ink-1",
+             "rect": {"origin": {"x": 10, "y": 10}}},
         ]
         users = [
             {"id": "ink-1", "type": 15, "pageIndex": 0, "inkList": [[[0, 0], [10, 10]]],
@@ -667,6 +666,9 @@ class AdoptionTests(MaterializeTestCase):
             {"id": "stamp-1", "type": 13, "pageIndex": 0, "subtype": "Stamp",
              "rect": {"origin": {"x": 2, "y": 2}, "size": {"width": 40, "height": 40}}},
             {"id": "note-1", "type": "note", "pageIndex": 0, "contents": "A sticky note"},
+            {"id": "sticky-1", "type": 1, "pageIndex": 0, "rect": {"origin": {"x": 10, "y": 10}}},
+            {"id": "hl-link-label", "type": 9, "pageIndex": 0, "contents": "Link",
+             "segmentRects": [{"origin": {"x": 1, "y": 1}, "size": {"width": 2, "height": 2}}]},
         ]
         result = self.adopt(links + users)
         self.assertEqual((sorted(result["adopted"]), result["skipped_non_user"]),
