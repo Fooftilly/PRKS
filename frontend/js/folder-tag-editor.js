@@ -293,12 +293,13 @@
         }
         input.onfocus = () => void dropdown(); input.oninput = () => void dropdown();
         input.onblur = () => setTimeout(() => root.prksHideInlineComboboxResults(results), 200);
-        if (typeof root.prksBindComboboxKeys === 'function') {
-            root.prksBindComboboxKeys(input, results, {
+        if (state.unbindKeys) state.unbindKeys();
+        state.unbindKeys = typeof root.prksBindComboboxKeys === 'function'
+            ? root.prksBindComboboxKeys(input, results, {
                 enterCreates: true,
                 onEscape: function () { root.prksHideInlineComboboxResults(results); },
-            });
-        }
+            })
+            : null;
     }
     function mount(ctx, folderId) {
         if (!ctx || !root.prksSync) return;
@@ -308,7 +309,7 @@
              * setResource would mint a later ticket. A rejected registration
              * does not subscribe, paint, prepare, or mutate this owner. */
             const ticket = typeof ctx.resourceTicket === 'function' ? ctx.resourceTicket() : null;
-            const next = { folderId, generation: ctx.generation, operations: [], options: null, catalog: null, error: null };
+            const next = { folderId, generation: ctx.generation, operations: [], options: null, catalog: null, error: null, unbindKeys: null };
             const stops = { sync: null };
             const attached = typeof ctx.registerResource === 'function'
                 ? ctx.registerResource(ticket, {
@@ -317,6 +318,7 @@
                     suspendable: false,
                     dispose: function () {
                         if (stops.sync) stops.sync();
+                        if (next.unbindKeys) next.unbindKeys();
                     },
                 })
                 : 'rejected';

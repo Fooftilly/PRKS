@@ -7,7 +7,7 @@ type ComboboxOptions = {
 }
 
 type ComboboxKeys = {
-  prksBindComboboxKeys: (input: HTMLInputElement, results: HTMLElement, options?: ComboboxOptions) => void
+  prksBindComboboxKeys: (input: HTMLInputElement, results: HTMLElement, options?: ComboboxOptions) => () => void
   prksComboboxPanelIsOpen: (results: HTMLElement) => boolean
   prksComboboxRenderEpoch: (input: HTMLInputElement) => number
   prksComboboxRendered: (input: HTMLInputElement, epoch: number) => void
@@ -226,5 +226,30 @@ describe('shared combobox keys', () => {
     keys.prksComboboxRendered(box.input, keys.prksComboboxRenderEpoch(box.input))
     key(box.input, 'Enter')
     expect(box.picked).toEqual(['Archive'])
+  })
+
+  it('stops observing and listening after unbind', async () => {
+    const keys = await loadKeys()
+    const box = harness()
+    const unbind = keys.prksBindComboboxKeys(box.input, box.results)
+    box.render([{ text: 'Archive' }])
+    await flush()
+    expect(box.input.getAttribute('aria-expanded')).toBe('true')
+
+    unbind()
+    expect(box.input.dataset.prksKeysBound).toBeUndefined()
+    box.results.classList.add('hidden')
+    box.results.classList.remove('is-open')
+    await flush()
+    expect(box.input.getAttribute('aria-expanded')).toBe('true')
+    box.render([{ text: 'Archive' }])
+    await flush()
+    const enter = key(box.input, 'Enter')
+    expect(enter.defaultPrevented).toBe(false)
+    expect(box.picked).toEqual([])
+
+    const rebind = keys.prksBindComboboxKeys(box.input, box.results)
+    expect(typeof rebind).toBe('function')
+    expect(box.input.dataset.prksKeysBound).toBe('1')
   })
 })
