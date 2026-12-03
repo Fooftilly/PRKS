@@ -1331,7 +1331,8 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn(f"    name: {report.CLASSIC_SMOKE}\n", jobs["packaged-smoke"])
         self.assertIn("inputs.packaged_mode == 'smoke'", jobs["packaged-smoke"])
         plan = self._text("e2e-gate.yml").split("\n  e2e-plan:\n", 1)[1].split("\n  e2e:\n", 1)[0]
-        self.assertIn('if [[ "${{ github.event_name }}" == "pull_request" ]]; then', plan)
+        self.assertIn('if [[ "$EVENT_NAME" == "pull_request" ]]; then', plan)
+        self.assertIn('EVENT_NAME: ${{ github.event_name }}', plan)
         self.assertRegex(plan, r"else\n\s+# workflow_dispatch .* always runs the complete suite\.\n"
                                r"\s+echo \"ref=\" >> \"\$GITHUB_OUTPUT\"\n\s+echo \"force=1\"")
         on = self._text("e2e-gate.yml").split("\non:\n", 1)[1].split("\npermissions:", 1)[0]

@@ -95,11 +95,8 @@ class DocsOnlyVueGateTests(unittest.TestCase):
 
         step = _named_step(job, "Classify documentation-only PR (fail closed)")
         self.assertIn("id: docs-scope", step)
-        self.assertIn('git show "$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py"', step)
-        self.assertIn('if base_classifier="$(mktemp)"; then', step)
-        self.assertIn('echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"', step)
-        self.assertIn("PRKS_EVENT_NAME", step)
-        self.assertNotIn("python -m scripts.ci.docs_only", step)
+        self.assertIn("uses: ./.github/actions/docs-scope", step)
+        self.assertNotIn("with:", step)
 
     def test_every_vue_step_is_explicitly_expected(self):
         static = STATIC.read_text(encoding="utf-8")
