@@ -775,17 +775,16 @@
     {
       "name": "idb",
       "scope": "vendor",
-      "authoritative_source": "frontend/vendor/idb/VERSION",
-      "manifest": "frontend/vendor/idb/VERSION",
-      "lockfile": null,
+      "authoritative_source": "tools/frontend-vendor/package.json -> dependencies.idb",
+      "manifest": "tools/frontend-vendor/package.json",
+      "lockfile": "tools/frontend-vendor/package-lock.json",
       "generated_assets": [
         "frontend/vendor/idb/idb.min.js",
         "frontend/vendor/idb/VERSION"
       ],
       "version_metadata": "frontend/vendor/idb/VERSION",
       "exact_installed_version_check": false,
-      "dependabot_monitored": false,
-      "freshness": "raw-vendor: pinned idb@8.0.3 UMD build (jakearchibald/idb); #181 PoC for disposable offline-store Promise plumbing"
+      "dependabot_monitored": true
     },
     {
       "name": "csl",

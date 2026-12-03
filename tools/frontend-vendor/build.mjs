@@ -128,6 +128,24 @@ function tryCopyLicense(pkgName, destDir) {
   console.log("vendored lucide", version, hash);
 }
 
+// --- idb ---
+{
+  const version = pkg.dependencies.idb;
+  const dest = join(vendorRoot, "idb");
+  copyOne(join(root, "node_modules", "idb", "build", "umd.js"), join(dest, "idb.min.js"));
+  tryCopyLicense("idb", dest);
+  const hash = sha256(readFileSync(join(dest, "idb.min.js")));
+  writeVersion(dest, [
+    version,
+    "source: https://github.com/jakearchibald/idb",
+    "npm: idb@" + version,
+    "asset: node_modules/idb/build/umd.js",
+    "sha256: " + hash,
+    "license: ISC",
+  ]);
+  console.log("vendored idb", version, hash);
+}
+
 // --- citeproc-js ---
 // The npm package ships only a CommonJS build whose last statement is
 // `module.exports = CSL`. In a browser that statement throws after the

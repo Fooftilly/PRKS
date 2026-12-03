@@ -1,4 +1,4 @@
-# Maintainer-only ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, Swagger UI).
+# Maintainer-only ordinary frontend vendor pins (DOMPurify, EasyMDE, CodeMirror, Lucide, citeproc-js, idb, Swagger UI).
 
 Not used at PRKS application runtime. Docker does not run npm.
 
