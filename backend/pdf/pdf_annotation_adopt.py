@@ -7,10 +7,11 @@ touch Links/widgets/non-user artifacts.
 
 ``default_is_user_markup`` mirrors the browser
 ``prksIsUserMarkupAnnotation`` classifier so every managed user type the
-viewer would persist (ink, free text, stamps, shapes, strikeout/squiggly,
-types 3–15, comments, segmentRects/inkList) can enter canonical metadata on
-adoption. Link exclusion mirrors ``prksIsPdfLinkAnnotation`` (including
-legacy numeric type ``1`` and flattened type ``2`` without URI).
+viewer would persist (sticky notes, ink, free text, stamps, shapes,
+strikeout/squiggly, types 1 and 3–15, comments, segmentRects/inkList) can
+enter canonical metadata on adoption. Link exclusion mirrors
+``prksIsPdfLinkAnnotation`` (including flattened type ``2`` without URI).
+Replies (``inReplyToId``) are never adopted.
 """
 
 from __future__ import annotations

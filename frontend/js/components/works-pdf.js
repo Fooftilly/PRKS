@@ -253,16 +253,16 @@ function prksPdfAnnotationPrimaryTypeNumber(item) {
     return NaN;
 }
 
-/**
- * Sidebar list + API persistence: only annotations users create in the editor (highlights, ink, …).
- * Excludes embedded PDF artifacts (links, watermarks, widgets, …).
- */
 /** A comment reply (`/IRT`). PRKS keeps no reply threads, so replies stay in the PDF unmanaged. */
 function prksIsPdfAnnotationReply(item) {
     if (!item || typeof item !== 'object') return false;
     return [item.inReplyToId, item.inReplyTo, item.irt, item.IRT].some((v) => v != null && v !== '');
 }
 
+/**
+ * Sidebar list + API persistence: only annotations users create in the editor (highlights, ink, …).
+ * Excludes embedded PDF artifacts (links, watermarks, widgets, …) and replies.
+ */
 function prksIsUserMarkupAnnotation(item) {
     if (!item || typeof item !== 'object') return false;
     if (prksIsPdfAnnotationReply(item)) return false;
