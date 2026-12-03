@@ -1,10 +1,16 @@
 """Tests for the read-only dependency change classification."""
 from __future__ import annotations
 
+import json
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from scripts.dependency_pr_report import RULES, changed_paths, classify, render
+from scripts.dependency_pr_report import (
+    RULES, changed_paths, classify, manifest_changes, pins, render, update_type, version_changes,
+)
 
 
 class ImpactReportTests(unittest.TestCase):
@@ -59,6 +65,65 @@ class ImpactReportTests(unittest.TestCase):
             self.assertIn("npm ci ", command)
             self.assertIn("npm run build --prefix ", command)
             self.assertNotIn("refresh_dependency_artifacts.sh", command)
+
+
+class UpdateTypeTests(unittest.TestCase):
+    def test_update_types(self) -> None:
+        cases = {
+            ("5.9.3", "6.0.0"): "major",
+            ("^3.5.13", "^3.6.0"): "minor",
+            ("1.2.3", "1.2.4"): "patch",
+            ("3.14-slim", "3.15-slim"): "minor",
+            ("24.22.3-trixie-slim", "25.0.0-trixie-slim"): "major",
+            ("2.0.0", "1.9.0"): "downgrade",
+            ("latest", "1.0.0"): "other",
+        }
+        for (old, new), want in cases.items():
+            with self.subTest(old=old, new=new):
+                self.assertEqual(update_type(old, new), want)
+
+    def test_pins_read_each_manifest_kind(self) -> None:
+        package = json.dumps({"dependencies": {"vue": "3.5.0"}, "devDependencies": {"vite": "7.0.0"}})
+        self.assertEqual(pins("frontend-app/package.json", package), {"vue": "3.5.0", "vite": "7.0.0"})
+        self.assertEqual(pins("requirements.txt", "Pillow==12.3.0\n# x==1\npydantic == 2.14.4 ; python_version>'3'\n"),
+                         {"Pillow": "12.3.0", "pydantic": "2.14.4"})
+        self.assertEqual(pins("Dockerfile", "FROM node:24.22.3-slim@sha256:ab AS n\nFROM python:3.14-slim\n"),
+                         {"node": "24.22.3-slim", "python": "3.14-slim"})
+        self.assertEqual(pins("Dockerfile", ""), {})
+
+    def test_version_changes_and_render_flag_majors(self) -> None:
+        changes = version_changes({"vue": "3.5.0", "old": "1.0.0", "same": "1"},
+                                  {"vue": "4.0.0", "new": "2.0.0", "same": "1"})
+        self.assertEqual(changes, [("new", "(new)", "2.0.0", "added"), ("old", "1.0.0", "(removed)", "removed"),
+                                   ("vue", "3.5.0", "4.0.0", "major")])
+        output = render({"frontend-app/package.json"}, [("frontend-app/package.json", *changes[2])])
+        self.assertIn("| frontend-app/package.json | vue | 3.5.0 | 4.0.0 | major |", output)
+        self.assertIn("**Major updates (migration work, not routine):** vue.", output)
+        routine = render({"requirements.txt"}, [("requirements.txt", "Pillow", "12.3.0", "12.3.1", "patch")])
+        self.assertIn("No major update: routine maintenance.", routine)
+
+    def test_manifest_changes_compare_the_merge_base_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def git(*argv: str) -> None:
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *argv], cwd=root, check=True,
+                               capture_output=True)
+
+            git("init", "-q", "-b", "master")
+            (root / "requirements.txt").write_text("Pillow==12.3.0\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            git("checkout", "-qb", "pr")
+            (root / "requirements.txt").write_text("Pillow==13.0.0\n", encoding="utf-8")
+            git("commit", "-qam", "bump")
+            git("checkout", "-q", "master")
+            (root / "README").write_text("x\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "other")
+            git("merge", "-q", "--no-ff", "--no-edit", "pr")
+            self.assertEqual(manifest_changes({"requirements.txt", "README"}, root),
+                             [("requirements.txt", "Pillow", "12.3.0", "13.0.0", "major")])
 
 
 if __name__ == "__main__":

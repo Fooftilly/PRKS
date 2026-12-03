@@ -72,14 +72,12 @@ READ_MARKDOWN_FILES = frozenset({
 READ_MARKDOWN_NAMES = frozenset({"AGENTS.md", "README.md"})
 # Tests read every file under these folders.
 READ_MARKDOWN_DIRS = ("frontend-app/src/", "frontend/vendor/")
-# Root config files read only by external services (Codacy, PR-Agent,
-# CodeRabbit). Audited: no test, script, runtime module or build step reads
+# Root config files read only by external services (PR-Agent, CodeRabbit). Audited: no test, script, runtime module or build step reads
 # them, so a change cannot alter any CI suite's outcome. Mergify and Greptile
 # configs (.mergify.yml, .greptile/*) are deliberately absent: they are not
 # audited. sonar-project.properties is absent because
 # tests/test_sonarcloud_workflow.py reads it.
 AUDITED_CONFIG_FILES = frozenset({
-    ".codacy.yml",
     ".coderabbit.yaml",
     ".pr_agent.toml",
 })

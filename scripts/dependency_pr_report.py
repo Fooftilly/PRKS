@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,14 +62,68 @@ def classify(paths: set[str]) -> list[tuple[str, str, str, bool]]:
     return results
 
 
-def changed_paths(root: Path = ROOT) -> set[str]:
-    """Diff against the *actual* base of the checked-out PR merge commit.
+_PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*==\s*([^\s;#]+)", re.MULTILINE)
+_FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s@:]+):([^\s@]+)", re.MULTILINE | re.IGNORECASE)
+_NUMBERS = re.compile(r"\d+(?:\.\d+)*")
 
-    Event base.sha can be stale when a workflow is rerun after master moves.
-    GitHub pull_request checkout normally has HEAD = two-parent merge commit.
-    Fail closed if checkout is not that shape; never inflate the report with
-    unrelated master commits.
-    """
+
+def pins(path: str, text: str) -> dict[str, str]:
+    """Direct version pins that a manifest declares."""
+    if not text:
+        return {}
+    if path.endswith("package.json"):
+        data = json.loads(text)
+        return {**data.get("devDependencies", {}), **data.get("dependencies", {})}
+    if path == "Dockerfile":
+        return {image: tag for image, tag in _FROM.findall(text)}
+    return dict(_PIN.findall(text))
+
+
+def update_type(old: str, new: str) -> str:
+    before, after = _NUMBERS.search(old), _NUMBERS.search(new)
+    if not before or not after:
+        return "other"
+    a = [int(part) for part in before.group().split(".")]
+    b = [int(part) for part in after.group().split(".")]
+    for index, label in enumerate(("major", "minor", "patch")):
+        left = a[index] if index < len(a) else 0
+        right = b[index] if index < len(b) else 0
+        if left != right:
+            return label if right > left else "downgrade"
+    return "other"
+
+
+def is_manifest(path: str) -> bool:
+    return path == "Dockerfile" or path.endswith("package.json") or re.fullmatch(r"requirements(-dev)?\.txt", path) is not None
+
+
+def version_changes(old: dict[str, str], new: dict[str, str]) -> list[tuple[str, str, str, str]]:
+    return [
+        (name, old.get(name, "(new)"), new.get(name, "(removed)"),
+         update_type(old[name], new[name]) if name in old and name in new else "added" if name in new else "removed")
+        for name in sorted(old.keys() | new.keys())
+        if old.get(name) != new.get(name)
+    ]
+
+
+def _show(root: Path, revision: str, path: str) -> str:
+    result = subprocess.run(  # nosec B603,B607 - fixed git argv
+        ["git", "show", f"{revision}:{path}"], cwd=root, capture_output=True, check=False)
+    return result.stdout.decode("utf-8") if result.returncode == 0 else ""
+
+
+def manifest_changes(paths: set[str], root: Path = ROOT) -> list[tuple[str, str, str, str, str]]:
+    """Each changed direct pin as (manifest, name, old, new, update type)."""
+    base = _merge_parents(root)[1]
+    rows = []
+    for path in sorted(p for p in paths if is_manifest(p)):
+        old = pins(path, _show(root, base, path))
+        new = pins(path, _show(root, "HEAD", path))
+        rows += [(path, *change) for change in version_changes(old, new)]
+    return rows
+
+
+def _merge_parents(root: Path) -> list[str]:
     parents = subprocess.run(
         ["git", "rev-list", "--parents", "-n", "1", "HEAD"],
         cwd=root, capture_output=True, check=True, text=True,
@@ -76,6 +132,18 @@ def changed_paths(root: Path = ROOT) -> set[str]:
         re.fullmatch(r"[0-9a-fA-F]{40}", part) is None for part in parents
     ):
         raise ValueError("dependency report requires a two-parent PR merge commit")
+    return parents
+
+
+def changed_paths(root: Path = ROOT) -> set[str]:
+    """Diff against the *actual* base of the checked-out PR merge commit.
+
+    Event base.sha can be stale when a workflow is rerun after master moves.
+    GitHub pull_request checkout normally has HEAD = two-parent merge commit.
+    Fail closed if checkout is not that shape; never inflate the report with
+    unrelated master commits.
+    """
+    parents = _merge_parents(root)
     result = subprocess.run(
         ["git", "diff", "--name-only", "-z", parents[1], "HEAD", "--"],
         cwd=root, capture_output=True, check=True,
@@ -83,7 +151,7 @@ def changed_paths(root: Path = ROOT) -> set[str]:
     return {part.decode("utf-8") for part in result.stdout.split(b"\0") if part}
 
 
-def render(paths: set[str]) -> str:
+def render(paths: set[str], changes: Sequence[tuple[str, str, str, str, str]] = ()) -> str:
     lanes = classify(paths)
     rows = [
         "## Dependency PR impact (advisory)",
@@ -107,6 +175,15 @@ def render(paths: set[str]) -> str:
             "Run the corresponding build and compare outputs; some dev-only "
             "updates legitimately generate identical bytes.",
         ])
+    if changes:
+        rows.extend(["", "| Manifest | Dependency | From | To | Update |", "| --- | --- | --- | --- | --- |"])
+        rows.extend(f"| {path} | {name} | {old} | {new} | {kind} |" for path, name, old, new, kind in changes)
+        majors = sorted({name for _, name, _, _, kind in changes if kind == "major"})
+        rows.extend([
+            "",
+            "**Major updates (migration work, not routine):** " + ", ".join(majors) + "."
+            if majors else "No major update: routine maintenance.",
+        ])
     rows.extend([
         "",
         f"Changed files: {len(paths)}. Required checks, review findings and "
@@ -118,7 +195,8 @@ def render(paths: set[str]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args(argv)
-    output = render(changed_paths())
+    paths = changed_paths()
+    output = render(paths, manifest_changes(paths))
     print(output)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:

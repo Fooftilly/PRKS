@@ -80,6 +80,9 @@ directory, Docker, GitHub Actions), majors included; security updates arrive
 separately. It cannot rebuild committed outputs, so land the batch through one
 follow-up PR that adds the rebuild, and revert a breaking major there while adding
 an `ignore` rule for it in `.github/dependabot.yml` until it is migrated.
+The advisory "Dependency impact summary" job lists each changed direct pin
+with its update type (major, minor, patch) and names every major as migration
+work, not routine maintenance.
 The `Dockerfile` pins its base images by digest; Dependabot moves the digest when
 the tag gets a new image, and the dependency gate fails on a `FROM` without one.
 When the batch touches several npm islands, rebuild each one: the gate run at
