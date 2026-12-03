@@ -2,24 +2,26 @@
 'use strict';
 
 /*
- * Model-based test of named workspace persistence. Several pages share one storage,
- * random operations run with random write failures, and a reference model checks the
- * persistence invariants after every step and once storage recovers.
+ * Model-based test of named workspace persistence. Several pages share one browser profile. A random schedule
+ * starts operations, runs queued transactions in any order across pages, delivers broadcasts, aborts transactions,
+ * fails localStorage writes, closes pages with or without their queued transactions, damages and repairs records,
+ * moves the clock and starts on legacy records. Every committed transaction is checked against the rules below,
+ * and once the faults stop every page must settle, save and leave.
+ *
+ * PRKS_MODEL_SEED, PRKS_MODEL_SEQUENCES and PRKS_MODEL_STEPS pick the schedules; PRKS_MODEL_TRACE prints each step.
  */
 
-const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../..');
 require(path.join(rootDir, 'frontend/js/navigation.js'));
-const model = require(path.join(rootDir, 'frontend/js/workspace-model.js'));
-const source = fs.readFileSync(path.join(rootDir, 'frontend/js/workspace-persistence.js'), 'utf8');
+const env = require('./lib/workspace_persistence_env.js');
 
+const model = env.MODEL;
 const AUTOSAVE = 'prks.workspace.v1';
-const ACTIVE = 'prks.workspace.active.v1';
-const NAMED = 'prks.workspace.named.v1:';
-const PENDING = 'prks.workspace.pending.v1:';
+const UNSAVED = 'prks.workspace.unsaved.v1:';
+const LEGACY = 'prks.workspace.named.v1:';
+const LEGACY_PENDING = 'prks.workspace.pending.v1:';
 
 let passed = 0;
 let failed = 0;
@@ -36,549 +38,493 @@ function mulberry32(seed) {
     };
 }
 
-function layout(title) {
-    return {
-        tabs: [{ id: 'tab-1', route: '#/people', title: title }],
-        mainTabId: 'tab-1',
-        secondaryTree: null,
-        mode: 'stacked',
-        mainSplitRatio: 0.58,
-    };
+function layout(title, tabId) {
+    const tab = tabId || 'tab-1';
+    return { tabs: [{ id: tab, route: '#/people', title: title }], mainTabId: tab, secondaryTree: null, mode: 'stacked', mainSplitRatio: 0.58 };
 }
 
-function runSequence(seed, steps) {
+function parse(row) {
+    if (!row) return null;
+    try {
+        const result = model.parseNamedWorkspace(row.record, {});
+        return result.ok && result.value.id === row.id ? result.value : null;
+    } catch (_e) {
+        return null;
+    }
+}
+
+const titleOf = (record) => record.workspace.tabs[0].title;
+
+/** Lets every microtask of every page run. */
+async function tick() {
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function runSequence(seed, steps) {
     const rand = mulberry32(seed);
     const pick = (list) => list[Math.floor(rand() * list.length)];
     const chance = (p) => rand() < p;
-    const data = Object.create(null);
-    /* Write failures for every page, and for single pages. */
-    const KINDS = ['named', 'pending', 'autosave', 'active', 'remove'];
-    const noFaults = () => ({ named: false, pending: false, autosave: false, active: false, remove: false });
-    const faults = noFaults();
-    /* The clock advances on every read, or only by explicit steps, and it may go back. */
-    const clock = { now: 1700000000000, auto: rand() < 0.5 };
+    const storage = env.createStorage();
+    const db = env.createDatabase();
+    const bus = env.createBus();
+    db.auto = false;
+    bus.auto = false;
+    const clock = { now: 1700000000000 };
     const log = [];
-
-    function storageFor(own) {
-        const on = (kind) => faults[kind] || own[kind];
-        return {
-            getItem: (k) => (Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null),
-            setItem(k, v) {
-                const fail = (on('named') && k.indexOf(NAMED) === 0) ||
-                    (on('pending') && k.indexOf(PENDING) === 0) ||
-                    (on('autosave') && k === AUTOSAVE) ||
-                    (on('active') && k === ACTIVE);
-                if (fail) throw new Error('quota');
-                data[k] = String(v);
-            },
-            removeItem(k) {
-                if (on('remove')) throw new Error('denied');
-                delete data[k];
-            },
-            get length() {
-                return Object.keys(data).length;
-            },
-            key: (i) => Object.keys(data)[i] || null,
-        };
-    }
-
-    function makePage(own) {
-        const ctx = {
-            localStorage: storageFor(own),
-            prksWorkspaceModel: model,
-            setTimeout: setTimeout,
-            clearTimeout: clearTimeout,
-            console: { warn: function () {} },
-            crypto: globalThis.crypto,
-            prksParseRoute: globalThis.prksParseRoute,
-            prksRouteSupportsTile: globalThis.prksRouteSupportsTile,
-            Date: { now: () => (clock.auto ? (clock.now += 1) : clock.now) },
-        };
-        ctx.window = ctx;
-        vm.runInNewContext(source, ctx);
-        return ctx;
-    }
-
-    let titles = 0;
-    const next = () => 'L' + (++titles);
-
-    /* Model. */
     const pages = [];
-    const ws = Object.create(null);
-    function title(id) {
-        const text = data[NAMED + id];
-        try {
-            return JSON.parse(text).workspace.tabs[0].title;
-        } catch (_e) {
-            return null;
-        }
-    }
-    /**
-     * The stored record and obligation as attempts: time and title. Equal times tell equal layouts apart;
-     * pages that could not see each other may store different layouts under one time.
-     */
-    function storedAts(id) {
-        const read = (text, field) => {
-            try {
-                const value = JSON.parse(text);
-                return { at: value[field], title: value.workspace.tabs[0].title };
-            } catch (_e) {
-                return null;
-            }
-        };
-        const w = ws[id];
-        return {
-            record: read(w && w.damaged ? w.damaged : data[NAMED + id], 'savedAt'),
-            pending: read(data[PENDING + id], 'at'),
-            hint: hint(w),
-        };
-    }
-    function layoutTag(text) {
-        let hash = 0x811c9dc5;
-        for (let i = 0; i < text.length; i++) {
-            hash ^= text.charCodeAt(i);
-            hash = Math.imul(hash, 0x01000193);
-        }
-        return text.length + ':' + (hash >>> 0).toString(16);
-    }
-    /** The autosave the stored link vouches for, as an attempt on workspace `w`. */
-    function hint(w) {
-        try {
-            const value = JSON.parse(data[ACTIVE]);
-            const text = data[AUTOSAVE];
-            if (!w || value.id !== w.id || !(value.at > 0) || (value.archives || 0) !== w.gen || value.layout !== layoutTag(text)) return null;
-            return { at: value.at, title: JSON.parse(text).tabs[0].title };
-        } catch (_e) {
-            return null;
-        }
-    }
-    const sameAttempt = (x, y) => (x && y ? x.at === y.at && x.title === y.title : x === y);
-    const isAttempt = (a, s) => !!s && a.at === s.at && a.title === s.title;
-    /** Attempts of `w` stored before an operation, or written by it; `own` adds the acting page's attempts. */
-    function storedBy(w, before, own) {
-        const after = storedAts(w.id);
-        const kinds = ['record', 'pending', 'hint'];
-        const fresh = kinds.filter((k) => after[k] && !sameAttempt(after[k], before[k])).map((k) => after[k]);
-        return (a) => a.page === own || (a.at !== null && kinds.some((k) => isAttempt(a, before[k]))) ||
-            fresh.some((f) => f.title === a.title && (a.at === null || a.at === f.at));
-    }
-    /** The time of the newest attempt storage still holds for `w`: no step may lose it while `w` stays live. */
-    function durableAt(w) {
-        const s = storedAts(w.id);
-        let pendingGen = null;
-        try {
-            pendingGen = JSON.parse(data[PENDING + w.id]).archives || 0;
-        } catch (_e) {}
-        return Math.max(s.record ? s.record.at : 0, s.pending && pendingGen === w.gen ? s.pending.at : 0, s.hint ? s.hint.at : 0);
-    }
-    function pendingTitle(id) {
-        try {
-            return JSON.parse(data[PENDING + id]).workspace.tabs[0].title;
-        } catch (_e) {
-            return null;
-        }
-    }
+    /* Changes by `page:seq`, from the trace each page writes as it stages a change. */
+    const changes = new Map();
+    /* Pages that wrote layouts into each workspace: autosaved changes and explicit saves. */
+    const writers = new Map();
+    const deleted = new Set();
+    const damaged = new Map();
+    const legacyExpect = new Map();
+    let titles = 0;
+    let events = 0;
+    let quiet = false;
+
     function check(name, ok, detail) {
         if (ok) {
             passed += 1;
             return;
         }
-        failed += 1; if (process.env.PRKS_MODEL_DUMP) console.log(name, JSON.stringify(Object.values(ws).map((w) => [w.id.slice(3,6), w.base, w.attempts.map((a) => [a.title, a.seq, a.at, pages.indexOf(a.page), a.sees.map((b) => b.seq)])])));
-        if (failures.length < 20) failures.push('seed ' + seed + ': ' + name + (detail ? ' ' + detail : '') + '\n    ' + log.slice(-12).join('\n    '));
-    }
-    function live(w) {
-        return w && !w.deleted && !w.archived;
-    }
-    /**
-     * The layouts the workspace may hold now: each attempt of its generation that no later attempt saw, else its base.
-     * Attempts on pages that could not see each other are concurrent; any one of them may win.
-     */
-    function openAttempts(w, onlyFrom) {
-        const known = w.attempts.filter((a) => !onlyFrom || onlyFrom(a));
-        return known.filter((a) => !known.some((b) => b !== a && b.sees.includes(a)));
-    }
-    function expected(w, onlyFrom) {
-        const open = openAttempts(w, onlyFrom);
-        if (!open.length) return [w.base];
-        return open.map((a) => a.title).concat(open.filter((a) => a.blind).map((a) => a.blind));
-    }
-    const holds = (w, want) => want.includes(title(w.id));
-    let seq = 0;
-
-    for (let i = 0; i < 3; i++) {
-        const own = noFaults();
-        const ctx = makePage(own);
-        ctx.prksLoadWorkspaceSnapshot();
-        const page = { ctx: ctx, own: own, live: layout(next()), link: null, aside: null, switching: null, seen: [] };
-        ctx.prksWorkspaceSnapshot = function () { return page.live; };
-        pages.push(page);
+        failed += 1;
+        if (failures.length < 40) failures.push('seed ' + seed + ' step ' + log.length + ': ' + name + (detail ? ' (' + detail + ')' : '') + (process.env.PRKS_MODEL_TRACE ? '' : '\n      ' + log.slice(-8).join('\n      ')));
     }
 
-    /** A new page links a damaged workspace under the stored link's archive count; a repair checks it. */
-    function staleOnStart(page) {
-        const w = page.link && ws[page.link];
-        let archives = 0;
-        try {
-            archives = JSON.parse(data[ACTIVE]).archives || 0;
-        } catch (_e) {}
-        page.staleGen = w && w.damaged && archives !== w.gen ? archives : undefined;
-    }
-    function failing(page, kind) {
-        return faults[kind] || page.own[kind];
-    }
-    function healthy() {
-        return !KINDS.some((k) => faults[k] || pages.some((p) => p.own[k]));
-    }
-    /** `before` is what was stored when the page made the attempt; one stored once and since overwritten is not seen. */
-    function attempt(page, w, before) {
-        /* A damaged record shows its page nothing. */
-        const now = w.damaged ? Object.assign({}, before, { record: null }) : before;
-        const sees = w.attempts.filter((a) => a.page === page || ['record', 'pending', 'hint'].some((k) => isAttempt(a, now[k])));
-        /* Blind to a damaged record's time, the attempt may be older than the layout it holds once repaired. */
-        const blind = w.damaged && before.record ? before.record.title : null;
-        w.attempts.push({ title: page.live.tabs[0].title, seq: ++seq, page: page, storable: !failing(page, 'pending'), at: null, sees: sees, blind: blind });
+    function wrote(id, page) {
+        if (!writers.has(id)) writers.set(id, new Set());
+        writers.get(id).add(page);
     }
 
-    function edit(page, title) {
-        const linkedTo = page.link && ws[page.link];
-        const before = linkedTo && storedAts(linkedTo.id);
-        page.live = layout(title || next());
-        page.seen.push(page.live.tabs[0].title);
-        page.ctx.prksScheduleWorkspacePersistence(page.live);
-        page.ctx.prksFlushWorkspacePersistence();
-        const w = page.link && ws[page.link];
-        if (live(w)) attempt(page, w, w === linkedTo ? before : storedAts(w.id));
-    }
-
-    function endWorkspace(w) {
-        pages.forEach(function (p) {
-            if (p.link === w.id) p.link = null;
+    /* ---- Rules checked at every commit ---- */
+    db.onCommit = function ({ before, after }) {
+        before.records.forEach(function (b, id) {
+            if (after.records.has(id)) return;
+            check('only a readable record is deleted', !!parse(b));
+            deleted.add(id);
         });
-    }
-
-    const ops = {
-        edit: edit,
-        revert(page) {
-            /* Returning to an earlier layout of this page is a change like any other. */
-            const title = pick(page.seen.slice(-4, -1));
-            if (title && title !== page.live.tabs[0].title) edit(page, title);
-        },
-        flush(page) {
-            page.ctx.prksFlushWorkspacePersistence();
-        },
-        save(page) {
-            const result = page.ctx.prksSaveNamedWorkspace('W' + (Object.keys(ws).length + 1) + '-' + seed, page.live);
-            if (!result.ok) return;
-            const w = { id: result.workspace.id, base: page.live.tabs[0].title, attempts: [], gen: 0 };
-            ws[w.id] = w;
-            page.link = w.id;
-            page.staleGen = undefined;
-            check('a new workspace holds the saved layout', title(w.id) === w.base);
-        },
-        update(page) {
-            const w = pick(Object.values(ws).filter((x) => !x.deleted && !x.damaged));
-            if (!w) return;
-            const before = storedAts(w.id);
-            const result = page.ctx.prksSaveNamedWorkspace('', page.live, { id: w.id });
-            if (w.archived) {
-                check('update refuses an archived workspace', !result.ok && result.error === 'archived', JSON.stringify(result));
+        after.records.forEach(function (a, id) {
+            const b = before.records.get(id);
+            if (a === b) return;
+            const ar = parse(a);
+            if (!b) {
+                check('a deleted workspace never comes back', !deleted.has(id), id);
+                const expect = legacyExpect.get(id);
+                if (expect !== undefined) check('migration imports the newest legacy layout', expect === (ar ? titleOf(ar) : a.record), id + ' ' + (ar ? titleOf(ar) : '?') + ' != ' + expect);
+                else check('a new workspace is readable', !!ar);
                 return;
             }
-            if (!result.ok) return;
-            attempt(page, w, before);
-            page.link = w.id;
-            page.staleGen = undefined;
-            check('update writes the layout', title(w.id) === page.live.tabs[0].title);
-        },
-        beginSwitch(page) {
-            const w = pick(Object.values(ws).filter((x) => live(x) && !x.damaged && x.id !== page.link));
-            if (!w) return;
-            const ats = storedAts(w.id);
-            if (!page.ctx.prksSettleNamedWorkspace(w.id)) return;
-            /* Only a change another page could not store at all is missing. */
-            const want = expected(w, storedBy(w, ats, null));
-            check('opening reads the newest stored layout', holds(w, want), title(w.id) + ' != ' + want);
-            const record = page.ctx.prksReadNamedWorkspace(w.id);
-            if (!page.ctx.prksSetActiveNamedWorkspace(null)) return;
-            const prev = page.link && ws[page.link];
-            page.aside = prev ? { w: prev, gen: page.staleGen !== undefined ? page.staleGen : prev.gen } : null;
-            page.link = null;
-            page.switching = { w: w, layout: record.workspace };
-        },
-        endSwitch(page) {
-            const s = page.switching;
-            page.switching = null;
-            /* As the switch does: a workspace saved, archived or damaged meanwhile is not committed. */
-            const commit = chance(0.6) && live(s.w) && !s.w.damaged && title(s.w.id) === s.layout.tabs[0].title;
-            if (commit) {
-                page.live = JSON.parse(JSON.stringify(s.layout));
-                page.ctx.prksSetActiveNamedWorkspace(s.w.id);
-                page.link = s.w.id;
-                page.staleGen = undefined;
-            } else {
-                const aside = page.aside;
-                page.ctx.prksSetActiveNamedWorkspace(aside ? aside.w.id : null, { restore: true });
-                /* A damaged record cannot show its archive count, so the link stays until it reads again. */
-                const holds = aside && !aside.w.deleted && !aside.w.archived && (aside.w.gen === aside.gen || !!aside.w.damaged);
-                page.link = holds ? aside.w.id : null;
-                page.staleGen = holds && aside.w.gen !== aside.gen ? aside.gen : undefined;
+            const br = parse(b);
+            check('a damaged value is never written', !!br, id);
+            check('a value is never damaged by a write', !!ar, id);
+            if (!br || !ar) return;
+            const bArch = br.archives || 0;
+            const aArch = ar.archives || 0;
+            check('the archive count never goes back', aArch >= bArch, bArch + ' -> ' + aArch);
+            if (aArch > bArch) check('only Archive raises the archive count', aArch === bArch + 1 && ar.archived && !br.archived);
+            check('the save time never goes back', ar.savedAt >= br.savedAt, br.savedAt + ' -> ' + ar.savedAt);
+            const sameWriter = a.writer.page === b.writer.page && a.writer.seq === b.writer.seq;
+            const sameLayout = JSON.stringify(ar.workspace) === JSON.stringify(br.workspace);
+            if (br.archived && !ar.archived) check('Restore changes only the archive flag', sameWriter && sameLayout && a.rev === b.rev && aArch === bArch);
+            if (sameWriter) {
+                check('a write keeping the writer keeps the layout', sameLayout, id);
+                check('a write keeping the writer keeps the revision', a.rev === b.rev);
+                return;
             }
-            page.aside = null;
-        },
-        archive(page, target) {
-            const w = target || pick(Object.values(ws).filter((x) => live(x) && !x.damaged));
-            if (!w) return;
-            const ats = storedAts(w.id);
-            const result = page.ctx.prksSetNamedWorkspaceArchived(w.id, true);
-            if (!result.ok) return;
-            /* Another page's change that reached neither the record nor the stored obligation stays on that page. */
-            const want = expected(w, storedBy(w, ats, page));
-            check('archiving keeps the newest known layout', holds(w, want), title(w.id) + ' != ' + want);
-            w.archived = true;
-            w.gen += 1;
-            w.base = title(w.id);
-            w.attempts = [];
-            endWorkspace(w);
-        },
-        restore(page, target) {
-            const w = target || pick(Object.values(ws).filter((x) => !x.deleted && x.archived));
-            if (!w) return;
-            if (!page.ctx.prksSetNamedWorkspaceArchived(w.id, false).ok) return;
-            w.archived = false;
-        },
-        remove(page) {
-            const w = pick(Object.values(ws).filter((x) => !x.deleted && !x.damaged));
-            if (!w) return;
-            if (!page.ctx.prksDeleteNamedWorkspace(w.id).ok) return;
-            w.deleted = true;
-            endWorkspace(w);
-        },
-        rename(page) {
-            const w = pick(Object.values(ws).filter((x) => !x.deleted && !x.damaged));
-            if (!w) return;
-            const before = data[NAMED + w.id];
-            if (!page.ctx.prksRenameNamedWorkspace(w.id, 'R' + next() + '-' + seed).ok) return;
-            check('rename keeps the layout and save time', JSON.parse(before).savedAt === JSON.parse(data[NAMED + w.id]).savedAt);
-        },
-        duplicate(page) {
-            const w = pick(Object.values(ws).filter((x) => live(x) && !x.damaged));
-            if (!w) return;
-            const ats = storedAts(w.id);
-            const result = page.ctx.prksDuplicateNamedWorkspace(w.id, 'D' + next() + '-' + seed);
-            if (!result.ok) return;
-            const copy = title(result.workspace.id);
-            const known = expected(w, storedBy(w, ats, page));
-            check('a copy takes the newest known layout', known.includes(copy), copy + ' != ' + known);
-            check('the source holds the layout its copy took', title(w.id) === copy, title(w.id) + ' != ' + copy);
-            ws[result.workspace.id] = { id: result.workspace.id, base: copy, attempts: [], gen: 0 };
-        },
-        close(page) {
-            /* The page closes: its pagehide flush runs under the current failures, then a new page opens. */
-            const ats = Object.create(null);
-            Object.values(ws).forEach((w) => {
-                ats[w.id] = storedAts(w.id);
-            });
-            page.ctx.prksFlushWorkspacePersistence();
-            Object.assign(page.own, noFaults());
-            const ctx = makePage(page.own);
-            page.ctx = ctx;
-            page.live = ctx.prksLoadWorkspaceSnapshot() || layout(next());
-            ctx.prksWorkspaceSnapshot = function () { return page.live; };
-            page.link = ctx.prksActiveNamedWorkspaceId();
-            staleOnStart(page);
-            page.aside = null;
-            Object.values(ws).forEach(function (w) {
-                /* The new page owes the change its restored layout and link carry, whichever page made it; a damaged record shows no debt. */
-                let linkAt = null;
-                try {
-                    linkAt = JSON.parse(data[ACTIVE]).at;
-                } catch (_e) {}
-                const restored = w.attempts.filter((a) => a.title === page.live.tabs[0].title);
-                const adopted = page.link === w.id && !w.damaged && (restored.find((a) => a.at === linkAt) || restored.filter((a) => a.at === null).pop());
-                if (adopted) adopted.page = page;
-                const mine = w.attempts.filter((a) => a.page === page);
-                const stored = storedBy(w, ats[w.id], null);
-                const open = openAttempts(w);
-                const newest = w.attempts[w.attempts.length - 1];
-                mine.forEach(function (a) {
-                    /* The new page relinks a change its stored layout and link still carry. */
-                    const reopened = page.link === w.id && page.live.tabs[0].title === a.title;
-                    const kept = stored(a) || reopened;
-                    /* Only the newest change is checked: an older one may have lost to a concurrent change. */
-                    if (!kept && a === newest && open.includes(a) && !a.blind && a.storable && live(w) && !w.damaged) {
-                        check('a closed page keeps its stored change', false, w.id + ' ' + a.title);
-                    }
-                    if (!kept) w.attempts.splice(w.attempts.indexOf(a), 1);
-                    else if (!reopened) a.page = null;
-                });
-            });
-        },
-        reload(page) {
-            if (!healthy()) return;
-            page.ctx.prksFlushWorkspacePersistence();
-            const ctx = makePage(page.own);
-            const restored = ctx.prksLoadWorkspaceSnapshot();
-            ctx.prksWorkspaceSnapshot = function () { return page.live; };
-            page.ctx = ctx;
-            page.live = restored || layout(next());
-            const id = ctx.prksActiveNamedWorkspaceId();
-            if (id) {
-                const w = ws[id];
-                const pendingBefore = pendingTitle(id);
-                check('a reload links only a live workspace', live(w), id);
-                ctx.prksFlushWorkspacePersistence();
-                if (live(w) && !w.damaged) {
-                    check('a reload never links a layout older than its workspace',
-                        title(id) === page.live.tabs[0].title || title(id) === pendingBefore, title(id) + ' != ' + page.live.tabs[0].title);
-                }
+            check('a layout write never lands on an archived workspace', !br.archived, id);
+            /* One transaction may first apply the record's obligation, then write over it. */
+            let base = b;
+            const o = before.obligations.get(id);
+            if (o && !after.obligations.has(id) && a.rev === b.rev + 2) {
+                changeApplies(id, o.writer, b, bArch);
+                base = { rev: b.rev + 1, writer: o.writer };
             }
-            page.link = id;
-            staleOnStart(page);
-        },
-        damage() {
-            const w = pick(Object.values(ws).filter((x) => live(x) && !x.damaged));
-            if (!w) return;
-            w.damaged = data[NAMED + w.id];
-            data[NAMED + w.id] = '{broken';
-        },
-        repair() {
-            const w = pick(Object.values(ws).filter((x) => x.damaged));
-            if (!w) return;
-            check('a damaged value is never overwritten', data[NAMED + w.id] === '{broken');
-            data[NAMED + w.id] = w.damaged;
-            w.damaged = null;
-            pages.forEach(function (p) {
-                if (p.link === w.id && p.staleGen !== undefined) p.link = null;
-            });
-        },
-        fault(page) {
-            const kind = pick(KINDS);
-            if (chance(0.5)) faults[kind] = !faults[kind];
-            else page.own[kind] = !page.own[kind];
-        },
-        heal() {
-            Object.assign(faults, noFaults());
-            pages.forEach((p) => Object.assign(p.own, noFaults()));
-        },
-        tick() {
-            clock.now += pick([0, 1, 1, 5]);
-        },
-        rewind() {
-            clock.now -= pick([1, 50, 100000]);
-        },
-        archiveRestore(page) {
-            const w = pick(Object.values(ws).filter((x) => live(x) && !x.damaged));
-            if (!w) return;
-            ops.archive(page, w);
-            if (w.archived) ops.restore(page, w);
-        },
+            check('a layout write is the next revision', a.rev === base.rev + 1, b.rev + ' -> ' + a.rev);
+            const c = changeApplies(id, a.writer, base, bArch);
+            if (c) check('a change writes its own layout', titleOf(ar) === c.title, titleOf(ar) + ' != ' + c.title);
+            else check('Save and Update never unarchive', !ar.archived && aArch === bArch);
+        });
+        after.obligations.forEach(function (o, id) {
+            if (o === before.obligations.get(id)) return;
+            check('an obligation is stored only for a damaged record', after.records.has(id) && !parse(after.records.get(id)), id);
+        });
     };
 
-    const weights = [
-        ['edit', 30], ['revert', 8], ['flush', 6], ['save', 6], ['update', 6], ['beginSwitch', 8], ['archive', 5], ['restore', 4],
-        ['remove', 2], ['rename', 3], ['duplicate', 3], ['reload', 4], ['close', 3], ['damage', 2], ['repair', 3],
-        ['fault', 12], ['heal', 4], ['archiveRestore', 4], ['tick', 6], ['rewind', 2],
-    ];
-    const total = weights.reduce((n, w) => n + w[1], 0);
-    function chooseOp() {
-        let r = rand() * total;
-        for (const [name, weight] of weights) {
-            r -= weight;
-            if (r < 0) return name;
-        }
-        return 'edit';
+    /** Checks the change `writer` names against the record it replaced; null for Save and Update, which write unconditionally. */
+    function changeApplies(id, writer, b, archives) {
+        const c = changes.get(writer.page + ':' + writer.seq);
+        if (!c) return null;
+        check('a change lands only under its own archive count', c.archives === archives, c.archives + ' vs ' + archives);
+        const seen = b.writer.page === c.page ? b.writer.seq < c.seq : b.rev === c.base;
+        check('a change never replaces a save its page did not see', seen, id + ' base ' + c.base + ' rev ' + b.rev + ' writer ' + b.writer.page + ':' + b.writer.seq + ' change ' + c.page + ':' + c.seq);
+        return c;
     }
 
-    for (let step = 0; step < steps; step++) {
-        const page = pick(pages);
-        let name = chooseOp();
-        const pagePinned = !['fault', 'heal', 'damage', 'repair', 'tick', 'rewind'].includes(name);
-        if (pagePinned && page.switching) name = 'endSwitch';
-        log.push(step + ' ' + name + ' p' + pages.indexOf(page) + ' faults=' + KINDS.filter((k) => faults[k]).join('+') +
-            ' own=' + pages.map((p) => KINDS.filter((k) => p.own[k]).join('+')).join('|'));
-        const before = Object.create(null);
-        const atsBefore = Object.create(null);
-        const seqBefore = seq;
-        const durableBefore = Object.create(null);
-        Object.values(ws).forEach((w) => {
-            if (w.damaged) before[w.id] = data[NAMED + w.id];
-            atsBefore[w.id] = storedAts(w.id);
-            if (live(w)) durableBefore[w.id] = durableAt(w);
-        });
-        ops[name](page);
-        Object.values(ws).forEach((w) => {
-            if (live(w) && durableBefore[w.id] !== undefined && !['archive', 'archiveRestore'].includes(name)) {
-                check('a stored change is never lost', durableAt(w) >= durableBefore[w.id], w.id + ' ' + durableAt(w) + ' < ' + durableBefore[w.id]);
+    function trace(ctx, event) {
+        if (process.env.PRKS_MODEL_TRACE) console.log('      ' + ctx.model.name + ' ' + event.type + ' ' + event.id + ' seq ' + event.seq + (event.layout ? ' ' + event.layout.tabs[0].title + ' base ' + event.base + (event.staged ? '' : ' unstaged') : ' ' + event.outcome + (event.replay ? ' by replay' : '')));
+        if (event.type === 'decided') {
+            const c = changes.get(event.page + ':' + event.seq);
+            if (c) c.outcomes = (c.outcomes || []).concat(event.outcome + (event.replay ? ' by replay' : ''));
+            return;
+        }
+        if (event.type !== 'change') return;
+        events += 1;
+        const c = Object.assign({ title: event.layout.tabs[0].title, at: events }, event);
+        changes.set(event.page + ':' + event.seq, c);
+        ctx.model.last.set(event.id, c);
+        wrote(event.id, ctx.model);
+    }
+
+    /* ---- Pages ---- */
+    function openPage() {
+        const p = { name: 'P' + pages.length, alive: true, busy: null, ops: [], last: new Map() };
+        const ctx = env.loadPage({ storage: storage, db: db, bus: bus, now: () => clock.now, snapshot: (c) => c.live, trace: trace, globals: { addEventListener: (type, fn) => { p['on' + type] = fn; } } });
+        ctx.model = p;
+        p.ctx = ctx;
+        const restored = ctx.prksLoadWorkspaceSnapshot();
+        ctx.live = restored ? Object.assign({}, restored) : layout('start-' + pages.length);
+        track(p, 'start', ctx.prksWorkspacePersistenceReady());
+        pages.push(p);
+        return p;
+    }
+
+    /** Every API call settles: true, false or a result, never a rejection. */
+    function track(p, label, promise) {
+        const entry = { label: label, done: false };
+        p.ops.push(entry);
+        entry.promise = Promise.resolve(promise).then(
+            (value) => {
+                entry.done = true;
+                entry.value = value;
+                if (process.env.PRKS_MODEL_TRACE) console.log('      ' + p.name + ' ' + label + ' -> ' + JSON.stringify(value));
+                return value;
+            },
+            (e) => {
+                entry.done = true;
+                check(label + ' never rejects', false, String(e && e.stack));
             }
-        });
-        Object.values(ws).forEach(function (w) {
-            const was = atsBefore[w.id] || { record: null, pending: null };
-            const now = storedAts(w.id);
-            const fresh = [];
-            if (!sameAttempt(now.record, was.record) && now.record && !w.damaged && name !== 'repair') fresh.push([now.record.at, title(w.id), was.record, true]);
-            if (!sameAttempt(now.pending, was.pending) && now.pending) fresh.push([now.pending.at, pendingTitle(w.id)]);
-            if (!sameAttempt(now.hint, was.hint) && now.hint) fresh.push([now.hint.at, now.hint.title]);
-            /* A change back to the layout the record holds is not written, unless the page owes a newer one. */
-            w.attempts.forEach(function (a) {
-                const owes = now.pending || (now.hint && now.record && now.hint.at > now.record.at) ||
-                    w.attempts.some((b) => b !== a && b.page === a.page && (b.at === null || (now.record && b.at > now.record.at)));
-                if (a.seq > seqBefore && a.at === null && !w.damaged && !owes && sameAttempt(now.record, was.record) && now.record && title(w.id) === a.title) a.at = now.record.at;
+        );
+        return entry;
+    }
+
+    const alive = () => pages.filter((p) => p.alive);
+    const ids = () => Array.from(db.stores.records.keys());
+    const liveIds = () => ids().filter((id) => {
+        const r = parse(db.stores.records.get(id));
+        return r && !r.archived;
+    });
+
+    function edit(p) {
+        titles += 1;
+        p.ctx.live = layout('t' + titles, 'tab-' + (1 + (titles % 3)));
+        p.ctx.prksScheduleWorkspacePersistence(p.ctx.live);
+        return track(p, 'flush', p.ctx.prksFlushWorkspacePersistence());
+    }
+
+    /** Save and Update write the layout open when they start; a change staged later is newer. */
+    function explicit(p) {
+        events += 1;
+        return { title: p.ctx.live.tabs[0].title, at: events, staged: true };
+    }
+
+    function saved(p, id, taken) {
+        wrote(id, p);
+        const last = p.last.get(id);
+        const r = parse(damaged.get(id) || db.stores.records.get(id));
+        if (r && (!last || last.at < taken.at)) p.last.set(id, Object.assign({ archives: r.archives || 0 }, taken));
+    }
+
+    /** A dialog operation: at most one per page at a time, as the dialog is modal. */
+    function dialog(p, label, fn) {
+        if (p.busy && !p.busy.done) return null;
+        if (process.env.PRKS_MODEL_TRACE) console.log('      ' + p.name + ' ' + label + ' starts');
+        p.busy = track(p, label, fn());
+        return p.busy;
+    }
+
+    const OPS = {
+        edit: (p) => edit(p),
+        /* Save and Update take the open layout, as the dialog does. */
+        save: (p) => dialog(p, 'save', async () => {
+            titles += 1;
+            const taken = explicit(p);
+            const r = await p.ctx.prksSaveNamedWorkspace('W' + titles, p.ctx.live);
+            if (r.ok) saved(p, r.workspace.id, taken);
+            return r;
+        }),
+        update: (p) => {
+            const id = pick(ids());
+            if (!id) return null;
+            return dialog(p, 'update', async () => {
+                wrote(id, p);
+                const taken = explicit(p);
+                const r = await p.ctx.prksSaveNamedWorkspace('', p.ctx.live, { id: id });
+                if (r.ok) saved(p, id, taken);
+                return r;
             });
-            fresh.forEach(function ([at, stored, replaced, isRecord]) {
-                /* An attempt stored again under its own time is that attempt, not a later one with the same layout. */
-                const a = w.attempts.find((x) => x.title === stored && x.at === at) ||
-                    w.attempts.filter((x) => x.title === stored && x.at === null).pop();
-                if (!a) return;
-                a.at = at;
-                /* A record write is ordered after the attempt it replaced and every earlier stored attempt. */
-                w.attempts.forEach((b) => {
-                    const older = isAttempt(b, replaced) ||
-                        (isRecord && b.at !== null && b.at < at && ['pending', 'hint'].some((k) => isAttempt(b, was[k])));
-                    if (b !== a && older && !a.sees.includes(b)) a.sees.push(b);
+        },
+        rename: (p) => {
+            const id = pick(ids());
+            return id && dialog(p, 'rename', () => p.ctx.prksRenameNamedWorkspace(id, 'R' + Math.floor(rand() * 1e6)));
+        },
+        duplicate: (p) => {
+            const id = pick(ids());
+            return id && dialog(p, 'duplicate', async () => {
+                const r = await p.ctx.prksDuplicateNamedWorkspace(id, 'D' + Math.floor(rand() * 1e6));
+                if (r.ok) wrote(r.workspace.id, p);
+                return r;
+            });
+        },
+        archive: (p) => {
+            const id = pick(ids());
+            return id && dialog(p, 'archive', () => p.ctx.prksSetNamedWorkspaceArchived(id, true));
+        },
+        restore: (p) => {
+            const id = pick(ids());
+            return id && dialog(p, 'restore', () => p.ctx.prksSetNamedWorkspaceArchived(id, false));
+        },
+        delete: (p) => {
+            const id = pick(ids());
+            return id && dialog(p, 'delete', () => p.ctx.prksDeleteNamedWorkspace(id));
+        },
+        /* Opening: settle, read, unlink, take the stored layout with fresh tab ids, link; or return on a cancel. */
+        open: (p) => {
+            const id = pick(liveIds());
+            return id && dialog(p, 'open', async () => {
+                if (!(await p.ctx.prksSettleNamedWorkspace(id))) return false;
+                const record = await p.ctx.prksReadNamedWorkspace(id);
+                if (!record || record.archived) return false;
+                const before = p.ctx.prksActiveNamedWorkspaceId();
+                if (!(await p.ctx.prksSetActiveNamedWorkspace(null))) return false;
+                await tick();
+                if (chance(0.25)) return p.ctx.prksSetActiveNamedWorkspace(before, { restore: true });
+                titles += 1;
+                p.ctx.live = Object.assign({}, record.workspace, {
+                    tabs: record.workspace.tabs.map((t) => Object.assign({}, t, { id: 'tab-o' + titles })),
+                    mainTabId: 'tab-o' + titles,
                 });
+                return p.ctx.prksSetActiveNamedWorkspace(id);
             });
+        },
+        unlink: (p) => dialog(p, 'unlink', () => p.ctx.prksSetActiveNamedWorkspace(null)),
+    };
+
+    function setFaults() {
+        const kinds = ['unsaved', 'autosave', 'active', 'remove', 'all'];
+        const kind = pick(kinds);
+        const p = chance(0.5) ? pick(alive()) : null;
+        const fail = function (op, key) {
+            if (kind === 'remove') return op === 'remove';
+            if (op !== 'set') return false;
+            if (kind === 'all') return true;
+            if (kind === 'unsaved') return key.indexOf(UNSAVED) === 0;
+            if (kind === 'autosave') return key === AUTOSAVE;
+            return key === 'prks.workspace.active.v1';
+        };
+        if (p) p.ctx.storage.fail = fail;
+        else storage.fail = fail;
+        return 'fault ' + kind + (p ? ' ' + p.name : '');
+    }
+
+    function heal() {
+        storage.fail = null;
+        pages.forEach((p) => {
+            p.ctx.storage.fail = null;
         });
-        if (process.env.PRKS_MODEL_TRACE) {
-            console.log(log[log.length - 1] + '\n      links=' + pages.map((p) => p.link).join(',') +
-                ' records=' + Object.values(ws).map((w) => w.id.slice(3, 6) + ':' + title(w.id) + '/' + pendingTitle(w.id) +
-                (w.archived ? 'A' : '') + (w.deleted ? 'D' : '') + ' exp=' + expected(w)).join(' '));
+        db.abort = null;
+    }
+
+    /* ---- Legacy records the first pages migrate ---- */
+    if (chance(0.4)) {
+        const count = 1 + Math.floor(rand() * 3);
+        for (let i = 0; i < count; i++) {
+            const id = 'ws-legacy' + i + 'x';
+            const savedAt = clock.now - 1000 * (i + 1);
+            if (chance(0.2)) {
+                storage.setItem(LEGACY + id, '{broken');
+                legacyExpect.set(id, '{broken');
+                continue;
+            }
+            storage.setItem(LEGACY + id, JSON.stringify({ version: 1, id: id, name: 'Legacy ' + i, savedAt: savedAt, workspace: Object.assign({ version: 1 }, layout('legacy-' + i)) }));
+            let expect = 'legacy-' + i;
+            if (chance(0.5)) {
+                const at = savedAt + (chance(0.5) ? 500 : -500);
+                storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: at, workspace: Object.assign({ version: 1 }, layout('pending-' + i)) }));
+                if (at > savedAt) expect = 'pending-' + i;
+            }
+            legacyExpect.set(id, expect);
         }
-        Object.values(ws).forEach((w) => {
-            if (w.damaged && before[w.id] !== undefined) check('a damaged value is never overwritten', data[NAMED + w.id] === before[w.id]);
-            const savedAt = data[NAMED + w.id] && w.lastSavedAt !== undefined && !w.damaged ? JSON.parse(data[NAMED + w.id]).savedAt : null;
-            if (savedAt !== null) check('a save time never goes back', savedAt >= w.lastSavedAt, savedAt + ' < ' + w.lastSavedAt);
-            if (data[NAMED + w.id] && !w.damaged) w.lastSavedAt = JSON.parse(data[NAMED + w.id]).savedAt;
-        });
-        pages.forEach(function (p, i) {
-            const got = p.ctx.prksActiveNamedWorkspaceId();
-            check('page ' + i + ' links what the model expects', got === p.link, got + ' != ' + p.link);
-            if (got !== p.link) p.staleGen = undefined;
-            p.link = got;
-            const w = got && ws[got];
-            if (w) check('no page stays linked to an archived or deleted workspace', live(w));
+        if (chance(0.5)) db.abort = (job) => job.mode === 'readwrite' && chance(0.5);
+        if (chance(0.3)) storage.fail = (op) => op === 'remove';
+    }
+
+    openPage();
+    openPage();
+    if (chance(0.5)) openPage();
+
+    /* ---- The schedule ---- */
+    for (let step = 0; step < steps; step++) {
+        const roll = rand();
+        let what = '';
+        const waiting = db.waiting();
+        if (roll < 0.34 && waiting.length) {
+            const p = pick(waiting);
+            what = 'tx ' + p.model.name;
+            await db.runNext(p);
+        } else if (roll < 0.42 && bus.pending.length) {
+            what = 'deliver';
+            bus.deliverNext(Math.floor(rand() * bus.pending.length));
+        } else if (roll < 0.78) {
+            const p = pick(alive());
+            if (p) {
+                const name = pick(['edit', 'edit', 'edit', 'save', 'update', 'rename', 'duplicate', 'archive', 'archive', 'restore', 'delete', 'open', 'open', 'unlink']);
+                what = name + ' ' + p.name;
+                OPS[name](p);
+            }
+        } else if (roll < 0.83) {
+            if (db.abort) {
+                db.abort = null;
+                what = 'aborts off';
+            } else {
+                const target = chance(0.5) ? pick(alive()) : null;
+                db.abort = (job) => (!target || job.page === target.ctx) && chance(0.7);
+                what = 'aborts on' + (target ? ' ' + target.name : '');
+            }
+        } else if (roll < 0.88) {
+            if (storage.fail || pages.some((p) => p.ctx.storage.fail)) {
+                heal();
+                what = 'faults off';
+            } else {
+                what = setFaults();
+            }
+        } else if (roll < 0.92) {
+            const p = pick(alive());
+            if (p && alive().length > 1) {
+                const hide = chance(0.6);
+                const keep = chance(0.4);
+                if (hide && p.onpagehide) p.onpagehide();
+                p.ctx.closePage(keep);
+                p.alive = false;
+                /* A Save or Update cut off by the close may still commit, unseen by this model. */
+                p.cutOff = !!p.busy && !p.busy.done;
+                what = 'close ' + p.name + (hide ? ' after pagehide' : '') + (keep ? ' keeping its transactions' : '');
+            }
+        } else if (roll < 0.95) {
+            if (pages.length < 6) {
+                const p = openPage();
+                what = 'open page ' + p.name;
+            }
+        } else if (roll < 0.97) {
+            const id = pick(ids().filter((x) => !damaged.has(x) && parse(db.stores.records.get(x))));
+            if (id) {
+                damaged.set(id, db.stores.records.get(id));
+                db.stores.records.set(id, Object.assign({}, db.stores.records.get(id), { record: '{broken' }));
+                what = 'damage ' + id;
+            }
+        } else if (roll < 0.98) {
+            const id = pick(Array.from(damaged.keys()));
+            if (id && db.stores.records.has(id)) {
+                db.stores.records.set(id, damaged.get(id));
+                damaged.delete(id);
+                what = 'repair ' + id;
+            }
+        } else {
+            clock.now += pick([-5000, 0, 0, 1, 1000]);
+            what = 'clock ' + clock.now;
+        }
+        await tick();
+        if (what) {
+            log.push(what);
+            if (process.env.PRKS_MODEL_TRACE) console.log('  ' + seed + ':' + log.length + ' ' + what);
+        }
+    }
+
+    /* ---- Recovery: faults stop, every queued transaction and message runs, damaged records are repaired. ---- */
+    heal();
+    damaged.forEach((row, id) => {
+        if (db.stores.records.has(id)) db.stores.records.set(id, row);
+    });
+    damaged.clear();
+    async function drain() {
+        for (let i = 0; i < 2000; i++) {
+            await tick();
+            if (db.queue.length) await db.runNext();
+            else if (bus.pending.length) bus.deliverNext();
+            else return;
+        }
+        check('transactions and messages drain', false);
+    }
+    await drain();
+    for (const p of alive()) {
+        const flushed = track(p, 'recovery flush', p.ctx.prksFlushWorkspacePersistence());
+        await drain();
+        await flushed.promise;
+        check('a page flushes once faults stop', flushed.value === true, p.name);
+    }
+    const fresh = openPage();
+    await drain();
+    for (const p of pages) {
+        for (const op of p.ops) {
+            if (op.done || !p.alive) continue;
+            await drain();
+            check('every operation of a live page finishes', op.done, p.name + ' ' + op.label);
+        }
+    }
+    check('migration leaves no legacy key', storage.length === 0 || Object.keys(storage.data).every((k) => k.indexOf(LEGACY) !== 0 && k.indexOf(LEGACY_PENDING) !== 0));
+    legacyExpect.forEach((_t, id) => {
+        check('a legacy record is imported', db.stores.records.has(id) || deleted.has(id), id);
+    });
+    for (const id of ids()) {
+        if (!parse(db.stores.records.get(id))) continue;
+        const s = track(fresh, 'settle', fresh.ctx.prksSettleNamedWorkspace(id));
+        await drain();
+        await s.promise;
+        check('every workspace settles once faults stop', s.value === true, id);
+    }
+    check('no obligation is left once records read', db.stores.obligations.size === 0 || Array.from(db.stores.obligations.keys()).every((id) => !parse(db.stores.records.get(id))));
+    check('no write-ahead entry is left', Object.keys(storage.data).every((k) => k.indexOf(UNSAVED) !== 0), Object.keys(storage.data).filter((k) => k.indexOf(UNSAVED) === 0).join(','));
+
+    /* A change of a page that alone writes a workspace is never lost: it reached the record, or the page moved on. */
+    function soleWriter(id, p) {
+        const set = writers.get(id);
+        return !!set && set.size === 1 && set.has(p);
+    }
+    for (const p of pages) {
+        p.last.forEach(function (c, id) {
+            const r = parse(db.stores.records.get(id));
+            if (!r || r.archived || (r.archives || 0) !== c.archives || !soleWriter(id, p)) return;
+            if (p.alive && p.ctx.prksActiveNamedWorkspaceId() !== id) return;
+            if (!p.alive && (!c.staged || p.cutOff)) return;
+            check('the last change of a sole writer is kept', titleOf(r) === c.title, id + ' ' + p.name + ' ' + titleOf(r) + ' != ' + c.title + ' seq ' + c.seq + ' ' + (c.outcomes || []).join(','));
         });
     }
 
-    /* Storage recovers: every page retries, every workspace settles, and each holds its newest layout. */
-    ops.heal();
-    pages.forEach(function (p) {
-        if (p.switching) ops.endSwitch(p);
-    });
-    Object.values(ws).forEach(function (w) {
-        if (!w.damaged) return;
-        check('a damaged value is never overwritten', data[NAMED + w.id] === '{broken');
-        data[NAMED + w.id] = w.damaged;
-        w.damaged = null;
-    });
-    pages.forEach((p) => p.ctx.prksFlushWorkspacePersistence());
-    Object.values(ws).forEach(function (w) {
-        if (!live(w)) return;
-        check('the workspace settles once storage recovers', pages[0].ctx.prksSettleNamedWorkspace(w.id));
-        check('the workspace holds its newest layout', holds(w, expected(w)), w.id + ' ' + title(w.id) + ' != ' + expected(w));
-    });
-    pages.forEach(function (p, i) {
-        check('page ' + i + ' may leave once storage recovers', p.ctx.prksSetActiveNamedWorkspace(null));
-    });
+    /*
+     * Every live page can still save into its workspace, and leave it. A page that never heard of a write (a closed
+     * page's commit announces nothing) learns it from its next change: that change is dropped, or ends the link.
+     */
+    for (const p of alive()) {
+        const id = p.ctx.prksActiveNamedWorkspaceId();
+        for (let attempt = 0; id && attempt < 2; attempt++) {
+            const e = edit(p);
+            await drain();
+            await e.promise;
+            const c = p.last.get(id);
+            const r = parse(db.stores.records.get(id));
+            if (!r || r.archived) {
+                check('a change to an archived or deleted workspace ends the link', p.ctx.prksActiveNamedWorkspaceId() === null, p.name + ' ' + id);
+                break;
+            }
+            if (attempt === 0 && c && c.outcomes && c.outcomes[c.outcomes.length - 1] === 'stale') continue;
+            check('a linked page saves after recovery', titleOf(r) === p.ctx.live.tabs[0].title, p.name);
+            break;
+        }
+        const leave = track(p, 'leave', p.ctx.prksSetActiveNamedWorkspace(null));
+        await drain();
+        await leave.promise;
+        check('a page may leave once faults stop', leave.value === true, p.name);
+    }
 }
 
 function setting(name, fallback, min) {
@@ -590,15 +536,22 @@ function setting(name, fallback, min) {
     }
     return value;
 }
-const SEQUENCES = setting('PRKS_MODEL_SEQUENCES', 400, 1);
-const STEPS = setting('PRKS_MODEL_STEPS', 80, 1);
-const FIRST = setting('PRKS_MODEL_SEED', 1, 0);
-if (SEQUENCES - 1 > Number.MAX_SAFE_INTEGER - FIRST) {
-    console.error('PRKS_MODEL_SEED + PRKS_MODEL_SEQUENCES must stay within ' + Number.MAX_SAFE_INTEGER);
-    process.exit(2);
-}
-for (let s = FIRST; s < FIRST + SEQUENCES; s++) runSequence(s, STEPS);
 
-failures.forEach((f) => console.log('FAIL  ' + f));
-console.log(passed + ' passed, ' + failed + ' failed (' + SEQUENCES + ' sequences of ' + STEPS + ' steps)');
-process.exit(failed ? 1 : 0);
+async function main() {
+    const SEQUENCES = setting('PRKS_MODEL_SEQUENCES', 300, 1);
+    const STEPS = setting('PRKS_MODEL_STEPS', 120, 1);
+    const FIRST = setting('PRKS_MODEL_SEED', 1, 0);
+    if (SEQUENCES - 1 > Number.MAX_SAFE_INTEGER - FIRST) {
+        console.error('PRKS_MODEL_SEED + PRKS_MODEL_SEQUENCES must stay within ' + Number.MAX_SAFE_INTEGER);
+        process.exit(2);
+    }
+    for (let s = FIRST; s < FIRST + SEQUENCES; s++) await runSequence(s, STEPS);
+    failures.forEach((f) => console.log('FAIL  ' + f));
+    console.log(passed + ' passed, ' + failed + ' failed (' + SEQUENCES + ' sequences of ' + STEPS + ' steps)');
+    process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+});

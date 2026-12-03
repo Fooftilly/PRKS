@@ -536,8 +536,15 @@
                 return pending;
             }
 
+            /* `current` may answer asynchronously; nothing commits until it does, and the leave checks run again after. */
             function commitLayout() {
-                if (typeof current === 'function' && !current()) return false;
+                if (typeof current !== 'function') return commitNow();
+                return Promise.resolve(current()).then(function (ok) {
+                    return ok ? commitNow() : false;
+                });
+            }
+
+            function commitNow() {
                 if (mountedAwaitingLeave().length) return preflightThenApply();
                 const oldIds = state.tabs.map(function (tab) {
                     return tab.id;

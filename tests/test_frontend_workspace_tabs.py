@@ -644,6 +644,23 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn(", 0 failed", proc.stdout)
         self.assertNotIn("FAIL  ", proc.stdout)
 
+    def test_named_workspace_pages_selftest(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for workspace persistence tests"
+        runner = os.path.join(_PROJECT_DIR, "tests", "browser", "run_workspace_named_selftest.js")
+        self.assertTrue(os.path.isfile(runner))
+        proc = subprocess.run(
+            [node, runner],
+            cwd=_PROJECT_DIR,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn(", 0 failed", proc.stdout)
+        self.assertNotIn("FAIL  ", proc.stdout)
+
     def test_workspace_projection_subscription_selftest(self):
         node = shutil.which("node")
         assert node is not None, "node is required for workspace projection tests"
@@ -675,7 +692,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("prks.workspace.v1", persist_src)
         self.assertIn("pagehide", persist_src)
         self.assertIn("last-writer-wins", persist_src)
-        self.assertNotIn("new BroadcastChannel", persist_src)
+        self.assertNotIn("'storage'", persist_src)
         for name in (
             "workspace-model.js",
             "workspace-hosts.js",

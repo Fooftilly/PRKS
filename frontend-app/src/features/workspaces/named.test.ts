@@ -46,12 +46,12 @@ function deps(overrides: Partial<SwitchDeps> = {}, startActive: string | null = 
     applied,
     active,
     activeId: () => active[active.length - 1] ?? null,
-    setActive: (id) => {
+    setActive: async (id) => {
       active.push(id)
       return true
     },
-    read: () => makeNamedWorkspace('ws-abcd12', 'Thesis', layout, 1),
-    settleOwed: () => true,
+    read: async () => makeNamedWorkspace('ws-abcd12', 'Thesis', layout, 1),
+    settleOwed: async () => true,
     missingRoutes: async () => [],
     apply: async (next) => {
       applied.push(next)
@@ -87,7 +87,7 @@ describe('switchToNamedWorkspace', () => {
 
   it('leaves the current layout alone for an unreadable workspace', async () => {
     const apply = vi.fn(async () => true)
-    const d = deps({ read: () => null, apply })
+    const d = deps({ read: async () => null, apply })
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'unreadable' })
     expect(apply).not.toHaveBeenCalled()
     expect(d.notices[0]).toMatch(/can’t be opened/)
@@ -111,7 +111,7 @@ describe('switchToNamedWorkspace', () => {
     const calls: [string | null, boolean | undefined][] = []
     const d = deps({
       apply: async () => false,
-      setActive: (id, restore) => {
+      setActive: async (id, restore) => {
         calls.push([id, restore])
         return true
       },
@@ -126,7 +126,7 @@ describe('switchToNamedWorkspace', () => {
   it('links the opened workspace without the restore flag', async () => {
     const calls: [string | null, boolean | undefined][] = []
     const d = deps({
-      setActive: (id, restore) => {
+      setActive: async (id, restore) => {
         calls.push([id, restore])
         return true
       },
@@ -137,7 +137,7 @@ describe('switchToNamedWorkspace', () => {
 
   it('opens nothing while a layout another tab owes cannot be saved', async () => {
     const apply = vi.fn(async () => true)
-    const d = deps({ apply, settleOwed: () => false })
+    const d = deps({ apply, settleOwed: async () => false })
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'unsaved' })
     expect(apply).not.toHaveBeenCalled()
     expect(d.notices).toEqual([
@@ -149,11 +149,11 @@ describe('switchToNamedWorkspace', () => {
   it('reads the workspace after settling a layout still owed to it', async () => {
     const order: string[] = []
     const d = deps({
-      settleOwed: (id) => {
+      settleOwed: async (id) => {
         order.push(`settle ${id}`)
         return true
       },
-      read: () => {
+      read: async () => {
         order.push('read')
         return makeNamedWorkspace('ws-abcd12', 'Thesis', layout, 1)
       },
@@ -164,7 +164,7 @@ describe('switchToNamedWorkspace', () => {
 
   it('opens nothing while the open workspace holds changes it could not save', async () => {
     const apply = vi.fn(async () => true)
-    const d = deps({ apply, setActive: () => false })
+    const d = deps({ apply, setActive: async () => false })
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'unsaved' })
     expect(apply).not.toHaveBeenCalled()
     expect(d.notices[0]).toMatch(/could not be saved/)
@@ -180,7 +180,7 @@ describe('switchToNamedWorkspace', () => {
   })
 
   it('keeps the active workspace when nothing is applied', async () => {
-    const d = deps({ read: () => null })
+    const d = deps({ read: async () => null })
     await switchToNamedWorkspace('ws-abcd12', d)
     expect(d.active).toEqual(['ws-before'])
   })
@@ -191,7 +191,7 @@ describe('overlapping switches', () => {
     let finishA: (routes: string[]) => void = () => {}
     let probes = 0
     const d = deps({
-      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      read: async (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
       missingRoutes: async () => {
         probes += 1
         return probes === 1 ? new Promise<string[]>((resolve) => { finishA = resolve }) : []
@@ -209,7 +209,7 @@ describe('overlapping switches', () => {
   it('drops a pending switch when the open workspace is chosen again', async () => {
     let finishB: (routes: string[]) => void = () => {}
     const d = deps({
-      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      read: async (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
       missingRoutes: () => new Promise<string[]>((resolve) => { finishB = resolve }),
     }, 'ws-aaaaaa')
     const b = switchToNamedWorkspace('ws-bbbbbb', d)
@@ -222,8 +222,16 @@ describe('overlapping switches', () => {
 
   it('applies nothing when the target becomes the open workspace during the check', async () => {
     let finish: (routes: string[]) => void = () => {}
-    const d = deps({ missingRoutes: () => new Promise<string[]>((resolve) => { finish = resolve }) })
+    let probing = false
+    const d = deps({
+      missingRoutes: () =>
+        new Promise<string[]>((resolve) => {
+          probing = true
+          finish = resolve
+        }),
+    })
     const pending = switchToNamedWorkspace('ws-abcd12', d)
+    await vi.waitFor(() => expect(probing).toBe(true))
     d.active.push('ws-abcd12')
     finish([])
     expect(await pending).toEqual({ status: 'already-open' })
@@ -236,7 +244,7 @@ describe('overlapping switches', () => {
     let saved = layout
     let probes = 0
     const d = deps({
-      read: (id) => makeNamedWorkspace(id, 'Thesis', saved, 1),
+      read: async (id) => makeNamedWorkspace(id, 'Thesis', saved, 1),
       missingRoutes: async () => {
         probes += 1
         if (probes === 1) saved = updated
@@ -253,7 +261,7 @@ describe('overlapping switches', () => {
     const apply = vi.fn(async () => true)
     const d = deps({
       apply,
-      read: (id) => makeNamedWorkspace(id, 'Thesis', { ...layout, mainSplitRatio: (saves += 1) / 100 }, 1),
+      read: async (id) => makeNamedWorkspace(id, 'Thesis', { ...layout, mainSplitRatio: (saves += 1) / 100 }, 1),
     })
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
     expect(apply).not.toHaveBeenCalled()
@@ -264,7 +272,7 @@ describe('overlapping switches', () => {
     let readsA = 0
     let b: Promise<unknown> = Promise.resolve()
     const d = deps({
-      read: (id) => {
+      read: async (id) => {
         if (id === 'ws-bbbbbb') return null
         readsA += 1
         if (readsA === 2) b = switchToNamedWorkspace('ws-bbbbbb', d)
@@ -282,13 +290,14 @@ describe('overlapping switches', () => {
     const probes: ((routes: string[]) => void)[] = []
     const d = deps(
       {
-        read: (id) => makeNamedWorkspace(id, id, layout, 1),
+        read: async (id) => makeNamedWorkspace(id, id, layout, 1),
         missingRoutes: () => new Promise<string[]>((resolve) => probes.push(resolve)),
       },
       'ws-aaaaaa',
     )
     const first = cycleNamedWorkspace(1, store, d)
     const second = cycleNamedWorkspace(1, store, d)
+    await vi.waitFor(() => expect(probes).toHaveLength(2))
     probes.forEach((resolve) => resolve([]))
     expect(await first).toEqual({ status: 'superseded' })
     expect(await second).toEqual({ status: 'switched', skipped: [] })
@@ -298,7 +307,7 @@ describe('overlapping switches', () => {
   it('opens nothing archived during the check', async () => {
     let archived = false
     const d = deps({
-      read: (id) => makeNamedWorkspace(id, 'Thesis', layout, 1, archived),
+      read: async (id) => makeNamedWorkspace(id, 'Thesis', layout, 1, archived),
       missingRoutes: async () => {
         archived = true
         return []
@@ -312,7 +321,7 @@ describe('overlapping switches', () => {
   it('commits nothing when another tab saves the workspace during the leave prompt', async () => {
     let saved = layout
     const d = deps({
-      read: (id) => makeNamedWorkspace(id, 'Thesis', saved, 1),
+      read: async (id) => makeNamedWorkspace(id, 'Thesis', saved, 1),
       apply: async (_next, current) => {
         saved = { ...layout, mainSplitRatio: 0.3 }
         return current()
@@ -326,7 +335,7 @@ describe('overlapping switches', () => {
   it('reports no success for a switch overtaken while its tabs were leaving', async () => {
     let leave: (ok: boolean) => void = () => {}
     const d = deps({
-      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      read: async (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
       apply: async (next) => {
         d.applied.push(next)
         return d.applied.length === 1 ? new Promise<boolean>((resolve) => { leave = resolve }) : true
@@ -345,7 +354,7 @@ describe('overlapping switches', () => {
 describe('a change owed to the workspace while it opens', () => {
   function leaving(d: () => TestDeps): SwitchDeps['apply'] {
     return async (next, committable) => {
-      if (!committable()) return false
+      if (!(await committable())) return false
       d().applied.push(next)
       return true
     }
@@ -354,7 +363,7 @@ describe('a change owed to the workspace while it opens', () => {
   it('opens nothing while a change another tab made during the leave check cannot be saved', async () => {
     let owing = false
     const d: TestDeps = deps({
-      settleOwed: () => !owing,
+      settleOwed: async () => !owing,
       missingRoutes: async () => {
         owing = true
         return []
@@ -374,8 +383,8 @@ describe('a change owed to the workspace while it opens', () => {
     let started = false
     const newer: PersistedWorkspace = { ...layout, mode: 'stacked', secondaryTree: null }
     const d: TestDeps = deps({
-      read: (id) => makeNamedWorkspace(id, 'Thesis', settled ? newer : layout, settled ? 2 : 1),
-      settleOwed: () => {
+      read: async (id) => makeNamedWorkspace(id, 'Thesis', settled ? newer : layout, settled ? 2 : 1),
+      settleOwed: async () => {
         if (started) settled = true
         return true
       },
@@ -396,11 +405,11 @@ describe('a switch overtaken by one that opens nothing', () => {
     let leave: () => void = () => {}
     let leaveStarted = false
     const d = deps({
-      read: (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
+      read: async (id) => makeNamedWorkspace(id, id === 'ws-aaaaaa' ? 'A' : 'B', layout, 1),
       missingRoutes: async (routes) => (leaveStarted ? routes : []),
       apply: async (next, current) => {
         await new Promise<void>((resolve) => { leave = resolve; leaveStarted = true })
-        if (!current()) return false
+        if (!(await current())) return false
         d.applied.push(next)
         return true
       },
@@ -417,7 +426,7 @@ describe('a switch overtaken by one that opens nothing', () => {
   it('keeps a committed workspace active while its routes still render', async () => {
     let rendered: (ok: boolean) => void = () => {}
     const d = deps({
-      read: (id) => (id === 'ws-bbbbbb' ? makeNamedWorkspace(id, 'B', layout, 1) : makeNamedWorkspace(id, 'C', layout, 1)),
+      read: async (id) => (id === 'ws-bbbbbb' ? makeNamedWorkspace(id, 'B', layout, 1) : makeNamedWorkspace(id, 'C', layout, 1)),
       missingRoutes: async (routes) => (d.activeId() === 'ws-bbbbbb' ? routes : []),
       apply: (_next, _current, committed) => {
         committed()
@@ -435,7 +444,7 @@ describe('a switch overtaken by one that opens nothing', () => {
   it('relinks the previous workspace when the later switch is unreadable', async () => {
     let leave: (ok: boolean) => void = () => {}
     const d = deps({
-      read: (id) => (id === 'ws-aaaaaa' ? makeNamedWorkspace(id, 'A', layout, 1) : null),
+      read: async (id) => (id === 'ws-aaaaaa' ? makeNamedWorkspace(id, 'A', layout, 1) : null),
       apply: () => new Promise<boolean>((resolve) => { leave = resolve }),
     })
     const a = switchToNamedWorkspace('ws-aaaaaa', d)
@@ -461,15 +470,18 @@ describe('missingSavedViewRoutes', () => {
     expect(get.mock.calls.map(([viewId]) => viewId)).toEqual(['SV-GONE', 'SV-LIVE', 'SV-ERR'])
   })
 
-  it('flushes pending changes before reading the workspace to open', () => {
+  it('flushes pending changes before reading the workspace to open', async () => {
     const calls: string[] = []
-    window.prksFlushWorkspacePersistence = () => calls.push('flush')
-    window.prksReadNamedWorkspace = () => {
+    window.prksFlushWorkspacePersistence = async () => {
+      calls.push('flush')
+      return true
+    }
+    window.prksReadNamedWorkspace = async () => {
       calls.push('read')
       return null
     }
     try {
-      browserSwitchDeps().read('ws-abcd12')
+      await browserSwitchDeps().read('ws-abcd12')
       expect(calls).toEqual(['flush', 'read'])
     } finally {
       delete window.prksFlushWorkspacePersistence
@@ -545,7 +557,7 @@ describe('cycling saved workspaces', () => {
 
   it('switches to the target or says why it cannot', async () => {
     const store = { list: () => items } as unknown as NamedWorkspaceStore
-    const d = deps({ read: (id) => makeNamedWorkspace(id, id, layout, 1) }, 'ws-cccccc')
+    const d = deps({ read: async (id) => makeNamedWorkspace(id, id, layout, 1) }, 'ws-cccccc')
     expect(await cycleNamedWorkspace(1, store, d)).toEqual({ status: 'switched', skipped: [] })
     expect(d.activeId()).toBe('ws-dddddd')
     const empty = deps()

@@ -17,8 +17,8 @@ function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } 
   return {
     rows,
     list: () => rows.slice().sort((a, b) => a.name.localeCompare(b.name)),
-    read: () => null,
-    saveCurrent(name) {
+    read: async () => null,
+    async saveCurrent(name) {
       if (!name.trim()) return { ok: false, error: 'name_required' }
       if (taken(name)) return { ok: false, error: 'name_taken' }
       seq += 1
@@ -26,28 +26,28 @@ function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } 
       rows.push({ id: `ws-test${seq}`, name: name.trim(), savedAt: 0, tabCount: 2, archived: false, active: true })
       return changed({ ok: true })
     },
-    updateWithCurrent: () => changed({ ok: true }),
-    rename(id, name) {
+    updateWithCurrent: async () => changed({ ok: true }),
+    async rename(id, name) {
       if (taken(name, id)) return { ok: false, error: 'name_taken' }
       const row = rows.find((r) => r.id === id)
       if (!row) return { ok: false, error: 'not_found' }
       rows.splice(rows.indexOf(row), 1, { ...row, name })
       return changed({ ok: true })
     },
-    duplicate(id, name) {
+    async duplicate(id, name) {
       const row = rows.find((r) => r.id === id)
       if (!row) return { ok: false, error: 'not_found' }
       seq += 1
       rows.push({ ...row, id: `ws-test${seq}`, name, active: false })
       return changed({ ok: true })
     },
-    remove(id) {
+    async remove(id) {
       const index = rows.findIndex((r) => r.id === id)
       if (index < 0) return { ok: false, error: 'not_found' }
       rows.splice(index, 1)
       return changed({ ok: true })
     },
-    setArchived(id, archived) {
+    async setArchived(id, archived) {
       const row = rows.find((r) => r.id === id)
       if (!row) return { ok: false, error: 'not_found' }
       rows.splice(rows.indexOf(row), 1, { ...row, archived, active: archived ? false : row.active })
@@ -63,7 +63,7 @@ function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } 
 let wrapper: VueWrapper | null = null
 let store: ReturnType<typeof memoryStore>
 let switchDeps: SwitchDeps
-let readNamed: ReturnType<typeof vi.fn<(id: string) => null>>
+let readNamed: ReturnType<typeof vi.fn<(id: string) => Promise<null>>>
 
 function names(): string[] {
   return Array.from(document.querySelectorAll('.prks-workspaces__name')).map((el) => el.textContent ?? '')
@@ -94,15 +94,15 @@ async function saveAs(name: string): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML = '<button id="prks-workspaces-btn"></button><div id="host"></div>'
   store = memoryStore()
-  readNamed = vi.fn((_id: string) => null)
+  readNamed = vi.fn(async (_id: string) => null)
   switchDeps = {
     read: readNamed,
-    settleOwed: () => true,
+    settleOwed: async () => true,
     missingRoutes: async () => [],
     apply: async () => true,
     notice: () => {},
     activeId: () => null,
-    setActive: () => true,
+    setActive: async () => true,
   }
   wrapper = mount(WorkspacesForm, { attachTo: '#host', props: { store, switchDeps } })
 })

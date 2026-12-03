@@ -42,32 +42,38 @@ interface PrksClassicGlobals {
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
   prksWorkspaceSnapshot?: () => { focusedTabId?: string | null } | null | undefined
-  /** Named workspaces in `workspace-persistence.js`, the one owner of workspace storage. */
+  /** Named workspaces in `workspace-persistence.js`, the one owner of workspace storage. The list is the page's cached copy. */
   prksListNamedWorkspaces?: () => import('./src/features/workspaces/named').NamedWorkspaceSummary[]
-  prksReadNamedWorkspace?: (id: string) => import('./src/workspace/persisted').NamedWorkspace | null
-  prksSettleNamedWorkspace?: (id: string) => boolean
+  prksReadNamedWorkspace?: (id: string) => Promise<import('./src/workspace/persisted').NamedWorkspace | null>
+  prksSettleNamedWorkspace?: (id: string) => Promise<boolean>
   prksSaveNamedWorkspace?: (
     name: string,
     state: unknown,
     options?: { id?: string },
-  ) => import('./src/features/workspaces/named').NamedWorkspaceWrite
-  prksRenameNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
-  prksDuplicateNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
-  prksDeleteNamedWorkspace?: (id: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksRenameNamedWorkspace?: (
+    id: string,
+    name: string,
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksDuplicateNamedWorkspace?: (
+    id: string,
+    name: string,
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksDeleteNamedWorkspace?: (id: string) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
   prksSubscribeNamedWorkspaces?: (listener: () => void) => () => void
-  prksFlushWorkspacePersistence?: () => void
+  prksFlushWorkspacePersistence?: () => Promise<boolean>
   prksSetNamedWorkspaceArchived?: (
     id: string,
     archived: boolean,
-  ) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
   prksActiveNamedWorkspaceId?: () => string | null
-  prksSetActiveNamedWorkspace?: (id: string | null, options?: { restore?: boolean }) => boolean
+  prksSetActiveNamedWorkspace?: (id: string | null, options?: { restore?: boolean }) => Promise<boolean>
   /** `api.js`: the routes whose record the server reports deleted. */
   prksWorkspaceMissingRoutes?: (routes: string[]) => Promise<string[]>
   /** `workspace-tabs.js`: replaces the open layout after the leave checks; false when refused. */
   prksWorkspaceApplyLayout?: (
     layout: import('./src/workspace/persisted').PersistedWorkspace,
-    current?: () => boolean,
+    current?: () => boolean | Promise<boolean>,
     committed?: () => void,
   ) => Promise<boolean>
   prksWorkspaceNotice?: (message: string) => void

@@ -1,11 +1,12 @@
 """Named workspaces: save, switch, reload, rename, delete, a deleted Work,
-autosave into the open workspace, the cycle shortcut, archive and restore.
+autosave into the open workspace, the cycle shortcut, archive and restore,
+and several pages of one browser profile sharing the workspace database.
 
 Parsing, pruning, naming and the storage operations are proven in Vitest
 (`frontend-app/src/workspace/persisted.test.ts`, `features/workspaces/`) and
-the Node persistence selftest. This keeps the browser boundary: the dialog,
-the palette, the real leave path, reload and the server's 404 for a deleted
-Work.
+the Node persistence selftests. This keeps the browser boundary: the dialog,
+the palette, the real leave path, reload, the server's 404 for a deleted
+Work, and real IndexedDB transactions across pages.
 """
 from __future__ import annotations
 
@@ -223,9 +224,10 @@ class NamedWorkspacesTests(unittest.TestCase):
 
     def stored_routes(self, page, name):
         return page.evaluate(
-            """(name) => {
+            """async (name) => {
                 const item = window.prksListNamedWorkspaces().find((w) => w.name === name);
-                return item ? window.prksReadNamedWorkspace(item.id).workspace.tabs.map((t) => t.route) : null;
+                const record = item ? await window.prksReadNamedWorkspace(item.id) : null;
+                return record ? record.workspace.tabs.map((t) => t.route) : null;
             }""",
             name,
         )
@@ -307,6 +309,220 @@ class NamedWorkspacesTests(unittest.TestCase):
         )
         self.assertEqual(self.saved_names(page), ["Alpha", "Beta"])
         self.assertEqual(page.locator("#workspaces-modal .prks-workspaces__archived").count(), 0)
+
+
+# Holds a readwrite transaction over every workspace store until `__releaseWorkspaces()`, so
+# transactions other pages start meanwhile queue behind it and run in the order they were created.
+_HOLD = """(name) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(Array.from(db.objectStoreNames), 'readwrite');
+        const store = tx.objectStore('records');
+        let held = true;
+        (function spin() {
+            if (held) store.get('hold').onsuccess = spin;
+        })();
+        window.__releaseWorkspaces = () => new Promise((done) => {
+            held = false;
+            tx.oncomplete = () => { db.close(); done(true); };
+        });
+        resolve(true);
+    };
+})"""
+
+_RECORD = """async (name) => {
+    const all = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prks-workspaces-v1');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+            const db = request.result;
+            const read = db.transaction('records').objectStore('records').getAll();
+            read.onsuccess = () => { db.close(); resolve(read.result); };
+        };
+    });
+    const row = all.find((r) => r.record && r.record.name === name);
+    return row ? {
+        archived: !!row.record.archived,
+        archives: row.record.archives || 0,
+        routes: row.record.workspace.tabs.map((t) => t.route),
+    } : null;
+}"""
+
+
+class WorkspacePagesTests(unittest.TestCase):
+    """Pages of one browser profile: the transaction order decides, and no lifecycle change is undone."""
+
+    def start(self):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.server = server
+        self.context = context
+        return page
+
+    def other_page(self, route="#/folders"):
+        """Another app page. It restores the profile's autosave, so `route` is the layout's Main route
+        when that autosave is linked: another URL would be a change to the linked workspace."""
+        page = self.context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        self.addCleanup(lambda: self.assertEqual(errors, []))
+        page.goto(self.server.origin + "/" + route, wait_until="domcontentloaded")
+        page.wait_for_function("() => window.__prksWorkspaceReady === true")
+        page.evaluate("() => window.prksWorkspacePersistenceReady()")
+        return page
+
+    def navigate(self, page, route):
+        page.evaluate("(hash) => prksNavigate(hash)", route)
+        page.wait_for_function(
+            """(route) => {
+                const snap = window.prksWorkspaceSnapshot();
+                const main = snap.tabs.find((t) => t.id === snap.mainTabId);
+                return !!main && main.route === route;
+            }""",
+            arg=route,
+        )
+
+    def save(self, page, name):
+        result = page.evaluate(
+            "(name) => window.prksSaveNamedWorkspace(name, window.prksWorkspaceSnapshot())", name
+        )
+        self.assertTrue(result["ok"], result)
+        return result["workspace"]["id"]
+
+    def record(self, page, name):
+        return page.evaluate(_RECORD, name)
+
+    def hold(self):
+        """A same-origin page without the app, so it neither restores nor writes a workspace."""
+        holder = self.context.new_page()
+        holder.goto(self.server.origin + "/js/workspace-model.js")
+        holder.evaluate(_HOLD, "prks-workspaces-v1")
+        return holder
+
+    def listed(self, page, name):
+        return page.evaluate(
+            "(name) => window.prksListNamedWorkspaces().some((w) => w.name === name)", name
+        )
+
+    def linked(self, page):
+        return page.evaluate("() => window.prksActiveNamedWorkspaceId()")
+
+    def test_lifecycle_and_autosave_in_both_orders(self):
+        page = self.start()
+        work_a = "#/works/" + self.server.ids["work_a"]
+        work_b = "#/works/" + self.server.ids["work_b"]
+        other = self.other_page()
+
+        # The autosave commits first: the archived value holds it.
+        self.navigate(page, work_a)
+        alpha = self.save(page, "Alpha")
+        holder = self.hold()
+        self.navigate(page, work_b)
+        page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
+        other.evaluate("(id) => { window.__archived = window.prksSetNamedWorkspaceArchived(id, true); }", alpha)
+        holder.evaluate("() => window.__releaseWorkspaces()")
+        self.assertTrue(other.evaluate("() => window.__archived")["ok"])
+        page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
+        self.assertEqual(self.record(other, "Alpha"), {"archived": True, "archives": 1, "routes": [work_b]})
+        self.assertFalse(self.listed(other, "Alpha"))
+
+        # The archive commits first: the autosave queued behind it is refused, and the page unlinks.
+        self.navigate(page, work_a)
+        beta = self.save(page, "Beta")
+        holder = self.hold()
+        other.evaluate(
+            """async (id) => {
+                window.__archived = window.prksSetNamedWorkspaceArchived(id, true);
+                await new Promise((resolve) => setTimeout(resolve, 200));
+            }""",
+            beta,
+        )
+        self.navigate(page, work_b)
+        page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
+        holder.evaluate("() => window.__releaseWorkspaces()")
+        self.assertTrue(other.evaluate("() => window.__archived")["ok"])
+        page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
+        self.assertEqual(self.record(other, "Beta"), {"archived": True, "archives": 1, "routes": [work_a]})
+
+        # Delete while an autosave waits: the workspace stays deleted.
+        gamma = self.save(page, "Gamma")
+        holder = self.hold()
+        self.navigate(page, work_a)
+        page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
+        other.evaluate("(id) => { window.__deleted = window.prksDeleteNamedWorkspace(id); }", gamma)
+        holder.evaluate("() => window.__releaseWorkspaces()")
+        self.assertTrue(other.evaluate("() => window.__deleted")["ok"])
+        page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
+        self.assertIsNone(self.record(page, "Gamma"))
+
+    def test_change_left_by_a_closed_page_and_legacy_records(self):
+        page = self.start()
+        work_a = "#/works/" + self.server.ids["work_a"]
+        work_b = "#/works/" + self.server.ids["work_b"]
+        person = "#/people/" + self.server.ids["person"]
+
+        # The page closes before its transaction runs: the next page applies the change it left.
+        self.navigate(page, work_a)
+        alpha = self.save(page, "Alpha")
+        holder = self.hold()
+        self.navigate(page, work_b)
+        page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
+        page.close()
+        holder.evaluate("() => window.__releaseWorkspaces()")
+        self.assertEqual(self.record(holder, "Alpha")["routes"], [work_a])
+        reopened = self.other_page(work_b)
+        self.assertEqual(self.record(reopened, "Alpha")["routes"], [work_b])
+        self.assertEqual(self.linked(reopened), alpha)
+        self.assertEqual(
+            reopened.evaluate(
+                "(prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)).length",
+                "prks.workspace.unsaved.v1:",
+            ),
+            0,
+        )
+
+        # Records an earlier version kept in localStorage move into the database on the next start.
+        reopened.evaluate(
+            """([person, at]) => {
+                const layout = (title) => ({
+                    version: 1,
+                    tabs: [{ id: 'tab-1', route: person, title: title }],
+                    mainTabId: 'tab-1',
+                    secondaryTree: null,
+                    mode: 'stacked',
+                    mainSplitRatio: 0.58,
+                });
+                localStorage.setItem('prks.workspace.named.v1:ws-legacy1', JSON.stringify({
+                    version: 1, id: 'ws-legacy1', name: 'Legacy', savedAt: at, workspace: layout('old'),
+                }));
+                localStorage.setItem('prks.workspace.pending.v1:ws-legacy1', JSON.stringify({
+                    version: 1, id: 'ws-legacy1', archives: 0, at: at + 1000, workspace: layout('owed'),
+                }));
+            }""",
+            [person, 1700000000000],
+        )
+        migrated = self.other_page(work_b)
+        self.assertEqual(self.record(migrated, "Legacy"), {"archived": False, "archives": 0, "routes": [person]})
+        self.assertTrue(self.listed(migrated, "Legacy"))
+        self.assertEqual(
+            migrated.evaluate(
+                """() => Object.keys(localStorage).filter((k) =>
+                    k.startsWith('prks.workspace.named.v1:') || k.startsWith('prks.workspace.pending.v1:')).length"""
+            ),
+            0,
+        )
+        self.assertEqual(
+            migrated.evaluate(
+                "async () => (await window.prksReadNamedWorkspace('ws-legacy1')).workspace.tabs[0].title"
+            ),
+            "owed",
+        )
 
 
 if __name__ == "__main__":

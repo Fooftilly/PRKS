@@ -79,9 +79,10 @@ function failed(result: NamedWorkspaceWrite, attempted = ''): string {
   return result.ok ? '' : namedWorkspaceErrorMessage(result.error, attempted)
 }
 
-function saveNew(): void {
-  const result = store.saveCurrent(name.value)
-  nameError.value = failed(result, name.value)
+async function saveNew(): Promise<void> {
+  const attempted = name.value
+  const result = await store.saveCurrent(attempted)
+  nameError.value = failed(result, attempted)
   if (!result.ok) {
     focusField(NAME_ID)
     return
@@ -93,7 +94,7 @@ function saveNew(): void {
 function onNameKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented || event.repeat) return
   event.preventDefault()
-  saveNew()
+  void saveNew()
 }
 
 async function openItem(item: NamedWorkspaceSummary): Promise<void> {
@@ -109,13 +110,13 @@ async function updateItem(item: NamedWorkspaceSummary): Promise<void> {
     danger: false,
   })
   if (!confirmed) return
-  listError.value = failed(store.updateWithCurrent(item.id))
+  listError.value = failed(await store.updateWithCurrent(item.id))
 }
 
 async function renameItem(item: NamedWorkspaceSummary): Promise<void> {
   const next = await window.prksPromptTextDialog?.({ title: 'Rename workspace', defaultValue: item.name, okLabel: 'Rename' })
   if (next == null || next === item.name) return
-  listError.value = failed(store.rename(item.id, next), next)
+  listError.value = failed(await store.rename(item.id, next), next)
 }
 
 async function duplicateItem(item: NamedWorkspaceSummary): Promise<void> {
@@ -125,11 +126,11 @@ async function duplicateItem(item: NamedWorkspaceSummary): Promise<void> {
   )
   const next = await window.prksPromptTextDialog?.({ title: 'Duplicate workspace', defaultValue: suggested, okLabel: 'Duplicate' })
   if (next == null) return
-  listError.value = failed(store.duplicate(item.id, next), next)
+  listError.value = failed(await store.duplicate(item.id, next), next)
 }
 
 async function setArchived(item: NamedWorkspaceSummary, archived: boolean): Promise<void> {
-  listError.value = failed(store.setArchived(item.id, archived))
+  listError.value = failed(await store.setArchived(item.id, archived))
   // The row and its focused button moved to the other list.
   await nextTick()
   focusField(NAME_ID)
@@ -142,7 +143,7 @@ async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
     confirmLabel: 'Delete workspace',
   })
   if (!confirmed) return
-  listError.value = failed(store.remove(item.id))
+  listError.value = failed(await store.remove(item.id))
   // The row and its focused button are gone.
   await nextTick()
   focusField(NAME_ID)

@@ -2,6 +2,7 @@
  * Named workspaces: saving, switching and managing the layouts that
  * `workspace-persistence.js` stores. Storage and the live workspace stay
  * classic; this module decides what a switch opens and what it reports.
+ * Every storage call is asynchronous; only the list is the page's cached copy.
  */
 import {
   MAX_WORKSPACE_NAME_LENGTH,
@@ -38,33 +39,33 @@ export type NamedWorkspaceWrite =
 
 export interface NamedWorkspaceStore {
   list(): NamedWorkspaceSummary[]
-  read(id: string): NamedWorkspace | null
-  saveCurrent(name: string): NamedWorkspaceWrite
-  updateWithCurrent(id: string): NamedWorkspaceWrite
-  rename(id: string, name: string): NamedWorkspaceWrite
-  duplicate(id: string, name: string): NamedWorkspaceWrite
-  remove(id: string): NamedWorkspaceWrite
-  setArchived(id: string, archived: boolean): NamedWorkspaceWrite
+  read(id: string): Promise<NamedWorkspace | null>
+  saveCurrent(name: string): Promise<NamedWorkspaceWrite>
+  updateWithCurrent(id: string): Promise<NamedWorkspaceWrite>
+  rename(id: string, name: string): Promise<NamedWorkspaceWrite>
+  duplicate(id: string, name: string): Promise<NamedWorkspaceWrite>
+  remove(id: string): Promise<NamedWorkspaceWrite>
+  setArchived(id: string, archived: boolean): Promise<NamedWorkspaceWrite>
   subscribe(listener: () => void): () => void
 }
 
 export interface SwitchDeps {
-  readonly read: (id: string) => NamedWorkspace | null
-  /** Writes a layout still owed to the workspace, such as another tab's failed save; false when it could not be written. */
-  readonly settleOwed: (id: string) => boolean
+  readonly read: (id: string) => Promise<NamedWorkspace | null>
+  /** Writes changes still owed to the workspace, such as one a closed tab left; false when one could not be written. */
+  readonly settleOwed: (id: string) => Promise<boolean>
   readonly missingRoutes: (routes: string[]) => Promise<string[]>
   /**
    * `current` turns false once a later switch starts; the layout must not commit after that.
    * `committed` runs when the new layout replaces the old one, which can be well before routes render.
    */
-  readonly apply: (layout: PersistedWorkspace, current: () => boolean, committed: () => void) => Promise<boolean>
+  readonly apply: (layout: PersistedWorkspace, current: () => Promise<boolean>, committed: () => void) => Promise<boolean>
   readonly notice: (message: string) => void
   readonly activeId: () => string | null
   /**
    * Pending changes go to the previous active workspace first; false, with nothing changed, when they could not be saved.
    * `restore` relinks the workspace unlinked last only while it is unchanged by archiving; otherwise it links none.
    */
-  readonly setActive: (id: string | null, restore?: boolean) => boolean
+  readonly setActive: (id: string | null, restore?: boolean) => Promise<boolean>
 }
 
 export type SwitchOutcome =
@@ -73,18 +74,21 @@ export type SwitchOutcome =
 
 const UNAVAILABLE: NamedWorkspaceWrite = { ok: false, error: 'unavailable' }
 
+async function written(result: Promise<NamedWorkspaceWrite> | undefined): Promise<NamedWorkspaceWrite> {
+  return (await result) ?? UNAVAILABLE
+}
+
 export function browserNamedWorkspaceStore(): NamedWorkspaceStore {
   return {
     list: () => window.prksListNamedWorkspaces?.() ?? [],
-    read: (id) => window.prksReadNamedWorkspace?.(id) ?? null,
-    saveCurrent: (name) =>
-      window.prksSaveNamedWorkspace?.(name, window.prksWorkspaceSnapshot?.() ?? null) ?? UNAVAILABLE,
+    read: async (id) => (await window.prksReadNamedWorkspace?.(id)) ?? null,
+    saveCurrent: (name) => written(window.prksSaveNamedWorkspace?.(name, window.prksWorkspaceSnapshot?.() ?? null)),
     updateWithCurrent: (id) =>
-      window.prksSaveNamedWorkspace?.('', window.prksWorkspaceSnapshot?.() ?? null, { id }) ?? UNAVAILABLE,
-    rename: (id, name) => window.prksRenameNamedWorkspace?.(id, name) ?? UNAVAILABLE,
-    duplicate: (id, name) => window.prksDuplicateNamedWorkspace?.(id, name) ?? UNAVAILABLE,
-    remove: (id) => window.prksDeleteNamedWorkspace?.(id) ?? UNAVAILABLE,
-    setArchived: (id, archived) => window.prksSetNamedWorkspaceArchived?.(id, archived) ?? UNAVAILABLE,
+      written(window.prksSaveNamedWorkspace?.('', window.prksWorkspaceSnapshot?.() ?? null, { id })),
+    rename: (id, name) => written(window.prksRenameNamedWorkspace?.(id, name)),
+    duplicate: (id, name) => written(window.prksDuplicateNamedWorkspace?.(id, name)),
+    remove: (id) => written(window.prksDeleteNamedWorkspace?.(id)),
+    setArchived: (id, archived) => written(window.prksSetNamedWorkspaceArchived?.(id, archived)),
     subscribe: (listener) => window.prksSubscribeNamedWorkspaces?.(listener) ?? (() => {}),
   }
 }
@@ -109,12 +113,12 @@ export async function missingSavedViewRoutes(routes: readonly string[], get: Sav
 
 export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => savedViewRecords().get(viewId)): SwitchDeps {
   return {
-    read: (id) => {
+    read: async (id) => {
       // A pending change to the open workspace must land before its stored layout is read and reapplied.
-      window.prksFlushWorkspacePersistence?.()
-      return window.prksReadNamedWorkspace?.(id) ?? null
+      await window.prksFlushWorkspacePersistence?.()
+      return (await window.prksReadNamedWorkspace?.(id)) ?? null
     },
-    settleOwed: (id) => window.prksSettleNamedWorkspace?.(id) ?? true,
+    settleOwed: async (id) => (await window.prksSettleNamedWorkspace?.(id)) ?? true,
     missingRoutes: async (routes) => {
       const [records, views] = await Promise.all([
         window.prksWorkspaceMissingRoutes?.(routes) ?? [],
@@ -126,7 +130,8 @@ export function browserSwitchDeps(getSavedView: SavedViewGet = (viewId) => saved
       (await window.prksWorkspaceApplyLayout?.(layout, current, committed)) === true,
     notice: (message) => window.prksWorkspaceNotice?.(message),
     activeId: () => window.prksActiveNamedWorkspaceId?.() ?? null,
-    setActive: (id, restore) => window.prksSetActiveNamedWorkspace?.(id, restore ? { restore } : undefined) ?? true,
+    setActive: async (id, restore) =>
+      (await window.prksSetActiveNamedWorkspace?.(id, restore ? { restore } : undefined)) ?? true,
   }
 }
 
@@ -181,22 +186,23 @@ let pendingTarget: string | null = null
 let activeBeforeSwitch: string | null | undefined
 
 /** Only the latest switch settles the link: to its workspace, or back to the one before. */
-function settleActive(deps: SwitchDeps, id?: string): void {
+async function settleActive(deps: SwitchDeps, id?: string): Promise<void> {
   if (activeBeforeSwitch === undefined) return
-  if (id) deps.setActive(id)
-  else deps.setActive(activeBeforeSwitch, true)
+  const before = activeBeforeSwitch
   activeBeforeSwitch = undefined
+  if (id) await deps.setActive(id)
+  else await deps.setActive(before, true)
 }
 
-function refuseArchived(record: NamedWorkspace, deps: SwitchDeps): SwitchOutcome {
+async function refuseArchived(record: NamedWorkspace, deps: SwitchDeps): Promise<SwitchOutcome> {
   deps.notice(`Workspace “${record.name}” is archived. Restore it to open it.`)
-  settleActive(deps)
+  await settleActive(deps)
   return { status: 'cancelled' }
 }
 
 /** True while the stored record still holds the layout a switch checked and is about to open. */
-function stillSaved(record: NamedWorkspace, deps: SwitchDeps): boolean {
-  const now = deps.read(record.id)
+async function stillSaved(record: NamedWorkspace, deps: SwitchDeps): Promise<boolean> {
+  const now = await deps.read(record.id)
   return !!now && !now.archived && JSON.stringify(now.workspace) === JSON.stringify(record.workspace)
 }
 
@@ -206,14 +212,14 @@ async function checkRecord(
   run: number,
   deps: SwitchDeps,
 ): Promise<{ readonly record: NamedWorkspace; readonly missing: Set<string> } | SwitchOutcome> {
-  // Another tab's failed save may hold a newer layout of this workspace than its record.
-  if (!deps.settleOwed(id)) {
-    const name = deps.read(id)?.name
+  // A tab that closed before its change was saved may have left a newer layout of this workspace than its record.
+  if (!(await deps.settleOwed(id))) {
+    const name = (await deps.read(id))?.name
     deps.notice(`${name ? `“${name}”` : 'The workspace'} was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
-    settleActive(deps)
+    await settleActive(deps)
     return { status: 'unsaved' }
   }
-  let record = deps.read(id)
+  let record = await deps.read(id)
   for (let attempt = 0; record && attempt < 3; attempt += 1) {
     if (record.archived) return refuseArchived(record, deps)
     const checked = JSON.stringify(record.workspace)
@@ -228,18 +234,19 @@ async function checkRecord(
       deps.notice(`Workspace “${record.name}” is already open.`)
       return { status: 'already-open' }
     }
-    const reread = deps.read(id)
+    const reread = await deps.read(id)
+    if (run !== latestSwitch) return { status: 'superseded' }
     if (reread && !reread.archived && JSON.stringify(reread.workspace) === checked) return { record: reread, missing }
     record = reread
   }
   if (record?.archived) return refuseArchived(record, deps)
   if (!record) {
     deps.notice('This workspace can’t be opened: it is damaged or was saved by another version of PRKS.')
-    settleActive(deps)
+    await settleActive(deps)
     return { status: 'unreadable' }
   }
   deps.notice(`Workspace “${record.name}” was not opened: it kept changing. Try again.`)
-  settleActive(deps)
+  await settleActive(deps)
   return { status: 'cancelled' }
 }
 
@@ -254,7 +261,7 @@ export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = brow
   if (activeBeforeSwitch === undefined && deps.activeId() === id) {
     latestSwitch += 1
     pendingTarget = null
-    const open = deps.read(id)
+    const open = await deps.read(id)
     deps.notice(open ? `Workspace “${open.name}” is already open.` : 'This workspace is already open.')
     return { status: 'already-open' }
   }
@@ -277,30 +284,33 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
   const next = withoutPersistedTabs(layout, new Set(dropped.map((tab) => tab.id)))
   if (!next) {
     deps.notice(`Workspace “${record.name}” was not opened: every item in it was deleted.`)
-    settleActive(deps)
+    await settleActive(deps)
     return { status: 'nothing-left' }
   }
   const current = () => run === latestSwitch
   let unsettled = false
-  // Another tab may save the workspace, or fail to, during a leave prompt; adopting the older layout would later overwrite it.
-  const committable = () => {
+  // Another tab may save the workspace, or leave it a change, during a leave prompt; adopting the older layout would later overwrite it.
+  const committable = async (): Promise<boolean> => {
     if (!current()) return false
-    unsettled = !deps.settleOwed(record.id)
-    return !unsettled && stillSaved(record, deps)
+    unsettled = !(await deps.settleOwed(record.id))
+    return !unsettled && current() && (await stillSaved(record, deps)) && current()
   }
-  const before = activeBeforeSwitch === undefined ? deps.activeId() : activeBeforeSwitch
+  const first = activeBeforeSwitch === undefined
+  const before = first ? deps.activeId() : activeBeforeSwitch
+  activeBeforeSwitch = before
   // Nothing may autosave into either workspace while the layout is replaced.
-  if (!deps.setActive(null)) {
+  if (!(await deps.setActive(null))) {
+    if (first && current()) activeBeforeSwitch = undefined
     deps.notice(`“${record.name}” was not opened: changes to the open workspace could not be saved. The browser’s local storage may be full.`)
     return { status: 'unsaved' }
   }
-  activeBeforeSwitch = before
-  const applied = await deps.apply(next, committable, () => settleActive(deps, record.id))
   if (!current()) return { status: 'superseded' }
-  settleActive(deps, applied ? record.id : undefined)
+  const applied = await deps.apply(next, committable, () => void settleActive(deps, record.id))
+  if (!current()) return { status: 'superseded' }
+  await settleActive(deps, applied ? record.id : undefined)
   if (!applied && unsettled) {
     deps.notice(`“${record.name}” was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
-  } else if (!applied && !stillSaved(record, deps)) {
+  } else if (!applied && !(await stillSaved(record, deps))) {
     deps.notice(`Workspace “${record.name}” changed in another tab while it was opening. Open it again.`)
   }
   if (!applied) return { status: 'cancelled' }
