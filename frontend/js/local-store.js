@@ -860,33 +860,261 @@
         return value !== 1n && !within(PORTRAIT_IPV6.siteLocal);
     }
 
-    /* Python's "idna" codec: no empty label but the last, and every label
-     * under 64 characters once in ASCII. */
+    /* RFC 3454 tables as Python's stringprep holds them (Unicode 3.2), so the
+     * store encodes a host exactly as Python's "idna" codec does. Range lists
+     * hold base-36 gap-from-previous-end, then "+length". */
+    const IDNA_TABLES = Object.freeze({
+        unassigned: 'f5,j+r,2n+1,1s+g,29+f,h+3,3+3,2+2,2+4,8,2,l,19,14+8,3s,20,13+1,3+5,h+w,13+1,8,14,3+5,i,o,b+a,s+4,6+m' +
+            ',2+d,2+2,2,r+4,n+9,3z+1,g,f,v+2,s+1g,1f+9a,4,1i+1,j+1,6+2,q+f,4,9+1,3+1,n,8,2+2,5+1,2,8+1,3+1,4+8,2+' +
+            '3,3,6+1,m+6,2+1,7+3,3+1,n,8,3,3,3+1,2,6+3,3+1,4+a,5,2+6,g+b,4,8,2,4,n,8,3,6+1,b,4,4+1,2+e,2+4,b+g,4,' +
+            '9+1,3+1,n,8,3+1,5+1,9+2,3+1,4+7,3+3,3,4+3,c+g,3,7+2,4,5+2,3,2,3+2,3+2,4+2,9,4+3,6+2,4,5+8,2+e,d+d,4,' +
+            '9,4,o,b,6+3,8,4,5+6,3+8,3+3,b+h,3,9,4,o,b,6+3,8,4,5+6,3+6,2,3+3,b+h,3,9,4,o,h+3,7+1,4,5+8,2+7,3+3,b+' +
+            'h,3,j+2,p,a,2+1,8+2,2+3,7,2,9+h,4+b,1n+3,u+10,3,2+1,3,2+1,2+5,5,8,4,2,2+1,3,e,4+1,6,2,7+1,b+1,3+x,21' +
+            ',z+5,s+3,9,11,g+1,2+1b,z,6,3,8+2,5+5,r+1x,13+9,16+1,2+3,2j+4,1x+4,2b+5,8,1s,2,5+1,8,2,5+1,14,2,5+1,w' +
+            ',2,5+1,8,2,5+1,8,8,o,w,2,5+1,8,14,k+5,t+y,2e+b,hj+8,u+2,2a+e,e,8+a,o+8,l+b,e,4,3+b,2m+2,b+l,g,b+5,2h' +
+            '+7,17+11x,4d+3,2j+5,n+1,7+1,13+1,7+1,9,2,2,2,w+1,1i,g,f+1,7,k+1,4,a,2c+3,2+6,6+5,9+1,s+g,j+t,s+k,1o+' +
+            '1,g+6,1e+b,g0+1c,14+o,c+k,4g,7p+1,3,2u+1,b+3a,5,5+1,t,10,2,5+2,2,8+1,1h+2,p,f+g,t+3,lt+ov,r,2i+b,5z+' +
+            'p,d+3,1t,2f+1,2w+4,15+3,2n,15+1j,1a+2,11+c,18+2,26+3,1c,3c+3,2s+1,w,52v+21,g4n+2h,we+2,1k+1fc,8md+2j' +
+            ',6r3+1,1o+44,8+b,6+4,r,6,2,3,3,31+w,a6+f,1t+1,1j+7,1a+2,h+f,5+b,o+1,b,k,5+3,6,3s+1,2,5b+2,7+1,7+1,7+' +
+            '1,4+2,8,8+9,8+lb,w,5+b,s+50,13+1,13+148h,6v+9,14+2,51+f5,2e,20,3+1,2+1,3+1,5,d,2,5,3,1u,5+1,9,8,t,5,' +
+            '6,2+2,8,9f+3,83+3,1f+7wd,wyi+g14,f3+15r,3+1ekd,3+1ekd,3+1ekd,3+1ekd,3+1ekd,3+1ekd,3+1ekd,3+1ekd,3+1e' +
+            'kd,3+1ekd,3+1ekd,3,2+t,2p+1egt',
+        nothing: '4t,iq,43b,5+2,1ku+2,2b,17s0+f,6o',
+        prohibited: '3k+w,io+1,po,1e,31t,b2,1ki+f,p+7,1c+4,7+5,329+b,5,x6o+6in,y9+v,7k,6y+6,15dg+7,96s+1,1ekf+1,1ekf+1,1e' +
+            'kf+1,1ekf+1,1ekf+1,1ekf+1,1ekf+1,1ekf+1,1ekf+1,1ekf+1,1ekf+1,1ekf+1,2,v+2n,1egv+2t4x',
+        randAL: '14u,2,3,d+q,6+4,13,4,2+p,6+a,z+2,2+2s,8,8+1,k+4,2+d,3,2+q,2c+11,c,4ta,179q,2+9,2+c,2+4,2,2+1,2+1,2+2' +
+            'z,y+a2,j+1r,3+1h,15+c,38+4,2+3q',
+        leftToRight: '1t+p,7+p,1c,b,5,6+m,2+u,2+88,2+h,t+2l,3+8,3+6,f+1,f+4,a,3w,c,2+2,2,2+j,2+17,2+11,b+3m,8+1w,2+11,3+1,' +
+            '7+f,y+11,3+6,2+12,2,oq,2+1g,4+3,9+3,4,8+9,3+c,i+1,2+7,3+1,3+l,2+6,2,4+3,5+2,7+1,3+1,b,5+1,2+2,5+b,3+' +
+            '6,b+5,5+1,3+l,2+6,2+1,2+1,2+1,5+2,p+3,2,8+9,3+2,f,2+6,2,2+2,2+l,2+6,2+1,2+4,4+3,9,2+1,4,g,6+9,j+1,2+' +
+            '7,3+1,3+l,2+6,2+1,3+3,4+1,2,7+1,3+1,b,5+1,2+2,5+a,j,2+5,4+2,2+3,4+1,2,2+1,4+1,4+2,4+7,2+2,5+1,2+1,4+' +
+            '2,2+2,b,g+b,f+2,2+7,2+2,2+m,2+9,2+4,8+3,s+1,5+9,j+1,2+7,2+2,2+m,2+9,2+4,5,2+4,3+1,2+1,a+1,8,2+1,5+9,' +
+            'j+1,2+7,2+2,2+m,2+f,5+2,6+2,2+2,b,9+1,5+9,j+1,2+h,4+n,2+8,2,3+6,9+2,7+7,j+2,d+1b,2+1,d+6,9+c,12+1,2,' +
+            '3+1,2,3,7+3,2+6,2+2,2,2,3+1,2+3,2+1,a,3+4,2,a+9,3+1,z+n,3+q,2,2,6+9,2+x,l,6,3+3,1f+7,2+5,3,1d+x,2+4,' +
+            '2+1,2,5,7,8+n,21+11,b+14,3,5+2h,6+1v,6+29,7+6,2+1q,2,2+3,3+6,2,2+3,3+12,2,2+3,3+u,2,2+3,3+6,2,2+3,3+' +
+            '6,2+6,2+m,2+u,2,2+3,3+6,2+12,2+i,7+r,10+2c,d+hh,b+p,6+28,g+c,2+3,f+h,4+1,a+h,f+c,2+2,g+1i,8+7,2+1,c+' +
+            '6,2,4+9,13+9,7+2f,9+14,120+4b,5+2h,7+l,3+5,3+11,3+5,3+7,2,2,2,2+u,3+1g,2+6,2,4+2,2+6,4+3,3+5,5+c,6+2' +
+            ',2+6,i,2r,e,3n,5,3+9,2,4+4,7,2,2,2+3,2+2,2+6,4+2,6+4,n+z,c3+1w,r,7b+25,270+2,q+8,8+4,3+4,5+2d,7+2,2+' +
+            '2h,2+3,6+13,5+2l,2+13,1l+18,4+z,t+r,4+1d,g+b,5+1a,2+3a,5+2q,3+u,2+52t,23+g4l,2j+wc,1h0+8mb,2l+6r1,3+' +
+            '1m,46+6,d+4,sq+p,7+p,c+2g,4+5,3+5,3+5,3+2,mc+u,2+3,d+q,52+11,3+11,148j+6t,b+12,4+1o,4+8,h+1,8+t,5+1b' +
+            ',f7+2c,2+1y,2+1,3,3+1,3+3,2+b,2,2+3,2+1,2+1s,2+3,3+7,2+6,2+r,2+3,2+4,2,4+6,2+9d,5+81,7xz+wye,g16+f1,' +
+            'gvz7+1ekd,3+1ekd',
+        /* Case folds (table B.2) that differ from toLowerCase. */
+        folds: '51:qk,67:37.37,95:jg.32,an:37,ds:2y.lo,n9:qh,oq:w.qh,pc:qh.lk.ld,q8:qt.lk.ld,qq:qr,r4:qa,r5:qg,r6:qt' +
+            ',r7:r1,r8:qz,r9:qu,ra:qo,s0:qi,s1:qp,s2:qr,s5:qd,13b:12d.136,61i:2w.mp,61j:38.lk,61k:3b.lm,61l:3d.lm' +
+            ',61m:2p.ji,61n:601,66o:qt.lv,66q:qt.lv.lc,66s:qt.lv.ld,66u:qt.lv.n6,680:64g.qh,681:64h.qh,682:64i.qh' +
+            ',683:64j.qh,684:64k.qh,685:64l.qh,686:64m.qh,687:64n.qh,688:64g.qh,689:64h.qh,68a:64i.qh,68b:64j.qh,' +
+            '68c:64k.qh,68d:64l.qh,68e:64m.qh,68f:64n.qh,68g:65c.qh,68h:65d.qh,68i:65e.qh,68j:65f.qh,68k:65g.qh,6' +
+            '8l:65h.qh,68m:65i.qh,68n:65j.qh,68o:65c.qh,68p:65d.qh,68q:65e.qh,68r:65f.qh,68s:65g.qh,68t:65h.qh,68' +
+            'u:65i.qh,68v:65j.qh,68w:674.qh,68x:675.qh,68y:676.qh,68z:677.qh,690:678.qh,691:679.qh,692:67a.qh,693' +
+            ':67b.qh,694:674.qh,695:675.qh,696:676.qh,697:677.qh,698:678.qh,699:679.qh,69a:67a.qh,69b:67b.qh,69e:' +
+            '67k.qh,69f:q9.qh,69g:q4.qh,69i:q9.n6,69j:q9.n6.qh,69o:q9.qh,69q:qh,69u:67o.qh,69v:qf.qh,69w:q6.qh,69' +
+            'y:qf.n6,69z:qf.n6.qh,6a4:qf.qh,6aa:qh.lk.lc,6ab:qh.lk.ld,6ae:qh.n6,6af:qh.lk.n6,6aq:qt.lk.lc,6ar:qt.' +
+            'lk.ld,6as:qp.lv,6au:qt.n6,6av:qt.lk.n6,6b6:67w.qh,6b7:qx.qh,6b8:r2.qh,6ba:qx.n6,6bb:qx.n6.qh,6bg:qx.' +
+            'qh,6g8:36.37,6iq:2r,6ir:4w.2r,6iv:gr,6ix:4w.2u,6iz:2w,6j0:2w,6j1:2w,6j4:2x,6j5:2x,6j6:30,6j9:32,6ja:' +
+            '32.33,6jd:34,6je:35,6jf:36,6jg:36,6jh:36,6jk:37.31,6jl:38.2t.30,6jm:38.31,6jo:3e,6js:3e,6jw:2q,6jx:2' +
+            'r,6k0:2t,6k1:2u,6k3:31,6ke:qb,6kf:qo,6kl:2s,a5t:2w.34.2p,a5v:2p.39,a5x:33.3a,a68:34.2p,a69:32.2p,a6a' +
+            ':qk.2p,a6b:31.2p,a6c:2z.2p,a6d:2z.2q,a6e:31.2q,a6f:2v.2q,a6i:34.2u,a6j:32.2u,a6k:qk.2u,a6o:2w.3e,a6p' +
+            ':2z.2w.3e,a6q:31.2w.3e,a6r:2v.2w.3e,a6s:38.2w.3e,a7d:34.2p,a7e:2z.34.2p,a7f:31.34.2p,a7g:2v.34.2p,a7' +
+            'o:34.3a,a7p:32.3a,a7q:qk.3a,a7r:31.3a,a7s:2z.3a,a7t:31.3a,a7u:34.3b,a7v:32.3b,a7w:qk.3b,a7x:31.3b,a7' +
+            'y:2z.3b,a7z:31.3b,a80:2z.qx,a81:31.qx,a83:2q.35,a86:2r.6qd.2z.2v,a87:2r.33.1a,a88:2s.2q,a89:2v.3d,a8' +
+            'b:2w.34,a8d:2z.2z,a8e:2z.31,a8n:34.2w,a8p:34.34.31,a8q:34.36,a8s:37.3a,a8t:3b.2q,1dkw:2u.2u,1dkx:2u.' +
+            '2x,1dky:2u.30,1dkz:2u.2u.2x,1dl0:2u.2u.30,1dl1:37.38,1dl2:37.38,1dlf:12s.12u,1dlg:12s.12d,1dlh:12s.1' +
+            '2j,1dli:132.12u,1dlj:12s.12l,2kg0:2p,2kg1:2q,2kg2:2r,2kg3:2s,2kg4:2t,2kg5:2u,2kg6:2v,2kg7:2w,2kg8:2x' +
+            ',2kg9:2y,2kga:2z,2kgb:30,2kgc:31,2kgd:32,2kge:33,2kgf:34,2kgg:35,2kgh:36,2kgi:37,2kgj:38,2kgk:39,2kg' +
+            'l:3a,2kgm:3b,2kgn:3c,2kgo:3d,2kgp:3e,2khg:2p,2khh:2q,2khi:2r,2khj:2s,2khk:2t,2khl:2u,2khm:2v,2khn:2w' +
+            ',2kho:2x,2khp:2y,2khq:2z,2khr:30,2khs:31,2kht:32,2khu:33,2khv:34,2khw:35,2khx:36,2khy:37,2khz:38,2ki' +
+            '0:39,2ki1:3a,2ki2:3b,2ki3:3c,2ki4:3d,2ki5:3e,2kiw:2p,2kix:2q,2kiy:2r,2kiz:2s,2kj0:2t,2kj1:2u,2kj2:2v' +
+            ',2kj3:2w,2kj4:2x,2kj5:2y,2kj6:2z,2kj7:30,2kj8:31,2kj9:32,2kja:33,2kjb:34,2kjc:35,2kjd:36,2kje:37,2kj' +
+            'f:38,2kjg:39,2kjh:3a,2kji:3b,2kjj:3c,2kjk:3d,2kjl:3e,2kkc:2p,2kke:2r,2kkf:2s,2kki:2v,2kkl:2y,2kkm:2z' +
+            ',2kkp:32,2kkq:33,2kkr:34,2kks:35,2kku:37,2kkv:38,2kkw:39,2kkx:3a,2kky:3b,2kkz:3c,2kl0:3d,2kl1:3e,2kl' +
+            's:2p,2klt:2q,2klu:2r,2klv:2s,2klw:2t,2klx:2u,2kly:2v,2klz:2w,2km0:2x,2km1:2y,2km2:2z,2km3:30,2km4:31' +
+            ',2km5:32,2km6:33,2km7:34,2km8:35,2km9:36,2kma:37,2kmb:38,2kmc:39,2kmd:3a,2kme:3b,2kmf:3c,2kmg:3d,2km' +
+            'h:3e,2kn8:2p,2kn9:2q,2knb:2s,2knc:2t,2knd:2u,2kne:2v,2knh:2y,2kni:2z,2knj:30,2knk:31,2knl:32,2knm:33' +
+            ',2knn:34,2kno:35,2knq:37,2knr:38,2kns:39,2knt:3a,2knu:3b,2knv:3c,2knw:3d,2koo:2p,2kop:2q,2kor:2s,2ko' +
+            's:2t,2kot:2u,2kou:2v,2kow:2x,2kox:2y,2koy:2z,2koz:30,2kp0:31,2kp2:33,2kp6:37,2kp7:38,2kp8:39,2kp9:3a' +
+            ',2kpa:3b,2kpb:3c,2kpc:3d,2kq4:2p,2kq5:2q,2kq6:2r,2kq7:2s,2kq8:2t,2kq9:2u,2kqa:2v,2kqb:2w,2kqc:2x,2kq' +
+            'd:2y,2kqe:2z,2kqf:30,2kqg:31,2kqh:32,2kqi:33,2kqj:34,2kqk:35,2kql:36,2kqm:37,2kqn:38,2kqo:39,2kqp:3a' +
+            ',2kqq:3b,2kqr:3c,2kqs:3d,2kqt:3e,2krk:2p,2krl:2q,2krm:2r,2krn:2s,2kro:2t,2krp:2u,2krq:2v,2krr:2w,2kr' +
+            's:2x,2krt:2y,2kru:2z,2krv:30,2krw:31,2krx:32,2kry:33,2krz:34,2ks0:35,2ks1:36,2ks2:37,2ks3:38,2ks4:39' +
+            ',2ks5:3a,2ks6:3b,2ks7:3c,2ks8:3d,2ks9:3e,2kt0:2p,2kt1:2q,2kt2:2r,2kt3:2s,2kt4:2t,2kt5:2u,2kt6:2v,2kt' +
+            '7:2w,2kt8:2x,2kt9:2y,2kta:2z,2ktb:30,2ktc:31,2ktd:32,2kte:33,2ktf:34,2ktg:35,2kth:36,2kti:37,2ktj:38' +
+            ',2ktk:39,2ktl:3a,2ktm:3b,2ktn:3c,2kto:3d,2ktp:3e,2kug:2p,2kuh:2q,2kui:2r,2kuj:2s,2kuk:2t,2kul:2u,2ku' +
+            'm:2v,2kun:2w,2kuo:2x,2kup:2y,2kuq:2z,2kur:30,2kus:31,2kut:32,2kuu:33,2kuv:34,2kuw:35,2kux:36,2kuy:37' +
+            ',2kuz:38,2kv0:39,2kv1:3a,2kv2:3b,2kv3:3c,2kv4:3d,2kv5:3e,2kvw:2p,2kvx:2q,2kvy:2r,2kvz:2s,2kw0:2t,2kw' +
+            '1:2u,2kw2:2v,2kw3:2w,2kw4:2x,2kw5:2y,2kw6:2z,2kw7:30,2kw8:31,2kw9:32,2kwa:33,2kwb:34,2kwc:35,2kwd:36' +
+            ',2kwe:37,2kwf:38,2kwg:39,2kwh:3a,2kwi:3b,2kwj:3c,2kwk:3d,2kwl:3e,2kxc:2p,2kxd:2q,2kxe:2r,2kxf:2s,2kx' +
+            'g:2t,2kxh:2u,2kxi:2v,2kxj:2w,2kxk:2x,2kxl:2y,2kxm:2z,2kxn:30,2kxo:31,2kxp:32,2kxq:33,2kxr:34,2kxs:35' +
+            ',2kxt:36,2kxu:37,2kxv:38,2kxw:39,2kxx:3a,2kxy:3b,2kxz:3c,2ky0:3d,2ky1:3e,2kyw:q9,2kyx:qa,2kyy:qb,2ky' +
+            'z:qc,2kz0:qd,2kz1:qe,2kz2:qf,2kz3:qg,2kz4:qh,2kz5:qi,2kz6:qj,2kz7:qk,2kz8:ql,2kz9:qm,2kza:qn,2kzb:qo' +
+            ',2kzc:qp,2kzd:qg,2kze:qr,2kzf:qs,2kzg:qt,2kzh:qu,2kzi:qv,2kzj:qw,2kzk:qx,2l03:qr,2l0i:q9,2l0j:qa,2l0' +
+            'k:qb,2l0l:qc,2l0m:qd,2l0n:qe,2l0o:qf,2l0p:qg,2l0q:qh,2l0r:qi,2l0s:qj,2l0t:qk,2l0u:ql,2l0v:qm,2l0w:qn' +
+            ',2l0x:qo,2l0y:qp,2l0z:qg,2l10:qr,2l11:qs,2l12:qt,2l13:qu,2l14:qv,2l15:qw,2l16:qx,2l1p:qr,2l24:q9,2l2' +
+            '5:qa,2l26:qb,2l27:qc,2l28:qd,2l29:qe,2l2a:qf,2l2b:qg,2l2c:qh,2l2d:qi,2l2e:qj,2l2f:qk,2l2g:ql,2l2h:qm' +
+            ',2l2i:qn,2l2j:qo,2l2k:qp,2l2l:qg,2l2m:qr,2l2n:qs,2l2o:qt,2l2p:qu,2l2q:qv,2l2r:qw,2l2s:qx,2l3b:qr,2l3' +
+            'q:q9,2l3r:qa,2l3s:qb,2l3t:qc,2l3u:qd,2l3v:qe,2l3w:qf,2l3x:qg,2l3y:qh,2l3z:qi,2l40:qj,2l41:qk,2l42:ql' +
+            ',2l43:qm,2l44:qn,2l45:qo,2l46:qp,2l47:qg,2l48:qr,2l49:qs,2l4a:qt,2l4b:qu,2l4c:qv,2l4d:qw,2l4e:qx,2l4' +
+            'x:qr,2l5c:q9,2l5d:qa,2l5e:qb,2l5f:qc,2l5g:qd,2l5h:qe,2l5i:qf,2l5j:qg,2l5k:qh,2l5l:qi,2l5m:qj,2l5n:qk' +
+            ',2l5o:ql,2l5p:qm,2l5q:qn,2l5r:qo,2l5s:qp,2l5t:qg,2l5u:qr,2l5v:qs,2l5w:qt,2l5x:qu,2l5y:qv,2l5z:qw,2l6' +
+            '0:qx,2l6j:qr',
+        /* Unicode 3.2 compatibility decompositions that later versions corrected. */
+        nfkc32: '467c:2wyy,467o:isz,46cf:dd7,46e7:o8e,46gv:f9z',
+    });
+
+    function idnaRanges(text) {
+        let end = 0;
+        return text.split(',').map(function (part) {
+            const [gap, span] = part.split('+');
+            const lo = end + Number.parseInt(gap, 36);
+            end = lo + (span ? Number.parseInt(span, 36) : 0);
+            return [lo, end];
+        });
+    }
+
+    function idnaMap(text) {
+        return new Map(text.split(',').map(function (part) {
+            const [from, to] = part.split(':');
+            return [Number.parseInt(from, 36), String.fromCodePoint(...to.split('.').map(cp => Number.parseInt(cp, 36)))];
+        }));
+    }
+
+    let idnaData = null;
+    function idna() {
+        if (!idnaData) {
+            idnaData = {
+                unassigned: idnaRanges(IDNA_TABLES.unassigned),
+                nothing: idnaRanges(IDNA_TABLES.nothing),
+                prohibited: idnaRanges(IDNA_TABLES.prohibited),
+                randAL: idnaRanges(IDNA_TABLES.randAL),
+                leftToRight: idnaRanges(IDNA_TABLES.leftToRight),
+                folds: idnaMap(IDNA_TABLES.folds),
+                nfkc32: idnaMap(IDNA_TABLES.nfkc32),
+            };
+        }
+        return idnaData;
+    }
+
+    function inIdnaRanges(ranges, cp) {
+        let lo = 0;
+        let hi = ranges.length - 1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (cp < ranges[mid][0]) hi = mid - 1;
+            else if (cp > ranges[mid][1]) lo = mid + 1;
+            else return true;
+        }
+        return false;
+    }
+
+    /* RFC 3491 nameprep, or null for a refused label. NFKC runs on Unicode 3.2
+     * data: a code point unassigned there is a starter that never composes. */
+    function nameprep(label) {
+        const t = idna();
+        let mapped = '';
+        for (const ch of label) {
+            const cp = ch.codePointAt(0);
+            if (inIdnaRanges(t.nothing, cp)) continue;
+            if (t.folds.has(cp)) mapped += t.folds.get(cp);
+            else mapped += inIdnaRanges(t.unassigned, cp) ? ch : ch.toLowerCase();
+        }
+        let prepped = '';
+        let run = '';
+        for (const ch of mapped) {
+            const cp = ch.codePointAt(0);
+            if (inIdnaRanges(t.unassigned, cp)) {
+                prepped += run.normalize('NFKC') + ch;
+                run = '';
+            } else {
+                run += t.nfkc32.get(cp) || ch;
+            }
+        }
+        const chars = Array.from(prepped + run.normalize('NFKC'), ch => ch.codePointAt(0));
+        if (chars.some(cp => inIdnaRanges(t.prohibited, cp))) return null;
+        if (chars.some(cp => inIdnaRanges(t.randAL, cp)) &&
+            (chars.some(cp => inIdnaRanges(t.leftToRight, cp)) ||
+             !inIdnaRanges(t.randAL, chars[0]) || !inIdnaRanges(t.randAL, chars[chars.length - 1]))) return null;
+        return String.fromCodePoint(...chars);
+    }
+
+    /* RFC 3492 encoded length. */
+    function punycodeLength(text) {
+        const cps = Array.from(text, ch => ch.codePointAt(0));
+        const basic = cps.filter(cp => cp < 0x80).length;
+        let length = basic + (basic ? 1 : 0);
+        let n = 0x80;
+        let delta = 0;
+        let bias = 72;
+        let handled = basic;
+        while (handled < cps.length) {
+            const next = Math.min(...cps.filter(cp => cp >= n));
+            delta += (next - n) * (handled + 1);
+            n = next;
+            for (const cp of cps) {
+                if (cp < n) delta += 1;
+                if (cp !== n) continue;
+                let q = delta;
+                for (let k = 36; ; k += 36) {
+                    const threshold = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
+                    length += 1;
+                    if (q < threshold) break;
+                    q = Math.floor((q - threshold) / (36 - threshold));
+                }
+                delta = Math.floor(delta / (handled === basic ? 700 : 2));
+                delta += Math.floor(delta / (handled + 1));
+                let k = 0;
+                while (delta > 455) {
+                    delta = Math.floor(delta / 35);
+                    k += 36;
+                }
+                bias = k + Math.floor(36 * delta / (delta + 38));
+                delta = 0;
+                handled += 1;
+            }
+            delta += 1;
+            n += 1;
+        }
+        return length;
+    }
+
+    function idnaLabelAccepted(label) {
+        if (/^[\x00-\x7f]*$/.test(label)) return label.length > 0 && label.length < 64;
+        const prepped = nameprep(label);
+        if (prepped === null) return false;
+        if (/^[\x00-\x7f]*$/.test(prepped)) return prepped.length > 0 && prepped.length < 64;
+        if (prepped.toLowerCase().startsWith('xn--')) return false;
+        return 4 + punycodeLength(prepped) < 64;
+    }
+
+    /* Python's "idna" codec (IDNA 2003): no empty label but the last. */
     function idnaHostAccepted(host) {
         if (/^[\x00-\x7f]*$/.test(host)) {
             const labels = host.split('.');
             return labels.every((label, i) => label.length < 64 && (label.length > 0 || i === labels.length - 1));
         }
-        const labels = host.split(/[.。．｡]/);
-        if (labels.length > 1 && labels[labels.length - 1] === '') labels.pop();
-        return labels.every(function (label) {
-            if (!label) return false;
-            if (/^[\x00-\x7f]*$/.test(label)) return label.length < 64;
-            let ascii;
-            try { ascii = new URL('https://' + label + '/').host; } catch (_e) { return true; }
-            return ascii.length < 64;
-        });
+        const labels = host.split(/[.\u3002\uff0e\uff61]/);
+        if (labels[labels.length - 1] === '') labels.pop();
+        return labels.every(idnaLabelAccepted);
     }
 
+    /* Python's str.isspace set, which differs from JavaScript's \s. */
+    const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+    const PY_STRIP = new RegExp('^[' + PY_SPACE + ']+|[' + PY_SPACE + ']+$', 'g');
+    const PY_REFUSED = new RegExp('[' + PY_SPACE + '\\x00-\\x1f\\x7f#]');
+
     function portraitUrlAccepted(value) {
-        const text = String(value).trim();
+        const text = String(value).replace(PY_STRIP, '');
         if (!text) return true;
-        if (/[\s\u0000-\u001f\u007f#]/.test(text)) return false;
+        if (PY_REFUSED.test(text)) return false;
         const lower = text.toLowerCase();
         const https = lower.startsWith('https://');
         if (!https && !lower.startsWith('http://')) return false;
         const authority = text.slice(https ? 8 : 7).split(/[/?#]/, 1)[0];
         if (/[@\\]/.test(authority)) return false;
+        if (!/^[\x00-\x7f]*$/.test(authority)) {
+            const bare = authority.replace(/[@:#?]/g, '');
+            const normalized = bare.normalize('NFKC');
+            if (normalized !== bare && /[/?#@:]/.test(normalized)) return false;
+        }
         const open = authority.indexOf('[');
         if ((open === -1) !== (authority.indexOf(']') === -1)) return false;
         let host;

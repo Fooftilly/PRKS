@@ -7,8 +7,11 @@ portrait URL with the server's rule. Both run here on the same URLs.
 import ipaddress
 import json
 import pathlib
+import random
+import stringprep
 import subprocess
 import unittest
+from unicodedata import ucd_3_2_0
 
 from backend.media.person_image import PersonImageUrlError, normalize_person_image_url
 
@@ -16,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _JS = """
 const store = require(process.argv[1] + '/frontend/js/local-store.js');
-const urls = JSON.parse(process.argv[2]);
+const urls = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 process.stdout.write(JSON.stringify({
     accepted: urls.map(url => store.prksServerRuleRefusal('CREATE_PERSON', { image_url: url }) === null),
     networks: store.PRKS_LOCAL_PORTRAIT_NETWORKS,
@@ -51,9 +54,29 @@ URLS = [
 ]
 
 
+# Unicode hosts: Python's urlsplit NFKC check, its str.strip set, and the
+# IDNA 2003 codec (nameprep, bidi, ACE prefix, punycode length).
+URLS += [
+    'https://example\uff1aorg.example/a.jpg', 'https://\u2100.example/a', 'https://a\uff0fb.example/a',
+    'https://' + '\u00df' * 32 + '.de/a', 'https://' + '\u00df' * 31 + '.de/a', 'https://' + '\u00fc' * 56 + '.de/a',
+    'https://' + '\u00fc' * 57 + '.de/a', 'https://b\u00fccher\u3002example/a', 'https://b\u00fccher\uff0eexample\uff61/a',
+    'https://B\u00dcCHER.example/a', 'https://\u0130stanbul.example/a', 'https://\u212aelvin.example/a',
+    'https://\ufb00.example/a', 'https://e\u0301.example/a', 'https://\u2121.example/a', 'https://\u00ad.example/a',
+    'https://a\u00adb.example/a', 'https://xn--b\u00fccher.example/a', 'https://xn--bcher-kva.example/a',
+    'https://\u05d0\u05d1.example/a', 'https://\u05d0a\u05d1.example/a', 'https://\u05d01.example/a',
+    'https://\u0627\u0644\u0639\u0631\u0628\u064a\u0629.example/a', 'https://\u0661\u0662.example/a',
+    'https://\U0001f600.example/a', 'https://a\U0001f600\u0301.example/a', 'https://\ue000.example/a',
+    'https://\u0340.example/a', 'https://\u200b.example/a', 'https://\u2ff0.example/a', 'https://\ufffd.example/a',
+    'https://\uff11.\uff12.\uff13.\uff14/a', 'https://\uff21\uff22.example/a', 'https://\u3002/a',
+    'https://a\u3002\u3002b/a', 'https://\U0002f868.example/a', 'https://\U0002f9bf.example/a',
+    '\ufeffhttps://example.org/a', 'https://example.org/a\ufeff', '\x85https://example.org/a',
+    'https://example.org/a\x85', '\u3000https://example.org/a\u2028', 'https://exa\u200ample.org/a',
+]
+
+
 def store_answers(urls):
-    proc = subprocess.run(['node', '-e', _JS, str(ROOT), json.dumps(urls)],
-                          cwd=ROOT, capture_output=True, text=True, timeout=60)
+    proc = subprocess.run(['node', '-e', _JS, str(ROOT)], input=json.dumps(urls),
+                          cwd=ROOT, capture_output=True, text=True, timeout=120)
     if proc.returncode != 0:
         raise AssertionError(proc.stdout + proc.stderr)
     return json.loads(proc.stdout)
@@ -67,12 +90,48 @@ def server_accepts(url):
     return True
 
 
+def unicode_32_code_points():
+    for cp in range(0x80, 0x110000):
+        if not 0xD800 <= cp <= 0xDFFF and not stringprep.in_table_a1(chr(cp)):
+            yield chr(cp)
+
+
 class PortraitUrlParityTests(unittest.TestCase):
+    def assertSameAnswers(self, urls):
+        store = store_answers(urls)['accepted']
+        differ = [url for url, answer in zip(urls, store) if answer != server_accepts(url)]
+        self.assertEqual(differ[:20], [], '%d of %d URLs differ' % (len(differ), len(urls)))
+
     def test_the_store_and_the_server_agree_on_every_url(self):
         accepted = store_answers(URLS)['accepted']
         for url, store in zip(URLS, accepted):
             with self.subTest(url=url):
                 self.assertEqual(store, server_accepts(url))
+
+    def test_every_unicode_32_character_in_a_host(self):
+        """Each character IDNA 2003 knows, alone and inside a label."""
+        chars = list(unicode_32_code_points())
+        self.assertSameAnswers(['https://' + ch + '.example/a' for ch in chars])
+        composing = [ch for ch in chars if ucd_3_2_0.decomposition(ch) or ucd_3_2_0.combining(ch)]
+        self.assertSameAnswers(['https://a' + ch + '\u0301b.example/a' for ch in composing])
+
+    def test_mixed_labels_near_the_length_limit(self):
+        rng = random.Random(370)
+        pools = [
+            [chr(cp) for cp in range(0x61, 0x7b)] + ['-', '0', '9'],
+            [chr(cp) for cp in range(0xc0, 0x250)],
+            [chr(cp) for cp in range(0x391, 0x3ca)] + [chr(cp) for cp in range(0x410, 0x450)],
+            [chr(cp) for cp in range(0x4e00, 0x4e80)] + [chr(cp) for cp in range(0x3041, 0x3097)],
+            [chr(cp) for cp in range(0x5d0, 0x5eb)] + [chr(cp) for cp in range(0x621, 0x64b)] + ['1', '\u0660'],
+            [chr(cp) for cp in range(0x300, 0x370)] + [chr(cp) for cp in range(0xac00, 0xac40)],
+            [chr(cp) for cp in range(0x10400, 0x10450)] + ['\U0001f600', '\u2121', '\ufb01'],
+        ]
+        urls = []
+        for _ in range(3000):
+            alphabet = sum(rng.sample(pools, rng.randint(1, 3)), [])
+            label = ''.join(rng.choice(alphabet) for _ in range(rng.randint(1, 60)))
+            urls.append('https://' + label + '.example/a')
+        self.assertSameAnswers(urls)
 
     def test_the_store_networks_are_pythons(self):
         networks = store_answers([])['networks']
