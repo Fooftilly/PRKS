@@ -990,9 +990,7 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     /* The editor stays open when a later step fails, and its next Save must
      * replace these edits rather than refuse them as edits from another session. */
     const advanced = window.prksSyncReconcile.advanceEditBase(pinned, edits.changes,
-        (Array.isArray(written) ? written : []).map(op => ({
-            field: op.payload.field, value: op.payload.value, baseRevision: op.base_revision, opId: op.op_id,
-        })));
+        Array.isArray(written) ? written : []);
     pin.shown = Object.assign({}, pin.shown, edits.changes);
     pin.base = Promise.resolve(advanced);
     return { ok: true, message: '' };

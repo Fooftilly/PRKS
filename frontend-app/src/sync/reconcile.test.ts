@@ -417,8 +417,8 @@ describe('edit-session bases', () => {
       aliases: null,
     }
     const next = advanceEditBase(pinned, { name: 'B', about: 'z', image_url: 'u', aliases: 'q' }, [
-      { field: 'name', value: 'B', baseRevision: 3, opId: 'op-b' },
-      { field: 'about', value: 'z', baseRevision: 4, opId: 'op-z' },
+      { op_id: 'op-b', base_revision: 3, payload: { field: 'name', value: 'B' } },
+      { op_id: 'op-z', base_revision: 4, payload: { field: 'about', value: 'z' } },
     ])
     expect(next).toEqual({
       name: { value: 'A', revision: 3, pending: 'B', pendingOp: 'op-b' },

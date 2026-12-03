@@ -342,9 +342,7 @@ async function saveOpened(store, editor, typed) {
     }
     if (Object.keys(edits.changes).length) {
         const written = await store.savePersonMetadataFields(editor.personId, edits.changes, edits.base);
-        editor.pinned = reconcile.advanceEditBase(editor.pinned, edits.changes, written.map(op => ({
-            field: op.payload.field, value: op.payload.value, baseRevision: op.base_revision, opId: op.op_id,
-        })));
+        editor.pinned = reconcile.advanceEditBase(editor.pinned, edits.changes, written);
         editor.shown = Object.assign({}, editor.shown, edits.changes);
     }
     return edits.changes;

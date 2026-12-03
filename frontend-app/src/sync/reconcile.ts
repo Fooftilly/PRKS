@@ -525,11 +525,10 @@ export interface PinnedEdits {
 }
 
 /** One operation this edit session queued for a field. */
-export interface SessionWrite {
-  field: string
-  value: string
-  baseRevision: number
-  opId: string
+export interface QueuedFieldWrite {
+  op_id: string
+  base_revision: number
+  payload: { field: string; value: string }
 }
 
 /**
@@ -541,25 +540,25 @@ export interface SessionWrite {
 export function advanceEditBase(
   pinned: PinnedBase,
   changes: Readonly<Record<string, string>>,
-  writes: readonly SessionWrite[],
+  writes: readonly QueuedFieldWrite[],
 ): PinnedBase {
   const next: PinnedBase = { ...pinned }
   for (const field of Object.keys(changes)) {
     const entry = pinned[field]
-    const write = writes.find((w) => w.field === field)
+    const write = writes.find((w) => w.payload.field === field)
     if (!isFieldBase(entry)) {
       next[field] = null
     } else if (!write) {
       next[field] = changes[field] === entry.value ? { value: entry.value, revision: entry.revision } : null
     } else {
       // A write measured against the acknowledged shown edit is based on that edit's value.
-      const value = write.baseRevision === entry.revision ? entry.value
+      const value = write.base_revision === entry.revision ? entry.value
         : typeof entry.pending === 'string' ? entry.pending : null
-      next[field] = value === null || !isRevision(write.baseRevision)
+      next[field] = value === null || !isRevision(write.base_revision)
         ? null
         : {
-            value, revision: write.baseRevision, pendingOp: write.opId,
-            ...(write.value === value ? {} : { pending: write.value }),
+            value, revision: write.base_revision, pendingOp: write.op_id,
+            ...(write.payload.value === value ? {} : { pending: write.payload.value }),
           }
     }
   }
