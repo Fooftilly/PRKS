@@ -76,7 +76,10 @@ def pins(path: str, text: str) -> dict[str, str]:
     if path.endswith("package.json"):
         data = json.loads(text)
         sections = ("peerDependencies", "optionalDependencies", "devDependencies", "dependencies")
-        return {name: version for section in sections for name, version in data.get(section, {}).items()}
+        declared = [(name, section, version) for section in sections for name, version in data.get(section, {}).items()]
+        names = [name for name, _, _ in declared]
+        return {name if names.count(name) == 1 else f"{name} ({section})": version
+                for name, section, version in declared}
     if path == "Dockerfile":
         stages = _FROM.findall(text)
         # Key by stage: several stages MAY share one image with different pins.
@@ -90,13 +93,13 @@ def pins(path: str, text: str) -> dict[str, str]:
             else:
                 value = ref if _ACTION_VERSION.fullmatch(ref) else f"@{ref}"
             found.setdefault(action, set()).add(value)
-        return {action: " | ".join(sorted(refs)) for action, refs in found.items()}
+        return {action: " + ".join(sorted(refs)) for action, refs in found.items()}
     return dict(_PIN.findall(text))
 
 
 def _version(value: str) -> re.Match[str] | None:
     """Leading version of a pin; an Action commit SHA is never version evidence."""
-    if value.startswith("@") or " | " in value:
+    if value.startswith("@") or " + " in value:
         return None
     return _NUMBERS.search(value.split(" @", 1)[0])
 
@@ -180,6 +183,10 @@ def changed_paths(root: Path = ROOT) -> set[str]:
     return {part.decode("utf-8") for part in result.stdout.split(b"\0") if part}
 
 
+def _cell(text: str) -> str:
+    return " ".join(text.split()).replace("|", "\\|")
+
+
 def render(paths: set[str], changes: Sequence[tuple[str, str, str, str, str]] = ()) -> str:
     lanes = classify(paths)
     rows = [
@@ -206,7 +213,7 @@ def render(paths: set[str], changes: Sequence[tuple[str, str, str, str, str]] = 
         ])
     if changes:
         rows.extend(["", "| Manifest | Dependency | From | To | Update |", "| --- | --- | --- | --- | --- |"])
-        rows.extend(f"| {path} | {name} | {old} | {new} | {kind} |" for path, name, old, new, kind in changes)
+        rows.extend("| " + " | ".join(_cell(cell) for cell in change) + " |" for change in changes)
         majors = sorted({name for _, name, _, _, kind in changes if kind == "major"})
         unknown = sorted({name for _, name, _, _, kind in changes if kind == "unknown"})
         rows.append("")

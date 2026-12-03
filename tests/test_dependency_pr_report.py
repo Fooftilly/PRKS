@@ -81,7 +81,7 @@ class UpdateTypeTests(unittest.TestCase):
             ("2.0.0", "1.9.0"): "downgrade",
             ("latest", "1.0.0"): "unknown",
             ("@3d3c42e5aac5ba805825da76410c181273ba90b1", "v8.0.0 @9000827ccba6"): "unknown",
-            ("v7.0.1 @3d3c42e5aac5", "v7.0.1 | v7.0.2 @aa"): "unknown",
+            ("v7.0.1 @3d3c42e5aac5", "v7.0.1 @aa + v7.0.2 @bb"): "unknown",
             ("v7.0.1 @3d3c42e5aac5", "v8.0.0 @9000827ccba6"): "major",
             ("v7.0.1 @1aaaaaaaaaaa", "v7.0.1 @2bbbbbbbbbbb"): "other",
             ("@1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "@2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"): "unknown",
@@ -121,6 +121,16 @@ class UpdateTypeTests(unittest.TestCase):
         })
         bumped = flow.replace("1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "2b" + "c" * 38)
         self.assertEqual(version_changes(pins("a.yml", flow), pins(".github/workflows/a.yml", bumped))[0][3], "unknown")
+
+    def test_npm_name_in_two_sections_keeps_both_pins(self) -> None:
+        before = json.dumps({"peerDependencies": {"vue": "^3.5.0"}, "devDependencies": {"vue": "3.5.13", "vite": "7"}})
+        after = before.replace("^3.5.0", "^4.0.0")
+        self.assertEqual(version_changes(pins("package.json", before), pins("package.json", after)),
+                         [("vue (peerDependencies)", "^3.5.0", "^4.0.0", "major")])
+
+    def test_table_cells_cannot_add_columns_or_rows(self) -> None:
+        output = render({"a.yml"}, [("a.yml", "owner/x", "v1 @a | v2 @b", "v3\n@c", "unknown")])
+        self.assertIn("| a.yml | owner/x | v1 @a \\| v2 @b | v3 @c | unknown |", output)
 
     def test_added_pin_without_readable_version_is_unknown(self) -> None:
         self.assertEqual(version_changes({}, {"owner/a": "@" + "1" * 40, "owner/b": "v5 @abc", "img (final)": "latest"}), [
