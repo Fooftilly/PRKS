@@ -46,26 +46,49 @@ interface PrksClassicGlobals {
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
   prksWorkspaceSnapshot?: () => { focusedTabId?: string | null } | null | undefined
-  /** Named workspaces in `workspace-persistence.js`, the one owner of workspace storage. */
+  /** Named workspaces in `workspace-persistence.js`, the one owner of workspace storage. The list is the page's cached copy. */
   prksListNamedWorkspaces?: () => import('./src/features/workspaces/named').NamedWorkspaceSummary[]
-  prksReadNamedWorkspace?: (id: string) => import('./src/workspace/persisted').NamedWorkspace | null
+  prksReadNamedWorkspace?: (
+    id: string,
+  ) => Promise<(import('./src/workspace/persisted').NamedWorkspace & { readonly revision?: number }) | null>
+  prksSettleNamedWorkspace?: (id: string) => Promise<boolean>
   prksSaveNamedWorkspace?: (
     name: string,
     state: unknown,
     options?: { id?: string },
-  ) => import('./src/features/workspaces/named').NamedWorkspaceWrite
-  prksRenameNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
-  prksDuplicateNamedWorkspace?: (id: string, name: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
-  prksDeleteNamedWorkspace?: (id: string) => import('./src/features/workspaces/named').NamedWorkspaceWrite
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksRenameNamedWorkspace?: (
+    id: string,
+    name: string,
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksDuplicateNamedWorkspace?: (
+    id: string,
+    name: string,
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksDeleteNamedWorkspace?: (id: string) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
   prksSubscribeNamedWorkspaces?: (listener: () => void) => () => void
+  prksFlushWorkspacePersistence?: () => Promise<boolean>
+  prksSetNamedWorkspaceArchived?: (
+    id: string,
+    archived: boolean,
+  ) => Promise<import('./src/features/workspaces/named').NamedWorkspaceWrite>
+  prksActiveNamedWorkspaceId?: () => string | null
+  prksSetActiveNamedWorkspace?: (
+    id: string | null,
+    options?: { restore?: boolean; revision?: number; archives?: number },
+  ) => Promise<boolean>
   /** `api.js`: the routes whose record the server reports deleted. */
   prksWorkspaceMissingRoutes?: (routes: string[]) => Promise<string[]>
   /** `workspace-tabs.js`: replaces the open layout after the leave checks; false when refused. */
   prksWorkspaceApplyLayout?: (
     layout: import('./src/workspace/persisted').PersistedWorkspace,
-    current?: () => boolean,
+    current?: () => boolean | Promise<boolean>,
+    committed?: () => void,
+    owned?: () => boolean,
   ) => Promise<boolean>
   prksWorkspaceNotice?: (message: string) => void
+  /** `ui.js`: whether any feature modal is open. */
+  prksAnyModalOpen?: () => boolean
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
   prksReportClientError?: (input: { kind: string; source: string; request_id?: string }) => void
   __prksSettingsOpenRequested?: boolean
@@ -395,6 +418,8 @@ interface PrksClassicGlobals {
   prksPromptTextDialog?: (opts: PrksPromptTextOptions) => Promise<string | null>
   /** True while the modal host shows a confirm, alert or prompt (`ui.js`). */
   prksIsModalConfirmOpen?: () => boolean
+  /** True while the modal host shows the unsaved-changes prompt (`ui.js`). */
+  prksIsModalUnsavedConfirmOpen?: () => boolean
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
@@ -771,6 +796,7 @@ interface PrksVueGlobals {
     options?: import('./src/features/person-merge/model').PersonMergeOpening,
   ) => void
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
+  prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */
   prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void

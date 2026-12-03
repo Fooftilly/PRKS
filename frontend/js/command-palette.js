@@ -47,6 +47,12 @@
         'workspaces-open': function () {
             if (typeof root.prksOpenWorkspacesDialog === 'function') root.prksOpenWorkspacesDialog();
         },
+        'workspace-next': function () {
+            if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(1);
+        },
+        'workspace-previous': function () {
+            if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(-1);
+        },
         'workspace-overview': function () {
             /* closePalette({ restoreFocus: true }) already restored the
              * palette opener; pass it through so Overview does not prefer the
@@ -276,6 +282,24 @@
             keywords: ['save workspace', 'switch workspace', 'named', 'layout', 'profile'],
             icon: 'layout-template',
             actionId: 'workspaces-open',
+            section: 'goto',
+        },
+        {
+            id: 'workspace-next',
+            kind: 'context',
+            label: 'Next saved workspace',
+            keywords: ['switch workspace', 'cycle', 'named', 'ctrl alt ]'],
+            icon: 'arrow-right',
+            actionId: 'workspace-next',
+            section: 'goto',
+        },
+        {
+            id: 'workspace-previous',
+            kind: 'context',
+            label: 'Previous saved workspace',
+            keywords: ['switch workspace', 'cycle', 'named', 'ctrl alt ['],
+            icon: 'arrow-left',
+            actionId: 'workspace-previous',
             section: 'goto',
         },
         {
@@ -701,6 +725,7 @@
         const list = root.prksListNamedWorkspaces();
         for (let i = 0; i < list.length; i++) {
             const item = list[i];
+            if (item.archived) continue;
             if (bestScore([item.name, 'workspace ' + item.name], q) <= 0) continue;
             out.push({
                 id: 'open-workspace-' + item.id,
