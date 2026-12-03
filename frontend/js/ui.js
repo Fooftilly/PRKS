@@ -1373,6 +1373,43 @@ function prksSplitTypedPersonName(raw) {
     };
 }
 
+/** Persons whose name, or one of whose aliases, has the identity key of `name`. Empty when the list cannot be read. */
+async function prksPersonsSharingName(name) {
+    const keyOf = window.prksNormalizeConceptKey;
+    if (typeof keyOf !== 'function' || typeof prksOfflinePeopleFetch !== 'function') return [];
+    const wanted = keyOf(name);
+    if (!wanted) return [];
+    let rows;
+    try {
+        const result = await prksOfflinePeopleFetch();
+        rows = result && Array.isArray(result.value) ? result.value : [];
+    } catch (_e) {
+        return [];
+    }
+    return rows.filter((p) =>
+        p && [personDisplayName(p)].concat(prksParsePersonAliases(p)).some((n) => keyOf(n) === wanted));
+}
+
+/** True when no Person shares `name`, or the user chose to create another one anyway. */
+async function prksConfirmCreateAnotherPerson(name) {
+    const matches = await prksPersonsSharingName(name);
+    if (!matches.length) return true;
+    const shown = matches.slice(0, 3).map((p) => {
+        const detail = formatPersonComboboxSubtitle(p);
+        return detail ? `${personDisplayName(p)} (${detail})` : personDisplayName(p);
+    });
+    if (matches.length > shown.length) shown.push(`${matches.length - shown.length} more`);
+    return prksConfirmDialog({
+        title: 'Create another Person?',
+        message: `People already has ${matches.length === 1 ? 'a Person' : 'Persons'} named ` +
+            `"${String(name).trim()}": ${shown.join('; ')}. Create a separate Person anyway?`,
+        confirmLabel: 'Create anyway',
+        cancelLabel: 'Cancel',
+        danger: false,
+    });
+}
+window.prksConfirmCreateAnotherPerson = prksConfirmCreateAnotherPerson;
+
 async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hiddenInputRef, aboutText, options) {
     const localError = !!(options && options.localError);
     const trimmed = String(typedName || '').trim();
@@ -1381,6 +1418,7 @@ async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hi
         await prksAlertMessage('Type a name in the Person field first.', 'Validation');
         return;
     }
+    if (!(await prksConfirmCreateAnotherPerson(trimmed))) return localError ? { ok: false } : undefined;
     const { first_name, last_name } = prksSplitTypedPersonName(trimmed);
     /* Durable-first, with no connectivity guard. The identity is chosen here,
      * so the Person exists the moment it is written locally -- and a role saved

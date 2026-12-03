@@ -14,6 +14,7 @@ import {
 } from '../../modal/dialogs'
 
 interface StubWindow {
+  prksConfirmCreateAnotherPerson?: (name: string) => Promise<boolean>
   fetchFolders?: () => Promise<Array<{ id?: string; title?: string; parent_id?: string | null }>>
   prksFolderRowLabel?: (folder: { title?: string }, all: unknown[]) => string
   createFolder?: (title: string, description: string, options: { parent_id: string | null }) => Promise<string>
@@ -220,6 +221,11 @@ describe('create form host', () => {
       tabId = options?.tabId || ''
     }
     w.closeModals = () => {}
+    const askedNames: string[] = []
+    w.prksConfirmCreateAnotherPerson = async (name) => {
+      askedNames.push(name)
+      return true
+    }
     const personModal = document.getElementById('person-modal')
     open(personModal)
     document.getElementById('save-person-btn')?.click()
@@ -245,6 +251,8 @@ describe('create form host', () => {
     first.dispatchEvent(new Event('input', { bubbles: true }))
     document.getElementById('save-person-btn')?.click()
     await flush()
+    await flush()
+    expect(askedNames).toEqual(['Augusta Ada'])
     expect(created).toBe(1)
     expect((document.getElementById('person-aliases') as HTMLInputElement).value).toBe('Ada')
     expect(hash).toBe('#/people/P-1')

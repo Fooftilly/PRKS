@@ -145,4 +145,47 @@ describe('person save gate', () => {
     await second
     expect(creates).toBe(1)
   })
+
+  it('asks before a same-name create and keeps the draft when declined', async () => {
+    const gate = createPersonSaveGate()
+    const answer = deferred<boolean>()
+    const asked: PersonPayload[] = []
+    let creates = 0
+    let finishes = 0
+    let busy = false
+    const shell = modal('1')
+    const deps = {
+      modal: () => shell,
+      isBusy: () => busy,
+      setBusy: (next: boolean) => {
+        busy = next
+      },
+      readPayload: () => payload,
+      confirmCreate: (person: PersonPayload) => {
+        asked.push(person)
+        return answer.promise
+      },
+      createPerson: async () => {
+        creates += 1
+        return { entity_id: 'P-1' }
+      },
+      alert: async () => {},
+      afterCreate: async () => {
+        finishes += 1
+      },
+    }
+    const first = gate.save(deps)
+    await gate.save(deps)
+    expect(asked).toEqual([payload])
+    expect(busy).toBe(true)
+    answer.resolve(false)
+    await first
+    expect(creates).toBe(0)
+    expect(finishes).toBe(0)
+    expect(busy).toBe(false)
+
+    await gate.save({ ...deps, confirmCreate: async () => true })
+    expect(creates).toBe(1)
+    expect(finishes).toBe(1)
+  })
 })

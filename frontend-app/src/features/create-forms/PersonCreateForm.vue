@@ -15,6 +15,7 @@ interface PersonWindow {
   parsePersonBirthDeathField?: (text: string) => string | null
   PERSON_DATE_HELP?: string
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
+  prksConfirmCreateAnotherPerson?: (name: string) => Promise<boolean>
   syncPersonAliasesFromNames?: () => void
 }
 
@@ -88,6 +89,12 @@ async function onSave(): Promise<void> {
     },
     readPayload,
     createPerson: createPersonDurably,
+    confirmCreate: async (person) => {
+      const confirm = w.prksConfirmCreateAnotherPerson
+      return typeof confirm === 'function'
+        ? confirm(`${person.first_name} ${person.last_name}`.trim())
+        : true
+    },
     alert: async (message, title) => {
       await w.prksAlertMessage?.(message, title)
     },
