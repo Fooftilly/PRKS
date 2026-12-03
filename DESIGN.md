@@ -885,6 +885,15 @@ editor opens again or the next Save starts. The Person Group and Playlist
 editors use it. When Edit itself cannot open, the same line shows under the
 Edit button.
 
+A create or delete the server refuses after its dialog closed is named on the
+page where the item belongs (`.prks-refused-changes`, a polite live region at
+the top of each pane). Each line is danger text led by the danger dot and
+“Not saved”, then the change and its reason in Diagnostics' words; at most
+three lines, then a count, then `Review in Diagnostics`. An index page names
+every refusal of its family; a detail page names its own entity and, for
+Folders and Groups, a refused create placed inside it. A refused create is not
+an entity: lists and pickers leave it out until Diagnostics discards it.
+
 Rules:
 
 - icon + text when important
