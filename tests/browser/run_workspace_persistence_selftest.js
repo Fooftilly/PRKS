@@ -824,6 +824,31 @@ async function run() {
             '#/works/WC'
         );
     }
+    /* E: reloading on an unknown URL keeps the restored Main route for the next save,
+     * on every reload (#371). */
+    persist.prksClearWorkspaceSnapshot();
+    {
+        const first = makeRealPersistHarness({ hash: '#/works/WA' });
+        await first.ws.navigate('#/works/WB', { target: 'new-tab', activate: false });
+        persist.prksFlushWorkspacePersistence();
+        for (let reload = 1; reload <= 3; reload++) {
+            const writes = store.writes;
+            const again = makeRealPersistHarness({
+                hash: '#/no-such-page',
+                loadSnapshot: persist.prksLoadWorkspaceSnapshot,
+            });
+            assertEq('unknown reload ' + reload + ': Main shows the URL',
+                again.ws.snapshot().tabs.find(function (t) { return t.id === again.ws.snapshot().mainTabId; }).route,
+                '#/no-such-page');
+            persist.prksFlushWorkspacePersistence();
+            if (reload === 1) assert('unknown reload: saved', store.writes > writes);
+            const saved = JSON.parse(store.getItem(KEY));
+            assertEq('unknown reload ' + reload + ': Main keeps its known route',
+                saved.tabs.find(function (t) { return t.id === saved.mainTabId; }).route, '#/works/WA');
+            assertEq('unknown reload ' + reload + ': parked tab kept',
+                saved.tabs.map(function (t) { return t.route; }).sort().join(' '), '#/works/WA #/works/WB');
+        }
+    }
     persist.prksClearWorkspaceSnapshot();
 
     /* D: read-time rejection of an unknown/corrupt persisted route stays intact -- a stored

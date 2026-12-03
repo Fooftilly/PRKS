@@ -11552,6 +11552,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
     def test_unknown_route_reload_keeps_saved_tabs(self):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1600, "height": 900})
+        work_a = server.ids["work_a"]
         work_b = server.ids["work_b"]
         _open_work_from_home(page, WORK_A_TITLE)
         page.evaluate(
@@ -11562,12 +11563,19 @@ class WorkspacePersistenceTests(_BrowserE2E):
         page.evaluate("() => window.prksNavigate('#/no-such-page')")
         page.wait_for_selector("text=Page not found")
         self.assertEqual(page.locator(".prks-not-found-path").count(), 1)
-        _reload_workspace(page)
-        page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 2")
-        routes = page.evaluate(
-            "() => window.prksWorkspaceSnapshot().tabs.map(function (t) { return t.route; })"
-        )
-        self.assertIn("#/works/" + work_b, routes)
+        saved_main = """() => {
+            const saved = window.prksLoadWorkspaceSnapshot();
+            return saved && saved.tabs.find(function (t) { return t.id === saved.mainTabId; }).route;
+        }"""
+        for _reload in range(2):
+            _reload_workspace(page)
+            page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 2")
+            routes = page.evaluate(
+                "() => window.prksWorkspaceSnapshot().tabs.map(function (t) { return t.route; })"
+            )
+            self.assertIn("#/works/" + work_b, routes)
+            _flush_workspace(page)
+            self.assertEqual(page.evaluate(saved_main), "#/works/" + work_a)
 
     def test_new_tab_after_restore_gets_unique_id(self):
         server, page, _collector = self._start_app()
