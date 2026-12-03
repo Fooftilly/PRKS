@@ -198,6 +198,7 @@ describe('overlapping switches', () => {
       },
     })
     const a = switchToNamedWorkspace('ws-aaaaaa', d)
+    await vi.waitFor(() => expect(probes).toBe(1))
     const b = switchToNamedWorkspace('ws-bbbbbb', d)
     expect(await b).toEqual({ status: 'switched', skipped: [] })
     finishA([])
@@ -296,6 +297,7 @@ describe('overlapping switches', () => {
       'ws-aaaaaa',
     )
     const first = cycleNamedWorkspace(1, store, d)
+    await vi.waitFor(() => expect(probes).toHaveLength(1))
     const second = cycleNamedWorkspace(1, store, d)
     await vi.waitFor(() => expect(probes).toHaveLength(2))
     probes.forEach((resolve) => resolve([]))
@@ -397,6 +399,28 @@ describe('a change owed to the workspace while it opens', () => {
     expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'cancelled' })
     expect(d.applied).toEqual([])
     expect(d.notices).toEqual(['Workspace “Thesis” changed in another tab while it was opening. Open it again.'])
+  })
+})
+
+describe('a switch overtaken while it settles owed changes', () => {
+  it('fails without touching the link the later switch owns', async () => {
+    let settle: (ok: boolean) => void = () => {}
+    let leave: (ok: boolean) => void = () => {}
+    const d = deps({
+      read: async (id) => makeNamedWorkspace(id, id === 'ws-bbbbbb' ? 'B' : 'C', layout, 1),
+      settleOwed: (id) => (id === 'ws-bbbbbb' ? new Promise<boolean>((resolve) => { settle = resolve }) : Promise.resolve(true)),
+      apply: () => new Promise<boolean>((resolve) => { leave = resolve }),
+    }, 'ws-aaaaaa')
+    const b = switchToNamedWorkspace('ws-bbbbbb', d)
+    const c = switchToNamedWorkspace('ws-cccccc', d)
+    await vi.waitFor(() => expect(d.activeId()).toBeNull())
+    settle(false)
+    expect(await b).toEqual({ status: 'superseded' })
+    expect(d.activeId()).toBeNull()
+    leave(true)
+    expect(await c).toEqual({ status: 'switched', skipped: [] })
+    expect(d.activeId()).toBe('ws-cccccc')
+    expect(d.notices).toEqual(['Opened workspace “C”.'])
   })
 })
 

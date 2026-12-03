@@ -213,13 +213,17 @@ async function checkRecord(
   deps: SwitchDeps,
 ): Promise<{ readonly record: NamedWorkspace; readonly missing: Set<string> } | SwitchOutcome> {
   // A tab that closed before its change was saved may have left a newer layout of this workspace than its record.
-  if (!(await deps.settleOwed(id))) {
+  const settled = await deps.settleOwed(id)
+  if (run !== latestSwitch) return { status: 'superseded' }
+  if (!settled) {
     const name = (await deps.read(id))?.name
+    if (run !== latestSwitch) return { status: 'superseded' }
     deps.notice(`${name ? `“${name}”` : 'The workspace'} was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
     await settleActive(deps)
     return { status: 'unsaved' }
   }
   let record = await deps.read(id)
+  if (run !== latestSwitch) return { status: 'superseded' }
   for (let attempt = 0; record && attempt < 3; attempt += 1) {
     if (record.archived) return refuseArchived(record, deps)
     const checked = JSON.stringify(record.workspace)
