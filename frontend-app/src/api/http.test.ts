@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PrksApiError, isAbortError, prksApiRequest } from './http'
+import { PrksApiError, isAbortError, prksApiRequest, prksCoordinatedMutation } from './http'
+import { installCoordinator, removeCoordinator } from './coordinator.fixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -244,5 +245,56 @@ describe('prksApiRequest upload progress', () => {
     const last = FakeXhr.last!
     last.onerror!()
     await expect(dropped).rejects.toBeInstanceOf(TypeError)
+  })
+})
+
+describe('prksCoordinatedMutation', () => {
+  afterEach(() => {
+    removeCoordinator()
+  })
+
+  it('sends JSON through the coordinator and parses the answer', async () => {
+    const send = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    installCoordinator(send)
+    await expect(prksCoordinatedMutation('/api/persons/P-1/merge', { body: '{"a":1}' })).resolves.toEqual({ ok: true })
+    const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/persons/P-1/merge')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"a":1}')
+    expect(init.headers).toMatchObject({ Accept: 'application/json', 'Content-Type': 'application/json' })
+  })
+
+  it('keeps a refusal structured, with what readError took from it', async () => {
+    installCoordinator(async () => new Response(JSON.stringify({
+      error: 'Changed.', code: 'MERGE_PLAN_CHANGED', plan_token: 'b'.repeat(64), secret: 'x',
+    }), { status: 409 }))
+    const failure = await prksCoordinatedMutation('/api/persons/P-1/merge', {
+      body: '{}', readError: (payload) => ({ token: (payload as { plan_token: string }).plan_token }),
+    }).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(PrksApiError)
+    expect(failure).toMatchObject({ message: 'Changed.', status: 409, code: 'MERGE_PLAN_CHANGED',
+      detail: { token: 'b'.repeat(64) } })
+  })
+
+  it.each([
+    ['a network failure', async () => { throw new TypeError('Failed to fetch') }, TypeError],
+    ['a 503', async () => new Response('', { status: 503 }), PrksApiError],
+  ])('sends once and never retries after %s', async (_label, answer, kind) => {
+    const send = vi.fn(answer)
+    installCoordinator(send)
+    await expect(prksCoordinatedMutation('/api/works/W-1/merge', { body: '{}' })).rejects.toBeInstanceOf(kind)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses to send without the coordinator, or outside /api/', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(prksCoordinatedMutation('/api/works/W-1/merge')).rejects.toMatchObject({
+      code: 'coordinator_unavailable',
+    })
+    installCoordinator(fetchMock)
+    await expect(prksCoordinatedMutation('/elsewhere')).rejects.toBeInstanceOf(TypeError)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

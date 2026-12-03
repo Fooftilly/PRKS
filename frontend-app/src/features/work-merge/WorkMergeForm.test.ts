@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkMergeForm from './WorkMergeForm.vue'
 import { previewPayload } from '../../api/work-merge.fixtures'
 import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
+import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
 
 type Form = InstanceType<typeof WorkMergeForm>
 
@@ -13,6 +14,10 @@ interface StubWindow {
   openModal?: (id: string, options?: unknown) => void
   prksNavigate?: (hash: string, options?: unknown) => void
   prksOfflineSettleMergedWork?: (result: unknown) => Promise<boolean>
+  prksOfflineBeginMerge?: (repair: unknown) => Promise<boolean>
+  prksOfflineAbandonMerge?: (repair: unknown) => Promise<void>
+  prksOfflineCommitMerge?: (repair: unknown) => Promise<boolean>
+  prksOfflineHoldMerge?: (repair: unknown) => Promise<boolean>
 }
 
 const SOURCE = { id: 'W-AAAAAAAA', title: 'Draft copy' }
@@ -32,9 +37,12 @@ let fetchMock: ReturnType<typeof vi.fn>
 const stubs = () => window as unknown as StubWindow
 
 async function flush(): Promise<void> {
-  for (let i = 0; i < 12; i++) {
-    await Promise.resolve()
-    await nextTick()
+  // The request coordinator pumps its queue across a few more promise hops.
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < 12; i++) {
+      await Promise.resolve()
+      await nextTick()
+    }
   }
 }
 
@@ -74,18 +82,24 @@ beforeEach(() => {
     return new Response(JSON.stringify(next.body), { status: next.status })
   })
   vi.stubGlobal('fetch', fetchMock)
+  installCoordinator(fetchMock as unknown as Send)
   const w = stubs()
   w.prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET] })
   w.closeModals = vi.fn()
   w.openModal = vi.fn()
   w.prksNavigate = vi.fn()
   w.prksOfflineSettleMergedWork = vi.fn(async () => true)
+  w.prksOfflineBeginMerge = vi.fn(async () => true)
+  w.prksOfflineAbandonMerge = vi.fn(async () => {})
+  w.prksOfflineCommitMerge = vi.fn(async () => true)
+  w.prksOfflineHoldMerge = vi.fn(async () => true)
   wrapper = mount(WorkMergeForm, { attachTo: '#host' })
 })
 
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  removeCoordinator()
   vi.unstubAllGlobals()
   const w = stubs()
   delete w.prksOfflineWorksBrowseFetch
@@ -93,6 +107,10 @@ afterEach(() => {
   delete w.openModal
   delete w.prksNavigate
   delete w.prksOfflineSettleMergedWork
+  delete w.prksOfflineBeginMerge
+  delete w.prksOfflineAbandonMerge
+  delete w.prksOfflineCommitMerge
+  delete w.prksOfflineHoldMerge
   document.body.innerHTML = ''
 })
 
@@ -123,14 +141,17 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
-    expect(JSON.parse(String(init.body))).toEqual({
+    const body = JSON.parse(String(init.body)) as { attempt_id: string }
+    expect(body).toEqual({
       target_work_id: TARGET.id,
       plan_token: 'a'.repeat(64),
       choices: { folder: 'target', 'note:research': 'both', 'version:MF-11111111:title': 'target' },
+      attempt_id: expect.any(String),
     })
-    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
-      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
-    })
+    const attempt = { work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: body.attempt_id }
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
+    expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
   })
@@ -164,8 +185,8 @@ describe('Merge dialog', () => {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     }), { status: 200 }))
     await flush()
-    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
-      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: expect.any(String),
     })
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
@@ -246,6 +267,9 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: TARGET.id })
+    // This attempt was refused: an earlier one made the merge.
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(expect.objectContaining({ attempt_id: expect.any(String) }))
+    expect(stubs().prksOfflineCommitMerge).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-1' })
   })
@@ -264,6 +288,54 @@ describe('Merge dialog', () => {
     expect(stubs().closeModals).not.toHaveBeenCalled()
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
     expect(document.getElementById('work-merge-error')?.textContent).toBe('That file was already merged into another one.')
+  })
+
+  it('makes the repair durable before it sends the merge, and sends nothing when it cannot', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    const sentBefore: number[] = []
+    stubs().prksOfflineBeginMerge = vi.fn(async () => {
+      sentBefore.push(fetchMock.mock.calls.length)
+      return false
+    })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: expect.any(String),
+    })
+    expect(sentBefore).toEqual([1])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(document.getElementById('work-merge-error')?.textContent).toContain('Nothing was merged')
+    expect(confirm().disabled).toBe(false)
+  })
+
+  it('drops the attempt after a refusal, and holds it when the answer was lost', async () => {
+    const attemptOf = (init: RequestInit): unknown => ({
+      work_id: SOURCE.id, target_work_id: TARGET.id,
+      attempt_id: (JSON.parse(String(init.body)) as { attempt_id: string }).attempt_id,
+    })
+    await open()
+    answers.push({ status: 200, body: previewPayload({ choices: [] }) })
+    await pick(TARGET.id)
+    answers.push({ status: 404, body: { error: 'Gone.', code: 'ENTITY_NOT_FOUND' } })
+    confirm().click()
+    await flush()
+    const refused = attemptOf((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1])
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(refused)
+    expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
+    let lost: unknown = null
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      lost = attemptOf(init)
+      throw new TypeError('Failed to fetch')
+    })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(lost)
+    expect(lost).not.toEqual(refused)
+    expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledTimes(1)
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
   it('sends no preview once the opening tab moved on', async () => {
@@ -304,7 +376,7 @@ describe('Merge dialog', () => {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     }), { status: 200 }))
     await flush()
-    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalled()
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalled()
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 

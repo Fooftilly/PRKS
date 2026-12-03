@@ -132,6 +132,112 @@ class PersonDetail(PersonProfile):
 
     works: list[PersonWork]
     groups: list[PersonGroupRef]
+    merged_from: str = omittable("The id asked for, when it was merged into this Person; left out otherwise.")
+
+
+class PersonMergePreviewRequest(BaseModel):
+    model_config = _IGNORE
+
+    target_person_id: str
+
+
+class PersonMergeRequest(BaseModel):
+    """``POST /api/persons/:id/merge``: the plan the user confirmed."""
+
+    model_config = _IGNORE
+
+    target_person_id: str
+    plan_token: str = Field(description="The preview's ``plan_token``.")
+    attempt_id: str = Field(description="A UUID the client makes for this request. Closing it "
+                                        "(``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.")
+
+
+class MergePersonRef(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    name: str
+    aliases: str
+
+
+class MergeCredits(BaseModel):
+    model_config = _FORBID
+
+    moved: int = Field(description="Credits that become the kept Person's.")
+    shared: int = Field(description="Credits both hold on one Work, role and Version: the kept one stays.")
+    works: int
+
+
+class MergeGroup(BaseModel):
+    model_config = _FORBID
+
+    id: str
+    name: str
+
+
+class MergeGroups(BaseModel):
+    model_config = _FORBID
+
+    added: list[MergeGroup]
+    shared: list[MergeGroup]
+
+
+class MergeAliases(BaseModel):
+    model_config = _FORBID
+
+    added: list[str]
+    after: str = Field(description="The kept Person's aliases after the merge, comma-separated.")
+
+
+class MergeFilled(BaseModel):
+    model_config = _FORBID
+
+    field: str
+    value: str = Field(description="The first 200 characters.")
+
+
+class MergeDropped(MergeFilled):
+    kept: str = Field(description="The kept Person's value; the first 200 characters.")
+
+
+class MergeFields(BaseModel):
+    model_config = _FORBID
+
+    filled: list[MergeFilled] = Field(description="Empty fields of the kept Person that take this one's value.")
+    dropped: list[MergeDropped] = Field(description="Values of this Person that differ from the kept one's and go.")
+
+
+class PersonMergePreview(BaseModel):
+    """What merging the source into the target changes, as the user confirms it."""
+
+    model_config = _FORBID
+
+    source: MergePersonRef
+    target: MergePersonRef
+    plan_token: str
+    credits: MergeCredits
+    groups: MergeGroups
+    aliases: MergeAliases
+    fields: MergeFields
+    drafts: int = Field(description="Processing drafts that credit this Person.")
+
+
+class PersonMerged(BaseModel):
+    model_config = _FORBID
+
+    status: Literal["merged"]
+    person_id: str
+    target_person_id: str
+    credits_moved: int
+
+
+class PersonMergeRefusal(BaseModel):
+    """A refused merge: its ``code`` and the pair."""
+
+    model_config = ConfigDict(extra="allow")
+
+    error: str
+    code: str
 
 
 class PersonCreateRequest(BaseModel):

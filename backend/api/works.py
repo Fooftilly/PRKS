@@ -597,6 +597,7 @@ _MERGE_MESSAGES = {
     "MERGE_PLAN_CHANGED": "The Works changed since the preview. Review the merge again.",
     "MERGE_CHOICE_REQUIRED": "Choose what to keep for every difference.",
     "MERGE_NOTE_TOO_LONG": "The joined notes are too long. Keep one of them.",
+    "MERGE_ATTEMPT_CLOSED": "This merge request was closed. Nothing was merged.",
 }
 
 
@@ -630,20 +631,22 @@ def merge_preview(req: Request) -> Response:
 
 def merge_into(req: Request) -> Response:
     """``POST /api/works/:id/merge``: merge this Work into the target on the confirmed plan."""
+    from backend.domain import merge_attempts
     from backend.domain.works import merge, work_commands
 
     target = _merge_target(req)
     plan_token = req.data.get("plan_token")
+    attempt_id = merge_attempts.parse(req.data.get("attempt_id"))
     try:
         choices = merge.check_choices(req.data.get("choices", {}))
     except ValueError:
         choices = None
-    if not target or not isinstance(plan_token, str) or choices is None:
-        return json_response(req, 400, {"error": "target_work_id, plan_token and known choices are required",
-                                         "code": "invalid_request"})
+    if not target or not isinstance(plan_token, str) or choices is None or attempt_id is None:
+        return json_response(req, 400, {"error": "target_work_id, plan_token, attempt_id and known choices "
+                                                 "are required", "code": "invalid_request"})
     source = req.params["work_id"]
     try:
-        merged = work_commands.merge_works(*req.actor, source, target, plan_token, choices,
+        merged = work_commands.merge_works(*req.actor, source, target, plan_token, choices, attempt_id,
                                            thumbs_dir=_thumbs_dir(req))
     except merge.MergeRefused as refused:
         return _merge_refused(req, refused)
@@ -748,7 +751,8 @@ ROUTES = (
                     "(MERGE_NOTE_TOO_LONG) or a malformed body.", WorkMergeRefusal),
          404: error("Either Work is not in this Library (ENTITY_NOT_FOUND).", WorkMergeRefusal),
          409: error("Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "
-                    "with the new plan_token) or not possible yet (MERGE_BLOCKED).", WorkMergeRefusal)},
+                    "with the new plan_token), not possible yet (MERGE_BLOCKED), or attempt_id closed or used "
+                    "(MERGE_ATTEMPT_CLOSED).", WorkMergeRefusal)},
         request=body(WorkMergeRequest),
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Work are refused WORK_MERGED.")),

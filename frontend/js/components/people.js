@@ -739,6 +739,27 @@ function prksTogglePersonWorksEdit(explicitCtx) {
     }
 }
 
+/** Opens the Person merge dialog for the focused tab's Person; online only. */
+function prksOpenPersonMergeFromProfile(button) {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    const person = ctx && ctx.getEntity ? ctx.getEntity('person') : null;
+    const personId = person && person.id ? String(person.id) : '';
+    if (!personId || typeof window.prksOpenPersonMerge !== 'function') return;
+    if (prksPersonMutationBlocked('Merging people requires a connection to PRKS.')) return;
+    const generation = ctx.generation;
+    const name = `${String(person.first_name || '').trim()} ${String(person.last_name || '').trim()}`.trim();
+    window.prksOpenPersonMerge({ id: personId, name: name }, {
+        returnFocus: button || null,
+        opener: {
+            tabId: ctx.tabId,
+            /* As deletePerson: the merge acts for this tab while it still shows this Person. */
+            owns: () => typeof prksTabContextOwnsEntityRoute !== 'function' ||
+                prksTabContextOwnsEntityRoute(ctx, generation, 'person', personId, 'person'),
+        },
+    });
+}
+window.prksOpenPersonMergeFromProfile = prksOpenPersonMergeFromProfile;
+
 function prksUniquePersonWorks(person) {
     const works = Array.isArray(person && person.works) ? person.works : [];
     const byId = new Map();
@@ -793,6 +814,7 @@ function renderPersonProfileDetailsSidebarHtml(person) {
                 <summary>More</summary>
                 <div class="person-sidebar__advanced-actions">
                     <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-template">Edit using template</button>
+                    <button type="button" class="prks-btn prks-btn--secondary person-sidebar__advanced-action" data-prks-action="person-merge">Merge into…</button>
                     ${deleteBtn}
                 </div>
             </details>

@@ -1,6 +1,7 @@
 """Work open events: durable activity, optimistic Recent, max-register convergence."""
 import os
 import unittest
+import uuid
 from datetime import datetime
 
 from backend.domain.works import open_rules, work_commands
@@ -200,7 +201,7 @@ class OfflineWorkOpenTests(unittest.TestCase):
         store = library_for(server)
         preview = store.run(work_commands.merge_preview, source, target)
         store.run(work_commands.merge_works, source, target, preview['plan_token'],
-                  {name: 'target' for name in preview['choices']})
+                  {name: 'target' for name in preview['choices']}, str(uuid.uuid4()))
 
         self.reconnect(page, context)
         self.pending(page, 0)
@@ -221,7 +222,7 @@ class OfflineWorkOpenTests(unittest.TestCase):
         store = library_for(server)
         preview = store.run(work_commands.merge_preview, source, target)
         store.run(work_commands.merge_works, source, target, preview['plan_token'],
-                  {name: 'target' for name in preview['choices']})
+                  {name: 'target' for name in preview['choices']}, str(uuid.uuid4()))
         opened_before = self.server_opened_at(server, target)
 
         self.offline(page, context)

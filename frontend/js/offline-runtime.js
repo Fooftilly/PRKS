@@ -80,6 +80,31 @@
         });
     }
 
+    /* Merges committed in one page, told to the other pages of the same
+     * signed-in scope. A message names its scope's database; another
+     * scope's is ignored. */
+    function createMergeChannel() {
+        if (typeof root.BroadcastChannel !== 'function') return null;
+        let channel;
+        try { channel = new root.BroadcastChannel('prks-merged'); } catch (_) { return null; }
+        const database = () => Promise.resolve().then(function () {
+            const scope = root.prksBrowserScope;
+            return scope && typeof scope.dbName === 'function' ? scope.dbName('offline') : null;
+        }).catch(() => null);
+        return {
+            post(pair) {
+                void database().then(db => { if (db) channel.postMessage({ db, pair }); }).catch(() => {});
+            },
+            subscribe(fn) {
+                channel.addEventListener('message', function (message) {
+                    const data = message && message.data;
+                    if (!data || !data.db) return;
+                    void database().then(db => { if (db === data.db) fn(data.pair); });
+                });
+            },
+        };
+    }
+
     function defaultNow() {
         return Date.now();
     }
@@ -237,7 +262,10 @@
             if (state === next) return;
             state = next;
             connectivityGeneration += 1;
-            if (next === STATE_ONLINE) onlineGeneration += 1;
+            if (next === STATE_ONLINE) {
+                onlineGeneration += 1;
+                resolveOpenAttempts();
+            }
             listeners.slice().forEach(function (fn) {
                 try {
                     fn(state);
@@ -487,6 +515,7 @@
                     currentDomainGeneration(domain) === domainToken &&
                     !isEntityIneligible(kind, id) &&
                     !isDomainBlocked(domain) &&
+                    !attemptHides(kind, id) && !attemptHidesList('', domain) &&
                     !(options2.signal && options2.signal.aborted)) {
                     reconcileCore.observe(cached.value, readOrderOf(cached));
                     return { value: cached.value, source: 'cache', cachedAt: cached.cachedAt };
@@ -533,7 +562,8 @@
                         currentEntityGeneration(kind, id) === coherenceToken &&
                         currentDomainGeneration(domain) === domainToken &&
                         !isEntityIneligible(kind, id) &&
-                        !isDomainBlocked(domain)) {
+                        !isDomainBlocked(domain) &&
+                        !attemptHides(kind, id) && !attemptHidesList('', domain)) {
                         reconcileCore.observe(cached.value, readOrderOf(cached));
                         return { value: cached.value, source: 'cache', cachedAt: cached.cachedAt };
                     }
@@ -576,7 +606,7 @@
             const generation = currentEntityGeneration(kind, id);
             try {
                 const snap = await store.getEntity(kind, id);
-                if (!snap || isEntityIneligible(kind, id) ||
+                if (!snap || isEntityIneligible(kind, id) || attemptHides(kind, id) ||
                     currentEntityGeneration(kind, id) !== generation) return null;
                 return snap.value;
             } catch (_e) {
@@ -1768,6 +1798,37 @@
              * only stales the Graph's people layer. */
             prksOfflineMarkResearchGraphPeopleChanged();
             return dropped;
+        }
+
+        /**
+         * A Person merged into another: the online merge, or a PERSON_MERGED
+         * refusal. The source is gone as a deleted Person is. The target took
+         * its credits, groups and names, so its snapshots are dropped, with
+         * every list that shows a credit. Every cached Work, its people state
+         * and every Group's membership state go too: no cached record names
+         * every Work the source credits or every Group it was in.
+         */
+        async function reconcileMergedPerson(result) {
+            const source = result && result.person_id;
+            const target = result && result.target_person_id;
+            if (!source || !target) return false;
+            // Before any await, as reconcileMergedWork: nothing either Person
+            // or any Work showed is served until it is dropped and read again.
+            const swept = sweepWorkDomains();
+            [source, target].forEach(function (id) {
+                PERSON_MERGE_KINDS.forEach(function (kind) { fenceEntity(kind, id); });
+            });
+            const kinds = PERSON_MERGE_SWEPT_KINDS;
+            kinds.forEach(function (kind) {
+                raiseKindFloor(kind);
+                ineligibleKinds.add(kind);
+            });
+            if (!store || !await store.isAvailable()) return false;
+            const gone = await reconcileDeletedPerson({ person_id: source });
+            const kept = await dropStaleEntities([['person', target], ['person-metadata-state', target],
+                ['person-group-memberships', target]]);
+            const works = await dropStaleKinds(kinds);
+            return await swept && gone && kept && works;
         }
 
         /* ---- Folders ------------------------------------------------------ */
@@ -2980,21 +3041,28 @@
         /* Blocks every domain that can show a Work at once; the promise is
          * whether every sweep succeeded. A failed one keeps the ACK queued:
          * the block lives in memory only, so a restart would serve the list. */
+        const WORK_SWEEP = [
+            [DOMAIN_RESEARCH_GRAPH_CORE, [DOMAIN_RESEARCH_GRAPH_CORE], []],
+            [DOMAIN_RESEARCH_GRAPH_PEOPLE, [DOMAIN_RESEARCH_GRAPH_PEOPLE], []],
+            [DOMAIN_CONCEPTS, ['concept'], [CONCEPTS_LIST_KEY]],
+            [DOMAIN_ARGUMENTS, ['argument'], [ARGUMENTS_LIST_KEY]],
+            [DOMAIN_PEOPLE, ['person'], [PEOPLE_LIST_KEY]],
+            [DOMAIN_PERSON_GROUPS, ['person-group'], [PERSON_GROUPS_LIST_KEY]],
+            [DOMAIN_FOLDERS, ['folder'], [FOLDERS_LIST_KEY]],
+            [DOMAIN_WORKS_BROWSE, [], [WORKS_BROWSE_LIST_KEY]],
+            [DOMAIN_RECENT, [], [RECENT_LIST_KEY]],
+            [DOMAIN_RECENTLY_ADDED, [], [RECENTLY_ADDED_LIST_KEY]],
+            [DOMAIN_PLAYLISTS, ['playlist'], [PLAYLISTS_LIST_KEY]],
+        ];
+        // What a merge changes beyond its pair: everything sweepWorkDomains drops.
+        const MERGE_SWEPT_DOMAINS = WORK_SWEEP.map(entry => entry[0]);
+        const MERGE_SWEPT_KINDS = [].concat(...WORK_SWEEP.map(entry => entry[1]));
+        const MERGE_SWEPT_LISTS = [].concat(...WORK_SWEEP.map(entry => entry[2]));
+        const PERSON_MERGE_KINDS = ['person', 'person-metadata-state', 'person-group-memberships'];
+        const PERSON_MERGE_SWEPT_KINDS = ['work', 'work-people-state', 'person-group-state'];
+
         function sweepWorkDomains() {
-            const domains = [
-                [DOMAIN_RESEARCH_GRAPH_CORE, [DOMAIN_RESEARCH_GRAPH_CORE], []],
-                [DOMAIN_RESEARCH_GRAPH_PEOPLE, [DOMAIN_RESEARCH_GRAPH_PEOPLE], []],
-                [DOMAIN_CONCEPTS, ['concept'], [CONCEPTS_LIST_KEY]],
-                [DOMAIN_ARGUMENTS, ['argument'], [ARGUMENTS_LIST_KEY]],
-                [DOMAIN_PEOPLE, ['person'], [PEOPLE_LIST_KEY]],
-                [DOMAIN_PERSON_GROUPS, ['person-group'], [PERSON_GROUPS_LIST_KEY]],
-                [DOMAIN_FOLDERS, ['folder'], [FOLDERS_LIST_KEY]],
-                [DOMAIN_WORKS_BROWSE, [], [WORKS_BROWSE_LIST_KEY]],
-                [DOMAIN_RECENT, [], [RECENT_LIST_KEY]],
-                [DOMAIN_RECENTLY_ADDED, [], [RECENTLY_ADDED_LIST_KEY]],
-                [DOMAIN_PLAYLISTS, ['playlist'], [PLAYLISTS_LIST_KEY]],
-            ];
-            return Promise.all(domains.map(function ([domain, entityKinds, listKeys]) {
+            return Promise.all(WORK_SWEEP.map(function ([domain, entityKinds, listKeys]) {
                 markDomainChanged(domain, { entityKinds, listKeys });
                 return domainInvalidation.get(domain).promise;
             })).then(results => results.every(Boolean));
@@ -3028,9 +3096,36 @@
             return root.prksMergeRepairs || null;
         }
 
+        /* Another page's read begun before a merge committed must not
+         * publish after it, though that page may never list the merge's
+         * records: every page of this scope fences the merged pair. */
+        const mergeChannel = options.mergeChannel || null;
+        function announceMerge(result) {
+            if (mergeChannel && isMergeRepair(result)) mergeChannel.post(mergePair(result));
+        }
+        if (mergeChannel) {
+            mergeChannel.subscribe(function (pair) {
+                if (!isMergeRepair(pair)) return;
+                const merged = mergePair(pair);
+                void (merged.person_id ? reconcileMergedPerson(merged) : reconcileMergedWork(merged))
+                    .catch(() => false);
+            });
+        }
+
         const repairRetries = new Map();
         let repairsListing = null;
-        let repairsSettled = false;
+        // Durable records this page has acted on, by repairKey.
+        const seenRepairs = new Set();
+        /* Merge attempts whose outcome is not known yet, by attempt_id. A
+         * server read made before such a merge commits may refill what the
+         * merge changes, so none of it is served from the cache until the
+         * attempt is resolved (attemptHides). */
+        const openAttempts = new Map();
+        // Attempts this page sent and got no answer for: no other page sends them.
+        const heldAttempts = new Set();
+        const attemptTimers = new Map();
+        const attemptsClosing = new Map();
+        const attemptRetries = new Map();
 
         /* Writes the durable record of `repair`; resolves whether it landed. */
         function recordMergeRepair(repair) {
@@ -3039,25 +3134,53 @@
             return Promise.resolve().then(() => repairs.record(repair)).then(() => true, () => false);
         }
 
+        /* A Work merge `{work_id, target_work_id}` or a Person merge
+         * `{person_id, target_person_id}`. */
+        function isMergeRepair(repair) {
+            return !!repair && ((!!repair.work_id && !!repair.target_work_id) ||
+                (!!repair.person_id && !!repair.target_person_id));
+        }
+
+        function repairKey(repair) {
+            return (repair.work_id || repair.person_id) + (repair.attempt ? ':' + repair.attempt_id : '');
+        }
+
+        function mergePair(repair) {
+            return repair.person_id
+                ? { person_id: String(repair.person_id), target_person_id: String(repair.target_person_id) }
+                : { work_id: String(repair.work_id), target_work_id: String(repair.target_work_id) };
+        }
+
+        /* The attempt `repair` names, or null when it names none. */
+        function mergeAttempt(repair) {
+            if (!isMergeRepair(repair) || typeof repair.attempt_id !== 'string' || !repair.attempt_id) return null;
+            return Object.assign(mergePair(repair), { attempt: true, attempt_id: repair.attempt_id,
+                at: Number.isFinite(repair.at) ? repair.at : now() });
+        }
+
         /* Resolves once the cache matches `result`, retrying on its own until
          * it does; the durable record goes only then. `recorded` is that
          * record's write (null when it is already durable), which must land
          * before it can be cleared. A record that did not land is written
          * again with each retry, so a reload can still find the repair. */
         async function repairMergedWork(result, recorded, attempt) {
-            const ok = await reconcileMergedWork(result).catch(() => false);
+            const reconcile = result.person_id ? reconcileMergedPerson : reconcileMergedWork;
+            const ok = await reconcile(result).catch(() => false);
             const durable = recorded ? await recorded : true;
             if (!ok) {
-                const source = result.work_id;
-                if (setTimer && !repairRetries.has(source)) {
+                const key = repairKey(result);
+                if (setTimer && !repairRetries.has(key)) {
                     const delay = PROBE_BACKOFF_MS[Math.min(attempt, PROBE_BACKOFF_MS.length - 1)];
-                    repairRetries.set(source, setTimer(function () {
-                        repairRetries.delete(source);
+                    repairRetries.set(key, setTimer(function () {
+                        repairRetries.delete(key);
+                        if (result.attempt && !openAttempts.has(result.attempt_id)) return;
                         void repairMergedWork(result, durable ? null : recordMergeRepair(result), attempt + 1);
                     }, delay));
                 }
                 return false;
             }
+            // An attempt keeps its record until its outcome is known.
+            if (result.attempt) return true;
             const repairs = mergeRepairs();
             if (repairs && typeof repairs.clear === 'function') {
                 await Promise.resolve().then(() => repairs.clear(result)).catch(() => {});
@@ -3073,27 +3196,222 @@
          */
         function settleMergedWork(result) {
             if (!result || !result.work_id || !result.target_work_id) return Promise.resolve(false);
-            const repair = { work_id: String(result.work_id), target_work_id: String(result.target_work_id) };
+            announceMerge(result);
+            const repair = mergePair(result);
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
 
-        /* Before this page serves a cached copy: every merge an earlier page
-         * could not repair is fenced again (synchronously, in
-         * reconcileMergedWork) and retried. Resolves true once that is done;
-         * false while the listing is still running after the watermark
-         * timeout, or failed (the next call lists again). The cache is not
-         * served on false. Null once there is nothing to wait for, so a read
-         * starts at once. */
+        /* settleMergedWork for a Person merge this device sent. */
+        function settleMergedPerson(result) {
+            if (!result || !result.person_id || !result.target_person_id) return Promise.resolve(false);
+            announceMerge(result);
+            const repair = mergePair(result);
+            return repairMergedWork(repair, recordMergeRepair(repair), 0);
+        }
+
+        /* True while an open attempt's merge could change this cached value. */
+        function attemptHides(kind, id) {
+            let hidden = false;
+            openAttempts.forEach(function (attempt) {
+                if (hidden) return;
+                const pair = attempt.person_id
+                    ? [attempt.person_id, attempt.target_person_id] : [attempt.work_id, attempt.target_work_id];
+                const own = attempt.person_id ? PERSON_MERGE_KINDS : WORK_KINDS;
+                hidden = (own.indexOf(String(kind)) !== -1 && pair.indexOf(String(id)) !== -1) ||
+                    MERGE_SWEPT_KINDS.indexOf(String(kind)) !== -1 ||
+                    (!!attempt.person_id && PERSON_MERGE_SWEPT_KINDS.indexOf(String(kind)) !== -1);
+            });
+            return hidden;
+        }
+
+        /* True while an open attempt's merge could change this cached list. */
+        function attemptHidesList(listKey, domain) {
+            if (!openAttempts.size) return false;
+            return MERGE_SWEPT_LISTS.indexOf(String(listKey)) !== -1 ||
+                (!!domain && MERGE_SWEPT_DOMAINS.indexOf(String(domain)) !== -1);
+        }
+
+        function forgetAttempt(attempt) {
+            openAttempts.delete(attempt.attempt_id);
+            heldAttempts.delete(attempt.attempt_id);
+            attemptRetries.delete(attempt.attempt_id);
+            const timer = attemptTimers.get(attempt.attempt_id);
+            if (timer !== undefined && clearTimer) clearTimer(timer);
+            attemptTimers.delete(attempt.attempt_id);
+        }
+
+        function clearMergeAttempt(attempt) {
+            forgetAttempt(attempt);
+            const repairs = mergeRepairs();
+            if (!repairs || typeof repairs.clear !== 'function') return Promise.resolve();
+            return Promise.resolve().then(() => repairs.clear(attempt)).catch(() => {});
+        }
+
+        /* Hides what the attempt's merge changes, drops it from the cache,
+         * and resolves the attempt when it may be closed. */
+        function openAttempt(attempt) {
+            const known = openAttempts.has(attempt.attempt_id);
+            openAttempts.set(attempt.attempt_id, attempt);
+            if (!known) {
+                void repairMergedWork(attempt, null, 0).then(function () {
+                    return resolveMergeAttempt(attempt);
+                });
+            }
+        }
+
+        /* A merge about to be sent is recorded first as an attempt: an answer
+         * that never arrives (a lost response, a closed page) still leaves it
+         * for every later page. Resolves whether the record landed. */
+        function beginMerge(repair) {
+            const attempt = mergeAttempt(Object.assign({}, repair, { at: now() }));
+            if (!attempt) return Promise.resolve(false);
+            return recordMergeRepair(attempt).then(function (landed) {
+                if (landed) {
+                    seenRepairs.add(repairKey(attempt));
+                    openAttempts.set(attempt.attempt_id, attempt);
+                }
+                return landed;
+            });
+        }
+
+        /* The server refused the merge, so nothing changed. */
+        function abandonMerge(repair) {
+            const attempt = mergeAttempt(repair);
+            return attempt ? clearMergeAttempt(attempt) : Promise.resolve();
+        }
+
+        /* The server answered that this attempt merged. The attempt goes only
+         * once the merge's own repair is done or durable, so a reload always
+         * finds one of the two. */
+        async function commitMerge(repair) {
+            const attempt = mergeAttempt(repair);
+            if (!attempt) return false;
+            const pair = mergePair(attempt);
+            announceMerge(pair);
+            const recorded = recordMergeRepair(pair);
+            const ok = await repairMergedWork(pair, recorded, 0);
+            if (ok || await recorded) await clearMergeAttempt(attempt);
+            else retryAttempt(attempt, commitMerge);
+            return ok;
+        }
+
+        /* The merge got no readable answer: it may have committed. The cache is
+         * repaired now, and the attempt is closed at once while online. */
+        function holdMerge(repair) {
+            const attempt = mergeAttempt(repair);
+            if (!attempt) return Promise.resolve(false);
+            heldAttempts.add(attempt.attempt_id);
+            openAttempts.set(attempt.attempt_id, attempt);
+            return repairMergedWork(attempt, null, 0).then(function (ok) {
+                void resolveMergeAttempt(attempt);
+                return ok;
+            });
+        }
+
+        /* Another page may still be sending an attempt this young: closing it
+         * would refuse that merge. */
+        const MERGE_ATTEMPT_GRACE_MS = 2 * 60 * 1000;
+
+        /* Closes the attempt on the server, which proves its outcome: a merge
+         * that committed first is settled, and one that did not can no longer
+         * commit. Waits while offline (a reconnect resolves it) and, for an
+         * attempt another page may still be sending, until its grace ends. */
+        async function resolveMergeAttempt(attempt) {
+            if (!openAttempts.has(attempt.attempt_id) || !requestImpl) return false;
+            const young = !heldAttempts.has(attempt.attempt_id) && now() - attempt.at < MERGE_ATTEMPT_GRACE_MS;
+            if (young) {
+                if (setTimer && !attemptTimers.has(attempt.attempt_id)) {
+                    attemptTimers.set(attempt.attempt_id, setTimer(function () {
+                        attemptTimers.delete(attempt.attempt_id);
+                        void resolveMergeAttempt(attempt);
+                    }, Math.max(0, attempt.at + MERGE_ATTEMPT_GRACE_MS - now())));
+                }
+                return false;
+            }
+            if (state !== STATE_ONLINE) return false;
+            if (!attemptsClosing.has(attempt.attempt_id)) {
+                attemptsClosing.set(attempt.attempt_id, closeMergeAttempt(attempt).catch(() => false)
+                    .then(function (done) {
+                        attemptsClosing.delete(attempt.attempt_id);
+                        if (!done) retryAttempt(attempt, resolveMergeAttempt);
+                        return done;
+                    }));
+            }
+            return attemptsClosing.get(attempt.attempt_id);
+        }
+
+        /* Runs `step` for the attempt again, with backoff, until the attempt
+         * is retired: a page that stays online gets no reconnect to drive it. */
+        function retryAttempt(attempt, step) {
+            const id = attempt.attempt_id;
+            if (!openAttempts.has(id) || !setTimer || attemptTimers.has(id)) return;
+            const tries = attemptRetries.get(id) || 0;
+            attemptRetries.set(id, tries + 1);
+            attemptTimers.set(id, setTimer(function () {
+                attemptTimers.delete(id);
+                if (openAttempts.has(id)) void step(attempt);
+            }, PROBE_BACKOFF_MS[Math.min(tries, PROBE_BACKOFF_MS.length - 1)]));
+        }
+
+        async function closeMergeAttempt(attempt) {
+            let body = null;
+            try {
+                const response = await requestImpl('/api/merge-attempts/' + encodeURIComponent(attempt.attempt_id) +
+                    '/close', { method: 'POST' }, { priority: 'background' });
+                body = response && response.ok ? await response.json() : null;
+            } catch (_e) {
+                body = null;
+            }
+            if (!body || (body.outcome !== 'merged' && body.outcome !== 'closed')) return false;
+            if (!openAttempts.has(attempt.attempt_id)) return true;
+            if (body.outcome === 'merged') await commitMerge(attempt);
+            else await clearMergeAttempt(attempt);
+            return !openAttempts.has(attempt.attempt_id);
+        }
+
+        function resolveOpenAttempts() {
+            openAttempts.forEach(function (attempt) { void resolveMergeAttempt(attempt); });
+        }
+
+        /* Before this page serves a cached copy: every durable record not
+         * seen yet is acted on. A merge an earlier page could not repair is
+         * fenced again (synchronously, in reconcileMergedWork) and retried;
+         * an attempt is opened, and one no longer listed was resolved
+         * elsewhere. Resolves true once that is done; false while the listing
+         * is still running after the watermark timeout, or failed. The cache
+         * is not served on false. Null when there is no record store. */
         function checkMergeRepairs() {
-            if (repairsSettled) return null;
             const repairs = mergeRepairs();
             if (!repairs || typeof repairs.list !== 'function') return null;
             if (!repairsListing) {
                 repairsListing = Promise.resolve().then(() => repairs.list()).then(function (rows) {
+                    repairsListing = null;
+                    const listed = new Set();
                     (Array.isArray(rows) ? rows : []).forEach(function (repair) {
-                        if (repair && repair.work_id && repair.target_work_id) void repairMergedWork(repair, null, 0);
+                        if (!isMergeRepair(repair)) return;
+                        const attempt = repair.attempt ? mergeAttempt(repair) : null;
+                        if (repair.attempt && !attempt) return;
+                        const key = repairKey(repair);
+                        listed.add(key);
+                        if (attempt) {
+                            if (!seenRepairs.has(key)) openAttempt(attempt);
+                        } else if (!seenRepairs.has(key)) {
+                            void repairMergedWork(repair, null, 0);
+                        }
+                        seenRepairs.add(key);
                     });
-                    repairsSettled = true;
+                    openAttempts.forEach(function (attempt) {
+                        if (listed.has(repairKey(attempt))) return;
+                        // Resolved by another page, maybe as merged: a read begun
+                        // before that commit must not publish after it.
+                        forgetAttempt(attempt);
+                        const pair = mergePair(attempt);
+                        void (pair.person_id ? reconcileMergedPerson(pair) : reconcileMergedWork(pair))
+                            .catch(() => false);
+                    });
+                    seenRepairs.forEach(function (key) {
+                        if (!listed.has(key)) seenRepairs.delete(key);
+                    });
                     return true;
                 }, function () {
                     repairsListing = null;
@@ -3899,7 +4217,8 @@
                     connectivityGeneration === connectionToken &&
                     currentDomainGeneration(domain) === domainToken &&
                     !ineligibleLists.has(listKey) &&
-                    !isDomainBlocked(domain)) {
+                    !isDomainBlocked(domain) &&
+                    !attemptHidesList(listKey, domain)) {
                     reconcileCore.observe(cached.value, readOrderOf(cached));
                     return { value: cached.value, source: 'cache', cachedAt: cached.cachedAt };
                 }
@@ -3941,7 +4260,8 @@
                         onlineGeneration === fallbackOnlineToken &&
                         currentDomainGeneration(domain) === domainToken &&
                         !ineligibleLists.has(listKey) &&
-                        !isDomainBlocked(domain)) {
+                        !isDomainBlocked(domain) &&
+                        !attemptHidesList(listKey, domain)) {
                         reconcileCore.observe(cached.value, readOrderOf(cached));
                         return { value: cached.value, source: 'cache', cachedAt: cached.cachedAt };
                     }
@@ -4095,11 +4415,18 @@
             reconcileMergedTag,
             reconcileCreatedWork,
             reconcileDeletedWork,
-            reconcileMergedWork,
+            reconcileMergedWork: result => { announceMerge(result); return reconcileMergedWork(result); },
             settleMergedWork,
+            settleMergedPerson,
+            beginMerge,
+            abandonMerge,
+            commitMerge,
+            holdMerge,
+            resolveMergeAttempt,
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
+            reconcileMergedPerson: result => { announceMerge(result); return reconcileMergedPerson(result); },
             reconcileCreatedPersonGroup,
             reconcilePersonGroupField,
             reconcilePersonGroupMember,
@@ -4139,7 +4466,7 @@
         }
     }
 
-    const production = createPrksOfflineRuntime({});
+    const production = createPrksOfflineRuntime({ mergeChannel: root.document ? createMergeChannel() : null });
 
     function prksOfflineRuntimeInit() {
         production.init();
@@ -4395,9 +4722,15 @@
         prksOfflineReconcileDeletedWork: result => production.reconcileDeletedWork(result),
         prksOfflineReconcileMergedWork: result => production.reconcileMergedWork(result),
         prksOfflineSettleMergedWork: result => production.settleMergedWork(result),
+        prksOfflineSettleMergedPerson: result => production.settleMergedPerson(result),
+        prksOfflineBeginMerge: repair => production.beginMerge(repair),
+        prksOfflineAbandonMerge: repair => production.abandonMerge(repair),
+        prksOfflineCommitMerge: repair => production.commitMerge(repair),
+        prksOfflineHoldMerge: repair => production.holdMerge(repair),
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),
+        prksOfflineReconcileMergedPerson: result => production.reconcileMergedPerson(result),
         prksOfflineReconcileCreatedPersonGroup: (result, op) =>
             production.reconcileCreatedPersonGroup(result, op),
         prksOfflineReconcilePersonGroupField: (result, op) =>

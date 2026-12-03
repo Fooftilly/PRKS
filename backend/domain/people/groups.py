@@ -36,6 +36,7 @@ from backend.domain.people import group_rules as rules
 from backend.domain.works import metadata_rules as meta
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.works import revisions
+from backend.domain.people import lifecycle
 from backend.domain.people.group_rules import GroupRuleError
 
 FIELD_SCOPE_TYPE = rules.FIELD_SCOPE_TYPE
@@ -471,6 +472,9 @@ def apply_member_operation(scope: LibraryScope, group_id: str, person_id: str, d
         result["code"] = "ENTITY_NOT_FOUND"
         return 404, result
     if not person_found:
+        merged = lifecycle.refusal_if_merged(scope, person_id, result)
+        if merged is not None:
+            return merged
         result["code"] = "PERSON_NOT_FOUND"
         return 404, result
     # Read, not ensured: the row locks above serialize every writer of this

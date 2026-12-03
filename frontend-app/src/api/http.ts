@@ -228,7 +228,10 @@ export async function prksApiRequest(
   }
   if (!isManagedPdfPath(apiPath)) callReachabilityHook('prksOfflineNoteRequestSuccess', issuedAtGeneration)
   noteLibraryEpoch(response)
+  return readAnswer(response, init.readError)
+}
 
+async function readAnswer(response: Response, readError?: (payload: unknown) => unknown): Promise<unknown> {
   const text = await response.text()
   let payload: unknown = null
   if (text) {
@@ -244,8 +247,39 @@ export async function prksApiRequest(
       envelope?.error ?? PRKS_API_FALLBACK_ERROR,
       response.status,
       envelope?.code ?? null,
-      init.readError ? init.readError(payload) : null,
+      readError ? readError(payload) : null,
     )
   }
   return payload
+}
+
+type PrksCoordinatorRoot = typeof globalThis & {
+  prksRequest?: (url: string, init: RequestInit) => Promise<Response>
+}
+
+/**
+ * A Library mutation through the classic request coordinator
+ * (`frontend/js/request-coordinator.js`). It is sent only after every write
+ * accepted before it, and is never retried. The coordinator sets the Library
+ * epoch and reports reachability.
+ */
+export async function prksCoordinatedMutation(
+  path: string,
+  init: {
+    method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+    body?: string
+    readError?: (payload: unknown) => unknown
+  } = {},
+): Promise<unknown> {
+  const apiPath = resolvePrksApiPath(path)
+  const send = (globalThis as PrksCoordinatorRoot).prksRequest
+  if (typeof send !== 'function') {
+    throw new PrksApiError(PRKS_API_FALLBACK_ERROR, 0, 'coordinator_unavailable')
+  }
+  const response = await send(apiPath, {
+    method: init.method ?? 'POST',
+    body: init.body,
+    headers: { Accept: 'application/json', ...contentType(init.body) },
+  })
+  return readAnswer(response, init.readError)
 }

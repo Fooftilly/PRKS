@@ -638,6 +638,8 @@
         'current_provider', 'current_provider_id',
         // WORK_MERGED: the Work the operation named, and the Work it now is.
         'work_id', 'target_work_id',
+        // PERSON_MERGED: the same for a Person.
+        'person_id', 'target_person_id',
     ]);
     const MAX_RESULT_BYTES = 2048;
 
@@ -1596,17 +1598,36 @@
             });
         }
 
+        /* A repair names one merged pair, `<kind>_id` and `target_<kind>_id`.
+         * Work and Person ids never collide, so the source id alone keys it.
+         * An `attempt` is a merge request `attempt_id` sent at `at` whose
+         * outcome is not known yet; each attempt has its own key. */
+        const MERGE_REPAIR_KINDS = ['work', 'person'];
         function mergeRepairOf(value) {
-            return value && isNonBlankString(value.work_id) && isNonBlankString(value.target_work_id)
-                ? { work_id: String(value.work_id), target_work_id: String(value.target_work_id) } : null;
+            if (!value) return null;
+            for (const kind of MERGE_REPAIR_KINDS) {
+                const source = value[kind + '_id'];
+                const target = value['target_' + kind + '_id'];
+                if (isNonBlankString(source) && isNonBlankString(target)) {
+                    const pair = { [kind + '_id']: String(source), ['target_' + kind + '_id']: String(target) };
+                    if (value.attempt !== true) return pair;
+                    if (!isNonBlankString(value.attempt_id)) return null;
+                    return Object.assign(pair, { attempt: true, attempt_id: String(value.attempt_id),
+                        at: Number.isFinite(value.at) ? value.at : 0 });
+                }
+            }
+            return null;
         }
+        const mergeRepairKey = value => META_MERGE_REPAIR_PREFIX + (value.work_id || value.person_id) +
+            (value.attempt ? ':' + value.attempt_id : '');
+        const mergeRepairTarget = value => value.target_work_id || value.target_person_id;
 
-        /** Records that the offline cache still holds what the merge of `work_id` changed. */
+        /** Records that the offline cache still holds what a merge changed. */
         function recordMergeRepair(repair) {
             const value = mergeRepairOf(repair);
             if (!value) return Promise.reject(localStoreError('invalid_merge', 'Not a merge.'));
             return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
-                await request(STORE_METADATA, s => s.put({ key: META_MERGE_REPAIR_PREFIX + value.work_id, value }));
+                await request(STORE_METADATA, s => s.put({ key: mergeRepairKey(value), value }));
             });
         }
 
@@ -1619,14 +1640,15 @@
             });
         }
 
-        /** The offline cache was repaired for this merge. */
+        /** The offline cache was repaired for this merge, or this attempt was resolved. */
         function clearMergeRepair(repair) {
             const value = mergeRepairOf(repair);
             if (!value) return Promise.resolve();
             return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
-                const key = META_MERGE_REPAIR_PREFIX + value.work_id;
+                const key = mergeRepairKey(value);
                 const row = await request(STORE_METADATA, s => s.get(key));
-                if (row && row.value && row.value.target_work_id === value.target_work_id) {
+                const held = row && mergeRepairOf(row.value);
+                if (held && mergeRepairKey(held) === key && mergeRepairTarget(held) === mergeRepairTarget(value)) {
                     await request(STORE_METADATA, s => s.delete(key));
                 }
             });

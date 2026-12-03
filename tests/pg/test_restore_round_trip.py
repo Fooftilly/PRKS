@@ -85,6 +85,10 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.sql("INSERT INTO prks.person_aliases (library_id, person_id, position, alias) "
                  "VALUES (%s, %s, 0, 'A. Lovelace')", (self.actor.library_id, ada))
         role_commands.add(lib.database, current_context(), ada, first, "Author")
+        self.sql("INSERT INTO prks.person_merges (library_id, person_id, target_person_id) VALUES (%s, %s, %s)",
+                 (self.actor.library_id, "P-" + uuid.uuid4().hex.upper(), ada))
+        self.sql("INSERT INTO prks.merge_attempts (library_id, attempt_id, outcome) VALUES (%s, %s, 'closed')",
+                 (self.actor.library_id, str(uuid.uuid4())))
         group = group_commands.create(lib.database, current_context(), "Analysts")
         group_commands.add_member(lib.database, current_context(), group, ada)
         publisher = publisher_commands.create(lib.database, current_context(), "Penguin")["id"]
@@ -191,7 +195,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         annotation_commands.save(self.db, self.ctx, source, json.dumps([HIGHLIGHT]), base_set_revision=0)
         preview = work_commands.merge_preview(self.db, self.ctx, source, target)
         work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
-                                  {name: "target" for name in preview["choices"]})
+                                  {name: "target" for name in preview["choices"]}, str(uuid.uuid4()))
         before = self.snapshot()
         result = self.backup()
         work_commands.delete(self.db, self.ctx, target)

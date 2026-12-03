@@ -17,6 +17,7 @@
  *
  * deps.reconcileWorkMerged({work_id, target_work_id}) stales the cache for a
  * WORK_MERGED refusal, whichever family was refused; false keeps the row.
+ * deps.reconcilePersonMerged does the same for PERSON_MERGED.
  */
 (function (root) {
     'use strict';
@@ -32,18 +33,27 @@
     const PROTOCOL_ERRORS = ['OP_ID_REUSE', 'INVALID_ENVELOPE', 'INVALID_BASE_REVISION',
         'UNSUPPORTED_DEPENDENCIES', 'UNSATISFIED_DEPENDENCY'];
     const MAX_DISCARD_NOTES = 10;
-    /* A Work the operation names was merged into another. The answer is the
-     * same for every family and forever, so it is settled here: the family
-     * only says whether its outcome is worth a conflict or a discard. */
-    /* Either generator form (entity_ids.is_generated): legacy 8-hex or 32-hex. */
-    const WORK_ID = /^W-[0-9A-F]{8}(?:[0-9A-F]{24})?$/;
-    function workMerged(response, data) {
-        return response.status === 409 && !!data && data.code === 'WORK_MERGED' &&
-            typeof data.work_id === 'string' && WORK_ID.test(data.work_id) &&
-            typeof data.target_work_id === 'string' && WORK_ID.test(data.target_work_id);
+    /* An entity the operation names was merged into another. The answer is
+     * the same for every family and forever, so it is settled here: the
+     * family only says whether its outcome is worth a conflict or a discard.
+     * The refusal names `<kind>_id` and `target_<kind>_id`. */
+    const MERGED = new Map([
+        // Either Work generator form (entity_ids.is_generated): legacy 8-hex or 32-hex.
+        ['WORK_MERGED', { kind: 'work', id: /^W-[0-9A-F]{8}(?:[0-9A-F]{24})?$/, reconcile: 'reconcileWorkMerged' }],
+        ['PERSON_MERGED', { kind: 'person', id: /^P-[0-9A-F]{32}$/, reconcile: 'reconcilePersonMerged' }],
+    ]);
+    /** The rule and both ids of a well-formed merged refusal; null for anything else. */
+    function mergedRefusal(response, data) {
+        const rule = response.status === 409 && data ? MERGED.get(data.code) : null;
+        if (!rule) return null;
+        const sourceKey = rule.kind + '_id';
+        const targetKey = 'target_' + rule.kind + '_id';
+        const valid = key => typeof data[key] === 'string' && rule.id.test(data[key]);
+        if (!valid(sourceKey) || !valid(targetKey)) return null;
+        return { rule, ids: { [sourceKey]: data[sourceKey], [targetKey]: data[targetKey] } };
     }
     function blocksDependents(result) {
-        return !!result && (result.code === 'DEPENDENCY_FAILED' || result.code === 'WORK_MERGED');
+        return !!result && (result.code === 'DEPENDENCY_FAILED' || MERGED.has(result.code));
     }
     /* Refusals the server answers before any route runs (backend/api/session.py
      * admission): the operation was never executed, so it is HELD -- kept
@@ -415,17 +425,16 @@
                         break;
                     }
                     if (data === null) throw new Error('invalid_response');
-                    if (workMerged(response, data)) {
+                    const merged = mergedRefusal(response, data);
+                    if (merged) {
                         // Another device merged it: what this device cached of
-                        // either Work is stale before the refusal settles.
+                        // either entity is stale before the refusal settles.
                         if (op.claim_owner && !await store.holdsClaim(op)) continue;
-                        if (deps.reconcileWorkMerged && !await deps.reconcileWorkMerged({
-                            work_id: data.work_id, target_work_id: data.target_work_id })) {
-                            throw new Error('cache_write_failed');
-                        }
+                        const reconcile = deps[merged.rule.reconcile];
+                        if (reconcile && !await reconcile(merged.ids)) throw new Error('cache_write_failed');
                         const outcome = family.terminal({ code: data.code }, op) || {};
-                        await settle(op, outcome.discard ? { discard: data.code } : { conflict: {
-                            code: data.code, work_id: data.work_id, target_work_id: data.target_work_id } });
+                        await settle(op, outcome.discard ? { discard: data.code }
+                            : { conflict: Object.assign({ code: data.code }, merged.ids) });
                         continue;
                     }
                     if (!family.isResult(data, op)) {
@@ -563,6 +572,8 @@
         request: (...args) => root.prksRequest(...args),
         reconcileWorkMerged: result => typeof root.prksOfflineReconcileMergedWork === 'function'
             ? root.prksOfflineReconcileMergedWork(result) : true,
+        reconcilePersonMerged: result => typeof root.prksOfflineReconcileMergedPerson === 'function'
+            ? root.prksOfflineReconcileMergedPerson(result) : true,
         // The registry, in one readable place. Families share a handler
         // when they share meaning, not when they share a code path.
         handlers: {

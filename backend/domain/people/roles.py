@@ -53,7 +53,7 @@ from typing import Any, Iterable, LiteralString, Optional
 import backend.domain.people.constraints  # noqa: F401  (registers the lane's constraints)
 from backend.domain.people import role_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.people import persons
+from backend.domain.people import lifecycle, persons
 from backend.domain.search import refresh as search_refresh
 from backend.domain.works import revisions
 
@@ -441,6 +441,10 @@ def apply_role_operation(scope: LibraryScope, role: Role, operation: str, credit
     try:
         person = lock_targets(scope, role, writes_person=promotes)
     except RoleTargetMissing as missing:
+        if missing.code == "PERSON_NOT_FOUND":
+            merged = lifecycle.refusal_if_merged(scope, role.person_id, result)
+            if merged is not None:
+                return merged
         result["code"] = "ENTITY_NOT_FOUND" if missing.code == "MANIFESTATION_NOT_FOUND" else missing.code
         return 404, result
     scope_type, scope_id = role.revision_scope()
