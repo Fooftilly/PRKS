@@ -328,7 +328,10 @@
                 if (!terminalConflict && !consumedRefusal) continue;
                 try {
                     const marked = await store.markDependentsFailed(op.op_id);
-                    if (marked.length) emit();
+                    if (marked.length) {
+                        emit();
+                        if (deps.relay) deps.relay.post({ conflicted: true, op });
+                    }
                 } catch (_) {
                     // Keep trying after durable write failures without blocking
                     // unrelated pending work in the send loop below.

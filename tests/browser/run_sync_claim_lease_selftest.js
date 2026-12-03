@@ -356,15 +356,13 @@ async function anotherTabsAckIsRelayed() {
     b.runtime.stop();
 }
 
-/* B holds the lock and the server refuses A's Person: A hears that the queue
- * changed, so its page can show the refusal. */
-async function anotherTabsRefusalIsRelayed() {
-    const w = world();
-    let held = false;
+/* Two tabs that share one lock and one relay. */
+function relayedTabs(w) {
+    const gate = { held: false };
     const lock = async fn => {
-        if (held) return undefined;
-        held = true;
-        try { return await fn(); } finally { held = false; }
+        if (gate.held) return undefined;
+        gate.held = true;
+        try { return await fn(); } finally { gate.held = false; }
     };
     const listeners = [];
     const bus = () => {
@@ -374,22 +372,54 @@ async function anotherTabsRefusalIsRelayed() {
             subscribe: fn => { own = fn; listeners.push(fn); },
         };
     };
-    const a = w.tab('A', lock, bus());
-    const b = w.tab('B', lock, bus());
-    held = true;
+    return { gate, a: w.tab('A', lock, bus()), b: w.tab('B', lock, bus()) };
+}
+
+async function heardAsRefusal(a, opId, heard) {
+    await waitFor(() => heard.length > 0, 'A hears that the queue changed');
+    assert.deepEqual(heard.filter(event => event.relayed || event.acknowledged), [],
+        'a refusal is no acknowledgement');
+    assert.equal((await a.store.getOperation(opId)).status, 'conflict', 'and reads the refusal');
+}
+
+/* B holds the lock and the server refuses A's Person: A hears that the queue
+ * changed, so its page can show the refusal. */
+async function anotherTabsRefusalIsRelayed() {
+    const w = world();
+    const { gate, a, b } = relayedTabs(w);
+    gate.held = true;
     const op = await a.store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
     await wakeSettled(a.runtime);
-    held = false;
+    gate.held = false;
     const heard = [];
     a.runtime.subscribe(event => heard.push(event));
     void b.runtime.wake();
     await waitFor(() => b.calls.length === 1, 'B sends the row A made');
     b.calls[0].resolve({ ok: false, status: 400, json: async () => ({ code: 'INVALID_ENVELOPE' }) });
     await waitFor(async () => (await b.store.getOperation(op.op_id)).status === 'conflict', 'B records the refusal');
-    await waitFor(() => heard.length > 0, 'A hears that the queue changed');
-    assert.deepEqual(heard.filter(event => event.relayed || event.acknowledged), [],
-        'a refusal is no acknowledgement');
-    assert.equal((await a.store.getOperation(op.op_id)).status, 'conflict', 'and reads the refusal');
+    await heardAsRefusal(a, op.op_id, heard);
+    a.runtime.stop();
+    b.runtime.stop();
+}
+
+/* A refusal was stored but its dependents were not marked. B's wake repairs
+ * them, and A hears that too. */
+async function anotherTabsRepairIsRelayed() {
+    const w = world();
+    const { gate, a, b } = relayedTabs(w);
+    gate.held = true;
+    const person = await a.store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    const role = await a.store.saveWorkPersonRole('W-R',
+        { person_id: person.entity_id, role_type: 'Author', state: '' }, { state: null, revision: 0 }, null);
+    await a.store.updateOperationSyncState(person.op_id,
+        { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+    await wakeSettled(a.runtime);
+    gate.held = false;
+    const heard = [];
+    a.runtime.subscribe(event => heard.push(event));
+    await wakeSettled(b.runtime);
+    await heardAsRefusal(a, role.op_id, heard);
+    assert.deepEqual(w.sent, [], 'nothing is sent');
     a.runtime.stop();
     b.runtime.stop();
 }
@@ -434,6 +464,7 @@ async function main() {
     await lockHeldThroughSlowRequest();
     await anotherTabsAckIsRelayed();
     await anotherTabsRefusalIsRelayed();
+    await anotherTabsRepairIsRelayed();
     await relayStaysInItsScope();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
