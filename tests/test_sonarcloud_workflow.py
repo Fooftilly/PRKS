@@ -75,6 +75,19 @@ class SonarCloudWorkflowTests(unittest.TestCase):
         self.assertIn("-o coverage.xml", self.jobs["scan"])
         self.assertIn("frontend-app/coverage/lcov.info", self.jobs["scan"])
 
+    def test_issue_ignores_are_exactly_the_reviewed_rule_and_path_pairs(self):
+        props = SONAR_PROPERTIES.read_text(encoding="utf-8")
+        ignores = dict(re.findall(r"(?m)^sonar\.issue\.ignore\.multicriteria\.(\w+\.\w+)=(.+)$", props))
+        self.assertRegex(props, r"(?m)^sonar\.issue\.ignore\.multicriteria=portraitNetworks,contractNullable$")
+        self.assertEqual(ignores, {
+            "portraitNetworks.ruleKey": "javascript:S1313",
+            "portraitNetworks.resourceKey": "frontend/js/local-store.js",
+            "contractNullable.ruleKey": "python:S8396",
+            "contractNullable.resourceKey": "backend/api_contract/**",
+        })
+        self.assertNotIn("sonar.issue.ignore.allfile", props)
+        self.assertNotIn("sonar.issue.ignore.block", props)
+
     def test_coverage_config_measures_backend_only_and_in_parallel(self):
         ini = COVERAGE_INI.read_text(encoding="utf-8")
         self.assertRegex(ini, r"(?m)^parallel = True$")
