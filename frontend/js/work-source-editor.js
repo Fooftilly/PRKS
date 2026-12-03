@@ -60,6 +60,7 @@
             root.prksVueApplyWorkMetadataChrome(String(ctx.tabId), state.workId, [{
                 name: 'source',
                 status: state.error || (editable ? statusText(state.operations) : unavailable),
+                hasError: !!state.error,
                 saveDisabled: !editable || busy,
                 fields: {
                     source_url: {

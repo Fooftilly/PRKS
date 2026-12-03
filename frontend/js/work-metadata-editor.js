@@ -560,8 +560,13 @@
      * and one operation per field per Save would be one chance to conflict
      * over nothing per field.
      */
-    async function save(workId, groupName) {
-        const ctx = root.prksGetFocusedTabContext ? root.prksGetFocusedTabContext() : null;
+    function focusedContext() {
+        return root.prksGetFocusedTabContext ? root.prksGetFocusedTabContext() : null;
+    }
+
+    async function save(workId, groupName, origin) {
+        const ctx = origin || focusedContext();
+        if (origin && focusedContext() !== origin) return;
         const state = ctx && ctx.getResource('workMetadataEditor');
         if (!state || !live(ctx, state) || state.workId !== workId) return;
         const group = SAVE_GROUPS.find(g => g.name === (groupName || 'bib'));
@@ -664,9 +669,10 @@
 
     /** The editor's one Save: every group with an unsaved edit, in form order. */
     async function saveEdits(workId) {
-        const ctx = root.prksGetFocusedTabContext ? root.prksGetFocusedTabContext() : null;
+        const ctx = focusedContext();
         const state = ctx && ctx.getResource('workMetadataEditor');
         if (!state || !live(ctx, state) || state.workId !== workId) return;
+        const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
         const draft = ctx.ui && ctx.ui.workMetaDraft;
         const baseline = (ctx.ui && ctx.ui.workMetaBaseline) || {};
         const work = ctx.getEntity('work');
@@ -677,7 +683,13 @@
         const button = panel && panel.querySelector('#save-work-metadata-btn');
         if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: 'Saving…' });
         try {
-            for (const group of dirty) await save(workId, group.name);
+            for (const group of dirty) {
+                // A focus switch hands the panel to another pane's draft.
+                // The rest of this opening's edits stay unsaved.
+                if (focusedContext() !== ctx || !live(ctx, state)) return;
+                if (draft && !sessionStill(ctx, workId, session)) return;
+                await save(workId, group.name, ctx);
+            }
         } finally {
             if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, false);
         }

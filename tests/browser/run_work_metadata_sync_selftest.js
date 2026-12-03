@@ -299,6 +299,51 @@ async function coalescing() {
     assert.deepEqual(await store.listOperations(), []);
 }
 
+/* ---- one Save stays with the pane that pressed it ----
+ *
+ * A focus switch while the first group's write resolves must not let the
+ * next group read the newly focused pane's draft.
+ */
+async function oneSaveStaysWithItsPane() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        doi: { value: '', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { doi: '' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const pane = (draft) => {
+        const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+        return {
+            destroyed: false,
+            generation: 1,
+            ui: { workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', doi: '' }, workMetaEditSession: 1 },
+            getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+            getEntity: (name) => (name === 'work' ? work : null),
+            setResource() {},
+        };
+    };
+    const paneA = pane({ status: 'Planned', doi: 'A-doi' });
+    const paneB = pane({ status: 'Not Started', doi: 'B-doi' });
+    let focused = paneA;
+    globalThis.prksGetFocusedTabContext = () => focused;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['doi'] })[name] || [];
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    store.saveWorkMetadataFields = async (...args) => {
+        const out = await realSave(...args);
+        focused = paneB;
+        return out;
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]), [['status', 'Planned']],
+        'the Save writes only the pressing pane; another pane draft is never saved');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    harness.teardown();
+}
+
 /* ---- editor Save path: pending stays editable; diffs use displayed pending ----
  *
  * Store coalescing() alone does not load work-metadata-editor.js. A regression
@@ -2276,6 +2321,7 @@ async function main() {
     backgroundSaveBaselineCommit();
     await coalescing();
     await editorCoalescing();
+    await oneSaveStaysWithItsPane();
     await independence();
     await atomicity();
     await overlay();
