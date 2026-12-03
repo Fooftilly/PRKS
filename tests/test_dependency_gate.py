@@ -106,7 +106,6 @@ _TEST_GATE_PG_PAIRS = (
 )
 
 _TEST_GATE_DOCS_RUNS = {
-    "Classify documentation-only PR (fail closed)": ("|", "set -euo pipefail\ndocs_only=false\nif [[ \"$PRKS_EVENT_NAME\" == \"pull_request\" && \"$PRKS_PR_BASE_SHA\" =~ ^[0-9a-fA-F]{40}$ ]]; then\nif git fetch --no-tags --depth=1 origin \"$PRKS_PR_BASE_SHA\"; then\nif base_classifier=\"$(mktemp)\"; then\nif git show \"$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py\" > \"$base_classifier\"; then\ndecision=\"$(python \"$base_classifier\" --base \"$PRKS_PR_BASE_SHA\")\" || decision=false\nif [[ \"$decision\" == \"true\" ]]; then\ndocs_only=true\nfi\nelse\necho \"::warning::Docs classifier absent from base; running full tests.\"\nfi\nrm -f \"$base_classifier\"\nelse\necho \"::warning::Failed to allocate classifier file; running full tests.\"\nfi\nelse\necho \"::warning::Could not fetch immutable PR base; running full tests.\"\nfi\nfi\necho \"docs_only=$docs_only\" >> \"$GITHUB_OUTPUT\""),
     "Install pinned Markdown validator (docs-only PR)": (
         "", "python scripts/ci/install_pinned_python.py docs"
     ),
@@ -126,21 +125,11 @@ _TEST_GATE_QPDF_BODY = (
 _TEST_GATE_OPENAPI_STEP = "Report OpenAPI breaking changes (advisory)"
 _TEST_GATE_OPENAPI_BODY = 'python scripts/ci/openapi_breaking.py --base "$PRKS_PR_BASE_SHA"'
 _TEST_GATE_PG_SCOPE_PLAN_STEP = "Classify docs-only scope for PostgreSQL jobs (fail closed)"
-# Same fail-closed classifier as the unit job, but the wider Markdown-only
-# scope: the PostgreSQL suites read no repository Markdown.
-_TEST_GATE_PG_SCOPE_PLAN_RUN = (
-    "|",
-    _TEST_GATE_DOCS_RUNS["Classify documentation-only PR (fail closed)"][1].replace(
-        '--base \"$PRKS_PR_BASE_SHA\")\"',
-        '--base \"$PRKS_PR_BASE_SHA\" --scope postgres)\"',
-    ),
-)
 _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(
     {
         _TEST_GATE_APPROVED_INSTALL_STEP,
         _TEST_GATE_RUN_TESTS_STEP,
         _TEST_GATE_PG_AGG_STEP,
-        _TEST_GATE_PG_SCOPE_PLAN_STEP,
         _TEST_GATE_QPDF_STEP,
         _TEST_GATE_OPENAPI_STEP,
         *_TEST_GATE_DOCS_RUNS,
@@ -516,14 +505,6 @@ def assert_test_gate_single_run_step_allowed(
         expected = _TEST_GATE_PG_AGG_DOCS_BODY if docs_plan else _TEST_GATE_PG_AGG_BODY
         if style != "|" or _test_gate_run_body_without_shell_comments(body) != expected:
             raise ValueError("unreviewed PostgreSQL helper shard aggregator command")
-    if name == _TEST_GATE_PG_SCOPE_PLAN_STEP:
-        expected_style, expected_body = _TEST_GATE_PG_SCOPE_PLAN_RUN
-        normalized = (
-            _test_gate_run_body_without_shell_comments(body)
-            if style == "|" else body.strip()
-        )
-        if style != expected_style or normalized != expected_body:
-            raise ValueError("unreviewed PostgreSQL docs-only plan command")
     if name == _TEST_GATE_QPDF_STEP and (
         style != "|" or _test_gate_run_body_without_shell_comments(body) != _TEST_GATE_QPDF_BODY
     ):
@@ -573,7 +554,7 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
     ):
         raise ValueError("the OpenAPI breaking-change report belongs once in the unit job")
     # Initial fixtures predate the docs-only pilot. For production workflows,
-    # require all three guarded docs commands or none; partial setup fails.
+    # require both guarded docs commands or none; partial setup fails.
     if docs_present and docs_present != set(_TEST_GATE_DOCS_RUNS):
         raise ValueError("incomplete required docs-only CI step set")
     for name, style, body in run_steps:
@@ -583,7 +564,7 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
         )
     expected = (
         2 + 2 * sum(pair is not None for pair in pairs)
-        + len(docs_present) + int(sharded) + pg_plan_present + qpdf_present
+        + len(docs_present) + int(sharded) + qpdf_present
         + openapi_present
     )
     if len(run_steps) != expected:

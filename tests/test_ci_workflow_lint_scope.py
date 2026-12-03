@@ -54,6 +54,7 @@ class WorkflowLintScopeTests(unittest.TestCase):
             ("unit tests only", ["tests/test_misc.py"], False),
             ("workflow changed", [".github/workflows/check.yml"], True),
             ("selector changed", ["scripts/ci_workflow_lint_scope.py"], True),
+            ("local action changed", [".github/actions/docs-scope/classify.sh"], True),
             ("mixed docs and workflow", ["README.md", ".github/workflows/check.yml"], True),
         ]
         for label, changed, expected in cases:
