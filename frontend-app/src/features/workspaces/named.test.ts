@@ -179,6 +179,38 @@ describe('switchToNamedWorkspace', () => {
     expect(d.notices).toEqual(['Workspace “Thesis” is already open.'])
   })
 
+  it('opens the workspace when its link ends during the already-open check', async () => {
+    let reads = 0
+    const d: TestDeps = deps({
+      read: async (id) => {
+        reads += 1
+        // The first read finds the workspace archived and restored elsewhere, which ends this page's link.
+        if (reads === 1) d.active.push(null)
+        return makeNamedWorkspace(id, 'Thesis', layout, 1)
+      },
+    }, 'ws-abcd12')
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'switched', skipped: [] })
+    expect(d.applied).toEqual([layout])
+    expect(d.active[d.active.length - 1]).toBe('ws-abcd12')
+    expect(d.notices).toEqual(['Opened workspace “Thesis”.'])
+  })
+
+  it('lets a later switch win during the already-open check', async () => {
+    let release: () => void = () => {}
+    const d = deps({
+      read: async (id) => {
+        if (id === 'ws-abcd12') await new Promise<void>((resolve) => { release = resolve })
+        return makeNamedWorkspace(id, id === 'ws-abcd12' ? 'Thesis' : 'B', layout, 1)
+      },
+    }, 'ws-abcd12')
+    const again = switchToNamedWorkspace('ws-abcd12', d)
+    const other = switchToNamedWorkspace('ws-bbbbbb', d)
+    expect(await other).toEqual({ status: 'switched', skipped: [] })
+    release()
+    expect(await again).toEqual({ status: 'superseded' })
+    expect(d.notices).toEqual(['Opened workspace “B”.'])
+  })
+
   it('keeps the active workspace when nothing is applied', async () => {
     const d = deps({ read: async () => null })
     await switchToNamedWorkspace('ws-abcd12', d)

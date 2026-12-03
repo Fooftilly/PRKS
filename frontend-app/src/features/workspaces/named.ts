@@ -281,17 +281,19 @@ async function checkRecord(
  * unsaved changes refuses to leave, or a later switch started meanwhile.
  */
 export async function switchToNamedWorkspace(id: string, deps: SwitchDeps = browserSwitchDeps()): Promise<SwitchOutcome> {
-  // The open workspace already holds the live layout; reapplying it could drop changes made during the record checks.
-  if (activeBeforeSwitch === undefined && deps.activeId() === id) {
-    latestSwitch += 1
-    pendingTarget = null
-    const open = await deps.read(id)
-    deps.notice(open ? `Workspace “${open.name}” is already open.` : 'This workspace is already open.')
-    return { status: 'already-open' }
-  }
   const run = ++latestSwitch
   pendingTarget = id
   try {
+    // The open workspace already holds the live layout; reapplying it could drop changes made during the record checks.
+    if (activeBeforeSwitch === undefined && deps.activeId() === id) {
+      const open = await deps.read(id)
+      if (run !== latestSwitch) return { status: 'superseded' }
+      // The read can end the link (archived, restored or deleted elsewhere); then this request opens the workspace.
+      if (open && activeBeforeSwitch === undefined && deps.activeId() === id) {
+        deps.notice(`Workspace “${open.name}” is already open.`)
+        return { status: 'already-open' }
+      }
+    }
     return await runSwitch(id, run, deps)
   } finally {
     if (run === latestSwitch) pendingTarget = null

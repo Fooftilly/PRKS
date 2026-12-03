@@ -615,6 +615,19 @@ async function switching() {
     }
     {
         const { w, A, B, id } = await linkedPair();
+        w.bus.auto = false;
+        assert('B archives the workspace', (await B.prksSetNamedWorkspaceArchived(id, true)).ok);
+        assert('B restores it', (await B.prksSetNamedWorkspaceArchived(id, false)).ok);
+        assertEq('fixture: A has not heard of it', A.prksActiveNamedWorkspaceId(), id);
+        const read = await A.prksReadNamedWorkspace(id);
+        assertEq('a read of a workspace archived and restored elsewhere ends the link', A.prksActiveNamedWorkspaceId(), null);
+        assert('reopening links the workspace again', await A.prksSetActiveNamedWorkspace(id, { revision: read.revision, archives: read.archives || 0 }));
+        assertEq('the next edit after reopening persists', (await edit(A, 'a-reopened'), w.title(id)), 'a-reopened');
+        w.bus.auto = true;
+        await env.settle();
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
         const checked = await B.prksReadNamedWorkspace(id);
         A.live = layout('a-saved');
         assert('A saves after B checked the record', (await A.prksSaveNamedWorkspace('', A.live, { id: id })).ok);
