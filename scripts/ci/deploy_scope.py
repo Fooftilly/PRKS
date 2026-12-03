@@ -6,7 +6,8 @@ source this module cannot bound, or a missing Dockerfile.
 
 A change is deployment-relevant when any old or new path is
 
-- a build-context source that the Dockerfile copies into an image stage, or
+- a build-context source that the Dockerfile copies into an image stage or
+  bind-mounts into a ``RUN`` step, or
 - a deployment file: the Dockerfile, Compose stack, entry points and the
   validation harness itself.
 
@@ -41,6 +42,7 @@ from scripts.ci.docs_only import effective_base  # noqa: E402
 
 DEPLOYMENT_FILES = frozenset({
     ".dockerignore",
+    "Dockerfile.dockerignore",
     ".github/workflows/deployment-validation.yml",
     "Dockerfile",
     "docker-build.sh",
@@ -54,6 +56,7 @@ DEPLOYMENT_FILES = frozenset({
 })
 DEPLOYMENT_DIRS = ("docker/",)
 _UNBOUNDED = frozenset("*?[$")
+_ESCAPE_DIRECTIVE = re.compile(r"#\s*escape\s*=", re.IGNORECASE)
 _SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
 
 
@@ -72,6 +75,8 @@ def _instructions(dockerfile: str) -> list[str]:
     current = ""
     for raw in dockerfile.splitlines():
         stripped = raw.strip()
+        if not lines and not current and _ESCAPE_DIRECTIVE.match(stripped):
+            raise Unbounded(stripped)
         if not current and (not stripped or stripped.startswith("#")):
             continue
         if stripped.endswith("\\"):
@@ -94,19 +99,40 @@ def _normalize(source: str) -> str:
     return source
 
 
-def image_sources(dockerfile: str) -> frozenset[str]:
-    """Build-context paths that ``COPY`` and ``ADD`` read.
+def _bind_mount_sources(rest: str) -> set[str]:
+    """Context paths that ``RUN --mount`` binds; a bind mount defaults to the whole context."""
+    try:
+        tokens = shlex.split(rest)
+    except ValueError as error:
+        raise Unbounded(rest) from error
+    sources: set[str] = set()
+    for token in tokens:
+        if not token.startswith("--mount="):
+            continue
+        options = dict(part.partition("=")[::2] for part in token[len("--mount="):].split(","))
+        if options.get("type", "bind") != "bind" or "from" in options:
+            continue
+        sources.add(_normalize(options.get("source") or options.get("src") or "."))
+    return sources
 
-    Raises :class:`Unbounded` for ``.``, globs, variables, URLs or a form
-    this parser does not read; the caller then treats every path as relevant.
+
+def image_sources(dockerfile: str) -> frozenset[str]:
+    """Build-context paths that ``COPY``, ``ADD`` and ``RUN --mount`` bind mounts read.
+
+    Raises :class:`Unbounded` for ``.``, globs, variables, URLs, an escape
+    directive or a form this parser does not read; the caller then treats
+    every path as relevant.
     """
     sources: set[str] = set()
     for line in _instructions(dockerfile):
-        keyword, _, rest = line.partition(" ")
-        keyword = keyword.upper()
+        parts = line.split(None, 1)
+        keyword = parts[0].upper()
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        if keyword == "RUN":
+            sources |= _bind_mount_sources(rest)
+            continue
         if keyword not in ("COPY", "ADD"):
             continue
-        rest = rest.strip()
         if rest.startswith("["):
             try:
                 args = json.loads(rest)
