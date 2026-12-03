@@ -158,7 +158,7 @@ export function browserTagsIntents(
       const remove = window.prksTagsDelete
       if (typeof remove !== 'function') return quiet()
       try {
-        await remove(tagId)
+        await remove(tagId, name)
       } catch (err) {
         if (!ownsTags(owner, generation)) return quiet()
         return failure(deleteMessage(err))

@@ -78,6 +78,7 @@
         function (op) {
             return !!op && op.status !== 'acknowledged' && op.status !== 'conflict';
         };
+    const creationAwaitsServer = root.prksDurableCreationAwaitsServer || deletionAwaitsServer;
 
     function pendingDeletions(operations) {
         return new Set(unsettled(operations, 'DELETE_PERSON_GROUP', null)
@@ -174,9 +175,13 @@
     function effectivePersonGroups(rows, operations) {
         if (!Array.isArray(rows)) return rows;
         const byId = new Map(rows.map(row => [row && row.id, row]));
+        /* A refused create is gone like a deleted group: its children move up. */
+        const gone = new Map();
         pendingCreates(operations).forEach(function (op) {
             const row = catalogRowFromOp(op);
-            if (row) byId.set(row.id, row);
+            if (!row) return;
+            if (creationAwaitsServer(op)) byId.set(row.id, row);
+            else gone.set(row.id, row.parent_id || null);
         });
         const edits = new Map();
         unsettled(operations, 'SET_PERSON_GROUP_FIELD', null).forEach(function (op) {
@@ -189,18 +194,17 @@
         });
         let out = Array.from(byId.values()).filter(Boolean);
         const deleted = pendingDeletions(operations);
-        if (deleted.size) {
-            const inherited = new Map();
-            out.forEach(function (row) {
-                if (deleted.has(row.id)) inherited.set(row.id, row.parent_id || null);
-            });
+        out.forEach(function (row) {
+            if (deleted.has(row.id)) gone.set(row.id, row.parent_id || null);
+        });
+        if (gone.size) {
             const resolve = function (id, seen) {
-                if (!id || !deleted.has(id)) return id || null;
+                if (!id || !gone.has(id)) return id || null;
                 if (seen.has(id)) return null;
                 seen.add(id);
-                return resolve(inherited.get(id) || null, seen);
+                return resolve(gone.get(id) || null, seen);
             };
-            out = out.filter(row => !deleted.has(row.id)).map(function (row) {
+            out = out.filter(row => !gone.has(row.id)).map(function (row) {
                 const parent = resolve(row.parent_id || null, new Set());
                 return parent === (row.parent_id || null)
                     ? row : Object.assign({}, row, { parent_id: parent });
@@ -718,9 +722,9 @@
         return op;
     }
 
-    async function deleteGroupDurably(groupId) {
+    async function deleteGroupDurably(groupId, label) {
         const runtime = sync();
-        const op = await runtime.store.deletePersonGroup(groupId);
+        const op = await runtime.store.deletePersonGroup(groupId, label);
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;
     }

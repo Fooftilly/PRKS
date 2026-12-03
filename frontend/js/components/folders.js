@@ -700,12 +700,14 @@ async function prksFolderDeleteContents(folderId) {
     const reminders = [];
     let savedKnown = false;
     let tagCount = null;
+    let title = '';
     if (typeof prksReadFolderBody === 'function') {
         const body = await prksReadFolderBody(folderId);
         const folder = body && body.value;
         if (folder) {
             const fromServer = body.source === 'server';
             savedKnown = fromServer;
+            title = folder.title == null ? '' : String(folder.title);
             reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
             tagCount = fromServer && Array.isArray(folder.tags) ? folder.tags.length : null;
         }
@@ -723,7 +725,7 @@ async function prksFolderDeleteContents(folderId) {
     for (const field of Array.from(fields || [])) {
         if (field && typeof field.value === 'string') reminders.push(field.value);
     }
-    return { reminders, savedKnown, tagCount };
+    return { reminders, savedKnown, tagCount, title };
 }
 
 /* A second click while the confirm is being prepared would replace the first confirm. */
@@ -743,32 +745,34 @@ function prksModalSessionOpen() {
     );
 }
 
+/* Resolves the folder's title when the user confirms, and null otherwise. */
 async function prksAskToDeleteFolder(f_id, still) {
     const key = String(f_id);
-    if (prksFolderDeletesAsking.has(key)) return false;
+    if (prksFolderDeletesAsking.has(key)) return null;
     prksFolderDeletesAsking.add(key);
     try {
         const owner = prksFocusedTabForConfirm();
         const contents = await prksFolderDeleteContents(f_id);
-        if (typeof still === 'function' && !still()) return false;
+        if (typeof still === 'function' && !still()) return null;
         /* The read can outlast the click: a confirm must not appear over work the user has moved on to. */
-        if (prksFocusedTabForConfirm() !== owner || prksModalSessionOpen()) return false;
-        return await prksConfirmDestructive({
+        if (prksFocusedTabForConfirm() !== owner || prksModalSessionOpen()) return null;
+        const confirmed = await prksConfirmDestructive({
             title: 'Delete folder?',
             message: prksFolderDeleteMessage(contents.reminders, contents.savedKnown, contents.tagCount),
             confirmLabel: 'Delete folder',
         });
+        return confirmed ? contents.title : null;
     } finally {
         prksFolderDeletesAsking.delete(key);
     }
 }
 
 async function deleteFolder(f_id, still) {
-    const confirmed = await prksAskToDeleteFolder(f_id, still);
-    if (!confirmed) return;
+    const title = await prksAskToDeleteFolder(f_id, still);
+    if (title === null) return;
     if (typeof still === 'function' && !still()) return;
     try {
-        await deleteFolderCanonical(f_id);
+        await deleteFolderCanonical(f_id, title);
         if (typeof still === 'function' && !still()) return;
         if (typeof prksNavigate === 'function') prksNavigate('#/folders');
     } catch (e) {

@@ -294,7 +294,7 @@ export function browserArgumentIntents(
       try {
         const remove = window.deleteArgument
         if (typeof remove !== 'function') throw new Error('Could not delete Argument.')
-        await remove(argument.id)
+        await remove(argument.id, argument.name)
         if (
           ownsDetail(owner, generation, argument.id) &&
           typeof window.prksNavigate === 'function'

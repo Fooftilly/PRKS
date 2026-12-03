@@ -97,7 +97,7 @@ describe('Tags intents', () => {
     }
     const outcome = await browserTagsIntents(owner({ generation: 4 }), 4).remove('t1', 'Alpha')
     expect(outcome.status).toBe('success')
-    expect(remove).toHaveBeenCalledWith('t1')
+    expect(remove).toHaveBeenCalledWith('t1', 'Alpha')
     expect(reload).toHaveBeenCalledWith(expect.anything(), 4, null)
   })
 

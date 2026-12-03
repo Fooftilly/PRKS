@@ -974,9 +974,9 @@
         return op;
     }
 
-    async function deleteFolderDurably(folderId) {
+    async function deleteFolderDurably(folderId, label) {
         const runtime = sync();
-        const op = await runtime.store.deleteFolder(folderId);
+        const op = await runtime.store.deleteFolder(folderId, label);
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;
     }

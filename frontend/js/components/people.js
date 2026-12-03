@@ -693,7 +693,8 @@ async function deletePerson(explicitCtx, explicitGeneration) {
         /* A tombstone, not a destruction: the acknowledged cache is untouched,
          * so a server that refuses the deletion restores them by doing nothing.
          * A Person created here and never sent folds away entirely. */
-        await prksDeletePersonDurably(personId);
+        await prksDeletePersonDurably(personId,
+            typeof personDisplayName === 'function' ? personDisplayName(p) : '');
         if (
             typeof prksTabContextOwnsEntityRoute === 'function' &&
             !prksTabContextOwnsEntityRoute(ctx, generation, 'person', personId, 'person')

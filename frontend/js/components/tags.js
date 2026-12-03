@@ -45,8 +45,8 @@ async function prksTagsRemoveAlias(tagId, alias) {
     return { ok: true };
 }
 
-async function prksTagsDelete(tagId) {
-    await prksDeleteTagDurably(tagId);
+async function prksTagsDelete(tagId, name) {
+    await prksDeleteTagDurably(tagId, name);
     return { ok: true };
 }
 

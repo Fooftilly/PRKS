@@ -294,7 +294,7 @@ export function browserConceptIntents(
       if (!owner || typeof owner.isCurrent !== 'function' || !owner.isCurrent(generation)) return
       try {
         const del = requireDurableApi(window.deleteConcept, 'deleteConcept')
-        await del(concept.id)
+        await del(concept.id, concept.name)
         if (ownsDetail(owner, generation, concept.id) && typeof window.prksNavigate === 'function') {
           window.prksNavigate('#/concepts', { replace: true, tabId: owner.tabId })
         }

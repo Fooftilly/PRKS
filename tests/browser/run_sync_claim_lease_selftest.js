@@ -356,6 +356,99 @@ async function anotherTabsAckIsRelayed() {
     b.runtime.stop();
 }
 
+/* Two tabs that share one lock and one relay. */
+function relayedTabs(w) {
+    const gate = { held: false };
+    const lock = async fn => {
+        if (gate.held) return undefined;
+        gate.held = true;
+        try { return await fn(); } finally { gate.held = false; }
+    };
+    const listeners = [];
+    const bus = () => {
+        let own = null;
+        return {
+            post: event => listeners.forEach(fn => { if (fn !== own) fn(structuredClone(event)); }),
+            subscribe: fn => { own = fn; listeners.push(fn); },
+        };
+    };
+    return { gate, a: w.tab('A', lock, bus()), b: w.tab('B', lock, bus()) };
+}
+
+async function heardAsRefusal(a, opId, heard) {
+    await waitFor(() => heard.length > 0, 'A hears that the queue changed');
+    assert.deepEqual(heard.filter(event => event.relayed || event.acknowledged), [],
+        'a refusal is no acknowledgement');
+    assert.equal((await a.store.getOperation(opId)).status, 'conflict', 'and reads the refusal');
+}
+
+/* B holds the lock and the server refuses A's Person: A hears that the queue
+ * changed, so its page can show the refusal. */
+async function anotherTabsRefusalIsRelayed() {
+    const w = world();
+    const { gate, a, b } = relayedTabs(w);
+    gate.held = true;
+    const op = await a.store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    await wakeSettled(a.runtime);
+    gate.held = false;
+    const heard = [];
+    a.runtime.subscribe(event => heard.push(event));
+    void b.runtime.wake();
+    await waitFor(() => b.calls.length === 1, 'B sends the row A made');
+    b.calls[0].resolve({ ok: false, status: 400, json: async () => ({ code: 'INVALID_ENVELOPE' }) });
+    await waitFor(async () => (await b.store.getOperation(op.op_id)).status === 'conflict', 'B records the refusal');
+    await heardAsRefusal(a, op.op_id, heard);
+    a.runtime.stop();
+    b.runtime.stop();
+}
+
+/* A refusal was stored but its dependents were not marked. B's wake repairs
+ * them, and A hears that too. */
+async function anotherTabsRepairIsRelayed() {
+    const w = world();
+    const { gate, a, b } = relayedTabs(w);
+    gate.held = true;
+    const person = await a.store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    const role = await a.store.saveWorkPersonRole('W-R',
+        { person_id: person.entity_id, role_type: 'Author', state: '' }, { state: null, revision: 0 }, null);
+    await a.store.updateOperationSyncState(person.op_id,
+        { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+    await wakeSettled(a.runtime);
+    gate.held = false;
+    const heard = [];
+    a.runtime.subscribe(event => heard.push(event));
+    await wakeSettled(b.runtime);
+    await heardAsRefusal(a, role.op_id, heard);
+    assert.deepEqual(w.sent, [], 'nothing is sent');
+    a.runtime.stop();
+    b.runtime.stop();
+}
+
+/* A's delete folds its refused Folder and refuses the child that waits on it.
+ * Then A discards that refusal. No send happens, and B hears both. */
+async function aLocalRefusalIsRelayed() {
+    const w = world();
+    const { gate, a, b } = relayedTabs(w);
+    gate.held = true;
+    const parent = await a.store.createFolder({ title: 'Parent' });
+    const child = await a.store.createFolder({ title: 'Child', parent_id: parent.entity_id });
+    await a.store.updateOperationSyncState(parent.op_id,
+        { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+    const heard = [];
+    b.runtime.subscribe(event => heard.push(event));
+    assert.equal(await a.store.deleteFolder(parent.entity_id), null, 'the refused Folder folds away');
+    await waitFor(() => heard.length === 1, 'B hears the fold');
+    assert.equal((await b.store.getOperation(child.op_id)).server_result.code, 'DEPENDENCY_FAILED',
+        'and reads the refused child');
+    await a.store.resolveConflict(child.op_id, false);
+    await waitFor(() => heard.length === 2, 'B hears the discard');
+    assert.equal(await b.store.getOperation(child.op_id), null, 'and reads that it is gone');
+    assert.deepEqual(heard.filter(event => event.relayed || event.acknowledged), [], 'neither is an acknowledgement');
+    assert.deepEqual(w.sent, [], 'nothing is sent');
+    a.runtime.stop();
+    b.runtime.stop();
+}
+
 /* The browser relay carries an ACK only between tabs of one signed-in scope,
  * and only for an operation made under the receiving page's Library epoch. */
 async function relayStaysInItsScope() {
@@ -365,9 +458,10 @@ async function relayStaysInItsScope() {
     const other = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:two', '2'));
     const restored = globalThis.createPrksSyncAckRelay(scope('prks-local-v2:one', '3'));
     const heard = [];
-    same.subscribe(event => heard.push(['same', event.op.op_id]));
-    other.subscribe(event => heard.push(['other', event.op.op_id]));
-    restored.subscribe(event => heard.push(['restored', event.op.op_id]));
+    const id = event => (event.op ? event.op.op_id : 'queue');
+    same.subscribe(event => heard.push(['same', id(event)]));
+    other.subscribe(event => heard.push(['other', id(event)]));
+    restored.subscribe(event => heard.push(['restored', id(event)]));
     const ack = (opId, epoch) => ({ acknowledged: tagAck, operation: 'ADD_WORK_TAG',
         op: { op_id: opId, library_epoch: epoch } });
     sender.post(ack('op-1', '2'));
@@ -377,10 +471,15 @@ async function relayStaysInItsScope() {
     sender.post(ack('op-old', '1'));
     await settle();
     assert.deepEqual(heard, [['same', 'op-1']], 'an operation of an older epoch is not relayed in');
+    sender.post({ conflicted: true });
+    await waitFor(() => heard.length === 2, 'the same scope hears a queue change');
+    await settle();
+    assert.deepEqual(heard, [['same', 'op-1'], ['same', 'queue']],
+        'a queue change carries the epoch of the page that made it');
     const retired = globalThis.createPrksSyncAckRelay({ dbName: async () => null, pageEpoch: () => null });
     retired.post(ack('op-2', '2'));
     await settle();
-    assert.deepEqual(heard, [['same', 'op-1']], 'a retired scope relays nothing');
+    assert.deepEqual(heard, [['same', 'op-1'], ['same', 'queue']], 'a retired scope relays nothing');
 }
 
 async function main() {
@@ -395,6 +494,9 @@ async function main() {
     await slowExchangeSettles();
     await lockHeldThroughSlowRequest();
     await anotherTabsAckIsRelayed();
+    await anotherTabsRefusalIsRelayed();
+    await anotherTabsRepairIsRelayed();
+    await aLocalRefusalIsRelayed();
     await relayStaysInItsScope();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }
