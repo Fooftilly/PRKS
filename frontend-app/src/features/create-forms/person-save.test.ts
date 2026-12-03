@@ -145,4 +145,113 @@ describe('person save gate', () => {
     await second
     expect(creates).toBe(1)
   })
+
+  it('asks before a same-name create and keeps the draft when declined', async () => {
+    const gate = createPersonSaveGate()
+    const answer = deferred<boolean>()
+    const asked: PersonPayload[] = []
+    let creates = 0
+    let finishes = 0
+    let busy = false
+    const shell = modal('1')
+    const deps = {
+      modal: () => shell,
+      isBusy: () => busy,
+      setBusy: (next: boolean) => {
+        busy = next
+      },
+      readPayload: () => payload,
+      confirmCreate: (person: PersonPayload) => {
+        asked.push(person)
+        return answer.promise
+      },
+      createPerson: async () => {
+        creates += 1
+        return { entity_id: 'P-1' }
+      },
+      alert: async () => {},
+      afterCreate: async () => {
+        finishes += 1
+      },
+    }
+    const first = gate.save(deps)
+    await gate.save(deps)
+    expect(asked).toEqual([payload])
+    expect(busy).toBe(true)
+    answer.resolve(false)
+    await first
+    expect(creates).toBe(0)
+    expect(finishes).toBe(0)
+    expect(busy).toBe(false)
+
+    await gate.save({ ...deps, confirmCreate: async () => true })
+    expect(creates).toBe(1)
+    expect(finishes).toBe(1)
+  })
+
+  it('writes nothing when the draft changes while the lookup runs', async () => {
+    const gate = createPersonSaveGate()
+    const answer = deferred<boolean>()
+    let current: PersonPayload = { ...payload }
+    let seen: (() => boolean) | null = null
+    let creates = 0
+    let busy = false
+    const shell = modal('1')
+    const deps = {
+      modal: () => shell,
+      isBusy: () => busy,
+      setBusy: (next: boolean) => {
+        busy = next
+      },
+      readPayload: () => current,
+      confirmCreate: (_person: PersonPayload, stillApplies: () => boolean) => {
+        seen = stillApplies
+        return answer.promise
+      },
+      createPerson: async () => {
+        creates += 1
+        return { entity_id: 'P-1' }
+      },
+      alert: async () => {},
+      afterCreate: async () => {},
+    }
+    const pending = gate.save(deps)
+    expect(seen!()).toBe(true)
+    current = { ...payload, about: 'Corrected' }
+    expect(seen!()).toBe(false)
+    answer.resolve(true)
+    await pending
+    expect(creates).toBe(0)
+    expect(busy).toBe(false)
+    expect(shell.classList.contains('hidden')).toBe(false)
+  })
+
+  it('writes nothing when the form is dismissed while the lookup runs', async () => {
+    const gate = createPersonSaveGate()
+    const answer = deferred<boolean>()
+    let seen: (() => boolean) | null = null
+    let creates = 0
+    const shell = modal('1')
+    const pending = gate.save({
+      modal: () => shell,
+      isBusy: () => false,
+      setBusy: () => {},
+      readPayload: () => payload,
+      confirmCreate: (_person: PersonPayload, stillApplies: () => boolean) => {
+        seen = stillApplies
+        return answer.promise
+      },
+      createPerson: async () => {
+        creates += 1
+        return { entity_id: 'P-1' }
+      },
+      alert: async () => {},
+      afterCreate: async () => {},
+    })
+    shell.classList.add('hidden')
+    expect(seen!()).toBe(false)
+    answer.resolve(true)
+    await pending
+    expect(creates).toBe(0)
+  })
 })

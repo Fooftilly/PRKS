@@ -62,6 +62,8 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
         self.assertIn("const viewer = ticket.viewer", delete)
         self.assertIn("pdf.viewer === viewer", delete)
         self.assertNotIn("fetch(", delete)
+        confirm = UI[UI.index("function prksConfirmDeletePdfAnnotation("):]
+        self.assertIn("This annotation and any comment on it will be permanently deleted.", confirm[:600])
         copy = PDF[PDF.index("window.copyPdfAnnotationWikiLink"):PDF.index("window.deletePdfAnnotationFromList")]
         self.assertNotIn("prksFlashButtonLabel", copy)
         self.assertIn("export function readWorkPdfAnnotationDrawer", ADAPTER)

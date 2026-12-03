@@ -394,11 +394,11 @@ function prksConfirmDeletePdfAnnotation() {
     if (typeof prksConfirmDestructive === 'function') {
         return prksConfirmDestructive({
             title: 'Delete annotation?',
-            message: 'This annotation will be removed from the PDF.',
+            message: 'This annotation and any comment on it will be permanently deleted.',
             confirmLabel: 'Delete',
         });
     }
-    return Promise.resolve(window.confirm('Delete this annotation from the PDF?'));
+    return Promise.resolve(window.confirm('Delete this annotation and any comment on it?'));
 }
 
 function prksConfirmDestructive(options) {
@@ -1373,6 +1373,69 @@ function prksSplitTypedPersonName(raw) {
     };
 }
 
+/** Persons whose name, or one of whose aliases, has the identity key of `name`. Empty when the list cannot be read. */
+/* The create is local: a slow server must not hold it for the read timeout. */
+const PRKS_SAME_NAME_LOOKUP_MS = 3000;
+
+/** The People list for the same-name check: the server's, else the pickers' catalogue. */
+async function prksPeopleForSameNameCheck() {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer = null;
+    let rows = null;
+    try {
+        const read = prksOfflinePeopleFetch(controller ? controller.signal : undefined,
+            { preferCacheWhenOffline: true });
+        read.catch(() => {});
+        const late = new Promise((resolve) => { timer = setTimeout(resolve, PRKS_SAME_NAME_LOOKUP_MS, null); });
+        const result = await Promise.race([read, late]);
+        if (result && Array.isArray(result.value)) rows = result.value;
+    } catch (_e) {
+        rows = null;
+    } finally {
+        clearTimeout(timer);
+        if (rows === null && controller) controller.abort();
+    }
+    return rows || (Array.isArray(window.allPersons) ? window.allPersons : []);
+}
+
+async function prksPersonsSharingName(name) {
+    const keyOf = window.prksNormalizeConceptKey;
+    if (typeof keyOf !== 'function' || typeof prksOfflinePeopleFetch !== 'function') return [];
+    const wanted = keyOf(name);
+    if (!wanted) return [];
+    const rows = await prksPeopleForSameNameCheck();
+    return rows.filter((p) =>
+        p && [personDisplayName(p)].concat(prksParsePersonAliases(p)).some((n) => keyOf(n) === wanted));
+}
+
+/**
+ * True when no Person shares `name`, or the user chose to create another one anyway.
+ * False once `stillApplies` says the asking form moved on, or while another
+ * prompt is open: the read can settle late, and the shared confirm would
+ * cancel that prompt.
+ */
+async function prksConfirmCreateAnotherPerson(name, stillApplies) {
+    const applies = () => typeof stillApplies !== 'function' || !!stillApplies();
+    const matches = await prksPersonsSharingName(name);
+    if (!applies()) return false;
+    if (!matches.length) return true;
+    if (prksIsModalConfirmOpen() || prksIsModalUnsavedConfirmOpen()) return false;
+    const shown = matches.slice(0, 3).map((p) => {
+        const detail = formatPersonComboboxSubtitle(p);
+        return detail ? `${personDisplayName(p)} (${detail})` : personDisplayName(p);
+    });
+    if (matches.length > shown.length) shown.push(`${matches.length - shown.length} more`);
+    return prksConfirmDialog({
+        title: 'Create another Person?',
+        message: `People already has ${matches.length === 1 ? 'a Person' : 'Persons'} named ` +
+            `"${String(name).trim()}": ${shown.join('; ')}. Create a separate Person anyway?`,
+        confirmLabel: 'Create anyway',
+        cancelLabel: 'Cancel',
+        danger: false,
+    });
+}
+window.prksConfirmCreateAnotherPerson = prksConfirmCreateAnotherPerson;
+
 async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hiddenInputRef, aboutText, options) {
     const localError = !!(options && options.localError);
     const trimmed = String(typedName || '').trim();
@@ -1380,6 +1443,11 @@ async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hi
         if (localError) return { ok: false, message: 'Type a name in the Person field first.' };
         await prksAlertMessage('Type a name in the Person field first.', 'Validation');
         return;
+    }
+    const stillApplies = options && options.stillApplies;
+    if (!(await prksConfirmCreateAnotherPerson(trimmed, stillApplies)) ||
+        (typeof stillApplies === 'function' && !stillApplies())) {
+        return localError ? { ok: false } : undefined;
     }
     const { first_name, last_name } = prksSplitTypedPersonName(trimmed);
     /* Durable-first, with no connectivity guard. The identity is chosen here,
@@ -1411,7 +1479,6 @@ async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hi
     }
     // The form it was typed into may be gone (closed, or reopened fresh): the
     // Person exists, but it must not be written into someone else's fields.
-    const stillApplies = options && options.stillApplies;
     if (typeof stillApplies === 'function' && !stillApplies()) {
         return localError ? { ok: false } : undefined;
     }

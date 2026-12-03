@@ -211,5 +211,18 @@ process.stdout.write(JSON.stringify({ pristine, scalarDirty, restored, reordered
         self.assertTrue(result["added"])
 
 
+class PersonDuplicateCheckTests(unittest.TestCase):
+    def test_new_person_and_quick_create_ask_before_a_same_name_person(self):
+        proc = subprocess.run(
+            ["node", os.path.join(_PROJECT_DIR, "tests", "browser", "run_person_duplicate_selftest.js")],
+            cwd=_PROJECT_DIR,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("PASS  person duplicate check", proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

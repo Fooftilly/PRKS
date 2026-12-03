@@ -846,7 +846,7 @@ window.deletePdfAnnotationFromList = async function (ctx, annId) {
     const confirmed =
         typeof prksConfirmDeletePdfAnnotation === 'function'
             ? await prksConfirmDeletePdfAnnotation()
-            : window.confirm('Delete this annotation from the PDF?');
+            : window.confirm('Delete this annotation and any comment on it?');
     if (!confirmed) return false;
     if (owner && owner.destroyed) return false;
     const until = prksAnnotationMutationWaitDeadline();
@@ -1176,7 +1176,7 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
     const confirmed =
         typeof prksConfirmDeletePdfAnnotation === 'function'
             ? await prksConfirmDeletePdfAnnotation()
-            : window.confirm('Delete this annotation from the PDF?');
+            : window.confirm('Delete this annotation and any comment on it?');
     if (!confirmed) return;
     if (owner && owner.destroyed) return;
     try {
