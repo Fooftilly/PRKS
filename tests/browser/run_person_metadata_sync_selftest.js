@@ -547,6 +547,31 @@ async function anEditorKeepsItsAcknowledgementAfterTheRowRetires() {
         'the next edit is measured from the retired acknowledgement, not from any other');
 }
 
+/* The ACK and the row's retirement land after the editor settled its pin,
+ * so only the store's own read can see them. */
+async function aRetirementAfterSettlementStillMeasuresFromItsAck() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
+    stubCaches(cached, { about: 3 });
+    const editor = await openEditor(store, 'P-1', cached);
+    await saveOpened(store, editor, { about: 'First' });
+    const [row] = await fieldRows(store, 'P-1', 'about');
+    editor.acks = [];
+    await store.updateOperationSyncState(row.op_id, { status: 'acknowledged', server_revision: 4 });
+    await store.deleteAcknowledgedOperation(row.op_id);
+    await saveOpened(store, editor, { about: 'Second' });
+    const rows = await fieldRows(store, 'P-1', 'about');
+    assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [['Second', 4]],
+        'the store reads the retired acknowledgement in the same transaction as the write');
+
+    const [second] = await fieldRows(store, 'P-1', 'about');
+    await store.updateOperationSyncState(second.op_id, { status: 'acknowledged', server_revision: 5 });
+    await store.deleteAcknowledgedOperation(second.op_id);
+    await saveOpened(store, editor, { about: 'Third' });
+    const [third] = await fieldRows(store, 'P-1', 'about');
+    assert.equal(third.base_revision, 5, 'a later retired edit of the same editor is read the same way');
+}
+
 async function anotherTabsUnsentEditIsNeverReplaced() {
     const store = newStore();
     const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
@@ -727,6 +752,7 @@ async function main() {
     await aLaterSaveKeepsTheBaseItOpenedOn();
     await anOpenEditorReplacesItsOwnEarlierSave();
     await anEditorKeepsItsAcknowledgementAfterTheRowRetires();
+    await aRetirementAfterSettlementStillMeasuresFromItsAck();
     await anotherTabsUnsentEditIsNeverReplaced();
     await aFieldChangedBeforeThePinIsUnknown();
     await anOlderSessionCannotCommitAFieldDuringTheRead();

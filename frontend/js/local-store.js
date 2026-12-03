@@ -76,6 +76,10 @@
      * succeeded yet, keyed by the merged-away Work. The offline cache is
      * disposable, so the record that it still needs repair lives here. */
     const META_MERGE_REPAIR_PREFIX = 'merge-repair:';
+    /* The last retired ACK of each field, written with the row's removal.
+     * An editor pinned on that operation reads its revision here after the
+     * row is gone, in the same transaction as its write. */
+    const META_RETIRED_FIELD_ACK_PREFIX = 'retired-field-ack:';
 
     /** Operation lifecycle. Kept minimal: a retryable failure is `pending`
      *  plus `last_error`/`attempt_count`, not a separate persisted status. */
@@ -2927,7 +2931,8 @@
                          * would commit that removal and skip the replacement. */
                         abandonUnownedWrite(stillOwns, true);
                     }
-                    const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed);
+                    const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed,
+                        await retiredFieldAckIn(request, 'SET_PERSON_METADATA_FIELD', personId, field));
                     if (baseRevision === null) continue;
                     if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
                     written.push(await insertEnvelopeIn(request, {
@@ -4455,11 +4460,21 @@
          * change; but when Edit opened on this device's own unsent edit
          * (`observed.pending`) and that edit has left the queue since, the
          * server holds it and returning is a real change. It is measured
-         * against that edit's ACK while its row is still here, otherwise
-         * against the pinned revision, where a server that moved on refuses
-         * it as a conflict instead of this device dropping it silently.
+         * against that edit's ACK, from its row or from the record its
+         * retirement left. Without either it is measured against the pinned
+         * revision, where a server that moved on refuses it as a conflict
+         * instead of this device dropping it silently.
          */
-        function fieldWriteRevision(rows, existing, isFieldRow, desired, observed) {
+        function retiredFieldAckKey(operation, entityId, field) {
+            return META_RETIRED_FIELD_ACK_PREFIX + operation + '\u0000' + entityId + '\u0000' + field;
+        }
+
+        async function retiredFieldAckIn(request, operation, entityId, field) {
+            const row = await request(STORE_METADATA, s => s.get(retiredFieldAckKey(operation, entityId, field)));
+            return row && typeof row.op_id === 'string' && Number.isSafeInteger(row.server_revision) ? row : null;
+        }
+
+        function fieldWriteRevision(rows, existing, isFieldRow, desired, observed, retired) {
             /* The ACK of the unsent edit the form was opened on, while its row
              * is still here: that edit is now the server's value, so any
              * further write is measured from it, not from the revision it
@@ -4467,9 +4482,9 @@
             const shownPending = typeof observed.pending === 'string' && observed.pending !== observed.value;
             /* By operation id: a replacement queued with the same base and value is not that edit. */
             const isShownEdit = r => typeof observed.pendingOp === 'string' && r.op_id === observed.pendingOp;
-            const acknowledged = shownPending ? rows.find(r => isFieldRow(r) &&
+            const acknowledged = shownPending ? (rows.find(r => isFieldRow(r) &&
                 r.status === STATUS_ACKNOWLEDGED && isShownEdit(r) &&
-                Number.isSafeInteger(r.server_revision)) : null;
+                Number.isSafeInteger(r.server_revision)) || (retired && isShownEdit(retired) ? retired : null)) : null;
             if (desired !== observed.value) {
                 return acknowledged ? acknowledged.server_revision : observed.revision;
             }
@@ -4544,7 +4559,8 @@
                             await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                             abandonUnownedWrite(stillOwns, true);
                         }
-                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed);
+                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed,
+                        await retiredFieldAckIn(request, 'SET_PLAYLIST_FIELD', playlistId, field));
                         if (baseRevision === null) continue;
                         written.push(await insertEnvelopeIn(request, {
                             operation: 'SET_PLAYLIST_FIELD', entity_type: 'playlist',
@@ -4845,7 +4861,8 @@
                             mutated = true;
                             abandonUnownedWrite(stillOwns, true);
                         }
-                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed);
+                        const baseRevision = fieldWriteRevision(rows, existing, isFieldRow, desired, observed,
+                        await retiredFieldAckIn(request, 'SET_PERSON_GROUP_FIELD', groupId, field));
                         if (baseRevision === null) continue;
                         if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
                         /* Moving a group INTO one this device also created
@@ -5749,6 +5766,13 @@
                     }
                     return request(STORE_OPERATIONS, function (store) {
                         return store.delete(String(opId));
+                    }).then(function () {
+                        const field = row.payload && row.payload.field;
+                        if (typeof field !== 'string' || !Number.isSafeInteger(row.server_revision)) return null;
+                        const key = retiredFieldAckKey(row.operation, row.entity_id, field);
+                        return request(STORE_METADATA, function (store) {
+                            return store.put({ key: key, op_id: row.op_id, server_revision: row.server_revision });
+                        });
                     }).then(function () {
                         /* Ownership: CREATE retirement must not clear a DELETE
                          * marker that a later DELETE_WORK still owns. */

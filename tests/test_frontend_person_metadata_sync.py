@@ -56,7 +56,8 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         at = store.index('function savePersonMetadataFields(')
         body = store[at: store.index('\n        function ', at + 10)]
         self.assertIn('base_revision: baseRevision', body)
-        self.assertIn('fieldWriteRevision(rows, existing, isFieldRow, desired, observed)', body)
+        self.assertIn('fieldWriteRevision(rows, existing, isFieldRow, desired, observed,', body)
+        self.assertIn("retiredFieldAckIn(request, 'SET_PERSON_METADATA_FIELD', personId, field)", body)
         # Another tab's unsent edit is never coalesced over (#689).
         self.assertIn('assertShownUnsentEdit(existing, observed)', body)
         # And it is ordered behind an unsynchronized creation by the GENERIC

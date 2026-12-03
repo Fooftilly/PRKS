@@ -1678,7 +1678,7 @@ async function aRevertAfterTheShownRenameSyncedIsSaved() {
     const revert = core.pinnedEdits(shown, Object.assign({}, shown, { name: "Analysts" }), pin);
     await again.savePersonGroupFields("PG-R", revert.changes, revert.base);
     assert.deepEqual((await rowsFor(again, "SET_PERSON_GROUP_FIELD")).map(r => [r.payload.value, r.base_revision]),
-        [["Analysts", 4]], "the revert is queued at the pin, where a moved server refuses it");
+        [["Analysts", 5]], "the revert is measured from the shown rename's retired ACK");
 }
 
 /* A pending move shows the new parent on the nested `parent` too, so Edit
