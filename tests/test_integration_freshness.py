@@ -59,7 +59,7 @@ class JudgeTests(unittest.TestCase):
         for shared, other in (
             ("requirements-lock.txt", "backend/api/works.py"),
             ("requirements-dev.txt", "tests/pg/test_a.py"),
-            ("frontend-app/package-lock.json", "frontend/js/app.js"),
+            ("frontend-app/package-lock.json", "frontend/js/folder-state.js"),
             ("backend/db/schema/040_sync.sql", "tests/pg/test_a.py"),
             ("backend/api_contract/works.py", "frontend-app/src/api/client.ts"),
             ("Dockerfile", "scripts/build.py"),
@@ -68,6 +68,8 @@ class JudgeTests(unittest.TestCase):
             ("tests/e2e/policy.py", "frontend-app/src/features/work/WorkView.vue"),
             ("tests/e2e/harness.py", "frontend/js/app.js"),
             ("scripts/ci/docs_only.py", "backend/api/works.py"),
+            ("frontend/index.html", "frontend/js/components/folders.js"),
+            ("frontend/sw.js", "frontend-app/src/main.ts"),
         ):
             for theirs, ours in (([shared], [other]), ([other], [shared])):
                 with self.subTest(theirs=theirs, ours=ours):
@@ -79,6 +81,12 @@ class JudgeTests(unittest.TestCase):
         for path in fresh.TEST_HARNESS:
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).is_file())
+
+    def test_the_frontend_core_follows_the_e2e_shared_core_rule(self):
+        self.assertIn("frontend/index.html", fresh.FRONTEND_CORE)
+        self.assertIn("backend/web/", fresh.FRONTEND_CORE)
+        self.assertNotIn("backend/web/**", fresh.FRONTEND_CORE)
+        self.assertEqual(_judge(["frontend/index.html"], ["backend/jobs/worker.py"]).state, "success")
 
     def test_an_e2e_test_file_is_not_harness(self):
         self.assertEqual(_judge(["tests/e2e/test_app.py"], ["frontend/js/app.js"]).state, "success")

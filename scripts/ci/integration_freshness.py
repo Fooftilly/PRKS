@@ -48,6 +48,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.ci.docs_only import is_approved_markdown, is_audited_config  # noqa: E402
 from scripts.ci.scheduled_report import ApiError, Client, GitHubClient  # noqa: E402
+from tests.e2e.policy import AFFECTED_RULES  # noqa: E402
 
 CONTEXT = "Integration freshness"
 BRANCH = "master"
@@ -63,6 +64,20 @@ TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "s
                 "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (
                     "run", "policy", "harness", "sharding", "fixtures", "inventory", "postgres_identity",
                     "library_store", "pdf_readiness", "install_browser"))
+
+
+def _policy_paths(name: str) -> tuple[str, ...]:
+    """The paths of an E2E selection rule, a trailing ``/**`` as a folder prefix."""
+    paths = next(tuple(rule["paths"]) for rule in AFFECTED_RULES if rule["name"] == name)
+    converted = tuple(path[:-2] if path.endswith("/**") else path for path in paths)
+    if any(char in path for path in converted for char in "*?["):
+        raise ValueError(f"unsupported pattern in E2E rule {name}")
+    return converted
+
+
+# The script loaders and shell that every frontend page runs; the E2E gate
+# runs its full suite for them.
+FRONTEND_CORE = _policy_paths("shared-frontend-core")
 # Shared paths, each with the files on the other side that it can affect.
 SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("requirements.txt", "requirements-lock.txt"),
@@ -77,6 +92,7 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh", "docker/", "prks_app.py"),
      lambda path: is_code(path)),
     (TEST_HARNESS, lambda path: is_code(path)),
+    (FRONTEND_CORE, lambda path: path.startswith(_FRONTEND)),
     (GATE_WORKFLOWS, lambda path: True),
 )
 PRODUCT_DIRS = ("backend/", "frontend/", "frontend-app/", "tools/")
