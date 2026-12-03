@@ -445,7 +445,7 @@ describe('browserConceptIntents', () => {
       expect(shown()).toBe('Delete Concept?')
       ok()
       await remove
-      expect(window.deleteConcept).toHaveBeenCalledWith('B')
+      expect(window.deleteConcept).toHaveBeenCalledWith('B', 'One')
       await rename
     })
 

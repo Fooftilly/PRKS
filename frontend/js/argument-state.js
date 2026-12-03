@@ -690,8 +690,8 @@
         return after(await sync().store.setArgumentTargets(argumentId, targets, observed, expected), true);
     }
 
-    async function deleteArgumentDurably(argumentId) {
-        return after(await sync().store.deleteArgument(argumentId), true);
+    async function deleteArgumentDurably(argumentId, label) {
+        return after(await sync().store.deleteArgument(argumentId, label), true);
     }
 
     /** A draft as the commit compares it: every scalar field, and the rows that name something. */

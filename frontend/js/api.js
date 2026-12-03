@@ -819,12 +819,12 @@ async function mergeTags(sourceTagId, targetTagId) {
 }
 
 /** Folder deletion, durably. The empty-only rule stays server-enforced. */
-async function deleteFolderCanonical(folderId) {
+async function deleteFolderCanonical(folderId, label) {
     /* A tombstone, not a destruction: nothing acknowledged is discarded, so a
      * server that refuses -- a folder holding files or subfolders is protected
      * -- restores it by doing nothing. */
     try {
-        await prksDeleteFolderDurably(folderId);
+        await prksDeleteFolderDurably(folderId, label);
     } catch (error) {
         throw new Error(prksFolderSaveMessage(error, 'delete this folder'));
     }
@@ -1334,9 +1334,9 @@ async function updateConcept(id, payload, options) {
 }
 
 /** Delete a Concept durably. A tombstone: nothing acknowledged is destroyed. */
-async function deleteConcept(id) {
+async function deleteConcept(id, label) {
     try {
-        await prksDeleteConceptDurably(id);
+        await prksDeleteConceptDurably(id, label);
     } catch (error) {
         throw new Error(prksConceptSaveMessage(error, 'delete this concept'));
     }
@@ -1507,9 +1507,9 @@ async function updatePosition(id, payload) {
 }
 
 /** Delete a Position durably. A tombstone: a refusal brings it back. */
-async function deletePosition(id) {
+async function deletePosition(id, label) {
     try {
-        await prksDeletePositionDurably(id);
+        await prksDeletePositionDurably(id, label);
     } catch (error) {
         throw new Error(prksPositionSaveMessage(error, 'delete this position'));
     }
@@ -1614,8 +1614,8 @@ async function updateArgument(id, payload, options) {
     return { id: id };
 }
 
-async function deleteArgument(id) {
-    try { await prksDeleteArgumentDurably(id); }
+async function deleteArgument(id, label) {
+    try { await prksDeleteArgumentDurably(id, label); }
     catch (error) { throw new Error(prksArgumentSaveMessage(error, 'delete this Argument')); }
     return { status: 'deleted' };
 }

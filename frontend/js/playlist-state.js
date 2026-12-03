@@ -748,9 +748,9 @@
         return op;
     }
 
-    async function deletePlaylistDurably(playlistId) {
+    async function deletePlaylistDurably(playlistId, label) {
         const runtime = sync();
-        const op = await runtime.store.deletePlaylist(playlistId);
+        const op = await runtime.store.deletePlaylist(playlistId, label);
         await refreshPendingWorkPlaylists();
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;

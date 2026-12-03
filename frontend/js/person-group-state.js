@@ -722,9 +722,9 @@
         return op;
     }
 
-    async function deleteGroupDurably(groupId) {
+    async function deleteGroupDurably(groupId, label) {
         const runtime = sync();
-        const op = await runtime.store.deletePersonGroup(groupId);
+        const op = await runtime.store.deletePersonGroup(groupId, label);
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;
     }

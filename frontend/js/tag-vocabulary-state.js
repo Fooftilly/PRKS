@@ -107,12 +107,12 @@
         return op;
     }
 
-    async function deleteTagDurably(tagId) {
+    async function deleteTagDurably(tagId, label) {
         const sync = root.prksSync;
         if (!sync || !sync.store || typeof sync.store.deleteTag !== 'function') {
             throw new Error('Tag deletion is not available.');
         }
-        const op = await sync.store.deleteTag(tagId);
+        const op = await sync.store.deleteTag(tagId, label);
         if (typeof sync.changed === 'function') sync.changed();
         return op;
     }

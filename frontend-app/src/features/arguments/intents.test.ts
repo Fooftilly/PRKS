@@ -208,7 +208,7 @@ describe('Argument intents', () => {
     })
     window.prksArgumentSaveMessage = () => 'Could not delete this Argument locally. Please retry.'
     await browserArgumentIntents(detailOwner(), 1).remove(argument())
-    expect(window.deleteArgument).toHaveBeenCalledWith('A1')
+    expect(window.deleteArgument).toHaveBeenCalledWith('A1', 'Base')
     expect(classicWindow.prksDeleteArgumentDurably).not.toHaveBeenCalled()
     expect(alertFn).toHaveBeenCalledWith({ title: 'Cannot delete', message: useful })
 

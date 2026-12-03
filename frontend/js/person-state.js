@@ -106,12 +106,12 @@
             !!data.person && data.person.id === data.person_id;
     }
 
-    async function deletePersonDurably(personId) {
+    async function deletePersonDurably(personId, label) {
         const sync = root.prksSync;
         if (!sync || !sync.store || typeof sync.store.deletePerson !== 'function') {
             throw new Error('Person deletion is not available.');
         }
-        const op = await sync.store.deletePerson(personId);
+        const op = await sync.store.deletePerson(personId, label);
         if (typeof sync.changed === 'function') sync.changed();
         return op;
     }

@@ -676,9 +676,9 @@
         return op;
     }
 
-    async function deleteConceptDurably(conceptId) {
+    async function deleteConceptDurably(conceptId, label) {
         const runtime = sync();
-        const op = await runtime.store.deleteConcept(conceptId);
+        const op = await runtime.store.deleteConcept(conceptId, label);
         await refreshPendingConceptNames();
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;

@@ -1744,6 +1744,12 @@
             return () => conflictListeners.delete(fn);
         }
 
+        /* The name the user saw, so a refusal can say which item it was. */
+        function deleteContext(label) {
+            if (!isNonBlankString(label)) return null;
+            return { label: Array.from(label.trim()).slice(0, 300).join('') };
+        }
+
         function runIntent(fn) {
             let conflictsChanged = false;
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
@@ -2255,7 +2261,7 @@
          * work the next operation destroys -- and one that may be on the wire
          * is waited for instead of rewritten.
          */
-        function deleteTag(tagId) {
+        function deleteTag(tagId, label) {
             if (!isNonBlankString(tagId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid tag.'));
             }
@@ -2287,7 +2293,7 @@
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'DELETE_TAG', entity_type: 'tag', entity_id: tagId,
                         payload: {}, base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -2993,7 +2999,7 @@
             if (marked.size || owned.some(r => r.status === STATUS_CONFLICT)) request.conflictsChanged();
         }
 
-        function deletePerson(personId) {
+        function deletePerson(personId, label) {
             if (!isNonBlankString(personId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid person.'));
             }
@@ -3022,7 +3028,7 @@
                         operation: 'DELETE_PERSON', entity_type: 'person',
                         entity_id: personId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -3473,7 +3479,7 @@
          * operation destroys -- and would make the deletion fail, because a
          * folder holding files is protected.
          */
-        function deleteFolder(folderId) {
+        function deleteFolder(folderId, label) {
             if (!isNonBlankString(folderId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid folder.'));
             }
@@ -3502,7 +3508,7 @@
                         operation: 'DELETE_FOLDER', entity_type: 'folder',
                         entity_id: folderId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -3609,7 +3615,7 @@
          * deletion here is a tombstone: if it is refused, the Position comes
          * back.
          */
-        function deletePosition(positionId) {
+        function deletePosition(positionId, label) {
             if (!isNonBlankString(positionId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid position.'));
             }
@@ -3640,7 +3646,7 @@
                         operation: 'DELETE_POSITION', entity_type: 'position',
                         entity_id: positionId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -3936,7 +3942,7 @@
          * (the delete handler's readiness barrier), so a refused deletion keeps
          * every edge. A Concept never sent only leaves that set.
          */
-        function deleteConcept(conceptId) {
+        function deleteConcept(conceptId, label) {
             if (!isNonBlankString(conceptId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid concept.'));
             }
@@ -3988,7 +3994,7 @@
                         operation: 'DELETE_CONCEPT', entity_type: 'concept',
                         entity_id: conceptId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -4361,7 +4367,7 @@
          * asks the server to do work the next operation destroys, and the
          * server would then refuse the deletion for being targeted.
          */
-        function deleteArgument(argumentId) {
+        function deleteArgument(argumentId, label) {
             if (!isNonBlankString(argumentId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid argument.'));
             }
@@ -4410,7 +4416,7 @@
                         operation: 'DELETE_ARGUMENT', entity_type: 'argument',
                         entity_id: argumentId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -4664,7 +4670,7 @@
          * whose deletion a file would refuse, here the membership simply
          * becomes work the deletion undoes.
          */
-        function deletePlaylist(playlistId) {
+        function deletePlaylist(playlistId, label) {
             if (!isNonBlankString(playlistId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid playlist.'));
             }
@@ -4695,7 +4701,7 @@
                         operation: 'DELETE_PLAYLIST', entity_type: 'playlist',
                         entity_id: playlistId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 
@@ -4960,7 +4966,7 @@
          * folding away: the creation is cancelled too, and nothing about the
          * group ever reaches the server.
          */
-        function deletePersonGroup(groupId) {
+        function deletePersonGroup(groupId, label) {
             if (!isNonBlankString(groupId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid group.'));
             }
@@ -5047,7 +5053,7 @@
                         operation: 'DELETE_PERSON_GROUP', entity_type: 'person-group',
                         entity_id: groupId, payload: {},
                         base_revision: null, depends_on: waitFor,
-                    }, null));
+                    }, deleteContext(label)));
                 });
         }
 

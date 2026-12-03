@@ -418,9 +418,9 @@
         return written;
     }
 
-    async function deletePositionDurably(positionId) {
+    async function deletePositionDurably(positionId, label) {
         const runtime = sync();
-        const op = await runtime.store.deletePosition(positionId);
+        const op = await runtime.store.deletePosition(positionId, label);
         await refreshPendingPositionNames();
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;

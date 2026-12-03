@@ -46,6 +46,11 @@
     }
 
     /** What the user actually changed, in their words rather than the protocol's. */
+    function deletion(op, noun, unnamed) {
+        const label = op.local_context && op.local_context.label;
+        return label ? 'Delete ' + noun + ' "' + bounded(label) + '"' : 'Delete ' + unnamed;
+    }
+
     function describe(op) {
         const context = op.local_context || {};
         if (op.operation === 'MARK_WORK_OPENED') {
@@ -110,7 +115,7 @@
             return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
         }
         if (op.operation === 'DELETE_FOLDER') {
-            return 'Delete a folder';
+            return deletion(op, 'folder', 'a folder');
         }
         if (op.operation === 'SET_WORK_FOLDER') {
             const where = (context.folder && context.folder.title) || op.payload.folder_id;
@@ -125,7 +130,7 @@
             return (labels[field] || field) + ' = "' + bounded(op.payload.value) + '"';
         }
         if (op.operation === 'DELETE_POSITION') {
-            return 'Delete a position';
+            return deletion(op, 'position', 'a position');
         }
         if (op.operation === 'CREATE_ARGUMENT') {
             const kind = op.payload.kind === 'stance' ? 'stance' : 'argument';
@@ -151,7 +156,7 @@
                 (count === 1 ? ' target' : ' targets');
         }
         if (op.operation === 'DELETE_ARGUMENT') {
-            return 'Delete an argument or stance';
+            return deletion(op, 'argument or stance', 'an argument or stance');
         }
         if (op.operation === 'CREATE_CONCEPT') {
             return 'Create concept "' + bounded(op.payload.name) + '"';
@@ -176,7 +181,7 @@
                 : 'Move concept to the top level';
         }
         if (op.operation === 'DELETE_CONCEPT') {
-            return 'Delete a concept';
+            return deletion(op, 'concept', 'a concept');
         }
         if (op.operation === 'CREATE_PLAYLIST') {
             return 'Create playlist "' + bounded(op.payload.title) + '"';
@@ -193,7 +198,7 @@
             return 'Reorder ' + count + (count === 1 ? ' video' : ' videos') + ' in a playlist';
         }
         if (op.operation === 'DELETE_PLAYLIST') {
-            return 'Delete a playlist';
+            return deletion(op, 'playlist', 'a playlist');
         }
         if (op.operation === 'SET_WORK_PLAYLIST') {
             const where = (context.playlist && context.playlist.title) || op.payload.playlist_id;
@@ -204,7 +209,7 @@
             return 'Create tag "' + bounded(op.payload.name) + '"';
         }
         if (op.operation === 'DELETE_TAG') {
-            return 'Delete a tag';
+            return deletion(op, 'tag', 'a tag');
         }
         if (op.operation === 'MERGE_TAG') {
             return 'Merge a tag into ' + bounded(op.payload.target_tag_id);
@@ -216,7 +221,7 @@
             return 'Delete a file';
         }
         if (op.operation === 'DELETE_PERSON') {
-            return 'Delete a person';
+            return deletion(op, 'person', 'a person');
         }
         if (op.operation === 'CREATE_PERSON_GROUP') {
             return 'Create group "' + bounded(op.payload.name) + '"';
@@ -239,7 +244,7 @@
                 ' a group';
         }
         if (op.operation === 'DELETE_PERSON_GROUP') {
-            return 'Delete a group';
+            return deletion(op, 'group', 'a group');
         }
         if (op.operation === 'ADD_WORK_TAG' || op.operation === 'REMOVE_WORK_TAG') {
             return (op.operation === 'ADD_WORK_TAG' ? 'Add ' : 'Remove ') +
@@ -639,7 +644,11 @@
     }
 
     /** A refused change in the user's words: what it was, and why it was not saved. */
-    root.prksRefusedChange = op => ({ what: describe(op), why: conflictDetail(op).trim() });
+    /* A page lists several refusals, so one without a name keeps its id. */
+    root.prksRefusedChange = op => {
+        const named = !/^DELETE_/.test(op.operation) || (op.local_context && op.local_context.label);
+        return { what: describe(op) + (named ? '' : ' ' + op.entity_id), why: conflictDetail(op).trim() };
+    };
 
     root.prksRenderSyncDiagnostics = async host => {
         let section = host.parentElement.querySelector('[data-sync-diagnostics]');

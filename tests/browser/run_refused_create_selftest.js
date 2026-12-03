@@ -182,6 +182,20 @@ async function aRefusedCreateCanBeDeleted() {
         assert.equal((await store.getOperation(child.op_id)).status, 'pending');
     });
 
+    await check('every delete keeps the name the user saw', async () => {
+        const store = newStore();
+        const removals = [
+            await store.deleteFolder('F-1', ' Archive '), await store.deletePerson('P-1', 'Jane Doe'),
+            await store.deletePersonGroup('G-1', 'Team'), await store.deletePlaylist('L-1', 'Talks'),
+            await store.deleteTag('T-1', 'Ethics'), await store.deleteConcept('C-1', 'Virtue'),
+            await store.deletePosition('S-1', 'Realism'), await store.deleteArgument('A-1', 'Base'),
+            await store.deleteFolder('F-2', '   '),
+        ];
+        assert.deepEqual(removals.map(op => (op.local_context ? op.local_context.label : null)),
+            ['Archive', 'Jane Doe', 'Team', 'Talks', 'Ethics', 'Virtue', 'Realism', 'Base', null]);
+        assert.equal((await store.deleteFolder('F-3', 'ü'.repeat(400))).local_context.label, 'ü'.repeat(300));
+    });
+
     await check('a sent create is still deleted on the server', async () => {
         const store = newStore();
         const op = await store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
