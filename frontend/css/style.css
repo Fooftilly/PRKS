@@ -1302,16 +1302,8 @@ body.prks-resizing-split--horizontal * {
     background: var(--surface);
 }
 
-.prks-tile:focus {
-    outline: none;
-}
-
+.prks-tile:focus,
 .prks-tile:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-}
-
-.prks-workspace-canvas--tiled .prks-tile:focus-visible {
     outline: none;
 }
 
