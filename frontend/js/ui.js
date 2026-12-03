@@ -1374,18 +1374,36 @@ function prksSplitTypedPersonName(raw) {
 }
 
 /** Persons whose name, or one of whose aliases, has the identity key of `name`. Empty when the list cannot be read. */
+/* The create is local: a slow server must not hold it for the read timeout. */
+const PRKS_SAME_NAME_LOOKUP_MS = 3000;
+
+/** The People list for the same-name check: the server's, else the pickers' catalogue. */
+async function prksPeopleForSameNameCheck() {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer = null;
+    let rows = null;
+    try {
+        const read = prksOfflinePeopleFetch(controller ? controller.signal : undefined,
+            { preferCacheWhenOffline: true });
+        read.catch(() => {});
+        const late = new Promise((resolve) => { timer = setTimeout(resolve, PRKS_SAME_NAME_LOOKUP_MS, null); });
+        const result = await Promise.race([read, late]);
+        if (result && Array.isArray(result.value)) rows = result.value;
+    } catch (_e) {
+        rows = null;
+    } finally {
+        clearTimeout(timer);
+        if (rows === null && controller) controller.abort();
+    }
+    return rows || (Array.isArray(window.allPersons) ? window.allPersons : []);
+}
+
 async function prksPersonsSharingName(name) {
     const keyOf = window.prksNormalizeConceptKey;
     if (typeof keyOf !== 'function' || typeof prksOfflinePeopleFetch !== 'function') return [];
     const wanted = keyOf(name);
     if (!wanted) return [];
-    let rows;
-    try {
-        const result = await prksOfflinePeopleFetch();
-        rows = result && Array.isArray(result.value) ? result.value : [];
-    } catch (_e) {
-        return [];
-    }
+    const rows = await prksPeopleForSameNameCheck();
     return rows.filter((p) =>
         p && [personDisplayName(p)].concat(prksParsePersonAliases(p)).some((n) => keyOf(n) === wanted));
 }

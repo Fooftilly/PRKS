@@ -22,7 +22,9 @@ installMiniDocument([
 let people = [];
 let peopleReadFails = false;
 let peopleGate = null;
-global.prksOfflinePeopleFetch = async function () {
+const reads = [];
+global.prksOfflinePeopleFetch = async function (signal, options) {
+    reads.push({ signal, options });
     if (peopleGate) await peopleGate;
     if (peopleReadFails) throw new Error('offline');
     return { value: people, source: 'cache' };
@@ -136,6 +138,22 @@ async function run() {
     assert.strictEqual(await ask('Testperson Delta1020'), false);
     assert.strictEqual(confirms.length, 0, 'the open prompt keeps the host');
     otherPromptOpen = false;
+
+    /* The check reads the cache when PRKS is offline, and never waits out a stalled server. */
+    assert.deepStrictEqual(reads[reads.length - 1].options, { preferCacheWhenOffline: true });
+    const realSetTimeout = global.setTimeout;
+    global.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms === 3000 ? 0 : ms, ...args);
+    peopleGate = new Promise(() => {});
+    global.window.allPersons = [{ id: 'P-9', first_name: 'Ada', last_name: 'Lovelace', aliases: '' }];
+    answer = false;
+    assert.strictEqual(await ask('Ada Lovelace'), false, 'a stalled read falls back to the loaded catalogue');
+    assert.match(confirms.pop().message, /Ada Lovelace/);
+    assert.strictEqual(reads[reads.length - 1].signal.aborted, true, 'and the stalled read is cancelled');
+    global.window.allPersons = [];
+    assert.strictEqual(await ask('Ada Lovelace'), true, 'with no catalogue either, the create goes ahead');
+    assert.strictEqual(confirms.length, 0);
+    peopleGate = null;
+    global.setTimeout = realSetTimeout;
 
     console.log('PASS  person duplicate check');
 }
