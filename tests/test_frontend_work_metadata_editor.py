@@ -22,7 +22,7 @@ class WorkMetadataEditorContractTests(unittest.TestCase):
         self.assertIn("workMetaEditSession", _UI)
 
     def test_save_checks_the_session_before_the_durable_write(self):
-        save = _META[_META.index("async function save(workId, groupName)"):_META.index("function resolveFieldConflict")]
+        save = _META[_META.index("async function save(workId, groupName, origin)"):_META.index("function resolveFieldConflict")]
         write = save.index("store.saveWorkMetadataFields")
         self.assertLess(save.index("if (!sessionOwned()) return;"), write)
         self.assertIn("prksObservedWorkFields", save)
@@ -39,7 +39,7 @@ class WorkMetadataEditorContractTests(unittest.TestCase):
         self.assertLess(source_changed, source.index("if (!still()) return;", source_changed))
 
     def test_background_save_keeps_its_own_baseline_without_panel_ownership(self):
-        save = _META[_META.index("async function save(workId, groupName)"):_META.index("function resolveFieldConflict")]
+        save = _META[_META.index("async function save(workId, groupName, origin)"):_META.index("function resolveFieldConflict")]
         written = save[save.index("store.saveWorkMetadataFields"):]
         self.assertLess(
             written.index("prksCommitWorkMetaBaseline"),
