@@ -93,6 +93,12 @@ function parentsAck(op, revision) {
         server_revision: revision, parent_ids: op.payload.parent_ids };
 }
 
+async function deleteReady(store, deletion) {
+    const rows = await store.listOperations();
+    return globalThis.prksConceptDeleteSyncHandler.readyToSend(
+        deletion, new Map(rows.map(r => [r.op_id, r])));
+}
+
 function runtimeFor(store, respond) {
     const silent = handler => Object.assign({}, handler, { reconcile: async () => true });
     return globalThis.createPrksSyncRuntime({
@@ -773,14 +779,116 @@ async function deletingCancelsWhatWasNeverSent() {
     const id = "C-" + "4".repeat(32);
     const other = "C-" + "5".repeat(32);
     await store.saveConceptFields(id, { description: "Doomed" }, fieldBase(0));
-    await store.setConceptParents(other, [id], parentsBase([], 0));
+    const assigned = await store.setConceptParents(other, [id], parentsBase([], 0));
 
     const deletion = await store.deleteConcept(id);
     assert.equal((await rowsFor(store, "SET_CONCEPT_FIELD")).length, 0);
-    assert.equal((await rowsFor(store, "SET_CONCEPT_PARENTS")).length, 0,
-        "putting another Concept under one that is about to be deleted is work "
-        + "the deletion only undoes");
+    assert.equal((await rowsFor(store, "SET_CONCEPT_PARENTS")).length, 1,
+        "another Concept's choice of it is not the deletion's to cancel: a refused "
+        + "deletion must leave that choice standing");
+    assert.deepEqual(deletion.depends_on, []);
+    assert.equal(await deleteReady(store, deletion), false, "that choice is sent first");
     assert.equal(deletion.base_revision, null, "destruction addresses an identity");
+}
+
+async function deletingAParentKeepsTheOtherParentsOfAPendingSet() {
+    const store = newStore();
+    const p = "C-" + "B".repeat(32);
+    const q = "C-" + "C".repeat(32);
+    const r = "C-" + "D".repeat(32);
+    const c = "C-" + "E".repeat(32);
+    const set = await store.setConceptParents(c, [p, q], parentsBase([p, r], 3));
+
+    const deletion = await store.deleteConcept(p);
+    const rows = await rowsFor(store, "SET_CONCEPT_PARENTS");
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0].payload.parent_ids, [p, q],
+        "the set is sent unchanged: P's edge goes only if P's deletion succeeds");
+    assert.equal(rows[0].base_revision, 3);
+    assert.deepEqual(deletion.depends_on, [],
+        "the set's success is not a prerequisite: a conflicted or discarded set "
+        + "must not strand the deletion");
+    assert.equal(await deleteReady(store, deletion), false);
+    await store.updateOperationSyncState(set.op_id, { status: "syncing" });
+    assert.equal(await deleteReady(store, deletion), false);
+    await store.updateOperationSyncState(set.op_id, { status: "conflict" });
+    assert.equal(await deleteReady(store, deletion), true, "a conflict releases it");
+
+    /* A set that drops P no longer holds P's deletion back. */
+    const edit = newStore();
+    await edit.setConceptParents(c, [p, q], parentsBase([p, r], 3));
+    const editDelete = await edit.deleteConcept(p);
+    await edit.setConceptParents(c, [q, r], parentsBase([p, r], 3));
+    assert.equal(await deleteReady(edit, editDelete), true);
+
+    /* Cancelling it, by choosing the base again, frees the deletion. */
+    const cancel = newStore();
+    await cancel.setConceptParents(c, [p, q, r], parentsBase([r], 3));
+    const cancelDelete = await cancel.deleteConcept(p);
+    assert.equal(await cancel.setConceptParents(c, [r], parentsBase([r], 3)), null);
+    assert.equal(await deleteReady(cancel, cancelDelete), true);
+
+    /* A Concept created here and never sent only leaves the other set, which
+     * no longer waits for its creation. */
+    const local = newStore();
+    const created = await local.createConcept({ name: "Typed here" });
+    const waiting = await local.setConceptParents(c, [created.entity_id, q], parentsBase([], 0));
+    assert.deepEqual(waiting.depends_on, [created.op_id]);
+    assert.equal(await local.deleteConcept(created.entity_id), null);
+    const left = await local.listOperations();
+    assert.equal(left.length, 1);
+    assert.equal(left[0].op_id, waiting.op_id);
+    assert.deepEqual(left[0].payload.parent_ids, [q]);
+    assert.deepEqual(left[0].depends_on, []);
+
+    /* ... and a set whose only change was that Concept is cancelled. */
+    const solo = newStore();
+    const made = await solo.createConcept({ name: "Only here" });
+    await solo.setConceptParents(c, [made.entity_id, r], parentsBase([r], 3));
+    assert.equal(await solo.deleteConcept(made.entity_id), null);
+    assert.deepEqual(await solo.listOperations(), []);
+
+    /* Deleting the second parent while the first deletion waits on the set
+     * keeps both deletions behind it. */
+    const twice = newStore();
+    await twice.setConceptParents(c, [p, q], parentsBase([], 0));
+    await twice.deleteConcept(p);
+    await twice.deleteConcept(q);
+    for (const row of await rowsFor(twice, "DELETE_CONCEPT")) {
+        assert.equal(await deleteReady(twice, row), false);
+    }
+}
+
+async function aParentSetStuckBehindARefusedCreationDoesNotHoldADeletion() {
+    const store = newStore();
+    const p = "C-" + "F".repeat(32);
+    const c = "C-" + "1".repeat(32);
+    const q = await store.createConcept({ name: "Taken elsewhere" });
+    const set = await store.setConceptParents(c, [p, q.entity_id], parentsBase([], 0));
+    const deletion = await store.deleteConcept(p);
+    assert.equal(await deleteReady(store, deletion), false, "the set can still send");
+
+    const sent = [];
+    const runtime = runtimeFor(store, async (_path, options) => {
+        const body = JSON.parse(options.body);
+        sent.push(body.operation);
+        if (body.operation === "CREATE_CONCEPT") {
+            return { ok: false, status: 409, json: async () =>
+                ({ code: "CONCEPT_EXISTS", concept_id: body.entity_id }) };
+        }
+        return { ok: true, status: 200, json: async () =>
+            ({ code: "ACKNOWLEDGED", concept_id: body.entity_id, changed: true }) };
+    });
+    await runtime.wake();
+    await settle();
+    runtime.stop();
+    assert.deepEqual(sent, ["CREATE_CONCEPT", "DELETE_CONCEPT"],
+        "a set that cannot send until the refused creation is resolved does not hold P's deletion");
+    const left = await store.listOperations();
+    const kept = left.find(r => r.op_id === set.op_id);
+    assert.ok(kept, "the parent edit stays for the user to resolve");
+    assert.equal(kept.status, "pending");
+    assert.equal(left.find(r => r.op_id === q.op_id).status, "conflict");
 }
 
 async function aSentParentAssignmentIsWaitedForRatherThanRewritten() {
@@ -793,7 +901,7 @@ async function aSentParentAssignmentIsWaitedForRatherThanRewritten() {
     const deletion = await store.deleteConcept(id);
     assert.equal((await rowsFor(store, "SET_CONCEPT_PARENTS")).length, 1,
         "a row that may already be on the wire stays immutable");
-    assert.deepEqual(deletion.depends_on, [assigned.op_id],
+    assert.equal(await deleteReady(store, deletion), false,
         "so the deletion is ordered behind it instead");
 }
 
@@ -1281,6 +1389,8 @@ async function main() {
     await aConceptCannotBeItsOwnParent();
     await aPendingHierarchyShowsAtBothEnds();
     await deletingCancelsWhatWasNeverSent();
+    await deletingAParentKeepsTheOtherParentsOfAPendingSet();
+    await aParentSetStuckBehindARefusedCreationDoesNotHoldADeletion();
     await aSentParentAssignmentIsWaitedForRatherThanRewritten();
     await deletingAConceptCreatedHereFoldsItAway();
     await aPendingDeletionIsATombstone();
