@@ -3,7 +3,8 @@
 This is a structural regression guard, not a substitute for running real CI:
 it rejects removed required jobs, extra (including unnamed) work, missing real
 step-level guards, or same-tree divergence from the required unit classifier.
-The runtime classifier itself is read from the immutable PR base by all jobs.
+Every job classifies through `.github/actions/docs-scope`, which reads the
+classifier from the immutable PR base.
 """
 
 from __future__ import annotations
@@ -127,9 +128,7 @@ class StaticDocsOnlyTests(unittest.TestCase):
         static = STATIC.read_text(encoding="utf-8")
         unit = UNIT.read_text(encoding="utf-8")
         expected = _classifier(_job(unit, "unit-api-contract"))
-        self.assertIn('git show "$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py"', expected)
-        self.assertIn('if base_classifier="$(mktemp)"; then', expected)
-        self.assertIn('echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"', expected)
+        self.assertEqual(expected.strip(), "id: docs-scope\n        uses: ./.github/actions/docs-scope")
         for job_id in HEAVY:
             self.assertEqual(_classifier(_job(static, job_id)), expected)
 
@@ -147,7 +146,7 @@ class StaticDocsOnlyTests(unittest.TestCase):
                 )
                 self.assertNotRegex(mutated, pinned)
 
-    def test_all_four_classifier_steps_enforce_trusted_base_execution(self):
+    def test_all_four_classifier_steps_use_the_shared_action(self):
         static = STATIC.read_text(encoding="utf-8")
         unit = UNIT.read_text(encoding="utf-8")
         for job_name, job in (
@@ -157,30 +156,11 @@ class StaticDocsOnlyTests(unittest.TestCase):
             ("unit-api-contract", _job(unit, "unit-api-contract")),
         ):
             with self.subTest(job=job_name):
-                script = _classifier(job)
-                lines = script.splitlines()
-                # Exact YAML field and executable shell lines: a comment or
-                # similar-looking substring cannot satisfy these assertions.
-                for line in (
-                    "          PRKS_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}",
-                    "          PRKS_EVENT_NAME: ${{ github.event_name }}",
-                    "        run: |",
-                    "          set -euo pipefail",
-                    "          docs_only=false",
-                    '          if [[ "$PRKS_EVENT_NAME" == "pull_request" && "$PRKS_PR_BASE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then',
-                    '            if git fetch --no-tags --depth=1 origin "$PRKS_PR_BASE_SHA"; then',
-                    '              if base_classifier="$(mktemp)"; then',
-                    '                if git show "$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py" > "$base_classifier"; then',
-                    '                  decision="$(python "$base_classifier" --base "$PRKS_PR_BASE_SHA")" || decision=false',
-                    '                  if [[ "$decision" == "true" ]]; then',
-                    "                    docs_only=true",
-                    '          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"',
-                ):
-                    with self.subTest(line=line):
-                        self.assertIn(line, lines)
-                self.assertNotIn(
-                    "python -m scripts.ci.docs_only --base", script
-                )
+                lines = _classifier(job).splitlines()
+                # Exact YAML fields: a comment or a similar substring cannot satisfy them.
+                self.assertIn("        id: docs-scope", lines)
+                self.assertIn("        uses: ./.github/actions/docs-scope", lines)
+                self.assertNotIn("        with:", lines)
 
     def test_unnamed_steps_and_fake_guards_cannot_escape(self):
         job = _job(STATIC.read_text(encoding="utf-8"), "eslint")

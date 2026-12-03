@@ -12,7 +12,7 @@ import os
 import subprocess  # nosec B404 - only invokes fixed git subcommands without a shell
 from pathlib import Path
 
-WATCHED_PATHS = (".github/workflows/", "scripts/ci_workflow_lint_scope.py")
+WATCHED_PATHS = (".github/workflows/", ".github/actions/", "scripts/ci_workflow_lint_scope.py")
 
 
 def should_lint(event: str, root: Path) -> bool:

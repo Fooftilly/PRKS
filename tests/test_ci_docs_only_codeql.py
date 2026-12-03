@@ -99,12 +99,8 @@ class CodeQLDocsOnlyCIContractTests(unittest.TestCase):
         expected = _step(unit_job, CLASSIFIER)
         actual = _step(codeql, CLASSIFIER)
         self.assertEqual(actual, expected)
-        self.assertIn('git show "$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py"', actual)
-        self.assertIn('if base_classifier="$(mktemp)"; then', actual)
-        self.assertIn('echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"', actual)
-        self.assertIn('"$PRKS_EVENT_NAME" == "pull_request"', actual)
-        self.assertIn("docs_only=false", actual)
-        self.assertNotIn("python -m scripts.ci.docs_only", actual)
+        self.assertIn("        id: docs-scope\n        uses: ./.github/actions/docs-scope\n", actual)
+        self.assertNotIn("with:", actual)
 
     def test_guard_field_not_comment_or_shell_string_and_no_extra_steps(self):
         job = _analyze(CODEQL.read_text(encoding="utf-8"))

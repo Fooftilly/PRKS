@@ -54,11 +54,11 @@ CONTEXT = "Integration freshness"
 BRANCH = "master"
 _PYTHON = (".py",)
 _FRONTEND = ("frontend/", "frontend-app/")
-# Workflows whose checks a merge requires. A change to one changes the
-# evidence that every other pull request's checks gave.
+# Workflows and local actions whose checks a merge requires. A change to one
+# changes the evidence that every other pull request's checks gave.
 GATE_WORKFLOWS = tuple(f".github/workflows/{name}" for name in (
     "actionlint.yml", "codeql.yml", "deployment-validation.yml", "e2e-gate.yml", "static-analysis.yml",
-    "test-gate.yml"))
+    "test-gate.yml")) + (".github/actions/",)
 # The runners, selectors and fixtures that the required gates execute.
 TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "scripts/ci/docs_only.py",
                 "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (

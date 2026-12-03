@@ -333,7 +333,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.jobs["gates"]["strategy"]["matrix"]["workflow"], list(master_ci.WORKFLOWS))
 
     def test_publishing_waits_for_every_check_and_the_approval(self):
-        self.assertEqual(self._needs("publish"), {"candidate", "gates", "build", "test", "sbom", "approval"})
+        self.assertEqual(self._needs("publish"), {"candidate", "gates", "build", "test", "approval"})
         self.assertNotIn("grype", self._needs("publish") | self._needs("verify"))
         condition = self.jobs["approval"]["if"]
         for part in ("github.event_name == 'workflow_dispatch'", "inputs.publish",
@@ -412,10 +412,26 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ghcr.io/fooftilly/prks:1.0.0 -> sha256:candidate")
 
-    def test_sbom_comes_from_the_archive(self):
-        export = [s for s in self.jobs["sbom"]["steps"] if "sbom-action" in s.get("uses", "")][0]
-        self.assertEqual(export["with"]["image"], "oci-archive:${{ runner.temp }}/release/prks-image.oci.tar")
-        self.assertEqual(export["with"]["format"], "spdx-json")
+    def test_sbom_comes_from_the_tested_archive(self):
+        steps = self.jobs["test"]["steps"]
+        export = next(i for i, s in enumerate(steps) if "sbom-action" in s.get("uses", ""))
+        upgrade = next(i for i, s in enumerate(steps) if s["name"] == "Upgrade from the latest published release")
+        self.assertGreater(export, upgrade)
+        self.assertEqual(steps[export]["with"]["image"], "oci-archive:${{ runner.temp }}/release/prks-image.oci.tar")
+        self.assertEqual(steps[export]["with"]["format"], "spdx-json")
+
+    def test_the_image_archive_is_downloaded_once_before_publishing(self):
+        downloads = sorted(name for name, job in self.jobs.items() for s in job["steps"]
+                           if "download-artifact" in s.get("uses", "") and s["with"]["name"] == "prks-release")
+        self.assertEqual(downloads, ["publish", "test"])
+
+    def test_rehearsal_files_expire_after_a_day(self):
+        uploads = [s for job in self.jobs.values() for s in job["steps"] if "upload-artifact" in s.get("uses", "")]
+        self.assertEqual(len(uploads), 2)
+        for upload in uploads:
+            with self.subTest(artifact=upload["with"]["name"]):
+                self.assertEqual(upload["with"]["retention-days"],
+                                 "${{ needs.candidate.outputs.rehearsal == 'true' && 1 || 30 }}")
 
     def test_verify_checks_the_published_release(self):
         runs = "\n".join(s.get("run", "") for s in self.jobs["verify"]["steps"])
