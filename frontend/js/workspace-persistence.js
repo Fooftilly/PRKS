@@ -1367,11 +1367,12 @@
             if (archived && (attempt === 8 || (!(await drainOwn()) && queue.has(id)))) return { ok: false, error: 'write_failed' };
             try {
                 result = await run('readwrite', async function (t) {
-                    /* A change scheduled since the drain goes into the archived value: archive again after it. */
                     replayed = [];
+                    /* The body starts before the transaction does; checks after the first request see what was written until it started. */
+                    await t.get('records', id);
+                    /* A change scheduled since the drain goes into the archived value: archive again after it. */
                     if (archived && owesOwn(id)) return { retry: true };
                     if (archived && store) {
-                        /* Read here, so an entry a closing page writes until this transaction runs is applied first. */
                         const entries = otherEntries(store, id);
                         for (let i = 0; i < entries.length; i++) replayed.push({ entry: entries[i], result: await applyChange(t, entries[i], true) });
                     }

@@ -104,24 +104,42 @@ function createDatabase() {
         });
         return copy;
     }
-    async function execute(job) {
-        const staged = snapshot(db.stores);
+    /*
+     * As in IndexedDB, the body starts when the transaction is created: code before its first request runs at once,
+     * and each request waits until the transaction starts.
+     */
+    function start(job) {
+        let open;
+        job.gate = new Promise(function (resolve) {
+            open = resolve;
+        });
+        job.open = open;
         const t = {
-            get: async (store, key) => clone(staged[store].get(key)),
-            getAll: async (store) => Array.from(staged[store].values()).map(clone),
+            get: async (store, key) => clone((await job.gate)[store].get(key)),
+            getAll: async (store) => Array.from((await job.gate)[store].values()).map(clone),
             put: async (store, value) => {
+                const staged = await job.gate;
                 if (job.mode !== 'readwrite') throw new Error('readonly transaction');
                 staged[store].set(value.id, clone(value));
             },
             delete: async (store, key) => {
+                const staged = await job.gate;
                 if (job.mode !== 'readwrite') throw new Error('readonly transaction');
                 staged[store].delete(key);
             },
         };
+        job.done = Promise.resolve().then(function () {
+            return job.body(t);
+        });
+        job.done.catch(function () {});
+    }
+    async function execute(job) {
+        const staged = snapshot(db.stores);
+        job.open(staged);
         let result;
         let error = null;
         try {
-            result = await job.body(t);
+            result = await job.done;
         } catch (e) {
             error = e;
         }
@@ -154,7 +172,9 @@ function createDatabase() {
                 if (db.closed.has(page)) return new Promise(function () {});
                 if (db.unavailable) return Promise.reject(Object.assign(new Error('unavailable'), { prksUnavailable: true }));
                 return new Promise(function (resolve, reject) {
-                    db.queue.push({ page: page, mode: mode, body: body, resolve: resolve, reject: reject });
+                    const job = { page: page, mode: mode, body: body, resolve: resolve, reject: reject };
+                    start(job);
+                    db.queue.push(job);
                     if (db.auto) Promise.resolve().then(pump);
                 });
             },

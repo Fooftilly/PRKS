@@ -10,6 +10,7 @@ Work, and real IndexedDB transactions across pages.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import unittest
@@ -416,12 +417,23 @@ class WorkspacePagesTests(unittest.TestCase):
         holder.evaluate(_HOLD, "prks-workspaces-v1")
         return holder
 
-    def queued_write(self, page, start):
-        """Runs `start` on `page` and returns once it has queued a readwrite transaction."""
+    @contextlib.contextmanager
+    def queued_write(self, page):
+        """Ends once `page` has queued a readwrite transaction since the block began."""
         page.evaluate(_COUNT_WRITES)
         before = page.evaluate("() => window.__prksWrites")
-        page.evaluate(start)
+        yield
         page.wait_for_function("(n) => window.__prksWrites > n", arg=before)
+
+    def flush_after(self, page, route):
+        """Navigates `page` and returns once its autosave of `route` waits in a transaction."""
+        with self.queued_write(page):
+            self.navigate(page, route)
+            page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
+
+    def queue_on(self, page, start):
+        with self.queued_write(page):
+            page.evaluate(start)
 
     def listed(self, page, name):
         return page.evaluate(
@@ -441,9 +453,8 @@ class WorkspacePagesTests(unittest.TestCase):
         self.navigate(page, work_a)
         alpha = self.save(page, "Alpha")
         holder = self.hold()
-        self.navigate(page, work_b)
-        self.queued_write(page, "() => { window.prksFlushWorkspacePersistence(); }")
-        self.queued_write(other, f"() => {{ window.__archived = window.prksSetNamedWorkspaceArchived('{alpha}', true); }}")
+        self.flush_after(page, work_b)
+        self.queue_on(other, f"() => {{ window.__archived = window.prksSetNamedWorkspaceArchived('{alpha}', true); }}")
         holder.evaluate("() => window.__releaseWorkspaces()")
         self.assertTrue(other.evaluate("() => window.__archived")["ok"])
         page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
@@ -454,9 +465,8 @@ class WorkspacePagesTests(unittest.TestCase):
         self.navigate(page, work_a)
         beta = self.save(page, "Beta")
         holder = self.hold()
-        self.queued_write(other, f"() => {{ window.__archived = window.prksSetNamedWorkspaceArchived('{beta}', true); }}")
-        self.navigate(page, work_b)
-        self.queued_write(page, "() => { window.prksFlushWorkspacePersistence(); }")
+        self.queue_on(other, f"() => {{ window.__archived = window.prksSetNamedWorkspaceArchived('{beta}', true); }}")
+        self.flush_after(page, work_b)
         holder.evaluate("() => window.__releaseWorkspaces()")
         self.assertTrue(other.evaluate("() => window.__archived")["ok"])
         page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
@@ -465,9 +475,8 @@ class WorkspacePagesTests(unittest.TestCase):
         # Delete while an autosave waits: the workspace stays deleted.
         gamma = self.save(page, "Gamma")
         holder = self.hold()
-        self.navigate(page, work_a)
-        self.queued_write(page, "() => { window.prksFlushWorkspacePersistence(); }")
-        self.queued_write(other, f"() => {{ window.__deleted = window.prksDeleteNamedWorkspace('{gamma}'); }}")
+        self.flush_after(page, work_a)
+        self.queue_on(other, f"() => {{ window.__deleted = window.prksDeleteNamedWorkspace('{gamma}'); }}")
         holder.evaluate("() => window.__releaseWorkspaces()")
         self.assertTrue(other.evaluate("() => window.__deleted")["ok"])
         page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
