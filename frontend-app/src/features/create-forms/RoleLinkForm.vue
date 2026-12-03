@@ -105,6 +105,8 @@ function personLabel(person: PersonRow): string {
 }
 
 function renderPeople(): void {
+  // A pending quick-create owns the search until it settles: no other pick.
+  if (personLocked.value) return
   const raw = fieldValue('role-person-search')
   const query = raw.toLowerCase()
   const w = runtime()
@@ -129,6 +131,7 @@ function refreshPicker(person: PersonRow | null): void {
 }
 
 function pickPerson(row: PersonOption): void {
+  if (personLocked.value) return
   setFieldValue('role-person-search', row.label)
   setFieldValue('role-person-id', String(row.person.id))
   refreshPicker(row.person)

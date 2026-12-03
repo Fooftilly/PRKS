@@ -350,6 +350,32 @@ describe('Link Person to Work form', () => {
     expect(applies!()).toBe(false)
   })
 
+  it('takes no other pick while a quick-create is pending', async () => {
+    let finish: () => void = () => {}
+    stubs().prksQuickCreatePersonForSearchField = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    await form().prepare(() => true)
+    const person = document.getElementById('role-person-search') as HTMLInputElement
+    person.value = 'Gra'
+    person.dispatchEvent(new Event('input'))
+    await flush()
+    const grace = [...document.querySelectorAll('#role-person-results .result-item--person-pick')]
+      .find((row) => row.textContent?.includes('Grace'))!
+    document
+      .querySelector('#role-person-results .result-item--create')!
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await flush()
+    person.dispatchEvent(new Event('focus'))
+    grace.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await flush()
+    expect(value('role-person-id')).toBe('')
+    expect(document.getElementById('role-person-results')!.classList.contains('is-open')).toBe(false)
+    finish()
+    await flush()
+    person.dispatchEvent(new Event('focus'))
+    await flush()
+    expect(document.getElementById('role-person-results')!.classList.contains('is-open')).toBe(true)
+  })
+
   it('focuses Person without opening its list, and Escape closes an open list first', async () => {
     await form().prepare(() => true)
     form().focusInitial()
