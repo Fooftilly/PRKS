@@ -151,6 +151,7 @@ interface PrksClassicGlobals {
   prksProgressStatusIconHtml?: (status: string, opts?: { className?: string; size?: string | number }) => string
   initPrksDocTypeMenu?: (hiddenInputId: string, opts?: { disabled?: boolean; selectedValue?: string }) => void
   prksSaveWorkMetadataFields?: (workId: string, groupName?: string) => void
+  prksSaveWorkMetadataEdits?: (workId: string) => Promise<void>
   prksSaveWorkSource?: (workId: string) => void
   prksCancelWorkMetaEdit?: () => void | Promise<void>
   prksBindPrivateNotesField?: (entityType: string, entityId: string, owner?: object) => void

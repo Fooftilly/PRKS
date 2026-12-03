@@ -35,26 +35,20 @@
     }
     function panelOf() { return document.getElementById('panel-content'); }
 
-    /* Each durable Save covers EXACTLY the fields in its own section. Status
-     * decides which Progress group a Work belongs to, which is not a
-     * bibliographic edit and must not ride along on a button labelled "Save
-     * bibliographic details" -- nor the reverse. One button that quietly meant
-     * "these fields plus that one" is the mixed-atomicity contract 2D removed
-     * from the online save; reintroducing it inside the durable path would be
-     * the same mistake with better storage.
-     *
-     * Which fields belong to a group is read from the DOM rather than listed
-     * here, so the control's position IS the answer and the two cannot drift. */
+    /* Each group is its own durable transaction. Status decides which
+     * Progress group a Work belongs to and must not share a transaction with
+     * bibliographic fields, nor the reverse. One Save writes each dirty group
+     * in turn. */
     const SAVE_GROUPS = Object.freeze([
-        { name: 'bib', role: 'work-bib-editor', saveId: 'save-work-bib-btn',
-          syncRole: 'work-bib-sync',
-          failure: 'Could not save these details locally. Please retry.' },
-        { name: 'status', role: 'work-status-editor', saveId: 'save-work-status-btn',
-          syncRole: 'work-status-sync',
-          failure: 'Could not save the status locally. Please retry.' },
         { name: 'identity', role: 'work-identity-editor', saveId: 'save-work-identity-btn',
           syncRole: 'work-identity-sync',
           failure: 'Could not save the identity locally. Please retry.' },
+        { name: 'status', role: 'work-status-editor', saveId: 'save-work-status-btn',
+          syncRole: 'work-status-sync',
+          failure: 'Could not save the status locally. Please retry.' },
+        { name: 'bib', role: 'work-bib-editor', saveId: 'save-work-bib-btn',
+          syncRole: 'work-bib-sync',
+          failure: 'Could not save these details locally. Please retry.' },
     ]);
 
     function groupSection(group) {
@@ -192,6 +186,7 @@
                 });
                 return {
                     name: group.name,
+                    hasError: !!errorFor(state, group),
                     status: errorFor(state, group) || (editable ? statusText(ops) : blockedText),
                     saveDisabled: !editable,
                     fields: fieldChrome,
@@ -560,8 +555,7 @@
     }
 
     /**
-     * One Save, one transaction, however many fields it touched -- and only the
-     * fields of ONE group. Only values that actually differ from the observed
+     * One group, one transaction, however many fields it touched. Only values that actually differ from the observed
      * server state become operations: the form submits every field every time,
      * and one operation per field per Save would be one chance to conflict
      * over nothing per field.
@@ -668,6 +662,27 @@
         }
     }
 
+    /** The editor's one Save: every group with an unsaved edit, in form order. */
+    async function saveEdits(workId) {
+        const ctx = root.prksGetFocusedTabContext ? root.prksGetFocusedTabContext() : null;
+        const state = ctx && ctx.getResource('workMetadataEditor');
+        if (!state || !live(ctx, state) || state.workId !== workId) return;
+        const draft = ctx.ui && ctx.ui.workMetaDraft;
+        const baseline = (ctx.ui && ctx.ui.workMetaBaseline) || {};
+        const work = ctx.getEntity('work');
+        const dirty = SAVE_GROUPS.filter(group => !draft || fieldsFor(group, work).some(field =>
+            String(draft[field] == null ? '' : draft[field]) !== String(baseline[field] == null ? '' : baseline[field])));
+        if (!dirty.length) return;
+        const panel = panelOf();
+        const button = panel && panel.querySelector('#save-work-metadata-btn');
+        if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: 'Saving…' });
+        try {
+            for (const group of dirty) await save(workId, group.name);
+        } finally {
+            if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, false);
+        }
+    }
+
     function resolveFieldConflict(ctx, state, op, apply, group) {
         return actionResolve(ctx, state, op, apply, group);
     }
@@ -725,5 +740,6 @@
 
     root.prksMountWorkMetadataEditor = mount;
     root.prksSaveWorkMetadataFields = save;
+    root.prksSaveWorkMetadataEdits = saveEdits;
     root.prksApplyWorkMetadataEntityAck = applyWorkMetadataEntityAck;
 })(typeof window === 'undefined' ? globalThis : window);

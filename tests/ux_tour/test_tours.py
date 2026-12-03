@@ -621,11 +621,11 @@ class WorkPdfTourTest(_UXTour):
             page.locator("#panel-content button", has_text="Edit metadata").click()
             page.locator("#meta-title").wait_for()
             page.wait_for_function(
-                "() => { const b = document.getElementById('save-work-identity-btn');"
+                "() => { const b = document.getElementById('save-work-metadata-btn');"
                 "        return !!b && !b.disabled; }"
             )
             page.locator("#meta-title").fill("Saved UX Tour Title")
-            page.locator("#save-work-identity-btn").click()
+            page.locator("#save-work-metadata-btn").click()
             # A Title is local-first: the save is durable immediately and the
             # editor stays open, so the tour waits for the operation to retire
             # and then closes the editor to photograph the settled card.

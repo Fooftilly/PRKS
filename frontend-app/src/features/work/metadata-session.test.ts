@@ -145,10 +145,60 @@ describe('work metadata editor session', () => {
     title.dispatchEvent(new Event('input', { bubbles: true }))
     expect(main.ui.workMetaDraft.title).toBe('Typed title')
     const author = document.getElementById('meta-author-text') as HTMLInputElement
-    const save = document.getElementById('save-work-bib-btn')
+    const save = document.getElementById('save-work-metadata-btn')
     expect(author).toBeInstanceOf(HTMLInputElement)
     expect(save).toBeInstanceOf(HTMLButtonElement)
     expect(document.querySelectorAll('#meta-author-text')).toHaveLength(1)
-    expect(document.querySelectorAll('#save-work-bib-btn')).toHaveLength(1)
+    expect(document.querySelectorAll('[id^="save-work-"]')).toHaveLength(1)
+  })
+
+  function syncedChrome(workId: string): void {
+    const group = (name: string) => ({ name, status: 'All changes synced', saveDisabled: false, fields: {}, conflicts: [] })
+    expect(applyWorkMetadataChrome('main', workId, [group('identity'), group('status'), group('bib')])).toBe(true)
+  }
+
+  it('marks only the section that holds an unsaved edit', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+    syncedChrome('A')
+    const title = document.getElementById('meta-title') as HTMLInputElement
+    title.value = 'Typed title'
+    title.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    const line = (role: string) => document.querySelector(`[data-prks-role="${role}"] > span`)?.textContent
+    expect(line('work-identity-sync')).toBe('Unsaved changes')
+    expect(line('work-bib-sync')).toBe('All changes synced')
+
+    main.ui.workMetaBaseline.title = 'Typed title'
+    await nextTick()
+    expect(line('work-identity-sync')).toBe('All changes synced')
+  })
+
+  it('saves every section from Save changes and from Ctrl+S or Cmd+Enter', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const calls: string[] = []
+    const target = window as unknown as { prksSaveWorkMetadataEdits?: (workId: string) => Promise<void> }
+    target.prksSaveWorkMetadataEdits = async (workId) => { calls.push(workId) }
+    try {
+      const main = owner('main', 'A', 'Alpha')
+      expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+      syncedChrome('A')
+      await nextTick()
+      ;(document.getElementById('save-work-metadata-btn') as HTMLButtonElement).click()
+      const year = document.querySelector('[data-prks-work-field="year"]') as HTMLElement
+      year.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }))
+      year.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))
+      year.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      expect(calls).toEqual(['A', 'A', 'A'])
+    } finally {
+      delete target.prksSaveWorkMetadataEdits
+    }
   })
 })

@@ -7,13 +7,14 @@ import { WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
 import { CITATION_STYLES, citationStyleLabel, importedStyles, isCitationStyle, libraryCitationStyle, loadImportedStyles } from '../citations/styles'
-import type { WorkMetaDraft, WorkMetaField } from './metadata-draft'
+import { workMetaGroupFields, type WorkMetaDraft, type WorkMetaField } from './metadata-draft'
 import type { WorkMetadataChrome, WorkMetadataConflict, WorkMetadataGroupChrome } from './metadata-session'
 
 const props = defineProps<{
   workId: string
   sourceKind: string
   draft: WorkMetaDraft
+  baseline?: WorkMetaDraft
   chrome: WorkMetadataChrome
 }>()
 
@@ -65,9 +66,21 @@ function conflicts(name: string): readonly WorkMetadataConflict[] {
   return group(name)?.conflicts || []
 }
 
-function statusLine(name: string): string {
-  return group(name)?.status || ''
+function groupDirty(name: string): boolean {
+  const baseline = props.baseline
+  if (!baseline) return false
+  const fields: readonly WorkMetaField[] = name === 'source' ? ['source_url'] : workMetaGroupFields(name, props.sourceKind)
+  return fields.some((field) => String(props.draft[field] ?? '') !== String(baseline[field] ?? ''))
 }
+
+function statusLine(name: string): string {
+  const spec = group(name)
+  if (!spec) return ''
+  if (!spec.hasError && !spec.saveDisabled && !spec.conflicts.length && groupDirty(name)) return 'Unsaved changes'
+  return spec.status || ''
+}
+
+const editsSaveDisabled = computed(() => ['identity', 'status', 'bib'].every(saveDisabled))
 
 function setField(field: WorkMetaField, value: string): void {
   emit('updateField', field, value)
@@ -111,9 +124,17 @@ function statusIcon(label: string): string {
   return typeof fn === 'function' ? fn(label, { size: 'sm' }) : ''
 }
 
-function saveGroup(name: string): void {
-  const save = window.prksSaveWorkMetadataFields
-  if (typeof save === 'function') void save(props.workId, name)
+function saveEdits(): void {
+  if (editsSaveDisabled.value) return
+  const save = window.prksSaveWorkMetadataEdits
+  if (typeof save === 'function') void save(props.workId)
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+  if (event.key !== 'Enter' && event.key.toLowerCase() !== 's') return
+  event.preventDefault()
+  saveEdits()
 }
 
 function saveSource(): void {
@@ -187,7 +208,7 @@ watch(() => props.draft.doc_type, () => {
 </script>
 
 <template>
-  <div class="doc-meta-card form-pane doc-meta-card--editing work-meta-editor">
+  <div class="doc-meta-card form-pane doc-meta-card--editing work-meta-editor" @keydown="onKeydown">
     <div class="card-heading-row">
       <h3 class="doc-meta-card__accent-title">Edit Metadata</h3>
       <PrksIconButton variant="ghost" class="inline-action-btn inline-action-btn--close" label="Close metadata editor" @click="closeEditor"><span aria-hidden="true">&times;</span></PrksIconButton>
@@ -230,9 +251,6 @@ watch(() => props.draft.doc_type, () => {
         </button>
         <div id="meta-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox"></div>
       </div>
-      <div class="prks-form-actions form-actions">
-        <PrksButton id="save-work-identity-btn" :disabled="saveDisabled('identity')" @click="saveGroup('identity')">Save identity</PrksButton>
-      </div>
       <div class="meta-row" data-prks-role="work-identity-sync" aria-live="polite">
         <span>{{ statusLine('identity') }}</span>
         <div v-for="conflict in conflicts('identity')" :key="conflict.opId" :data-prks-work-field-conflict="conflict.field">
@@ -273,9 +291,6 @@ watch(() => props.draft.doc_type, () => {
             </button>
           </div>
         </div>
-      </div>
-      <div class="prks-form-actions form-actions">
-        <PrksButton id="save-work-status-btn" :disabled="saveDisabled('status')" @click="saveGroup('status')">Save status</PrksButton>
       </div>
       <div class="meta-row" data-prks-role="work-status-sync" aria-live="polite">
         <span>{{ statusLine('status') }}</span>
@@ -522,9 +537,6 @@ watch(() => props.draft.doc_type, () => {
       </select>
       </PrksField>
 
-      <div class="prks-form-actions form-actions">
-        <PrksButton id="save-work-bib-btn" :disabled="saveDisabled('bib')" @click="saveGroup('bib')">{{ isVideo ? 'Save channel name' : 'Save bibliographic details' }}</PrksButton>
-      </div>
       <div class="meta-row" data-prks-role="work-bib-sync" aria-live="polite">
         <span>{{ statusLine('bib') }}</span>
         <div v-for="conflict in conflicts('bib')" :key="conflict.opId" :data-prks-work-field-conflict="conflict.field">
@@ -541,6 +553,7 @@ watch(() => props.draft.doc_type, () => {
 
     <div class="prks-form-actions prks-form-actions--split form-actions work-meta-editor__sticky-actions">
       <PrksButton @click="closeEditor">Close</PrksButton>
+      <PrksButton id="save-work-metadata-btn" variant="primary" :disabled="editsSaveDisabled" @click="saveEdits">Save changes</PrksButton>
     </div>
   </div>
 </template>

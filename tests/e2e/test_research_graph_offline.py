@@ -832,7 +832,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         o._open_details_drawer_if_tiled(page)
         page.locator('#panel-content button', has_text='Edit metadata').click()
         page.locator('[data-prks-work-field="title"]').fill('Graph Work renamed')
-        page.locator('#save-work-identity-btn').click()
+        page.locator('#save-work-metadata-btn').click()
         wait_for_async(page,
             "() => prksSync.store.listOperations().then(r => r.length === 0)")
         wait_for_async(page, """id => window.createPrksOfflineStore()

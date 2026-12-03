@@ -87,16 +87,11 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         self.assertNotIn('data-prks-role="work-meta-online-only"', ui)
         self.assertNotIn('data-prks-role="work-meta-online-only"', editor)
 
-        # Four durable groups, each with its own bounded save, now in the Vue editor.
-        for role, button in (
-            ('work-identity-editor', 'save-work-identity-btn'),
-            ('work-status-editor', 'save-work-status-btn'),
-            ('work-bib-editor', 'save-work-bib-btn'),
-            ('work-source-editor', 'save-work-source-btn'),
-        ):
+        # Three durable metadata groups share one Save. The video source keeps its own.
+        for role in ('work-identity-editor', 'work-status-editor', 'work-bib-editor', 'work-source-editor'):
             with self.subTest(group=role):
                 self.assertIn('data-prks-role="%s"' % role, editor)
-                self.assertIn('id="%s"' % button, editor)
+        self.assertIn('id="save-work-source-btn"', editor)
 
         for field in SYNCED:
             with self.subTest(field=field):
@@ -110,7 +105,7 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
             editor.count('id="meta-author-text"') - editor.count('for-id="meta-author-text"'),
             1,
         )
-        self.assertEqual(editor.count('id="save-work-bib-btn"'), 1)
+        self.assertEqual(editor.count('id="save-work-metadata-btn"'), 1)
 
     def test_no_frontend_code_patches_a_local_first_work_field(self):
         """The regression this exists to catch, in the general case.

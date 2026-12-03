@@ -37,6 +37,7 @@ export interface WorkMetadataFieldChrome {
 
 export interface WorkMetadataGroupChrome {
   status: string
+  hasError?: boolean
   saveDisabled: boolean
   fields: Record<string, WorkMetadataFieldChrome>
   conflicts: WorkMetadataConflict[]
@@ -157,6 +158,7 @@ export function presentWorkMetadataEditor(ctx: WorkMetadataOwner, sourceKind: st
       workId,
       sourceKind: sourceKind || '',
       draft,
+      baseline,
       chrome,
       onFocusField: focus,
       onBlurField: blur,
@@ -195,6 +197,7 @@ export function applyWorkMetadataChrome(
   for (const group of groups) {
     mounted.chrome.groups[group.name] = {
       status: group.status,
+      hasError: !!group.hasError,
       saveDisabled: group.saveDisabled,
       fields: group.fields,
       conflicts: group.conflicts.slice(),
