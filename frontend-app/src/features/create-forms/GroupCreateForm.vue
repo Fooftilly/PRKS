@@ -163,11 +163,11 @@ function pickParent(row: ParentRow): void {
 }
 
 function checkName(): void {
-  nameError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: fieldValue('group-name') })
+  nameError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: fieldValue('group-name').trim() })
 }
 
 function checkDescription(): void {
-  descriptionError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { description: fieldValue('group-description') })
+  descriptionError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { description: fieldValue('group-description').trim() })
 }
 
 async function onSave(): Promise<void> {
@@ -188,7 +188,7 @@ async function onSave(): Promise<void> {
     return
   }
   if (parentCreateName) {
-    parentError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName })
+    parentError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName.trim() })
     if (parentError.value) {
       focusField('group-parent-search')
       return

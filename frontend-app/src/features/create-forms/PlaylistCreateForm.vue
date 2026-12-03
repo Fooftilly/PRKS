@@ -46,11 +46,11 @@ function resetFields(): void {
 }
 
 function checkTitle(): void {
-  playlistError.value = serverRuleRefusal('CREATE_PLAYLIST', { title: fieldValue('playlist-title') }) ?? ''
+  playlistError.value = serverRuleRefusal('CREATE_PLAYLIST', { title: fieldValue('playlist-title').trim() }) ?? ''
 }
 
 function checkDescription(): void {
-  descriptionError.value = serverRuleRefusal('CREATE_PLAYLIST', { description: fieldValue('playlist-description') })
+  descriptionError.value = serverRuleRefusal('CREATE_PLAYLIST', { description: fieldValue('playlist-description').trim() })
 }
 
 async function onSave(): Promise<void> {

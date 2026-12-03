@@ -60,8 +60,8 @@ function rowLabel(folder: FolderTitleRow): string {
 function applyChrome(): void {
   const draft = readDraft()
   const duplicate = folderTitleConflicts(draft.title, folders, draft.parentId)
-  folderError.value = duplicate ? FOLDER_TITLE_CONFLICT : serverRuleRefusal('CREATE_FOLDER', { title: draft.title })
-  descriptionError.value = serverRuleRefusal('CREATE_FOLDER', { description: draft.description })
+  folderError.value = duplicate ? FOLDER_TITLE_CONFLICT : serverRuleRefusal('CREATE_FOLDER', { title: draft.title.trim() })
+  descriptionError.value = serverRuleRefusal('CREATE_FOLDER', { description: draft.description.trim() })
   const block = !!folderError.value || !!descriptionError.value || folderBusy.value
   folderBlocked.value = block
   folderLabel.value = folderBusy.value ? 'Creating…' : 'Save Folder'

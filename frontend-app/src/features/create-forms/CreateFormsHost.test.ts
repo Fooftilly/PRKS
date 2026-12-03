@@ -247,6 +247,72 @@ describe('create form host', () => {
     expect(alerts).toEqual([])
   })
 
+  it('measures the trimmed value each form submits against the server limits', async () => {
+    install()
+    new Function(localStoreSource)()
+    const w = stubs()
+    const input = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    // JavaScript trims U+FEFF and the server does not, so only the trimmed value is at the limit.
+    const atLimit = (bytes: number) => '﻿' + 'a'.repeat(bytes) + '﻿'
+
+    w.fetchFolders = async () => []
+    const folderTitles: string[] = []
+    w.createFolder = async (title) => {
+      folderTitles.push(title)
+      return 'F-1'
+    }
+    w.prksGetFocusedTabContext = () => ({ tabId: 'main', route: { name: 'home' } })
+    w.prksNavigate = () => {}
+    w.closeModals = () => {
+      hideDialogs()
+    }
+    open(document.getElementById('folder-modal'))
+    await flush()
+    input('folder-title', atLimit(200))
+    input('folder-description', atLimit(4000))
+    await nextTick()
+    expect(document.getElementById('folder-title-error')).toBeNull()
+    expect(document.getElementById('folder-description-error')).toBeNull()
+    document.getElementById('save-folder-btn')?.click()
+    await flush()
+    expect(folderTitles).toHaveLength(1)
+
+    w.prksEnsureAllGroupsCache = async () => []
+    const groupBodies: Array<Record<string, unknown>> = []
+    w.prksCreatePersonGroupDurably = async (body) => {
+      groupBodies.push(body)
+      return { entity_id: 'G-1' }
+    }
+    w.prksResolvePersonGroupParent = async () => ''
+    w.prksTakePersonGroupCreateNavigation = () => ({ mode: 'owner', tabId: 'g-tab' })
+    open(document.getElementById('group-modal'))
+    input('group-name', atLimit(200))
+    input('group-description', atLimit(2000))
+    document.getElementById('save-group-btn')?.click()
+    await flush()
+    await flush()
+    expect(document.getElementById('group-name-error')).toBeNull()
+    expect(groupBodies.map((body) => [body.name, body.description])).toEqual([['a'.repeat(200), 'a'.repeat(2000)]])
+
+    const playlistArgs: Array<[string, string]> = []
+    w.createPlaylist = async (title, description) => {
+      playlistArgs.push([title, description])
+      return 'PL-1'
+    }
+    w.prksTakePlaylistIndexCreateTabId = () => ''
+    open(document.getElementById('playlist-modal'))
+    input('playlist-title', atLimit(300))
+    input('playlist-description', atLimit(4000))
+    document.getElementById('save-playlist-btn')?.click()
+    await flush()
+    expect(document.getElementById('playlist-description-error')).toBeNull()
+    expect(playlistArgs).toEqual([['a'.repeat(300), 'a'.repeat(4000)]])
+  })
+
   it('reads a programmatic folder title and creates once for a double click', async () => {
     install()
     const w = stubs()
