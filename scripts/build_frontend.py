@@ -8,9 +8,13 @@ changed file fails the run.
 The Docker ``frontend-builder`` stage runs it, so a release image serves
 freshly built files that also match Git. Maintainers can run it locally.
 
+``--write`` is the maintainer refresh after a manifest or lockfile change.
+It keeps the new outputs, runs the repository dependency gate, and fails
+when the build changed a file outside the declared outputs. It needs Git.
+
 Usage::
 
-    python scripts/build_frontend.py [--island NAME ...]
+    python scripts/build_frontend.py [--write] [--island NAME ...]
 """
 
 from __future__ import annotations
@@ -127,10 +131,51 @@ def build(root: Path, island: Island, npm: str) -> None:
         subprocess.run(argv, cwd=root, check=True)  # nosec B603 - fixed argv
 
 
+def _dirty(root: Path) -> dict[str, str | None]:
+    """Changed and untracked paths with their content hash (None when deleted)."""
+    listed = subprocess.run(  # nosec B603,B607 - fixed git argv
+        ["git", "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"],
+        cwd=root, capture_output=True, check=True,
+    ).stdout.split(b"\0")
+    found: dict[str, str | None] = {}
+    for entry in filter(None, listed):
+        rel = entry[3:].decode("utf-8")
+        path = root / rel
+        found[rel] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    return found
+
+
+def _declared(rel: str, islands: tuple[Island, ...]) -> bool:
+    owned = (*(out for island in islands for out in island.outputs), *SHARED_OUTPUTS)
+    return any(rel == out or rel.startswith(out + "/") for out in owned)
+
+
+def write(root: Path, islands: tuple[Island, ...], npm: str) -> int:
+    before = _dirty(root)
+    for island in islands:
+        remove_outputs(root, island)
+        build(root, island, npm)
+    after = _dirty(root)
+    touched = sorted(rel for rel in before.keys() | after.keys() if before.get(rel, "") != after.get(rel, ""))
+    undeclared = [rel for rel in touched if not _declared(rel, islands)]
+    if undeclared:
+        print("The build changed files outside its declared outputs:", file=sys.stderr)
+        for rel in undeclared:
+            print(f"  {rel}", file=sys.stderr)
+        return 1
+    gate = subprocess.run(  # nosec B603 - fixed argv
+        [sys.executable, str(root / "scripts" / "dependency_gate.py"), "--repo"], cwd=root, check=False
+    )
+    for rel in touched:
+        print(f"rebuilt: {rel}")
+    return gate.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--island", action="append", choices=[island.name for island in ISLANDS])
+    parser.add_argument("--write", action="store_true", help="keep the new outputs instead of comparing them")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     islands = tuple(island for island in ISLANDS if not args.island or island.name in args.island)
@@ -138,6 +183,9 @@ def main(argv: list[str] | None = None) -> int:
     if npm is None:
         print("npm is not on PATH", file=sys.stderr)
         return 2
+
+    if args.write:
+        return write(root, islands, npm)
 
     before = snapshot(root, islands)
     for island in islands:

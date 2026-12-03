@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -102,6 +104,57 @@ class BuildFrontendTests(unittest.TestCase):
         self.assertEqual(vendor - owned, {"frontend/vendor/csl", "frontend/vendor/inter"})
         for rel in owned:
             self.assertTrue((ROOT / rel).exists(), rel)
+
+
+class WriteModeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.island = build_frontend.Island("demo", "tools/demo", ("frontend/vendor/demo",))
+        for rel in ("frontend/vendor/demo/demo.min.js", "tools/demo/package.json", *build_frontend.SHARED_OUTPUTS):
+            self._write(rel, "old")
+        for argv in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+            subprocess.run(["git", *argv], cwd=self.root, check=True)
+
+    def _write(self, rel: str, text: str) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def _run(self, *touch: str) -> tuple[int, str]:
+        def fake(root: Path, island, npm: str) -> None:
+            for rel in ("frontend/vendor/demo/demo.min.js", *touch):
+                self._write(rel, "new")
+
+        gate = mock.Mock(returncode=0)
+        out = io.StringIO()
+        real_run = subprocess.run
+        with (
+            mock.patch.object(build_frontend, "ISLANDS", (self.island,)),
+            mock.patch.object(build_frontend, "build", side_effect=fake),
+            mock.patch.object(build_frontend.shutil, "which", return_value="/usr/bin/npm"),
+            mock.patch.object(
+                build_frontend.subprocess, "run",
+                side_effect=lambda argv, **kw: gate if "dependency_gate.py" in argv[1] else real_run(argv, **kw),
+            ),
+            mock.patch("sys.stdout", out),
+            mock.patch("sys.stderr", out),
+        ):
+            rc = build_frontend.main(["--root", str(self.root), "--write"])
+        return rc, out.getvalue()
+
+    def test_keeps_new_outputs_and_lists_them(self) -> None:
+        rc, out = self._run("frontend/sw.js")
+        self.assertEqual(rc, 0)
+        self.assertIn("rebuilt: frontend/vendor/demo/demo.min.js", out)
+        self.assertIn("rebuilt: frontend/sw.js", out)
+        self.assertEqual((self.root / "frontend/vendor/demo/demo.min.js").read_text(encoding="utf-8"), "new")
+
+    def test_change_outside_declared_outputs_fails(self) -> None:
+        rc, out = self._run("tools/demo/package.json")
+        self.assertEqual(rc, 1)
+        self.assertIn("tools/demo/package.json", out)
 
 
 class DockerfileFrontendBuildTests(unittest.TestCase):

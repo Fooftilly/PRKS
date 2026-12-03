@@ -34,7 +34,7 @@ A change to an island source or lockfile MUST commit the rebuilt outputs in the 
 | `frontend/vendor/prks-pdf-viewer/` | `npm run build --prefix tools/pdf-viewer`, then `npm run guard` | `tools/pdf-viewer/package-lock.json`, `tools/pdf-viewer/src/**`, `tools/pdf-viewer/patches/**` |
 | `frontend/vendor/DEPENDENCY-MANIFEST.json`, the `DEPENDENCY_REVISION` line of `frontend/sw.js` | every build above, through `scripts/dependency_gate.py` | all files under `frontend/vendor/` and `frontend/vue/` |
 
-`bash scripts/refresh_dependency_artifacts.sh <island>` runs `npm ci`, the build and the dependency gate for one island.
+After a manifest or lockfile change, `python scripts/build_frontend.py --write --island <island>` runs `npm ci` and the build, keeps the new outputs and runs the dependency gate. It fails when the build changed a file outside that island's declared outputs. `bash scripts/refresh_dependency_artifacts.sh <island>` runs the same command.
 
 ## Raw vendor files
 

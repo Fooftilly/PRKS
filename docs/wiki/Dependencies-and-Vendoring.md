@@ -89,10 +89,12 @@ the end of each refresh reports the islands not yet rebuilt, so only the last
 refresh is expected to pass.
 
 For an npm dependency PR, rebuild the affected island with
-`bash scripts/refresh_dependency_artifacts.sh frontend-app`,
-`frontend-vendor`, `research-graph`, or `pdf-viewer` as the argument.
+`python scripts/build_frontend.py --write --island frontend-app`,
+`frontend-vendor`, `research-graph`, or `pdf-viewer` as the island
+(`bash scripts/refresh_dependency_artifacts.sh <island>` is the same).
 This installs the directory's locked dependencies, executes its existing
-deterministic build, and runs the offline repository dependency gate. Review
+deterministic build, runs the offline repository dependency gate, and fails
+when the build changed a file outside the island's declared outputs. Review
 and commit the resulting bundle, dependency manifest, service-worker revision,
 and licensing notices; do not suppress the build-consistency checks.
 
