@@ -67,9 +67,11 @@ The `.github/workflows/actionlint.yml` workflow publishes the PR check
 must use the **job check name**, not the workflow title.
 
 On **every pull request targeting `master`**, the job runs a quick selector.
-When `.github/workflows/**` or `scripts/ci_workflow_lint_scope.py` changes,
-it downloads checksum-pinned actionlint and ShellCheck, checks the SC2086
-integration fixture, and fails on lint findings. For a docs-only or unrelated
+When `.github/workflows/**`, `.github/actions/**` or
+`scripts/ci_workflow_lint_scope.py` changes, it downloads checksum-pinned
+actionlint and ShellCheck, checks the SC2086 integration fixture, and fails on
+lint findings. ShellCheck also checks the shell scripts of local actions, which
+actionlint does not read. For a docs-only or unrelated
 code PR, it reports **success** without downloading either tool. If the PR
 merge/diff cannot be examined, it runs lint rather than silently skipping.
 

@@ -1,0 +1,24 @@
+# TODO: callers keep `uses: ./.github/actions/docs-scope` until actionlint accepts
+# `$/` (1.7.12 reports a missing ref); zizmor notes it as self-repository syntax.
+name: Classify a documentation-only pull request
+description: >-
+  Outputs docs_only=true only for a pull request that the base commit's
+  scripts/ci/docs_only.py approves. Any other event, or any doubt, gives false.
+inputs:
+  scope:
+    description: The classifier scope, docs or postgres.
+    default: docs
+outputs:
+  docs_only:
+    description: "true when the job MAY skip its heavy steps"
+    value: ${{ steps.classify.outputs.docs_only }}
+runs:
+  using: composite
+  steps:
+    - id: classify
+      shell: bash
+      env:
+        PRKS_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PRKS_EVENT_NAME: ${{ github.event_name }}
+        PRKS_SCOPE: ${{ inputs.scope }}
+      run: bash "$GITHUB_ACTION_PATH/classify.sh"

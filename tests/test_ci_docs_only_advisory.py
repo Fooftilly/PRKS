@@ -22,16 +22,17 @@ def _load(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
-def _classifier_run(workflow: dict, job: str) -> str:
+def _classifier_run(workflow: dict, job: str) -> dict:
     steps = [step for step in workflow["jobs"][job]["steps"] if step.get("name") == CLASSIFIER]
     if len(steps) != 1:
         raise AssertionError(f"{job}: expected one classifier step")
-    return steps[0]["run"]
+    return steps[0]
 
 
 class AdvisoryDocsOnlyTests(unittest.TestCase):
     def setUp(self) -> None:
         self.unit_classifier = _classifier_run(_load("test-gate.yml"), "unit-api-contract")
+        self.assertEqual(self.unit_classifier["uses"], "./.github/actions/docs-scope")
 
     def test_zizmor_audit_runs_only_after_a_non_docs_classification(self) -> None:
         workflow = _load("zizmor.yml")

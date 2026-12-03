@@ -10,6 +10,7 @@ on:
       - master
     paths:
       - ".github/workflows/**"
+      - ".github/actions/**"
   workflow_dispatch:
 
 permissions:
@@ -125,3 +126,12 @@ jobs:
           "$RUNNER_TEMP/actionlint" -oneline \
             -shellcheck="$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" -pyflakes= \
             -ignore 'unexpected key "queue" for "concurrency" section'
+
+      # actionlint checks only the shell embedded in workflows.
+      - name: Check the shell scripts of local actions (fail on findings)
+        if: steps.scope.outputs.run_lint == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          find .github/actions -name '*.sh' -print0 \
+            | xargs -0 -r "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck"

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import email.message
 import io
 import json
 import re
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -204,6 +206,25 @@ class GateFailureTests(unittest.TestCase):
         self.assertEqual(acc.gate_failures(api, blobs.__getitem__, 7), ({B}, True))
 
 
+    def test_a_refused_shard_download_keeps_the_other_shards_misses(self):
+        api = _Api({
+            r"GET actions/runs/7/artifacts.*": {"artifacts": [
+                _artifact(1, "e2e-shard-2-of-8-log"), _artifact(2, "e2e-shard-3-of-8-log")]},
+            r"GET actions/runs/7/jobs.*": {"jobs": [_job("E2E (2/8)", "failure"), _job("E2E (3/8)", "failure")]},
+        })
+        refused = urllib.error.HTTPError("https://storage", 503, "Egress is over the account limit.",
+                                         email.message.Message(), None)
+        for refused_id, kept_id in ((1, 2), (2, 1)):
+            def download(artifact_id: int, refused_id=refused_id) -> bytes:
+                if artifact_id == refused_id:
+                    raise refused
+                return _zip("e2e-last-failed.json", {"test_ids": [B]})
+
+            with self.subTest(refused=refused_id):
+                self.assertEqual(acc.gate_failures(api, download, 7), ({B}, False))
+                row = acc.compare(_run(), _shadow("subset", [A]), *acc.gate_failures(api, download, 7))
+                self.assertEqual(row["missed"], [B])
+
 class CollectTests(unittest.TestCase):
     def test_joins_each_gate_run_with_the_shadow_run_on_its_head(self):
         api = _Api({
@@ -231,6 +252,29 @@ class CollectTests(unittest.TestCase):
         # No selection to compare with: the gate's failure logs are not fetched.
         self.assertFalse(any("actions/runs/7/" in path for _m, path, _b in api.calls))
 
+    def test_a_refused_download_is_one_row_and_the_summary_counts_it(self):
+        api = _Api({
+            r"GET actions/workflows/e2e-selection-shadow\.yml/runs.*": {"workflow_runs": [
+                {"id": 50, "head_sha": "a" * 40}, {"id": 51, "head_sha": "b" * 40}]},
+            r"GET actions/workflows/e2e-gate\.yml/runs.*": {"workflow_runs": [
+                _run("failure"), {**_run("failure"), "id": 8, "head_sha": "b" * 40}]},
+            r"GET actions/runs/50/artifacts.*": {"artifacts": [{"id": 5, "name": "e2e-selection-shadow"}]},
+            r"GET actions/runs/51/artifacts.*": {"artifacts": [{"id": 6, "name": "e2e-selection-shadow"}]},
+            r"GET actions/runs/8/artifacts.*": {"artifacts": [_artifact(2, "e2e-shard-2-of-8-log")]},
+            r"GET actions/runs/8/jobs.*": {"jobs": [_job("E2E (2/8)", "failure")]},
+        })
+        refused = urllib.error.HTTPError("https://storage", 503, "Egress is over the account limit.",
+                                         email.message.Message(), None)
+
+        def download(artifact_id: int) -> bytes:
+            if artifact_id == 6:
+                return _zip("e2e-selection-shadow.json", _raw("subset", [A]))
+            raise refused
+
+        rows = acc.collect(api, download, 7, dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc))
+        self.assertEqual([(r["run_id"], r["status"]) for r in rows],
+                         [(7, "shadow report not downloaded (HTTP 503)"), (8, "failed, test IDs incomplete")])
+        self.assertIn("did not let this run download: 1", acc.summary_comment(rows, 7, "u"))
 
     def test_a_malformed_failure_log_is_one_incomplete_row(self):
         api = _Api({
@@ -270,7 +314,7 @@ class ReportTests(unittest.TestCase):
         ours = {"login": "github-actions[bot]"}
         api, posted, edited = self._api([
             {"id": 91, "user": ours, "body": "<!-- e2e-selection-accuracy:summary -->\nold"},
-            {"id": 92, "user": ours, "body": "<!-- e2e-selection-miss:6 -->\nalready posted"},
+            {"id": 92, "user": ours, "body": acc.miss_comment(old_miss, [B])},
             # Someone else's marker is not state.
             {"id": 93, "user": {"login": "someone"}, "body": "<!-- e2e-selection-miss:7 -->"},
         ])
@@ -283,18 +327,41 @@ class ReportTests(unittest.TestCase):
 
     def test_a_closed_report_is_reopened_with_its_history(self):
         reopened: list[Any] = []
+        miss = acc.compare(_run(), _shadow("subset", [A]), {A, B}, True)
         api = _Api({
             r"GET issues\?state=open&labels=e2e-selection-report.*": [],
             r"GET issues\?state=closed&labels=e2e-selection-report.*": [{"number": 3, "title": acc.TITLE}],
             r"PATCH issues/3": lambda body: reopened.append(body),
             r"GET issues/3/comments.*": [{"id": 92, "user": {"login": "github-actions[bot]"},
-                                           "body": "<!-- e2e-selection-miss:7 -->"}],
+                                           "body": acc.miss_comment(miss, [B])}],
             r"POST issues/3/comments": None,
         })
-        miss = acc.compare(_run(), _shadow("subset", [A]), {A, B}, True)
         self.assertEqual(acc.report(api, [miss], 7, "u"), "#3: 1 gate runs, 0 new misses")
         self.assertEqual(reopened, [{"state": "open"}])
         self.assertFalse(any(m == "POST" and p == "issues" for m, p, _b in api.calls))
+
+    def test_a_miss_found_after_a_refused_download_is_posted_once(self):
+        C = "tests.e2e.test_c.C.test_three"
+        partial = acc.compare(_run(), _shadow("subset", [A]), {B}, False)
+        recovered = acc.compare(_run(), _shadow("subset", [A]), {B, C}, True)
+        ours = {"login": "github-actions[bot]"}
+        summary = {"id": 91, "user": ours, "body": "<!-- e2e-selection-accuracy:summary -->\nold"}
+        first = {"id": 92, "user": ours, "body": acc.miss_comment(partial, [B])}
+        api, posted, _edited = self._api([summary, first])
+        self.assertEqual(acc.report(api, [recovered], 7, "u"), "#3: 1 gate runs, 1 new misses")
+        self.assertEqual(len(posted), 1)
+        self.assertIn(f"`{C}`", posted[0])
+        self.assertNotIn(f"`{B}`", posted[0])
+        # The next day nothing new: no comment, so no notification.
+        second = {"id": 94, "user": ours, "body": posted[0]}
+        api, posted, _edited = self._api([summary, first, second])
+        self.assertEqual(acc.report(api, [recovered], 7, "u"), "#3: 1 gate runs, 0 new misses")
+        self.assertEqual(posted, [])
+        # A later incomplete read posts nothing and leaves the earlier comments as they are.
+        api, posted, _edited = self._api([summary, first, second])
+        acc.report(api, [partial], 7, "u")
+        self.assertEqual(posted, [])
+        self.assertFalse(any(m == "PATCH" and p != "issues/comments/91" for m, p, _b in api.calls))
 
     def test_a_first_run_posts_the_summary(self):
         api, posted, edited = self._api([])
