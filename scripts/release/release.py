@@ -4,8 +4,8 @@ Commands::
 
     release.py candidate --sha SHA --version VERSION   # the candidate may be released
     release.py gate --workflow WORKFLOW --sha SHA      # that gate passed on exactly SHA
-    release.py notes --version VERSION --out FILE      # release notes from CHANGELOG.md
-    release.py oci --archive FILE                      # manifest and config digest of an OCI archive
+    release.py notes --version VERSION                 # release notes from CHANGELOG.md, on stdout
+    release.py oci                                     # digests of ./prks-image.oci.tar
     release.py environment --name release              # publishing needs a reviewer
 
 Each check prints why it failed and exits 1. ``candidate`` and ``oci`` write
@@ -37,6 +37,7 @@ VERSION = re.compile(r"(?P<core>\d+\.\d+\.\d+)(?P<pre>rc\d+)?\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 VERSION_FILE = "backend/version.py"
+IMAGE_ARCHIVE = "prks-image.oci.tar"
 CHANGELOG = "CHANGELOG.md"
 _VERSION_LINE = re.compile(r'^PRKS_VERSION = "([^"]+)"$', re.MULTILINE)
 # The maintainer, who alone may approve a publish.
@@ -194,9 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("--sha", required=True)
     notes = commands.add_parser("notes")
     notes.add_argument("--version", required=True)
-    notes.add_argument("--out", required=True)
-    oci = commands.add_parser("oci")
-    oci.add_argument("--archive", required=True)
+    commands.add_parser("oci")
     environment = commands.add_parser("environment")
     environment.add_argument("--name", required=True)
     args = parser.parse_args(argv)
@@ -206,9 +205,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "gate":
             print(check_gate(_client(), args.workflow, args.sha))
         elif args.command == "notes":
-            Path(args.out).write_text(release_notes(args.version), encoding="utf-8")
+            sys.stdout.write(release_notes(args.version))
         elif args.command == "oci":
-            _output(oci_digests(Path(args.archive)))
+            _output(oci_digests(Path(IMAGE_ARCHIVE)))
         else:
             print(check_environment(_client(), args.name))
     except ReleaseError as error:

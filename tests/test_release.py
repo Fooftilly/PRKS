@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import os
 import subprocess
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import yaml
 
@@ -170,6 +173,18 @@ class OciTests(unittest.TestCase):
                     _oci(path, manifests, {})
                     with self.assertRaises(ReleaseError):
                         release.oci_digests(path)
+
+    def test_command_reads_the_archive_in_the_current_folder(self):
+        manifest = "sha256:" + "1" * 64
+        config = "sha256:" + "2" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            _oci(Path(tmp) / release.IMAGE_ARCHIVE, [{"digest": manifest}],
+                 {"blobs/sha256/" + "1" * 64: json.dumps({"config": {"digest": config}}).encode()})
+            out = io.StringIO()
+            with contextlib.chdir(tmp), mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(release.main(["oci"]), 0)
+            self.assertEqual(out.getvalue(), f"manifest={manifest}\nconfig={config}\n")
 
 
 class EnvironmentTests(unittest.TestCase):
