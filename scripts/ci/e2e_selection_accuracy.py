@@ -49,6 +49,7 @@ _SHARD_LOG = re.compile(r"e2e-shard-([1-9][0-9]*)-of-([1-9][0-9]*)-log\Z")
 _SUMMARY_MARKER = "<!-- e2e-selection-accuracy:summary -->"
 _MISS_MARKER = "<!-- e2e-selection-miss:{run_id} -->"
 _FOOTER = "\n\n---\n_Posted by `scripts/ci/e2e_selection_accuracy.py`._"
+_LISTED_TEST = re.compile(r"(?m)^- `([^`\n]+)`$")
 _TEST_ID = re.compile(r"tests\.e2e\.[\w.]+\Z")
 _SHARD_JOB = re.compile(r"E2E \(([1-9][0-9]*)/([1-9][0-9]*)\)\Z")
 # e2e-gate.yml's last job, which fails whenever a shard or pointer capture did.
@@ -284,7 +285,7 @@ def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
     return "\n".join(lines) + _FOOTER
 
 
-def miss_comment(row: dict[str, Any]) -> str:
+def miss_comment(row: dict[str, Any], missed: list[str]) -> str:
     lines = [
         _MISS_MARKER.format(run_id=row["run_id"]),
         f"**The coverage map would not have run tests that failed in the gate on {row['title']}** "
@@ -293,7 +294,7 @@ def miss_comment(row: dict[str, Any]) -> str:
         "If the failure was real, the map missed it: note why (an unmeasured file, a test that "
         "reaches code without running it, or a stale map). If it was a known flake, nothing was lost.",
         "",
-        *(f"- `{test_id}`" for test_id in row["missed"][:30]),
+        *(f"- `{test_id}`" for test_id in missed[:30]),
     ]
     return "\n".join(lines) + _FOOTER
 
@@ -302,7 +303,7 @@ BODY = (
     "The daily **E2E selection accuracy (advisory)** workflow compares what the coverage map "
     "would have run (`e2e-selection-shadow.yml`) with what the Full E2E gate caught on the same "
     "pull request heads. The summary comment below is edited in place; a new comment, which "
-    "notifies, appears once for each gate failure the map would not have run.\n\n"
+    "notifies, lists each gate failure the map would not have run, once.\n\n"
     "The gate does not read the map. This is the evidence for deciding whether it should." + _FOOTER
 )
 
@@ -318,11 +319,15 @@ def report(client: sr.Client, rows: list[dict[str, Any]], days: int, run_url: st
             issue = sr._create_issue(client, LABEL, TITLE, BODY)
     number = int(issue["number"])
     ours = [c for c in sr._comments(client, number) if (c.get("user") or {}).get("login") == sr.REPORTER_LOGIN]
-    posted = "\n".join(str(c.get("body", "")) for c in ours)
     new = 0
     for row in rows:
-        if row["missed"] and _MISS_MARKER.format(run_id=row["run_id"]) not in posted:
-            client.request("POST", f"issues/{number}/comments", {"body": miss_comment(row)})
+        marker = _MISS_MARKER.format(run_id=row["run_id"])
+        reported = {test_id for c in ours if marker in str(c.get("body", ""))
+                    for test_id in _LISTED_TEST.findall(str(c["body"]))}
+        # A later run can read a shard log that an earlier run could not download.
+        unreported = [test_id for test_id in row["missed"] if test_id not in reported]
+        if unreported:
+            client.request("POST", f"issues/{number}/comments", {"body": miss_comment(row, unreported)})
             new += 1
     body = summary_comment(rows, days, run_url)
     sticky = next((c for c in ours if str(c.get("body", "")).startswith(_SUMMARY_MARKER)), None)
