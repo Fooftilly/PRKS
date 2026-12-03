@@ -48,6 +48,7 @@ DEPLOYMENT_FILES = frozenset({
     "docker-entrypoint.sh",
     "scripts/ci/check_runtime_smoke.py",
     "scripts/ci/deploy_scope.py",
+    "scripts/ci/runtime_smoke.sh",
     "scripts/ci/docs_only.py",
     "scripts/ci/test_postgres_compose.sh",
 })

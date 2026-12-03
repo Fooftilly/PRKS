@@ -14,6 +14,7 @@ from scripts.ci.check_runtime_smoke import (
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/deployment-validation.yml"
+SCRIPT = ROOT / "scripts/ci/runtime_smoke.sh"
 
 
 class DockerRuntimeSmokeTests(unittest.TestCase):
@@ -191,11 +192,11 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
                     self.assertEqual(main(["--html"]), expected)
 
     def test_asset_validation_invocations_are_live_and_fail_closed(self):
-        source = WORKFLOW.read_text(encoding="utf-8")
+        source = SCRIPT.read_text(encoding="utf-8")
         # Pin executable commands and their continuation arguments together:
         # checking only "--asset ..." would also accept a no-op in place
         # of the validator. The loop's command is indented two spaces deeper.
-        for kind, indent in (("bundle", "            "), ("worker", "          "), ("vue", "          ")):
+        for kind, indent in (("bundle", "  "), ("worker", ""), ("vue", "")):
             prefix = indent + "python scripts/ci/check_runtime_smoke.py \\" + "\n"
             invocation = (
                 prefix
@@ -213,18 +214,19 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
                 self.assertNotIn(invocation, without_validator)
 
     def test_html_validation_invocation_cannot_revert_to_text_grep(self):
-        source = WORKFLOW.read_text(encoding="utf-8")
-        invocation = '          python scripts/ci/check_runtime_smoke.py --html < "$html"'
+        source = SCRIPT.read_text(encoding="utf-8")
+        invocation = 'python scripts/ci/check_runtime_smoke.py --html < "$html"'
         self.assertEqual(source.count(invocation), 1)
         # Regression for Devin's finding: a grep substring check would pass
         # when the module tag is inside an HTML comment.
         self.assertNotIn('grep -Fq', source)
-        without_validator = source.replace(invocation, '          : < "$html"')
+        without_validator = source.replace(invocation, ': < "$html"')
         self.assertNotEqual(without_validator, source)
         self.assertNotIn(invocation, without_validator)
 
     def test_runs_actual_image_on_isolated_loopback_and_checks_api(self):
-        source = WORKFLOW.read_text(encoding="utf-8")
+        source = WORKFLOW.read_text(encoding="utf-8") + SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("run: bash scripts/ci/runtime_smoke.sh prks-ci-runtime-smoke:latest", source)
         # The image's own non-root user (#1374) must be what starts the app.
         self.assertNotIn("--user ", source)
         for required in (
