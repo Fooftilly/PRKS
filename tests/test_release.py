@@ -384,6 +384,34 @@ class WorkflowTests(unittest.TestCase):
         env = [s.get("env", {}) for s in self.jobs["test"]["steps"]]
         self.assertIn({"PRKS_COMPOSE_SKIP_BUILD": "1"}, env)
 
+    def test_the_upgrade_starts_the_candidate_even_when_it_shares_the_published_version(self):
+        step = next(s for s in self.jobs["test"]["steps"] if s["name"] == "Upgrade from the latest published release")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            (root / "ids").write_text("ghcr.io/fooftilly/prks:1.0.0 sha256:candidate\n", encoding="utf-8")
+            (bin_dir / "gh").write_text("#!/bin/sh\necho v1.0.0\n", encoding="utf-8")
+            (bin_dir / "docker").write_text(
+                "#!/bin/sh\n"
+                "case \"$1\" in\n"
+                "  image) awk -v r=\"$5\" '$1 == r {print $2}' \"$IDS\" ;;\n"
+                "  pull) echo \"$2 sha256:published\" > \"$IDS\" ;;\n"
+                "  login) cat > /dev/null ;;\n"
+                "esac\n", encoding="utf-8")
+            for tool in ("gh", "docker"):
+                (bin_dir / tool).chmod(0o755)
+            check = root / "scripts/release/upgrade_check.sh"
+            check.parent.mkdir(parents=True)
+            check.write_text('echo "$1 -> $2"\n', encoding="utf-8")
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", IDS=str(root / "ids"),
+                       IMAGE="ghcr.io/fooftilly/prks", VERSION="1.0.0", MANIFEST="sha256:manifest",
+                       CONFIG="sha256:candidate", GH_TOKEN="t", GITHUB_ACTOR="a", GITHUB_REPOSITORY="o/r")
+            result = subprocess.run(["bash", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True,
+                                    check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "ghcr.io/fooftilly/prks:1.0.0 -> sha256:candidate")
+
     def test_sbom_comes_from_the_archive(self):
         export = [s for s in self.jobs["sbom"]["steps"] if "sbom-action" in s.get("uses", "")][0]
         self.assertEqual(export["with"]["image"], "oci-archive:${{ runner.temp }}/release/prks-image.oci.tar")

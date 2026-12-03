@@ -251,6 +251,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.candidate.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+          CONFIG: ${{ needs.build.outputs.config }}
         run: |
           set -euo pipefail
           previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 \
@@ -259,10 +261,13 @@ jobs:
             echo "::notice::No published release yet: the upgrade check has nothing to start from."
             exit 0
           fi
+          # A rehearsal may carry the published version, and the pull then moves that tag.
+          new="$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")"
+          [[ "$new" == "$MANIFEST" || "$new" == "$CONFIG" ]] || { echo "::error::$new is not the built image."; exit 1; }
           old="$IMAGE:${previous#v}"
           printf '%s' "$GH_TOKEN" | docker login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           docker pull "$old"
-          bash scripts/release/upgrade_check.sh "$old" "$IMAGE:$VERSION"
+          bash scripts/release/upgrade_check.sh "$old" "$new"
 
   sbom:
     name: SBOM of the built image
