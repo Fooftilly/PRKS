@@ -507,7 +507,7 @@
             return String(opts.notFoundTitle || 'Not found');
         }
         if (route && route.name === 'unknown') {
-            return 'Section unavailable';
+            return 'Page not found';
         }
         if (route && route.name === 'search') {
             return 'Search';
