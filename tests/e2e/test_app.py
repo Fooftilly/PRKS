@@ -5716,6 +5716,31 @@ class WorkspaceTabsTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
         self.assertEqual(_workspace_tab_count(page), 2)
 
+    def test_browser_back_after_typed_hash_renders_earlier_work(self):
+        server, page, _collector = self._start_app()
+        work_a = server.ids["work_a"]
+        work_b = server.ids["work_b"]
+        shown_work = """(id) => {
+            const ctx = window.prksGetMainTabContext();
+            const ws = ctx && ctx.root && ctx.root.querySelector('.work-workspace[data-work-id]');
+            return !!ws && ws.getAttribute('data-work-id') === id;
+        }"""
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.wait_for_function(shown_work, arg=work_a)
+        page.goto(server.origin + "/#/works/" + work_b)
+        page.wait_for_function(shown_work, arg=work_b)
+        page.goto(server.origin + "/#/concepts")
+        page.locator("h2", has_text="Concepts").wait_for()
+        page.go_back()
+        page.wait_for_function(shown_work, arg=work_b)
+        page.go_back()
+        page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=work_a)
+        page.wait_for_function(shown_work, arg=work_a)
+        page.locator(".prks-workspace-tab", has_text=WORK_A_TITLE).wait_for()
+        self.assertEqual(_workspace_tab_count(page), 1)
+        page.go_forward()
+        page.wait_for_function(shown_work, arg=work_b)
+
     def test_pdf_leave_guard_skips_parked_open_blocks_activated(self):
         server, page, _collector = self._start_app()
         work_id = server.ids["work_a"]
