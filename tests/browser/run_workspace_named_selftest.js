@@ -222,7 +222,8 @@ async function staleChanges() {
     {
         const { w, A, B, id } = await linkedPair();
         B.live = layout('b-update');
-        await B.prksSaveNamedWorkspace('', B.live, { id: id });
+        assert('B updates', (await B.prksSaveNamedWorkspace('', B.live, { id: id })).ok);
+        assertEq('the update is stored', w.title(id), 'b-update');
         await env.settle();
         assertEq('A heard the update first: its edit applies', (await edit(A, 'a2'), w.title(id)), 'a2');
     }
@@ -375,6 +376,21 @@ async function interruptedWrites() {
         A.storage.fail = null;
     }
     {
+        const { w, A, id } = await linkedPair();
+        w.db.auto = false;
+        A.storage.fail = (o, k) => o === 'set' && k.indexOf(UNSAVED) === 0;
+        editQueued(A, 'a-unstaged');
+        await env.settle(4);
+        A.storage.fail = null;
+        A.listeners.pagehide();
+        A.closePage();
+        await drain(w.db);
+        w.db.auto = true;
+        assertEq('pagehide writes the entry a change could not store before', w.entries().length, 1);
+        await w.open();
+        assertEq('the next page applies it', w.title(id), 'a-unstaged');
+    }
+    {
         /* A full localStorage: nothing is stored, the change still reaches the workspace while the page lives. */
         const { w, A, id } = await linkedPair();
         A.storage.fail = (o) => o === 'set';
@@ -468,6 +484,75 @@ async function switching() {
         assertEq('a change scheduled before the archive transaction ran is archived with it', w.title(id), 'a-before-commit');
     }
     {
+        const { w, A, id } = await linkedPair();
+        await A.prksSetActiveNamedWorkspace(null);
+        A.live = layout('a1');
+        let aborts = 1;
+        w.db.abort = (job) => job.mode === 'readwrite' && aborts-- > 0;
+        assert('a cancelled switch whose read fails succeeds', await A.prksSetActiveNamedWorkspace(id, { restore: true }));
+        w.db.abort = null;
+        assertEq('it relinks the workspace it set aside', A.prksActiveNamedWorkspaceId(), id);
+        await edit(A, 'a-after');
+        assertEq('the next edit reaches that workspace', w.title(id), 'a-after');
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
+        await A.prksSetActiveNamedWorkspace(null);
+        await B.prksSetNamedWorkspaceArchived(id, true);
+        A.live = layout('a1');
+        let aborts = 1;
+        w.db.abort = (job) => job.mode === 'readwrite' && aborts-- > 0;
+        await A.prksSetActiveNamedWorkspace(id, { restore: true });
+        w.db.abort = null;
+        await edit(A, 'a-after');
+        assertEq('a link relinked without a read ends at the next change once archived', A.prksActiveNamedWorkspaceId(), null);
+        assertEq('the archived value is kept', w.title(id), 'a1');
+    }
+    {
+        const { w, B, id } = await linkedPair();
+        const checked = await B.prksReadNamedWorkspace(id);
+        B.live = layout('b-skipped');
+        let aborts = 1;
+        w.db.abort = (job) => job.mode === 'readwrite' && aborts-- > 0;
+        assert('an open whose read fails links the revision it checked', await B.prksSetActiveNamedWorkspace(id, { revision: checked.revision, archives: checked.archives || 0 }));
+        w.db.abort = null;
+        await B.prksFlushWorkspacePersistence();
+        assertEq('it writes the opened layout over that revision', w.title(id), 'b-skipped');
+    }
+    {
+        const { w, B, id } = await linkedPair();
+        B.live = layout('b0');
+        let aborts = 1;
+        w.db.abort = (job) => job.mode === 'readwrite' && aborts-- > 0;
+        assertEq('an open with no checked revision whose read fails reports it', await B.prksSetActiveNamedWorkspace(id), false);
+        w.db.abort = null;
+        assertEq('it links nothing', B.prksActiveNamedWorkspaceId(), null);
+    }
+    {
+        const { w, B, id } = await linkedPair();
+        await B.prksDeleteNamedWorkspace(id);
+        const other = await saved(B, 'Other', 'o0');
+        await B.prksSetActiveNamedWorkspace(null);
+        assertEq('an open of a deleted workspace reports it', await B.prksSetActiveNamedWorkspace(id), false);
+        assert('fixture: another workspace exists', !!other);
+    }
+    {
+        const { w, A, B, id } = await linkedPair();
+        B.live = layout('a1');
+        await B.prksSetActiveNamedWorkspace(id);
+        w.db.auto = false;
+        const archiving = A.prksSetNamedWorkspaceArchived(id, true);
+        for (let i = 0; i < 50 && !w.db.waiting().length; i++) await env.settle(1);
+        editQueued(B, 'b-closing');
+        await env.settle(4);
+        B.closePage();
+        await drain(w.db);
+        w.db.auto = true;
+        assert('an archive with a closing page succeeds', (await archiving).ok);
+        assertEq('it takes the change a page left until its transaction ran', w.title(id), 'b-closing');
+        assertEq('the applied entry is removed', w.entries().length, 0);
+    }
+    {
         const { w, A, B, id } = await linkedPair();
         const checked = await B.prksReadNamedWorkspace(id);
         A.live = layout('a-saved');
@@ -505,6 +590,21 @@ async function switching() {
 }
 
 async function reloads() {
+    {
+        const w = profile();
+        const A = await w.open('a0');
+        const B = await w.open('b0');
+        await edit(A, 'a-written');
+        const x = await saved(B, 'X', 'b-linked');
+        await edit(B, 'b-linked2');
+        A.live = layout('a-written');
+        const c = await saved(A, 'C', 'a-written');
+        await env.settle();
+        const R = await w.open();
+        assertEq('a save never replaces the link beside another page\'s autosave', R.prksActiveNamedWorkspaceId(), x);
+        assertEq('the reload restores that page\'s layout', R.restored.tabs[0].title, 'b-linked2');
+        assert('fixture: C exists', !!c);
+    }
     {
         const { w, A, id } = await linkedPair();
         A.closePage();

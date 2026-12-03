@@ -418,6 +418,26 @@ describe('a change owed to the workspace while it opens', () => {
   })
 })
 
+describe('an open that cannot link the workspace', () => {
+  it('opens the layout and says later changes will not be saved to it', async () => {
+    const d = deps({
+      setActive: async (id) => {
+        d.active.push(id)
+        return id === null
+      },
+      apply: async (next, _committable, committed) => {
+        d.applied.push(next)
+        committed()
+        return true
+      },
+    })
+    expect(await switchToNamedWorkspace('ws-abcd12', d)).toEqual({ status: 'switched', skipped: [] })
+    expect(d.notices).toEqual([
+      'Opened the layout of “Thesis”, but later changes will not be saved to it: it was archived, deleted or could not be read. Open it again.',
+    ])
+  })
+})
+
 describe('a switch overtaken while it settles owed changes', () => {
   it('fails without touching the link the later switch owns', async () => {
     let settle: (ok: boolean) => void = () => {}

@@ -44,6 +44,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const cycleKeys = isMac ? '⌘⌥] and ⌘⌥[' : 'Ctrl+Alt+] and Ctrl+Alt+['
 const name = ref('')
 const nameError = ref('')
+const saving = ref(false)
 const listError = ref('')
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -80,15 +81,21 @@ function failed(result: NamedWorkspaceWrite, attempted = ''): string {
 }
 
 async function saveNew(): Promise<void> {
+  if (saving.value) return
+  saving.value = true
   const attempted = name.value
-  const result = await store.saveCurrent(attempted)
-  nameError.value = failed(result, attempted)
-  if (!result.ok) {
-    focusField(NAME_ID)
-    return
+  try {
+    const result = await store.saveCurrent(attempted)
+    nameError.value = failed(result, attempted)
+    if (!result.ok) {
+      focusField(NAME_ID)
+      return
+    }
+    if (name.value === attempted) name.value = ''
+    listError.value = ''
+  } finally {
+    saving.value = false
   }
-  name.value = ''
-  listError.value = ''
 }
 
 function onNameKeydown(event: KeyboardEvent): void {
@@ -235,7 +242,7 @@ useDialogLifecycle({
           @keydown="onNameKeydown"
         />
       </PrksField>
-      <PrksButton id="prks-workspace-save" variant="primary" @click="saveNew">Save workspace</PrksButton>
+      <PrksButton id="prks-workspace-save" variant="primary" :busy="saving" @click="saveNew">Save workspace</PrksButton>
     </div>
 
     <h4 id="prks-workspaces-list-heading" class="prks-workspaces__heading">Saved workspaces</h4>

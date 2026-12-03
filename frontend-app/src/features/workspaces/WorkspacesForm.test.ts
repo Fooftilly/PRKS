@@ -135,6 +135,34 @@ describe('Workspaces dialog', () => {
     expect(document.getElementById('prks-workspace-name-error')?.textContent).toBe('Enter a name for the workspace.')
   })
 
+  it('saves once while a save runs and keeps a name typed meanwhile', async () => {
+    let release: () => void = () => {}
+    const saveCurrent = store.saveCurrent
+    const calls: string[] = []
+    store.saveCurrent = async (name) => {
+      calls.push(name)
+      await new Promise<void>((resolve) => (release = resolve))
+      return saveCurrent(name)
+    }
+    const input = document.getElementById('prks-workspace-name') as HTMLInputElement
+    input.value = 'Alpha'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flush()
+    expect(document.getElementById('prks-workspace-save')?.getAttribute('aria-busy')).toBe('true')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    input.value = 'Beta'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    release()
+    await flush()
+    expect(calls).toEqual(['Alpha'])
+    expect(names()).toEqual(['Alpha'])
+    expect(input.value).toBe('Beta')
+    expect(document.getElementById('prks-workspace-save')?.getAttribute('aria-busy')).toBeNull()
+  })
+
   it('opens from the tab-strip button and the palette bridge', () => {
     const opened: string[] = []
     window.openModal = (id: string) => opened.push(id)

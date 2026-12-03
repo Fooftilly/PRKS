@@ -123,6 +123,7 @@ async function runSequence(seed, steps) {
             const aArch = ar.archives || 0;
             check('the archive count never goes back', aArch >= bArch, bArch + ' -> ' + aArch);
             if (aArch > bArch) check('only Archive raises the archive count', aArch === bArch + 1 && ar.archived && !br.archived);
+            if (ar.archived && !br.archived) check('Archive raises the archive count by one', aArch === bArch + 1, bArch + ' -> ' + aArch);
             check('the save time never goes back', ar.savedAt >= br.savedAt, br.savedAt + ' -> ' + ar.savedAt);
             const sameWriter = a.writer.page === b.writer.page && a.writer.seq === b.writer.seq;
             const sameLayout = JSON.stringify(ar.workspace) === JSON.stringify(br.workspace);
@@ -133,6 +134,13 @@ async function runSequence(seed, steps) {
                 return;
             }
             check('a layout write never lands on an archived workspace', !br.archived, id);
+            if (ar.archived) {
+                /* Archive applies the entries other pages left, in order, then archives the last one's layout. */
+                const c = changes.get(a.writer.page + ':' + a.writer.seq);
+                check('Archive writes only changes pages left', !!c && c.archives === bArch && a.rev > b.rev, id);
+                if (c) check('an archived change keeps its own layout', titleOf(ar) === c.title, titleOf(ar) + ' != ' + c.title);
+                return;
+            }
             /* One transaction may first apply the record's obligation, then write over it. */
             let base = b;
             const o = before.obligations.get(id);

@@ -332,6 +332,17 @@ _HOLD = """(name) => new Promise((resolve, reject) => {
     };
 })"""
 
+# Counts the readwrite transactions the page creates from now on, so a test can wait until one is queued.
+_COUNT_WRITES = """() => {
+    if (window.__prksWrites !== undefined) return;
+    window.__prksWrites = 0;
+    const create = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode) {
+        if (mode === 'readwrite') window.__prksWrites += 1;
+        return create.apply(this, arguments);
+    };
+}"""
+
 _RECORD = """async (name) => {
     const all = await new Promise((resolve, reject) => {
         const request = indexedDB.open('prks-workspaces-v1');
@@ -405,6 +416,13 @@ class WorkspacePagesTests(unittest.TestCase):
         holder.evaluate(_HOLD, "prks-workspaces-v1")
         return holder
 
+    def queued_write(self, page, start):
+        """Runs `start` on `page` and returns once it has queued a readwrite transaction."""
+        page.evaluate(_COUNT_WRITES)
+        before = page.evaluate("() => window.__prksWrites")
+        page.evaluate(start)
+        page.wait_for_function("(n) => window.__prksWrites > n", arg=before)
+
     def listed(self, page, name):
         return page.evaluate(
             "(name) => window.prksListNamedWorkspaces().some((w) => w.name === name && !w.archived)", name
@@ -424,38 +442,32 @@ class WorkspacePagesTests(unittest.TestCase):
         alpha = self.save(page, "Alpha")
         holder = self.hold()
         self.navigate(page, work_b)
-        page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
-        other.evaluate("(id) => { window.__archived = window.prksSetNamedWorkspaceArchived(id, true); }", alpha)
+        self.queued_write(page, "() => { window.prksFlushWorkspacePersistence(); }")
+        self.queued_write(other, f"() => {{ window.__archived = window.prksSetNamedWorkspaceArchived('{alpha}', true); }}")
         holder.evaluate("() => window.__releaseWorkspaces()")
         self.assertTrue(other.evaluate("() => window.__archived")["ok"])
         page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
         self.assertEqual(self.record(other, "Alpha"), {"archived": True, "archives": 1, "routes": [work_b]})
         self.assertFalse(self.listed(other, "Alpha"))
 
-        # The archive commits first: the autosave queued behind it is refused, and the page unlinks.
+        # The archive transaction runs first: it takes the change the page wrote while it waited, and the page unlinks.
         self.navigate(page, work_a)
         beta = self.save(page, "Beta")
         holder = self.hold()
-        other.evaluate(
-            """async (id) => {
-                window.__archived = window.prksSetNamedWorkspaceArchived(id, true);
-                await new Promise((resolve) => setTimeout(resolve, 200));
-            }""",
-            beta,
-        )
+        self.queued_write(other, f"() => {{ window.__archived = window.prksSetNamedWorkspaceArchived('{beta}', true); }}")
         self.navigate(page, work_b)
-        page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
+        self.queued_write(page, "() => { window.prksFlushWorkspacePersistence(); }")
         holder.evaluate("() => window.__releaseWorkspaces()")
         self.assertTrue(other.evaluate("() => window.__archived")["ok"])
         page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
-        self.assertEqual(self.record(other, "Beta"), {"archived": True, "archives": 1, "routes": [work_a]})
+        self.assertEqual(self.record(other, "Beta"), {"archived": True, "archives": 1, "routes": [work_b]})
 
         # Delete while an autosave waits: the workspace stays deleted.
         gamma = self.save(page, "Gamma")
         holder = self.hold()
         self.navigate(page, work_a)
-        page.evaluate("() => { window.prksFlushWorkspacePersistence(); }")
-        other.evaluate("(id) => { window.__deleted = window.prksDeleteNamedWorkspace(id); }", gamma)
+        self.queued_write(page, "() => { window.prksFlushWorkspacePersistence(); }")
+        self.queued_write(other, f"() => {{ window.__deleted = window.prksDeleteNamedWorkspace('{gamma}'); }}")
         holder.evaluate("() => window.__releaseWorkspaces()")
         self.assertTrue(other.evaluate("() => window.__deleted")["ok"])
         page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")

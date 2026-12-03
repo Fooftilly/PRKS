@@ -74,6 +74,7 @@ export interface SwitchDeps {
    * Pending changes go to the previous active workspace first; false, with nothing changed, when they could not be saved.
    * `restore` relinks the workspace unlinked last only while it is unchanged by archiving; otherwise it links none.
    * `checked` names the record the open layout came from, so a save made since is never replaced by it.
+   * Opening a workspace resolves false when it could not be linked.
    */
   readonly setActive: (id: string | null, restore?: boolean, checked?: CheckedRevision) => Promise<boolean>
 }
@@ -196,12 +197,12 @@ let pendingTarget: string | null = null
 let activeBeforeSwitch: string | null | undefined
 
 /** Only the latest switch settles the link: to its workspace, or back to the one before. */
-async function settleActive(deps: SwitchDeps, id?: string, checked?: CheckedRevision): Promise<void> {
-  if (activeBeforeSwitch === undefined) return
+async function settleActive(deps: SwitchDeps, id?: string, checked?: CheckedRevision): Promise<boolean> {
+  if (activeBeforeSwitch === undefined) return true
   const before = activeBeforeSwitch
   activeBeforeSwitch = undefined
-  if (id) await deps.setActive(id, undefined, checked)
-  else await deps.setActive(before, true)
+  if (id) return deps.setActive(id, undefined, checked)
+  return deps.setActive(before, true)
 }
 
 function checkedRevision(record: NamedWorkspaceRead): CheckedRevision | undefined {
@@ -327,9 +328,12 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
     return { status: 'unsaved' }
   }
   if (!current()) return { status: 'superseded' }
-  const applied = await deps.apply(next, committable, () => void settleActive(deps, record.id, checkedRevision(opened)))
+  let linking: Promise<boolean> | undefined
+  const applied = await deps.apply(next, committable, () => {
+    linking = settleActive(deps, record.id, checkedRevision(opened))
+  })
   if (!current()) return { status: 'superseded' }
-  await settleActive(deps, applied ? record.id : undefined, checkedRevision(opened))
+  const linked = await (linking ?? settleActive(deps, applied ? record.id : undefined, checkedRevision(opened)))
   if (!applied && unsettled) {
     deps.notice(`“${record.name}” was not opened: its latest changes could not be saved. The browser’s local storage may be full.`)
   } else if (!applied && !(await stillSaved(record, deps))) {
@@ -337,7 +341,11 @@ async function runSwitch(id: string, run: number, deps: SwitchDeps): Promise<Swi
   }
   if (!applied) return { status: 'cancelled' }
   const skipped = dropped.map((tab) => tabLabel(tab.title))
-  deps.notice(switchedMessage(record.name, skipped))
+  deps.notice(
+    linked
+      ? switchedMessage(record.name, skipped)
+      : `Opened the layout of “${record.name}”, but later changes will not be saved to it: it was archived, deleted or could not be read. Open it again.`,
+  )
   return { status: 'switched', skipped }
 }
 

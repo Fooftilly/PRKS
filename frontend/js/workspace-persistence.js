@@ -638,6 +638,14 @@
 
     function publishLink(store) {
         if (!link || !lastWritten) return;
+        /* A link is valid only beside the autosave it names; another page's autosave keeps its own link. */
+        let stored = null;
+        try {
+            stored = store.getItem(STORAGE_KEY);
+        } catch (_e) {
+            return;
+        }
+        if (stored !== lastWritten) return;
         const value = { id: link.id, layout: layoutTag(lastWritten) };
         if (link.archives) value.archives = link.archives;
         try {
@@ -734,20 +742,23 @@
     function stage(store, layout) {
         seq += 1;
         const c = { id: link.id, archives: link.archives, base: link.rev, page: pageId, seq: seq, layout: layout, key: null };
-        const key = unsavedKey(pageId, seq);
+        writeEntry(store, c);
+        trace({ type: 'change', id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, staged: !!c.key, layout: layout });
+        queue.set(c.id, c);
+    }
+
+    /** Writes change `c`'s write-ahead entry; it covers every older entry of this page for the same workspace. */
+    function writeEntry(store, c) {
+        const key = unsavedKey(c.page, c.seq);
         try {
-            store.setItem(key, JSON.stringify({ version: 1, id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, workspace: layout }));
-            c.key = key;
+            store.setItem(key, JSON.stringify({ version: 1, id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, workspace: c.layout }));
         } catch (_e) {
             warnPersist('unsaved_write_failed');
+            return;
         }
-        trace({ type: 'change', id: c.id, archives: c.archives, base: c.base, page: c.page, seq: c.seq, staged: !!c.key, layout: layout });
-        if (c.key) {
-            /* The newer entry covers every older one of this page for the same workspace. */
-            dropOwnEntries(store, c.id, c.seq - 1);
-            ownEntries.push({ id: c.id, seq: c.seq, key: key });
-        }
-        queue.set(c.id, c);
+        c.key = key;
+        dropOwnEntries(store, c.id, c.seq - 1);
+        ownEntries.push({ id: c.id, seq: c.seq, key: key });
     }
 
     function dropOwnEntries(store, id, upTo) {
@@ -798,18 +809,23 @@
         }
     }
 
-    /** Applies the write-ahead entries other pages left for workspace `id` (all workspaces without one). False when one could not be decided. */
-    async function replayEntries(id) {
-        const store = getStorage();
-        if (!store) return true;
+    /** The write-ahead entries other pages left for workspace `id` (all workspaces without one), in their order. */
+    function otherEntries(store, id) {
         const entries = [];
         storageKeys(store, UNSAVED_KEY_PREFIX).forEach(function (key) {
             const e = readEntry(store, key);
             if (e && e.page !== pageId && (!id || e.id === id)) entries.push(e);
         });
-        entries.sort(function (a, b) {
+        return entries.sort(function (a, b) {
             return a.page === b.page ? a.seq - b.seq : a.page < b.page ? -1 : 1;
         });
+    }
+
+    /** Applies the write-ahead entries other pages left for workspace `id` (all workspaces without one). False when one could not be decided. */
+    async function replayEntries(id) {
+        const store = getStorage();
+        if (!store) return true;
+        const entries = otherEntries(store, id);
         let ok = true;
         for (let i = 0; i < entries.length; i++) {
             const e = entries[i];
@@ -1045,6 +1061,13 @@
         const next = pendingState;
         pendingState = null;
         if (next) writeSnapshot(next);
+        /* A change whose entry could not be written gets one now: the transaction may not finish before the page closes. */
+        const store = queue.size ? getStorage() : null;
+        if (store) {
+            queue.forEach(function (c) {
+                if (!c.key) writeEntry(store, c);
+            });
+        }
         if (refreshOwed) refresh();
         return kick();
     }
@@ -1148,9 +1171,13 @@
         const text = JSON.stringify(layout);
         lastSeen = text;
         if (stageIt && link) stage(store, layout);
-        if (autosave && text !== lastWritten) {
+        if (autosave) {
+            let stored = null;
             try {
-                store.setItem(STORAGE_KEY, text);
+                stored = store.getItem(STORAGE_KEY);
+            } catch (_e) {}
+            try {
+                if (stored !== text) store.setItem(STORAGE_KEY, text);
                 lastWritten = text;
             } catch (_e) {
                 warnPersist('write_failed');
@@ -1332,17 +1359,22 @@
         } catch (e) {
             return failure(e);
         }
+        const store = getStorage();
         let result;
+        let replayed = [];
         for (let attempt = 0; !result || result.retry; attempt++) {
-            if (archived) {
-                /* The archived value takes this page's change and every change closed pages left; refused when one cannot be written. */
-                if (attempt === 8 || (!(await drainOwn()) && queue.has(id))) return { ok: false, error: 'write_failed' };
-                if (!(await replayEntries(id))) return { ok: false, error: 'write_failed' };
-            }
+            /* The archived value takes this page's change and every change other pages left; refused when one cannot be written. */
+            if (archived && (attempt === 8 || (!(await drainOwn()) && queue.has(id)))) return { ok: false, error: 'write_failed' };
             try {
                 result = await run('readwrite', async function (t) {
                     /* A change scheduled since the drain goes into the archived value: archive again after it. */
+                    replayed = [];
                     if (archived && owesOwn(id)) return { retry: true };
+                    if (archived && store) {
+                        /* Read here, so an entry a closing page writes until this transaction runs is applied first. */
+                        const entries = otherEntries(store, id);
+                        for (let i = 0; i < entries.length; i++) replayed.push({ entry: entries[i], result: await applyChange(t, entries[i], true) });
+                    }
                     const existing = await settled(t, id);
                     if (!existing.record) return { ok: false, error: 'not_found' };
                     const r = existing.record;
@@ -1357,6 +1389,10 @@
                 return failure(e);
             }
         }
+        replayed.forEach(function (r) {
+            trace({ type: 'decided', id: r.entry.id, page: r.entry.page, seq: r.entry.seq, outcome: r.result.outcome, replay: true });
+            if (r.result.outcome !== 'kept') removeKey(store, r.entry.key);
+        });
         if (!result.ok) return result;
         if (archived) endedHere(id);
         announce();
@@ -1374,7 +1410,8 @@
     /**
      * Links the open layout to a named workspace, or to none with `null`.
      * Changes still pending go to the previous link first. False, with the link unchanged,
-     * while the previous workspace has a change of this page it could not take yet.
+     * while the previous workspace has a change of this page it could not take yet;
+     * false too when workspace `id` could not be linked (archived, deleted or unread).
      * With `options.restore`, relinks only the workspace a switch set aside, while it still holds.
      * `options.revision` and `options.archives` name the record the open layout came from.
      */
@@ -1419,10 +1456,13 @@
         }
         if (op !== linkOps) return false;
         const live = liveLayout();
-        if (state && state.kind === 'damaged' && aside) {
-            /* A damaged record cannot show its archive count; the link stays until it reads again. */
+        if ((!state || state.kind === 'damaged') && aside) {
+            /* Unread or damaged, the record cannot show its archive count: the link rests on the one set aside, and the next change checks it. */
             link = { id: next, archives: aside.archives, rev: aside.rev };
             if (live) adopt(store, live, !!aside.shape && layoutShape(live) !== aside.shape, true);
+        } else if (!state && checked) {
+            link = { id: next, archives: checked.archives, rev: checked.revision };
+            if (live) adopt(store, live, true, true);
         } else if (state && state.kind === 'live' && generationOf(state.record) === (aside ? aside.archives : checked ? checked.archives : generationOf(state.record))) {
             /* The open layout came from a revision the record may have left since: a save made meanwhile is not replaced. */
             const held = live && sameLayout(live, state.record.workspace);
@@ -1433,7 +1473,7 @@
         }
         notifyNamed();
         kick();
-        return true;
+        return restore || !!link;
     }
 
     function bindPagehide() {
