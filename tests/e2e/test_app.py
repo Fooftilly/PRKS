@@ -3688,10 +3688,20 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         self.assertIn("#/works/" + work_id, page.url)
         self.assertEqual(text.input_value(), "A long unsaved note")
 
+        popup.get_by_role("button", name="Save comment").click()
+        page.wait_for_function(
+            """(id) => {
+                const v = %s;
+                const a = (v.getAnnotations() || []).find(row => String(row.id) === id);
+                const obj = a && a.raw ? a.raw : a;
+                return !!obj && obj.contents === 'A long unsaved note';
+            }"""
+            % _FOCUSED_VIEWER,
+            arg=ann_id,
+        )
         page.evaluate("() => { void window.prksNavigate('#/recent'); }")
-        confirm.wait_for()
-        page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function("() => location.hash === '#/recent'")
+        self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
 
     def test_second_save_survives_the_first_save_failing(self):
         server, page, _collector = self._start_app()

@@ -101,7 +101,8 @@ function commentDirty(tabId: string): boolean {
   const session = sessions.get(tabId)
   const owner = owners.get(tabId)
   if (!session || !owner || owner.destroyed || !session.state.open) return false
-  return session.draft !== session.state.comment
+  // Save trims the comment, so whitespace alone is not a change.
+  return session.draft.trim() !== session.state.comment.trim()
 }
 
 function syncLeaveGuard(tabId: string): void {

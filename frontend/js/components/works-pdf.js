@@ -1297,8 +1297,9 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
             return;
         }
         if (typeof pdf.annotationPopupStill === 'function' && pdf.annotationPopupStill(ticket)) {
-            if (typeof pdf.noteAnnotationPopupComment === 'function') {
-                pdf.noteAnnotationPopupComment(ticket, val);
+            if (typeof pdf.noteAnnotationPopupComment === 'function' &&
+                pdf.noteAnnotationPopupComment(ticket, val)) {
+                prksSyncAnnotationPopup(owner);
             }
         }
         // Durable: PDF bytes materialize only after the intent's ACK, so a

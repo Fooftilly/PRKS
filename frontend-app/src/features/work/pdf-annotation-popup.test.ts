@@ -56,6 +56,25 @@ describe('annotation comment leave guard', () => {
     expect(pageLeaveGuard().held()).toEqual([])
   })
 
+  it('a saved comment is the new baseline and keeps a newer draft', async () => {
+    const ctx = owner('Old')
+    syncWorkPdfAnnotationPopup(ctx)
+    await nextTick()
+    await type('New note  ')
+    ctx.popup.comment = 'New note'
+    syncWorkPdfAnnotationPopup(ctx)
+    await nextTick()
+    expect(pageLeaveGuard().held()).toEqual([])
+
+    await type('Newer note')
+    ctx.popup.comment = 'New note'
+    syncWorkPdfAnnotationPopup(ctx)
+    await nextTick()
+    const area = document.querySelector('[data-prks-role="pdf-annotation-popup-text"]') as HTMLTextAreaElement
+    expect(area.value).toBe('Newer note')
+    expect(pageLeaveGuard().held()).toEqual(['pdf-annotation-comment:tab-a'])
+  })
+
   it('asks before in-app leave drops an unsaved comment', async () => {
     const ctx = owner('')
     syncWorkPdfAnnotationPopup(ctx)
