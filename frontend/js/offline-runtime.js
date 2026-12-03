@@ -1774,27 +1774,29 @@
          * A Person merged into another: the online merge, or a PERSON_MERGED
          * refusal. The source is gone as a deleted Person is. The target took
          * its credits, groups and names, so its snapshots are dropped, with
-         * every cached Work either credits and every list that shows a credit.
+         * every list that shows a credit. Every cached Work and its people
+         * state go too: no cached record names every Work the source credits.
          */
         async function reconcileMergedPerson(result) {
             const source = result && result.person_id;
             const target = result && result.target_person_id;
             if (!source || !target) return false;
-            if (!store || !await store.isAvailable()) return false;
-            const credited = new Set();
-            for (const id of [source, target]) {
-                const row = await store.getEntity('person', id).catch(function () { return null; });
-                const works = row && row.value && Array.isArray(row.value.works) ? row.value.works : [];
-                works.forEach(function (work) {
-                    if (work && typeof work.id === 'string' && work.id) credited.add(work.id);
-                });
-            }
+            // Before any await, as reconcileMergedWork: nothing either Person
+            // or any Work showed is served until it is dropped and read again.
             const swept = sweepWorkDomains();
+            [source, target].forEach(function (id) {
+                ['person', 'person-metadata-state', 'person-group-memberships']
+                    .forEach(function (kind) { fenceEntity(kind, id); });
+            });
+            ['work', 'work-people-state'].forEach(function (kind) {
+                raiseKindFloor(kind);
+                ineligibleKinds.add(kind);
+            });
+            if (!store || !await store.isAvailable()) return false;
             const gone = await reconcileDeletedPerson({ person_id: source });
             const kept = await dropStaleEntities([['person', target], ['person-metadata-state', target],
                 ['person-group-memberships', target]]);
-            const works = await dropStaleEntities(Array.from(credited).flatMap(
-                id => [['work', id], ['work-people-state', id]]));
+            const works = await dropStaleKinds(['work', 'work-people-state']);
             return await swept && gone && kept && works;
         }
 
@@ -3067,16 +3069,24 @@
             return Promise.resolve().then(() => repairs.record(repair)).then(() => true, () => false);
         }
 
+        /* A Work merge `{work_id, target_work_id}` or a Person merge
+         * `{person_id, target_person_id}`. */
+        function isMergeRepair(repair) {
+            return !!repair && ((!!repair.work_id && !!repair.target_work_id) ||
+                (!!repair.person_id && !!repair.target_person_id));
+        }
+
         /* Resolves once the cache matches `result`, retrying on its own until
          * it does; the durable record goes only then. `recorded` is that
          * record's write (null when it is already durable), which must land
          * before it can be cleared. A record that did not land is written
          * again with each retry, so a reload can still find the repair. */
         async function repairMergedWork(result, recorded, attempt) {
-            const ok = await reconcileMergedWork(result).catch(() => false);
+            const reconcile = result.person_id ? reconcileMergedPerson : reconcileMergedWork;
+            const ok = await reconcile(result).catch(() => false);
             const durable = recorded ? await recorded : true;
             if (!ok) {
-                const source = result.work_id;
+                const source = result.work_id || result.person_id;
                 if (setTimer && !repairRetries.has(source)) {
                     const delay = PROBE_BACKOFF_MS[Math.min(attempt, PROBE_BACKOFF_MS.length - 1)];
                     repairRetries.set(source, setTimer(function () {
@@ -3105,6 +3115,13 @@
             return repairMergedWork(repair, recordMergeRepair(repair), 0);
         }
 
+        /* settleMergedWork for a Person merge this device sent. */
+        function settleMergedPerson(result) {
+            if (!result || !result.person_id || !result.target_person_id) return Promise.resolve(false);
+            const repair = { person_id: String(result.person_id), target_person_id: String(result.target_person_id) };
+            return repairMergedWork(repair, recordMergeRepair(repair), 0);
+        }
+
         /* Before this page serves a cached copy: every merge an earlier page
          * could not repair is fenced again (synchronously, in
          * reconcileMergedWork) and retried. Resolves true once that is done;
@@ -3119,7 +3136,7 @@
             if (!repairsListing) {
                 repairsListing = Promise.resolve().then(() => repairs.list()).then(function (rows) {
                     (Array.isArray(rows) ? rows : []).forEach(function (repair) {
-                        if (repair && repair.work_id && repair.target_work_id) void repairMergedWork(repair, null, 0);
+                        if (isMergeRepair(repair)) void repairMergedWork(repair, null, 0);
                     });
                     repairsSettled = true;
                     return true;
@@ -4125,6 +4142,7 @@
             reconcileDeletedWork,
             reconcileMergedWork,
             settleMergedWork,
+            settleMergedPerson,
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
@@ -4424,6 +4442,7 @@
         prksOfflineReconcileDeletedWork: result => production.reconcileDeletedWork(result),
         prksOfflineReconcileMergedWork: result => production.reconcileMergedWork(result),
         prksOfflineSettleMergedWork: result => production.settleMergedWork(result),
+        prksOfflineSettleMergedPerson: result => production.settleMergedPerson(result),
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),

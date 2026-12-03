@@ -856,6 +856,62 @@ async function mergedWorkFenceWindow() {
 /* A merge MUST fence the collections that show the source before its first
  * await, and MUST NOT retire while one of their sweeps failed: a restarted
  * runtime would serve the old list again with nothing left to replay. */
+/* A Person merge drops every cached Work and its people state, even when
+ * neither Person's snapshot names the Works it credits; a failed sweep
+ * keeps the refusal queued. */
+async function mergedPersonDropsWorks() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const runtime = () => createPrksOfflineRuntime({ store: cache, window: null,
+        setTimeout: () => 0, clearTimeout: () => {},
+        prksRequest: async () => { throw new Error('no network in this test'); } });
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
+    await cache.putEntity('work-people-state', 'W', { work_id: 'W', scopes: [] });
+    await cache.putEntity('person-metadata-state', 'T', { person_id: 'T', fields: {} });
+    await later();
+    const sweep = cache.deleteEntitiesByKind.bind(cache);
+    cache.deleteEntitiesByKind = async kind => (kind === 'work-people-state' ? false : sweep(kind));
+    assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), false,
+        'a failed sweep keeps the refusal queued');
+    cache.deleteEntitiesByKind = sweep;
+    assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), true);
+    for (const [kind, id] of [['work', 'W'], ['work-people-state', 'W'], ['person-metadata-state', 'T']]) {
+        assert.equal(await value(cache, kind, id), null, kind + ' ' + id + ' is dropped');
+    }
+}
+
+/* A Person merge this device sent keeps a durable repair until the cache
+ * matches, and a restarted page finishes it. */
+async function mergedPersonRepairSurvivesRestart() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const localFactory = createFakeIndexedDBFactory();
+    const local = () => createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: localFactory });
+    const page = () => {
+        const held = local();
+        return createPrksOfflineRuntime({ store: cache, window: null,
+            setTimeout: () => 0, clearTimeout: () => {},
+            mergeRepairs: { record: held.recordMergeRepair, list: held.listMergeRepairs,
+                clear: held.clearMergeRepair },
+            prksRequest: async () => { throw new Error('no network in this test'); } });
+    };
+    await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
+    await later();
+    const sweep = cache.deleteEntitiesByKind.bind(cache);
+    cache.deleteEntitiesByKind = async kind => (kind === 'work' ? false : sweep(kind));
+    const merge = { person_id: 'S', target_person_id: 'T' };
+    assert.equal(await page().settleMergedPerson(merge), false, 'the failed sweep is reported');
+    assert.deepEqual(await local().listMergeRepairs(), [merge], 'and kept as a durable repair');
+
+    assert.equal(await servedOffline(page(), 'work', 'W'), false, 'a restarted page does not serve the stale Work');
+    cache.deleteEntitiesByKind = sweep;
+    assert.equal(await servedOffline(page(), 'work', 'W'), false, 'nothing is served while the repair runs');
+    for (let i = 0; i < 20 && await cache.getEntity('work', 'W'); i += 1) await later();
+    assert.equal(await value(cache, 'work', 'W'), null, 'the restarted page repairs the cache');
+    for (let i = 0; i < 20 && (await local().listMergeRepairs()).length; i += 1) await later();
+    assert.deepEqual(await local().listMergeRepairs(), [], 'and retires the durable repair');
+}
+
 async function mergedWorkCollectionSweep() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
@@ -1121,6 +1177,8 @@ async function main() {
     await mergedWorkReadOrdering();
     await mergedWorkFenceWindow();
     await mergedWorkCollectionSweep();
+    await mergedPersonDropsWorks();
+    await mergedPersonRepairSurvivesRestart();
     await mergedWorkRepairSurvivesRestart();
     await mergeRepairDiscoveryGatesTheCache();
     await mergeRepairRecordIsRetried();

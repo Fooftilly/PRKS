@@ -1563,6 +1563,15 @@ function prksMergedPersonTarget(personId, value) {
         ? value.id : null;
 }
 
+/** True when `value` is a merged-away Person's redirect: the tab then opens the Person kept. */
+function prksFollowMergedPerson(ctx, personId, value, internalRefresh) {
+    const target = prksMergedPersonTarget(personId, value);
+    if (!target || typeof prksNavigate !== 'function') return false;
+    prksNavigate('#/people/' + encodeURIComponent(target),
+        { replace: true, tabId: ctx.tabId, internalRefresh: internalRefresh });
+    return true;
+}
+
 const PRKS_PERSON_GROUPS_LIST_KEY = 'person-groups:index';
 const PRKS_PERSON_GROUPS_DOMAIN = 'person-groups';
 
@@ -4550,12 +4559,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         }
                     );
                 if (stale()) return;
-                const mergedPerson = prksMergedPersonTarget(personId, offlinePerson && offlinePerson.value);
-                if (mergedPerson && typeof prksNavigate === 'function') {
-                    prksNavigate('#/people/' + encodeURIComponent(mergedPerson),
-                        { replace: true, tabId: ctx.tabId, internalRefresh: internalRefresh });
-                    return;
-                }
+                if (prksFollowMergedPerson(ctx, personId, offlinePerson && offlinePerson.value, internalRefresh)) return;
                 const resolvedPerson = prksResolveOfflinePerson(offlinePerson, personId);
                 if (personDeleted) {
                     resolvedPerson.unavailable = true;

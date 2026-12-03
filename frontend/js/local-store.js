@@ -1598,17 +1598,29 @@
             });
         }
 
+        /* A repair names one merged pair, `<kind>_id` and `target_<kind>_id`.
+         * Work and Person ids never collide, so the source id alone keys it. */
+        const MERGE_REPAIR_KINDS = ['work', 'person'];
         function mergeRepairOf(value) {
-            return value && isNonBlankString(value.work_id) && isNonBlankString(value.target_work_id)
-                ? { work_id: String(value.work_id), target_work_id: String(value.target_work_id) } : null;
+            if (!value) return null;
+            for (const kind of MERGE_REPAIR_KINDS) {
+                const source = value[kind + '_id'];
+                const target = value['target_' + kind + '_id'];
+                if (isNonBlankString(source) && isNonBlankString(target)) {
+                    return { [kind + '_id']: String(source), ['target_' + kind + '_id']: String(target) };
+                }
+            }
+            return null;
         }
+        const mergeRepairKey = value => META_MERGE_REPAIR_PREFIX + (value.work_id || value.person_id);
+        const mergeRepairTarget = value => value.target_work_id || value.target_person_id;
 
-        /** Records that the offline cache still holds what the merge of `work_id` changed. */
+        /** Records that the offline cache still holds what a merge changed. */
         function recordMergeRepair(repair) {
             const value = mergeRepairOf(repair);
             if (!value) return Promise.reject(localStoreError('invalid_merge', 'Not a merge.'));
             return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
-                await request(STORE_METADATA, s => s.put({ key: META_MERGE_REPAIR_PREFIX + value.work_id, value }));
+                await request(STORE_METADATA, s => s.put({ key: mergeRepairKey(value), value }));
             });
         }
 
@@ -1626,9 +1638,10 @@
             const value = mergeRepairOf(repair);
             if (!value) return Promise.resolve();
             return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
-                const key = META_MERGE_REPAIR_PREFIX + value.work_id;
+                const key = mergeRepairKey(value);
                 const row = await request(STORE_METADATA, s => s.get(key));
-                if (row && row.value && row.value.target_work_id === value.target_work_id) {
+                const held = row && mergeRepairOf(row.value);
+                if (held && mergeRepairKey(held) === key && mergeRepairTarget(held) === mergeRepairTarget(value)) {
                     await request(STORE_METADATA, s => s.delete(key));
                 }
             });

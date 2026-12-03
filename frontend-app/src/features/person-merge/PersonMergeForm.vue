@@ -40,7 +40,7 @@ interface MergeWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
-  prksOfflineReconcileMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
+  prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
 }
 
 function runtime(): MergeWindow {
@@ -140,7 +140,7 @@ async function onMerge(): Promise<void> {
   busy.value = true
   error.value = ''
   const finished = async (merged: { person_id: string, target_person_id: string }): Promise<void> => {
-    await runtime().prksOfflineReconcileMergedPerson?.(merged).catch(() => false)
+    await runtime().prksOfflineSettleMergedPerson?.(merged).catch(() => false)
     if (merged.person_id !== from.id || merged.target_person_id !== plan.target.id) return
     // Closing runs `closed()`, which starts a new opening: read it first.
     const current = mine === opening

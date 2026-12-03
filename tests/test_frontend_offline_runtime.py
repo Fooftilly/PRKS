@@ -329,7 +329,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         self.assertNotIn("fetchPersons(", role_body)
 
         detail_at = app.index("case 'person': {")
-        detail_body = app[detail_at : detail_at + 3500]
+        detail_body = app[detail_at : app.index("default: {", detail_at)]
         self.assertIn("prksOfflineDetailFetch(", detail_body)
         self.assertIn("'person',", detail_body)
         self.assertIn("domain: PRKS_PEOPLE_DOMAIN", detail_body)

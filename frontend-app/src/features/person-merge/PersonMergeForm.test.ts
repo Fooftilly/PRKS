@@ -10,7 +10,7 @@ interface StubWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: unknown) => void
   prksNavigate?: (hash: string, options?: unknown) => void
-  prksOfflineReconcileMergedPerson?: (result: unknown) => Promise<boolean>
+  prksOfflineSettleMergedPerson?: (result: unknown) => Promise<boolean>
 }
 
 const SOURCE = { id: `P-${'A'.repeat(32)}`, first_name: 'I.', last_name: 'Kant', aliases: '' }
@@ -78,7 +78,7 @@ beforeEach(() => {
   w.closeModals = vi.fn()
   w.openModal = vi.fn()
   w.prksNavigate = vi.fn()
-  w.prksOfflineReconcileMergedPerson = vi.fn(async () => true)
+  w.prksOfflineSettleMergedPerson = vi.fn(async () => true)
   wrapper = mount(PersonMergeForm, { attachTo: '#host' })
 })
 
@@ -91,7 +91,7 @@ afterEach(() => {
   delete w.closeModals
   delete w.openModal
   delete w.prksNavigate
-  delete w.prksOfflineReconcileMergedPerson
+  delete w.prksOfflineSettleMergedPerson
   document.body.innerHTML = ''
 })
 
@@ -118,7 +118,7 @@ describe('Person merge dialog', () => {
     await flush()
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64) })
-    expect(stubs().prksOfflineReconcileMergedPerson).toHaveBeenCalledWith({
+    expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalledWith({
       person_id: SOURCE.id, target_person_id: TARGET.id, credits_moved: 2,
     })
     expect(stubs().closeModals).toHaveBeenCalled()
@@ -153,7 +153,7 @@ describe('Person merge dialog', () => {
     } })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineReconcileMergedPerson).toHaveBeenCalledWith({
+    expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalledWith({
       person_id: SOURCE.id, target_person_id: TARGET.id,
     })
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true })
