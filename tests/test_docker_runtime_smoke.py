@@ -1,10 +1,9 @@
-"""Regression tests for non-required Docker runtime CI smoke (#339)."""
+"""Regression tests for the Docker runtime smoke in deployment validation (#339)."""
 
 from __future__ import annotations
 
 import hashlib
 import io
-import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,44 +13,7 @@ from scripts.ci.check_runtime_smoke import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github/workflows/docker-runtime-smoke.yml"
-
-
-EXPECTED_TRIGGER_PATHS = (
-    "Dockerfile",
-    "docker-entrypoint.sh",
-    "docker-compose.yml",
-    "docker/postgres/**",
-    "requirements.txt",
-    "requirements-lock.txt",
-    "dependency-inventory.json",
-    "backend/runtime/dependency_check.py",
-    "backend/storage/config.py",
-    "backend/storage/resolver.py",
-    "backend/storage/root_binding.py",
-    "prks_app.py",
-    "scripts/ci/check_runtime_smoke.py",
-    "tests/test_docker_runtime_smoke.py",
-    "frontend/index.html",
-    "frontend/sw.js",
-    "frontend/vue/prks-vue.js",
-    "scripts/build_classic_distribution.py",
-    ".github/workflows/docker-runtime-smoke.yml",
-)
-
-
-def event_paths(source: str, event: str) -> tuple[str, ...]:
-    head = (
-        "  pull_request:\n    paths:\n"
-        if event == "pull_request"
-        else "  push:\n    branches:\n      - master\n    paths:\n"
-    )
-    match = re.search(
-        re.escape(head) + r"((?:      - [^\n]+\n)+)", source
-    )
-    if match is None:
-        raise AssertionError("Missing narrow paths on " + event)
-    return tuple(line.strip()[2:] for line in match.group(1).splitlines())
+WORKFLOW = ROOT / ".github/workflows/deployment-validation.yml"
 
 
 class DockerRuntimeSmokeTests(unittest.TestCase):
@@ -260,14 +222,6 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
         without_validator = source.replace(invocation, '          : < "$html"')
         self.assertNotEqual(without_validator, source)
         self.assertNotIn(invocation, without_validator)
-
-    def test_workflow_is_nonrequired_and_narrowly_triggered(self):
-        source = WORKFLOW.read_text(encoding="utf-8")
-        for event in ("pull_request", "push"):
-            with self.subTest(event=event):
-                self.assertEqual(event_paths(source, event), EXPECTED_TRIGGER_PATHS)
-        self.assertIn("  workflow_dispatch:", source)
-        self.assertNotIn("paths-ignore:", source)
 
     def test_runs_actual_image_on_isolated_loopback_and_checks_api(self):
         source = WORKFLOW.read_text(encoding="utf-8")

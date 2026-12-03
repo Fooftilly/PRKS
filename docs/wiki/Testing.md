@@ -146,9 +146,21 @@ Use a disposable server only. The real checkout never holds a defect. SIGTERM (a
 
 For each survivor, read the diff first. If it can change behaviour, add an assertion that fails on it. Some survivors are equivalent (they cannot change behaviour, such as `fence = None` for `fence = ""` in a truthiness test): leave those, or delete the redundant code that made them possible. `no_tests` mutants are in functions the selected tests never call, such as the ledger code in `backend/sync/protocol.py`, which needs PostgreSQL. A test that runs a module as a subprocess cannot judge a mutant, because mutmut's switch between mutants only works in-process; a target lists such tests under `deselect`.
 
+## Deployment validation
+
+[`deployment-validation.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/deployment-validation.yml) starts on every pull request to `master`. Its required check is **Deployment validation gate**.
+
+- **Deployment scope** runs [`scripts/ci/deploy_scope.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/deploy_scope.py) from the pull request's base commit, so a pull request cannot narrow its own scope. A change is in scope when an old or new path is a source that the Dockerfile copies into an image stage, or a deployment file (Dockerfile, `.dockerignore`, Compose file, `docker/`, entry points, the harness and the classifier). A renamed file counts at both paths.
+- Every doubt runs both jobs: a base without the classifier, an empty or unreadable diff, an unknown diff status, a missing Dockerfile, or a copy source it cannot bound (`.`, a glob, a variable, a URL).
+- **Docker runtime startup and API smoke** builds the production image and checks first-run setup, sign-in, the works API and the served bundles byte for byte.
+- **PostgreSQL Compose acceptance** runs the Compose stack through `scripts/ci/test_postgres_compose.sh`.
+- **Deployment validation gate** passes only when the scope job succeeded and both jobs passed, or when the scope proved the change out of scope and both jobs skipped. A failed, cancelled or missing job fails it.
+
+Master CI runs deployment validation every night after merges.
+
 ## Master CI after merges
 
-Pull requests pass the full gates before they merge, so a merge does not rerun them on `master`. Instead, [`master-ci.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/master-ci.yml) runs every night at 01:23 (Europe/Podgorica time). It has one job for each of the PRKS Full E2E Gate, PRKS Test Gate, Fast Static Analysis, CodeQL and zizmor. Each job ([`scripts/ci/master_ci.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/master_ci.py)) reads master's current head and looks at the last run of its workflow that master CI started:
+Pull requests pass the full gates before they merge, so a merge does not rerun them on `master`. Instead, [`master-ci.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/master-ci.yml) runs every night at 01:23 (Europe/Podgorica time). It has one job for each of the PRKS Full E2E Gate, PRKS Test Gate, Fast Static Analysis, CodeQL, zizmor, SonarCloud, the classic distribution gate and deployment validation. Each job ([`scripts/ci/master_ci.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/master_ci.py)) reads master's current head and looks at the last run of its workflow that master CI started:
 
 - If that run tested an older commit, or there is no such run, the job starts the workflow on `master`.
 - If that run tested the current head and passed, the job does nothing, so a night with no merges costs one short job per workflow.
