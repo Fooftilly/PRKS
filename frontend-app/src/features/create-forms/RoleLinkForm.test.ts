@@ -328,6 +328,28 @@ describe('Link Person to Work form', () => {
     )
   })
 
+  it('stops applying a quick-create once its dialog is dismissed', async () => {
+    let applies: (() => boolean) | null = null
+    stubs().prksQuickCreatePersonForSearchField = vi.fn(
+      async (..._args: unknown[]) => {
+        applies = (_args[4] as { stillApplies: () => boolean }).stillApplies
+      },
+    )
+    let shown = true
+    await form().prepare(() => shown)
+    const person = document.getElementById('role-person-search') as HTMLInputElement
+    person.value = 'New Person'
+    person.dispatchEvent(new Event('input'))
+    await flush()
+    document
+      .querySelector('#role-person-results .result-item--create')!
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await flush()
+    expect(applies!()).toBe(true)
+    shown = false
+    expect(applies!()).toBe(false)
+  })
+
   it('focuses Person without opening its list, and Escape closes an open list first', async () => {
     await form().prepare(() => true)
     form().focusInitial()

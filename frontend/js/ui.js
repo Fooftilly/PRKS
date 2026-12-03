@@ -1390,10 +1390,18 @@ async function prksPersonsSharingName(name) {
         p && [personDisplayName(p)].concat(prksParsePersonAliases(p)).some((n) => keyOf(n) === wanted));
 }
 
-/** True when no Person shares `name`, or the user chose to create another one anyway. */
-async function prksConfirmCreateAnotherPerson(name) {
+/**
+ * True when no Person shares `name`, or the user chose to create another one anyway.
+ * False once `stillApplies` says the asking form moved on, or while another
+ * prompt is open: the read can settle late, and the shared confirm would
+ * cancel that prompt.
+ */
+async function prksConfirmCreateAnotherPerson(name, stillApplies) {
+    const applies = () => typeof stillApplies !== 'function' || !!stillApplies();
     const matches = await prksPersonsSharingName(name);
+    if (!applies()) return false;
     if (!matches.length) return true;
+    if (prksIsModalConfirmOpen() || prksIsModalUnsavedConfirmOpen()) return false;
     const shown = matches.slice(0, 3).map((p) => {
         const detail = formatPersonComboboxSubtitle(p);
         return detail ? `${personDisplayName(p)} (${detail})` : personDisplayName(p);
@@ -1418,7 +1426,11 @@ async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hi
         await prksAlertMessage('Type a name in the Person field first.', 'Validation');
         return;
     }
-    if (!(await prksConfirmCreateAnotherPerson(trimmed))) return localError ? { ok: false } : undefined;
+    const stillApplies = options && options.stillApplies;
+    if (!(await prksConfirmCreateAnotherPerson(trimmed, stillApplies)) ||
+        (typeof stillApplies === 'function' && !stillApplies())) {
+        return localError ? { ok: false } : undefined;
+    }
     const { first_name, last_name } = prksSplitTypedPersonName(trimmed);
     /* Durable-first, with no connectivity guard. The identity is chosen here,
      * so the Person exists the moment it is written locally -- and a role saved
@@ -1449,7 +1461,6 @@ async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hi
     }
     // The form it was typed into may be gone (closed, or reopened fresh): the
     // Person exists, but it must not be written into someone else's fields.
-    const stillApplies = options && options.stillApplies;
     if (typeof stillApplies === 'function' && !stillApplies()) {
         return localError ? { ok: false } : undefined;
     }

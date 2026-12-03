@@ -79,6 +79,8 @@ const personLocked = ref(false)
 const works = ref<WorkRow[]>([])
 /** Each opening's number. Work that outlives its opening changes nothing. */
 let opening = 0
+/** The current opening's dialog is still the one shown: a dismiss does not change `opening`. */
+let dialogShown: () => boolean = () => false
 let quietFocus = false
 
 // ---- People --------------------------------------------------------------
@@ -141,7 +143,8 @@ function quickCreate(): void {
   const create = runtime().prksQuickCreatePersonForSearchField
   if (typeof create !== 'function') return
   const mine = opening
-  const stillApplies = () => mine === opening
+  const shown = dialogShown
+  const stillApplies = () => mine === opening && shown()
   personLocked.value = true
   // The helper selects the new Person (search, hidden id and credit picker)
   // only while this opening still applies, and reports its own failure.
@@ -266,6 +269,7 @@ function resetFields(): void {
  */
 async function prepare(stillOpening: () => boolean): Promise<void> {
   resetFields()
+  dialogShown = stillOpening
   const mine = opening
   const w = runtime()
   const [peopleList, workList] = await Promise.all([

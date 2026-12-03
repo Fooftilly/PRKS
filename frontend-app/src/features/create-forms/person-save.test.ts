@@ -188,4 +188,70 @@ describe('person save gate', () => {
     expect(creates).toBe(1)
     expect(finishes).toBe(1)
   })
+
+  it('writes nothing when the draft changes while the lookup runs', async () => {
+    const gate = createPersonSaveGate()
+    const answer = deferred<boolean>()
+    let current: PersonPayload = { ...payload }
+    let seen: (() => boolean) | null = null
+    let creates = 0
+    let busy = false
+    const shell = modal('1')
+    const deps = {
+      modal: () => shell,
+      isBusy: () => busy,
+      setBusy: (next: boolean) => {
+        busy = next
+      },
+      readPayload: () => current,
+      confirmCreate: (_person: PersonPayload, stillApplies: () => boolean) => {
+        seen = stillApplies
+        return answer.promise
+      },
+      createPerson: async () => {
+        creates += 1
+        return { entity_id: 'P-1' }
+      },
+      alert: async () => {},
+      afterCreate: async () => {},
+    }
+    const pending = gate.save(deps)
+    expect(seen!()).toBe(true)
+    current = { ...payload, about: 'Corrected' }
+    expect(seen!()).toBe(false)
+    answer.resolve(true)
+    await pending
+    expect(creates).toBe(0)
+    expect(busy).toBe(false)
+    expect(shell.classList.contains('hidden')).toBe(false)
+  })
+
+  it('writes nothing when the form is dismissed while the lookup runs', async () => {
+    const gate = createPersonSaveGate()
+    const answer = deferred<boolean>()
+    let seen: (() => boolean) | null = null
+    let creates = 0
+    const shell = modal('1')
+    const pending = gate.save({
+      modal: () => shell,
+      isBusy: () => false,
+      setBusy: () => {},
+      readPayload: () => payload,
+      confirmCreate: (_person: PersonPayload, stillApplies: () => boolean) => {
+        seen = stillApplies
+        return answer.promise
+      },
+      createPerson: async () => {
+        creates += 1
+        return { entity_id: 'P-1' }
+      },
+      alert: async () => {},
+      afterCreate: async () => {},
+    })
+    shell.classList.add('hidden')
+    expect(seen!()).toBe(false)
+    answer.resolve(true)
+    await pending
+    expect(creates).toBe(0)
+  })
 })

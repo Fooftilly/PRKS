@@ -21,17 +21,24 @@ installMiniDocument([
 
 let people = [];
 let peopleReadFails = false;
+let peopleGate = null;
 global.prksOfflinePeopleFetch = async function () {
+    if (peopleGate) await peopleGate;
     if (peopleReadFails) throw new Error('offline');
     return { value: people, source: 'cache' };
 };
 const confirms = [];
 let answer = false;
+let otherPromptOpen = false;
+let whileAsking = null;
 global.prksModalHost = {
     confirm: async function (options) {
         confirms.push(options);
+        if (whileAsking) whileAsking();
         return answer;
     },
+    isConfirmOpen: function () { return otherPromptOpen; },
+    isUnsavedConfirmOpen: function () { return false; },
 };
 const created = [];
 global.prksCreatePersonDurably = async function (fields) {
@@ -96,6 +103,39 @@ async function run() {
         'Ada Lovelace', 'person-search', 'person-id', '', { localError: true });
     assert.strictEqual(confirms.length, 0, 'a new name is created without a question');
     assert.strictEqual(created.length, 2);
+
+    /* A late read never asks for a form that moved on, and never creates for it. */
+    answer = true;
+    let release;
+    peopleGate = new Promise((resolve) => { release = resolve; });
+    let formOpen = true;
+    const late = global.prksQuickCreatePersonForSearchField(
+        'Testperson Delta1020', 'person-search', 'person-id', '',
+        { localError: true, stillApplies: () => formOpen });
+    formOpen = false;
+    release();
+    peopleGate = null;
+    assert.deepStrictEqual(await late, { ok: false });
+    assert.strictEqual(confirms.length, 0, 'no question for a closed form');
+    assert.strictEqual(created.length, 2, 'and no Person');
+
+    /* A form closed while the user answers creates nothing either. */
+    formOpen = true;
+    whileAsking = () => { formOpen = false; };
+    const closing = await global.prksQuickCreatePersonForSearchField(
+        'Testperson Delta1020', 'person-search', 'person-id', '',
+        { localError: true, stillApplies: () => formOpen });
+    whileAsking = null;
+    assert.deepStrictEqual(closing, { ok: false });
+    assert.strictEqual(confirms.length, 1);
+    confirms.pop();
+    assert.strictEqual(created.length, 2);
+
+    /* Another open prompt is never displaced. */
+    otherPromptOpen = true;
+    assert.strictEqual(await ask('Testperson Delta1020'), false);
+    assert.strictEqual(confirms.length, 0, 'the open prompt keeps the host');
+    otherPromptOpen = false;
 
     console.log('PASS  person duplicate check');
 }
