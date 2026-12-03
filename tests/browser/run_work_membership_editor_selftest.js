@@ -94,6 +94,7 @@ const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf
 load('frontend/js/components/folders.js');
 load('frontend/js/components/playlists.js');
 load('frontend/js/work-tag-editor.js');
+load('frontend/js/folder-tag-editor.js');
 const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
 (0, eval)(app.slice(app.indexOf('function initForms()')));
 initForms();
@@ -722,6 +723,83 @@ async function tagSettledInAnotherTab(path) {
     prksDestroyAllTabContexts();
 }
 
+async function tagPickerBindingFollowsPanel() {
+    const bound = [];
+    let released = 0;
+    const realBind = global.prksBindComboboxKeys;
+    global.prksBindComboboxKeys = function (input) {
+        bound.push(input);
+        return function () { released += 1; };
+    };
+    const picker = '<input id="work-tag-search" /><div id="work-tag-search-results"></div>' +
+        '<div id="work-tags-list"></div>';
+    try {
+        focus('main');
+        const main = prksMountTabContext('main', document.getElementById('main-host'));
+        showWork(main, 'work-a');
+        ownPanel(main);
+        main.ui.workDetailsMode = 'tags';
+        panel().innerHTML = picker;
+        prksMountWorkTags(main, 'work-a');
+        const state = main.getResource('workTagEditor');
+        assert('the Tags panel binds the picker keys once', bound.length === 1 && released === 0,
+            'bound=' + bound.length + ' released=' + released);
+
+        main.ui.workDetailsMode = 'metadata';
+        panel().innerHTML = '<div id="work-metadata-editor"></div>';
+        prksMountWorkTags(main, 'work-a');
+        assert('a panel without the picker releases the previous binding', released === 1,
+            'released=' + released);
+        assert('releasing the picker keeps the tag resource', main.getResource('workTagEditor') === state);
+
+        main.ui.workDetailsMode = 'tags';
+        panel().innerHTML = picker;
+        prksMountWorkTags(main, 'work-a');
+        const side = prksMountTabContext('side', document.getElementById('side-host'));
+        showWork(side, 'work-b');
+        focus('side');
+        prksPrepareRightPanelReplace(side);
+        assert('a new panel owner releases the previous binding', bound.length === 2 && released === 2,
+            'bound=' + bound.length + ' released=' + released);
+        assert('a panel owner change keeps the old owner\'s tag resource',
+            main.getResource('workTagEditor') === state);
+        prksPrepareRightPanelReplace(side);
+        assert('a released binding is not released twice', released === 2, 'released=' + released);
+    } finally {
+        global.prksBindComboboxKeys = realBind;
+        prksDestroyAllTabContexts();
+    }
+}
+
+async function folderTagPickerBindingFollowsPanel() {
+    const bound = [];
+    let released = 0;
+    const realBind = global.prksBindComboboxKeys;
+    global.prksBindComboboxKeys = function (input) {
+        bound.push(input);
+        return function () { released += 1; };
+    };
+    try {
+        focus('main');
+        const main = prksMountTabContext('main', document.getElementById('main-host'));
+        main.setEntity('folder', { id: 'folder-a', title: 'Folder A', tags: [] });
+        ownPanel(main);
+        panel().innerHTML = '<input id="folder-tag-search" /><div id="folder-tag-search-results"></div>';
+        prksMountFolderTags(main, 'folder-a');
+        const state = main.getResource('folderTagEditor');
+        assert('the folder panel binds the tag picker keys once', bound.length === 1 && released === 0,
+            'bound=' + bound.length + ' released=' + released);
+        const side = prksMountTabContext('side', document.getElementById('side-host'));
+        focus('side');
+        prksPrepareRightPanelReplace(side);
+        assert('a new panel owner releases the folder picker binding', released === 1, 'released=' + released);
+        assert('a panel owner change keeps the folder tag resource', main.getResource('folderTagEditor') === state);
+    } finally {
+        global.prksBindComboboxKeys = realBind;
+        prksDestroyAllTabContexts();
+    }
+}
+
 async function main() {
     try {
         await deferredFolder('set');
@@ -733,6 +811,8 @@ async function main() {
         await newPlaylistDuringRead('replaced');
         await newPlaylistDuringRead('secondary');
         await tagBridgeAndOwner();
+        await tagPickerBindingFollowsPanel();
+        await folderTagPickerBindingFollowsPanel();
         await tagChipBlockedOnlyWhileWaiting();
         await tagRemoveWaitsForInFlightAdd('acknowledged');
         await tagRemoveWaitsForInFlightAdd('other-tab');

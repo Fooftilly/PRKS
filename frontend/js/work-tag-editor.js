@@ -286,7 +286,17 @@
         return [];
     }
 
+    /* The picker lives in the shared right panel, so its key binding follows
+     * the panel, not the owner's durable tag resource. */
+    let panelBinding = null;
+    function releasePicker(owner) {
+        if (!panelBinding || (owner && panelBinding.state !== owner)) return;
+        const unbind = panelBinding.unbind;
+        panelBinding = null;
+        unbind();
+    }
     function bindPicker(ctx, state) {
+        releasePicker();
         const input = document.getElementById('work-tag-search');
         const results = document.getElementById('work-tag-search-results');
         if (!input || !results) return;
@@ -336,13 +346,15 @@
         }
         input.onfocus = () => void dropdown(); input.oninput = () => void dropdown();
         input.onblur = () => setTimeout(() => root.prksHideInlineComboboxResults(results), 200);
-        if (state.unbindKeys) state.unbindKeys();
-        state.unbindKeys = typeof root.prksBindComboboxKeys === 'function'
-            ? root.prksBindComboboxKeys(input, results, {
-                enterCreates: true,
-                onEscape: function () { root.prksHideInlineComboboxResults(results); },
-            })
-            : null;
+        if (typeof root.prksBindComboboxKeys === 'function') {
+            panelBinding = {
+                state,
+                unbind: root.prksBindComboboxKeys(input, results, {
+                    enterCreates: true,
+                    onEscape: function () { root.prksHideInlineComboboxResults(results); },
+                }),
+            };
+        }
     }
     function mount(ctx, workId) {
         if (!ctx || !root.prksSync) return;
@@ -352,7 +364,7 @@
              * setResource would mint a later ticket. A rejected registration
              * does not subscribe, paint, prepare, or mutate this owner. */
             const ticket = typeof ctx.resourceTicket === 'function' ? ctx.resourceTicket() : null;
-            const next = { workId, generation: ctx.generation, operations: [], options: null, catalog: null, error: null, unbindKeys: null };
+            const next = { workId, generation: ctx.generation, operations: [], options: null, catalog: null, error: null };
             const stops = { sync: null };
             const attached = typeof ctx.registerResource === 'function'
                 ? ctx.registerResource(ticket, {
@@ -361,7 +373,7 @@
                     suspendable: false,
                     dispose: function () {
                         if (stops.sync) stops.sync();
-                        if (next.unbindKeys) next.unbindKeys();
+                        releasePicker(next);
                     },
                 })
                 : 'rejected';
@@ -386,6 +398,8 @@
         if (ctx.ui.workDetailsMode === 'tags') {
             bindPicker(ctx, state);
             state.preparing = prepare(ctx, state);
+        } else {
+            releasePicker();
         }
     }
     /** This Work's unacknowledged change of `tagId` that can no longer be rewritten. */
@@ -607,6 +621,7 @@
         }
     }
     root.prksMountWorkTags = mount;
+    root.prksReleaseWorkTagPicker = function () { releasePicker(); };
     root.prksWorkTagEdit = edit;
     root.prksApplyWorkTagEntityAck = applyWorkTagEntityAck;
 })(typeof window === 'undefined' ? globalThis : window);
