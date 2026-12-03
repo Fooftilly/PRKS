@@ -133,6 +133,11 @@ class PortraitUrlParityTests(unittest.TestCase):
             urls.append('https://' + label + '.example/a')
         self.assertSameAnswers(urls)
 
+    def test_a_huge_pasted_label_is_refused_without_an_error(self):
+        urls = ['https://' + ch * 500000 + '.example/a' for ch in ('\u00fc', '\u00df', '\u00ad\u00fc')]
+        self.assertEqual(store_answers(urls)['accepted'], [False, False, False])
+        self.assertFalse(any(server_accepts(url) for url in urls))
+
     def test_the_store_networks_are_pythons(self):
         networks = store_answers([])['networks']
         v4 = getattr(ipaddress, '_IPv4Constants')

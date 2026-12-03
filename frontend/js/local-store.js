@@ -1054,12 +1054,13 @@
                 run += t.nfkc32.get(cp) || ch;
             }
         }
-        const chars = Array.from(prepped + run.normalize('NFKC'), ch => ch.codePointAt(0));
+        prepped += run.normalize('NFKC');
+        const chars = Array.from(prepped, ch => ch.codePointAt(0));
         if (chars.some(cp => inIdnaRanges(t.prohibited, cp))) return null;
         if (chars.some(cp => inIdnaRanges(t.randAL, cp)) &&
             (chars.some(cp => inIdnaRanges(t.leftToRight, cp)) ||
              !inIdnaRanges(t.randAL, chars[0]) || !inIdnaRanges(t.randAL, chars[chars.length - 1]))) return null;
-        return String.fromCodePoint(...chars);
+        return prepped;
     }
 
     /* RFC 3492 encoded length. */
