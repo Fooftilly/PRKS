@@ -308,7 +308,7 @@ var prksRouteModel = (function(exports) {
 			tabIcon: "file-text"
 		},
 		unknown: {
-			title: "Section unavailable",
+			title: "Page not found",
 			loadingTitle: "Loading",
 			backLabel: "Folders",
 			navHref: null,

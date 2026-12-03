@@ -151,8 +151,52 @@
 
     const ROUTE_CHECKS = { routeKnown: routeIsKnown, routeSupportsTile: routeSupportsTile };
 
+    const HOME_ROUTE = '#/folders';
+
+    function lastKnownRoute(tab) {
+        const history = Array.isArray(tab.history) ? tab.history : [];
+        const from = Number.isSafeInteger(tab.historyIndex) ? tab.historyIndex : history.length - 1;
+        for (let i = Math.min(from, history.length - 1); i >= 0; i--) {
+            const route = history[i];
+            if (typeof route === 'string' && routeIsKnown(route)) return route;
+        }
+        return HOME_ROUTE;
+    }
+
+    function pruneTree(tree, keep) {
+        return model.collectLeafTabIds(tree).reduce(function (node, tabId) {
+            return keep(tabId) ? node : model.normalizeTree(model.removeLeaf(node, tabId));
+        }, tree || null);
+    }
+
+    // One tab on an unknown route must not make the whole snapshot invalid (#371).
+    function persistableState(state) {
+        if (!state || !Array.isArray(state.tabs)) return state;
+        const routes = {};
+        let changed = false;
+        const tabs = state.tabs.map(function (tab) {
+            if (!tab || routeIsKnown(tab.route)) {
+                if (tab) routes[tab.id] = tab.route;
+                return tab;
+            }
+            changed = true;
+            const route = lastKnownRoute(tab);
+            routes[tab.id] = route;
+            return Object.assign({}, tab, { route: route, title: '', icon: '' });
+        });
+        if (!changed) return state;
+        const secondaryTree = pruneTree(state.secondaryTree, function (tabId) {
+            return routes[tabId] !== undefined && routeSupportsTile(routes[tabId]);
+        });
+        return Object.assign({}, state, {
+            tabs: tabs,
+            secondaryTree: secondaryTree,
+            mode: secondaryTree ? state.mode : 'stacked',
+        });
+    }
+
     function prksSerializeWorkspaceSnapshot(state) {
-        return model.serializePersistedWorkspace(state);
+        return model.serializePersistedWorkspace(persistableState(state));
     }
 
     function prksValidateWorkspaceSnapshot(raw) {
@@ -721,7 +765,7 @@
         if (!snapshot) return;
         const valid = prksValidateWorkspaceSnapshot(snapshot);
         if (!valid) {
-            /* The live workspace reached a state persistence cannot represent (a tab parked on an unknown route).
+            /* The live workspace reached a state persistence cannot represent (a Secondary pane on a route that cannot tile).
              * A stored snapshot must not look authoritative for a workspace that no longer exists in memory, and
              * its link must not tie a later fallback to the named workspace. Persistence resumes with the next
              * persistable snapshot. */

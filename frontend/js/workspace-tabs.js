@@ -415,8 +415,10 @@
                 state.focusedTabId = state.mainTabId;
                 return;
             }
-            main.history = [current];
-            main.historyIndex = 0;
+            // The stored layout falls back to the restored route while the URL is unknown.
+            const parsed = parseRoute(current);
+            main.history = parsed && parsed.name === 'unknown' ? [main.route, current] : [current];
+            main.historyIndex = main.history.length - 1;
             applyTabRoute(main, current);
         }
 

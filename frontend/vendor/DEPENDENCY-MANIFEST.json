@@ -189,7 +189,7 @@
       "runtime_files": [
         {
           "path": "/js/route-model.js",
-          "sha256": "f90a12ca303138d295ddc2fe01cebd1be791e76a2eb4fda345f414ec075bc0c7"
+          "sha256": "e40c57a768ad128b5b9d4fb077b96ea5167493f7ec139735c882d33532717ecc"
         }
       ],
       "source_category": "frontend-app:route-model",
@@ -233,7 +233,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "2b7b87073f6a07531677e0cabd3c028b57c38f61a58b9a93212b9bf48e90e05c"
+          "sha256": "db30b89e0553fb048bd0f585d89812aec27e6bf346737229f55522455094c08f"
         }
       ],
       "source_category": "npm:frontend-app",
