@@ -682,51 +682,42 @@ function prksFolderDeleteMessage(reminders, savedKnown, tagCount) {
         parts.push(`Its Reminders (${length} ${length === 1 ? 'character' : 'characters'}) will be permanently deleted.`);
     } else if (copies.length) {
         parts.push('Its Reminders will be permanently deleted.');
-    } else if (!savedKnown) {
+    } else {
         parts.push('Any Reminders it has will be permanently deleted.');
     }
-    if (tagCount == null) parts.push('Any tags will be removed from it.');
-    else if (tagCount === 1) parts.push('Its tag will be removed from it.');
+    if (tagCount === 1) parts.push('Its tag will be removed from it.');
     else if (tagCount > 1) parts.push(`Its ${tagCount} tags will be removed from it.`);
+    else parts.push('Any tags will be removed from it.');
     parts.push('This cannot be undone.');
     return parts.join(' ');
 }
 
-/* Deleting cancels queued Reminders edits, so the saved copy goes too: every copy counts. */
+/*
+ * Deleting cancels queued Reminders edits, so the saved copy goes too: every copy counts.
+ * The reads are not atomic with sync, so they give counts that are present, never proof of absence.
+ */
 async function prksFolderDeleteContents(folderId) {
     const reminders = [];
     let savedKnown = false;
     let tagCount = null;
-    /* The body and the queue are read at different times: a change acknowledged between them is in neither. */
-    const acks = typeof prksWatchFolderAcks === 'function' ? prksWatchFolderAcks(folderId) : null;
-    let acknowledgedMeanwhile = true;
-    try {
-        if (typeof prksReadFolderBody === 'function') {
-            const body = await prksReadFolderBody(folderId);
-            const folder = body && body.value;
-            if (folder) {
-                /* A cached copy shows what is there, never what is not: another device may have added more. */
-                const fromServer = body.source === 'server';
-                savedKnown = fromServer;
-                reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
-                tagCount = fromServer && Array.isArray(folder.tags) ? folder.tags.length : null;
-            }
+    if (typeof prksReadFolderBody === 'function') {
+        const body = await prksReadFolderBody(folderId);
+        const folder = body && body.value;
+        if (folder) {
+            const fromServer = body.source === 'server';
+            savedKnown = fromServer;
+            reminders.push(folder.private_notes == null ? '' : String(folder.private_notes));
+            tagCount = fromServer && Array.isArray(folder.tags) ? folder.tags.length : null;
         }
-        if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
-            await prksRefreshPendingFolderNotes();
-            reminders.push(prksPendingFolderNoteText(folderId, ''));
-            if (typeof prksPendingFolderNotesRead === 'function' && !prksPendingFolderNotesRead()) savedKnown = false;
-        }
-        /* An unsettled tag change, or a queue that cannot be read, makes the saved tag list no count. */
-        const tagsSettled = typeof prksFolderTagsSettled === 'function' && (await prksFolderTagsSettled(folderId));
-        if (!tagsSettled) tagCount = null;
-    } finally {
-        acknowledgedMeanwhile = !acks || acks.stop();
     }
-    if (acknowledgedMeanwhile) {
-        savedKnown = false;
-        tagCount = null;
+    if (typeof prksRefreshPendingFolderNotes === 'function' && typeof prksPendingFolderNoteText === 'function') {
+        await prksRefreshPendingFolderNotes();
+        reminders.push(prksPendingFolderNoteText(folderId, ''));
+        if (typeof prksPendingFolderNotesRead === 'function' && !prksPendingFolderNotesRead()) savedKnown = false;
     }
+    /* An unsettled tag change, or a queue that cannot be read, makes the saved tag list no count. */
+    const tagsSettled = typeof prksFolderTagsSettled === 'function' && (await prksFolderTagsSettled(folderId));
+    if (!tagsSettled) tagCount = null;
     /* Text typed inside the save debounce is in a field, not yet in the queue. */
     const fields = document.querySelectorAll('[id="prks-private-notes-folder-' + String(folderId).replace(/["\\]/g, '\\$&') + '"]');
     for (const field of Array.from(fields || [])) {

@@ -28,12 +28,7 @@ let bodySource = 'server';
 let operations = [];
 const confirms = [];
 const deletes = [];
-const syncListeners = new Set();
-globalThis.prksSync = {
-    store: { listOperations: async () => operations },
-    subscribe: (fn) => { syncListeners.add(fn); return () => syncListeners.delete(fn); },
-};
-const emitSync = (event) => syncListeners.forEach((fn) => fn(event));
+globalThis.prksSync = { store: { listOperations: async () => operations } };
 let promptOpen = false;
 globalThis.prksModalHost = { isConfirmOpen: () => promptOpen, isUnsavedConfirmOpen: () => false };
 globalThis.prksOfflineReadEntity = async function (kind, id) {
@@ -56,7 +51,8 @@ const deleteFolder = globalThis.prksDeleteFolderFromDetail;
 
 async function run() {
     const lead = 'This folder has no files or subfolders. ';
-    assert.strictEqual(message([''], true, 0), lead + 'This cannot be undone.');
+    /* The reads are not atomic with sync, so nothing is ever said to be absent. */
+    assert.strictEqual(message([''], true, 0), lead + 'Any Reminders it has will be permanently deleted. Any tags will be removed from it. This cannot be undone.');
     assert.strictEqual(message(['  Plan é  ', 'Plan é'], true, 2),
         lead + 'Its Reminders (6 characters) will be permanently deleted. ' +
             'Its 2 tags will be removed from it. This cannot be undone.');
@@ -64,7 +60,7 @@ async function run() {
         lead + 'Its Reminders (1 character) will be permanently deleted. ' +
             'Its tag will be removed from it. This cannot be undone.');
     assert.strictEqual(message(['Saved', 'Queued'], true, 0),
-        lead + 'Its Reminders will be permanently deleted. This cannot be undone.');
+        lead + 'Its Reminders will be permanently deleted. Any tags will be removed from it. This cannot be undone.');
     assert.strictEqual(message([], false, null),
         lead + 'Any Reminders it has will be permanently deleted. Any tags will be removed from it. ' +
             'This cannot be undone.');
@@ -102,36 +98,15 @@ async function run() {
         body = { private_notes: '', tags: [] };
         await deleteFolder('f1');
         assert.strictEqual(confirms.pop().message,
-            lead + 'Any tags will be removed from it. This cannot be undone.', status);
+            lead + 'Any Reminders it has will be permanently deleted. Any tags will be removed from it. This cannot be undone.', status);
     }
+    /* A pending tag change hides a saved count it would otherwise give. */
+    body = { private_notes: '', tags: [{ id: 't1' }] };
+    await deleteFolder('f1');
+    assert.match(confirms.pop().message, /Any tags will be removed from it\./);
     operations[0].entity_id = 'f2';
     await deleteFolder('f1');
-    assert.strictEqual(confirms.pop().message, lead + 'This cannot be undone.', 'another folder\'s tag change');
-
-    /* A tag link acknowledged between the body read and the queue read is in neither. */
-    operations = [];
-    body = { private_notes: '', tags: [] };
-    for (const relayed of [false, true]) {
-        let releaseRead;
-        const held = new Promise((resolve) => { releaseRead = resolve; });
-        const plainRead = globalThis.prksOfflineReadEntity;
-        globalThis.prksOfflineReadEntity = async (...args) => { await held; return plainRead(...args); };
-        const pending = deleteFolder('f1');
-        await new Promise((resolve) => setImmediate(resolve));
-        const ack = { acknowledged: { code: 'ACKNOWLEDGED' }, operation: 'ADD_FOLDER_TAG',
-            op: { operation: 'ADD_FOLDER_TAG', entity_type: 'folder', entity_id: 'f1' } };
-        emitSync(relayed ? { relayed: ack } : ack);
-        releaseRead();
-        await pending;
-        globalThis.prksOfflineReadEntity = plainRead;
-        assert.strictEqual(confirms.pop().message,
-            lead + 'Any Reminders it has will be permanently deleted. Any tags will be removed from it. ' +
-                'This cannot be undone.', relayed ? 'relayed' : 'local');
-    }
-    emitSync({ acknowledged: {}, op: { entity_type: 'folder', entity_id: 'f1' } });
-    await deleteFolder('f1');
-    assert.strictEqual(confirms.pop().message, lead + 'This cannot be undone.', 'an earlier acknowledgement does not count');
-    assert.strictEqual(syncListeners.size, 0, 'the watch ends with the read');
+    assert.match(confirms.pop().message, /Its tag will be removed from it\./, 'another folder\'s tag change');
 
     /* A cached blank folder does not prove there is nothing to lose. */
     operations = [];
