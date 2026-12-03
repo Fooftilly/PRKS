@@ -38,12 +38,12 @@ function refreshIcons(): void {
   window.prksRefreshIcons?.(rootEl.value)
 }
 
+// Focus before the next task, or a key typed right after opening lands on
+// the previous element.
 function focusInput(): void {
   void nextTick(() => {
-    requestAnimationFrame(() => {
-      if (!view.value.open) return
-      inputEl.value?.focus()
-    })
+    if (!view.value.open) return
+    inputEl.value?.focus()
   })
 }
 
