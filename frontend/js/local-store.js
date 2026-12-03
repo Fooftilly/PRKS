@@ -756,19 +756,164 @@
         return Object.keys(payload).map(field => [field, payload[field]]);
     }
 
-    const PORTRAIT_URL_INVALID = 'Use a web address that starts with http:// or https://.';
+    const PORTRAIT_URL_INVALID = 'Use a public web address that starts with http:// or https://.';
 
-    /* The syntax part of the server's portrait URL rule
-     * (backend/media/person_image.normalize_person_image_url). */
+    /* The server's portrait URL rule (backend/media/person_image.py,
+     * normalize_person_image_url), without its network checks. It follows
+     * Python's urlsplit and ipaddress, not the WHATWG parser, which repairs
+     * URLs the server refuses. tests/test_portrait_url_parity.py runs both on
+     * the same URLs and pins these networks to Python's. */
+    const PORTRAIT_IPV4 = Object.freeze({
+        public: ['100.64.0.0/10'],
+        private: ['0.0.0.0/8', '10.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
+            '192.0.0.0/24', '192.0.0.170/31', '192.0.2.0/24', '192.168.0.0/16', '198.18.0.0/15',
+            '198.51.100.0/24', '203.0.113.0/24', '240.0.0.0/4', '255.255.255.255/32'],
+        privateExceptions: ['192.0.0.9/32', '192.0.0.10/32'],
+        multicast: ['224.0.0.0/4'],
+        loopback: ['127.0.0.0/8'],
+        linkLocal: ['169.254.0.0/16'],
+        reserved: ['240.0.0.0/4'],
+    });
+    const PORTRAIT_IPV6 = Object.freeze({
+        private: ['::1/128', '::/128', '::ffff:0.0.0.0/96', '64:ff9b:1::/48', '100::/64', '2001::/23',
+            '2001:db8::/32', '2002::/16', '3fff::/20', 'fc00::/7', 'fe80::/10'],
+        privateExceptions: ['2001:1::1/128', '2001:1::2/128', '2001:3::/32', '2001:4:112::/48',
+            '2001:20::/28', '2001:30::/28'],
+        multicast: ['ff00::/8'],
+        siteLocal: ['fec0::/10'],
+        linkLocal: ['fe80::/10'],
+        reserved: ['::/8', '100::/8', '200::/7', '400::/6', '800::/5', '1000::/4', '4000::/3', '6000::/3',
+            '8000::/3', 'a000::/3', 'c000::/3', 'e000::/4', 'f000::/5', 'f800::/6', 'fe00::/9'],
+    });
+
+    /* Python's IPv4Address: four decimal octets, no leading zeros. */
+    function ipv4Value(text) {
+        const parts = text.split('.');
+        if (parts.length !== 4) return null;
+        let value = 0n;
+        for (const part of parts) {
+            if (!/^(0|[1-9][0-9]{0,2})$/.test(part) || Number(part) > 255) return null;
+            value = value * 256n + BigInt(part);
+        }
+        return value;
+    }
+
+    /* Python's IPv6Address (`_ip_int_from_string`), without a scope id. */
+    function ipv6Value(text) {
+        if (!/^[0-9a-fA-F:.]*$/.test(text)) return null;
+        const parts = text.split(':');
+        if (parts.length < 3) return null;
+        if (parts[parts.length - 1].indexOf('.') !== -1) {
+            const v4 = ipv4Value(parts.pop());
+            if (v4 === null) return null;
+            parts.push((v4 >> 16n).toString(16), (v4 & 0xffffn).toString(16));
+        }
+        if (parts.length > 9) return null;
+        let skip = -1;
+        for (let i = 1; i < parts.length - 1; i += 1) {
+            if (parts[i]) continue;
+            if (skip !== -1) return null;
+            skip = i;
+        }
+        let hi;
+        let lo;
+        let skipped;
+        if (skip !== -1) {
+            hi = skip;
+            lo = parts.length - skip - 1;
+            if (!parts[0] && --hi) return null;
+            if (!parts[parts.length - 1] && --lo) return null;
+            skipped = 8 - (hi + lo);
+            if (skipped < 1) return null;
+        } else {
+            if (parts.length !== 8 || !parts[0] || !parts[parts.length - 1]) return null;
+            hi = parts.length;
+            lo = 0;
+            skipped = 0;
+        }
+        const hextets = parts.slice(0, hi).concat(new Array(skipped).fill('0'), lo ? parts.slice(-lo) : []);
+        let value = 0n;
+        for (const hextet of hextets) {
+            if (!/^[0-9a-fA-F]{1,4}$/.test(hextet)) return null;
+            value = (value << 16n) | BigInt(parseInt(hextet, 16));
+        }
+        return value;
+    }
+
+    function inNetworks(value, networks, bits) {
+        return networks.some(function (network) {
+            const [base, prefix] = network.split('/');
+            const start = bits === 32 ? ipv4Value(base) : ipv6Value(base);
+            const shift = BigInt(bits - Number(prefix));
+            return (value >> shift) === (start >> shift);
+        });
+    }
+
+    /* `_is_public_unicast_address`: is_global and none of the special ranges. */
+    function publicUnicast(value, bits) {
+        if (bits === 128 && (value >> 32n) === 0xffffn) return publicUnicast(value & 0xffffffffn, 32);
+        const n = bits === 32 ? PORTRAIT_IPV4 : PORTRAIT_IPV6;
+        const within = networks => inNetworks(value, networks, bits);
+        if (within(n.private) && !within(n.privateExceptions)) return false;
+        if (value === 0n || within(n.multicast) || within(n.linkLocal) || within(n.reserved)) return false;
+        if (bits === 32) return !within(PORTRAIT_IPV4.public) && !within(PORTRAIT_IPV4.loopback);
+        return value !== 1n && !within(PORTRAIT_IPV6.siteLocal);
+    }
+
+    /* Python's "idna" codec: no empty label but the last, and every label
+     * under 64 characters once in ASCII. */
+    function idnaHostAccepted(host) {
+        if (/^[\x00-\x7f]*$/.test(host)) {
+            const labels = host.split('.');
+            return labels.every((label, i) => label.length < 64 && (label.length > 0 || i === labels.length - 1));
+        }
+        const labels = host.split(/[.。．｡]/);
+        if (labels.length > 1 && labels[labels.length - 1] === '') labels.pop();
+        return labels.every(function (label) {
+            if (!label) return false;
+            if (/^[\x00-\x7f]*$/.test(label)) return label.length < 64;
+            let ascii;
+            try { ascii = new URL('http://' + label + '/').host; } catch (_e) { return true; }
+            return ascii.length < 64;
+        });
+    }
+
     function portraitUrlAccepted(value) {
         const text = String(value).trim();
         if (!text) return true;
         if (/[\s\u0000-\u001f\u007f#]/.test(text)) return false;
-        const match = /^https?:\/\/([^/?]*)/i.exec(text);
-        if (!match || /[@\\%]/.test(match[1])) return false;
-        let url;
-        try { url = new URL(text); } catch (_e) { return false; }
-        return !!url.host && url.port === '';
+        const lower = text.toLowerCase();
+        const https = lower.startsWith('https://');
+        if (!https && !lower.startsWith('http://')) return false;
+        const authority = text.slice(https ? 8 : 7).split(/[/?#]/, 1)[0];
+        if (/[@\\]/.test(authority)) return false;
+        const open = authority.indexOf('[');
+        if ((open === -1) !== (authority.indexOf(']') === -1)) return false;
+        let host;
+        let port;
+        let bracketed = null;
+        if (open !== -1) {
+            const close = authority.indexOf(']', open);
+            const after = close === -1 ? '' : authority.slice(close + 1);
+            if (open > 0 || close === -1 || (after && after[0] !== ':')) return false;
+            host = authority.slice(open + 1, close);
+            bracketed = host;
+            port = after.slice(1);
+        } else {
+            const colon = authority.indexOf(':');
+            host = colon === -1 ? authority : authority.slice(0, colon);
+            port = colon === -1 ? null : authority.slice(colon + 1);
+        }
+        if (bracketed !== null && (bracketed[0] === 'v' ? !/^v[0-9a-fA-F]+\.[^]+$/.test(bracketed)
+            : ipv6Value(bracketed) === null)) return false;
+        host = host.toLowerCase();
+        if (!host || host.indexOf('%') !== -1) return false;
+        if (port && (!/^[0-9]+$/.test(port) || Number(port) !== (https ? 443 : 80))) return false;
+        const v4 = ipv4Value(host);
+        if (v4 !== null) return publicUnicast(v4, 32);
+        const v6 = ipv6Value(host);
+        if (v6 !== null) return publicUnicast(v6, 128);
+        return idnaHostAccepted(host);
     }
 
     /* The message for the first value the server would refuse, or null. */
@@ -5496,6 +5641,7 @@
         PRKS_LOCAL_WORK_FIELD_VALUE_BYTES: WORK_FIELD_VALUE_BYTES,
         PRKS_LOCAL_FIELD_LIMITS: FIELD_LIMITS,
         prksServerRuleRefusal: serverRuleRefusal,
+        PRKS_LOCAL_PORTRAIT_NETWORKS: Object.freeze({ ipv4: PORTRAIT_IPV4, ipv6: PORTRAIT_IPV6 }),
     };
 
     Object.keys(api).forEach(function (k) {
