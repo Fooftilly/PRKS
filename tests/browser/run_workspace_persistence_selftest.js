@@ -894,6 +894,31 @@ async function run() {
     assertEq('withdrawn apply keeps the layout', JSON.stringify(withdrawnHarness.ws.snapshot()), beforeWithdrawn);
     assertEq('withdrawn apply keeps the URL', withdrawnHarness.hist.getHash(), '#/folders');
 
+    /* A tab that becomes dirty while the caller checks its record is asked again before the switch destroys it. */
+    let dirty = false;
+    let dirtyAsked = 0;
+    const lateHarness = makeRealPersistHarness({
+        hash: '#/folders',
+        canLeave: function () {
+            dirtyAsked += 1;
+            return !dirty;
+        },
+    });
+    const beforeLate = JSON.stringify(lateHarness.ws.snapshot());
+    const late = await lateHarness.ws.applyLayout(incoming, function () {
+        return Promise.resolve().then(function () {
+            dirty = true;
+            return true;
+        });
+    });
+    assertEq('a draft made during the record check refuses the switch', late, false);
+    assert('the dirty tab is asked again', dirtyAsked >= 2);
+    assertEq('the refused switch keeps the layout', JSON.stringify(lateHarness.ws.snapshot()), beforeLate);
+    dirty = false;
+    dirtyAsked = 0;
+    const clean = await lateHarness.ws.applyLayout(incoming, function () { return Promise.resolve(true); });
+    assertEq('a clean tab after the record check lets the switch commit', clean, true);
+
     /* A layout whose Main names the same Work still destroys the mounted PDF context. */
     const pdfRt = require(path.join(rootDir, 'frontend/js/pdf-work-runtime.js'));
     const realPending = global.prksHasPendingWorkAnnotationSync;

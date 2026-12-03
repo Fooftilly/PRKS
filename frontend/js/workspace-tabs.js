@@ -539,9 +539,36 @@
             /* `current` may answer asynchronously; nothing commits until it does, and the leave checks run again after. */
             function commitLayout() {
                 if (typeof current !== 'function') return commitNow();
-                return Promise.resolve(current()).then(function (ok) {
-                    return ok ? commitNow() : false;
-                });
+                return Promise.resolve(current())
+                    .then(function (ok) {
+                        return ok && leaveAgain();
+                    })
+                    .then(function (ok) {
+                        return ok ? commitNow() : false;
+                    });
+            }
+
+            /* An approved tab can become dirty while `current` answers; it is asked again before it is destroyed. */
+            function leaveAgain() {
+                const ids = state.tabs
+                    .map(function (tab) {
+                        return tab.id;
+                    })
+                    .filter(function (id) {
+                        return preflighted[id] && contextMounted(id);
+                    });
+                return ids
+                    .reduce(function (chain, id) {
+                        return chain.then(function (ok) {
+                            if (!ok) return false;
+                            return Promise.resolve(assessLeave(id, null)).then(function (result) {
+                                return !leaveRejected(result);
+                            });
+                        });
+                    }, Promise.resolve(true))
+                    .catch(function () {
+                        return false;
+                    });
             }
 
             function commitNow() {
