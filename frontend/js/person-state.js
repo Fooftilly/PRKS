@@ -26,6 +26,7 @@
         function (op) {
             return !!op && op.status !== 'acknowledged' && op.status !== 'conflict';
         };
+    const creationAwaitsServer = root.prksDurableCreationAwaitsServer || deletionAwaitsServer;
 
     function pendingDeletions(operations) {
         return new Set((operations || [])
@@ -68,7 +69,7 @@
     function effectivePeople(rows, operations) {
         if (!Array.isArray(rows)) return null;
         const byId = new Map(rows.map(row => [row && row.id, row]));
-        pendingCreates(operations).forEach(function (op) {
+        pendingCreates(operations).filter(creationAwaitsServer).forEach(function (op) {
             const row = catalogRowFromOp(op);
             if (row) byId.set(row.id, row);
         });
@@ -134,16 +135,13 @@
         reconcile: data => root.prksOfflineReconcileDeletedPerson(data),
     };
 
-    function terminal(data) {
-        // The Person was created, then merged elsewhere: Diagnostics links the one kept.
-        if (data && data.code === 'PERSON_MERGED') return { conflict: { code: data.code } };
-        return { discard: data && data.code };
-    }
-
     const handler = {
         isResult: isResult,
-        terminal: terminal,
+        /* Kept as a conflict, never dropped: it is the only trace of a Person
+         * the user believes exists, and it must survive a reload. */
+        terminal: data => ({ conflict: { code: String((data && data.code) || 'unknown') } }),
         reconcile: data => root.prksOfflineReconcileCreatedPerson(data),
+        failDependentsOnConflict: true,
     };
 
     Object.assign(root, {

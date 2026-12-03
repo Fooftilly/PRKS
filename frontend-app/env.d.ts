@@ -376,7 +376,11 @@ interface PrksClassicGlobals {
     [key: string]: unknown
   }
   __prksFolderLibraryBrandHomeReset?: boolean
-  prksSync?: { subscribe?: (listener: () => void) => () => void }
+  prksSync?: {
+    subscribe?: (listener: () => void) => () => void
+    store?: { listOperations?: () => Promise<unknown> }
+  }
+  prksRefusedChange?: (op: unknown) => { what: string; why: string }
   prksCreateConceptFlow?: (
     initialName?: string,
     ownerOpts?: {

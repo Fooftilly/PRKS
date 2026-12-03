@@ -306,7 +306,7 @@ async function failurePropagatesThroughAChain() {
 
     const refused = byId.get(create.op_id);
     assert.ok(refused, 'the refused prerequisite is kept while anything still names it');
-    assert.equal(refused.status, 'acknowledged', 'the server has spoken and nothing more is owed');
+    assert.equal(refused.status, 'conflict', 'a refused Person is a decision for the user, never dropped');
     assert.equal(refused.server_result.code, 'INVALID_ENVELOPE', 'and it records WHAT it said');
 
     /* The direct dependent was always handled. The one BEHIND it was not:

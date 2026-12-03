@@ -1,0 +1,56 @@
+import { parseRoute } from '../../routing/route-model'
+
+/** The fields of a durable operation this notice reads. */
+export interface RefusedOperation {
+  readonly op_id: string
+  readonly operation: string
+  readonly entity_id: string
+  readonly status: string
+  readonly payload?: Readonly<Record<string, unknown>> | null
+}
+
+interface Family {
+  readonly create: string
+  readonly remove: string
+  /** Index routes show every refusal of the family. */
+  readonly index: readonly string[]
+  /** Detail route and the param that names its entity. */
+  readonly detail?: readonly [string, string]
+  /** A detail page also shows refused creates placed inside it. */
+  readonly nests?: boolean
+}
+
+const FAMILIES: readonly Family[] = [
+  { create: 'CREATE_FOLDER', remove: 'DELETE_FOLDER', index: ['folders'], detail: ['folder-detail', 'folderId'], nests: true },
+  { create: 'CREATE_PERSON', remove: 'DELETE_PERSON', index: ['people', 'people-role'], detail: ['person', 'personId'] },
+  {
+    create: 'CREATE_PERSON_GROUP',
+    remove: 'DELETE_PERSON_GROUP',
+    index: ['people-groups'],
+    detail: ['person-group-detail', 'groupId'],
+    nests: true,
+  },
+  { create: 'CREATE_PLAYLIST', remove: 'DELETE_PLAYLIST', index: ['playlists'], detail: ['playlist-detail', 'playlistId'] },
+  { create: 'CREATE_TAG', remove: 'DELETE_TAG', index: ['tags'] },
+  { create: 'CREATE_CONCEPT', remove: 'DELETE_CONCEPT', index: ['concepts'], detail: ['concept-detail', 'conceptId'] },
+  { create: 'CREATE_POSITION', remove: 'DELETE_POSITION', index: ['positions'], detail: ['position-detail', 'positionId'] },
+  { create: 'CREATE_ARGUMENT', remove: 'DELETE_ARGUMENT', index: ['arguments'], detail: ['argument-detail', 'argumentId'] },
+]
+
+/**
+ * The refused creates and deletes a page must name: those of the family the
+ * route lists, or of the one entity it shows. Order is the queue's order.
+ */
+export function refusedForRoute(hash: string, operations: readonly RefusedOperation[]): RefusedOperation[] {
+  const route = parseRoute(hash)
+  const family = FAMILIES.find((f) => f.index.includes(route.name) || f.detail?.[0] === route.name)
+  if (!family) return []
+  const params = route.params as Readonly<Record<string, unknown>>
+  const id = family.detail?.[0] === route.name ? String(params[family.detail[1]] ?? '') : null
+  return operations.filter((op) => {
+    if (!op || op.status !== 'conflict') return false
+    if (op.operation !== family.create && op.operation !== family.remove) return false
+    if (id === null || op.entity_id === id) return true
+    return !!family.nests && op.operation === family.create && op.payload?.parent_id === id
+  })
+}

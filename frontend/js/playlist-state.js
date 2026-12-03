@@ -74,6 +74,7 @@
         function (op) {
             return !!op && op.status !== 'acknowledged' && op.status !== 'conflict';
         };
+    const creationAwaitsServer = root.prksDurableCreationAwaitsServer || deletionAwaitsServer;
 
     function pendingDeletions(operations) {
         return new Set(unsettled(operations, 'DELETE_PLAYLIST', null)
@@ -177,7 +178,7 @@
         if (!Array.isArray(rows)) return rows;
         const byId = new Map(rows.map(row => [row && row.id, row]));
         const created = [];
-        pendingCreates(operations).forEach(function (op) {
+        pendingCreates(operations).filter(creationAwaitsServer).forEach(function (op) {
             const row = catalogRowFromOp(op);
             if (!row) return;
             if (!byId.has(row.id)) created.push(row.id);

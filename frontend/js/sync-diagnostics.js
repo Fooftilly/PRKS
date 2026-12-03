@@ -467,6 +467,16 @@
         CONCEPT_CYCLE: 'That would put the concept inside one of its own subconcepts.',
         CONCEPT_IN_USE: 'It is still referenced in research notes, so it cannot be deleted.',
         ENTITY_NOT_FOUND: 'It no longer exists on the server.',
+        INVALID_ENVELOPE: 'The server does not accept one of its values. A name or text may be too long.',
+    });
+
+    /* A code shared by families needs each family's words. */
+    const FAMILY_REFUSALS = Object.freeze({
+        concept: Object.freeze({ PARENT_NOT_FOUND: 'A concept it would go under no longer exists.' }),
+        folder: Object.freeze({
+            PARENT_NOT_FOUND: 'The folder it would go inside no longer exists.',
+            PARENT_CYCLE: 'That would put the folder inside one of its own subfolders.',
+        }),
     });
 
     function conflictDetail(op) {
@@ -481,11 +491,8 @@
         /* Named per code. A group refused because its name is taken and one
          * refused because its parent would make a cycle are different problems
          * with different fixes, and "Needs a decision" is neither of them. */
-        /* A code shared by two families needs the family's words. "The group it
-         * would go inside no longer exists" is actively wrong on a Concept. */
-        if (result.code === 'PARENT_NOT_FOUND' && op.entity_type === 'concept') {
-            return ' A concept it would go under no longer exists.';
-        }
+        const family = FAMILY_REFUSALS[op.entity_type];
+        if (family && family[result.code]) return ' ' + family[result.code];
         if (NAMED_REFUSALS[result.code]) return ' ' + NAMED_REFUSALS[result.code];
         /* An order carries no "current value" to report -- a long playlist's
          * ids would not fit the durable result -- so it says what actually
@@ -630,6 +637,9 @@
             section.appendChild(row);
         }
     }
+
+    /** A refused change in the user's words: what it was, and why it was not saved. */
+    root.prksRefusedChange = op => ({ what: describe(op), why: conflictDetail(op).trim() });
 
     root.prksRenderSyncDiagnostics = async host => {
         let section = host.parentElement.querySelector('[data-sync-diagnostics]');

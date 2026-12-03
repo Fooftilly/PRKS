@@ -32,6 +32,14 @@ class OperationDependencyTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('person merged sync checks passed', proc.stdout)
 
+    def test_refused_create_selftests(self):
+        # #370: a refused create leaves every list, and is named where it belongs.
+        proc = subprocess.run(
+            ['node', str(ROOT / 'tests' / 'browser' / 'run_refused_create_selftest.js')],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('refused create checks passed', proc.stdout)
+
     def test_claim_lease_selftests(self):
         # #1072: without Web Locks a new tab never recovers a live tab's claim.
         proc = subprocess.run(

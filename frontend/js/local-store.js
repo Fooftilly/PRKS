@@ -310,6 +310,11 @@
      * is the same one: nothing on this device is destroyed, and a refusal
      * brings the entity back.
      */
+    /* Creations whose conflict only a discard ends: the entity will never
+     * exist, so nothing may wait on it. Keep in sync with the families'
+     * `failDependentsOnConflict`. */
+    const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON']);
+
     function deletionAwaitsServer(op) {
         return !!op && op.status !== STATUS_ACKNOWLEDGED && op.status !== STATUS_CONFLICT;
     }
@@ -4814,7 +4819,9 @@
          * rather than each deciding for itself what a healthy dependency is.
          */
         function dependencyTerminallyFailed(row) {
-            return !!row && row.status === STATUS_ACKNOWLEDGED && !dependencySucceeded(row);
+            if (!row) return false;
+            if (row.status === STATUS_CONFLICT) return TERMINAL_CREATE_CONFLICTS.indexOf(row.operation) !== -1;
+            return row.status === STATUS_ACKNOWLEDGED && !dependencySucceeded(row);
         }
 
         /**
@@ -5396,6 +5403,9 @@
         PRKS_LOCAL_PERSON_FIELDS: PERSON_FIELDS,
         PRKS_LOCAL_FOLDER_FIELDS: FOLDER_FIELDS,
         prksDurableDeletionAwaitsServer: deletionAwaitsServer,
+        /* A refused creation is no entity: lists and pickers leave it out,
+         * so nothing is filed into it. Diagnostics and the page notice keep it. */
+        prksDurableCreationAwaitsServer: deletionAwaitsServer,
         PRKS_LOCAL_POSITION_FIELDS: POSITION_FIELDS,
         PRKS_LOCAL_ARGUMENT_FIELDS: ARGUMENT_FIELDS,
         PRKS_LOCAL_ARGUMENT_KINDS: ARGUMENT_KINDS,
