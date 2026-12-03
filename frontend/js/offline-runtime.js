@@ -1774,8 +1774,9 @@
          * A Person merged into another: the online merge, or a PERSON_MERGED
          * refusal. The source is gone as a deleted Person is. The target took
          * its credits, groups and names, so its snapshots are dropped, with
-         * every list that shows a credit. Every cached Work and its people
-         * state go too: no cached record names every Work the source credits.
+         * every list that shows a credit. Every cached Work, its people state
+         * and every Group's membership state go too: no cached record names
+         * every Work the source credits or every Group it was in.
          */
         async function reconcileMergedPerson(result) {
             const source = result && result.person_id;
@@ -1788,7 +1789,8 @@
                 ['person', 'person-metadata-state', 'person-group-memberships']
                     .forEach(function (kind) { fenceEntity(kind, id); });
             });
-            ['work', 'work-people-state'].forEach(function (kind) {
+            const kinds = ['work', 'work-people-state', 'person-group-state'];
+            kinds.forEach(function (kind) {
                 raiseKindFloor(kind);
                 ineligibleKinds.add(kind);
             });
@@ -1796,7 +1798,7 @@
             const gone = await reconcileDeletedPerson({ person_id: source });
             const kept = await dropStaleEntities([['person', target], ['person-metadata-state', target],
                 ['person-group-memberships', target]]);
-            const works = await dropStaleKinds(['work', 'work-people-state']);
+            const works = await dropStaleKinds(kinds);
             return await swept && gone && kept && works;
         }
 

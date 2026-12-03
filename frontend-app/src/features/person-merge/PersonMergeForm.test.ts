@@ -110,7 +110,8 @@ describe('Person merge dialog', () => {
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
     const summary = document.querySelector('[data-prks-role="person-merge-summary"]')?.textContent || ''
-    expect(summary).toContain('3 credits on 3 files move to “Immanuel Kant”.')
+    expect(summary).toContain('Credits on 3 files change.')
+    expect(summary).toContain('2 credits move to “Immanuel Kant”.')
     expect(summary).toContain('“Immanuel Kant” keeps its birth date “1724-04-22”; “1724” is dropped.')
     expect(confirm().disabled).toBe(false)
     answers.push({ status: 200, body: MERGED })
@@ -178,5 +179,33 @@ describe('Person merge dialog', () => {
     await pick(TARGET.id)
     expect(document.getElementById('person-merge-error')?.textContent).toBe('That person no longer exists.')
     expect(confirm().disabled).toBe(true)
+  })
+
+  it('keeps the previewed target while the merge runs', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve }))
+    confirm().click()
+    await flush()
+    const search = document.getElementById('person-merge-target-search') as HTMLInputElement
+    search.dispatchEvent(new Event('focus'))
+    search.dispatchEvent(new Event('input'))
+    await flush()
+    expect(document.getElementById('person-merge-target-results')!.classList.contains('hidden')).toBe(true)
+    await pick(TARGET.id)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-prks-role="person-merge-summary"]')).not.toBeNull()
+    answer(new Response(JSON.stringify(MERGED), { status: 200 }))
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true })
+  })
+
+  it('says when the list of people could not be read', async () => {
+    stubs().prksOfflinePeopleFetch = async () => { throw new Error('offline') }
+    await open()
+    expect(document.getElementById('person-merge-error')?.textContent).toContain('Could not load the list of people')
   })
 })

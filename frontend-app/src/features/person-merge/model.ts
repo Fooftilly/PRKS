@@ -61,10 +61,12 @@ export function mergeSummary(preview: PersonMergePreview): string[] {
   const target = quoted(preview.target.name)
   const lines: string[] = []
   const { moved, shared, works } = preview.credits
-  if (moved + shared) {
-    lines.push(`${plural(moved + shared, 'credit', 'credits')} on ${plural(works, 'file', 'files')} move to ${target}.`)
+  if (moved + shared) lines.push(`Credits on ${plural(works, 'file', 'files')} change.`)
+  if (moved) lines.push(`${plural(moved, 'credit moves', 'credits move')} to ${target}.`)
+  if (shared) {
+    lines.push(`${plural(shared, 'credit is', 'credits are')} already held by ${target}, so ${shared === 1
+      ? 'the duplicate is' : 'the duplicates are'} removed.`)
   }
-  if (shared) lines.push(`${plural(shared, 'credit is', 'credits are')} already ${target}’s and stay once.`)
   if (preview.groups.added.length) {
     lines.push(`Groups added: ${preview.groups.added.map((group) => group.name).join(', ')}.`)
   }

@@ -43,7 +43,8 @@ ADD_HANDLER = FamilyHandler(rules.validate, apply, isolation=Isolation.SERIALIZA
 class RoleFiling:
     """The roles of ``CREATE_WORK`` (``fields["roles"]`` from ``canonical_create_payload``).
 
-    ``prepare`` refuses the first role naming a missing Person, in payload
+    ``prepare`` refuses a role naming a merged-away Person with
+    ``PERSON_MERGED``, else the first role naming a missing Person, in payload
     order, with SQLite's ``PERSON_NOT_FOUND``; ``file`` inserts the roles at
     their payload index (construction: no role revision moves) and reports
     each Person whose ``aliases`` revision a promoted credit advanced. A
@@ -56,9 +57,10 @@ class RoleFiling:
         wanted: list[dict[str, Any]] = fields["roles"]
         missing = roles.missing_persons(scope, [role["person_id"] for role in wanted])
         if missing:
-            merged = lifecycle.refusal_if_merged(scope, missing[0], {"work_id": work_id})
-            if merged is not None:
-                return merged
+            for person_id in missing:
+                merged = lifecycle.refusal_if_merged(scope, person_id, {"work_id": work_id})
+                if merged is not None:
+                    return merged
             return 404, {"code": "PERSON_NOT_FOUND", "work_id": work_id, "person_id": missing[0]}
         return {"role_count": len(wanted)}
 

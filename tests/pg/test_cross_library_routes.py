@@ -383,6 +383,11 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
     **_state("persons", "person_id", "person", "", "/metadata-state", "/group-state"),
     "DELETE /api/persons/{person_id}": Case(path={"person_id": "@person"}),
+    "POST /api/persons/{person_id}/merge-preview": Case(path={"person_id": "@person"},
+                                                        body={"target_person_id": "@person2"}),
+    # A token no preview gave: the control is refused before any write.
+    "POST /api/persons/{person_id}/merge": Case(path={"person_id": "@person"}, body={
+        "target_person_id": "@person2", "plan_token": "0" * 64}, ok=(409,)),
     "POST /api/person-groups": Case(body={"name": "Xlib child group", "parent_id": "@group"}),
     **_state("person-groups", "group_id", "group", "", "/sync-state"),
     "DELETE /api/person-groups/{group_id}": Case(path={"group_id": "@group"}),
@@ -645,6 +650,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.owner_id": (404, "folder not found"),
     },
     "POST /api/person-groups": {"body.parent_id": (400, "Parent group not found.")},
+    "POST /api/persons/{person_id}/merge-preview": {"path.person_id": (404, "ENTITY_NOT_FOUND"),
+                                                    "body.target_person_id": (404, "ENTITY_NOT_FOUND")},
+    "POST /api/persons/{person_id}/merge": {"path.person_id": (404, "ENTITY_NOT_FOUND"),
+                                            "body.target_person_id": (404, "ENTITY_NOT_FOUND")},
     "POST /api/person-groups/{group_id}/members": {
         "body.person_id": (400, "Person or group not found."),
         "path.group_id": (400, "Person or group not found."),

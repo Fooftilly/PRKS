@@ -868,6 +868,9 @@ async function mergedPersonDropsWorks() {
     await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
     await cache.putEntity('work-people-state', 'W', { work_id: 'W', scopes: [] });
     await cache.putEntity('person-metadata-state', 'T', { person_id: 'T', fields: {} });
+    // Group G's state from before the merge: S a member, T not.
+    await cache.putEntity('person-group-state', 'G', { group_id: 'G', fields: {},
+        members: [{ person_id: 'S', present: true, revision: 1 }] });
     await later();
     const sweep = cache.deleteEntitiesByKind.bind(cache);
     cache.deleteEntitiesByKind = async kind => (kind === 'work-people-state' ? false : sweep(kind));
@@ -875,7 +878,8 @@ async function mergedPersonDropsWorks() {
         'a failed sweep keeps the refusal queued');
     cache.deleteEntitiesByKind = sweep;
     assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), true);
-    for (const [kind, id] of [['work', 'W'], ['work-people-state', 'W'], ['person-metadata-state', 'T']]) {
+    for (const [kind, id] of [['work', 'W'], ['work-people-state', 'W'], ['person-metadata-state', 'T'],
+        ['person-group-state', 'G']]) {
         assert.equal(await value(cache, kind, id), null, kind + ' ' + id + ' is dropped');
     }
 }

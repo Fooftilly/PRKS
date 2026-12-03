@@ -77,6 +77,7 @@ interface TargetOption {
 const targetRows = ref<TargetOption[]>([])
 
 function renderTargets(): void {
+  if (busy.value) return
   const query = fieldValue(SEARCH_ID).toLowerCase()
   const own = source.value?.id
   targetRows.value = people.value
@@ -116,12 +117,14 @@ async function loadPreview(targetId: string, keepNotice = false): Promise<void> 
 }
 
 function pickTarget(row: TargetOption): void {
+  if (busy.value) return
   setFieldValue(SEARCH_ID, row.label)
   targets.hide()
   void loadPreview(row.key)
 }
 
 function onSearchInput(): void {
+  if (busy.value) return
   clearPreview()
   error.value = ''
   notice.value = ''
@@ -138,6 +141,7 @@ async function onMerge(): Promise<void> {
   const mine = opening
   const owner = opener
   busy.value = true
+  targets.hideNow()
   error.value = ''
   const finished = async (merged: { person_id: string, target_person_id: string }): Promise<void> => {
     await runtime().prksOfflineSettleMergedPerson?.(merged).catch(() => false)
@@ -179,13 +183,13 @@ async function onMerge(): Promise<void> {
   }
 }
 
-async function listPeople(): Promise<PersonMergeRow[]> {
+async function listPeople(): Promise<PersonMergeRow[] | null> {
   try {
     const result = await runtime().prksOfflinePeopleFetch?.()
-    const rows = result && Array.isArray(result.value) ? result.value : []
-    return rows.filter((row) => row && typeof row.id === 'string')
+    if (!result || !Array.isArray(result.value)) return null
+    return result.value.filter((row) => row && typeof row.id === 'string')
   } catch {
-    return []
+    return null
   }
 }
 
@@ -204,7 +208,8 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   targets.hideNow()
   const list = await listPeople()
   if (mine !== opening || !stillOpening()) return
-  people.value = list
+  people.value = list || []
+  if (!list) error.value = 'Could not load the list of people. Close this dialog and try again.'
 }
 
 function focusInitial(): void {

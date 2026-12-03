@@ -667,17 +667,23 @@
             link.textContent = describe(op);
             row.append(link, document.createTextNode(
                 ' · ' + op.entity_id + sizeNote(op) + ' · ' + status(op) + conflictDetail(op) + ' '));
-            /* The old file's route now opens the one it was merged into, and
-             * its editor with it: this row is the only full copy left of what
-             * was typed. Reapplying it to the kept file is not offered yet. */
-            const merged = op.status === 'conflict' && op.server_result &&
-                op.server_result.code === 'WORK_MERGED' ? op.server_result.target_work_id : null;
+            /* The merged entity's route now opens the one it was merged into,
+             * and its editor with it: this row is the only full copy left of
+             * what was typed. Reapplying it to the kept one is not offered yet. */
+            const result = op.status === 'conflict' ? op.server_result : null;
+            const merged = result && result.code === 'WORK_MERGED' && result.target_work_id
+                ? { href: '#/works/' + encodeURIComponent(result.target_work_id), noun: 'file',
+                    role: 'merged-change-target', label: 'Open the file it was merged into' }
+                : result && result.code === 'PERSON_MERGED' && result.target_person_id
+                    ? { href: '#/people/' + encodeURIComponent(result.target_person_id), noun: 'person',
+                        role: 'merged-person-target', label: 'Open the person it was merged into' }
+                    : null;
             if (merged) {
                 row.dataset.prksRole = 'merged-change';
                 const kept = document.createElement('a');
-                kept.href = '#/works/' + encodeURIComponent(merged);
-                kept.dataset.prksRole = 'merged-change-target';
-                kept.textContent = 'Open the file it was merged into';
+                kept.href = merged.href;
+                kept.dataset.prksRole = merged.role;
+                kept.textContent = merged.label;
                 const copy = document.createElement('button');
                 copy.type = 'button';
                 copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
@@ -696,15 +702,6 @@
                 };
                 row.append(kept, document.createTextNode(' '), copy, document.createTextNode(' '));
             }
-            const keptPerson = op.status === 'conflict' && op.server_result &&
-                op.server_result.code === 'PERSON_MERGED' ? op.server_result.target_person_id : null;
-            if (keptPerson) {
-                const kept = document.createElement('a');
-                kept.href = '#/people/' + encodeURIComponent(keptPerson);
-                kept.dataset.prksRole = 'merged-person-target';
-                kept.textContent = 'Open the person it was merged into';
-                row.append(kept, document.createTextNode(' '));
-            }
             if (op.status === 'conflict') {
                 const discard = document.createElement('button');
                 discard.type = 'button';
@@ -715,9 +712,10 @@
                         const confirmed = typeof root.prksConfirmDestructive === 'function' &&
                             await root.prksConfirmDestructive({
                                 title: 'Discard this change?',
-                                message: 'Its file was merged into another one, so the change was not saved. ' +
-                                    'Discarding removes it from this browser for good. Copy its text first ' +
-                                    'if you want to make the change on the file that was kept.',
+                                message: 'Its ' + merged.noun + ' was merged into another one, so the change ' +
+                                    'was not saved. Discarding removes it from this browser for good. Copy its ' +
+                                    'text first if you want to make the change on the ' + merged.noun +
+                                    ' that was kept.',
                                 confirmLabel: 'Discard change',
                             });
                         if (!confirmed) return;

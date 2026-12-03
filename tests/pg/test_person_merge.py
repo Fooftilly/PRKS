@@ -231,8 +231,11 @@ class SyncGateTests(PersonMergeTestCase):
         source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
         self.merge(source, target)
         work_id = "W-" + uuid.uuid4().hex.upper()
+        gone = "P-" + uuid.uuid4().hex.upper()
+        # A merged Person is refused as merged even after a Person that never existed.
         answer = self.run_command(lambda scope: RoleFiling().prepare(scope, work_id, {"roles": [
-            {"person_id": source, "role_type": "Author", "credit_name": ""}]}))
+            {"person_id": gone, "role_type": "Author", "credit_name": ""},
+            {"person_id": source, "role_type": "Editor", "credit_name": ""}]}))
         self.assertEqual(answer, (409, {"code": "PERSON_MERGED", "work_id": work_id, "person_id": source,
                                         "target_person_id": target}))
 

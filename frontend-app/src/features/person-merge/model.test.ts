@@ -23,6 +23,12 @@ describe('Person merge model', () => {
   })
 
   it('tells two Persons apart by aliases and roles, else by id', () => {
+    expect(mergeSummary({ ...preview, credits: { moved: 2, shared: 1, works: 2 }, fields: { filled: [], dropped: [] },
+      drafts: 0 }).slice(0, 3)).toEqual([
+      'Credits on 2 files change.',
+      '2 credits move to (no name).',
+      '1 credit is already held by (no name), so the duplicate is removed.',
+    ])
     expect(personDetail({ id: 'P-1', aliases: 'A. Lee', assigned_roles: ['Author', 'Editor'] }))
       .toBe('Aliases: A. Lee · Roles: Author, Editor')
     expect(personDetail({ id: 'P-1' })).toBe('P-1')
