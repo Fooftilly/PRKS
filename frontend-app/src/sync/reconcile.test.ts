@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   acknowledgeEditBase,
+  advanceEditBase,
   newerEditBase,
   adoptFresh,
   applyOwnerAck,
@@ -406,6 +407,26 @@ describe('edit-session bases', () => {
       base: pinned,
       unknown: [],
     })
+  })
+
+  it('advances the pin to the edits this session queued', () => {
+    const pinned = {
+      name: { value: 'A', revision: 3 },
+      about: { value: 'x', revision: 1, pending: 'y', pendingOp: 'op-y' },
+      image_url: { value: 'u', revision: 2, pending: 'v', pendingOp: 'op-v' },
+      aliases: null,
+    }
+    const next = advanceEditBase(pinned, { name: 'B', about: 'z', image_url: 'u', aliases: 'q' }, [
+      { field: 'name', value: 'B', baseRevision: 3, opId: 'op-b' },
+      { field: 'about', value: 'z', baseRevision: 4, opId: 'op-z' },
+    ])
+    expect(next).toEqual({
+      name: { value: 'A', revision: 3, pending: 'B', pendingOp: 'op-b' },
+      about: { value: 'y', revision: 4, pending: 'z', pendingOp: 'op-z' },
+      image_url: { value: 'u', revision: 2 },
+      aliases: null,
+    })
+    expect(pinned.name).toEqual({ value: 'A', revision: 3 })
   })
 
   it('refuses a changed field whose base is unknown, but not an untouched one', () => {

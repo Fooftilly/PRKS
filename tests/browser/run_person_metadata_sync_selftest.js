@@ -341,7 +341,11 @@ async function saveOpened(store, editor, typed) {
         throw Object.assign(new Error('changed elsewhere'), { code: 'changed_elsewhere' });
     }
     if (Object.keys(edits.changes).length) {
-        await store.savePersonMetadataFields(editor.personId, edits.changes, edits.base);
+        const written = await store.savePersonMetadataFields(editor.personId, edits.changes, edits.base);
+        editor.pinned = reconcile.advanceEditBase(editor.pinned, edits.changes, written.map(op => ({
+            field: op.payload.field, value: op.payload.value, baseRevision: op.base_revision, opId: op.op_id,
+        })));
+        editor.shown = Object.assign({}, editor.shown, edits.changes);
     }
     return edits.changes;
 }
@@ -497,6 +501,31 @@ async function aLaterSaveKeepsTheBaseItOpenedOn() {
     const fromB = (await fieldRows(store, 'P-1', 'about')).find(r => r.status !== 'acknowledged');
     assert.equal(fromB.base_revision, 3,
         'B is measured against the revision it opened on, so the server refuses it as a conflict');
+}
+
+/* The editor stays open after a partial save (a group change failed). Its
+ * next Save replaces its own queued edit, or builds on it once acknowledged. */
+async function anOpenEditorReplacesItsOwnEarlierSave() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
+    stubCaches(cached, { about: 3 });
+    const editor = await openEditor(store, 'P-1', cached);
+    await saveOpened(store, editor, { about: 'First' });
+    await saveOpened(store, editor, { about: 'Second' });
+    let rows = await fieldRows(store, 'P-1', 'about');
+    assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [['Second', 3]],
+        'the session replaces its own unsent edit');
+
+    await store.updateOperationSyncState(rows[0].op_id, { status: 'acknowledged', server_revision: 4 });
+    await saveOpened(store, editor, { about: 'Third' });
+    rows = (await fieldRows(store, 'P-1', 'about')).filter(r => r.status !== 'acknowledged');
+    assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [['Third', 4]],
+        'after its acknowledgement the next edit is measured from it');
+
+    await saveOpened(store, editor, { about: 'Server' });
+    rows = (await fieldRows(store, 'P-1', 'about')).filter(r => r.status !== 'acknowledged');
+    assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [['Server', 4]],
+        'returning to the opened value is a real change once an edit reached the server');
 }
 
 async function anotherTabsUnsentEditIsNeverReplaced() {
@@ -677,6 +706,7 @@ async function main() {
     await oneBusyFieldNeverRefusesTheForm();
     await aPendingCreationIsTheBaseForItsOwnEdits();
     await aLaterSaveKeepsTheBaseItOpenedOn();
+    await anOpenEditorReplacesItsOwnEarlierSave();
     await anotherTabsUnsentEditIsNeverReplaced();
     await aFieldChangedBeforeThePinIsUnknown();
     await anOlderSessionCannotCommitAFieldDuringTheRead();

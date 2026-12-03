@@ -5,6 +5,7 @@
  */
 export {
   acknowledgeEditBase,
+  advanceEditBase,
   adoptFresh,
   applyOwnerAck,
   carryObservation,

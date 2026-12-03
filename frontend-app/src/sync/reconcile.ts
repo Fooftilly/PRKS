@@ -524,6 +524,48 @@ export interface PinnedEdits {
   unknown: string[]
 }
 
+/** One operation this edit session queued for a field. */
+export interface SessionWrite {
+  field: string
+  value: string
+  baseRevision: number
+  opId: string
+}
+
+/**
+ * The pin after this session saved `changes` and queued `writes`. Each written
+ * field now shows its queued value as this session's own unsent edit, so the
+ * next Save of the same session replaces it instead of refusing it as another
+ * session's. A change that queued nothing returned the field to its base.
+ */
+export function advanceEditBase(
+  pinned: PinnedBase,
+  changes: Readonly<Record<string, string>>,
+  writes: readonly SessionWrite[],
+): PinnedBase {
+  const next: PinnedBase = { ...pinned }
+  for (const field of Object.keys(changes)) {
+    const entry = pinned[field]
+    const write = writes.find((w) => w.field === field)
+    if (!isFieldBase(entry)) {
+      next[field] = null
+    } else if (!write) {
+      next[field] = changes[field] === entry.value ? { value: entry.value, revision: entry.revision } : null
+    } else {
+      // A write measured against the acknowledged shown edit is based on that edit's value.
+      const value = write.baseRevision === entry.revision ? entry.value
+        : typeof entry.pending === 'string' ? entry.pending : null
+      next[field] = value === null || !isRevision(write.baseRevision)
+        ? null
+        : {
+            value, revision: write.baseRevision, pendingOp: write.opId,
+            ...(write.value === value ? {} : { pending: write.value }),
+          }
+    }
+  }
+  return next
+}
+
 /**
  * The fields this session changed, each measured against its pinned base. A
  * changed field whose base is unknown is listed in `unknown` and must not be

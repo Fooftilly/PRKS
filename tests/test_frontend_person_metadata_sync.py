@@ -185,6 +185,17 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         self.assertNotIn('prksAcknowledgedPersonBase(', save)
         self.assertNotIn('prksPinPersonProfileEditBase(', save)
 
+    def test_a_save_advances_the_pin_to_its_own_writes(self):
+        """The editor stays open when a group change fails. Its next Save
+        must replace its own queued edit, not refuse it as another tab's."""
+        save = self.save_body()
+        self.assertIn('prksSyncReconcile.advanceEditBase(pinned, edits.changes', save)
+        self.assertIn('pin.base = Promise.resolve(advanced)', save)
+        people = (FRONTEND / 'components' / 'people.js').read_text()
+        at = people.index('function prksPersonProfileSaveMessage(')
+        message = people[at: people.index('\n}', at)]
+        self.assertIn("code === 'pending_elsewhere'", message)
+
     def test_group_membership_stayed_out_of_the_profile_vocabulary(self):
         """A membership is a relationship, not a profile scalar.
 

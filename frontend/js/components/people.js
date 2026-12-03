@@ -873,6 +873,10 @@ function prksPersonEditSessionStill(ctx, personId, session) {
 function prksPersonProfileSaveMessage(error) {
     const code = error && error.prksLocalStoreCode;
     if (code === 'scope_busy') return 'One of these fields is syncing or needs a decision. Try again shortly.';
+    if (code === 'pending_elsewhere') {
+        return 'This profile has an unsaved change from another tab on this device. '
+            + 'Copy your changes, then cancel and edit it again to see the current version.';
+    }
     if (code === 'dependency_failed') {
         return 'This person could not be created on PRKS, so their profile cannot be edited. Discard that creation in Sync Diagnostics.';
     }
@@ -981,7 +985,16 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
         };
     }
     const stillOwned = () => prksPersonProfileWriteStillOwned(ctx, personId, session);
-    await prksSavePersonFieldsDurably(personId, edits.changes, edits.base, stillOwned);
+    const written = await prksSavePersonFieldsDurably(personId, edits.changes, edits.base, stillOwned);
+    if (!stillOwned()) return { ok: true, skipped: true, message: '' };
+    /* The editor stays open when a later step fails, and its next Save must
+     * replace these edits rather than refuse them as edits from another session. */
+    const advanced = window.prksSyncReconcile.advanceEditBase(pinned, edits.changes,
+        (Array.isArray(written) ? written : []).map(op => ({
+            field: op.payload.field, value: op.payload.value, baseRevision: op.base_revision, opId: op.op_id,
+        })));
+    pin.shown = Object.assign({}, pin.shown, edits.changes);
+    pin.base = Promise.resolve(advanced);
     return { ok: true, message: '' };
 }
 
