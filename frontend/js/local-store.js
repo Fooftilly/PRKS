@@ -315,6 +315,12 @@
      * `failDependentsOnConflict`. */
     const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON']);
 
+    /* An unsent or refused row changed nothing on the server, so a delete
+     * of an entity made only of such rows folds it away locally. */
+    function neverApplied(row) {
+        return (row.status === STATUS_PENDING && !row.attempt_count) || row.status === STATUS_CONFLICT;
+    }
+
     function deletionAwaitsServer(op) {
         return !!op && op.status !== STATUS_ACKNOWLEDGED && op.status !== STATUS_CONFLICT;
     }
@@ -2469,7 +2475,7 @@
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_PERSON');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
+                    if (creation && mine.every(neverApplied)) {
                         for (const row of mine) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
@@ -2951,7 +2957,7 @@
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_FOLDER');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
+                    if (creation && mine.every(neverApplied)) {
                         for (const row of mine) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
@@ -3852,8 +3858,7 @@
                         r.depends_on.indexOf(row.op_id) !== -1);
                     const creation = mine.find(r => r.operation === 'CREATE_ARGUMENT' &&
                         r.entity_id === argumentId);
-                    if (creation && neverSent(creation) &&
-                        mine.every(r => neverSent(r) && !hasExternalDependent(r))) {
+                    if (creation && mine.every(r => neverApplied(r) && !hasExternalDependent(r))) {
                         for (const row of mine) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }

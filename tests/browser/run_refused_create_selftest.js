@@ -96,6 +96,34 @@ async function aRefusedPersonIsKept() {
     });
 }
 
+async function aRefusedCreateCanBeDeleted() {
+    const DELETABLE = [
+        ['person', s => s.createPerson({ first_name: 'Jane', last_name: 'Doe' }), (s, id) => s.deletePerson(id)],
+        ['folder', s => s.createFolder({ title: 'Synthetic' }), (s, id) => s.deleteFolder(id)],
+        ['argument', s => s.createArgument({ name: 'A', kind: 'argument', main_text: '', sources: [], targets: [] }),
+            (s, id) => s.deleteArgument(id)],
+    ];
+    for (const [family, create, remove] of DELETABLE) {
+        await check(family + ': deleting a refused create removes it, with nothing sent', async () => {
+            const store = newStore();
+            const op = await create(store);
+            await store.updateOperationSyncState(op.op_id,
+                { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+            assert.equal(await remove(store, op.entity_id), null);
+            assert.deepEqual(await store.listOperations(), []);
+        });
+    }
+
+    await check('a sent create is still deleted on the server', async () => {
+        const store = newStore();
+        const op = await store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+        await store.updateOperationSyncState(op.op_id, { status: 'syncing', attempt_count: 1 });
+        const removal = await store.deletePerson(op.entity_id);
+        assert.equal(removal.operation, 'DELETE_PERSON');
+        assert.deepEqual(removal.depends_on, [op.op_id]);
+    });
+}
+
 async function everyRefusalIsNamed() {
     const reason = (entity_type, operation, code) => globalThis.prksRefusedChange({ operation, entity_type,
         entity_id: 'X-1', payload: { title: 'Synthetic', name: 'Synthetic' }, status: 'conflict',
@@ -119,6 +147,7 @@ async function everyRefusalIsNamed() {
 async function main() {
     await refusedCreatesLeaveEveryList();
     await aRefusedPersonIsKept();
+    await aRefusedCreateCanBeDeleted();
     await everyRefusalIsNamed();
     process.stdout.write('All ' + checks + ' refused create checks passed\n');
 }
