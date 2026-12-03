@@ -717,8 +717,16 @@
 
     /* Python's str.isspace set, which differs from JavaScript's \s. */
     const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
-    const PY_STRIP = new RegExp('^[' + PY_SPACE + ']+|[' + PY_SPACE + ']+$', 'g');
+    const PY_SPACE_CHAR = new RegExp('[' + PY_SPACE + ']');
     const PY_SPACES = new RegExp('[' + PY_SPACE + ']+');
+    /* An end-anchored regex rescans an inner run of spaces from every start. */
+    function pyStrip(text) {
+        let start = 0;
+        let end = text.length;
+        while (start < end && PY_SPACE_CHAR.test(text[start])) start += 1;
+        while (end > start && PY_SPACE_CHAR.test(text[end - 1])) end -= 1;
+        return text.slice(start, end);
+    }
     const RESEARCH_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 
     /* The server's text rules (tests/test_field_limits.py runs both on the same
@@ -758,7 +766,7 @@
 
     function serverReading(value, read) {
         const text = String(value);
-        if (read === 'strip') return text.replace(PY_STRIP, '');
+        if (read === 'strip') return pyStrip(text);
         if (read === 'raw') return text;
         const spaced = read === 'nfc-words' ? text.normalize('NFC') : text;
         return spaced.split(PY_SPACES).filter(Boolean).join(' ');
@@ -1128,7 +1136,7 @@
     const PY_REFUSED = new RegExp('[' + PY_SPACE + '\\x00-\\x1f\\x7f#]');
 
     function portraitUrlAccepted(value) {
-        const text = String(value).replace(PY_STRIP, '');
+        const text = pyStrip(String(value));
         if (!text) return true;
         if (PY_REFUSED.test(text)) return false;
         const lower = text.toLowerCase();
@@ -1162,7 +1170,8 @@
             : ipv6Value(bracketed) === null)) return false;
         host = host.toLowerCase();
         if (!host || host.indexOf('%') !== -1) return false;
-        if (port && (!/^[0-9]+$/.test(port) || Number(port) !== (https ? 443 : 80))) return false;
+        /* Python's int() refuses more than 4300 digits. */
+        if (port && (port.length > 4300 || !/^[0-9]+$/.test(port) || Number(port) !== (https ? 443 : 80))) return false;
         const v4 = ipv4Value(host);
         if (v4 !== null) return publicUnicast(v4, 32);
         const v6 = ipv6Value(host);

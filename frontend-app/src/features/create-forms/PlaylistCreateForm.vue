@@ -13,6 +13,7 @@ import {
 } from './submit'
 import { createSubmitKeyHandler, focusField } from './keyboard'
 
+const TITLE_REQUIRED = 'Playlist title is required.'
 const playlistError = ref('')
 const descriptionError = ref<string | null>(null)
 // A failed create is not a Title problem, so it is shown for the form.
@@ -46,7 +47,9 @@ function resetFields(): void {
 }
 
 function checkTitle(): void {
-  playlistError.value = serverRuleRefusal('CREATE_PLAYLIST', { title: fieldValue('playlist-title').trim() }) ?? ''
+  const title = fieldValue('playlist-title').trim()
+  if (!title && playlistError.value === TITLE_REQUIRED) return
+  playlistError.value = serverRuleRefusal('CREATE_PLAYLIST', { title }) ?? ''
 }
 
 function checkDescription(): void {
@@ -59,7 +62,7 @@ async function onSave(): Promise<void> {
   // A new attempt replaces the last failure, whatever this one finds.
   saveError.value = ''
   if (!title) {
-    playlistError.value = 'Playlist title is required.'
+    playlistError.value = TITLE_REQUIRED
     return
   }
   checkTitle()

@@ -165,6 +165,15 @@ function releaseSave(): void {
 }
 
 function onSave(): void {
+  applyChrome()
+  if (folderError.value) {
+    focusField('folder-title')
+    return
+  }
+  if (descriptionError.value) {
+    focusField('folder-description')
+    return
+  }
   if (parentNotPicked()) {
     parentError.value = PARENT_NOT_PICKED
     focusField('folder-parent-search')

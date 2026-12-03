@@ -71,6 +71,7 @@ URLS += [
     'https://a\u3002\u3002b/a', 'https://\U0002f868.example/a', 'https://\U0002f9bf.example/a',
     '\ufeffhttps://example.org/a', 'https://example.org/a\ufeff', '\x85https://example.org/a',
     'https://example.org/a\x85', '\u3000https://example.org/a\u2028', 'https://exa\u200ample.org/a',
+    'https://example.org:' + '0' * 4297 + '443/a', 'https://example.org:' + '0' * 4298 + '443/a',
 ]
 
 
@@ -79,7 +80,10 @@ def store_answers(urls):
                           cwd=ROOT, capture_output=True, text=True, timeout=120)
     if proc.returncode != 0:
         raise AssertionError(proc.stdout + proc.stderr)
-    return json.loads(proc.stdout)
+    answers = json.loads(proc.stdout)
+    if len(answers['accepted']) != len(urls):
+        raise AssertionError('%d answers for %d URLs' % (len(answers['accepted']), len(urls)))
+    return answers
 
 
 def server_accepts(url):

@@ -151,7 +151,8 @@ function onParentBlur(): void {
     blurTimer = null
     hideParent()
   }, 200)
-  parentError.value = parentNotPicked() ? PARENT_NOT_PICKED : null
+  if (parentNotPicked()) parentError.value = PARENT_NOT_PICKED
+  else parentError.value = parentCreateName ? serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName.trim() }) : null
 }
 
 function pickParent(row: ParentRow): void {
