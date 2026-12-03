@@ -128,6 +128,43 @@ async function aRefusedCreateCanBeDeleted() {
         });
     }
 
+    await check('deleting a refused folder refuses the child create that waits on it', async () => {
+        const store = newStore();
+        const parent = await store.createFolder({ title: 'Parent' });
+        const child = await store.createFolder({ title: 'Child', parent_id: parent.entity_id });
+        // Deleted before the runtime marks the child: the dependent walk is a separate transaction.
+        await store.updateOperationSyncState(parent.op_id,
+            { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+        assert.equal(await store.deleteFolder(parent.entity_id), null);
+        const rows = await store.listOperations();
+        assert.deepEqual(rows.map(row => [row.op_id, row.status, row.server_result.code]),
+            [[child.op_id, 'conflict', 'DEPENDENCY_FAILED']]);
+    });
+
+    await check('a refused Argument that another Argument responds to can be deleted', async () => {
+        const store = newStore();
+        const target = await store.createArgument({ name: 'A', kind: 'argument', main_text: '', sources: [], targets: [] });
+        const response = await store.createArgument({ name: 'B', kind: 'argument', main_text: '', sources: [],
+            targets: [{ type: 'argument', id: target.entity_id, verdict_id: 'opposes' }] });
+        await store.updateOperationSyncState(target.op_id,
+            { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+        await store.markDependentsFailed(target.op_id);
+        assert.equal(await store.deleteArgument(target.entity_id), null);
+        const rows = await store.listOperations();
+        assert.deepEqual(rows.map(row => [row.op_id, row.status, row.server_result.code]),
+            [[response.op_id, 'conflict', 'DEPENDENCY_FAILED']]);
+    });
+
+    await check('an unsent folder that a child create waits on is deleted on the server', async () => {
+        const store = newStore();
+        const parent = await store.createFolder({ title: 'Parent' });
+        const child = await store.createFolder({ title: 'Child', parent_id: parent.entity_id });
+        const removal = await store.deleteFolder(parent.entity_id);
+        assert.equal(removal.operation, 'DELETE_FOLDER');
+        assert.deepEqual(removal.depends_on, [parent.op_id]);
+        assert.equal((await store.getOperation(child.op_id)).status, 'pending');
+    });
+
     await check('a sent create is still deleted on the server', async () => {
         const store = newStore();
         const op = await store.createPerson({ first_name: 'Jane', last_name: 'Doe' });

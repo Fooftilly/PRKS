@@ -321,6 +321,20 @@
         return (row.status === STATUS_PENDING && !row.attempt_count) || row.status === STATUS_CONFLICT;
     }
 
+    function awaitedOutside(rows, mine, row) {
+        return rows.some(r => r.status !== STATUS_ACKNOWLEDGED &&
+            !mine.some(m => m.op_id === r.op_id) &&
+            Array.isArray(r.depends_on) && r.depends_on.indexOf(row.op_id) !== -1);
+    }
+
+    /* A refused creation is doomed with everything that waits on it, so a
+     * fold may remove it. An unsent one is not: its dependents still expect
+     * it to be sent. */
+    function foldable(rows, mine, creation) {
+        return !!creation && mine.every(neverApplied) &&
+            (creation.status === STATUS_CONFLICT || !mine.some(r => awaitedOutside(rows, mine, r)));
+    }
+
     function deletionAwaitsServer(op) {
         return !!op && op.status !== STATUS_ACKNOWLEDGED && op.status !== STATUS_CONFLICT;
     }
@@ -2463,6 +2477,27 @@
          *
          * A Person created on this device and never sent folds away entirely.
          */
+        /* What waits on a removed row can never be sent, so it becomes a
+         * refusal in the same transaction. */
+        async function foldAway(request, rows, mine) {
+            const removed = new Set(mine.map(r => r.op_id));
+            const marked = new Set();
+            for (const row of mine) {
+                for (const doomed of unresolvedDependentClosure(rows, row.op_id)) {
+                    if (removed.has(doomed.op_id) || marked.has(doomed.op_id) ||
+                        doomed.status === STATUS_CONFLICT) continue;
+                    marked.add(doomed.op_id);
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign({}, doomed, {
+                        status: STATUS_CONFLICT, last_error: null,
+                        server_result: { code: DEPENDENCY_FAILED },
+                    })));
+                }
+            }
+            for (const row of mine) {
+                await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+            }
+        }
+
         function deletePerson(personId) {
             if (!isNonBlankString(personId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid person.'));
@@ -2475,10 +2510,8 @@
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_PERSON');
-                    if (creation && mine.every(neverApplied)) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        await foldAway(request, rows, mine);
                         setResult(null);
                         return;
                     }
@@ -2957,10 +2990,8 @@
                     if (already) { setResult(already); return; }
                     const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_FOLDER');
-                    if (creation && mine.every(neverApplied)) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        await foldAway(request, rows, mine);
                         setResult(null);
                         return;
                     }
@@ -3851,17 +3882,11 @@
                      * a live ordering barrier, not depends_on: deleting the
                      * Argument supersedes its unsent source selection, so the
                      * source can be cancelled and the Work delete released. */
-                    const hasExternalDependent = row => rows.some(r =>
-                        r.status !== STATUS_ACKNOWLEDGED &&
-                        !mine.some(m => m.op_id === r.op_id) &&
-                        Array.isArray(r.depends_on) &&
-                        r.depends_on.indexOf(row.op_id) !== -1);
+                    const hasExternalDependent = row => awaitedOutside(rows, mine, row);
                     const creation = mine.find(r => r.operation === 'CREATE_ARGUMENT' &&
                         r.entity_id === argumentId);
-                    if (creation && mine.every(r => neverApplied(r) && !hasExternalDependent(r))) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        await foldAway(request, rows, mine);
                         setResult(null);
                         return;
                     }
