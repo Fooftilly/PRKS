@@ -247,7 +247,7 @@ describe('create form host', () => {
     expect(alerts).toEqual([])
   })
 
-  it('measures the trimmed value each form submits against the server limits', async () => {
+  it('checks the trimmed value of each draft against the server limits', async () => {
     install()
     new Function(localStoreSource)()
     const w = stubs()
