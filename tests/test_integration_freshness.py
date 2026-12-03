@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import yaml
 
@@ -215,7 +218,7 @@ class CheckTests(unittest.TestCase):
         self._write("backend/api/works.py", "x = 2\n")
         self.t1 = self._commit()
         self.repo = Repo(self.root)
-        self.repo.refresh = lambda: None  # type: ignore[method-assign]
+        self.repo.refresh = lambda tip: None  # type: ignore[method-assign]
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -286,7 +289,8 @@ class CheckTests(unittest.TestCase):
         fresh.check(client, self.repo, None, "")
         fresh.check(client, self.repo, None, "")
         self.assertEqual(len(client.statuses), 1)
-        self.assertTrue(client.statuses[0][1]["description"].endswith(f" [{self.t0[:7]}..{self.t1[:7]}]"))
+        self.assertTrue(client.statuses[0][1]["description"].endswith(
+            f" [{self.t0[:7]}..{self.t1[:7]}/{self.t1[:7]}]"))
         self.assertLessEqual(len(client.statuses[0][1]["description"]), 140)
         self._write("tests/test_a.py", "x = 3\n")
         client.tips = [self._commit()]
@@ -330,11 +334,87 @@ class CheckTests(unittest.TestCase):
         fresh.check(client, self.repo, None, "")
         self.assertEqual([body["state"] for _, body in client.statuses], ["error", "success"])
 
+    def _merge(self, base: str, change: str) -> tuple[str, str]:
+        """A pull request head off ``base`` that changes ``change``, and GitHub's merge of it into master."""
+        _git(self.root, "checkout", "-q", "--detach", base)
+        self._write(change, "pr = 1\n")
+        head = self._commit()
+        _git(self.root, "checkout", "-q", "master")
+        tree = _git(self.root, "rev-parse", "master^{tree}")
+        merge = _git(self.root, "commit-tree", tree, "-p", "master", "-p", head, "-m", "merge")
+        return head, merge
+
+    def _real_pr(self, base: str, head: str, number: int = 7) -> dict[str, Any]:
+        return {"number": number, "state": "open", "base": {"ref": "master", "sha": base}, "head": {"sha": head}}
+
+    def test_the_tested_merge_is_the_baseline(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        files = {7: [{"filename": "backend/api/folders.py"}]}
+        stale = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, files)
+        fresh.check(stale, self.repo, [7], "")
+        self.assertEqual(stale.statuses[0][1]["state"], "failure")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)}, files)
+        fresh.check(client, self.repo, [7], "", tested={7: merge})
+        self.assertEqual(client.statuses[0][1]["state"], "success")
+        self.assertIn(f"[{self.t1[:7]}..{self.t1[:7]}/", client.statuses[0][1]["description"])
+
+    def test_a_merge_of_another_head_is_no_evidence(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        other = dict(self._real_pr(self.t0, head), head={"sha": "e" * 40})
+        client = FakeClient([self.t1], {7: other}, {7: [{"filename": "backend/api/folders.py"}]})
+        fresh.check(client, self.repo, [7], "", tested={7: merge})
+        self.assertIn(f"[{self.t0[:7]}..", client.statuses[0][1]["description"])
+
+    def test_later_runs_reuse_the_recorded_tested_base(self):
+        head, merge = self._merge(self.t0, "backend/api/folders.py")
+        client = FakeClient([self.t1], {7: self._real_pr(self.t0, head)},
+                            {7: [{"filename": "backend/api/folders.py"}]}, {"backend/api/folders.py": "x = 1\n"})
+        fresh.check(client, self.repo, [7], "", tested={7: merge})
+        self._write("tests/test_a.py", "x = 3\n")
+        client.tips = [self._commit()]
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual([body["state"] for _, body in client.statuses], ["success", "success"])
+        self.assertIn(f"[{self.t1[:7]}..", client.statuses[1][1]["description"])
+
+    def test_a_new_classifier_revision_judges_again(self):
+        client = FakeClient([self.t1], {7: self._pr(self.t0)}, {7: [{"filename": "backend/api/folders.py"}]})
+        fresh.check(client, self.repo, None, "")
+        fresh.check(client, self.repo, None, "")
+        self.repo.revision = lambda: "c" * 40  # type: ignore[method-assign]
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 2)
+        self.assertTrue(client.statuses[1][1]["description"].endswith("/ccccccc]"))
+
+    def test_an_unknown_classifier_revision_is_never_reused(self):
+        self.repo.revision = lambda: ""  # type: ignore[method-assign]
+        client = FakeClient([self.t1], {7: self._pr(self.t0)}, {7: [{"filename": "backend/api/folders.py"}]})
+        fresh.check(client, self.repo, None, "")
+        fresh.check(client, self.repo, None, "")
+        self.assertEqual(len(client.statuses), 2)
+
     def test_closed_or_other_base_is_left_alone(self):
         other = dict(self._pr(self.t0), base={"ref": "release", "sha": self.t0})
         client = FakeClient([self.t1], {7: other}, {7: []})
         fresh.check(client, self.repo, [7], "")
         self.assertEqual(client.statuses, [])
+
+
+class EventMergeTests(unittest.TestCase):
+    def _merge(self, event_name: str, action: str, sha: str = "a" * 40) -> dict[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps({"action": action, "number": 12}), encoding="utf-8")
+            env = {"GITHUB_EVENT_NAME": event_name, "GITHUB_EVENT_PATH": str(path), "GITHUB_SHA": sha}
+            with mock.patch.dict(os.environ, env):
+                return fresh.event_merge()
+
+    def test_only_events_that_start_the_gates_give_evidence(self):
+        for action in ("opened", "reopened", "synchronize"):
+            with self.subTest(action=action):
+                self.assertEqual(self._merge("pull_request", action), {12: "a" * 40})
+        self.assertEqual(self._merge("pull_request", "edited"), {})
+        self.assertEqual(self._merge("push", "synchronize"), {})
+        self.assertEqual(self._merge("pull_request", "synchronize", "main"), {})
 
 
 class WorkflowTests(unittest.TestCase):
@@ -363,7 +443,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("workflow_dispatch", triggers)
 
     def test_one_queue_checks_every_pull_request(self):
-        self.assertEqual(self.flow["concurrency"], {"group": "integration-freshness", "cancel-in-progress": False})
+        self.assertNotIn("concurrency", self.flow)
+        self.assertEqual(self.flow["jobs"]["freshness"]["concurrency"],
+                         {"group": "integration-freshness", "cancel-in-progress": False})
         run = self.flow["jobs"]["freshness"]["steps"][-1]["run"]
         self.assertIn("python3 scripts/ci/integration_freshness.py --all", run)
         self.assertNotIn("--pr", run)

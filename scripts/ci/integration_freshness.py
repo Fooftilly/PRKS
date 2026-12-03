@@ -1,7 +1,10 @@
 """Set the ``Integration freshness`` commit status of open pull requests.
 
-A pull request's checks ran on its merge with ``pull_request.base.sha``, the
-master commit at its last update. When master has moved since, this module
+A pull request's checks ran on GitHub's merge of its head into master, and
+that merge's first parent is the master they tested. The run of a pull
+request event reads it from the merge (``GITHUB_SHA``); each status records
+it, so later runs reuse it. Without that evidence the older
+``pull_request.base.sha`` stands in. When master has moved since, this module
 compares master's newer changes with the pull request's own changes. The
 status fails, naming the path and the rule, when
 
@@ -28,6 +31,7 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
+import json
 import os
 import posixpath
 import re
@@ -77,6 +81,10 @@ CODE_SUFFIXES = (".py", ".ts", ".js", ".mjs", ".vue")
 MAX_PR_FILES = 3000
 MAX_FETCHED = 200
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
+# " [tested base..master tip/classifier revision]", each abbreviated to 7.
+_STAMP = re.compile(r" \[([0-9a-f]{7})\.\.([0-9a-f]{7})/([0-9a-f]{7})\]\Z")
+# Pull request events whose runs also start the required gates.
+_TESTED_ACTIONS = ("opened", "reopened", "synchronize")
 _JS_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}/[^'"]+)['"]""")
 _JS_SUFFIXES = ("", ".ts", ".js", ".mjs", ".vue", "/index.ts", "/index.js")
 
@@ -235,9 +243,10 @@ class Repo:
             return None
         return None if result.returncode else result.stdout
 
-    def refresh(self) -> None:
-        """Fetch master, so a tip newer than the checkout can be diffed."""
-        self._git("fetch", "--no-tags", "--quiet", "origin", BRANCH)
+    def refresh(self, tip: str) -> None:
+        """Fetch master when ``tip`` is newer than the checkout."""
+        if self._git("cat-file", "-e", f"{tip}^{{commit}}") is None:
+            self._git("fetch", "--no-tags", "--quiet", "origin", BRANCH)
 
     def changed(self, base: str, head: str) -> list[str] | None:
         if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
@@ -256,6 +265,31 @@ class Repo:
     def files(self, sha: str) -> set[str] | None:
         out = self._git("ls-tree", "-r", "--name-only", "-z", sha)
         return {os.fsdecode(part) for part in out.split(b"\0") if part} if out is not None else None
+
+    def revision(self) -> str:
+        """The checked-out commit, whose classifier this run executes."""
+        out = self._git("rev-parse", "HEAD")
+        sha = out.decode("ascii", "replace").strip() if out is not None else ""
+        return sha if _SHA.fullmatch(sha) else ""
+
+    def parents(self, sha: str) -> list[str] | None:
+        if not _SHA.fullmatch(sha):
+            return None
+        if self._git("cat-file", "-e", f"{sha}^{{commit}}") is None:
+            self._git("fetch", "--no-tags", "--quiet", "origin", sha)
+        out = self._git("cat-file", "-p", sha)
+        if out is None:
+            return None
+        return [line.split()[1].decode("ascii", "replace")
+                for line in out.splitlines() if line.startswith(b"parent ")]
+
+    def master_commit(self, prefix: str, tip: str) -> str | None:
+        """The master commit that ``prefix`` abbreviates, if exactly one does."""
+        out = self._git("rev-parse", "--verify", "--quiet", f"{prefix}^{{commit}}")
+        sha = out.decode("ascii", "replace").strip() if out is not None else ""
+        if not _SHA.fullmatch(sha) or self._git("merge-base", "--is-ancestor", sha, tip) is None:
+            return None
+        return sha
 
 
 def pr_files(client: Client, number: int) -> list[dict[str, Any]] | None:
@@ -278,8 +312,27 @@ def pr_text(client: Client, path: str, sha: str) -> str:
     return base64.b64decode(body.get("content", "")).decode("utf-8", "replace")
 
 
-def evaluate(client: Client, repo: Repo, pr: dict[str, Any], tip: str) -> Verdict:
-    base = str((pr.get("base") or {}).get("sha") or "")
+def tested_base(repo: Repo, pr: dict[str, Any], merge: str | None, last: dict[str, Any] | None, tip: str) -> str:
+    """The master commit the pull request's head was tested on.
+
+    Evidence first: the merge this run's event tested, then the base the last
+    status recorded for this head. ``pull_request.base.sha`` is never newer
+    than the tested master, so it is the conservative fallback.
+    """
+    head = str((pr.get("head") or {}).get("sha") or "")
+    if merge:
+        parents = repo.parents(merge)
+        if parents and len(parents) == 2 and parents[1] == head and _SHA.fullmatch(parents[0]):
+            return parents[0]
+    recorded = _STAMP.search(str((last or {}).get("description") or ""))
+    if recorded:
+        found = repo.master_commit(recorded.group(1), tip)
+        if found:
+            return found
+    return str((pr.get("base") or {}).get("sha") or "")
+
+
+def evaluate(client: Client, repo: Repo, pr: dict[str, Any], base: str, tip: str) -> Verdict:
     head = str((pr.get("head") or {}).get("sha") or "")
     if not (_SHA.fullmatch(base) and _SHA.fullmatch(head)):
         return Verdict("error", "Pull request base or head unreadable")
@@ -311,27 +364,31 @@ def evaluate(client: Client, repo: Repo, pr: dict[str, Any], tip: str) -> Verdic
                  present.__contains__)
 
 
-def _stamp(pr: dict[str, Any], tip: str) -> str:
-    """The commits a verdict compared, so a later run can skip an unchanged pull request."""
-    return f" [{str((pr.get('base') or {}).get('sha') or '')[:7]}..{tip[:7]}]"
+def _stamp(base: str, tip: str, revision: str) -> str:
+    """What a verdict compared and which classifier judged, so a later run can reuse it."""
+    return f" [{base[:7]}..{tip[:7]}/{revision[:7]}]"
 
 
-def unchanged(client: Client, pr: dict[str, Any], tip: str) -> bool:
-    """The head already has a success or failure for the same base and master tip."""
-    statuses = client.request("GET", f"commits/{pr['head']['sha']}/statuses?per_page=100") or []
-    for status in statuses:
+def last_status(client: Client, head: str) -> dict[str, Any] | None:
+    """The newest status of this context on ``head``."""
+    for status in client.request("GET", f"commits/{head}/statuses?per_page=100") or []:
         if status.get("context") == CONTEXT:
-            return (status.get("state") in ("success", "failure")
-                    and str(status.get("description") or "").endswith(_stamp(pr, tip)))
-    return False
+            return status
+    return None
 
 
-def publish(client: Client, pr: dict[str, Any], verdict: Verdict, tip: str, run_url: str, dry_run: bool) -> None:
+def unchanged(last: dict[str, Any] | None, stamp: str) -> bool:
+    """The head already has a success or failure for the same commits and classifier."""
+    return (last is not None and last.get("state") in ("success", "failure")
+            and _STAMP.search(stamp) is not None
+            and str(last.get("description") or "").endswith(stamp))
+
+
+def publish(client: Client, pr: dict[str, Any], verdict: Verdict, stamp: str, run_url: str, dry_run: bool) -> None:
     head = pr["head"]["sha"]
     print(f"#{pr['number']} {head[:12]}: {verdict.state}: {verdict.description}")
     if dry_run:
         return
-    stamp = _stamp(pr, tip)
     body = {"state": verdict.state, "context": CONTEXT,
             "description": verdict.description[:140 - len(stamp)] + stamp}
     if run_url:
@@ -346,11 +403,13 @@ def master_tip(client: Client) -> str:
     return sha
 
 
-def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *, dry_run: bool = False) -> int:
+def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *,
+          dry_run: bool = False, tested: dict[int, str] | None = None) -> int:
     """Evaluate and publish; re-evaluate when master moves meanwhile. Returns failures to publish.
 
-    A pull request whose head already has a verdict for the same base and
-    master tip is skipped.
+    ``tested`` maps a pull request number to the merge commit its gates ran
+    on. A head that already has a verdict for the same tested base, master
+    tip and classifier revision is skipped.
     """
     if numbers is None:
         prs = []
@@ -361,20 +420,24 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
                 break
     else:
         prs = [client.request("GET", f"pulls/{number}") for number in numbers]
+    revision = repo.revision()
     errors = 0
     for pr in prs:
         if not pr or pr.get("state") != "open" or (pr.get("base") or {}).get("ref") != BRANCH:
             continue
         verdict: Verdict | None = Verdict("error", "Master kept moving during the check")
-        tip = ""
+        stamp = _stamp("", "", "")
         for _ in range(3):
             try:
                 tip = master_tip(client)
-                if unchanged(client, pr, tip):
+                last = last_status(client, str(pr["head"]["sha"]))
+                repo.refresh(tip)
+                base = tested_base(repo, pr, (tested or {}).get(int(pr["number"])), last, tip)
+                stamp = _stamp(base, tip, revision)
+                if unchanged(last, stamp):
                     verdict = None
                     break
-                repo.refresh()
-                current = evaluate(client, repo, pr, tip)
+                current = evaluate(client, repo, pr, base, tip)
                 settled = master_tip(client) == tip
             except (ApiError, KeyError, RuntimeError, TypeError, ValueError) as error:
                 verdict = Verdict("error", f"Freshness check failed: {type(error).__name__}")
@@ -386,11 +449,25 @@ def check(client: Client, repo: Repo, numbers: list[int] | None, run_url: str, *
             print(f"#{pr['number']}: unchanged since the last verdict")
             continue
         try:
-            publish(client, pr, verdict, tip, run_url, dry_run)
+            publish(client, pr, verdict, stamp, run_url, dry_run)
         except ApiError as error:
             print(f"#{pr.get('number')}: status not written: {error}", file=sys.stderr)
             errors += 1
     return errors
+
+
+def event_merge() -> dict[int, str]:
+    """The merge commit that a pull request event's gates check out, by pull request number."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        return {}
+    try:
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
+            event = json.load(handle)
+        action, number = event["action"], int(event["number"])
+    except (KeyError, OSError, TypeError, ValueError):
+        return {}
+    merge = os.environ.get("GITHUB_SHA", "")
+    return {number: merge} if action in _TESTED_ACTIONS and _SHA.fullmatch(merge) else {}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -406,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
         run_url = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
                    f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
     numbers = None if args.all else [args.pr]
-    return 1 if check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run) else 0
+    return 1 if check(client, Repo(Path.cwd()), numbers, run_url, dry_run=args.dry_run, tested=event_merge()) else 0
 
 
 if __name__ == "__main__":

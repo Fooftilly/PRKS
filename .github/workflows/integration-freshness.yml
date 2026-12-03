@@ -21,17 +21,17 @@ on:
 
 permissions: {}
 
-concurrency:
-  # One queue for every event, so two runs never write a status out of
-  # order. Each run checks every open pull request, so a pending run that a
-  # newer one replaces loses nothing.
-  group: integration-freshness
-  cancel-in-progress: false
-
 jobs:
   freshness:
     name: Freshness check
     if: github.repository == 'Fooftilly/PRKS' && !github.event.pull_request.head.repo.fork
+    # One queue for every run that writes, so two never write out of order.
+    # On the job, so a skipped fork run cannot replace a pending one. Each run
+    # checks every open pull request; a replaced pending run loses only its
+    # tested-merge evidence, and the status then falls back to the older base.
+    concurrency:
+      group: integration-freshness
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

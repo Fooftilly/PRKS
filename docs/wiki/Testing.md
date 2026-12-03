@@ -160,7 +160,7 @@ The job waits for the run and fails when the run fails, so a failed night opens 
 
 Branch protection does not require a branch to contain master's tip. Parallel work merges often, and a forced update of every branch would rerun the full gates for unrelated merges. Instead, [`integration-freshness.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/integration-freshness.yml) sets the commit status **Integration freshness** on each open pull request to `master` ([`scripts/ci/integration_freshness.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/integration_freshness.py)).
 
-A pull request's checks ran on its merge with `pull_request.base.sha`. When master has moved since, the status compares master's newer changes with the pull request's own changes, renamed paths at both names. It fails, and names the path, when:
+A pull request's checks ran on GitHub's merge of its head into master. The first parent of that merge is the tested master. The run of the pull request event (opened, reopened, synchronize) reads it from the merge, and the status records it for later runs. Without that evidence the status uses `pull_request.base.sha`, which is never newer. When master has moved since, the status compares master's newer changes with the pull request's own changes, renamed paths at both names. It fails, and names the path, when:
 
 - one side changes a shared path and the other side changes a file that the shared path can affect: runtime dependencies and Python files, development dependencies and Python tests, the frontend manifests and build configuration and frontend files, the database schema and API contract and backend, test and frontend files, and the deployment files, `prks_app.py`, `run_tests.py` and `tests/conftest.py` and any code, and the workflows of required checks and any change;
 - both sides change the same product module (three folder levels under `backend/`, `frontend/`, `frontend-app/` and `tools/`, four under `backend/domain/` and `frontend-app/src/features/`), or the same file elsewhere;
@@ -170,7 +170,7 @@ Markdown that no code reads never counts. A file that cannot be read or parsed, 
 
 Lint configuration is not a shared path; master CI runs every gate on the merged tree each night. Before a release, the release candidate passes full validation on its exact commit.
 
-All runs share one queue, so two runs never write a status out of order. Each run checks every open pull request and skips a head whose status already names the same base and master commits. Runs start on pull request events, on master pushes and every hour. A pull request from a fork gets its status from the next run, at most one hour later.
+All runs that write share one queue, so two runs never write a status out of order. Each run checks every open pull request and skips a head whose status already names the same tested base, master commit and classifier revision. When a newer run replaces a pending one, that event's tested merge is lost, and the status falls back to the older base. Runs start on pull request events, on master pushes and every hour. A pull request from a fork gets its status from the next run, at most one hour later.
 
 On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master they merged into, 50 had only unrelated master changes, and 97 would have needed an update.
 
