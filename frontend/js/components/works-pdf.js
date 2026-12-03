@@ -1297,8 +1297,9 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
             return;
         }
         if (typeof pdf.annotationPopupStill === 'function' && pdf.annotationPopupStill(ticket)) {
-            if (typeof pdf.noteAnnotationPopupComment === 'function') {
-                pdf.noteAnnotationPopupComment(ticket, val);
+            if (typeof pdf.noteAnnotationPopupComment === 'function' &&
+                pdf.noteAnnotationPopupComment(ticket, val)) {
+                prksSyncAnnotationPopup(owner);
             }
         }
         // Durable: PDF bytes materialize only after the intent's ACK, so a
@@ -4368,6 +4369,15 @@ export function initPdfViewerForWork(ctx, work) {
                 kind: 'pdf',
                 value: runtime,
                 suspendable: true,
+                // Parking follows an approved leave, so an unsaved popup comment is discarded here.
+                suspend: function () {
+                    if (typeof window.prksVueDismissWorkPdfAnnotationPopup === 'function') {
+                        window.prksVueDismissWorkPdfAnnotationPopup(ctx);
+                    }
+                },
+                resume: function () {
+                    prksSyncAnnotationPopup(ctx);
+                },
                 dispose: function () {
                     const pane = typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
                     runtime.destroy();
