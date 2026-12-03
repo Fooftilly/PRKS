@@ -1106,10 +1106,11 @@ const PRKS_PEOPLE_DOMAIN =
  * one key. Kept as a single helper so a future People route cannot accidentally
  * introduce a second, role-filtered cache.
  */
-async function prksOfflinePeopleFetch(signal) {
+async function prksOfflinePeopleFetch(signal, options) {
     const result = await prksOfflineListFetch(PRKS_PEOPLE_LIST_KEY, '/api/persons', signal, {
         domain: PRKS_PEOPLE_DOMAIN,
         validate: prksIsPeopleIndexShape,
+        preferCacheWhenOffline: !!(options && options.preferCacheWhenOffline),
     });
     if (!result || result.source === 'unavailable' || typeof prksEffectivePeople !== 'function') {
         return result;

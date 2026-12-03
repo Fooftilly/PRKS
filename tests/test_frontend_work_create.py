@@ -347,6 +347,11 @@ class FrontendWorkCreateTests(unittest.TestCase):
         self.assertIn("state.setPersonPending(opening, done)", quick)
         self.assertIn("{ stillApplies }", quick)
         self.assertIn("addPicked() === true", quick)
+        # While it is pending, no other Person can be listed or picked.
+        for name in ("function render(): void {", "function pick(row: PersonOption): void {"):
+            body = people.split(name, 1)[1].split("\n}\n", 1)[0]
+            with self.subTest(fn=name):
+                self.assertIn("if (state.personLocked.value) return", body)
         # Scoped to one opening: a new opening drops the pending create.
         state = _nf("state.ts")
         reset = state.split("function reset(): void {", 1)[1].split("\n  }\n", 1)[0]

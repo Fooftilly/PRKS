@@ -36,6 +36,8 @@ function persons(): PersonRow[] {
 }
 
 function render(): void {
+  // A pending quick-create owns the search until it settles: no other pick.
+  if (state.personLocked.value) return
   const raw = fieldValue('upload-person-search')
   const query = raw.toLowerCase()
   const w = runtime()
@@ -108,6 +110,7 @@ function addPicked(): boolean {
 }
 
 function pick(row: PersonOption): void {
+  if (state.personLocked.value) return
   setFieldValue('upload-person-search', row.label)
   setFieldValue('upload-person-id', String(row.person.id))
   // Choosing a person IS adding them: no separate Link step.
