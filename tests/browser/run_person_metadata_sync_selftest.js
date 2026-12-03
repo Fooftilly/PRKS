@@ -322,9 +322,9 @@ async function openEditor(store, personId, record) {
     globalThis.PRKS_PERSON_METADATA_FIELDS.forEach(function (name) {
         shown[name] = String(record[name] == null ? '' : record[name]);
     });
-    const pinned = await globalThis.prksPinPersonProfileEditBase(
+    const read = await globalThis.prksPinPersonProfileEditBase(
         personId, shown, await store.listOperations());
-    return { personId, shown, pinned };
+    return { personId, shown, pinned: read && read.pinned, awaiting: read ? read.awaiting : {} };
 }
 
 /* Saves what the opened editor changed, measured against its pinned base. */
@@ -336,7 +336,7 @@ async function saveOpened(store, editor, typed) {
             draft[name] = String(typed[name] == null ? '' : typed[name]);
         }
     });
-    editor.pinned = reconcile.settleEditBase(editor.pinned, editor.acks || []);
+    editor.pinned = reconcile.settleEditBase(editor.pinned, editor.acks || [], editor.awaiting);
     const edits = reconcile.pinnedEdits(editor.shown, draft, editor.pinned);
     if (edits.unknown.length) {
         throw Object.assign(new Error('changed elsewhere'), { code: 'changed_elsewhere' });
@@ -572,6 +572,37 @@ async function aRetirementAfterSettlementStillMeasuresFromItsAck() {
     assert.equal(third.base_revision, 5, 'a later retired edit of the same editor is read the same way');
 }
 
+/* The server stores aliases in its own spelling. The ACK lands while the
+ * editor reads its base, so both reads hold the new spelling at revision 4. */
+async function anAliasAckDuringThePinSettlesTheField() {
+    const store = newStore();
+    const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', aliases: '' };
+    stubCaches(cached, { aliases: 3 });
+    await saveEditor(store, 'P-1', { aliases: 'Alpha,Beta' }, cached);
+    const [row] = await fieldRows(store, 'P-1', 'aliases');
+    const shownRecord = Object.assign({}, cached, { aliases: 'Alpha,Beta' });
+    stubCaches(Object.assign({}, cached, { aliases: 'Alpha, Beta' }), { aliases: 4 });
+
+    const unsettled = await openEditor(store, 'P-1', shownRecord);
+    await assert.rejects(() => saveOpened(store, unsettled, { aliases: 'Alpha,Beta,Gamma' }),
+        e => e.code === 'changed_elsewhere', 'without its ACK the field stays unknown');
+
+    const editor = await openEditor(store, 'P-1', shownRecord);
+    await store.updateOperationSyncState(row.op_id, { status: 'acknowledged', server_revision: 4 });
+    await store.deleteAcknowledgedOperation(row.op_id);
+    editor.acks = [{ op_id: row.op_id, entity_id: 'P-1', server_revision: 4, value: 'Alpha,Beta' }];
+    await saveOpened(store, editor, { aliases: 'Alpha,Beta,Gamma' });
+    const rows = await fieldRows(store, 'P-1', 'aliases');
+    assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [['Alpha,Beta,Gamma', 4]],
+        'the ACK of the edit the form showed settles the field at its revision');
+
+    const [queued] = await fieldRows(store, 'P-1', 'aliases');
+    const stale = await openEditor(store, 'P-1', shownRecord);
+    assert.deepEqual(stale.awaiting, {}, 'an unsent edit the form does not show is never awaited');
+    const ack = { op_id: queued.op_id, entity_id: 'P-1', server_revision: 5, value: 'Alpha,Beta,Gamma' };
+    assert.equal(reconcile.settleEditBase(stale.pinned, [ack], stale.awaiting), stale.pinned);
+}
+
 async function anotherTabsUnsentEditIsNeverReplaced() {
     const store = newStore();
     const cached = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Server' };
@@ -753,6 +784,7 @@ async function main() {
     await anOpenEditorReplacesItsOwnEarlierSave();
     await anEditorKeepsItsAcknowledgementAfterTheRowRetires();
     await aRetirementAfterSettlementStillMeasuresFromItsAck();
+    await anAliasAckDuringThePinSettlesTheField();
     await anotherTabsUnsentEditIsNeverReplaced();
     await aFieldChangedBeforeThePinIsUnknown();
     await anOlderSessionCannotCommitAFieldDuringTheRead();

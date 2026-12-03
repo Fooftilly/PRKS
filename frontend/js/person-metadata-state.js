@@ -264,12 +264,15 @@
      * (#689). A base read at Save holds whatever another tab or device stored
      * meanwhile, so an older draft measured against it would silently replace
      * that save. `shown` is the stored form of every field the editor opened
-     * on. Null when the revisions cannot be read here.
+     * on. `awaiting` names the unsent edits whose ACK settles a field the read
+     * could not pair. Null when the revisions cannot be read here.
      */
     async function pinPersonProfileEditBase(personId, shown, operations) {
         const read = await acknowledgedPersonBase(personId, operations);
         if (!read) return null;
-        return reconcileCore.pinEditBase(shown, read, pendingFieldBases(operations, personId));
+        const pending = pendingFieldBases(operations, personId);
+        const pinned = reconcileCore.pinEditBase(shown, read, pending);
+        return { pinned: pinned, awaiting: reconcileCore.awaitedEditOps(shown, pinned, pending) };
     }
 
     /* ---- the pending-name map ---- */

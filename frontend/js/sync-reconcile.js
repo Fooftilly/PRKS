@@ -318,17 +318,34 @@ var prksSyncReconcile = (function(exports) {
 		};
 	}
 	/**
+	* The unsent edits the form shows but the pin could not pair with the read, by field.
+	* The server may store an edit in another spelling, so a read that already
+	* holds it can differ from the queued value. Its ACK settles the field.
+	*/
+	function awaitedEditOps(shown, pinned, pending) {
+		const out = {};
+		for (const field of Object.keys(pinned)) {
+			if (pinned[field]) continue;
+			const own = pending ? pending[field] : void 0;
+			const value = shown[field] == null ? "" : String(shown[field]);
+			if (own && own.value === value && typeof own.pendingOp === "string") out[field] = own.pendingOp;
+		}
+		return out;
+	}
+	/**
 	* The pin once the server acknowledged this session's own unsent edits: each
 	* is the server's value at its acknowledged revision. Only an operation id the
-	* pin holds is taken, so a newer revision from anyone else never is.
+	* pin holds, or one `awaiting` names for a field, is taken, so a newer
+	* revision from anyone else never is.
 	*/
-	function settleEditBase(pinned, acks) {
+	function settleEditBase(pinned, acks, awaiting) {
 		const byOp = /* @__PURE__ */ new Map();
 		for (const ack of acks) byOp.set(ack.op_id, ack);
 		let next = null;
 		for (const field of Object.keys(pinned)) {
 			const entry = pinned[field];
-			const ack = isFieldBase(entry) && typeof entry.pendingOp === "string" ? byOp.get(entry.pendingOp) : void 0;
+			const opId = isFieldBase(entry) ? entry.pendingOp : entry ? void 0 : awaiting?.[field];
+			const ack = typeof opId === "string" ? byOp.get(opId) : void 0;
 			if (!ack) continue;
 			next = next || { ...pinned };
 			next[field] = {
@@ -366,6 +383,7 @@ var prksSyncReconcile = (function(exports) {
 	exports.adoptFresh = adoptFresh;
 	exports.advanceEditBase = advanceEditBase;
 	exports.applyOwnerAck = applyOwnerAck;
+	exports.awaitedEditOps = awaitedEditOps;
 	exports.carryObservation = carryObservation;
 	exports.compareRevisions = compareRevisions;
 	exports.decideAck = decideAck;

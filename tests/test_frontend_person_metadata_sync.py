@@ -202,7 +202,7 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         ACKs of its own writes, so its next Save is not measured from the
         revision that write replaced."""
         save = self.save_body()
-        self.assertIn('prksSyncReconcile.settleEditBase(held, pin.acks.values())', save)
+        self.assertIn('prksSyncReconcile.settleEditBase(held, pin.acks.values(), pin.awaiting)', save)
         people = (FRONTEND / 'components' / 'people.js').read_text()
         at = people.index('function prksStartPersonProfileEditPin(')
         self.assertIn('prksWatchPersonFieldAcks();', people[at: people.index('\n}', at)])

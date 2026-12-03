@@ -589,17 +589,43 @@ export function fieldAckOf(event: unknown, operation: string): OwnFieldAck | nul
 }
 
 /**
+ * The unsent edits the form shows but the pin could not pair with the read, by field.
+ * The server may store an edit in another spelling, so a read that already
+ * holds it can differ from the queued value. Its ACK settles the field.
+ */
+export function awaitedEditOps(
+  shown: Readonly<Record<string, unknown>>,
+  pinned: PinnedBase,
+  pending: Readonly<Record<string, unknown>> | null | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const field of Object.keys(pinned)) {
+    if (pinned[field]) continue
+    const own = pending ? (pending[field] as { value?: unknown; pendingOp?: unknown } | undefined) : undefined
+    const value = shown[field] == null ? '' : String(shown[field])
+    if (own && own.value === value && typeof own.pendingOp === 'string') out[field] = own.pendingOp
+  }
+  return out
+}
+
+/**
  * The pin once the server acknowledged this session's own unsent edits: each
  * is the server's value at its acknowledged revision. Only an operation id the
- * pin holds is taken, so a newer revision from anyone else never is.
+ * pin holds, or one `awaiting` names for a field, is taken, so a newer
+ * revision from anyone else never is.
  */
-export function settleEditBase(pinned: PinnedBase, acks: Iterable<OwnFieldAck>): PinnedBase {
+export function settleEditBase(
+  pinned: PinnedBase,
+  acks: Iterable<OwnFieldAck>,
+  awaiting?: Readonly<Record<string, string>> | null,
+): PinnedBase {
   const byOp = new Map<string, OwnFieldAck>()
   for (const ack of acks) byOp.set(ack.op_id, ack)
   let next: PinnedBase | null = null
   for (const field of Object.keys(pinned)) {
     const entry = pinned[field]
-    const ack = isFieldBase(entry) && typeof entry.pendingOp === 'string' ? byOp.get(entry.pendingOp) : undefined
+    const opId = isFieldBase(entry) ? entry.pendingOp : entry ? undefined : awaiting?.[field]
+    const ack = typeof opId === 'string' ? byOp.get(opId) : undefined
     if (!ack) continue
     next = next || { ...pinned }
     next[field] = { value: ack.value, revision: ack.server_revision }

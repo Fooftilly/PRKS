@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   acknowledgeEditBase,
   advanceEditBase,
+  awaitedEditOps,
   fieldAckOf,
   settleEditBase,
   newerEditBase,
@@ -447,6 +448,28 @@ describe('edit-session bases', () => {
       about: { value: 'x', revision: 1 },
     })
     expect(settleEditBase(pinned, [other])).toBe(pinned)
+  })
+
+  it('settles a shown edit the read holds in another spelling once its ACK arrives', () => {
+    const shown = { aliases: 'Alpha,Beta', about: 'Mine' }
+    const read = { aliases: { value: 'Alpha, Beta', revision: 4 }, about: { value: 'Theirs', revision: 5 } }
+    const pending = {
+      aliases: { value: 'Alpha,Beta', revision: 3, pendingOp: 'op-a' },
+      about: { value: 'Other tab', revision: 4, pendingOp: 'op-o' },
+    }
+    const pinned = pinEditBase(shown, read, pending)!
+    expect(pinned).toEqual({ aliases: null, about: null })
+    const awaiting = awaitedEditOps(shown, pinned, pending)
+    expect(awaiting).toEqual({ aliases: 'op-a' })
+    const acks = [
+      { op_id: 'op-a', entity_id: '7', server_revision: 4, value: 'Alpha,Beta' },
+      { op_id: 'op-o', entity_id: '7', server_revision: 5, value: 'Other tab' },
+    ]
+    expect(settleEditBase(pinned, acks, awaiting)).toEqual({
+      aliases: { value: 'Alpha,Beta', revision: 4 },
+      about: null,
+    })
+    expect(settleEditBase(pinned, acks.slice(1), awaiting)).toBe(pinned)
   })
 
   it('refuses a changed field whose base is unknown, but not an untouched one', () => {

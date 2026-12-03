@@ -8,6 +8,7 @@ export {
   advanceEditBase,
   adoptFresh,
   applyOwnerAck,
+  awaitedEditOps,
   carryObservation,
   compareRevisions,
   decideAck,

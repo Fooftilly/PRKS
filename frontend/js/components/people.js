@@ -818,11 +818,14 @@ const PRKS_PERSON_PROFILE_FIELDS = Object.freeze([
 ]);
 
 /* Reads the edit base this session saves against. Null when the revisions cannot be read here. */
-async function prksReadPersonProfileEditPin(personId, shown) {
+async function prksReadPersonProfileEditPin(pin) {
     try {
         const ops = typeof prksDurableOperationsOrNone === 'function'
             ? await prksDurableOperationsOrNone() : [];
-        return await prksPinPersonProfileEditBase(personId, shown, ops);
+        const read = await prksPinPersonProfileEditBase(pin.personId, pin.shown, ops);
+        if (!read) return null;
+        pin.awaiting = read.awaiting;
+        return read.pinned;
     } catch (_e) {
         return null;
     }
@@ -876,12 +879,13 @@ function prksStartPersonProfileEditPin(ctx, personId) {
         session: prksPersonEditSessionToken(ctx),
         shown: shown,
         acks: new Map(),
+        awaiting: {},
         base: null,
     };
     ctx.ui.personProfileEditPin = pin;
     prksPrunePersonEditPins();
     prksPersonEditPins.add({ ctx: ctx, pin: pin });
-    pin.base = prksReadPersonProfileEditPin(pin.personId, shown);
+    pin.base = prksReadPersonProfileEditPin(pin);
 }
 
 function prksPersonProfileEditPin(ctx, personId, session) {
@@ -1006,7 +1010,7 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     const pin = prksPersonProfileEditPin(ctx, personId, session);
     const held = pin ? await pin.base : null;
     if (!prksPersonProfileWriteStillOwned(ctx, personId, session)) return { ok: true, skipped: true, message: '' };
-    const pinned = held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values());
+    const pinned = held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values(), pin.awaiting);
     if (!pinned) {
         return {
             ok: false,
