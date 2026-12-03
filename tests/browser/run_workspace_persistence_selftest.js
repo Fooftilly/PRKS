@@ -2385,6 +2385,23 @@ async function run() {
     assertEq('the opened workspace holds that change', namedTitle(openedHint.id), 'only beside the link');
 
     store.store = Object.create(null);
+    const pairRule = { on: null };
+    const pairPage = timed(failingPage(pairRule));
+    const wsPair = savedFrom(pairPage, 'Pair kept', 'A');
+    pairRule.on = (k) => k === PREFIX + wsPair || k.indexOf(PENDING) === 0;
+    edited(pairPage, 'B');
+    pairRule.on = (k) => k === PREFIX + wsPair || k.indexOf(PENDING) === 0 || k === ACTIVE;
+    edited(pairPage, 'C');
+    const pairFresh = page();
+    pairFresh.prksLoadWorkspaceSnapshot();
+    assert('a fresh page settles the workspace', pairFresh.prksSettleNamedWorkspace(wsPair));
+    assert('a change only in memory never replaces the stored pair that vouches for an earlier one', namedTitle(wsPair) !== 'A',
+        namedTitle(wsPair));
+    pairRule.on = null;
+    pairPage.prksFlushWorkspacePersistence();
+    assertEq('the page that owes the newer change saves it on retry', namedTitle(wsPair), 'C');
+
+    store.store = Object.create(null);
     const supersedeRule = { on: null };
     const supersedePage = timed(failingPage(supersedeRule));
     const wsSupersede = savedFrom(supersedePage, 'Owed then damaged', 'A');

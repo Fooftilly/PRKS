@@ -371,7 +371,6 @@
         if (!value || typeof value !== 'object' || !model.isNamedWorkspaceId(value.id)) return true;
         const hint = linkHint(store, value.id);
         if (!hint || !(owedRecord(store, hint) || namedState(store, hint.id) === 'damaged')) return true;
-        if (owed && owed.id === hint.id && !supersedes(hint, owed)) return true;
         storePending(store, hint);
         const stored = readPending(store, hint.id);
         return !!stored && !supersedes(hint, stored);

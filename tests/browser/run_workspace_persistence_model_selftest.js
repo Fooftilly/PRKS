@@ -162,6 +162,15 @@ function runSequence(seed, steps) {
         return (a) => a.page === own || (a.at !== null && kinds.some((k) => isAttempt(a, before[k]))) ||
             fresh.some((f) => f.title === a.title && (a.at === null || a.at === f.at));
     }
+    /** The time of the newest attempt storage still holds for `w`: no step may lose it while `w` stays live. */
+    function durableAt(w) {
+        const s = storedAts(w.id);
+        let pendingGen = null;
+        try {
+            pendingGen = JSON.parse(data[PENDING + w.id]).archives || 0;
+        } catch (_e) {}
+        return Math.max(s.record ? s.record.at : 0, s.pending && pendingGen === w.gen ? s.pending.at : 0, s.hint ? s.hint.at : 0);
+    }
     function pendingTitle(id) {
         try {
             return JSON.parse(data[PENDING + id]).workspace.tabs[0].title;
@@ -490,11 +499,18 @@ function runSequence(seed, steps) {
         const before = Object.create(null);
         const atsBefore = Object.create(null);
         const seqBefore = seq;
+        const durableBefore = Object.create(null);
         Object.values(ws).forEach((w) => {
             if (w.damaged) before[w.id] = data[NAMED + w.id];
             atsBefore[w.id] = storedAts(w.id);
+            if (live(w)) durableBefore[w.id] = durableAt(w);
         });
         ops[name](page);
+        Object.values(ws).forEach((w) => {
+            if (live(w) && durableBefore[w.id] !== undefined && !['archive', 'archiveRestore'].includes(name)) {
+                check('a stored change is never lost', durableAt(w) >= durableBefore[w.id], w.id + ' ' + durableAt(w) + ' < ' + durableBefore[w.id]);
+            }
+        });
         Object.values(ws).forEach(function (w) {
             const was = atsBefore[w.id] || { record: null, pending: null };
             const now = storedAts(w.id);
