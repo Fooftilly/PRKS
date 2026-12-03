@@ -1,0 +1,308 @@
+"""The Person merge on PostgreSQL (#807): its plan and writes, the refusals, the sync gate, the routes."""
+
+from __future__ import annotations
+
+import uuid
+from functools import partial
+from typing import Any, Optional
+
+from backend.domain.identity.authorization import AccessRefused
+from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.people import group_commands, merge, person_commands, persons, role_commands, roles
+from backend.sync.handlers.work_role import RoleFiling
+from tests import people_fixtures, works_fixtures
+from tests.pg.test_people_facade import PeopleFacadeTestCase
+from tests.pg.test_people_sync import PeopleSyncTestCase
+from tests.route_calls import call_route
+
+
+def new_person_id() -> str:
+    return "P-" + uuid.uuid4().hex.upper()
+
+
+class PersonMergeTestCase(PeopleSyncTestCase):
+    def person(self, first: str, last: str, **fields: Any) -> str:
+        return people_fixtures.add_person(self.db, self.ctx, first, last, **fields)
+
+    def work(self, title: str) -> str:
+        return works_fixtures.add_work(self.db, self.ctx, self.storage, title)
+
+    def preview(self, source: str, target: str) -> dict[str, Any]:
+        return person_commands.merge_preview(self.db, self.ctx, source, target)
+
+    def merge(self, source: str, target: str, plan_token: Optional[str] = None) -> dict[str, Any]:
+        token = plan_token or self.preview(source, target)["plan_token"]
+        return person_commands.merge_persons(self.db, self.ctx, source, target, token)
+
+    def refused(self, source: str, target: str, plan_token: Optional[str] = None) -> tuple[int, dict[str, Any]]:
+        with self.assertRaises(merge.MergeRefused) as caught:
+            self.merge(source, target, plan_token)
+        return caught.exception.status, caught.exception.result
+
+    def profile(self, person_id: str) -> dict[str, Any]:
+        found = self.run_command(lambda scope: persons.person(scope, person_id))
+        assert found is not None
+        return found
+
+    def credits(self, person_id: str) -> list[tuple[str, str, Optional[str]]]:
+        return [(row["work_id"], row["role_type"], row["credit_name"]) for row in self.sql(
+            "SELECT work_id, role_type, credit_name FROM prks.roles WHERE person_id = %s"
+            " ORDER BY work_id, role_type", (person_id,))]
+
+    def members(self, person_id: str) -> set[str]:
+        return {row["group_id"] for row in self.sql(
+            "SELECT group_id FROM prks.person_group_members WHERE person_id = %s", (person_id,))}
+
+    def revision(self, scope_type: str, scope_id: str) -> int:
+        return self.revisions(scope_type).get(scope_id, 0)
+
+    def draft(self, *credits: tuple[str, str]) -> str:
+        """A ready Processing item whose draft credits ``(person, role)`` in order."""
+        item_id = "PI-" + uuid.uuid4().hex.upper()
+        library = self.actor.library_id
+        self.sql("INSERT INTO prks.processing_items (library_id, id, original_filename, object_locator, sha256,"
+                 " byte_size, upload_key) VALUES (%s, %s, 'a.pdf', %s, %s, 1, %s)",
+                 (library, item_id, item_id + ".pdf", "0" * 64, item_id))
+        self.sql("INSERT INTO prks.processing_item_drafts (library_id, item_id) VALUES (%s, %s)", (library, item_id))
+        for index, (person_id, role_type) in enumerate(credits):
+            self.sql("INSERT INTO prks.processing_item_roles (library_id, item_id, person_id, role_type, order_index)"
+                     " VALUES (%s, %s, %s, %s, %s)", (library, item_id, person_id, role_type, index))
+        return item_id
+
+
+class MergeTests(PersonMergeTestCase):
+    def test_credits_groups_names_and_empty_fields_move_and_the_source_is_retired(self) -> None:
+        source = self.person("I.", "Kant", aliases="Kant I", about="Philosopher", birth_date="1724")
+        target = self.person("Immanuel", "Kant", aliases="Kant", birth_date="1724-04-22")
+        only_source, shared, other = self.work("Critique"), self.work("Groundwork"), self.work("Lectures")
+        role_commands.add(self.db, self.ctx, source, only_source, "Author")
+        role_commands.add(self.db, self.ctx, source, shared, "Author", credit_name="Kant, I.")
+        role_commands.add(self.db, self.ctx, target, shared, "Author")
+        role_commands.add(self.db, self.ctx, source, other, "Editor")
+        both, extra = group_commands.create(self.db, self.ctx, "Both"), group_commands.create(self.db, self.ctx, "Extra")
+        for group_id, person_id in ((both, source), (both, target), (extra, source)):
+            group_commands.add_member(self.db, self.ctx, group_id, person_id)
+        field_revision = self.revision("person-field", persons.scope_id(source, "about"))
+
+        preview = self.preview(source, target)
+        self.assertEqual((preview["source"]["name"], preview["target"]["name"]), ("I. Kant", "Immanuel Kant"))
+        self.assertEqual(preview["credits"], {"moved": 2, "shared": 1, "works": 3})
+        self.assertEqual(preview["groups"], {"added": [{"id": extra, "name": "Extra"}],
+                                             "shared": [{"id": both, "name": "Both"}]})
+        self.assertEqual(preview["aliases"], {"added": ["I. Kant", "Kant I"], "after": "Kant, I. Kant, Kant I"})
+        self.assertEqual(preview["fields"], {
+            "filled": [{"field": "about", "value": "Philosopher"}],
+            "dropped": [{"field": "birth_date", "value": "1724", "kept": "1724-04-22"}]})
+        self.assertEqual(preview["drafts"], 0)
+
+        merged = self.merge(source, target)
+
+        self.assertEqual(merged, {"person_id": source, "target_person_id": target, "credits_moved": 2})
+        self.assertEqual(self.sql("SELECT id FROM prks.persons WHERE id = %s", (source,)), [])
+        self.assertEqual(self.sql("SELECT target_person_id FROM prks.person_merges WHERE person_id = %s",
+                                  (source,)), [{"target_person_id": target}])
+        self.assertEqual(self.credits(source), [])
+        self.assertEqual(sorted(self.credits(target)), sorted([
+            (only_source, "Author", None), (shared, "Author", "Kant, I."), (other, "Editor", None)]))
+        self.assertEqual(self.members(target), {both, extra})
+        self.assertEqual(self.members(source), set())
+        kept = self.profile(target)
+        self.assertEqual((kept["first_name"], kept["last_name"], kept["aliases"], kept["about"], kept["birth_date"]),
+                         ("Immanuel", "Kant", "Kant, I. Kant, Kant I", "Philosopher", "1724-04-22"))
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.person_aliases WHERE person_id = %s",
+                                  (source,)), [{"n": 0}])
+        for role in (roles.Role(only_source, target, "Author"), roles.Role(shared, target, "Author"),
+                     roles.Role(other, target, "Editor")):
+            with self.subTest(role=role):
+                self.assertGreater(self.revision(*role.revision_scope()), 0)
+        self.assertGreater(self.revision("person-field", persons.scope_id(source, "about")), field_revision)
+        for role in (roles.Role(only_source, source, "Author"), roles.Role(shared, source, "Author")):
+            with self.subTest(tombstoned=role):
+                self.assertEqual(self.revision(*role.revision_scope()), 2)
+
+    def test_a_target_without_a_name_takes_the_sources_and_no_alias_repeats_a_name(self) -> None:
+        source, target = self.person("Ann", "Lee", aliases="A. Lee"), self.person("", "", aliases="Annie")
+        self.merge(source, target)
+        kept = self.profile(target)
+        self.assertEqual((kept["first_name"], kept["last_name"], kept["aliases"]), ("Ann", "Lee", "Annie, A. Lee"))
+
+        twin_source, twin_target = self.person("Testperson", "Delta1020"), self.person("testperson ", "DELTA1020")
+        preview = self.preview(twin_source, twin_target)
+        self.assertEqual(preview["aliases"], {"added": [], "after": ""})
+        self.merge(twin_source, twin_target)
+        self.assertEqual(self.profile(twin_target)["aliases"], "")
+
+    def test_a_name_with_a_comma_is_not_an_alias(self) -> None:
+        source, target = self.person("Smith,", "John"), self.person("John", "Smith")
+        self.assertEqual(self.preview(source, target)["aliases"]["added"], [])
+
+    def test_processing_drafts_credit_the_target(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        both = self.draft((target, "Author"), (source, "Author"), (source, "Editor"))
+        alone = self.draft((source, "Translator"))
+        self.assertEqual(self.preview(source, target)["drafts"], 2)
+        self.merge(source, target)
+        self.assertEqual([(row["person_id"], row["role_type"]) for row in self.sql(
+            "SELECT person_id, role_type FROM prks.processing_item_roles WHERE item_id = %s ORDER BY order_index",
+            (both,))], [(target, "Author"), (target, "Editor")])
+        self.assertEqual([row["person_id"] for row in self.sql(
+            "SELECT person_id FROM prks.processing_item_roles WHERE item_id = %s", (alone,))], [target])
+        self.assertEqual({row["id"]: row["revision"] for row in self.sql(
+            "SELECT id, revision FROM prks.processing_items")}, {both: 1, alone: 1})
+
+    def test_a_chain_is_flattened_and_the_old_id_reads_as_the_last_target(self) -> None:
+        first, second, last = self.person("A", "One"), self.person("A", "Two"), self.person("A", "Three")
+        self.merge(first, second)
+        self.merge(second, last)
+        self.assertEqual({row["person_id"]: row["target_person_id"] for row in self.sql(
+            "SELECT person_id, target_person_id FROM prks.person_merges")}, {first: last, second: last})
+        found = person_commands.detail(self.db, self.ctx, first)
+        assert found is not None
+        self.assertEqual((found["id"], found["merged_from"]), (last, first))
+        self.assertNotIn("merged_from", person_commands.detail(self.db, self.ctx, last) or {})
+
+
+class RefusalTests(PersonMergeTestCase):
+    def test_a_refused_merge_changes_nothing(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        missing = new_person_id()
+        with self.assertRaises(merge.MergeRefused) as same:
+            self.preview(source, source)
+        self.assertEqual((same.exception.status, same.exception.result["code"]), (400, "MERGE_SAME_PERSON"))
+        with self.assertRaises(merge.MergeRefused) as absent:
+            self.preview(source, missing)
+        self.assertEqual((absent.exception.status, absent.exception.result),
+                         (404, {"code": "ENTITY_NOT_FOUND", "person_id": missing}))
+        work_id = self.work("Essay")
+        token = self.preview(source, target)["plan_token"]
+        role_commands.add(self.db, self.ctx, source, work_id, "Author")
+        status, result = self.refused(source, target, token)
+        self.assertEqual((status, result["code"]), (409, "MERGE_PLAN_CHANGED"))
+        self.assertNotEqual(result["plan_token"], token)
+        self.assertEqual(self.credits(source), [(work_id, "Author", None)])
+        self.assertEqual(self.count("person_merges"), 0)
+
+    def test_a_merged_id_is_refused_on_either_side(self) -> None:
+        source, target, third = self.person("Ann", "Lee"), self.person("Ann", "Leigh"), self.person("A", "L")
+        self.merge(source, target)
+        expected = (409, {"code": "PERSON_MERGED", "person_id": source, "target_person_id": target})
+        with self.assertRaises(merge.MergeRefused) as again:
+            self.preview(source, third)
+        self.assertEqual((again.exception.status, again.exception.result), expected)
+        with self.assertRaises(merge.MergeRefused) as into:
+            self.preview(third, source)
+        self.assertEqual((into.exception.status, into.exception.result), expected)
+
+    def test_a_reader_cannot_preview_or_merge(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        with self.assertRaises(AccessRefused):
+            person_commands.merge_preview(self.db, self.reader_context(), source, target)
+        token = self.preview(source, target)["plan_token"]
+        with self.assertRaises(AccessRefused):
+            person_commands.merge_persons(self.db, self.reader_context(), source, target, token)
+        self.assertEqual(self.count("person_merges"), 0)
+
+
+class SyncGateTests(PersonMergeTestCase):
+    def test_every_operation_naming_the_merged_person_is_refused_and_the_target_is_untouched(self) -> None:
+        source, target = self.create_person(), self.create_person(first_name="Bo")
+        group_id = self.create_group("Readers")
+        work_id = self.work("Essay")
+        self.merge(source, target)
+        merged = {"code": "PERSON_MERGED", "person_id": source, "target_person_id": target}
+        for data, extra in (
+                (self.person_field(source, "about", "x", 0), {"field": "about"}),
+                (self.envelope("DELETE_PERSON", source, {}), {}),
+                (self.envelope("CREATE_PERSON", source, {name: "" for name in persons.FIELDS}), {}),
+                (self.member("ADD_PERSON_GROUP_MEMBER", group_id, source, 0), {"group_id": group_id}),
+                (self.member("REMOVE_PERSON_GROUP_MEMBER", group_id, source, 0), {"group_id": group_id}),
+                (self.role("ADD_WORK_PERSON_ROLE", work_id, source, 0, credit=""),
+                 {"work_id": work_id, "role_type": "Author"}),
+                (self.role("REMOVE_WORK_PERSON_ROLE", work_id, source, 0),
+                 {"work_id": work_id, "role_type": "Author"})):
+            with self.subTest(operation=data["operation"]):
+                self.assertEqual(self.send(data), (409, {**extra, **merged}))
+                self.assertEqual(self.ledger()[-1]["status"], "PERSON_MERGED")
+        self.assertEqual(self.sql("SELECT id FROM prks.persons WHERE id = %s", (source,)), [])
+        self.assertEqual((self.credits(target), self.members(target)), ([], set()))
+        self.assertEqual(self.profile(target)["about"], "")
+
+    def test_a_new_work_crediting_the_merged_person_is_refused(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        self.merge(source, target)
+        work_id = "W-" + uuid.uuid4().hex.upper()
+        answer = self.run_command(lambda scope: RoleFiling().prepare(scope, work_id, {"roles": [
+            {"person_id": source, "role_type": "Author", "credit_name": ""}]}))
+        self.assertEqual(answer, (409, {"code": "PERSON_MERGED", "work_id": work_id, "person_id": source,
+                                        "target_person_id": target}))
+
+
+class RaceTests(PersonMergeTestCase):
+    def merging(self, source: str, target: str) -> Any:
+        token = self.preview(source, target)["plan_token"]
+        self.run_command = partial(PeopleFacadeTestCase.run_command, self, serializable=True)  # type: ignore[method-assign]
+        return lambda scope: merge.apply(scope, source, target, token)
+
+    def test_a_role_add_waiting_for_the_merge_is_refused_with_the_target(self) -> None:
+        source, target = self.create_person(), self.create_person(first_name="Bo")
+        work_id = self.work("Essay")
+        holder, contender = self.race(self.merging(source, target), lambda: self.send(
+            self.role("ADD_WORK_PERSON_ROLE", work_id, source, 0, credit="")))
+        self.assertEqual(holder["target_person_id"], target)
+        self.assertEqual(contender, (409, {"code": "PERSON_MERGED", "work_id": work_id, "person_id": source,
+                                           "role_type": "Author", "target_person_id": target}))
+        self.assertEqual(self.count("roles"), 0)
+
+    def test_a_field_edit_waiting_for_the_merge_is_refused_with_the_target(self) -> None:
+        source, target = self.create_person(), self.create_person(first_name="Bo")
+        holder, contender = self.race(self.merging(source, target), lambda: self.send(
+            self.person_field(source, "about", "late", 0)))
+        self.assertEqual(holder["person_id"], source)
+        self.assertEqual(contender, (409, {"code": "PERSON_MERGED", "person_id": source, "field": "about",
+                                           "target_person_id": target}))
+
+    def test_a_merge_waiting_for_a_role_add_carries_the_role(self) -> None:
+        source, target = self.create_person(), self.create_person(first_name="Bo")
+        work_id = self.work("Essay")
+        token = self.preview(source, target)["plan_token"]
+
+        def add(scope: LibraryScope) -> bool:
+            return roles.set_role(scope, roles.Role(work_id, source, "Author"), True)
+
+        self.run_command = partial(PeopleFacadeTestCase.run_command, self, serializable=True)  # type: ignore[method-assign]
+        holder, contender = self.race(add, lambda: self.refused(source, target, token))
+        self.assertTrue(holder)
+        self.assertEqual(contender[1]["code"], "MERGE_PLAN_CHANGED")
+        self.merge(source, target)
+        self.assertEqual(self.credits(target), [(work_id, "Author", None)])
+
+
+class RouteTests(PersonMergeTestCase):
+    def route(self, method: str, target: str, body: Any = None) -> tuple[int, Any]:
+        return call_route(self.library, method, target, body)
+
+    def test_preview_merge_and_the_old_link(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        status, preview = self.route("POST", f"/api/persons/{source}/merge-preview", {"target_person_id": target})
+        self.assertEqual((status, preview["source"]["name"], preview["target"]["name"]), (200, "Ann Lee", "Ann Leigh"))
+        status, merged = self.route("POST", f"/api/persons/{source}/merge", {
+            "target_person_id": target, "plan_token": preview["plan_token"]})
+        self.assertEqual((status, merged), (200, {"status": "merged", "person_id": source,
+                                                  "target_person_id": target, "credits_moved": 0}))
+        status, detail = self.route("GET", f"/api/persons/{source}")
+        self.assertEqual((status, detail["id"], detail["merged_from"]), (200, target, source))
+
+    def test_refusals_carry_their_code(self) -> None:
+        source, target = self.person("Ann", "Lee"), self.person("Ann", "Leigh")
+        for path, body, expected in (
+                ("merge-preview", {"target_person_id": source}, (400, "MERGE_SAME_PERSON")),
+                ("merge-preview", {"target_person_id": new_person_id()}, (404, "ENTITY_NOT_FOUND")),
+                ("merge-preview", {}, (400, "invalid_request")),
+                ("merge-preview", {"target_person_id": "Ann Leigh"}, (400, "invalid_request")),
+                ("merge", {"target_person_id": target}, (400, "invalid_request")),
+                ("merge", {"target_person_id": target, "plan_token": "0" * 64}, (409, "MERGE_PLAN_CHANGED"))):
+            with self.subTest(path=path, body=body):
+                status, answer = self.route("POST", f"/api/persons/{source}/{path}", body)
+                self.assertEqual((status, answer["code"]), expected)
+                self.assertTrue(answer["error"])
+        self.assertEqual(self.count("person_merges"), 0)

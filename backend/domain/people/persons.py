@@ -30,7 +30,7 @@ import backend.domain.people.constraints  # noqa: F401  (registers the lane's co
 from backend.domain.people import person_metadata_rules as rules
 from backend.domain.works import metadata_rules as meta
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.people import groups
+from backend.domain.people import groups, lifecycle
 from backend.domain.search import refresh as search_refresh
 from backend.domain.works import revisions
 from backend.media.person_image import PersonImageUrlError
@@ -304,6 +304,9 @@ def apply_field_operation(scope: LibraryScope, person_id: str, field: str, value
     """
     result: dict[str, Any] = {"person_id": person_id, "field": field}
     if not lock(scope, person_id):
+        merged = lifecycle.refusal_if_merged(scope, person_id, result)
+        if merged is not None:
+            return merged
         result["code"] = "ENTITY_NOT_FOUND"
         return 404, result
     revision = revisions.lock(scope, SCOPE_TYPE, scope_id(person_id, field))

@@ -23,7 +23,7 @@ from typing import Any
 from backend.domain.people import role_rules as rules
 from backend.db.database import Isolation
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.people import persons, roles
+from backend.domain.people import lifecycle, persons, roles
 from backend.domain.works import revisions
 from backend.sync.families import Environment, FamilyHandler, Result
 
@@ -56,6 +56,9 @@ class RoleFiling:
         wanted: list[dict[str, Any]] = fields["roles"]
         missing = roles.missing_persons(scope, [role["person_id"] for role in wanted])
         if missing:
+            merged = lifecycle.refusal_if_merged(scope, missing[0], {"work_id": work_id})
+            if merged is not None:
+                return merged
             return 404, {"code": "PERSON_NOT_FOUND", "work_id": work_id, "person_id": missing[0]}
         return {"role_count": len(wanted)}
 

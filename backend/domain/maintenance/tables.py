@@ -68,6 +68,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.roles",
     "prks.person_groups",
     "prks.person_group_members",
+    "prks.person_merges",
     "prks.publishers",
     "prks.publisher_aliases",
     "prks.publisher_keys",

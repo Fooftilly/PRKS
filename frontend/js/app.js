@@ -1553,6 +1553,16 @@ function prksIsPersonShape(value, personId) {
     return Array.isArray(value.groups) && value.groups.every(prksIsPersonGroupRowShape);
 }
 
+/**
+ * The Person a merged-away route id now reads as, or null. The read of a
+ * merged-away id answers with the target and `merged_from`.
+ */
+function prksMergedPersonTarget(personId, value) {
+    if (!value || typeof value !== 'object' || value.merged_from !== personId) return null;
+    return typeof value.id === 'string' && value.id !== personId && prksIsPersonShape(value, value.id)
+        ? value.id : null;
+}
+
 const PRKS_PERSON_GROUPS_LIST_KEY = 'person-groups:index';
 const PRKS_PERSON_GROUPS_DOMAIN = 'person-groups';
 
@@ -4534,11 +4544,18 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                             // cache-missing detail reads still use the server.
                             preferCacheWhenOffline: true,
                             validate: function (value) {
-                                return prksIsPersonShape(value, personId);
+                                return prksIsPersonShape(value, personId) ||
+                                    !!prksMergedPersonTarget(personId, value);
                             },
                         }
                     );
                 if (stale()) return;
+                const mergedPerson = prksMergedPersonTarget(personId, offlinePerson && offlinePerson.value);
+                if (mergedPerson && typeof prksNavigate === 'function') {
+                    prksNavigate('#/people/' + encodeURIComponent(mergedPerson),
+                        { replace: true, tabId: ctx.tabId, internalRefresh: internalRefresh });
+                    return;
+                }
                 const resolvedPerson = prksResolveOfflinePerson(offlinePerson, personId);
                 if (personDeleted) {
                     resolvedPerson.unavailable = true;

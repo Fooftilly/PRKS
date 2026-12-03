@@ -148,6 +148,18 @@ CREATE TABLE prks.person_group_members (
 );
 CREATE INDEX person_group_members_person ON prks.person_group_members (library_id, person_id);
 
+-- Persons merged away (#807). A row outlives its Person, so it has no Person
+-- key: the id stays retired and names the Person it was merged into. The
+-- merge re-points earlier rows that named the source, so a chain is one step.
+CREATE TABLE prks.person_merges (
+  library_id       text NOT NULL REFERENCES prks.libraries,
+  person_id        text PRIMARY KEY CHECK (person_id ~ '^P-[0-9A-F]{32}$'),
+  target_person_id text NOT NULL CHECK (target_person_id ~ '^P-[0-9A-F]{32}$'),
+  merged_at        timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT person_merges_target_check CHECK (target_person_id <> person_id)
+);
+CREATE INDEX person_merges_target ON prks.person_merges (library_id, target_person_id);
+
 -- Publishers and their aliases. Each name and each alias holds exactly one
 -- row of `publisher_keys`, and each key row is held by exactly one of them:
 --

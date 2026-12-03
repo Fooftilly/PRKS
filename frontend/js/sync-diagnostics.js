@@ -442,6 +442,7 @@
         NAME_TAKEN: 'Something else already has that name.',
         TAG_MERGED: 'That tag was merged into another one.',
         WORK_MERGED: 'That file was merged into another one. Open it to make the change there.',
+        PERSON_MERGED: 'That person was merged into another one. Open them to make the change there.',
         TITLE_TAKEN: 'Something here already has that name.',
         FOLDER_NOT_FOUND: 'That folder no longer exists on the server.',
         FOLDER_NOT_EMPTY: 'It still holds files, so it cannot be deleted.',
@@ -694,6 +695,15 @@
                     }
                 };
                 row.append(kept, document.createTextNode(' '), copy, document.createTextNode(' '));
+            }
+            const keptPerson = op.status === 'conflict' && op.server_result &&
+                op.server_result.code === 'PERSON_MERGED' ? op.server_result.target_person_id : null;
+            if (keptPerson) {
+                const kept = document.createElement('a');
+                kept.href = '#/people/' + encodeURIComponent(keptPerson);
+                kept.dataset.prksRole = 'merged-person-target';
+                kept.textContent = 'Open the person it was merged into';
+                row.append(kept, document.createTextNode(' '));
             }
             if (op.status === 'conflict') {
                 const discard = document.createElement('button');

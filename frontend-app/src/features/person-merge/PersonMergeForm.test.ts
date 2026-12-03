@@ -1,0 +1,182 @@
+import { nextTick } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import PersonMergeForm from './PersonMergeForm.vue'
+
+type Form = InstanceType<typeof PersonMergeForm>
+
+interface StubWindow {
+  prksOfflinePeopleFetch?: () => Promise<{ value: unknown[] | null } | null>
+  closeModals?: () => void
+  openModal?: (id: string, options?: unknown) => void
+  prksNavigate?: (hash: string, options?: unknown) => void
+  prksOfflineReconcileMergedPerson?: (result: unknown) => Promise<boolean>
+}
+
+const SOURCE = { id: `P-${'A'.repeat(32)}`, first_name: 'I.', last_name: 'Kant', aliases: '' }
+const TARGET = { id: `P-${'B'.repeat(32)}`, first_name: 'Immanuel', last_name: 'Kant', aliases: 'Kant',
+  assigned_roles: ['Author'] }
+const MERGED = { status: 'merged', person_id: SOURCE.id, target_person_id: TARGET.id, credits_moved: 2 }
+
+function previewPayload(changes: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    source: { id: SOURCE.id, name: 'I. Kant', aliases: '' },
+    target: { id: TARGET.id, name: 'Immanuel Kant', aliases: 'Kant' },
+    plan_token: 'a'.repeat(64),
+    credits: { moved: 2, shared: 1, works: 3 },
+    groups: { added: [{ id: 'PG-1', name: 'Idealists' }], shared: [] },
+    aliases: { added: ['I. Kant'], after: 'Kant, I. Kant' },
+    fields: { filled: [{ field: 'about', value: 'Philosopher' }],
+      dropped: [{ field: 'birth_date', value: '1724', kept: '1724-04-22' }] },
+    drafts: 0,
+    ...changes,
+  }
+}
+
+let wrapper: VueWrapper | null = null
+let answers: Array<{ status: number, body: unknown }> = []
+let fetchMock: ReturnType<typeof vi.fn>
+const stubs = () => window as unknown as StubWindow
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 12; i++) {
+    await Promise.resolve()
+    await nextTick()
+  }
+}
+
+function confirm(): HTMLButtonElement {
+  return document.getElementById('person-merge-confirm-btn') as HTMLButtonElement
+}
+
+async function open(opener?: { tabId?: string, owns: () => boolean }): Promise<void> {
+  const form = wrapper!.vm as unknown as Form
+  window.prksOpenPersonMerge?.({ id: SOURCE.id, name: 'I. Kant' }, opener ? { opener } : undefined)
+  await form.prepare(() => true)
+  document.getElementById('person-merge-target-search')!.dispatchEvent(new Event('focus'))
+  await flush()
+}
+
+async function pick(id: string): Promise<void> {
+  const row = document.querySelector(`#person-merge-target-results [data-person-id="${id}"]`)
+  if (!row) throw new Error(`no row ${id}`)
+  row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+  await flush()
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '<div id="host"></div>'
+  answers = []
+  fetchMock = vi.fn(async () => {
+    const next = answers.shift()
+    if (!next) throw new Error('unexpected request')
+    return new Response(JSON.stringify(next.body), { status: next.status })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const w = stubs()
+  w.prksOfflinePeopleFetch = async () => ({ value: [SOURCE, TARGET] })
+  w.closeModals = vi.fn()
+  w.openModal = vi.fn()
+  w.prksNavigate = vi.fn()
+  w.prksOfflineReconcileMergedPerson = vi.fn(async () => true)
+  wrapper = mount(PersonMergeForm, { attachTo: '#host' })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.unstubAllGlobals()
+  const w = stubs()
+  delete w.prksOfflinePeopleFetch
+  delete w.closeModals
+  delete w.openModal
+  delete w.prksNavigate
+  delete w.prksOfflineReconcileMergedPerson
+  document.body.innerHTML = ''
+})
+
+describe('Person merge dialog', () => {
+  it('lists every other Person, with what tells them apart', async () => {
+    await open()
+    expect(stubs().openModal).toHaveBeenCalledWith('person-merge-modal', undefined)
+    const rows = Array.from(document.querySelectorAll('#person-merge-target-results [data-person-id]'))
+    expect(rows.map((row) => row.getAttribute('data-person-id'))).toEqual([TARGET.id])
+    expect(rows[0]!.textContent).toContain('Aliases: Kant · Roles: Author')
+  })
+
+  it('previews, merges with the token, then opens the Person kept', async () => {
+    await open({ tabId: 'tab-2', owns: () => true })
+    expect(confirm().disabled).toBe(true)
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    const summary = document.querySelector('[data-prks-role="person-merge-summary"]')?.textContent || ''
+    expect(summary).toContain('3 credits on 3 files move to “Immanuel Kant”.')
+    expect(summary).toContain('“Immanuel Kant” keeps its birth date “1724-04-22”; “1724” is dropped.')
+    expect(confirm().disabled).toBe(false)
+    answers.push({ status: 200, body: MERGED })
+    confirm().click()
+    await flush()
+    const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64) })
+    expect(stubs().prksOfflineReconcileMergedPerson).toHaveBeenCalledWith({
+      person_id: SOURCE.id, target_person_id: TARGET.id, credits_moved: 2,
+    })
+    expect(stubs().closeModals).toHaveBeenCalled()
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true, tabId: 'tab-2' })
+  })
+
+  it('reads a new preview when the plan changed', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 409, body: { error: 'Changed.', code: 'MERGE_PLAN_CHANGED', plan_token: 'b'.repeat(64) } })
+    answers.push({ status: 200, body: previewPayload({ plan_token: 'b'.repeat(64) }) })
+    confirm().click()
+    await flush()
+    expect(document.querySelector('.prks-work-merge')?.textContent).toContain('changed since this preview')
+    expect(stubs().prksNavigate).not.toHaveBeenCalled()
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    answers.push({ status: 200, body: MERGED })
+    confirm().click()
+    await flush()
+    const [, init] = fetchMock.mock.calls[3] as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body)).plan_token).toBe('b'.repeat(64))
+  })
+
+  it('finishes a merge whose answer was lost when the retry is refused PERSON_MERGED', async () => {
+    await open({ owns: () => true })
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 409, body: {
+      error: 'Merged.', code: 'PERSON_MERGED', person_id: SOURCE.id, target_person_id: TARGET.id,
+    } })
+    confirm().click()
+    await flush()
+    expect(stubs().prksOfflineReconcileMergedPerson).toHaveBeenCalledWith({
+      person_id: SOURCE.id, target_person_id: TARGET.id,
+    })
+    expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true })
+    expect(document.getElementById('person-merge-error')?.textContent).toBe('')
+  })
+
+  it('sends nothing when the opening tab moved on', async () => {
+    let owns = true
+    await open({ owns: () => owns })
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    owns = false
+    confirm().click()
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(stubs().closeModals).toHaveBeenCalled()
+  })
+
+  it('names a refusal in words', async () => {
+    await open()
+    answers.push({ status: 404, body: { error: 'No Person.', code: 'ENTITY_NOT_FOUND', person_id: TARGET.id } })
+    await pick(TARGET.id)
+    expect(document.getElementById('person-merge-error')?.textContent).toBe('That person no longer exists.')
+    expect(confirm().disabled).toBe(true)
+  })
+})

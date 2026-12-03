@@ -1770,6 +1770,34 @@
             return dropped;
         }
 
+        /**
+         * A Person merged into another: the online merge, or a PERSON_MERGED
+         * refusal. The source is gone as a deleted Person is. The target took
+         * its credits, groups and names, so its snapshots are dropped, with
+         * every cached Work either credits and every list that shows a credit.
+         */
+        async function reconcileMergedPerson(result) {
+            const source = result && result.person_id;
+            const target = result && result.target_person_id;
+            if (!source || !target) return false;
+            if (!store || !await store.isAvailable()) return false;
+            const credited = new Set();
+            for (const id of [source, target]) {
+                const row = await store.getEntity('person', id).catch(function () { return null; });
+                const works = row && row.value && Array.isArray(row.value.works) ? row.value.works : [];
+                works.forEach(function (work) {
+                    if (work && typeof work.id === 'string' && work.id) credited.add(work.id);
+                });
+            }
+            const swept = sweepWorkDomains();
+            const gone = await reconcileDeletedPerson({ person_id: source });
+            const kept = await dropStaleEntities([['person', target], ['person-metadata-state', target],
+                ['person-group-memberships', target]]);
+            const works = await dropStaleEntities(Array.from(credited).flatMap(
+                id => [['work', id], ['work-people-state', id]]));
+            return await swept && gone && kept && works;
+        }
+
         /* ---- Folders ------------------------------------------------------ */
 
         async function cachedFolderRows() {
@@ -4100,6 +4128,7 @@
             reconcileCreatedPerson,
             reconcilePersonField,
             reconcileDeletedPerson,
+            reconcileMergedPerson,
             reconcileCreatedPersonGroup,
             reconcilePersonGroupField,
             reconcilePersonGroupMember,
@@ -4398,6 +4427,7 @@
         prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),
+        prksOfflineReconcileMergedPerson: result => production.reconcileMergedPerson(result),
         prksOfflineReconcileCreatedPersonGroup: (result, op) =>
             production.reconcileCreatedPersonGroup(result, op),
         prksOfflineReconcilePersonGroupField: (result, op) =>

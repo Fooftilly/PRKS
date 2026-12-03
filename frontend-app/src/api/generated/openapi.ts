@@ -839,6 +839,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/persons/{person_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge this Person into another
+         * @description One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations that name this Person are refused PERSON_MERGED.
+         */
+        post: operations["mergePerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/persons/{person_id}/merge-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What merging this Person into another changes */
+        post: operations["previewPersonMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/persons/{person_id}/metadata-state": {
         parameters: {
             query?: never;
@@ -3809,6 +3850,15 @@ export interface components {
             /** Start */
             start: number;
         };
+        MergeAliases: {
+            /** Added */
+            added: string[];
+            /**
+             * After
+             * @description The kept Person's aliases after the merge, comma-separated.
+             */
+            after: string;
+        };
         MergeCitations: {
             /** Arguments */
             arguments: components["schemas"]["MergeNamed"][];
@@ -3820,6 +3870,55 @@ export interface components {
             argument_id: string;
             /** Pages */
             pages: string;
+        };
+        MergeCredits: {
+            /**
+             * Moved
+             * @description Credits that become the kept Person's.
+             */
+            moved: number;
+            /**
+             * Shared
+             * @description Credits both hold on one Work, role and Version: the kept one stays.
+             */
+            shared: number;
+            /** Works */
+            works: number;
+        };
+        MergeDropped: {
+            /** Field */
+            field: string;
+            /**
+             * Kept
+             * @description The kept Person's value; the first 200 characters.
+             */
+            kept: string;
+            /**
+             * Value
+             * @description The first 200 characters.
+             */
+            value: string;
+        };
+        MergeFields: {
+            /**
+             * Dropped
+             * @description Values of this Person that differ from the kept one's and go.
+             */
+            dropped: components["schemas"]["MergeDropped"][];
+            /**
+             * Filled
+             * @description Empty fields of the kept Person that take this one's value.
+             */
+            filled: components["schemas"]["MergeFilled"][];
+        };
+        MergeFilled: {
+            /** Field */
+            field: string;
+            /**
+             * Value
+             * @description The first 200 characters.
+             */
+            value: string;
         };
         MergeFrozenValue: {
             /**
@@ -3838,6 +3937,18 @@ export interface components {
             target_value: string;
             /** Value */
             value: string;
+        };
+        MergeGroup: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        MergeGroups: {
+            /** Added */
+            added: components["schemas"]["MergeGroup"][];
+            /** Shared */
+            shared: components["schemas"]["MergeGroup"][];
         };
         MergeNamed: {
             /** Id */
@@ -3862,6 +3973,14 @@ export interface components {
         MergeNotes: {
             source: components["schemas"]["MergeNote"];
             target: components["schemas"]["MergeNote"];
+        };
+        MergePersonRef: {
+            /** Aliases */
+            aliases: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         MergePlace: {
             /** Id */
@@ -4284,6 +4403,11 @@ export interface components {
             link_wikipedia: string | null;
             /** Links Other */
             links_other: string | null;
+            /**
+             * Merged From
+             * @description The id asked for, when it was merged into this Person; left out otherwise.
+             */
+            merged_from?: string;
             /** Updated At */
             updated_at: string;
             /** Works */
@@ -4423,6 +4547,58 @@ export interface components {
             groups: components["schemas"]["PersonMembershipScope"][];
             /** Person Id */
             person_id: string;
+        };
+        PersonMerged: {
+            /** Credits Moved */
+            credits_moved: number;
+            /** Person Id */
+            person_id: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "merged";
+            /** Target Person Id */
+            target_person_id: string;
+        };
+        /** @description What merging the source into the target changes, as the user confirms it. */
+        PersonMergePreview: {
+            aliases: components["schemas"]["MergeAliases"];
+            credits: components["schemas"]["MergeCredits"];
+            /**
+             * Drafts
+             * @description Processing drafts that credit this Person.
+             */
+            drafts: number;
+            fields: components["schemas"]["MergeFields"];
+            groups: components["schemas"]["MergeGroups"];
+            /** Plan Token */
+            plan_token: string;
+            source: components["schemas"]["MergePersonRef"];
+            target: components["schemas"]["MergePersonRef"];
+        };
+        PersonMergePreviewRequest: {
+            /** Target Person Id */
+            target_person_id: string;
+        };
+        /** @description A refused merge: its ``code`` and the pair. */
+        PersonMergeRefusal: {
+            /** Code */
+            code: string;
+            /** Error */
+            error: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description ``POST /api/persons/:id/merge``: the plan the user confirmed. */
+        PersonMergeRequest: {
+            /**
+             * Plan Token
+             * @description The preview's ``plan_token``.
+             */
+            plan_token: string;
+            /** Target Person Id */
+            target_person_id: string;
         };
         /** @description ``GET /api/persons/{id}/metadata-state``: field revisions only. */
         PersonMetadataState: {
@@ -7160,12 +7336,20 @@ export type Materialization = components['schemas']['Materialization'];
 export type MaterializationStale = components['schemas']['MaterializationStale'];
 export type Mention = components['schemas']['Mention'];
 export type MentionOccurrence = components['schemas']['MentionOccurrence'];
+export type MergeAliases = components['schemas']['MergeAliases'];
 export type MergeCitations = components['schemas']['MergeCitations'];
 export type MergeCollapsedCitation = components['schemas']['MergeCollapsedCitation'];
+export type MergeCredits = components['schemas']['MergeCredits'];
+export type MergeDropped = components['schemas']['MergeDropped'];
+export type MergeFields = components['schemas']['MergeFields'];
+export type MergeFilled = components['schemas']['MergeFilled'];
 export type MergeFrozenValue = components['schemas']['MergeFrozenValue'];
+export type MergeGroup = components['schemas']['MergeGroup'];
+export type MergeGroups = components['schemas']['MergeGroups'];
 export type MergeNamed = components['schemas']['MergeNamed'];
 export type MergeNote = components['schemas']['MergeNote'];
 export type MergeNotes = components['schemas']['MergeNotes'];
+export type MergePersonRef = components['schemas']['MergePersonRef'];
 export type MergePlace = components['schemas']['MergePlace'];
 export type MergePlaces = components['schemas']['MergePlaces'];
 export type MergeRole = components['schemas']['MergeRole'];
@@ -7204,6 +7388,11 @@ export type PersonGroupRef = components['schemas']['PersonGroupRef'];
 export type PersonGroupState = components['schemas']['PersonGroupState'];
 export type PersonMembershipScope = components['schemas']['PersonMembershipScope'];
 export type PersonMembershipState = components['schemas']['PersonMembershipState'];
+export type PersonMerged = components['schemas']['PersonMerged'];
+export type PersonMergePreview = components['schemas']['PersonMergePreview'];
+export type PersonMergePreviewRequest = components['schemas']['PersonMergePreviewRequest'];
+export type PersonMergeRefusal = components['schemas']['PersonMergeRefusal'];
+export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonMetadataState = components['schemas']['PersonMetadataState'];
 export type PersonPatch = components['schemas']['PersonPatch'];
 export type PersonWork = components['schemas']['PersonWork'];
@@ -9888,7 +10077,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Person. */
+            /** @description The Person; for an id merged away, the Person it was merged into, with merged_from. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10057,6 +10246,128 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+        };
+    };
+    mergePerson: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Merged: the target holds every credit, group and name of this Person, and this id reads as the target. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMerged"];
+                };
+            };
+            /** @description Self-merge or a malformed body. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Either Person is not in this Library (ENTITY_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMergeRefusal"];
+                };
+            };
+            /** @description Merged away already (PERSON_MERGED) or changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    previewPersonMerge: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonMergePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan to confirm. Nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMergePreview"];
+                };
+            };
+            /** @description Merging a Person into itself (MERGE_SAME_PERSON), or no target_person_id. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Either Person is not in this Library (ENTITY_NOT_FOUND). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMergeRefusal"];
+                };
+            };
+            /** @description Either Person was merged away (PERSON_MERGED, with target_person_id). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMergeRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     getPersonMetadataState: {

@@ -612,6 +612,7 @@ interface PrksClassicGlobals {
   prksOfflineRuntimeGeneration?: unknown
   /** Published by `offline-runtime.js`: repairs the cache after a committed merge, durably until it succeeds. */
   prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
+  prksOfflineReconcileMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
   prksOfflineWorksBrowseFetch?: unknown
   prksPersonCanonicalName?: (person: import('./src/features/create-forms/new-file/runtime').PersonRow) => string
@@ -754,6 +755,11 @@ interface PrksVueGlobals {
   prksOpenWorkMerge?: (
     work: { id: string, title?: string },
     options?: import('./src/features/work-merge/model').MergeOpening,
+  ) => void
+  /** Installed by the Vue Person merge dialog (`features/person-merge/PersonMergeForm.vue`) for the Person profile. */
+  prksOpenPersonMerge?: (
+    person: { id: string, name?: string },
+    options?: import('./src/features/person-merge/model').PersonMergeOpening,
   ) => void
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */

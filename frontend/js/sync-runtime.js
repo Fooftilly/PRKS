@@ -17,6 +17,8 @@
  *
  * deps.reconcileWorkMerged({work_id, target_work_id}) stales the cache for a
  * WORK_MERGED refusal, whichever family was refused; false keeps the row.
+ * deps.reconcilePersonMerged({person_id, target_person_id}) does the same for
+ * PERSON_MERGED.
  */
 (function (root) {
     'use strict';
@@ -42,8 +44,15 @@
             typeof data.work_id === 'string' && WORK_ID.test(data.work_id) &&
             typeof data.target_work_id === 'string' && WORK_ID.test(data.target_work_id);
     }
+    const PERSON_ID = /^P-[0-9A-F]{32}$/;
+    function personMerged(response, data) {
+        return response.status === 409 && !!data && data.code === 'PERSON_MERGED' &&
+            typeof data.person_id === 'string' && PERSON_ID.test(data.person_id) &&
+            typeof data.target_person_id === 'string' && PERSON_ID.test(data.target_person_id);
+    }
     function blocksDependents(result) {
-        return !!result && (result.code === 'DEPENDENCY_FAILED' || result.code === 'WORK_MERGED');
+        return !!result && (result.code === 'DEPENDENCY_FAILED' || result.code === 'WORK_MERGED' ||
+            result.code === 'PERSON_MERGED');
     }
     /* Refusals the server answers before any route runs (backend/api/session.py
      * admission): the operation was never executed, so it is HELD -- kept
@@ -428,6 +437,18 @@
                             code: data.code, work_id: data.work_id, target_work_id: data.target_work_id } });
                         continue;
                     }
+                    if (personMerged(response, data)) {
+                        if (op.claim_owner && !await store.holdsClaim(op)) continue;
+                        if (deps.reconcilePersonMerged && !await deps.reconcilePersonMerged({
+                            person_id: data.person_id, target_person_id: data.target_person_id })) {
+                            throw new Error('cache_write_failed');
+                        }
+                        const outcome = family.terminal({ code: data.code }, op) || {};
+                        await settle(op, outcome.discard ? { discard: data.code } : { conflict: {
+                            code: data.code, person_id: data.person_id,
+                            target_person_id: data.target_person_id } });
+                        continue;
+                    }
                     if (!family.isResult(data, op)) {
                         if (response.status >= 400 && data && PROTOCOL_ERRORS.includes(data.code)) {
                             await settle(op, family.terminal({ code: data.code }, op));
@@ -563,6 +584,8 @@
         request: (...args) => root.prksRequest(...args),
         reconcileWorkMerged: result => typeof root.prksOfflineReconcileMergedWork === 'function'
             ? root.prksOfflineReconcileMergedWork(result) : true,
+        reconcilePersonMerged: result => typeof root.prksOfflineReconcileMergedPerson === 'function'
+            ? root.prksOfflineReconcileMergedPerson(result) : true,
         // The registry, in one readable place. Families share a handler
         // when they share meaning, not when they share a code path.
         handlers: {

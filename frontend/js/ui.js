@@ -802,6 +802,7 @@ const PRKS_CLICK_ACTIONS = Object.freeze({
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
     'person-edit-close': { run: () => window.closePersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
+    'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
     'person-view-graph': { run: () => window.prksPersonViewInGraph() },
     'person-template': { run: () => window.openPersonProfileTemplateModal() },
     'work-role-credit-edit': { stop: true, run: (el) => void prksEditRoleCreditOnWork(el) },

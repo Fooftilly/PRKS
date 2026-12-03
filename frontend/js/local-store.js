@@ -638,6 +638,8 @@
         'current_provider', 'current_provider_id',
         // WORK_MERGED: the Work the operation named, and the Work it now is.
         'work_id', 'target_work_id',
+        // PERSON_MERGED: the same for a Person.
+        'person_id', 'target_person_id',
     ]);
     const MAX_RESULT_BYTES = 2048;
 
