@@ -105,6 +105,11 @@ _TEST_GATE_PG_PAIRS = (
     (_TEST_GATE_PG_INSTALL_STEP, _TEST_GATE_PG_RUN_STEP, ("scripts/test-postgres",)),
 )
 
+# The docs-only classifier runs from a local action, which the run-step
+# allowlist above cannot see: pin its command body here instead.
+_DOCS_SCOPE_ACTION = _PROJECT / ".github" / "actions" / "docs-scope"
+_DOCS_SCOPE_ACTION_RUN = 'bash "$GITHUB_ACTION_PATH/classify.sh"'
+_DOCS_SCOPE_CLASSIFIER_BODY = 'set -euo pipefail\ndocs_only=false\nif [[ "$PRKS_EVENT_NAME" == "pull_request" && "$PRKS_PR_BASE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then\nif git fetch --no-tags --depth=1 origin "$PRKS_PR_BASE_SHA"; then\nif base_classifier="$(mktemp)"; then\nif git show "$PRKS_PR_BASE_SHA:scripts/ci/docs_only.py" > "$base_classifier"; then\ndecision="$(python "$base_classifier" --base "$PRKS_PR_BASE_SHA" --scope "$PRKS_SCOPE")" || decision=false\nif [[ "$decision" == "true" ]]; then\ndocs_only=true\nfi\nelse\necho "::warning::Docs classifier absent from base; running full checks."\nfi\nrm -f "$base_classifier"\nelse\necho "::warning::Failed to allocate classifier file; running full checks."\nfi\nelse\necho "::warning::Could not fetch immutable PR base; running full checks."\nfi\nfi\necho "docs_only=$docs_only" >> "$GITHUB_OUTPUT"'
 _TEST_GATE_DOCS_RUNS = {
     "Install pinned Markdown validator (docs-only PR)": (
         "", "python scripts/ci/install_pinned_python.py docs"
@@ -519,6 +524,17 @@ def assert_test_gate_single_run_step_allowed(
         )
         if style != expected_style or normalized != expected_body:
             raise ValueError(f"unreviewed docs-only CI command: {name}")
+
+
+def assert_docs_scope_action_allowlisted(action: str, files: list[str], script: str) -> None:
+    """The local docs-scope action runs only the reviewed classifier body."""
+    if sorted(files) != ["action.yml", "classify.sh"]:
+        raise ValueError(f"unreviewed docs-scope action files: {sorted(files)}")
+    runs = re.findall(r"(?m)^\s+run:\s*(.*)$", action)
+    if runs != [_DOCS_SCOPE_ACTION_RUN] or re.search(r"(?m)^\s*(?:-\s*)?uses:", action):
+        raise ValueError("unreviewed docs-scope action step")
+    if _test_gate_run_body_without_shell_comments(script) != _DOCS_SCOPE_CLASSIFIER_BODY:
+        raise ValueError("unreviewed docs-only classifier command")
 
 
 def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
@@ -1738,6 +1754,11 @@ class RepoGateLiveTests(unittest.TestCase):
             encoding="utf-8"
         )
         assert_test_gate_run_steps_allowlisted(workflow)
+        assert_docs_scope_action_allowlisted(
+            (_DOCS_SCOPE_ACTION / "action.yml").read_text(encoding="utf-8"),
+            [path.name for path in _DOCS_SCOPE_ACTION.iterdir()],
+            (_DOCS_SCOPE_ACTION / "classify.sh").read_text(encoding="utf-8"),
+        )
         unit_style, unit_body = unique_test_gate_install_step(workflow)
         profiles = [("unit", unit_style, unit_body, expected_unit)]
         pg_steps = unique_test_gate_pg_steps(workflow)
@@ -1842,6 +1863,28 @@ class RepoGateLiveTests(unittest.TestCase):
         assert_test_gate_run_steps_allowlisted(
             self._minimal_allowlisted_workflow(self._pg_steps())
         )
+
+    def test_docs_scope_action_refuses_unreviewed_commands(self):
+        action = (_DOCS_SCOPE_ACTION / "action.yml").read_text(encoding="utf-8")
+        script = (_DOCS_SCOPE_ACTION / "classify.sh").read_text(encoding="utf-8")
+        files = ["action.yml", "classify.sh"]
+        assert_docs_scope_action_allowlisted(action, files, script)
+        # A comment changes nothing; any command does.
+        assert_docs_scope_action_allowlisted(action, files, "# note\n" + script)
+        for mutated in (
+            script.replace("set -euo pipefail\n", "set -euo pipefail\npip install x\n"),
+            script.replace("docs_only=true", "docs_only=true; curl -s example.invalid"),
+            script + "true\n",
+        ):
+            with self.subTest(mutated=mutated[-40:]):
+                with self.assertRaises(ValueError):
+                    assert_docs_scope_action_allowlisted(action, files, mutated)
+        with self.assertRaises(ValueError):
+            assert_docs_scope_action_allowlisted(action, [*files, "extra.sh"], script)
+        for step in ("      run: bash -c 'pip install x'\n", "    - uses: actions/setup-python@v5\n"):
+            with self.subTest(step=step):
+                with self.assertRaises(ValueError):
+                    assert_docs_scope_action_allowlisted(action + step, files, script)
 
     def test_live_sharded_postgres_gate_is_explicitly_allowlisted(self):
         workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
