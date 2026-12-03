@@ -10,6 +10,8 @@ exercise them through the PostgreSQL boundary.
 from __future__ import annotations
 
 import json
+import pathlib
+import subprocess
 import tracemalloc
 import unittest
 
@@ -19,6 +21,11 @@ from backend.pdf.pdf_annotations import (
     normalize_annotation,
     parse_annotations_json,
     reconstruct_annotation,
+)
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CLASSIFIER_CASES = json.loads(
+    (ROOT / "tests" / "fixtures" / "pdf_annotation_classifier_cases.json").read_text()
 )
 
 
@@ -204,63 +211,22 @@ class ClassifierTests(unittest.TestCase):
         self.assertTrue(
             pdf_annotation_adopt.default_is_user_markup(_highlight("H1", "x"))
         )
-    def test_classifier_rejects_type1_and_flattened_links(self) -> None:
-        """Browser prksIsPdfLinkAnnotation treats type 1 and flattened type 2 as links."""
-        type1_no_uri = {
-            "id": "link-type1",
-            "type": 1,
-            "pageIndex": 0,
-            "rect": {"origin": {"x": 10, "y": 10}, "size": {"width": 40, "height": 12}},
-        }
-        type1_string = {
-            "id": "link-type1-str",
-            "type": "1",
-            "pageIndex": 0,
-            "segmentRects": [
-                {"origin": {"x": 10, "y": 10}, "size": {"width": 40, "height": 12}}
-            ],
-            "rect": {"origin": {"x": 10, "y": 10}, "size": {"width": 40, "height": 12}},
-        }
-        type2_flat_no_uri = {
-            "id": "link-type2-flat",
-            "type": 2,
-            "pageIndex": 0,
-            "rect": {"origin": {"x": 20, "y": 20}, "size": {"width": 30, "height": 10}},
-        }
-        label_link = {
-            "id": "link-label",
-            "type": 9,
-            "pageIndex": 0,
-            "contents": "Link",
-            "segmentRects": [
-                {"origin": {"x": 1, "y": 1}, "size": {"width": 2, "height": 2}}
-            ],
-            "rect": {"origin": {"x": 1, "y": 1}, "size": {"width": 2, "height": 2}},
-        }
-        dest_link = {
-            "id": "link-dest",
-            "type": 5,
-            "pageIndex": 0,
-            "dest": [0, {"name": "XYZ"}, 0, 0, 0],
-            "rect": {"origin": {"x": 5, "y": 5}, "size": {"width": 10, "height": 10}},
-        }
-        for item in (
-            type1_no_uri,
-            type1_string,
-            type2_flat_no_uri,
-            label_link,
-            dest_link,
-            _link("L-uri"),
-        ):
-            with self.subTest(ann_id=item["id"]):
-                self.assertTrue(
-                    pdf_annotation_adopt.is_pdf_link_annotation(item),
-                    msg="expected link for %s" % item["id"],
-                )
-                self.assertFalse(
-                    pdf_annotation_adopt.default_is_user_markup(item),
-                    msg="must not adopt link %s" % item["id"],
-                )
+    def test_classifier_shared_cases(self) -> None:
+        """The browser classifier runs the same cases (run_pdf_annotation_classifier_selftest.js)."""
+        for case in CLASSIFIER_CASES:
+            item = case["item"]
+            with self.subTest(case=case["name"]):
+                self.assertEqual(pdf_annotation_adopt.is_pdf_link_annotation(item), case["link"])
+                self.assertEqual(pdf_annotation_adopt.default_is_user_markup(item), case["user"])
+                self.assertEqual(pdf_annotation_adopt.default_is_non_user(item), not case["user"])
+
+    def test_browser_classifier_matches_shared_cases(self) -> None:
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "browser" / "run_pdf_annotation_classifier_selftest.js")],
+            cwd=ROOT, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("checks passed", proc.stdout)
 
     def test_classifier_adopts_managed_user_types(self) -> None:
         """Server classifier must match browser-managed user markup types."""
