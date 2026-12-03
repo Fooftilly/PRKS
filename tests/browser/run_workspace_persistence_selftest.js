@@ -769,9 +769,10 @@ async function run() {
             '#/people/PA'
         );
 
-        /* B: the live Main legitimately reaches an unknown route (the router's "Section In
-         * Development" fallback), then mutates + flushes. The previous good snapshot must
-         * NOT be left behind looking like it still describes the current workspace. */
+        /* B: the live Main reaches an unknown route (a typo or a stale link).
+         * The stored layout keeps that tab at the last known route it showed,
+         * so the other tabs survive a reload (#371). */
+        await real.ws.navigate('#/zz-not-a-route', { target: 'new-tab', activate: false });
         await real.ws.navigate('#/this-route-does-not-exist');
         assertEq(
             'real writer: B in-memory route really is unknown',
@@ -779,7 +780,18 @@ async function run() {
             '#/this-route-does-not-exist'
         );
         persist.prksFlushWorkspacePersistence();
-        assertEq('real writer: B live unknown route invalidates the stale snapshot', store.getItem(KEY), null);
+        const storedUnknown = JSON.parse(store.getItem(KEY));
+        assertEq('real writer: B keeps every tab', storedUnknown.tabs.length, 2);
+        assertEq(
+            'real writer: B stores the unknown Main at its last known route',
+            storedUnknown.tabs.find(function (t) { return t.id === storedUnknown.mainTabId; }).route,
+            '#/people/PA'
+        );
+        assertEq(
+            'real writer: B stores an unknown tab with no known history at home',
+            storedUnknown.tabs.find(function (t) { return t.id !== storedUnknown.mainTabId; }).route,
+            '#/folders'
+        );
 
         /* C: returning to a known/persistable route and flushing again must succeed -- B must
          * not have globally disabled persistence. */
@@ -810,6 +822,26 @@ async function run() {
     });
     assert('read-time unknown route load null', persist.prksLoadWorkspaceSnapshot() == null);
     assert('read-time unknown route cleared', store.getItem(KEY) == null);
+
+    /* An unknown Secondary leaf whose stored route cannot tile leaves the tree. */
+    {
+        const stored = persist.prksSerializeWorkspaceSnapshot({
+            tabs: [
+                { id: 'tab-1', route: '#/works/WA', history: ['#/works/WA'], historyIndex: 0 },
+                { id: 'tab-2', route: '#/no-such-page', history: ['#/no-such-page'], historyIndex: 0 },
+            ],
+            mainTabId: 'tab-1',
+            focusedTabId: 'tab-2',
+            secondaryTree: { type: 'leaf', tabId: 'tab-2' },
+            mode: 'tiled',
+            mainSplitRatio: 0.5,
+        });
+        const valid = persist.prksValidateWorkspaceSnapshot(JSON.parse(JSON.stringify(stored)));
+        assert('unknown secondary: snapshot stays valid', !!valid);
+        assertEq('unknown secondary: tab kept at home', valid.tabs[1].route, '#/folders');
+        assertEq('unknown secondary: tree pruned', valid.secondaryTree, null);
+        assertEq('unknown secondary: mode stacked', valid.mode, 'stacked');
+    }
 
     /* The focused pane is part of the stored layout. */
     const focusedSnap = Object.assign(validSnapshot(), { focusedTabId: 'tab-3' });

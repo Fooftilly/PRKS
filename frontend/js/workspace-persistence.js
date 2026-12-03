@@ -151,8 +151,55 @@
 
     const ROUTE_CHECKS = { routeKnown: routeIsKnown, routeSupportsTile: routeSupportsTile };
 
+    const HOME_ROUTE = '#/folders';
+
+    function lastKnownRoute(tab) {
+        const history = Array.isArray(tab.history) ? tab.history : [];
+        const from = Number.isSafeInteger(tab.historyIndex) ? tab.historyIndex : history.length - 1;
+        for (let i = Math.min(from, history.length - 1); i >= 0; i--) {
+            const route = history[i];
+            if (typeof route === 'string' && routeIsKnown(route)) return route;
+        }
+        return HOME_ROUTE;
+    }
+
+    function pruneTree(node, keep) {
+        if (!node) return null;
+        if (node.type !== 'split') return keep(node.tabId) ? node : null;
+        const first = pruneTree(node.first, keep);
+        const second = pruneTree(node.second, keep);
+        if (first && second) return Object.assign({}, node, { first: first, second: second });
+        return first || second;
+    }
+
+    // One tab on an unknown route must not make the whole snapshot invalid (#371).
+    function persistableState(state) {
+        if (!state || !Array.isArray(state.tabs)) return state;
+        const routes = {};
+        let changed = false;
+        const tabs = state.tabs.map(function (tab) {
+            if (!tab || routeIsKnown(tab.route)) {
+                if (tab) routes[tab.id] = tab.route;
+                return tab;
+            }
+            changed = true;
+            const route = lastKnownRoute(tab);
+            routes[tab.id] = route;
+            return Object.assign({}, tab, { route: route, title: '', icon: '' });
+        });
+        if (!changed) return state;
+        const secondaryTree = pruneTree(state.secondaryTree, function (tabId) {
+            return routes[tabId] !== undefined && routeSupportsTile(routes[tabId]);
+        });
+        return Object.assign({}, state, {
+            tabs: tabs,
+            secondaryTree: secondaryTree,
+            mode: secondaryTree ? state.mode : 'stacked',
+        });
+    }
+
     function prksSerializeWorkspaceSnapshot(state) {
-        return model.serializePersistedWorkspace(state);
+        return model.serializePersistedWorkspace(persistableState(state));
     }
 
     function prksValidateWorkspaceSnapshot(raw) {
