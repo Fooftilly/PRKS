@@ -76,8 +76,8 @@ function groupDirty(name: string): boolean {
 function statusLine(name: string): string {
   const spec = group(name)
   if (!spec) return ''
-  if (!spec.hasError && !spec.saveDisabled && !spec.conflicts.length && groupDirty(name)) return 'Unsaved changes'
-  return spec.status || ''
+  if (spec.saveDisabled || spec.conflicts.length || !groupDirty(name)) return spec.status || ''
+  return spec.hasError && spec.status ? `${spec.status} · Unsaved changes` : 'Unsaved changes'
 }
 
 const editsSaveDisabled = computed(() => ['identity', 'status', 'bib'].every(saveDisabled))

@@ -178,6 +178,30 @@ describe('work metadata editor session', () => {
     expect(line('work-identity-sync')).toBe('All changes synced')
   })
 
+  it('keeps a sync failure visible next to an unsaved edit', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+    const group = (name: string, failed = false) => ({
+      name,
+      status: failed ? 'Sync failed · retry scheduled' : 'All changes synced',
+      hasError: failed,
+      saveDisabled: false,
+      fields: {},
+      conflicts: [],
+    })
+    expect(applyWorkMetadataChrome('main', 'A', [group('identity'), group('status'), group('bib', true)])).toBe(true)
+    const year = document.querySelector('[data-prks-work-field="year"]') as HTMLInputElement
+    year.value = '2001'
+    year.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    const line = (role: string) => document.querySelector(`[data-prks-role="${role}"] > span`)?.textContent
+    expect(line('work-bib-sync')).toBe('Sync failed · retry scheduled · Unsaved changes')
+  })
+
   it('saves every section from Save changes and from Ctrl+S or Cmd+Enter', async () => {
     document.body.innerHTML = `
       <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">

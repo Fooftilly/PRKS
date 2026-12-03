@@ -596,6 +596,11 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         self.assertIn('prksWorkFieldLimitError', body)
         self.assertIn('return;', body, 'the save must abort, not continue')
 
+    def test_a_retrying_operation_marks_its_section_as_failed(self):
+        """An unsaved sibling edit must not hide a sync failure in the same section."""
+        editor = (FRONTEND / 'work-metadata-editor.js').read_text()
+        self.assertIn('hasError: !!errorFor(state, group) || ops.some(o => o.last_error),', editor)
+
     def test_a_conflict_result_never_carries_a_byte_limited_value(self):
         """The durable row bounds a structured result to 2 KB; a conflict the
         browser cannot store is a conflict the user never sees."""

@@ -186,7 +186,7 @@
                 });
                 return {
                     name: group.name,
-                    hasError: !!errorFor(state, group),
+                    hasError: !!errorFor(state, group) || ops.some(o => o.last_error),
                     status: errorFor(state, group) || (editable ? statusText(ops) : blockedText),
                     saveDisabled: !editable,
                     fields: fieldChrome,
@@ -564,7 +564,7 @@
         return root.prksGetFocusedTabContext ? root.prksGetFocusedTabContext() : null;
     }
 
-    async function save(workId, groupName, origin) {
+    async function save(workId, groupName, origin, submitted) {
         const ctx = origin || focusedContext();
         if (origin && focusedContext() !== origin) return;
         const state = ctx && ctx.getResource('workMetadataEditor');
@@ -591,7 +591,7 @@
             }
             clearFieldErrors(ctx);
             const names = fieldsFor(group, ctx.getEntity('work'));
-            const source = ctx.ui && ctx.ui.workMetaDraft;
+            const source = submitted || (ctx.ui && ctx.ui.workMetaDraft);
             const draft = {};
             if (source) {
                 names.forEach(field => {
@@ -671,9 +671,10 @@
     async function saveEdits(workId) {
         const ctx = focusedContext();
         const state = ctx && ctx.getResource('workMetadataEditor');
-        if (!state || !live(ctx, state) || state.workId !== workId) return;
+        if (!state || !live(ctx, state) || state.workId !== workId || state.savingEdits) return;
         const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
-        const draft = ctx.ui && ctx.ui.workMetaDraft;
+        /* Saves what was on screen at Save. Typing during the writes stays unsaved. */
+        const draft = ctx.ui && ctx.ui.workMetaDraft ? Object.assign({}, ctx.ui.workMetaDraft) : null;
         const baseline = (ctx.ui && ctx.ui.workMetaBaseline) || {};
         const work = ctx.getEntity('work');
         const dirty = SAVE_GROUPS.filter(group => !draft || fieldsFor(group, work).some(field =>
@@ -682,15 +683,17 @@
         const panel = panelOf();
         const button = panel && panel.querySelector('#save-work-metadata-btn');
         if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: 'Saving…' });
+        state.savingEdits = true;
         try {
             for (const group of dirty) {
                 // A focus switch hands the panel to another pane's draft.
                 // The rest of this opening's edits stay unsaved.
                 if (focusedContext() !== ctx || !live(ctx, state)) return;
                 if (draft && !sessionStill(ctx, workId, session)) return;
-                await save(workId, group.name, ctx);
+                await save(workId, group.name, ctx, draft);
             }
         } finally {
+            state.savingEdits = false;
             if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, false);
         }
     }

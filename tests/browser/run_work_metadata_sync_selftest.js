@@ -344,6 +344,51 @@ async function oneSaveStaysWithItsPane() {
     harness.teardown();
 }
 
+/* ---- one Save writes what was on screen when it was pressed ---- */
+async function oneSaveWritesWhatWasOnScreen() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { year: '' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+    const draft = { status: 'Planned', year: '2001' };
+    const pane = {
+        destroyed: false,
+        generation: 1,
+        ui: { workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '' }, workMetaEditSession: 1 },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['year'] })[name] || [];
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    let overlapping = null;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        if (writes === 1) {
+            draft.year = '2002';
+            overlapping = globalThis.prksSaveWorkMetadataEdits('W-M');
+        }
+        return realSave(...args);
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    await overlapping;
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]).sort(),
+        [['status', 'Planned'], ['year', '2001']],
+        'each group writes the value shown at Save, not one typed during the writes');
+    assert.equal(writes, 2, 'a second Save during the batch starts no writes of its own');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    harness.teardown();
+}
+
 /* ---- editor Save path: pending stays editable; diffs use displayed pending ----
  *
  * Store coalescing() alone does not load work-metadata-editor.js. A regression
@@ -2322,6 +2367,7 @@ async function main() {
     await coalescing();
     await editorCoalescing();
     await oneSaveStaysWithItsPane();
+    await oneSaveWritesWhatWasOnScreen();
     await independence();
     await atomicity();
     await overlay();
