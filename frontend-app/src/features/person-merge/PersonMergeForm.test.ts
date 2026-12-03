@@ -15,6 +15,7 @@ interface StubWindow {
   prksOfflineSettleMergedPerson?: (result: unknown) => Promise<boolean>
   prksOfflineBeginMerge?: (repair: unknown) => Promise<boolean>
   prksOfflineAbandonMerge?: (repair: unknown) => Promise<void>
+  prksOfflineCommitMerge?: (repair: unknown) => Promise<boolean>
   prksOfflineHoldMerge?: (repair: unknown) => Promise<boolean>
 }
 
@@ -100,6 +101,7 @@ beforeEach(() => {
   w.prksOfflineSettleMergedPerson = vi.fn(async () => true)
   w.prksOfflineBeginMerge = vi.fn(async () => true)
   w.prksOfflineAbandonMerge = vi.fn(async () => {})
+  w.prksOfflineCommitMerge = vi.fn(async () => true)
   w.prksOfflineHoldMerge = vi.fn(async () => true)
   wrapper = mount(PersonMergeForm, { attachTo: '#host' })
 })
@@ -117,6 +119,7 @@ afterEach(() => {
   delete w.prksOfflineSettleMergedPerson
   delete w.prksOfflineBeginMerge
   delete w.prksOfflineAbandonMerge
+  delete w.prksOfflineCommitMerge
   delete w.prksOfflineHoldMerge
   resetDialogsForTest()
   document.body.innerHTML = ''
@@ -145,10 +148,13 @@ describe('Person merge dialog', () => {
     confirm().click()
     await flush()
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
-    expect(JSON.parse(String(init.body))).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64) })
-    expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalledWith({
-      person_id: SOURCE.id, target_person_id: TARGET.id, credits_moved: 2,
-    })
+    const body = JSON.parse(String(init.body)) as { attempt_id: string }
+    expect(body).toEqual({ target_person_id: TARGET.id, plan_token: 'a'.repeat(64), attempt_id: expect.any(String) })
+    expect(body.attempt_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    const attempt = { person_id: SOURCE.id, target_person_id: TARGET.id, attempt_id: body.attempt_id }
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
+    expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true, tabId: 'tab-2' })
   })
@@ -184,6 +190,9 @@ describe('Person merge dialog', () => {
     expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalledWith({
       person_id: SOURCE.id, target_person_id: TARGET.id,
     })
+    // This attempt was refused: an earlier one made the merge.
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(expect.objectContaining({ attempt_id: expect.any(String) }))
+    expect(stubs().prksOfflineCommitMerge).not.toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true })
     expect(document.getElementById('person-merge-error')?.textContent).toBe('')
   })
@@ -213,7 +222,7 @@ describe('Person merge dialog', () => {
     owns = false
     answer(new Response(JSON.stringify(MERGED), { status: 200 }))
     await flush()
-    expect(stubs().prksOfflineSettleMergedPerson).toHaveBeenCalled()
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalled()
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
@@ -228,7 +237,9 @@ describe('Person merge dialog', () => {
     })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith({ person_id: SOURCE.id, target_person_id: TARGET.id })
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith({
+      person_id: SOURCE.id, target_person_id: TARGET.id, attempt_id: expect.any(String),
+    })
     expect(sentBefore).toEqual([1])
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(document.getElementById('person-merge-error')?.textContent).toContain('Nothing was merged')
@@ -236,19 +247,30 @@ describe('Person merge dialog', () => {
   })
 
   it('drops the attempt after a refusal, and holds it when the answer was lost', async () => {
-    const pair = { person_id: SOURCE.id, target_person_id: TARGET.id }
+    const sentAttempt = (call: number): unknown => ({
+      person_id: SOURCE.id, target_person_id: TARGET.id,
+      attempt_id: (JSON.parse(String((fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].body)) as {
+        attempt_id: string
+      }).attempt_id,
+    })
     await open()
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
     answers.push({ status: 404, body: { error: 'Gone.', code: 'ENTITY_NOT_FOUND' } })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(sentAttempt(1))
     expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
-    fetchMock.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
+    let lost: unknown = null
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      lost = JSON.parse(String(init.body))
+      throw new TypeError('Failed to fetch')
+    })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(pair)
+    const held = { person_id: SOURCE.id, target_person_id: TARGET.id, attempt_id: (lost as { attempt_id: string }).attempt_id }
+    expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(held)
+    expect(held).not.toEqual(sentAttempt(1))
     expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
     expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledTimes(1)
     expect(stubs().prksNavigate).not.toHaveBeenCalled()

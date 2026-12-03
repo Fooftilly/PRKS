@@ -667,6 +667,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/merge-attempts/{attempt_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Learn a merge request's outcome; it can no longer merge
+         * @description A Work or Person merge that names this attempt_id later is refused MERGE_ATTEMPT_CLOSED.
+         */
+        post: operations["closeMergeAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/openapi.json": {
         parameters: {
             query?: never;
@@ -3859,6 +3881,16 @@ export interface components {
              */
             after: string;
         };
+        /** @description A closed merge attempt: ``merged`` when its merge committed first, else ``closed``. */
+        MergeAttemptOutcome: {
+            /** Attempt Id */
+            attempt_id: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "merged" | "closed";
+        };
         MergeCitations: {
             /** Arguments */
             arguments: components["schemas"]["MergeNamed"][];
@@ -4592,6 +4624,11 @@ export interface components {
         };
         /** @description ``POST /api/persons/:id/merge``: the plan the user confirmed. */
         PersonMergeRequest: {
+            /**
+             * Attempt Id
+             * @description A UUID the client makes for this request. Closing it (``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.
+             */
+            attempt_id: string;
             /**
              * Plan Token
              * @description The preview's ``plan_token``.
@@ -6770,6 +6807,11 @@ export interface components {
         /** @description ``POST /api/works/:id/merge``: the plan the user confirmed, and an answer per decision. */
         WorkMergeRequest: {
             /**
+             * Attempt Id
+             * @description A UUID the client makes for this request. Closing it (``POST /api/merge-attempts/{attempt_id}/close``) proves the outcome.
+             */
+            attempt_id: string;
+            /**
              * Choices
              * @description One answer per name in the preview's ``choices``; ``both`` joins the two notes. A frozen Version value's ``choice`` may also be answered: ``target`` lets the Version inherit the target's value, ``source`` (the default) keeps its own.
              */
@@ -7337,6 +7379,7 @@ export type MaterializationStale = components['schemas']['MaterializationStale']
 export type Mention = components['schemas']['Mention'];
 export type MentionOccurrence = components['schemas']['MentionOccurrence'];
 export type MergeAliases = components['schemas']['MergeAliases'];
+export type MergeAttemptOutcome = components['schemas']['MergeAttemptOutcome'];
 export type MergeCitations = components['schemas']['MergeCitations'];
 export type MergeCollapsedCitation = components['schemas']['MergeCollapsedCitation'];
 export type MergeCredits = components['schemas']['MergeCredits'];
@@ -9644,6 +9687,46 @@ export interface operations {
             };
         };
     };
+    closeMergeAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ``merged`` when the merge committed first, else ``closed``. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeAttemptOutcome"];
+                };
+            };
+            /** @description Not a UUID (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["EpochChanged"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     getOpenApiDocument: {
         parameters: {
             query?: never;
@@ -10295,7 +10378,7 @@ export interface operations {
                     "application/json": components["schemas"]["PersonMergeRefusal"];
                 };
             };
-            /** @description Merged away already (PERSON_MERGED) or changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Merged away already (PERSON_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13658,7 +13741,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkMergeRefusal"];
                 };
             };
-            /** @description Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token) or not possible yet (MERGE_BLOCKED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description Merged away already (WORK_MERGED), changed since the preview (MERGE_PLAN_CHANGED, with the new plan_token), not possible yet (MERGE_BLOCKED), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

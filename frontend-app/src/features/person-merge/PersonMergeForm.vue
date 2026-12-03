@@ -13,7 +13,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { PrksApiError } from '../../api/http'
-import { mergeRefused } from '../../api/merge-outcome'
+import { mergeRefused, newMergeAttemptId } from '../../api/merge-outcome'
 import {
   mergePerson,
   personMergeRefusal,
@@ -36,15 +36,18 @@ const MODAL_ID = 'person-merge-modal'
 const SEARCH_ID = 'person-merge-target-search'
 const RESULTS_ID = 'person-merge-target-results'
 
+type PersonMergeAttempt = { person_id: string, target_person_id: string, attempt_id: string }
+
 interface MergeWindow {
   prksOfflinePeopleFetch?: () => Promise<{ value?: PersonMergeRow[] | null } | null>
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
   prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
-  prksOfflineBeginMerge?: (repair: { person_id: string, target_person_id: string }) => Promise<boolean>
-  prksOfflineAbandonMerge?: (repair: { person_id: string, target_person_id: string }) => Promise<void>
-  prksOfflineHoldMerge?: (repair: { person_id: string, target_person_id: string }) => Promise<boolean>
+  prksOfflineBeginMerge?: (attempt: PersonMergeAttempt) => Promise<boolean>
+  prksOfflineAbandonMerge?: (attempt: PersonMergeAttempt) => Promise<void>
+  prksOfflineCommitMerge?: (attempt: PersonMergeAttempt) => Promise<boolean>
+  prksOfflineHoldMerge?: (attempt: PersonMergeAttempt) => Promise<boolean>
 }
 
 function runtime(): MergeWindow {
@@ -148,16 +151,19 @@ async function onMerge(): Promise<void> {
   busy.value = true
   targets.hideNow()
   error.value = ''
-  const pair = { person_id: from.id, target_person_id: plan.target.id }
-  if (!await (runtime().prksOfflineBeginMerge?.(pair) ?? Promise.resolve(true)).catch(() => false)) {
+  const attempt: PersonMergeAttempt = {
+    person_id: from.id, target_person_id: plan.target.id, attempt_id: newMergeAttemptId(),
+  }
+  if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
     if (mine === opening) {
       busy.value = false
       error.value = 'This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.'
     }
     return
   }
-  const finished = async (merged: { person_id: string, target_person_id: string }): Promise<void> => {
-    await runtime().prksOfflineSettleMergedPerson?.(merged).catch(() => false)
+  const finished = async (merged: { person_id: string, target_person_id: string }, ours: boolean): Promise<void> => {
+    await (ours ? runtime().prksOfflineCommitMerge?.(attempt) : runtime().prksOfflineSettleMergedPerson?.(merged))
+      ?.catch(() => false)
     if (merged.person_id !== from.id || merged.target_person_id !== plan.target.id) return
     // Closing runs `closed()`, which starts a new opening: read it first.
     const current = mine === opening
@@ -173,21 +179,21 @@ async function onMerge(): Promise<void> {
     })
   }
   try {
-    await finished(await mergePerson(from.id, plan.target.id, plan.plan_token))
+    await finished(await mergePerson(from.id, plan.target.id, plan.plan_token, attempt.attempt_id), true)
   } catch (failure) {
     const code = failure instanceof PrksApiError ? failure.code : null
     const refused = personMergeRefusal(failure)
-    if (code === 'PERSON_MERGED' && refused.person_id && refused.target_person_id) {
-      // A merge whose answer was lost, or one made elsewhere: the cache is
-      // stale either way. Only this exact merge finishes as a success.
-      const merged = { person_id: refused.person_id, target_person_id: refused.target_person_id }
-      await finished(merged)
-      if (merged.person_id === from.id && merged.target_person_id === plan.target.id) return
-    }
     // A refusal changed nothing. Any other failure may follow a committed
     // merge whose answer was lost: the attempt is kept until that is known.
-    if (mergeRefused(failure)) void runtime().prksOfflineAbandonMerge?.(pair)
-    else void runtime().prksOfflineHoldMerge?.(pair).catch(() => false)
+    if (mergeRefused(failure)) void runtime().prksOfflineAbandonMerge?.(attempt)
+    else void runtime().prksOfflineHoldMerge?.(attempt).catch(() => false)
+    if (code === 'PERSON_MERGED' && refused.person_id && refused.target_person_id) {
+      // A merge made by an earlier attempt or elsewhere: the cache is stale
+      // either way. Only this exact pair finishes as a success.
+      const merged = { person_id: refused.person_id, target_person_id: refused.target_person_id }
+      await finished(merged, false)
+      if (merged.person_id === from.id && merged.target_person_id === plan.target.id) return
+    }
     if (mine !== opening) return
     if (code === 'MERGE_PLAN_CHANGED') {
       notice.value = mergeRefusalMessage(code)

@@ -2541,6 +2541,54 @@
       },
       "row_security": true
     },
+    "prks.merge_attempts": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "attempt_id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "outcome",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "decided_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "merge_attempts_attempt_id_not_null": "NOT NULL attempt_id",
+        "merge_attempts_decided_at_not_null": "NOT NULL decided_at",
+        "merge_attempts_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
+        "merge_attempts_library_id_not_null": "NOT NULL library_id",
+        "merge_attempts_outcome_check": "CHECK (outcome = ANY (ARRAY['merged'::text, 'closed'::text]))",
+        "merge_attempts_outcome_not_null": "NOT NULL outcome",
+        "merge_attempts_pkey": "PRIMARY KEY (library_id, attempt_id)"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "merge_attempts_pkey": "CREATE UNIQUE INDEX merge_attempts_pkey ON prks.merge_attempts USING btree (library_id, attempt_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.object_cleanup_claims": {
       "columns": [
         {

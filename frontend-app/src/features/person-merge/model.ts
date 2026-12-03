@@ -88,6 +88,7 @@ const REFUSALS: Record<string, string> = {
   ENTITY_NOT_FOUND: 'That person no longer exists.',
   PERSON_MERGED: 'That person was already merged into another one.',
   MERGE_PLAN_CHANGED: 'These people changed since this preview. Review the new preview, then merge again.',
+  MERGE_ATTEMPT_CLOSED: 'This merge was stopped before it ran. Nothing was merged. Try again.',
 }
 
 export function mergeRefusalMessage(code: string | null | undefined): string {

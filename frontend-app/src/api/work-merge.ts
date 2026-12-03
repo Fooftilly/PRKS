@@ -276,8 +276,9 @@ export async function mergeWork(
   targetId: string,
   planToken: string,
   choices: Record<string, MergeAnswer>,
+  attemptId: string,
 ): Promise<WorkMerged> {
   return parseWorkMerged(await postOnce(mergePath(sourceId, 'merge'), {
-    target_work_id: targetId, plan_token: planToken, choices,
+    target_work_id: targetId, plan_token: planToken, choices, attempt_id: attemptId,
   }))
 }

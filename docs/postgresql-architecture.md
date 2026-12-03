@@ -616,7 +616,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Research | `concepts` L, `concept_aliases` L, `concept_parents` L, `positions` L, `arguments` L, `argument_verdicts` (global seed), `argument_target_positions` L, `argument_target_arguments` L, `argument_sources` L | Concept name and alias keys share one `UNIQUE (library_id, key)` namespace through a `concept_keys` table, replacing the full Python scan |
 | Processing | `processing_items` L, `processing_item_drafts` L, `processing_item_roles` L, `processing_item_tags` L | §11.5: a managed upload queue. No path column: an item references one `asset-objects` key; the draft, its roles and tags are deleted at import, and the item stays as a lightweight imported marker |
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
-| Sync | `entity_revisions` L, `sync_operations` L | §6.6 |
+| Sync | `entity_revisions` L, `sync_operations` L, `merge_attempts` L | §6.6; a merge attempt is `merged` or `closed`, whichever is written first |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
 | Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `work_note_state` | §8; excluded from backup |
 

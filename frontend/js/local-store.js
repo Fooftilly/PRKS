@@ -1600,7 +1600,8 @@
 
         /* A repair names one merged pair, `<kind>_id` and `target_<kind>_id`.
          * Work and Person ids never collide, so the source id alone keys it.
-         * An `attempt` is a merge sent at `at` whose outcome is not known yet. */
+         * An `attempt` is a merge request `attempt_id` sent at `at` whose
+         * outcome is not known yet; each attempt has its own key. */
         const MERGE_REPAIR_KINDS = ['work', 'person'];
         function mergeRepairOf(value) {
             if (!value) return null;
@@ -1609,14 +1610,16 @@
                 const target = value['target_' + kind + '_id'];
                 if (isNonBlankString(source) && isNonBlankString(target)) {
                     const pair = { [kind + '_id']: String(source), ['target_' + kind + '_id']: String(target) };
-                    return value.attempt === true
-                        ? Object.assign(pair, { attempt: true, at: Number.isFinite(value.at) ? value.at : 0 })
-                        : pair;
+                    if (value.attempt !== true) return pair;
+                    if (!isNonBlankString(value.attempt_id)) return null;
+                    return Object.assign(pair, { attempt: true, attempt_id: String(value.attempt_id),
+                        at: Number.isFinite(value.at) ? value.at : 0 });
                 }
             }
             return null;
         }
-        const mergeRepairKey = value => META_MERGE_REPAIR_PREFIX + (value.work_id || value.person_id);
+        const mergeRepairKey = value => META_MERGE_REPAIR_PREFIX + (value.work_id || value.person_id) +
+            (value.attempt ? ':' + value.attempt_id : '');
         const mergeRepairTarget = value => value.target_work_id || value.target_person_id;
 
         /** Records that the offline cache still holds what a merge changed. */
@@ -1645,8 +1648,7 @@
                 const key = mergeRepairKey(value);
                 const row = await request(STORE_METADATA, s => s.get(key));
                 const held = row && mergeRepairOf(row.value);
-                if (held && mergeRepairKey(held) === key && mergeRepairTarget(held) === mergeRepairTarget(value) &&
-                    !!held.attempt === !!value.attempt) {
+                if (held && mergeRepairKey(held) === key && mergeRepairTarget(held) === mergeRepairTarget(value)) {
                     await request(STORE_METADATA, s => s.delete(key));
                 }
             });

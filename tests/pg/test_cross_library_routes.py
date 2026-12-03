@@ -337,7 +337,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                                     body={"target_work_id": "@work2"}),
     # A token no preview gave: the control is refused before any write.
     "POST /api/works/{work_id}/merge": Case(path={"work_id": "@work"}, body={
-        "target_work_id": "@work2", "plan_token": "0" * 64, "choices": {}}, ok=(409,)),
+        "target_work_id": "@work2", "plan_token": "0" * 64, "choices": {},
+        "attempt_id": "00000000-0000-4000-8000-000000000000"}, ok=(409,)),
     "POST /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, body={
         "annotations_json": "[]", "canonical_annotation_set_revision": 1}),
     "POST /api/works/{work_id}/annotations/adopt": Case(path={"work_id": "@paper"},
@@ -387,7 +388,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                                         body={"target_person_id": "@person2"}),
     # A token no preview gave: the control is refused before any write.
     "POST /api/persons/{person_id}/merge": Case(path={"person_id": "@person"}, body={
-        "target_person_id": "@person2", "plan_token": "0" * 64}, ok=(409,)),
+        "target_person_id": "@person2", "plan_token": "0" * 64,
+        "attempt_id": "00000000-0000-4000-8000-000000000000"}, ok=(409,)),
     "POST /api/person-groups": Case(body={"name": "Xlib child group", "parent_id": "@group"}),
     **_state("person-groups", "group_id", "group", "", "/sync-state"),
     "DELETE /api/person-groups/{group_id}": Case(path={"group_id": "@group"}),
@@ -472,6 +474,8 @@ CASES.update({
 _TYPED = {"body.targets[].id": argument_rules.TARGET_TYPES}
 
 # Inputs that name no row of a Library: for every route, then by route.
+_ATTEMPT_ID = ("a client-made merge attempt id: prks.merge_attempts is keyed by Library, "
+               "so another Library's is a new one")
 NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
@@ -490,6 +494,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         name: "an envelope field: tests/pg/test_cross_library_sync.py sends every operation's ids"
         for name in ("body.op_id", "body.device_id", "body.entity_id")},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
+    "POST /api/merge-attempts/{attempt_id}/close": {"path.attempt_id": _ATTEMPT_ID},
+    "POST /api/works/{work_id}/merge": {"body.attempt_id": _ATTEMPT_ID},
+    "POST /api/persons/{person_id}/merge": {"body.attempt_id": _ATTEMPT_ID},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
 }
 

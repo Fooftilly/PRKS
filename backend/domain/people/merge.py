@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain import merge_attempts
 from backend.domain.people import groups, lifecycle, persons, roles
 from backend.domain.people.role_rules import credit_promotable_as_alias, parse_person_aliases
 from backend.domain.works import revisions
@@ -324,18 +325,22 @@ WHERE library_id = %(library_id)s AND id = ANY(%(ids)s::text[])
 """
 
 
-def apply(scope: LibraryScope, source_id: str, target_id: str, plan_token: str) -> dict[str, Any]:
+def apply(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
+          attempt_id: str) -> dict[str, Any]:
     """Merge ``source_id`` into ``target_id`` as the user confirmed it; the result fields.
 
-    Raises :class:`MergeRefused`: :func:`plan`'s refusals, and
+    Raises :class:`MergeRefused`: :func:`plan`'s refusals;
     ``MERGE_PLAN_CHANGED`` (409, with the new ``plan_token``) when the plan
-    is no longer the one confirmed.
+    is no longer the one confirmed; ``MERGE_ATTEMPT_CLOSED`` (409) when
+    ``attempt_id`` was closed or used before.
     """
     found = plan(scope, source_id, target_id)
     pair = {"person_id": source_id, "target_person_id": target_id}
     current = token(found)
     if plan_token != current:
         raise MergeRefused(409, {"code": "MERGE_PLAN_CHANGED", **pair, "plan_token": current})
+    if not merge_attempts.claim(scope, attempt_id):
+        raise MergeRefused(merge_attempts.CLOSED_STATUS, {"code": merge_attempts.CLOSED_CODE, **pair})
     _write(scope, found)
     return {**pair, "credits_moved": len(found.credits_moved)}
 

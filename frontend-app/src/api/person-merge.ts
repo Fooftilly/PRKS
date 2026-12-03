@@ -166,8 +166,13 @@ export async function previewPersonMerge(sourceId: string, targetId: string): Pr
   return parsePersonMergePreview(await postOnce(mergePath(sourceId, 'merge-preview'), { target_person_id: targetId }))
 }
 
-export async function mergePerson(sourceId: string, targetId: string, planToken: string): Promise<PersonMerged> {
+export async function mergePerson(
+  sourceId: string,
+  targetId: string,
+  planToken: string,
+  attemptId: string,
+): Promise<PersonMerged> {
   return parsePersonMerged(await postOnce(mergePath(sourceId, 'merge'), {
-    target_person_id: targetId, plan_token: planToken,
+    target_person_id: targetId, plan_token: planToken, attempt_id: attemptId,
   }))
 }

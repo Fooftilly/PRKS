@@ -38,7 +38,8 @@ interface PrksNavigateOptions {
  * reader looks up by name and checks at run time.
  */
 /** One merged pair: a Work merge or a Person merge. */
-type MergeRepair = { work_id: string, target_work_id: string } | { person_id: string, target_person_id: string }
+type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: string, target_person_id: string })
+  & { attempt_id: string }
 
 interface PrksClassicGlobals {
   requestModalClose?: (reason?: string) => boolean
@@ -617,9 +618,10 @@ interface PrksClassicGlobals {
   /** Published by `offline-runtime.js`: repairs the cache after a committed merge, durably until it succeeds. */
   prksOfflineSettleMergedWork?: (result: { work_id: string, target_work_id: string }) => Promise<boolean>
   prksOfflineSettleMergedPerson?: (result: { person_id: string, target_person_id: string }) => Promise<boolean>
-  prksOfflineBeginMerge?: (repair: MergeRepair) => Promise<boolean>
-  prksOfflineAbandonMerge?: (repair: MergeRepair) => Promise<void>
-  prksOfflineHoldMerge?: (repair: MergeRepair) => Promise<boolean>
+  prksOfflineBeginMerge?: (attempt: MergeAttempt) => Promise<boolean>
+  prksOfflineAbandonMerge?: (attempt: MergeAttempt) => Promise<void>
+  prksOfflineCommitMerge?: (attempt: MergeAttempt) => Promise<boolean>
+  prksOfflineHoldMerge?: (attempt: MergeAttempt) => Promise<boolean>
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
   prksOfflineWorksBrowseFetch?: unknown
   prksPersonCanonicalName?: (person: import('./src/features/create-forms/new-file/runtime').PersonRow) => string

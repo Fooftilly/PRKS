@@ -20,12 +20,14 @@ _NEW_FILE_SAVE = os.path.join(_CREATE_FORMS, "new-file", "save.ts")
 
 
 def _work_gone_sweep(runtime: str) -> str:
-    """The domains a deleted or merged-away Work sweeps, from reconcileDeletedWork."""
+    """The domains a deleted or merged-away Work sweeps (``WORK_SWEEP``), from reconcileDeletedWork."""
     body = runtime[runtime.index("async function reconcileDeletedWork("):]
     body = body[: body.index("\n        }\n")]
     assert "sweepWorkDomains()" in body
     sweep = runtime[runtime.index("function sweepWorkDomains("):]
-    return sweep[: sweep.index("\n        }\n")]
+    assert "WORK_SWEEP.map(" in sweep[: sweep.index("\n        }\n")]
+    domains = runtime[runtime.index("const WORK_SWEEP = ["):]
+    return domains[: domains.index("\n        ];\n")]
 
 
 def _read(path: str) -> str:

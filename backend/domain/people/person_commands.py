@@ -143,9 +143,9 @@ def merge_preview(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 def merge_persons(db: Database, ctx: RequestContext, source_id: str, target_id: str,
-                  plan_token: str) -> dict[str, Any]:
+                  plan_token: str, attempt_id: str) -> dict[str, Any]:
     """Merge ``source_id`` into ``target_id`` on the confirmed plan (``merge.apply``)."""
-    return _command(db, ctx, lambda scope: merge.apply(scope, source_id, target_id, plan_token),
+    return _command(db, ctx, lambda scope: merge.apply(scope, source_id, target_id, plan_token, attempt_id),
                     serializable=True)
 
 

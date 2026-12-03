@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 
 from backend.api_contract.operation import Operation, body, error, ok
-from backend.api_contract.sync import SyncOperation, SyncResult
+from backend.api_contract.sync import MergeAttemptOutcome, SyncOperation, SyncResult
 from backend.domain.works import note_rules
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.web.http import Request, Response, json_response
@@ -48,6 +48,17 @@ def post_operation(req: Request) -> Response:
     return json_response(req, status, result)
 
 
+def close_merge_attempt(req: Request) -> Response:
+    """``POST /api/merge-attempts/:id/close``: the attempt's outcome; it can no longer merge."""
+    from backend.domain import merge_attempts
+
+    attempt_id = merge_attempts.parse(req.params["attempt_id"])
+    if attempt_id is None:
+        return json_response(req, 400, {"error": "attempt_id must be a UUID", "code": "invalid_request"})
+    outcome = merge_attempts.close_attempt(*req.actor, attempt_id)
+    return json_response(req, 200, {"attempt_id": attempt_id, "outcome": outcome})
+
+
 ROUTES = (
     route("POST", "/api/sync/operations", post_operation, contract=Operation(
         "postSyncOperation", "Apply one durable operation, exactly once", "sync",
@@ -57,4 +68,9 @@ ROUTES = (
          409: error("A revision conflict, a reused op_id or another family refusal (its `code`).", SyncResult)},
         request=body(SyncOperation),
         description="The operation, its effects and its ledger row commit in one transaction.")),
+    route("POST", "/api/merge-attempts/{attempt_id}/close", close_merge_attempt, contract=Operation(
+        "closeMergeAttempt", "Learn a merge request's outcome; it can no longer merge", "sync",
+        {200: ok(MergeAttemptOutcome, "``merged`` when the merge committed first, else ``closed``."),
+         400: error("Not a UUID (invalid_request).")},
+        description="A Work or Person merge that names this attempt_id later is refused MERGE_ATTEMPT_CLOSED.")),
 )

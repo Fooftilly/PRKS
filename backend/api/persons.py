@@ -206,6 +206,7 @@ _MERGE_MESSAGES = {
     "ENTITY_NOT_FOUND": "No Person with that id in this Library.",
     "PERSON_MERGED": "That Person was merged into another one.",
     "MERGE_PLAN_CHANGED": "The People changed since the preview. Review the merge again.",
+    "MERGE_ATTEMPT_CLOSED": "This merge request was closed. Nothing was merged.",
 }
 
 
@@ -239,15 +240,18 @@ def merge_preview(req: Request) -> Response:
 
 def merge_into(req: Request) -> Response:
     """``POST /api/persons/:id/merge``: merge this Person into the target on the confirmed plan."""
+    from backend.domain import merge_attempts
     from backend.domain.people import merge, person_commands
 
     target = _merge_target(req)
     plan_token = req.data.get("plan_token")
-    if not target or not isinstance(plan_token, str):
-        return json_response(req, 400, {"error": "target_person_id and plan_token are required",
+    attempt_id = merge_attempts.parse(req.data.get("attempt_id"))
+    if not target or not isinstance(plan_token, str) or attempt_id is None:
+        return json_response(req, 400, {"error": "target_person_id, plan_token and attempt_id are required",
                                          "code": "invalid_request"})
     try:
-        merged = person_commands.merge_persons(*req.actor, unquote(req.params["person_id"]), target, plan_token)
+        merged = person_commands.merge_persons(*req.actor, unquote(req.params["person_id"]), target, plan_token,
+                                               attempt_id)
     except merge.MergeRefused as refused:
         return _merge_refused(req, refused)
     return json_response(req, 200, {"status": "merged", **merged})
@@ -290,8 +294,9 @@ ROUTES = (
                                "and this id reads as the target."),
          400: error("Self-merge or a malformed body.", PersonMergeRefusal),
          404: error("Either Person is not in this Library (ENTITY_NOT_FOUND).", PersonMergeRefusal),
-         409: error("Merged away already (PERSON_MERGED) or changed since the preview (MERGE_PLAN_CHANGED, "
-                    "with the new plan_token).", PersonMergeRefusal)},
+         409: error("Merged away already (PERSON_MERGED), changed since the preview (MERGE_PLAN_CHANGED, "
+                    "with the new plan_token), or attempt_id closed or used (MERGE_ATTEMPT_CLOSED).",
+                    PersonMergeRefusal)},
         request=body(PersonMergeRequest),
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Person are refused PERSON_MERGED.")),

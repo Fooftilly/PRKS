@@ -16,6 +16,7 @@ interface StubWindow {
   prksOfflineSettleMergedWork?: (result: unknown) => Promise<boolean>
   prksOfflineBeginMerge?: (repair: unknown) => Promise<boolean>
   prksOfflineAbandonMerge?: (repair: unknown) => Promise<void>
+  prksOfflineCommitMerge?: (repair: unknown) => Promise<boolean>
   prksOfflineHoldMerge?: (repair: unknown) => Promise<boolean>
 }
 
@@ -90,6 +91,7 @@ beforeEach(() => {
   w.prksOfflineSettleMergedWork = vi.fn(async () => true)
   w.prksOfflineBeginMerge = vi.fn(async () => true)
   w.prksOfflineAbandonMerge = vi.fn(async () => {})
+  w.prksOfflineCommitMerge = vi.fn(async () => true)
   w.prksOfflineHoldMerge = vi.fn(async () => true)
   wrapper = mount(WorkMergeForm, { attachTo: '#host' })
 })
@@ -107,6 +109,7 @@ afterEach(() => {
   delete w.prksOfflineSettleMergedWork
   delete w.prksOfflineBeginMerge
   delete w.prksOfflineAbandonMerge
+  delete w.prksOfflineCommitMerge
   delete w.prksOfflineHoldMerge
   document.body.innerHTML = ''
 })
@@ -138,14 +141,17 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
-    expect(JSON.parse(String(init.body))).toEqual({
+    const body = JSON.parse(String(init.body)) as { attempt_id: string }
+    expect(body).toEqual({
       target_work_id: TARGET.id,
       plan_token: 'a'.repeat(64),
       choices: { folder: 'target', 'note:research': 'both', 'version:MF-11111111:title': 'target' },
+      attempt_id: expect.any(String),
     })
-    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
-      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
-    })
+    const attempt = { work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: body.attempt_id }
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
+    expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true })
   })
@@ -179,8 +185,8 @@ describe('Merge dialog', () => {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     }), { status: 200 }))
     await flush()
-    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({
-      work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: expect.any(String),
     })
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
@@ -261,6 +267,9 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: TARGET.id })
+    // This attempt was refused: an earlier one made the merge.
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(expect.objectContaining({ attempt_id: expect.any(String) }))
+    expect(stubs().prksOfflineCommitMerge).not.toHaveBeenCalled()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${TARGET.id}`, { replace: true, tabId: 'tab-1' })
   })
@@ -292,7 +301,9 @@ describe('Merge dialog', () => {
     })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith({ work_id: SOURCE.id, target_work_id: TARGET.id })
+    expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith({
+      work_id: SOURCE.id, target_work_id: TARGET.id, attempt_id: expect.any(String),
+    })
     expect(sentBefore).toEqual([1])
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(document.getElementById('work-merge-error')?.textContent).toContain('Nothing was merged')
@@ -300,19 +311,28 @@ describe('Merge dialog', () => {
   })
 
   it('drops the attempt after a refusal, and holds it when the answer was lost', async () => {
-    const pair = { work_id: SOURCE.id, target_work_id: TARGET.id }
+    const attemptOf = (init: RequestInit): unknown => ({
+      work_id: SOURCE.id, target_work_id: TARGET.id,
+      attempt_id: (JSON.parse(String(init.body)) as { attempt_id: string }).attempt_id,
+    })
     await open()
     answers.push({ status: 200, body: previewPayload({ choices: [] }) })
     await pick(TARGET.id)
     answers.push({ status: 404, body: { error: 'Gone.', code: 'ENTITY_NOT_FOUND' } })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(pair)
+    const refused = attemptOf((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1])
+    expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledWith(refused)
     expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
-    fetchMock.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
+    let lost: unknown = null
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      lost = attemptOf(init)
+      throw new TypeError('Failed to fetch')
+    })
     confirm().click()
     await flush()
-    expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(pair)
+    expect(stubs().prksOfflineHoldMerge).toHaveBeenCalledWith(lost)
+    expect(lost).not.toEqual(refused)
     expect(stubs().prksOfflineSettleMergedWork).not.toHaveBeenCalled()
     expect(stubs().prksOfflineAbandonMerge).toHaveBeenCalledTimes(1)
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
@@ -356,7 +376,7 @@ describe('Merge dialog', () => {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
     }), { status: 200 }))
     await flush()
-    expect(stubs().prksOfflineSettleMergedWork).toHaveBeenCalled()
+    expect(stubs().prksOfflineCommitMerge).toHaveBeenCalled()
     expect(stubs().prksNavigate).not.toHaveBeenCalled()
   })
 
