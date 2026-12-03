@@ -798,12 +798,18 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         link = {"id": "link-1", "type": 2, "pageIndex": 0, "uri": "https://example.org",
                 "rect": {"origin": {"x": 0, "y": 0}}}
         widget = {"id": "w-1", "type": "widget", "pageIndex": 0, "rect": {"origin": {"x": 0, "y": 0}}}
-        viewer = [_HI, link, widget, "junk", _INK, _HI]
+        sticky = {"id": "sticky-1", "type": 1, "pageIndex": 0, "subject": "Sticky Note", "contents": "Check",
+                  "rect": {"origin": {"x": 300, "y": 700}, "size": {"width": 20, "height": 20}}}
+        reply = {**sticky, "id": "reply-1", "subject": "Re: Highlight", "inReplyToId": "ann-hi-1"}
+        link_subject = {**_HI, "id": "ann-hi-link", "subject": "Link", "contents": "", "custom": {}}
+        viewer = [_HI, link, widget, "junk", _INK, _HI, sticky, reply, link_subject]
         self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, self.work, viewer)), {
-            "adopted": ["ann-hi-1", "ann-ink-1"], "adopted_count": 2, "skipped_existing": 0,
-            "skipped_known_absent": 0, "skipped_non_user": 3, "work_id": "<W pdf>"})
+            "adopted": ["ann-hi-1", "ann-ink-1", "sticky-1", "ann-hi-link"], "adopted_count": 4,
+            "skipped_existing": 0, "skipped_known_absent": 0, "skipped_non_user": 4, "work_id": "<W pdf>"})
         self.answer(self.reads(), (
             {"annotations": [{"annotation_id": "ann-hi-1", "revision": 0},
+                             {"annotation_id": "ann-hi-link", "revision": 0},
+                             {"annotation_id": "sticky-1", "revision": 0},
                              {"annotation_id": "ann-ink-1", "revision": 0}], "known_absent": {}},
             {"canonical_annotation_set_revision": 1},
             {"canonical_annotation_set_revision": 1, "materialized_pdf_annotation_revision": 0, "stale": True}))
