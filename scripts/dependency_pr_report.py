@@ -152,8 +152,12 @@ def manifest_changes(paths: set[str], root: Path = ROOT) -> list[tuple[str, str,
     base = _merge_parents(root)[1]
     rows = []
     for path in sorted(p for p in paths if is_manifest(p)):
-        old = pins(path, _show(root, base, path))
-        new = pins(path, _show(root, "HEAD", path))
+        try:
+            old = pins(path, _show(root, base, path))
+            new = pins(path, _show(root, "HEAD", path))
+        except (ValueError, AttributeError, TypeError):
+            rows.append((path, "(unreadable manifest)", "?", "?", "unknown"))
+            continue
         rows += [(path, *change) for change in version_changes(old, new)]
     return rows
 

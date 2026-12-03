@@ -214,6 +214,15 @@ class UpdateTypeTests(unittest.TestCase):
             self.assertEqual(manifest_changes({"requirements.txt", "README"}, root),
                              [("requirements.txt", "Pillow", "12.3.0", "13.0.0", "major")])
 
+    @patch("scripts.dependency_pr_report._merge_parents", return_value=["h", "b", "p"])
+    def test_unreadable_manifest_is_unknown_not_a_crash(self, _parents) -> None:
+        bodies = {"a/package.json": "{,}", "b/package.json": '{"dependencies": []}'}
+        with patch("scripts.dependency_pr_report._show", side_effect=lambda _root, _rev, path: bodies[path]):
+            self.assertEqual(manifest_changes(set(bodies)), [
+                ("a/package.json", "(unreadable manifest)", "?", "?", "unknown"),
+                ("b/package.json", "(unreadable manifest)", "?", "?", "unknown"),
+            ])
+
 
 if __name__ == "__main__":
     unittest.main()
