@@ -130,6 +130,20 @@ class FolderRemindersSessionTests(_FolderRemindersPage, unittest.TestCase):
         page.wait_for_selector('#sidebar')
         self.assertEqual(self.field(page, folder_id).input_value(), 'Order synthetic toner')
 
+    def test_delete_confirm_names_the_reminders_it_deletes(self):
+        server, page, _ = self.start()
+        folder_id = server.ids['folder_a']
+        self.open_folder(page, folder_id)
+        page.locator('[data-delete-folder-id]').click()
+        confirm = page.locator('#prks-modal-confirm:not(.hidden)')
+        confirm.wait_for(state='visible', timeout=10000)
+        text = page.locator('#prks-modal-confirm-desc').inner_text()
+        self.assertIn('Its Reminders (%d characters) will be permanently deleted.' % len(FOLDER_A_NOTES), text)
+        self.assertNotIn('empty', text)
+        page.locator('#prks-modal-confirm-cancel').click()
+        confirm.wait_for(state='hidden', timeout=10000)
+        self.assertEqual(self.server_notes(server, folder_id), FOLDER_A_NOTES)
+
     def test_folder_a_to_b_to_a_inside_the_debounce_keeps_and_saves_the_text(self):
         server, page, _ = self.start()
         a, b = server.ids['folder_a'], server.ids['folder_b']

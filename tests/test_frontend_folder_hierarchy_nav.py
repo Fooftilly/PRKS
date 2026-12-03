@@ -18,6 +18,9 @@ _REFRESH_RUNNER = os.path.join(
 _TAG_OPTIONS_RUNNER = os.path.join(
     _ROOT, "tests", "browser", "run_folder_tag_options_selftest.js"
 )
+_DELETE_CONFIRM_RUNNER = os.path.join(
+    _ROOT, "tests", "browser", "run_folder_delete_confirm_selftest.js"
+)
 
 
 def _read(path: str) -> str:
@@ -198,6 +201,17 @@ class FrontendFolderHierarchyNavTests(unittest.TestCase):
         """A Folder not yet acknowledged has known, empty Tag options: no 404 read."""
         proc = subprocess.run(
             ["node", _TAG_OPTIONS_RUNNER],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            self.fail(proc.stdout + "\n" + proc.stderr)
+
+    def test_delete_confirm_names_reminders_and_tags_node(self):
+        proc = subprocess.run(
+            ["node", _DELETE_CONFIRM_RUNNER],
             cwd=_ROOT,
             capture_output=True,
             text=True,

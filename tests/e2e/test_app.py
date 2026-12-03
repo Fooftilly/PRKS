@@ -4083,6 +4083,31 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         )
         self.assertIn("unacknowledged first", _managed_pdf_annotation_contents(page, work_id))
 
+    def test_a_double_click_on_delete_annotation_does_not_confirm_it(self):
+        server, page, _collector = self._start_app()
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        popup = _open_annotation_popup(page, ann_id)
+        popup.get_by_role("button", name="Delete annotation").click()
+        page.wait_for_selector("#prks-modal-confirm:not(.hidden)")
+        # The second press of a double-click lands on the confirm's Delete.
+        box = page.locator("#prks-modal-confirm-ok").bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down(click_count=2)
+        page.mouse.up(click_count=2)
+        self.assertTrue(page.locator("#prks-modal-confirm").is_visible())
+        page.locator("#prks-modal-confirm-cancel").click()
+        page.wait_for_selector("#prks-modal-confirm", state="hidden")
+        self.assertTrue(page.evaluate(
+            "(id) => (%s.getAnnotations() || []).some(a => String(a.id) === id)" % _FOCUSED_VIEWER, ann_id))
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
+
     def test_a_delete_that_fails_after_its_popup_closed_does_not_wait_on_it(self):
         server, page, _collector = self._start_app()
         work_id = server.ids["work_a"]

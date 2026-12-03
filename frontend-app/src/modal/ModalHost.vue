@@ -179,8 +179,19 @@ function finish(confirmed: boolean): void {
   if (confirmDone) confirmDone(confirmed)
 }
 
+// The second click of a double-click that opened a confirm must not answer it.
+function acceptConfirm(event: MouseEvent): void {
+  if (danger.value && event.detail > 1) return
+  finish(true)
+}
+
 function dismissConfirm(): void {
   finish(session.value?.alertOnly === true)
+}
+
+function onConfirmScrim(event: MouseEvent): void {
+  if (event.detail > 1) return
+  dismissConfirm()
 }
 
 function onPromptKeydown(event: KeyboardEvent): void {
@@ -217,7 +228,13 @@ function hideUnsavedConfirm(options?: ModalUnsavedHideOptions): void {
   }
 }
 
-function discardUnsaved(): void {
+function onUnsavedScrim(event: MouseEvent): void {
+  if (event.detail > 1) return
+  hideUnsavedConfirm()
+}
+
+function discardUnsaved(event: MouseEvent): void {
+  if (event.detail > 1) return
   const fn = unsavedDiscard
   hideUnsavedConfirm({ restoreFocus: false })
   if (fn) fn()
@@ -356,7 +373,7 @@ onBeforeUnmount(() => {
         id="prks-modal-unsaved-confirm-scrim"
         class="prks-modal-unsaved-confirm__scrim"
         aria-hidden="true"
-        @click="hideUnsavedConfirm()"
+        @click="onUnsavedScrim"
       ></div>
       <div ref="unsavedPanel" class="prks-modal-unsaved-confirm__panel">
         <h3 id="prks-modal-unsaved-confirm-title" class="prks-modal-unsaved-confirm__title">Close without saving?</h3>
@@ -388,7 +405,7 @@ onBeforeUnmount(() => {
         id="prks-modal-confirm-scrim"
         class="prks-modal-confirm__scrim"
         aria-hidden="true"
-        @click="dismissConfirm"
+        @click="onConfirmScrim"
       ></div>
       <div ref="confirmPanel" class="prks-modal-confirm__panel">
         <h3 id="prks-modal-confirm-title" class="prks-modal-confirm__title">{{ titleText }}</h3>
@@ -435,7 +452,7 @@ onBeforeUnmount(() => {
           <PrksButton
             id="prks-modal-confirm-ok"
             :variant="danger ? 'danger' : 'primary'"
-            @click="finish(true)"
+            @click="acceptConfirm"
           >
             {{ confirmLabel }}
           </PrksButton>
