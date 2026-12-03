@@ -89,7 +89,7 @@
         try { channel = new root.BroadcastChannel('prks-merged'); } catch (_) { return null; }
         const database = () => Promise.resolve().then(function () {
             const scope = root.prksBrowserScope;
-            return scope && typeof scope.dbName === 'function' ? scope.dbName('local') : null;
+            return scope && typeof scope.dbName === 'function' ? scope.dbName('offline') : null;
         }).catch(() => null);
         return {
             post(pair) {
