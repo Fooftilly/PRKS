@@ -894,50 +894,49 @@ async function run() {
     assertEq('withdrawn apply keeps the layout', JSON.stringify(withdrawnHarness.ws.snapshot()), beforeWithdrawn);
     assertEq('withdrawn apply keeps the URL', withdrawnHarness.hist.getHash(), '#/folders');
 
-    /* A tab that becomes dirty while the caller checks its record is asked again before the switch destroys it. */
-    let dirty = false;
-    let dirtyAsked = 0;
-    const lateHarness = makeRealPersistHarness({
+    /* While the caller checks its record the page takes no input; each tab is asked to leave once. */
+    const realDocument = global.document;
+    const field = { isConnected: true, focused: 0, focus: function () { this.focused += 1; } };
+    const page = { body: { inert: false }, activeElement: field };
+    let heldAnswer = null;
+    let heldAsked = 0;
+    const heldHarness = makeRealPersistHarness({
         hash: '#/folders',
         canLeave: function () {
-            dirtyAsked += 1;
-            return !dirty;
+            heldAsked += 1;
+            global.document = page;
+            return true;
         },
     });
-    const beforeLate = JSON.stringify(lateHarness.ws.snapshot());
-    const late = await lateHarness.ws.applyLayout(incoming, function () {
-        return Promise.resolve().then(function () {
-            dirty = true;
-            return true;
-        });
+    const heldRefused = await heldHarness.ws.applyLayout(incoming, function () {
+        global.document = realDocument;
+        return Promise.resolve(false);
     });
-    assertEq('a draft made during the record check refuses the switch', late, false);
-    assert('the dirty tab is asked again', dirtyAsked >= 2);
-    assertEq('the refused switch keeps the layout', JSON.stringify(lateHarness.ws.snapshot()), beforeLate);
-    dirty = false;
-    dirtyAsked = 0;
-    const clean = await lateHarness.ws.applyLayout(incoming, function () { return Promise.resolve(true); });
-    assertEq('a clean tab after the record check lets the switch commit', clean, true);
+    assertEq('a refused switch commits nothing', heldRefused, false);
+    assertEq('a refused switch returns focus to the field', field.focused, 1);
+    heldAsked = 0;
+    const held = await heldHarness.ws.applyLayout(incoming, function () {
+        heldAnswer = page.body.inert;
+        global.document = realDocument;
+        return Promise.resolve(true);
+    });
+    const heldAfter = page.body.inert;
+    assertEq('the switch commits', held, true);
+    assertEq('the page takes no input while the record is checked', heldAnswer, true);
+    assertEq('input returns after the check', heldAfter, false);
+    assertEq('a committed switch leaves focus to the new layout', field.focused, 1);
+    assertEq('a dirty tab is asked once', heldAsked, 1);
 
-    /* A newer request made while the tabs are asked again owns the switch; the older one commits nothing. */
-    let owner = true;
-    let fenceAsked = 0;
-    const fenceHarness = makeRealPersistHarness({
-        hash: '#/folders',
-        canLeave: function () {
-            fenceAsked += 1;
-            if (fenceAsked === 2) owner = false;
-            return true;
-        },
-    });
+    /* The commit is fenced on ownership: a request superseded after its record check commits nothing. */
+    const fenceHarness = makeRealPersistHarness({ hash: '#/folders' });
     const beforeFence = JSON.stringify(fenceHarness.ws.snapshot());
     const fenced = await fenceHarness.ws.applyLayout(
         incoming,
-        function () { return Promise.resolve(owner); },
+        function () { return Promise.resolve(true); },
         undefined,
-        function () { return owner; }
+        function () { return false; }
     );
-    assertEq('a switch superseded during the second leave check commits nothing', fenced, false);
+    assertEq('a superseded switch commits nothing', fenced, false);
     assertEq('the superseded switch keeps the layout', JSON.stringify(fenceHarness.ws.snapshot()), beforeFence);
 
     /* A layout whose Main names the same Work still destroys the mounted PDF context. */
@@ -964,10 +963,15 @@ async function run() {
     });
     assert('same-Work layout validates', !!sameWork);
     const sameWorkApplied = await sameWorkHarness.ws.applyLayout(sameWork);
-    global.prksHasPendingWorkAnnotationSync = realPending;
-    global.confirm = realConfirm;
     assertEq('same-Work apply asks about pending PDF sync', syncConfirms, 1);
     assertEq('declined PDF sync keeps the workspace', sameWorkApplied, false);
+    syncConfirms = 0;
+    global.confirm = function () { syncConfirms += 1; return true; };
+    const syncApplied = await sameWorkHarness.ws.applyLayout(sameWork, function () { return Promise.resolve(true); });
+    global.prksHasPendingWorkAnnotationSync = realPending;
+    global.confirm = realConfirm;
+    assertEq('an approved pending PDF sync opens the workspace', syncApplied, true);
+    assertEq('a still pending PDF sync is asked once', syncConfirms, 1);
 
     /* A record created offline is not on the server yet; its 404 is not a deletion. */
     const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');

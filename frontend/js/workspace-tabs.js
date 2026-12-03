@@ -537,39 +537,23 @@
                 return pending;
             }
 
-            /* `current` may answer asynchronously; nothing commits until it does, and the leave checks run again after. */
+            /* `current` may answer asynchronously; nothing commits until it does. While it answers the page takes
+             * no input, so no approved tab gets a draft its leave check did not see. */
             function commitLayout() {
                 if (typeof current !== 'function') return commitNow();
-                return Promise.resolve(current())
-                    .then(function (ok) {
-                        return ok && leaveAgain();
-                    })
-                    .then(function (ok) {
-                        return ok ? commitNow() : false;
-                    });
-            }
-
-            /* An approved tab can become dirty while `current` answers; it is asked again before it is destroyed. */
-            function leaveAgain() {
-                const ids = state.tabs
-                    .map(function (tab) {
-                        return tab.id;
-                    })
-                    .filter(function (id) {
-                        return preflighted[id] && contextMounted(id);
-                    });
-                return ids
-                    .reduce(function (chain, id) {
-                        return chain.then(function (ok) {
-                            if (!ok) return false;
-                            return Promise.resolve(assessLeave(id, null)).then(function (result) {
-                                return !leaveRejected(result);
-                            });
-                        });
-                    }, Promise.resolve(true))
-                    .catch(function () {
-                        return false;
-                    });
+                const release = holdInput();
+                return Promise.resolve()
+                    .then(current)
+                    .then(
+                        function (ok) {
+                            release(!ok);
+                            return ok ? commitNow() : false;
+                        },
+                        function (e) {
+                            release(true);
+                            throw e;
+                        }
+                    );
             }
 
             function commitNow() {
@@ -616,6 +600,19 @@
             }
 
             return preflightThenApply();
+        }
+
+        function holdInput() {
+            const body = typeof document !== 'undefined' && document ? document.body : null;
+            if (!body || body.inert) return function () {};
+            const focused = document.activeElement;
+            body.inert = true;
+            return function (refocus) {
+                body.inert = false;
+                if (refocus && focused && focused !== body && focused.isConnected && typeof focused.focus === 'function') {
+                    focused.focus({ preventScroll: true });
+                }
+            };
         }
 
         function mountVisibleContexts() {
