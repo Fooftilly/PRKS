@@ -271,7 +271,7 @@ jobs:
           docker pull "$old"
           bash scripts/release/upgrade_check.sh "$old" "$new"
 
-      # From the archive the tests verified, so no job downloads it again.
+      # Exported here, from the archive the tests verified, so no SBOM job downloads it again.
       - name: Export the SPDX SBOM of the image archive
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:

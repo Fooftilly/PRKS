@@ -206,6 +206,25 @@ class GateFailureTests(unittest.TestCase):
         self.assertEqual(acc.gate_failures(api, blobs.__getitem__, 7), ({B}, True))
 
 
+    def test_a_refused_shard_download_keeps_the_other_shards_misses(self):
+        api = _Api({
+            r"GET actions/runs/7/artifacts.*": {"artifacts": [
+                _artifact(1, "e2e-shard-2-of-8-log"), _artifact(2, "e2e-shard-3-of-8-log")]},
+            r"GET actions/runs/7/jobs.*": {"jobs": [_job("E2E (2/8)", "failure"), _job("E2E (3/8)", "failure")]},
+        })
+        refused = urllib.error.HTTPError("https://storage", 503, "Egress is over the account limit.",
+                                         email.message.Message(), None)
+        for refused_id, kept_id in ((1, 2), (2, 1)):
+            def download(artifact_id: int, refused_id=refused_id) -> bytes:
+                if artifact_id == refused_id:
+                    raise refused
+                return _zip("e2e-last-failed.json", {"test_ids": [B]})
+
+            with self.subTest(refused=refused_id):
+                self.assertEqual(acc.gate_failures(api, download, 7), ({B}, False))
+                row = acc.compare(_run(), _shadow("subset", [A]), *acc.gate_failures(api, download, 7))
+                self.assertEqual(row["missed"], [B])
+
 class CollectTests(unittest.TestCase):
     def test_joins_each_gate_run_with_the_shadow_run_on_its_head(self):
         api = _Api({
@@ -256,7 +275,6 @@ class CollectTests(unittest.TestCase):
         self.assertEqual([(r["run_id"], r["status"]) for r in rows],
                          [(7, "shadow report not downloaded (HTTP 503)"), (8, "failed, test IDs incomplete")])
         self.assertIn("did not let this run download: 1", acc.summary_comment(rows, 7, "u"))
-
 
     def test_a_malformed_failure_log_is_one_incomplete_row(self):
         api = _Api({

@@ -171,6 +171,11 @@ def _logged_ids(data: dict[str, Any] | None) -> list[str]:
     return [t for t in raw if _TEST_ID.match(t)]
 
 
+_MALFORMED = (ValueError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError)
+# OSError covers a download GitHub refuses, such as HTTP 503 when the account's egress is over its limit.
+_UNREADABLE = (OSError, *_MALFORMED)
+
+
 def gate_failures(client: sr.Client, download: Download, run_id: int) -> tuple[set[str], bool]:
     """The test IDs a failed gate run's latest attempt reported, and whether that is every failure.
 
@@ -195,7 +200,10 @@ def gate_failures(client: sr.Client, download: Download, run_id: int) -> tuple[s
         found: list[str] = []
         for artifact in artifacts:
             if artifact.get("name") == log_name and _uploaded_by(artifact, job):
-                found = _logged_ids(_member(download(int(artifact["id"])), "e2e-last-failed.json"))
+                try:
+                    found = _logged_ids(_member(download(int(artifact["id"])), "e2e-last-failed.json"))
+                except _UNREADABLE:
+                    pass
                 break
         if not found:
             complete = False
@@ -340,18 +348,17 @@ def collect(client: sr.Client, download: Download, days: int, now: dt.datetime) 
         if shadow_run:
             try:
                 shadow = shadow_report(client, download, shadow_run)
-            except (ValueError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError) as error:
+            except _MALFORMED as error:
                 # One bad report (a pull request's code wrote it) never stops the others.
                 shadow = {"selection": None, "status": f"unreadable shadow report ({type(error).__name__})"}
             except OSError as error:
-                # GitHub refuses artifact downloads when the account's egress is over its limit.
                 shadow = {"selection": None, "status": f"shadow report not downloaded ({_reason(error)})"}
         failed, complete = set(), True
         # Failure logs matter only when there is a selection to check them against.
         if run["conclusion"] == "failure" and shadow and shadow.get("selection") is not None:
             try:
                 failed, complete = gate_failures(client, download, int(run["id"]))
-            except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError):
+            except _UNREADABLE:
                 failed, complete = set(), False
         rows.append(compare(run, shadow, failed, complete))
     return rows
