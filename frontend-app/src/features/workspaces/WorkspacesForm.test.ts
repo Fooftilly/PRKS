@@ -17,33 +17,40 @@ function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } 
   return {
     rows,
     list: () => rows.slice().sort((a, b) => a.name.localeCompare(b.name)),
-    read: () => null,
-    saveCurrent(name) {
+    read: async () => null,
+    async saveCurrent(name) {
       if (!name.trim()) return { ok: false, error: 'name_required' }
       if (taken(name)) return { ok: false, error: 'name_taken' }
       seq += 1
-      rows.push({ id: `ws-test${seq}`, name: name.trim(), savedAt: 0, tabCount: 2 })
+      rows.forEach((row, i) => rows.splice(i, 1, { ...row, active: false }))
+      rows.push({ id: `ws-test${seq}`, name: name.trim(), savedAt: 0, tabCount: 2, archived: false, active: true })
       return changed({ ok: true })
     },
-    updateWithCurrent: () => changed({ ok: true }),
-    rename(id, name) {
+    updateWithCurrent: async () => changed({ ok: true }),
+    async rename(id, name) {
       if (taken(name, id)) return { ok: false, error: 'name_taken' }
       const row = rows.find((r) => r.id === id)
       if (!row) return { ok: false, error: 'not_found' }
       rows.splice(rows.indexOf(row), 1, { ...row, name })
       return changed({ ok: true })
     },
-    duplicate(id, name) {
+    async duplicate(id, name) {
       const row = rows.find((r) => r.id === id)
       if (!row) return { ok: false, error: 'not_found' }
       seq += 1
-      rows.push({ ...row, id: `ws-test${seq}`, name })
+      rows.push({ ...row, id: `ws-test${seq}`, name, active: false })
       return changed({ ok: true })
     },
-    remove(id) {
+    async remove(id) {
       const index = rows.findIndex((r) => r.id === id)
       if (index < 0) return { ok: false, error: 'not_found' }
       rows.splice(index, 1)
+      return changed({ ok: true })
+    },
+    async setArchived(id, archived) {
+      const row = rows.find((r) => r.id === id)
+      if (!row) return { ok: false, error: 'not_found' }
+      rows.splice(rows.indexOf(row), 1, { ...row, archived, active: archived ? false : row.active })
       return changed({ ok: true })
     },
     subscribe(listener) {
@@ -56,7 +63,7 @@ function memoryStore(): NamedWorkspaceStore & { rows: NamedWorkspaceSummary[] } 
 let wrapper: VueWrapper | null = null
 let store: ReturnType<typeof memoryStore>
 let switchDeps: SwitchDeps
-let readNamed: ReturnType<typeof vi.fn<(id: string) => null>>
+let readNamed: ReturnType<typeof vi.fn<(id: string) => Promise<null>>>
 
 function names(): string[] {
   return Array.from(document.querySelectorAll('.prks-workspaces__name')).map((el) => el.textContent ?? '')
@@ -87,12 +94,15 @@ async function saveAs(name: string): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML = '<button id="prks-workspaces-btn"></button><div id="host"></div>'
   store = memoryStore()
-  readNamed = vi.fn((_id: string) => null)
+  readNamed = vi.fn(async (_id: string) => null)
   switchDeps = {
     read: readNamed,
+    settleOwed: async () => true,
     missingRoutes: async () => [],
     apply: async () => true,
     notice: () => {},
+    activeId: () => null,
+    setActive: async () => true,
   }
   wrapper = mount(WorkspacesForm, { attachTo: '#host', props: { store, switchDeps } })
 })
@@ -125,6 +135,57 @@ describe('Workspaces dialog', () => {
     expect(document.getElementById('prks-workspace-name-error')?.textContent).toBe('Enter a name for the workspace.')
   })
 
+  it('saves once while a save runs and keeps a name typed meanwhile', async () => {
+    let release: () => void = () => {}
+    const saveCurrent = store.saveCurrent
+    const calls: string[] = []
+    store.saveCurrent = async (name) => {
+      calls.push(name)
+      await new Promise<void>((resolve) => (release = resolve))
+      return saveCurrent(name)
+    }
+    const input = document.getElementById('prks-workspace-name') as HTMLInputElement
+    input.value = 'Alpha'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flush()
+    expect(document.getElementById('prks-workspace-save')?.getAttribute('aria-busy')).toBe('true')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    input.value = 'Beta'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    release()
+    await flush()
+    expect(calls).toEqual(['Alpha'])
+    expect(names()).toEqual(['Alpha'])
+    expect(input.value).toBe('Beta')
+    expect(document.getElementById('prks-workspace-save')?.getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('never shows a failed save beside a name typed meanwhile', async () => {
+    await saveAs('Thesis')
+    let release: () => void = () => {}
+    const saveCurrent = store.saveCurrent
+    store.saveCurrent = async (name) => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return saveCurrent(name)
+    }
+    const input = document.getElementById('prks-workspace-name') as HTMLInputElement
+    input.value = 'thesis'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flush()
+    input.value = 'Beta'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    release()
+    await flush()
+    expect(document.getElementById('prks-workspace-name-error')?.textContent ?? '').toBe('')
+    expect(input.value).toBe('Beta')
+  })
+
   it('opens from the tab-strip button and the palette bridge', () => {
     const opened: string[] = []
     window.openModal = (id: string) => opened.push(id)
@@ -139,6 +200,70 @@ describe('Workspaces dialog', () => {
     wrapper = null
     expect(window.prksOpenWorkspacesDialog).toBeUndefined()
     expect(window.prksSwitchNamedWorkspace).toBeUndefined()
+    expect(window.prksCycleNamedWorkspace).toBeUndefined()
+  })
+
+  it('marks the active workspace and names it on the tab-strip button', async () => {
+    await saveAs('Thesis')
+    await saveAs('Reading')
+    const current = document.querySelector('[aria-current="true"]')
+    expect(current?.getAttribute('aria-label')).toBe('Open workspace Reading')
+    expect(document.getElementById('prks-workspaces-btn')?.getAttribute('aria-label')).toBe(
+      'Saved workspaces (open: Reading)',
+    )
+    expect(document.querySelector('.prks-workspaces__hint')?.textContent).toContain('switch between saved workspaces')
+  })
+
+  it('archives into a separate list and restores', async () => {
+    await saveAs('Thesis')
+    await saveAs('Reading')
+    button('Archive Thesis').click()
+    await flush()
+    expect(names()).toEqual(['Reading'])
+    expect(document.querySelector('.prks-workspaces__archived summary')?.textContent).toBe('Archived (1)')
+    expect(document.querySelector('.prks-workspaces__archived-name')?.textContent).toBe('Thesis')
+    expect(document.activeElement?.id).toBe('prks-workspace-name')
+    button('Restore Thesis').click()
+    await flush()
+    expect(names()).toEqual(['Reading', 'Thesis'])
+    expect(document.querySelector('.prks-workspaces__archived')).toBeNull()
+  })
+
+  it('says every workspace is archived rather than none saved', async () => {
+    await saveAs('Thesis')
+    button('Archive Thesis').click()
+    await flush()
+    expect(document.querySelector('.prks-state--empty')?.textContent).toContain('Every saved workspace is archived')
+  })
+
+  it('cycles on Ctrl+Alt+] outside text fields only', async () => {
+    await saveAs('Thesis')
+    await saveAs('Reading')
+    const press = (target: EventTarget) =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'BracketRight', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }),
+      )
+    press(document.getElementById('prks-workspace-name') as HTMLElement)
+    await flush()
+    expect(readNamed).not.toHaveBeenCalled()
+    const confirm = document.createElement('div')
+    confirm.setAttribute('role', 'alertdialog')
+    confirm.setAttribute('aria-modal', 'true')
+    const cancel = document.createElement('button')
+    confirm.appendChild(cancel)
+    document.body.appendChild(confirm)
+    press(cancel)
+    await flush()
+    expect(readNamed).not.toHaveBeenCalled()
+    confirm.remove()
+    window.prksIsModalConfirmOpen = () => true
+    press(document.body)
+    await flush()
+    expect(readNamed).not.toHaveBeenCalled()
+    delete window.prksIsModalConfirmOpen
+    press(document.body)
+    await flush()
+    expect(readNamed).toHaveBeenCalledWith('ws-test2')
   })
 
   it('renames, duplicates and deletes through the shared dialogs', async () => {

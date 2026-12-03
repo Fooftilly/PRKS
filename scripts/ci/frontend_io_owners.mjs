@@ -19,6 +19,7 @@ export const IO_OWNERS = [
   { file: 'frontend/js/local-store.js', allow: ['indexedDB'] },
   { file: 'frontend/js/offline-store.js', allow: ['indexedDB'] },
   { file: 'frontend/js/browser-scope.js', allow: ['indexedDB'] },
+  { file: 'frontend/js/workspace-persistence.js', allow: ['indexedDB'] },
   { file: 'frontend-app/src/lifecycle/editor-recovery/store.ts', allow: ['indexedDB'] },
   // Web Locks owners.
   { file: 'frontend/js/sync-runtime.js', allow: ['navigator.locks'] }, // one sync runner per browser
