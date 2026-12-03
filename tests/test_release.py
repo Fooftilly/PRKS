@@ -221,6 +221,14 @@ class EnvironmentTests(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseError, "review"):
                     self._check(environment)
 
+    def test_the_maintainer_is_the_only_reviewer(self):
+        team = {"type": "Team", "reviewer": {"id": 99}}
+        for rules in ([dict(self.reviewers, reviewers=self.reviewers["reviewers"] + [team])],
+                      [self.reviewers, {"type": "required_reviewers", "reviewers": [team]}]):
+            with self.subTest(rules=rules):
+                with self.assertRaisesRegex(ReleaseError, "other than the maintainer"):
+                    self._check({"protection_rules": rules, "deployment_branch_policy": self.branches})
+
     def test_self_review_must_stay_allowed(self):
         environment = {"protection_rules": [dict(self.reviewers, prevent_self_review=True)],
                        "deployment_branch_policy": self.branches}

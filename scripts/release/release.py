@@ -198,6 +198,9 @@ def check_environment(client: Client, name: str) -> str:
     reviewers = [(entry.get("reviewer") or {}).get("id") for rule in rules for entry in rule.get("reviewers") or []]
     if MAINTAINER_ID not in reviewers:
         raise ReleaseError(f"environment {name!r} does not require the maintainer's review")
+    # Any one listed reviewer can approve, so the maintainer must be the only one.
+    if set(reviewers) != {MAINTAINER_ID} or len(rules) != 1:
+        raise ReleaseError(f"environment {name!r} lets a reviewer other than the maintainer approve")
     # The maintainer starts every publish and is its only reviewer.
     if any(rule.get("prevent_self_review") for rule in rules):
         raise ReleaseError(f"environment {name!r} prevents self-review, so the maintainer cannot approve")
