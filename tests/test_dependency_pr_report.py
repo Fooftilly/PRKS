@@ -76,7 +76,10 @@ class UpdateTypeTests(unittest.TestCase):
             ("3.14-slim", "3.15-slim"): "minor",
             ("24.22.3-trixie-slim", "25.0.0-trixie-slim"): "major",
             ("2.0.0", "1.9.0"): "downgrade",
-            ("latest", "1.0.0"): "other",
+            ("latest", "1.0.0"): "unknown",
+            ("@3d3c42e5aac5ba805825da76410c181273ba90b1", "v8.0.0 @9000827ccba6"): "unknown",
+            ("v7.0.1 @3d3c42e5aac5", "v7.0.1 | v7.0.2 @aa"): "unknown",
+            ("v7.0.1 @3d3c42e5aac5", "v8.0.0 @9000827ccba6"): "major",
         }
         for (old, new), want in cases.items():
             with self.subTest(old=old, new=new):
@@ -90,10 +93,27 @@ class UpdateTypeTests(unittest.TestCase):
         self.assertEqual(pins("requirements.txt", "Pillow==12.3.0\n# x==1\npydantic == 2.14.4 ; python_version>'3'\n"),
                          {"Pillow": "12.3.0", "pydantic": "2.14.4"})
         self.assertEqual(pins("Dockerfile", "FROM node:24.22.3-slim@sha256:ab AS n\nFROM python:3.14-slim\n"),
-                         {"node": "24.22.3-slim@sha256:ab", "python": "3.14-slim"})
+                         {"node (n)": "24.22.3-slim@sha256:ab", "python (final)": "3.14-slim"})
         digest_only = version_changes({"python": "3.14-slim@sha256:aa"}, {"python": "3.14-slim@sha256:bb"})
         self.assertEqual(digest_only, [("python", "3.14-slim@sha256:aa", "3.14-slim@sha256:bb", "other")])
         self.assertEqual(pins("Dockerfile", ""), {})
+        workflow = ("steps:\n  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
+                    "    uses: ./.github/actions/docs-scope\n"
+                    "  - uses: 'owner/tool@0123456789abcdef0123456789abcdef01234567'\n")
+        self.assertEqual(pins(".github/workflows/ci.yml", workflow), {
+            "actions/checkout": "v7.0.1 @3d3c42e5aac5",
+            "owner/tool": "@0123456789abcdef0123456789abcdef01234567",
+        })
+
+    def test_docker_stages_sharing_an_image_keep_separate_pins(self) -> None:
+        before = ("FROM python:3.14-slim@sha256:aa AS frontend-builder\nFROM node:24 AS tool\n"
+                  "FROM python:3.14-slim@sha256:aa\n")
+        after = before.replace("sha256:aa AS", "sha256:bb AS")
+        self.assertEqual(version_changes(pins("Dockerfile", before), pins("Dockerfile", after)), [
+            ("python (frontend-builder)", "3.14-slim@sha256:aa", "3.14-slim@sha256:bb", "other"),
+        ])
+        unnamed = pins("Dockerfile", "FROM python:3.13 \nFROM python:3.14\n")
+        self.assertEqual(unnamed, {"python (stage 1)": "3.13", "python (final)": "3.14"})
 
     def test_version_changes_and_render_flag_majors(self) -> None:
         changes = version_changes({"vue": "3.5.0", "old": "1.0.0", "same": "1"},
@@ -105,6 +125,18 @@ class UpdateTypeTests(unittest.TestCase):
         self.assertIn("**Major updates (migration work, not routine):** vue.", output)
         routine = render({"requirements.txt"}, [("requirements.txt", "Pillow", "12.3.0", "12.3.1", "patch")])
         self.assertIn("No major update: routine maintenance.", routine)
+
+    def test_unclassified_action_update_withholds_routine_verdict(self) -> None:
+        old_flow = "    uses: owner/tool@0123456789abcdef0123456789abcdef01234567\n"
+        new_flow = "    uses: owner/tool@89abcdef0123456789abcdef0123456789abcdef\n"
+        changes = [(".github/workflows/ci.yml", *change)
+                   for change in version_changes(pins(".github/workflows/ci.yml", old_flow),
+                                                 pins(".github/workflows/ci.yml", new_flow))]
+        changes.append(("requirements.txt", "Pillow", "12.3.0", "12.3.1", "patch"))
+        output = render({".github/workflows/ci.yml", "requirements.txt"}, changes)
+        self.assertIn("| owner/tool |", output)
+        self.assertIn("**Unclassified updates (partial summary, inspect by hand):** owner/tool.", output)
+        self.assertNotIn("routine maintenance", output)
 
     def test_manifest_changes_compare_the_merge_base_parent(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

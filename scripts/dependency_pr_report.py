@@ -63,7 +63,8 @@ def classify(paths: set[str]) -> list[tuple[str, str, str, bool]]:
 
 
 _PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*==\s*([^\s;#]+)", re.MULTILINE)
-_FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s@:]+):(\S+)", re.MULTILINE | re.IGNORECASE)
+_FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s@:]+):(\S+)(?:\s+AS\s+(\S+))?", re.MULTILINE | re.IGNORECASE)
+_USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s@'\"]+)@([^\s'\"#]+)['\"]?(?:[ \t]+#[ \t]*(\S+))?", re.MULTILINE)
 _NUMBERS = re.compile(r"\d+(?:\.\d+)*")
 
 
@@ -76,14 +77,25 @@ def pins(path: str, text: str) -> dict[str, str]:
         sections = ("peerDependencies", "optionalDependencies", "devDependencies", "dependencies")
         return {name: version for section in sections for name, version in data.get(section, {}).items()}
     if path == "Dockerfile":
-        return {image: tag for image, tag in _FROM.findall(text)}
+        stages = _FROM.findall(text)
+        # Key by stage: several stages MAY share one image with different pins.
+        return {f"{image} ({alias or ('final' if index == len(stages) - 1 else f'stage {index + 1}')})": tag
+                for index, (image, tag, alias) in enumerate(stages)}
+    if is_workflow(path):
+        found: dict[str, set[str]] = {}
+        for action, ref, note in _USES.findall(text):
+            found.setdefault(action, set()).add(f"{note} @{ref[:12]}" if note else f"@{ref}")
+        return {action: " | ".join(sorted(refs)) for action, refs in found.items()}
     return dict(_PIN.findall(text))
 
 
 def update_type(old: str, new: str) -> str:
+    """Semver step between two pins; "unknown" when either has no readable version."""
+    if any(value.startswith("@") or " | " in value for value in (old, new)):
+        return "unknown"
     before, after = _NUMBERS.search(old), _NUMBERS.search(new)
     if not before or not after:
-        return "other"
+        return "unknown"
     a = [int(part) for part in before.group().split(".")]
     b = [int(part) for part in after.group().split(".")]
     for index, label in enumerate(("major", "minor", "patch")):
@@ -94,8 +106,13 @@ def update_type(old: str, new: str) -> str:
     return "other"
 
 
+def is_workflow(path: str) -> bool:
+    return re.fullmatch(r"\.github/(workflows/[^/]+|actions/.+/action)\.ya?ml", path) is not None
+
+
 def is_manifest(path: str) -> bool:
-    return path == "Dockerfile" or path.endswith("package.json") or re.fullmatch(r"requirements(-dev)?\.txt", path) is not None
+    return (path == "Dockerfile" or path.endswith("package.json") or is_workflow(path)
+            or re.fullmatch(r"requirements(-dev)?\.txt", path) is not None)
 
 
 def version_changes(old: dict[str, str], new: dict[str, str]) -> list[tuple[str, str, str, str]]:
@@ -180,11 +197,14 @@ def render(paths: set[str], changes: Sequence[tuple[str, str, str, str, str]] = 
         rows.extend(["", "| Manifest | Dependency | From | To | Update |", "| --- | --- | --- | --- | --- |"])
         rows.extend(f"| {path} | {name} | {old} | {new} | {kind} |" for path, name, old, new, kind in changes)
         majors = sorted({name for _, name, _, _, kind in changes if kind == "major"})
-        rows.extend([
-            "",
-            "**Major updates (migration work, not routine):** " + ", ".join(majors) + "."
-            if majors else "No major update: routine maintenance.",
-        ])
+        unknown = sorted({name for _, name, _, _, kind in changes if kind == "unknown"})
+        rows.append("")
+        if majors:
+            rows.append("**Major updates (migration work, not routine):** " + ", ".join(majors) + ".")
+        if unknown:
+            rows.append("**Unclassified updates (partial summary, inspect by hand):** " + ", ".join(unknown) + ".")
+        if not majors and not unknown:
+            rows.append("No major update: routine maintenance.")
     rows.extend([
         "",
         f"Changed files: {len(paths)}. Required checks, review findings and "
