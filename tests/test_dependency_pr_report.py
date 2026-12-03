@@ -1,6 +1,7 @@
 """Tests for the read-only dependency change classification."""
 from __future__ import annotations
 
+import fnmatch
 import json
 import subprocess
 import tempfile
@@ -8,8 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from scripts.dependency_pr_report import (
-    RULES, changed_paths, classify, manifest_changes, pins, render, update_type, version_changes,
+    ROOT, RULES, changed_paths, classify, manifest_changes, pins, render, update_type, version_changes,
 )
 
 
@@ -80,6 +83,8 @@ class UpdateTypeTests(unittest.TestCase):
             ("@3d3c42e5aac5ba805825da76410c181273ba90b1", "v8.0.0 @9000827ccba6"): "unknown",
             ("v7.0.1 @3d3c42e5aac5", "v7.0.1 | v7.0.2 @aa"): "unknown",
             ("v7.0.1 @3d3c42e5aac5", "v8.0.0 @9000827ccba6"): "major",
+            ("v7.0.1 @1aaaaaaaaaaa", "v7.0.1 @2bbbbbbbbbbb"): "other",
+            ("@1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "@2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"): "unknown",
         }
         for (old, new), want in cases.items():
             with self.subTest(old=old, new=new):
@@ -104,6 +109,32 @@ class UpdateTypeTests(unittest.TestCase):
             "actions/checkout": "v7.0.1 @3d3c42e5aac5",
             "owner/tool": "@0123456789abcdef0123456789abcdef01234567",
         })
+
+    def test_action_notes_must_be_versions(self) -> None:
+        flow = ("    uses: owner/a@1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # pinned\n"
+                "    uses: owner/b@2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v30\n"
+                "    uses: owner/c@v4\n")
+        self.assertEqual(pins(".github/actions/x/action.yml", flow), {
+            "owner/a": "@1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "owner/b": "v30 @2bbbbbbbbbbb",
+            "owner/c": "v4",
+        })
+        bumped = flow.replace("1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "2b" + "c" * 38)
+        self.assertEqual(version_changes(pins("a.yml", flow), pins(".github/workflows/a.yml", bumped))[0][3], "unknown")
+
+    def test_added_pin_without_readable_version_is_unknown(self) -> None:
+        self.assertEqual(version_changes({}, {"owner/a": "@" + "1" * 40, "owner/b": "v5 @abc", "img (final)": "latest"}), [
+            ("img (final)", "(new)", "latest", "unknown"),
+            ("owner/a", "(new)", "@" + "1" * 40, "unknown"),
+            ("owner/b", "(new)", "v5 @abc", "added"),
+        ])
+
+    def test_composite_action_only_diff_reaches_the_report(self) -> None:
+        path = ".github/actions/docs-scope/action.yml"
+        self.assertEqual([lane[0] for lane in classify({path})], ["GitHub automation"])
+        workflow = yaml.safe_load((ROOT / ".github/workflows/dependency-review.yml").read_text(encoding="utf-8"))
+        filters = workflow[True]["pull_request"]["paths"]
+        self.assertTrue(any(fnmatch.fnmatch(path, pattern.replace("**/", "*")) for pattern in filters))
 
     def test_docker_stages_sharing_an_image_keep_separate_pins(self) -> None:
         before = ("FROM python:3.14-slim@sha256:aa AS frontend-builder\nFROM node:24 AS tool\n"

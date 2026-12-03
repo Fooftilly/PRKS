@@ -31,7 +31,7 @@ RULES = (
     ("Research graph", ("tools/research-graph/package.json", "tools/research-graph/package-lock.json"),
      "Cytoscape vendor build, dependency gate and graph/browser E2E",
      "npm ci --ignore-scripts --no-audit --prefix tools/research-graph && npm run build --prefix tools/research-graph"),
-    ("GitHub automation", (".github/workflows/", ".github/dependabot.yml"),
+    ("GitHub automation", (".github/workflows/", ".github/actions/", ".github/dependabot.yml"),
      "actionlint, ShellCheck, zizmor and affected workflow execution",
      "Inspect pinned actions and relevant workflow runs"),
     ("Docker", ("Dockerfile",),
@@ -66,6 +66,7 @@ _PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*==\s*([^\s;#]+)", re.MUL
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s@:]+):(\S+)(?:\s+AS\s+(\S+))?", re.MULTILINE | re.IGNORECASE)
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s@'\"]+)@([^\s'\"#]+)['\"]?(?:[ \t]+#[ \t]*(\S+))?", re.MULTILINE)
 _NUMBERS = re.compile(r"\d+(?:\.\d+)*")
+_ACTION_VERSION = re.compile(r"v?\d+(?:\.\d+)*")
 
 
 def pins(path: str, text: str) -> dict[str, str]:
@@ -84,16 +85,25 @@ def pins(path: str, text: str) -> dict[str, str]:
     if is_workflow(path):
         found: dict[str, set[str]] = {}
         for action, ref, note in _USES.findall(text):
-            found.setdefault(action, set()).add(f"{note} @{ref[:12]}" if note else f"@{ref}")
+            if _ACTION_VERSION.fullmatch(note):
+                value = f"{note} @{ref[:12]}"
+            else:
+                value = ref if _ACTION_VERSION.fullmatch(ref) else f"@{ref}"
+            found.setdefault(action, set()).add(value)
         return {action: " | ".join(sorted(refs)) for action, refs in found.items()}
     return dict(_PIN.findall(text))
 
 
+def _version(value: str) -> re.Match[str] | None:
+    """Leading version of a pin; an Action commit SHA is never version evidence."""
+    if value.startswith("@") or " | " in value:
+        return None
+    return _NUMBERS.search(value.split(" @", 1)[0])
+
+
 def update_type(old: str, new: str) -> str:
     """Semver step between two pins; "unknown" when either has no readable version."""
-    if any(value.startswith("@") or " | " in value for value in (old, new)):
-        return "unknown"
-    before, after = _NUMBERS.search(old), _NUMBERS.search(new)
+    before, after = _version(old), _version(new)
     if not before or not after:
         return "unknown"
     a = [int(part) for part in before.group().split(".")]
@@ -118,7 +128,8 @@ def is_manifest(path: str) -> bool:
 def version_changes(old: dict[str, str], new: dict[str, str]) -> list[tuple[str, str, str, str]]:
     return [
         (name, old.get(name, "(new)"), new.get(name, "(removed)"),
-         update_type(old[name], new[name]) if name in old and name in new else "added" if name in new else "removed")
+         update_type(old[name], new[name]) if name in old and name in new
+         else "removed" if name in old else "added" if _version(new[name]) else "unknown")
         for name in sorted(old.keys() | new.keys())
         if old.get(name) != new.get(name)
     ]
