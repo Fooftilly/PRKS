@@ -1857,7 +1857,14 @@ body.prks-workspace-dragging * {
     cursor: pointer;
 }
 
-.prks-workspaces__name {
+.prks-workspaces__open--static {
+    display: flex;
+    padding: var(--space-xs) var(--space-sm);
+    cursor: default;
+}
+
+.prks-workspaces__name,
+.prks-workspaces__archived-name {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1874,6 +1881,33 @@ body.prks-workspace-dragging * {
     display: flex;
     flex: 0 0 auto;
     gap: var(--space-xs);
+}
+
+.prks-workspaces__current {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+}
+
+.prks-workspaces__hint {
+    margin: var(--space-sm) 0 0;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
+.prks-workspaces__archived {
+    margin-top: var(--space-lg);
+}
+
+.prks-workspaces__archived > summary {
+    margin-bottom: var(--space-sm);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.prks-workspaces__archived-name {
+    color: var(--text-secondary);
 }
 
 @media (max-width: 560px) {
