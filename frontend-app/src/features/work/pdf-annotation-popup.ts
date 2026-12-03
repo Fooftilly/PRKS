@@ -12,6 +12,13 @@ import {
   type WorkPdfAnnotationPopupCapture,
 } from './pdf-adapter'
 import WorkPdfAnnotationPopup, { type AnnotationPopupView } from './WorkPdfAnnotationPopup.vue'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
+import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
+
+export const ANNOTATION_COMMENT_FEATURE = 'pdf-annotation-comment'
+
+/** The leave probe's order, after the other draft probes (10 to 50). */
+export const ANNOTATION_COMMENT_LEAVE_ORDER = 60
 
 export interface AnnotationPopupOwner {
   tabId?: unknown
@@ -26,6 +33,7 @@ export interface AnnotationPopupOwner {
 interface PopupSession {
   host: HTMLElement
   state: AnnotationPopupView
+  draft: string
 }
 
 const sessions = new Map<string, PopupSession>()
@@ -84,6 +92,24 @@ function unmount(session: PopupSession | undefined): void {
   if (session) render(null, session.host)
 }
 
+function guardKey(tabId: string): string {
+  return ANNOTATION_COMMENT_FEATURE + ':' + tabId
+}
+
+/** The open popup of `tabId` holds a comment that differs from the saved one. */
+function commentDirty(tabId: string): boolean {
+  const session = sessions.get(tabId)
+  const owner = owners.get(tabId)
+  if (!session || !owner || owner.destroyed || !session.state.open) return false
+  // Save trims the comment, so whitespace alone is not a change.
+  return session.draft.trim() !== session.state.comment.trim()
+}
+
+function syncLeaveGuard(tabId: string): void {
+  const still = () => commentDirty(tabId)
+  pageLeaveGuard().sync(guardKey(tabId), still(), still)
+}
+
 export function dismissWorkPdfAnnotationPopup(ctx?: { tabId?: unknown }): void {
   if (ctx && ctx.tabId != null && ctx.tabId !== '') {
     const tabId = String(ctx.tabId)
@@ -91,9 +117,13 @@ export function dismissWorkPdfAnnotationPopup(ctx?: { tabId?: unknown }): void {
     sessions.delete(tabId)
     owners.delete(tabId)
     unmount(session)
+    pageLeaveGuard().release(guardKey(tabId))
     return
   }
-  for (const session of sessions.values()) unmount(session)
+  for (const [tabId, session] of sessions) {
+    unmount(session)
+    pageLeaveGuard().release(guardKey(tabId))
+  }
   sessions.clear()
   owners.clear()
 }
@@ -124,7 +154,8 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
   if (!session || session.host !== host) {
     unmount(session)
     const state = reactive(emptyView())
-    session = { host, state }
+    const created: PopupSession = { host, state, draft: '' }
+    session = created
     sessions.set(tabId, session)
     render(
       h(WorkPdfAnnotationPopup, {
@@ -137,6 +168,10 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
         boundary: () => {
           const owner = owners.get(tabId)
           return owner ? boundaryFor(owner) : null
+        },
+        onDraft: (text: string) => {
+          created.draft = text
+          if (sessions.get(tabId) === created) syncLeaveGuard(tabId)
         },
         onSave: (text: string, ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
@@ -155,7 +190,23 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
     )
   }
   applyRead(session.state, ctx)
+  syncLeaveGuard(tabId)
   return true
+}
+
+/** `prksTabLeave` probe: an unsaved comment asks before it is discarded. */
+export async function assessAnnotationCommentLeave(ctx: unknown): Promise<LeaveAssessResult> {
+  if (!ctx || typeof ctx !== 'object') return null
+  const tabId = tabIdOf(ctx as { tabId?: unknown })
+  if (!tabId || !commentDirty(tabId)) return null
+  const blocked = { status: 'rejected-unsaved-edit', feature: ANNOTATION_COMMENT_FEATURE } as const
+  const confirm = window.prksConfirmUnsavedRouteLeave
+  if (typeof confirm !== 'function') return blocked
+  const ok = await confirm({
+    title: 'Discard comment?',
+    message: 'Your unsaved annotation comment will be discarded.',
+  })
+  return ok ? null : blocked
 }
 
 export function registerWorkPdfAnnotationPopupBridge(root: Window & typeof globalThis): void {
@@ -163,6 +214,12 @@ export function registerWorkPdfAnnotationPopupBridge(root: Window & typeof globa
     prksVueSyncWorkPdfAnnotationPopup?: (ctx: AnnotationPopupOwner) => boolean
     prksVueDismissWorkPdfAnnotationPopup?: (ctx?: { tabId?: unknown }) => void
   }
+  const leave = target as Window & { prksTabLeave?: { registerProbe?: (probe: LeaveProbe) => void } }
+  leave.prksTabLeave?.registerProbe?.({
+    id: ANNOTATION_COMMENT_FEATURE,
+    order: ANNOTATION_COMMENT_LEAVE_ORDER,
+    assess: assessAnnotationCommentLeave,
+  })
   target.prksVueSyncWorkPdfAnnotationPopup = (ctx) => syncWorkPdfAnnotationPopup(ctx)
   target.prksVueDismissWorkPdfAnnotationPopup = (ctx) => dismissWorkPdfAnnotationPopup(ctx)
 }
