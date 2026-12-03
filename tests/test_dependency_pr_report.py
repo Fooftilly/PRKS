@@ -120,7 +120,13 @@ class UpdateTypeTests(unittest.TestCase):
             "owner/c": "v4",
         })
         bumped = flow.replace("1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "2b" + "c" * 38)
-        self.assertEqual(version_changes(pins("a.yml", flow), pins(".github/workflows/a.yml", bumped))[0][3], "unknown")
+        path = ".github/workflows/a.yml"
+        self.assertEqual(version_changes(pins(path, flow), pins(path, bumped)),
+                         [("owner/a", "@1" + "a" * 39, "@2b" + "c" * 38, "unknown")])
+        numeric = "    uses: owner/n@" + "1" * 40 + "\n"
+        self.assertEqual(version_changes(pins(path, numeric), pins(path, numeric.replace("1" * 40, "2" * 40))),
+                         [("owner/n", "@" + "1" * 40, "@" + "2" * 40, "unknown")])
+        self.assertEqual(version_changes({}, pins(path, numeric)), [("owner/n", "(new)", "@" + "1" * 40, "unknown")])
 
     def test_npm_name_in_two_sections_keeps_both_pins(self) -> None:
         before = json.dumps({"peerDependencies": {"vue": "^3.5.0"}, "devDependencies": {"vue": "3.5.13", "vite": "7"}})

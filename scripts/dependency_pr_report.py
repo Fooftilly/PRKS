@@ -88,13 +88,17 @@ def pins(path: str, text: str) -> dict[str, str]:
     if is_workflow(path):
         found: dict[str, set[str]] = {}
         for action, ref, note in _USES.findall(text):
-            if _ACTION_VERSION.fullmatch(note):
+            if _is_action_version(note):
                 value = f"{note} @{ref[:12]}"
             else:
-                value = ref if _ACTION_VERSION.fullmatch(ref) else f"@{ref}"
+                value = ref if _is_action_version(ref) else f"@{ref}"
             found.setdefault(action, set()).add(value)
         return {action: " + ".join(sorted(refs)) for action, refs in found.items()}
     return dict(_PIN.findall(text))
+
+
+def _is_action_version(text: str) -> bool:
+    return _ACTION_VERSION.fullmatch(text) is not None and re.fullmatch(r"[0-9a-fA-F]{40}", text) is None
 
 
 def _version(value: str) -> re.Match[str] | None:
