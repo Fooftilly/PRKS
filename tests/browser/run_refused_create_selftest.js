@@ -60,6 +60,20 @@ async function refusedCreatesLeaveEveryList() {
     }
 }
 
+async function aRefusedGroupLeavesItsChildrenInTheTree() {
+    await check('a group waiting under a refused group moves to that group\'s parent', async () => {
+        const store = newStore();
+        const server = [{ id: 'G-1', name: 'Kept', parent_id: null }];
+        const refused = await store.createPersonGroup({ name: 'Refused', parent_id: 'G-1' });
+        const child = await store.createPersonGroup({ name: 'Child', parent_id: refused.entity_id });
+        await store.updateOperationSyncState(refused.op_id,
+            { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+        const rows = globalThis.prksEffectivePersonGroups(server, await store.listOperations());
+        assert.deepEqual(rows.map(row => [row.id, row.parent_id]),
+            [[child.entity_id, 'G-1'], ['G-1', null]]);
+    });
+}
+
 function runtimeFor(store, respond) {
     return globalThis.createPrksSyncRuntime({ store, online: () => true, request: respond,
         handlers: { CREATE_PERSON: Object.assign({}, globalThis.prksPersonSyncHandler, { reconcile: async () => true }) } });
@@ -148,6 +162,7 @@ async function main() {
     await refusedCreatesLeaveEveryList();
     await aRefusedPersonIsKept();
     await aRefusedCreateCanBeDeleted();
+    await aRefusedGroupLeavesItsChildrenInTheTree();
     await everyRefusalIsNamed();
     process.stdout.write('All ' + checks + ' refused create checks passed\n');
 }
