@@ -443,6 +443,31 @@ async function switching() {
         assertEq('a change scheduled while the unlink flushed reaches the workspace left', w.title(id), 'a-late');
     }
     {
+        const { w, A, id } = await linkedPair();
+        w.db.auto = false;
+        editQueued(A, 'a-first');
+        const archiving = A.prksSetNamedWorkspaceArchived(id, true);
+        await env.settle(4);
+        A.live = layout('a-late');
+        A.prksScheduleWorkspacePersistence(A.live);
+        await drain(w.db);
+        w.db.auto = true;
+        assert('the archive succeeds', (await archiving).ok);
+        assertEq('a change scheduled while the archive flushed is archived with it', w.title(id), 'a-late');
+    }
+    {
+        const { w, A, id } = await linkedPair();
+        w.db.auto = false;
+        const archiving = A.prksSetNamedWorkspaceArchived(id, true);
+        for (let i = 0; i < 50 && !w.db.waiting().length; i++) await env.settle(1);
+        A.live = layout('a-before-commit');
+        A.prksScheduleWorkspacePersistence(A.live);
+        await drain(w.db);
+        w.db.auto = true;
+        assert('an archive retried after a late change succeeds', (await archiving).ok);
+        assertEq('a change scheduled before the archive transaction ran is archived with it', w.title(id), 'a-before-commit');
+    }
+    {
         const { w, A, B, id } = await linkedPair();
         const checked = await B.prksReadNamedWorkspace(id);
         A.live = layout('a-saved');

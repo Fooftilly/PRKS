@@ -1102,10 +1102,22 @@
 
     /** False while this page's changes to its linked workspace are not decided yet. */
     async function syncActive() {
-        do {
-            await prksFlushWorkspacePersistence();
-        } while (pendingState && !queue.size);
+        await drainOwn();
         return !queue.size;
+    }
+
+    /** Flushes again while a change was scheduled during the flush. Resolves like the flush. */
+    async function drainOwn() {
+        let flushed;
+        do {
+            flushed = await prksFlushWorkspacePersistence();
+        } while (flushed && pendingState);
+        return flushed;
+    }
+
+    /** True while this page has a change for workspace `id` that is not decided yet. */
+    function owesOwn(id) {
+        return queue.has(id) || (!!pendingState && !!link && link.id === id);
     }
 
     /** Writes every change still owed to workspace `id` before it is opened. False when one could not be written. */
@@ -1116,8 +1128,7 @@
         } catch (_e) {
             return false;
         }
-        const flushed = await prksFlushWorkspacePersistence();
-        if (!flushed && queue.has(id)) return false;
+        if (!(await drainOwn()) && queue.has(id)) return false;
         const replayed = await replayEntries(id);
         try {
             await run('readwrite', function (t) {
@@ -1321,27 +1332,30 @@
         } catch (e) {
             return failure(e);
         }
-        if (archived) {
-            /* The archived value takes this page's change and every change closed pages left; refused when one cannot be written. */
-            const flushed = await prksFlushWorkspacePersistence();
-            if (!flushed && queue.has(id)) return { ok: false, error: 'write_failed' };
-            if (!(await replayEntries(id))) return { ok: false, error: 'write_failed' };
-        }
         let result;
-        try {
-            result = await run('readwrite', async function (t) {
-                const existing = await settled(t, id);
-                if (!existing.record) return { ok: false, error: 'not_found' };
-                const r = existing.record;
-                const archives = generationOf(r) + (archived && !r.archived ? 1 : 0);
-                const record = model.makeNamedWorkspace(id, r.name, r.workspace, r.savedAt, !!archived, archives);
-                await t.put('records', row(record, existing.writer, existing.rev));
-                if (archived) await t.delete('obligations', id);
-                return { ok: true, record: record };
-            });
-        } catch (e) {
-            warnPersist('named_write_failed');
-            return failure(e);
+        for (let attempt = 0; !result || result.retry; attempt++) {
+            if (archived) {
+                /* The archived value takes this page's change and every change closed pages left; refused when one cannot be written. */
+                if (attempt === 8 || (!(await drainOwn()) && queue.has(id))) return { ok: false, error: 'write_failed' };
+                if (!(await replayEntries(id))) return { ok: false, error: 'write_failed' };
+            }
+            try {
+                result = await run('readwrite', async function (t) {
+                    /* A change scheduled since the drain goes into the archived value: archive again after it. */
+                    if (archived && owesOwn(id)) return { retry: true };
+                    const existing = await settled(t, id);
+                    if (!existing.record) return { ok: false, error: 'not_found' };
+                    const r = existing.record;
+                    const archives = generationOf(r) + (archived && !r.archived ? 1 : 0);
+                    const record = model.makeNamedWorkspace(id, r.name, r.workspace, r.savedAt, !!archived, archives);
+                    await t.put('records', row(record, existing.writer, existing.rev));
+                    if (archived) await t.delete('obligations', id);
+                    return { ok: true, record: record };
+                });
+            } catch (e) {
+                warnPersist('named_write_failed');
+                return failure(e);
+            }
         }
         if (!result.ok) return result;
         if (archived) endedHere(id);
