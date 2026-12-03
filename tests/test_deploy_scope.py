@@ -54,6 +54,22 @@ class ImageSourcesTests(unittest.TestCase):
                 with self.assertRaises(Unbounded):
                     image_sources("FROM x\n" + line + "\n")
 
+    def test_tab_separated_instructions_count(self):
+        self.assertEqual(image_sources("FROM x\nCOPY\tbackend ./backend\nCOPY app.py\t./\n"),
+                         frozenset({"backend", "app.py"}))
+
+    def test_bind_mounts_from_the_context_count(self):
+        dockerfile = ("FROM x\nCOPY app.py ./\n"
+                      "RUN --mount=type=bind,source=constraints.txt,target=/c.txt pip install -c /c.txt x\n"
+                      "RUN --mount=type=cache,target=/root/.cache --mount=type=bind,from=builder,target=/b true\n")
+        self.assertEqual(image_sources(dockerfile), frozenset({"app.py", "constraints.txt"}))
+        with self.assertRaises(Unbounded):
+            image_sources("FROM x\nCOPY app.py ./\nRUN --mount=target=/src make\n")
+
+    def test_an_escape_directive_is_unbounded(self):
+        with self.assertRaises(Unbounded):
+            image_sources("# escape=`\nFROM x\nCOPY first.txt `\n  second.txt /app/\n")
+
     def test_no_copy_at_all_is_unbounded(self):
         with self.assertRaises(Unbounded):
             image_sources("FROM x\nRUN true\n")
@@ -128,12 +144,20 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(self._commit(), "run")
 
     def test_deployment_files_run(self):
-        for name in ("docker/postgres/initdb/01.sh", "docker-compose.yml", ".dockerignore",
+        for name in ("docker/postgres/initdb/01.sh", "docker-compose.yml", ".dockerignore", "Dockerfile.dockerignore",
                      "scripts/ci/deploy_scope.py", ".github/workflows/deployment-validation.yml"):
             with self.subTest(name=name):
                 self._write(name, "changed " + name + "\n")
                 self.assertEqual(self._commit(), "run")
                 _git(self.root, "reset", "-q", "--hard", self.base)
+
+    def test_deleting_the_dockerfile_ignore_file_runs(self):
+        self._write("Dockerfile.dockerignore", "docs/\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "ignore file")
+        self.base = _git(self.root, "rev-parse", "HEAD")
+        (self.root / "Dockerfile.dockerignore").unlink()
+        self.assertEqual(self._commit(), "run")
 
     def test_a_new_copy_in_the_same_pull_request_widens_the_scope(self):
         self._write("Dockerfile", DOCKERFILE + "COPY scripts/other.py ./\n")
