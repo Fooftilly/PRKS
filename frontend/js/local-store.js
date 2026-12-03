@@ -835,7 +835,7 @@
         let value = 0n;
         for (const hextet of hextets) {
             if (!/^[0-9a-fA-F]{1,4}$/.test(hextet)) return null;
-            value = (value << 16n) | BigInt(parseInt(hextet, 16));
+            value = (value << 16n) | BigInt(Number.parseInt(hextet, 16));
         }
         return value;
     }
@@ -873,7 +873,7 @@
             if (!label) return false;
             if (/^[\x00-\x7f]*$/.test(label)) return label.length < 64;
             let ascii;
-            try { ascii = new URL('http://' + label + '/').host; } catch (_e) { return true; }
+            try { ascii = new URL('https://' + label + '/').host; } catch (_e) { return true; }
             return ascii.length < 64;
         });
     }

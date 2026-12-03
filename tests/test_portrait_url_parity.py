@@ -76,8 +76,8 @@ class PortraitUrlParityTests(unittest.TestCase):
 
     def test_the_store_networks_are_pythons(self):
         networks = store_answers([])['networks']
-        v4 = ipaddress._IPv4Constants
-        v6 = ipaddress._IPv6Constants
+        v4 = getattr(ipaddress, '_IPv4Constants')
+        v6 = getattr(ipaddress, '_IPv6Constants')
 
         def names(nets):
             return [str(net) for net in nets]
