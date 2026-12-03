@@ -86,12 +86,10 @@ export function workMetaDraftIsDirty(
 }
 
 /**
- * A successful group save moves the baseline only for fields the user has not
- * typed past since the snapshot. Other groups stay dirty. The draft itself is
- * left alone.
+ * A successful group save moves the baseline of its fields to the saved values.
+ * A field typed past them stays dirty. The draft itself is left alone.
  */
 export function commitWorkMetaBaseline(
-  draft: WorkMetaDraft,
   baseline: WorkMetaDraft,
   snapshot: Partial<Record<string, unknown>>,
   fields: readonly string[],
@@ -99,8 +97,7 @@ export function commitWorkMetaBaseline(
   for (const field of fields) {
     if (!(WORK_META_FIELDS as readonly string[]).includes(field)) continue
     const key = field as WorkMetaField
-    const saved = snapshot[key] == null ? '' : String(snapshot[key])
-    if (draft[key] === saved) baseline[key] = saved
+    baseline[key] = snapshot[key] == null ? '' : String(snapshot[key])
   }
 }
 

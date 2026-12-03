@@ -31,7 +31,7 @@ describe('work metadata draft', () => {
     expect(workMetaDraftIsDirty(cloneWorkMetaDraft(baseline), baseline)).toBe(false)
   })
 
-  it('commits only the saved fields the user has not typed past', () => {
+  it('commits the saved values and keeps a field typed past them dirty', () => {
     const baseline = draft()
     const current = cloneWorkMetaDraft(baseline)
     current.title = 'Saved title'
@@ -39,9 +39,9 @@ describe('work metadata draft', () => {
     const snapshot = cloneWorkMetaDraft(current)
     snapshot.publisher = 'Still typing'
     current.publisher = 'Typed after save'
-    commitWorkMetaBaseline(current, baseline, snapshot, ['title', 'publisher'])
+    commitWorkMetaBaseline(baseline, snapshot, ['title', 'publisher'])
     expect(baseline.title).toBe('Saved title')
-    expect(baseline.publisher).toBe('Held Press')
+    expect(baseline.publisher).toBe('Still typing')
     expect(workMetaDraftIsDirty(current, baseline)).toBe(true)
   })
 
