@@ -308,74 +308,20 @@ class RuntimeSbomSummaryTests(unittest.TestCase):
 
 
 class RuntimeSbomWorkflowTests(unittest.TestCase):
-    """The release SBOM path holds no advisory step; the advisory job runs for every event as on master."""
+    """The advisory pilot only scans; the release SBOM comes from release.yml."""
 
     def setUp(self) -> None:
         self.workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
         self.jobs = self.workflow["jobs"]
 
-    def steps(self, job: str) -> list[dict]:
-        return self.jobs[job]["steps"]
-
-    def index(self, job: str, predicate) -> int:
-        found = [i for i, step in enumerate(self.steps(job)) if predicate(step)]
-        self.assertEqual(len(found), 1, (job, found))
-        return found[0]
-
     def test_triggers(self) -> None:
         on = self.workflow.get("on", self.workflow.get(True))
-        self.assertEqual(sorted(on), ["pull_request", "release", "workflow_dispatch"])
-        self.assertEqual(on["release"], {"types": ["published"]})
+        self.assertEqual(sorted(on), ["pull_request", "workflow_dispatch"])
 
-    def test_release_attachment_needs_only_the_checked_sbom(self) -> None:
-        job = self.jobs["release-sbom"]
-        self.assertEqual(job["needs"], "release-image-sbom")
-        self.assertEqual(job["if"], "${{ github.event_name == 'release' }}")
-        downloads = [step for step in job["steps"] if "download-artifact" in step.get("uses", "")]
-        self.assertEqual([step["with"]["name"] for step in downloads], ["prks-release-sbom"])
-
-    def test_release_image_job_builds_exports_checks_then_uploads(self) -> None:
-        job = "release-image-sbom"
-        self.assertEqual(self.jobs[job]["if"], "${{ github.event_name == 'release' }}")
-        self.assertNotIn("needs", self.jobs[job])
-        build = self.index(job, lambda st: "docker build" in st.get("run", ""))
-        export = self.index(job, lambda st: "anchore/sbom-action" in st.get("uses", ""))
-        check = self.index(job, lambda st: "summarize_runtime_sbom.py\" --sbom-only" in st.get("run", ""))
-        upload = self.index(job, lambda st: "upload-artifact" in st.get("uses", ""))
-        self.assertLess(build, export)
-        self.assertLess(export, check)
-        self.assertLess(check, upload)
-        self.assertEqual(upload, len(self.steps(job)) - 1)
-        self.assertFalse(self.steps(job)[export]["with"]["upload-artifact"])
-        self.assertEqual(self.steps(job)[upload]["with"]["name"], "prks-release-sbom")
-        self.assertEqual(self.steps(job)[upload]["with"]["if-no-files-found"], "error")
-        for step in self.steps(job):
-            self.assertNotIn("continue-on-error", step)
-            self.assertNotIn("if", step)
-            self.assertNotIn("scan-action", step.get("uses", ""))
-            self.assertNotIn("grype", json.dumps(step).lower())
-
-    def test_no_advisory_job_or_artifact_feeds_the_release(self) -> None:
-        needed: set[str] = set()
-        pending = ["release-sbom"]
-        while pending:
-            needs = self.jobs[pending.pop()].get("needs", [])
-            for name in [needs] if isinstance(needs, str) else needs:
-                if name not in needed:
-                    needed.add(name)
-                    pending.append(name)
-        self.assertEqual(needed, {"release-image-sbom"})
-        self.assertNotIn("runtime-sbom", needed)
-
-    def test_only_the_release_attachment_may_write(self) -> None:
+    def test_one_read_only_advisory_job(self) -> None:
+        self.assertEqual(list(self.jobs), ["runtime-sbom"])
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
-        self.assertEqual(
-            self.jobs["release-sbom"]["permissions"],
-            {"contents": "write", "id-token": "write", "attestations": "write"},
-        )
-        for name, job in self.jobs.items():
-            if name != "release-sbom":
-                self.assertNotIn("permissions", job, name)
+        self.assertNotIn("permissions", self.jobs["runtime-sbom"])
 
     def test_advisory_job_runs_for_every_event_with_master_settings(self) -> None:
         job = self.jobs["runtime-sbom"]
