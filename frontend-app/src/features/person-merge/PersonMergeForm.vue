@@ -54,6 +54,7 @@ const error = ref('')
 const notice = ref('')
 const loading = ref(false)
 const busy = ref(false)
+const peopleFailed = ref(false)
 /** Each opening's and each preview's number: a late answer changes nothing. */
 let opening = 0
 let request = 0
@@ -195,7 +196,6 @@ async function listPeople(): Promise<PersonMergeRow[] | null> {
 
 async function prepare(stillOpening: () => boolean): Promise<void> {
   opening += 1
-  const mine = opening
   source.value = pendingSource
   opener = pendingOpener
   pendingSource = null
@@ -206,10 +206,19 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   notice.value = ''
   busy.value = false
   targets.hideNow()
+  stillShown = stillOpening
+  await loadPeople()
+}
+
+let stillShown: () => boolean = () => false
+
+async function loadPeople(): Promise<void> {
+  const mine = opening
+  peopleFailed.value = false
   const list = await listPeople()
-  if (mine !== opening || !stillOpening()) return
+  if (mine !== opening || !stillShown()) return
   people.value = list || []
-  if (!list) error.value = 'Could not load the list of people. Close this dialog and try again.'
+  peopleFailed.value = !list
 }
 
 function focusInitial(): void {
@@ -278,7 +287,8 @@ defineExpose({ openFor, prepare, loadPreview })
         class="combobox-results combobox-results--tag-panel"
         :class="{ hidden: targets.hidden.value, 'is-open': targets.open.value }"
       >
-        <div v-if="targetRows.length === 0" class="result-item no-results">No results found</div>
+        <div v-if="peopleFailed" class="result-item no-results">The list of people could not be loaded.</div>
+        <div v-else-if="targetRows.length === 0" class="result-item no-results">No results found</div>
         <div
           v-for="row in targetRows"
           :key="row.key"
@@ -292,6 +302,10 @@ defineExpose({ openFor, prepare, loadPreview })
       </div>
     </div>
 
+    <PrksInlineMessage v-if="peopleFailed" tone="error" data-prks-role="person-merge-people-error">
+      Could not load the list of people.
+      <PrksButton variant="secondary" size="sm" @click="loadPeople">Try again</PrksButton>
+    </PrksInlineMessage>
     <PrksInlineMessage v-if="loading">Reading what the merge would change…</PrksInlineMessage>
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 

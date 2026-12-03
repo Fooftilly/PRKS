@@ -250,9 +250,23 @@ describe('Person merge dialog', () => {
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true })
   })
 
-  it('says when the list of people could not be read', async () => {
+  it('says when the list of people could not be read, and reads it again', async () => {
     stubs().prksOfflinePeopleFetch = async () => { throw new Error('offline') }
     await open()
-    expect(document.getElementById('person-merge-error')?.textContent).toContain('Could not load the list of people')
+    const failed = () => document.querySelector('[data-prks-role="person-merge-people-error"]')
+    expect(failed()?.textContent).toContain('Could not load the list of people')
+    const search = document.getElementById('person-merge-target-search') as HTMLInputElement
+    search.value = 'Kant'
+    search.dispatchEvent(new Event('input'))
+    await flush()
+    expect(failed()).not.toBeNull()
+    expect(document.getElementById('person-merge-target-results')?.textContent).toContain('could not be loaded')
+    stubs().prksOfflinePeopleFetch = async () => ({ value: [SOURCE, TARGET] })
+    ;(failed()!.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    expect(failed()).toBeNull()
+    search.dispatchEvent(new Event('focus'))
+    await flush()
+    expect(document.querySelector(`#person-merge-target-results [data-person-id="${TARGET.id}"]`)).not.toBeNull()
   })
 })
