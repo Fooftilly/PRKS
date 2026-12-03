@@ -2479,10 +2479,10 @@
          */
         /* What waits on a removed row can never be sent, so it becomes a
          * refusal in the same transaction. */
-        async function foldAway(request, rows, mine) {
-            const removed = new Set(mine.map(r => r.op_id));
+        async function foldAway(request, rows, owned) {
+            const removed = new Set(owned.map(r => r.op_id));
             const marked = new Set();
-            for (const row of mine) {
+            for (const row of owned) {
                 for (const doomed of unresolvedDependentClosure(rows, row.op_id)) {
                     if (removed.has(doomed.op_id) || marked.has(doomed.op_id) ||
                         doomed.status === STATUS_CONFLICT) continue;
@@ -2493,7 +2493,7 @@
                     })));
                 }
             }
-            for (const row of mine) {
+            for (const row of owned) {
                 await request(STORE_OPERATIONS, s => s.delete(row.op_id));
             }
         }
@@ -3886,7 +3886,10 @@
                     const creation = mine.find(r => r.operation === 'CREATE_ARGUMENT' &&
                         r.entity_id === argumentId);
                     if (foldable(rows, mine, creation)) {
-                        await foldAway(request, rows, mine);
+                        /* Another Argument's target list names this one, but
+                         * it is that Argument's whole change: it stays. */
+                        await foldAway(request, rows, mine.filter(r =>
+                            r.entity_type === 'argument' && r.entity_id === argumentId));
                         setResult(null);
                         return;
                     }

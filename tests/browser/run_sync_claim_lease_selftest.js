@@ -356,6 +356,44 @@ async function anotherTabsAckIsRelayed() {
     b.runtime.stop();
 }
 
+/* B holds the lock and the server refuses A's Person: A hears that the queue
+ * changed, so its page can show the refusal. */
+async function anotherTabsRefusalIsRelayed() {
+    const w = world();
+    let held = false;
+    const lock = async fn => {
+        if (held) return undefined;
+        held = true;
+        try { return await fn(); } finally { held = false; }
+    };
+    const listeners = [];
+    const bus = () => {
+        let own = null;
+        return {
+            post: event => listeners.forEach(fn => { if (fn !== own) fn(structuredClone(event)); }),
+            subscribe: fn => { own = fn; listeners.push(fn); },
+        };
+    };
+    const a = w.tab('A', lock, bus());
+    const b = w.tab('B', lock, bus());
+    held = true;
+    const op = await a.store.createPerson({ first_name: 'Jane', last_name: 'Doe' });
+    await wakeSettled(a.runtime);
+    held = false;
+    const heard = [];
+    a.runtime.subscribe(event => heard.push(event));
+    void b.runtime.wake();
+    await waitFor(() => b.calls.length === 1, 'B sends the row A made');
+    b.calls[0].resolve({ ok: false, status: 400, json: async () => ({ code: 'INVALID_ENVELOPE' }) });
+    await waitFor(async () => (await b.store.getOperation(op.op_id)).status === 'conflict', 'B records the refusal');
+    await waitFor(() => heard.length > 0, 'A hears that the queue changed');
+    assert.deepEqual(heard.filter(event => event.relayed || event.acknowledged), [],
+        'a refusal is no acknowledgement');
+    assert.equal((await a.store.getOperation(op.op_id)).status, 'conflict', 'and reads the refusal');
+    a.runtime.stop();
+    b.runtime.stop();
+}
+
 /* The browser relay carries an ACK only between tabs of one signed-in scope,
  * and only for an operation made under the receiving page's Library epoch. */
 async function relayStaysInItsScope() {
@@ -395,6 +433,7 @@ async function main() {
     await slowExchangeSettles();
     await lockHeldThroughSlowRequest();
     await anotherTabsAckIsRelayed();
+    await anotherTabsRefusalIsRelayed();
     await relayStaysInItsScope();
     console.log('All ' + checks + ' sync claim lease checks passed');
 }

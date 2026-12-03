@@ -113,12 +113,15 @@
             return PERMANENT.indexOf(held) !== -1;
         }
         // Web Locks let one tab send another tab's row: the sender relays the
-        // server's acknowledgement, so the tab that made the change can learn
-        // it. It arrives as `relayed`, never as `acknowledged`: only an owner
-        // that proves the change is its own may take it.
+        // server's answer, so the tab that made the change can learn it. An
+        // ACK arrives as `relayed`, never as `acknowledged`: only an owner
+        // that proves the change is its own may take it. A refusal is already
+        // in the shared store, so subscribers only read it again.
         if (deps.relay) {
             deps.relay.subscribe(event => {
-                if (event && event.acknowledged && event.op && !permanentlyHeld()) emit({ relayed: event });
+                if (!event || !event.op || permanentlyHeld()) return;
+                if (event.acknowledged) emit({ relayed: event });
+                else if (event.conflicted) emit();
             });
         }
         // Another account signed in here, or this one signed out: nothing
@@ -234,6 +237,7 @@
                     await blockDependents(op.op_id);
                 }
                 emit();
+                if (deps.relay) deps.relay.post({ conflicted: true, op });
                 return;
             }
             /* The consumed row records WHY it was consumed.

@@ -155,6 +155,23 @@ async function aRefusedCreateCanBeDeleted() {
             [[response.op_id, 'conflict', 'DEPENDENCY_FAILED']]);
     });
 
+    await check('deleting a refused Argument keeps another Argument\'s target list change', async () => {
+        const store = newStore();
+        const refused = await store.createArgument({ name: 'A', kind: 'argument', main_text: '', sources: [], targets: [] });
+        const existing = 'A-' + 'B'.repeat(32);
+        const targets = [{ type: 'argument', id: refused.entity_id, verdict_id: 'opposes' },
+            { type: 'position', id: 'P-' + 'C'.repeat(32), verdict_id: 'supports' }];
+        const edit = await store.setArgumentTargets(existing, targets, { targets: [], revision: 0 });
+        await store.updateOperationSyncState(refused.op_id,
+            { status: 'conflict', server_result: { code: 'INVALID_ENVELOPE' } });
+        await store.markDependentsFailed(refused.op_id);
+        assert.equal(await store.deleteArgument(refused.entity_id), null);
+        const rows = await store.listOperations();
+        assert.deepEqual(rows.map(row => [row.op_id, row.status, row.server_result.code]),
+            [[edit.op_id, 'conflict', 'DEPENDENCY_FAILED']]);
+        assert.deepEqual(rows[0].payload.targets.map(t => t.id), targets.map(t => t.id));
+    });
+
     await check('an unsent folder that a child create waits on is deleted on the server', async () => {
         const store = newStore();
         const parent = await store.createFolder({ title: 'Parent' });
