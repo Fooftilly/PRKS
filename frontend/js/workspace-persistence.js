@@ -369,11 +369,30 @@
         return backend;
     }
 
+    /**
+     * Every transaction goes through here. One that wrote another page's change (a settled obligation or a
+     * replayed entry) is announced once it commits, whoever started it, and this page reads it again.
+     */
     function run(mode, body) {
         const db = getBackend();
         if (!db) return Promise.reject(unavailableError());
+        let foreign = false;
         try {
-            return Promise.resolve(db.run(mode, body));
+            return Promise.resolve(
+                db.run(mode, function (t) {
+                    return body(Object.assign({}, t, {
+                        wroteForeign: function () {
+                            foreign = true;
+                        },
+                    }));
+                })
+            ).then(function (value) {
+                if (foreign) {
+                    announce();
+                    refresh();
+                }
+                return value;
+            });
         } catch (e) {
             return Promise.reject(e);
         }
@@ -448,9 +467,10 @@
         }
         const record = model.makeNamedWorkspace(id, state.record.name, layout, nextSavedAt(state.record), false, o.archives);
         const writer = { page: o.writer.page, seq: o.writer.seq };
+        t.wroteForeign();
         await t.put('records', row(record, writer, state.rev + 1));
         await t.delete('obligations', id);
-        return { kind: 'live', record: record, writer: writer, rev: state.rev + 1, wrote: true };
+        return { kind: 'live', record: record, writer: writer, rev: state.rev + 1 };
     }
 
     /**
@@ -460,12 +480,6 @@
      */
     async function applyChange(t, c, replay) {
         const state = await settled(t, c.id);
-        const result = await decide(t, c, replay, state);
-        /* Settlement may write an obligation even when the change itself does not apply. */
-        return state.wrote && !result.wrote ? Object.assign({}, result, { wrote: true }) : result;
-    }
-
-    async function decide(t, c, replay, state) {
         if (state.kind === 'damaged') {
             if (replay) return { outcome: 'kept' };
             const o = await t.get('obligations', c.id);
@@ -486,6 +500,7 @@
             return { outcome: state.writer.page === c.page ? 'saved' : 'stale', rev: state.rev };
         }
         const record = model.makeNamedWorkspace(c.id, state.record.name, c.layout, nextSavedAt(state.record), false, c.archives);
+        if (replay) t.wroteForeign();
         await t.put('records', row(record, { page: c.page, seq: c.seq }, state.rev + 1));
         return { outcome: 'saved', rev: state.rev + 1, wrote: true };
     }
@@ -585,12 +600,9 @@
         );
     }
 
-    /** After a transaction of this page read workspace `id` as `state`: the link learns it, and other pages hear of a write. */
-    function learned(id, state, wrote) {
+    /** After a transaction of this page read workspace `id` as `state`, the link learns it before the next edit. */
+    function learned(id, state) {
         if (link && link.id === id && state) observe(link, state);
-        if (!wrote) return;
-        announce();
-        refresh();
     }
 
     /** Learns what a read of linked workspace `l` shows: a newer revision, or that the link ended. */
@@ -850,10 +862,6 @@
                 trace({ type: 'decided', id: e.id, page: e.page, seq: e.seq, outcome: result.outcome, replay: true });
                 if (result.outcome === 'kept') continue;
                 removeKey(store, e.key);
-                if (result.wrote) {
-                    announce();
-                    refresh();
-                }
             } catch (_e) {
                 ok = false;
             }
@@ -875,13 +883,10 @@
 
     /** After the transaction of `replayIn` commits: removes the decided entries. */
     function replayDone(store, replayed) {
-        let wrote = false;
         replayed.forEach(function (r) {
             trace({ type: 'decided', id: r.entry.id, page: r.entry.page, seq: r.entry.seq, outcome: r.result.outcome, replay: true });
             if (r.result.outcome !== 'kept') removeKey(store, r.entry.key);
-            wrote = wrote || !!r.result.wrote;
         });
-        return wrote;
     }
 
     function readEntry(store, key) {
@@ -1158,7 +1163,8 @@
                 replayed = await replayIn(t, store, id);
                 return settled(t, id);
             });
-            learned(id, state, replayDone(store, replayed) || !!state.wrote);
+            replayDone(store, replayed);
+            learned(id, state);
             return state.record ? Object.assign({}, state.record, { revision: state.rev }) : null;
         } catch (_e) {
             return null;
@@ -1203,7 +1209,7 @@
             const state = await run('readwrite', function (t) {
                 return settled(t, id);
             });
-            learned(id, state, !!state.wrote);
+            learned(id, state);
         } catch (_e) {
             return false;
         }
@@ -1359,8 +1365,8 @@
                 await t.put('records', row(record, writer, 1));
                 return { ok: true, record: record };
             });
-            const wrote = replayDone(store, replayed) || !!(source && source.wrote);
-            learned(id, source, wrote && !result.ok);
+            replayDone(store, replayed);
+            learned(id, source);
             if (!result.ok) return result;
             announce();
             await refresh();

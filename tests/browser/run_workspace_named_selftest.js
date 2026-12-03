@@ -613,6 +613,28 @@ async function switching() {
         await env.settle();
         assertEq('a page that only heard of it learns the revision: its next edit persists', (await edit(D, 'd-after'), w.title(id)), 'd-after');
     }
+    for (const how of ['start', 'link']) {
+        const { w, A, B, id } = await linkedPair();
+        B.live = layout('a1');
+        await B.prksSetActiveNamedWorkspace(id);
+        let C = null;
+        if (how === 'link') {
+            C = await w.open('c0');
+            await C.prksSetActiveNamedWorkspace(null);
+        }
+        const good = w.row(id);
+        w.db.stores.records.set(id, Object.assign({}, good, { record: '{broken' }));
+        await edit(B, 'b-owed');
+        await env.settle();
+        assertEq(how + ': fixture: B leaves an obligation', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'b-owed');
+        w.db.stores.records.set(id, good);
+        if (how === 'start') C = await w.open('c0');
+        else C.live = layout('b-owed');
+        if (how === 'link') assert('link: C links the repaired workspace', await C.prksSetActiveNamedWorkspace(id));
+        await env.settle();
+        assertEq(how + ': the obligation applies', w.title(id), 'b-owed');
+        assertEq(how + ': a page that only heard of it learns the revision: its next edit persists', (await edit(A, 'a-after-' + how), w.title(id)), 'a-after-' + how);
+    }
     {
         const { w, A, B, id } = await linkedPair();
         w.bus.auto = false;
