@@ -1,4 +1,5 @@
 """Person Groups: the client half, and its parity with the server."""
+import json
 import pathlib
 import re
 import subprocess
@@ -186,10 +187,23 @@ class PersonGroupSyncFrontendTests(unittest.TestCase):
     def test_a_pending_deletion_is_a_tombstone(self):
         """Nothing is destroyed locally: a refusal restores the group by doing
         nothing at all."""
-        at = self.state.index('function effectivePersonGroups(')
-        body = self.state[at: self.state.index('\n    /**', at)]
-        self.assertIn('out.filter(row => !deleted.has(row.id))', body)
-        self.assertIn('parent_id: parent', body, 'children reparent, never orphan')
+        script = (
+            "require(process.argv[1]);"
+            "const rows = [{ id: 'G-1', name: 'Top', parent_id: null },"
+            " { id: 'G-2', name: 'Middle', parent_id: 'G-1' },"
+            " { id: 'G-3', name: 'Child', parent_id: 'G-2' }];"
+            "const ops = [{ op_id: 'd', operation: 'DELETE_PERSON_GROUP', entity_type: 'person-group',"
+            " entity_id: 'G-2', payload: {}, status: 'pending', depends_on: [] }];"
+            "const out = globalThis.prksEffectivePersonGroups(rows, ops);"
+            "process.stdout.write(JSON.stringify({ shown: out.map(r => [r.id, r.parent_id]),"
+            " untouched: rows[2].parent_id }));")
+        proc = subprocess.run(['node', '-e', script, str(FRONTEND / 'person-group-state.js')],
+                              cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result['shown'], [['G-3', 'G-1'], ['G-1', None]],
+                         'children reparent, never orphan')
+        self.assertEqual(result['untouched'], 'G-2')
 
 
 if __name__ == '__main__':
