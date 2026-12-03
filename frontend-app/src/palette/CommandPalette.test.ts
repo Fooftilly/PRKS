@@ -38,9 +38,7 @@ function view(partial: Partial<PaletteView> = {}): PaletteView {
 
 async function settleFocus(): Promise<void> {
   await nextTick()
-  await new Promise<void>((resolve) => {
-    requestAnimationFrame(() => resolve())
-  })
+  await nextTick()
 }
 
 describe('command palette dialog', () => {
