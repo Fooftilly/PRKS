@@ -99,6 +99,7 @@ These rules apply to every workflow in `.github/workflows/`. `tests/test_workflo
 - Each container image in a workflow or in `docker-compose.yml` MUST be pinned by tag and digest. Every place that runs PostgreSQL uses the same pin.
 - Secrets go only to the step that needs them. A pull request from a fork gets no secrets and a read-only token. A job that uses the project automation token runs in the `project-automation` environment.
 - Grype and Dependency Review MUST stay advisory: they MUST NOT fail a pull request (`fail-build: false`, `warn-only: true`), and they are not required checks in branch protection. The maintainer decided this on 2026-11-30 (#861).
+- Only `integration-freshness.yml` MAY set the `Integration freshness` commit status. It runs master's code and reads pull request files as text, never as code.
 - Only the release job that attaches the SBOM MAY have `id-token: write` and `attestations: write`. It attests the build provenance of the SBOM before it attaches it.
 
 Verify a downloaded release SBOM with `gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS`.

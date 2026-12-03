@@ -1,0 +1,55 @@
+name: Integration freshness
+
+# Sets the commit status "Integration freshness" on open pull requests to
+# master (scripts/ci/integration_freshness.py). It fails when master changed
+# something related since the pull request's checks ran, so the branch must
+# be updated and retested; unrelated master changes keep it green. Runs only
+# trusted code: pull_request_target checks out master, never the pull
+# request, whose files are read as text through the API.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+    branches:
+      - master
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # One queue per pull request and one for master. Each run re-reads the
+  # current state, so a pending run replaced by a newer one loses nothing.
+  group: integration-freshness-${{ github.event.pull_request.number || 'master' }}
+  cancel-in-progress: false
+
+jobs:
+  freshness:
+    name: Freshness check
+    if: github.repository == 'Fooftilly/PRKS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write # the "Integration freshness" commit status
+    steps:
+      # No ref: under pull_request_target this checks out master, never the
+      # pull request head.
+      - name: Checkout master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set the status of the pull request, or of every open one
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ -n "$PR_NUMBER" ]]; then
+            python3 scripts/ci/integration_freshness.py --pr "$PR_NUMBER"
+          else
+            python3 scripts/ci/integration_freshness.py --all
+          fi

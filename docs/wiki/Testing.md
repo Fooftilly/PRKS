@@ -156,6 +156,22 @@ Pull requests pass the full gates before they merge, so a merge does not rerun t
 
 The job waits for the run and fails when the run fails, so a failed night opens the issue "Scheduled check failing: Master CI after merges", and the failed job's name says which workflow failed. Fast Static Analysis gets the commit of its last passing master CI run as `diff_base` (or, before any run has passed, the first commit it checked), so a failed night is checked again from the same base and its diff-aware guards see everything merged since. A person's own manual dispatch never counts as master CI's run (a person re-running one of master CI's runs does). To check `master` sooner, run "Master CI after merges" by hand from the Actions page.
 
+## Integration freshness
+
+Branch protection does not require a branch to contain master's tip. Parallel work merges often, and a forced update of every branch would rerun the full gates for unrelated merges. Instead, [`integration-freshness.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/integration-freshness.yml) sets the commit status **Integration freshness** on each open pull request to `master` ([`scripts/ci/integration_freshness.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/integration_freshness.py)). It runs when a pull request is opened or updated and when master moves.
+
+A pull request's checks ran on its merge with `pull_request.base.sha`. When master has moved since, the status compares master's newer changes with the pull request's own changes, renamed paths at both names. It fails, and names the path, when:
+
+- one side changes a shared path and the other side changes a file that the shared path can affect: runtime dependencies and Python files, development dependencies and Python tests, the frontend manifests and build configuration and frontend files, the database schema and API contract and backend, test and frontend files, and the deployment files, `prks_app.py`, `run_tests.py` and `tests/conftest.py` and any code;
+- both sides change the same product module (three folder levels under `backend/`, `frontend/`, `frontend-app/` and `tools/`, four under `backend/domain/` and `frontend-app/src/features/`), or the same file elsewhere;
+- a changed file on one side imports, directly, a file changed on the other side (Python imports, and relative script imports).
+
+Markdown that no code reads never counts. A failed comparison sets `error`. A failure means: update the branch and let the checks run again. Unrelated master changes keep the status green.
+
+Gate workflows and lint configuration are not shared paths: they cannot change product behaviour, and master CI runs every gate on the merged tree each night. Before a release, the release candidate passes full validation on its exact commit.
+
+On the 324 merges from 2026-11-10 to 2026-12-03, 177 were tested on the master they merged into, 72 had only unrelated master changes, and 75 would have needed an update.
+
 ## Scheduled results as issues
 
 Scheduled runs report to issues, so nobody has to read the Actions page ([`scripts/ci/scheduled_report.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/scheduled_report.py)).
