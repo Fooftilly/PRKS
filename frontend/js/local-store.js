@@ -715,36 +715,62 @@
         return jsonByteLength(payload) <= MAX_PAYLOAD_BYTES;
     }
 
-    /* The server's name and text limits (tests/test_field_limits.py keeps them
-     * equal). A create is sent after its dialog closed, so a value the server
+    /* Python's str.isspace set, which differs from JavaScript's \s. */
+    const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+    const PY_STRIP = new RegExp('^[' + PY_SPACE + ']+|[' + PY_SPACE + ']+$', 'g');
+    const PY_SPACES = new RegExp('[' + PY_SPACE + ']+');
+    const RESEARCH_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+
+    /* The server's text rules (tests/test_field_limits.py runs both on the same
+     * values). A create is sent after its dialog closed, so a value the server
      * would refuse is refused here, before it becomes durable. Forms ask
-     * prksServerRuleRefusal first to show the same message at the field. */
+     * prksServerRuleRefusal first to show the same message at the field.
+     *
+     * `read` is how the server reads the value before measuring it: `strip`
+     * (str.strip), `words` (" ".join(value.split())), `nfc-words`, or `raw`.
+     * `plain` refuses the control characters research text refuses. */
     const NAME_TOO_LONG = 'This name is too long. Make it shorter.';
     const TEXT_TOO_LONG = 'This text is too long. Make it shorter.';
+    const NAME_REQUIRED = 'Enter a name.';
+    const TEXT_UNSAVABLE = 'This text contains characters that cannot be saved. Remove them.';
+    const bytesRule = (max, required) => Object.freeze({ max, unit: 'bytes', read: 'strip', required: !!required, plain: false });
+    const nameRule = (max, read) => Object.freeze({ max, unit: 'chars', read, required: true, plain: true });
+    const textRule = (max, plain) => Object.freeze({ max, unit: 'chars', read: 'raw', required: false, plain });
     const FIELD_LIMITS = Object.freeze({
-        folder: { title: [200, 'bytes'], description: [4000, 'bytes'], private_notes: [4000, 'bytes'] },
-        playlist: { title: [300, 'bytes'], description: [4000, 'bytes'], original_url: [4000, 'bytes'] },
-        group: { name: [200, 'bytes'], description: [2000, 'bytes'] },
-        tag: { name: [200, 'bytes'] },
-        concept: { name: [160, 'nfc-chars'] },
-        position: { name: [240, 'chars'] },
-        argument: { name: [200, 'chars'] },
+        folder: { title: bytesRule(200), description: bytesRule(4000), private_notes: bytesRule(4000) },
+        playlist: { title: bytesRule(300), description: bytesRule(4000), original_url: bytesRule(4000) },
+        group: { name: bytesRule(200, true), description: bytesRule(2000) },
+        tag: { name: bytesRule(200, true) },
+        concept: { name: nameRule(160, 'nfc-words'), description: textRule(100000, true) },
+        'concept-field': { description: textRule(100000, false) },
+        position: { name: nameRule(240, 'words'), description: textRule(100000, true) },
+        argument: { name: nameRule(200, 'words'), main_text: textRule(100000, true) },
     });
     const LIMITED_OPERATIONS = Object.freeze({
         CREATE_FOLDER: 'folder', SET_FOLDER_FIELD: 'folder',
         CREATE_PLAYLIST: 'playlist', SET_PLAYLIST_FIELD: 'playlist',
         CREATE_PERSON_GROUP: 'group', SET_PERSON_GROUP_FIELD: 'group',
         CREATE_TAG: 'tag',
-        CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept',
+        CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept', SET_CONCEPT_FIELD: 'concept-field',
         CREATE_POSITION: 'position', SET_POSITION_FIELD: 'position',
         CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
     });
 
-    function limitedSize(value, unit) {
+    function serverReading(value, read) {
         const text = String(value);
-        if (unit === 'bytes') return utf8ByteLength(text.trim());
-        const spaced = unit === 'nfc-chars' ? text.normalize('NFC') : text;
-        return Array.from(spaced.split(/\s+/).filter(Boolean).join(' ')).length;
+        if (read === 'strip') return text.replace(PY_STRIP, '');
+        if (read === 'raw') return text;
+        const spaced = read === 'nfc-words' ? text.normalize('NFC') : text;
+        return spaced.split(PY_SPACES).filter(Boolean).join(' ');
+    }
+
+    function fieldRefusal(field, value, rule) {
+        if (rule.plain && RESEARCH_CONTROL.test(value)) return TEXT_UNSAVABLE;
+        const text = serverReading(value, rule.read);
+        if (rule.required && !text) return NAME_REQUIRED;
+        const size = rule.unit === 'bytes' ? utf8ByteLength(text) : Array.from(text).length;
+        if (size <= rule.max) return null;
+        return field === 'name' || field === 'title' ? NAME_TOO_LONG : TEXT_TOO_LONG;
     }
 
     function limitedValues(operation, payload) {
@@ -1096,9 +1122,6 @@
         return labels.every(idnaLabelAccepted);
     }
 
-    /* Python's str.isspace set, which differs from JavaScript's \s. */
-    const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
-    const PY_STRIP = new RegExp('^[' + PY_SPACE + ']+|[' + PY_SPACE + ']+$', 'g');
     const PY_REFUSED = new RegExp('[' + PY_SPACE + '\\x00-\\x1f\\x7f#]');
 
     function portraitUrlAccepted(value) {
@@ -1150,14 +1173,12 @@
             !portraitUrlAccepted(payload.image_url)) return PORTRAIT_URL_INVALID;
         if (operation === 'SET_PERSON_METADATA_FIELD' && payload.field === 'image_url' &&
             typeof payload.value === 'string' && !portraitUrlAccepted(payload.value)) return PORTRAIT_URL_INVALID;
-        const limits = FIELD_LIMITS[LIMITED_OPERATIONS[operation]];
-        if (!limits) return null;
+        const rules = FIELD_LIMITS[LIMITED_OPERATIONS[operation]];
+        if (!rules) return null;
         for (const [field, value] of limitedValues(operation, payload)) {
-            const limit = Object.prototype.hasOwnProperty.call(limits, field) ? limits[field] : null;
-            if (!limit || typeof value !== 'string') continue;
-            if (limitedSize(value, limit[1]) > limit[0]) {
-                return field === 'name' || field === 'title' ? NAME_TOO_LONG : TEXT_TOO_LONG;
-            }
+            const rule = Object.prototype.hasOwnProperty.call(rules, field) ? rules[field] : null;
+            const refusal = rule && typeof value === 'string' ? fieldRefusal(field, value, rule) : null;
+            if (refusal) return refusal;
         }
         return null;
     }
