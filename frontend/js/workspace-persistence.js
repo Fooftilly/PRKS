@@ -450,7 +450,7 @@
         const writer = { page: o.writer.page, seq: o.writer.seq };
         await t.put('records', row(record, writer, state.rev + 1));
         await t.delete('obligations', id);
-        return { kind: 'live', record: record, writer: writer, rev: state.rev + 1 };
+        return { kind: 'live', record: record, writer: writer, rev: state.rev + 1, wrote: true };
     }
 
     /**
@@ -577,6 +577,14 @@
                 return false;
             }
         );
+    }
+
+    /** After a transaction of this page read workspace `id` as `state`: the link learns it, and other pages hear of a write. */
+    function learned(id, state, wrote) {
+        if (link && link.id === id && state) observe(link, state);
+        if (!wrote) return;
+        announce();
+        refresh();
     }
 
     /** Learns what a read of linked workspace `l` shows: a newer revision, or that the link ended. */
@@ -1141,7 +1149,7 @@
                 replayed = await replayIn(t, store, id);
                 return settled(t, id);
             });
-            if (replayDone(store, replayed)) announce();
+            learned(id, state, replayDone(store, replayed) || !!state.wrote);
             return state.record ? Object.assign({}, state.record, { revision: state.rev }) : null;
         } catch (_e) {
             return null;
@@ -1183,9 +1191,10 @@
         if (!(await drainOwn()) && queue.has(id)) return false;
         const replayed = await replayEntries(id);
         try {
-            await run('readwrite', function (t) {
+            const state = await run('readwrite', function (t) {
                 return settled(t, id);
             });
+            learned(id, state, !!state.wrote);
         } catch (_e) {
             return false;
         }
@@ -1323,11 +1332,12 @@
         const writer = { page: pageId, seq: seq };
         const store = getStorage();
         let replayed = [];
+        let source = null;
         try {
             const result = await run('readwrite', async function (t) {
                 await t.get('records', id);
                 replayed = await replayIn(t, store, id);
-                const source = await settled(t, id);
+                source = await settled(t, id);
                 if (!source.record) return { ok: false, error: 'not_found' };
                 if (nameTaken(readable(await t.getAll('records')), clean, null)) return { ok: false, error: 'name_taken' };
                 let copyId = null;
@@ -1340,11 +1350,9 @@
                 await t.put('records', row(record, writer, 1));
                 return { ok: true, record: record };
             });
-            const wrote = replayDone(store, replayed);
-            if (!result.ok) {
-                if (wrote) announce();
-                return result;
-            }
+            const wrote = replayDone(store, replayed) || !!(source && source.wrote);
+            learned(id, source, wrote && !result.ok);
+            if (!result.ok) return result;
             announce();
             await refresh();
             return { ok: true, workspace: summary(result.record) };

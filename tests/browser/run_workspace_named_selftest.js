@@ -572,6 +572,7 @@ async function switching() {
         assertEq('the copy takes the change a page left until its transaction ran', copy.ok && w.title(copy.workspace.id), 'b-late');
         assertEq('the source takes it too', w.title(id), 'b-late');
         assertEq('the entry the copy applied is removed', w.entries().length, 0);
+        assertEq('A learned the revision its copy applied: its next edit persists', (await edit(A, 'a-after-copy'), w.title(id)), 'a-after-copy');
     }
     {
         const { w, A, B, id } = await linkedPair();
@@ -586,6 +587,7 @@ async function switching() {
         const read = await A.prksReadNamedWorkspace(id);
         assertEq('the final open check reads a change a page left after the settlement', read && read.workspace.tabs[0].title, 'b-late');
         assertEq('the entry the read applied is removed', w.entries().length, 0);
+        assertEq('A learned the revision its read applied: its next edit persists', (await edit(A, 'a-after-read'), w.title(id)), 'a-after-read');
     }
     {
         const { w, A, B, id } = await linkedPair();
@@ -752,7 +754,7 @@ async function damage() {
         await A.prksSettleNamedWorkspace(id);
         assertEq('it applies once the record reads again', w.title(id), 'b-first');
         await edit(A, 'a-after');
-        assertEq('the page whose change lost no longer writes', w.title(id), 'b-first');
+        assertEq('the page that applied it learned its revision: its next edit writes over it', w.title(id), 'a-after');
         w.bus.auto = true;
         await env.settle();
     }
