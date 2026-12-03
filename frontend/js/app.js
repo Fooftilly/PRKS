@@ -440,6 +440,9 @@ async function prksEffectiveConceptDetailView(item, conceptOps, stale) {
  * generation. Only a Concept the server has, read successfully; anything else
  * leaves the page as it is for the next navigation to settle.
  */
+/* A reload whose reads began earlier must not present over a newer one. */
+const prksConceptReloadSequence = new WeakMap();
+
 async function prksReloadConceptDetail(ctx) {
     if (!ctx || typeof ctx.isCurrent !== 'function') return false;
     const generation = ctx.generation;
@@ -447,6 +450,8 @@ async function prksReloadConceptDetail(ctx) {
     if (!route || route.name !== 'concept-detail' || !ctx.root || !ctx.root.isConnected) return false;
     const conceptId = route.params && route.params.conceptId;
     if (!conceptId) return false;
+    const sequence = (prksConceptReloadSequence.get(ctx) || 0) + 1;
+    prksConceptReloadSequence.set(ctx, sequence);
     const conceptOps = await prksDurableOperationsOrNone();
     if (typeof prksPendingConceptDeletions === 'function' &&
         prksPendingConceptDeletions(conceptOps).has(conceptId)) return false;
@@ -462,7 +467,8 @@ async function prksReloadConceptDetail(ctx) {
     } catch (_e) { return false; }
     const owns = () => {
         const live = ctx.lastResolvedRoute || ctx.route;
-        return ctx.isCurrent(generation) && !!live && live.name === 'concept-detail' &&
+        return prksConceptReloadSequence.get(ctx) === sequence &&
+            ctx.isCurrent(generation) && !!live && live.name === 'concept-detail' &&
             live.params && live.params.conceptId === conceptId && !!ctx.root && ctx.root.isConnected;
     };
     if (!owns()) return false;

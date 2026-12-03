@@ -366,6 +366,7 @@
             }
         }
         for (const row of refused) await request(STORE_OPERATIONS, st => st.delete(row.op_id));
+        if (refused.length) request.conflictsChanged();
     }
 
     /* The two editable Position columns. INDEPENDENT fields, not an aggregate:

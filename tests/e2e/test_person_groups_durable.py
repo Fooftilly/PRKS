@@ -270,7 +270,10 @@ class DurablePersonGroupTests(unittest.TestCase):
     def test_a_rename_to_a_taken_name_says_so_and_the_next_rename_lands(self):
         server, page, context = self.start()
         group = server.ids['person_group']
+        # Offline, so the creation row is still queued when create_group looks for it.
+        self.offline(page, context)
         self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
         wait_for_async(
             page,
             "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
