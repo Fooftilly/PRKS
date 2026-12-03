@@ -182,9 +182,12 @@ def _python_modules(path: str, text: str) -> Iterator[str]:
 def _python_imports(path: str, text: str, exists: Callable[[str], bool]) -> set[str]:
     found: set[str] = set()
     for dotted in _python_modules(path, text):
-        stem = dotted.replace(".", "/")
-        if stem:
-            found.update(candidate for candidate in (stem + ".py", stem + "/__init__.py") if exists(candidate))
+        if not dotted:
+            continue
+        parts = dotted.split(".")
+        # Importing a submodule also runs every parent package's initializer.
+        candidates = ["/".join(parts[:end]) + "/__init__.py" for end in range(1, len(parts) + 1)]
+        found.update(candidate for candidate in (*candidates, "/".join(parts) + ".py") if exists(candidate))
     return found
 
 

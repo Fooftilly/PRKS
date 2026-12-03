@@ -102,6 +102,14 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(verdict.state, "failure")
         self.assertIn("imports backend/sync/protocol.py", verdict.description)
 
+    def test_a_master_package_initializer_run_by_a_pull_request_import_fails(self):
+        verdict = _judge(["backend/db/__init__.py"], ["backend/domain/works/work_commands.py"],
+                         pr_text={"backend/domain/works/work_commands.py":
+                                  "from backend.db.database import Database, Isolation\n"},
+                         files=["backend/__init__.py", "backend/db/database.py"])
+        self.assertEqual(verdict.state, "failure")
+        self.assertIn("imports backend/db/__init__.py", verdict.description)
+
     def test_a_master_file_importing_a_pull_request_change_fails(self):
         verdict = _judge(["tests/pg/test_sync.py"], ["backend/sync/protocol.py"],
                          master_text={"tests/pg/test_sync.py": "import backend.sync.protocol\n"})
@@ -148,24 +156,24 @@ class ImportTests(unittest.TestCase):
 
     def test_python_forms(self):
         self.assertEqual(self._imports("tests/a.py", "import backend.sync.protocol\n"),
-                         {"backend/sync/protocol.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
         self.assertEqual(self._imports("tests/a.py", "from backend.sync import protocol, ledger\n"),
-                         {"backend/sync/__init__.py", "backend/sync/protocol.py", "backend/sync/ledger.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py", "backend/sync/ledger.py"})
         self.assertEqual(self._imports("backend/sync/ledger.py", "from .protocol import x\n"),
-                         {"backend/sync/protocol.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
         self.assertEqual(self._imports("backend/sync/ledger.py", "from . import protocol\n"),
-                         {"backend/sync/__init__.py", "backend/sync/protocol.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
         self.assertEqual(self._imports("backend/sync/ledger.py", "from ....x import y\n"), set())
 
     def test_python_aliases_lists_and_nested_imports(self):
         self.assertEqual(self._imports("tests/a.py", "from backend.sync import protocol as p\n"),
-                         {"backend/sync/__init__.py", "backend/sync/protocol.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
         self.assertEqual(self._imports("tests/a.py", "from backend.sync import (\n    protocol,\n    ledger,\n)\n"),
-                         {"backend/sync/__init__.py", "backend/sync/protocol.py", "backend/sync/ledger.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py", "backend/sync/ledger.py"})
         self.assertEqual(self._imports("tests/a.py", "import os, backend.sync.ledger as l\n"),
-                         {"backend/sync/ledger.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/ledger.py"})
         self.assertEqual(self._imports("tests/a.py", "def f():\n    import backend.sync.protocol\n"),
-                         {"backend/sync/protocol.py"})
+                         {"backend/__init__.py", "backend/sync/__init__.py", "backend/sync/protocol.py"})
 
     def test_script_forms(self):
         text = ("import { a } from './api/client'\nimport App from './App.vue'\n"

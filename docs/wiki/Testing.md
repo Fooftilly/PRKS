@@ -176,7 +176,7 @@ A pull request's checks ran on GitHub's merge of its head into master. The first
 
 - one side changes a shared path and the other side changes a file that the shared path can affect: runtime dependencies and Python files, development dependencies and Python tests, the frontend manifests and build configuration and frontend files, the database schema and API contract and backend, test and frontend files, the deployment files and `prks_app.py` and any code, the test harness that the required gates run (`run_tests.py`, `tests/conftest.py`, `scripts/test-postgres`, the docs-only and Python setup scripts, and the E2E runner, selection policy, sharding and fixtures under `tests/e2e/`) and any code, the shared frontend core that the E2E selection policy runs in full (`shared-frontend-core` in `tests/e2e/policy.py`, such as `frontend/index.html`, `frontend/sw.js` and `frontend/js/app.js`) and frontend files, and the workflows of required checks and any change;
 - both sides change the same product module (three folder levels under `backend/`, `frontend/`, `frontend-app/` and `tools/`, four under `backend/domain/` and `frontend-app/src/features/`), or the same file elsewhere;
-- a changed file on one side imports, directly, a file changed on the other side (Python imports, and relative script imports).
+- a changed file on one side imports, directly, a file changed on the other side (Python imports with the initializer of each parent package, and relative script imports).
 
 Markdown that no code reads never counts. A file that cannot be read or parsed, or a failed comparison, sets `error`. A failure means: update the branch and let the checks run again. Unrelated master changes keep the status green.
 
