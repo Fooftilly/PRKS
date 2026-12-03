@@ -3,6 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PersonMergeForm from './PersonMergeForm.vue'
 import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
+import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
 
 type Form = InstanceType<typeof PersonMergeForm>
 
@@ -87,6 +88,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(next.body), { status: next.status })
   })
   vi.stubGlobal('fetch', fetchMock)
+  installCoordinator(fetchMock as unknown as Send)
   const w = stubs()
   w.prksOfflinePeopleFetch = async () => ({ value: [SOURCE, TARGET] })
   w.closeModals = vi.fn()
@@ -99,6 +101,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  removeCoordinator()
   vi.unstubAllGlobals()
   const w = stubs()
   delete w.prksOfflinePeopleFetch

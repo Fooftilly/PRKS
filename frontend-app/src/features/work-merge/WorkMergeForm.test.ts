@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkMergeForm from './WorkMergeForm.vue'
 import { previewPayload } from '../../api/work-merge.fixtures'
 import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
+import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
 
 type Form = InstanceType<typeof WorkMergeForm>
 
@@ -32,9 +33,12 @@ let fetchMock: ReturnType<typeof vi.fn>
 const stubs = () => window as unknown as StubWindow
 
 async function flush(): Promise<void> {
-  for (let i = 0; i < 12; i++) {
-    await Promise.resolve()
-    await nextTick()
+  // The request coordinator pumps its queue across a few more promise hops.
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < 12; i++) {
+      await Promise.resolve()
+      await nextTick()
+    }
   }
 }
 
@@ -74,6 +78,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(next.body), { status: next.status })
   })
   vi.stubGlobal('fetch', fetchMock)
+  installCoordinator(fetchMock as unknown as Send)
   const w = stubs()
   w.prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET] })
   w.closeModals = vi.fn()
@@ -86,6 +91,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  removeCoordinator()
   vi.unstubAllGlobals()
   const w = stubs()
   delete w.prksOfflineWorksBrowseFetch

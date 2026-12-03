@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installCoordinator, removeCoordinator, type Send } from './coordinator.fixtures'
 import type { WorkMergePreview as GeneratedPreview, WorkMerged as GeneratedMerged } from './generated/openapi'
 import { previewPayload } from './work-merge.fixtures'
 import {
@@ -8,6 +9,7 @@ import {
 type SameKeys<A, B> = [Exclude<keyof A, keyof B>, Exclude<keyof B, keyof A>] extends [never, never] ? true : false
 
 afterEach(() => {
+  removeCoordinator()
   vi.unstubAllGlobals()
 })
 
@@ -50,7 +52,7 @@ describe('Work merge client', () => {
         ? previewPayload()
         : { status: 'merged', work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB', manifestations_moved: 1 },
     ), { status: 200 }))
-    vi.stubGlobal('fetch', fetchMock)
+    installCoordinator(fetchMock)
     await previewWorkMerge('W-AAAAAAAA', 'W-BBBBBBBB')
     await expect(mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), { folder: 'target' })).resolves.toEqual({
       work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB', manifestations_moved: 1,
@@ -66,7 +68,7 @@ describe('Work merge client', () => {
   })
 
   it('keeps a refusal code and the names it carries', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    installCoordinator(vi.fn(async () => new Response(JSON.stringify({
       error: 'Choose what to keep for every difference.', code: 'MERGE_CHOICE_REQUIRED', choices: ['folder'],
     }), { status: 400 })))
     const failure = await mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {}).catch((error: unknown) => error)
@@ -75,12 +77,32 @@ describe('Work merge client', () => {
   })
 
   it('keeps the Works a WORK_MERGED refusal names', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    installCoordinator(vi.fn(async () => new Response(JSON.stringify({
       error: 'That Work was merged into another one.', code: 'WORK_MERGED',
       work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB',
     }), { status: 409 })))
     const failure = await mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {}).catch((error: unknown) => error)
     expect(failure).toMatchObject({ code: 'WORK_MERGED', status: 409 })
     expect(mergeRefusal(failure)).toMatchObject({ work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB' })
+  })
+
+  it('waits for every write accepted before it', async () => {
+    let release: (response: Response) => void = () => {}
+    const sent: string[] = []
+    installCoordinator(async (url) => {
+      sent.push(url)
+      if (sent.length === 1) return new Promise<Response>((resolve) => { release = resolve })
+      return new Response(JSON.stringify(
+        { status: 'merged', work_id: 'W-AAAAAAAA', target_work_id: 'W-BBBBBBBB', manifestations_moved: 0 },
+      ), { status: 200 })
+    })
+    const earlier = (window.prksRequest as Send)('/api/works/W-AAAAAAAA/tags', { method: 'POST', body: '{}' })
+    const merged = mergeWork('W-AAAAAAAA', 'W-BBBBBBBB', 'a'.repeat(64), {})
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(sent).toEqual(['/api/works/W-AAAAAAAA/tags'])
+    release(new Response('{}', { status: 200 }))
+    await earlier
+    await expect(merged).resolves.toMatchObject({ target_work_id: 'W-BBBBBBBB' })
+    expect(sent).toEqual(['/api/works/W-AAAAAAAA/tags', '/api/works/W-AAAAAAAA/merge'])
   })
 })

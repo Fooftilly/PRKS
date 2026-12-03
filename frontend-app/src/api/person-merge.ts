@@ -6,7 +6,7 @@
  * carries its `plan_token`, so the server refuses any plan the user did not
  * see.
  */
-import { PrksApiError, noteFinalPrksTransportFailure, prksApiRequest } from './http'
+import { PrksApiError, prksCoordinatedMutation } from './http'
 
 export interface MergePersonRef {
   id: string
@@ -154,13 +154,8 @@ export function personMergeRefusal(error: unknown): PersonMergeRefusal {
     : { plan_token: null, person_id: null, target_person_id: null }
 }
 
-async function postOnce(path: string, body: unknown): Promise<unknown> {
-  try {
-    return await prksApiRequest(path, { method: 'POST', body: JSON.stringify(body), readError: readPersonMergeRefusal })
-  } catch (error) {
-    noteFinalPrksTransportFailure(error)
-    throw error
-  }
+function postOnce(path: string, body: unknown): Promise<unknown> {
+  return prksCoordinatedMutation(path, { body: JSON.stringify(body), readError: readPersonMergeRefusal })
 }
 
 function mergePath(sourceId: string, action: 'merge-preview' | 'merge'): string {
