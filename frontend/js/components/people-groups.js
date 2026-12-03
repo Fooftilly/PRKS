@@ -396,16 +396,22 @@ async function prksFreshPersonGroupRecordFor(groupId) {
         ? await prksEffectivePersonGroupRecord(fresh) : fresh;
 }
 
+/* Only the latest repaint of an owner paints: an older read may hold an edit the server has since refused. */
+const prksPersonGroupRepaintSequence = new WeakMap();
+
 async function prksRerenderPersonGroupDetail(ctx, groupId, options) {
     if (!ctx || ctx.destroyed) return;
     const live = ctx.getEntity ? ctx.getEntity('personGroup') : null;
     if (!live || String(live.id) !== String(groupId)) return;
     const generation = ctx.generation;
+    const sequence = (prksPersonGroupRepaintSequence.get(ctx) || 0) + 1;
+    prksPersonGroupRepaintSequence.set(ctx, sequence);
     const fresh = !!(options && options.fresh);
     const group = fresh
         ? await prksFreshPersonGroupRecordFor(groupId)
         : (typeof prksPersonGroupRecordFor === 'function' ? await prksPersonGroupRecordFor(groupId) : null);
     if (!group || ctx.destroyed || ctx.generation !== generation) return;
+    if (prksPersonGroupRepaintSequence.get(ctx) !== sequence) return;
     const stillLive = ctx.getEntity ? ctx.getEntity('personGroup') : null;
     if (!stillLive || String(stillLive.id) !== String(groupId)) return;
     if (fresh && ctx.ui && ctx.ui.personGroupStale === String(groupId)) {

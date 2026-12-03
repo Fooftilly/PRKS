@@ -303,6 +303,40 @@ process.stdout.write('ok');
         ))
         _run_node(script)
 
+    def test_an_older_group_repaint_never_paints_over_a_newer_one(self):
+        """A slow read holding a refused rename must not repaint after the refusal repaint."""
+        src = _read(_GROUPS)
+        script = "\n".join((
+            "const window = globalThis;",
+            "const prksPersonGroupRepaintSequence = new WeakMap();",
+            _extract_function(src, "prksRerenderPersonGroupDetail"),
+            r"""
+let releaseSlow;
+const reads = [
+  new Promise((resolve) => { releaseSlow = () => resolve({ id: 'g1', name: 'Taken' }); }),
+  Promise.resolve({ id: 'g1', name: 'Kept' }),
+];
+async function prksPersonGroupRecordFor() { return reads.shift(); }
+function prksRefreshPersonGroupMain() {}
+const painted = [];
+const ctx = {
+  generation: 3,
+  entity: { id: 'g1', name: 'Taken' },
+  getEntity() { return this.entity; },
+  setEntity(_type, value) { this.entity = value; painted.push(value.name); },
+};
+(async () => {
+  const older = prksRerenderPersonGroupDetail(ctx, 'g1');
+  await prksRerenderPersonGroupDetail(ctx, 'g1');
+  releaseSlow();
+  await older;
+  if (JSON.stringify(painted) !== JSON.stringify(['Kept'])) throw new Error('paints: ' + JSON.stringify(painted));
+  process.stdout.write('ok');
+})().catch((error) => { console.error(error); process.exit(1); });
+""",
+        ))
+        _run_node(script)
+
     def test_same_route_refresh_during_create_still_navigates_the_origin_pane(self):
         src = _read(_GROUPS)
         script = "\n".join((
