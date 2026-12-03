@@ -595,6 +595,14 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
                 row.entity_id === id && row.payload.field === 'about' && row.status !== 'acknowledged');
             return op ? op.status + ':' + op.payload.value : 'none';
         }"""
+        pinned_about = """async () => {
+            const pin = window.prksGetMainTabContext().ui.personProfileEditPin;
+            const base = pin && await pin.base;
+            return base && base.about ? base.about.revision : null;
+        }"""
+        revisions = [page.evaluate(pinned_about) for page in (page_a, page_b)]
+        self.assertIsNotNone(revisions[0])
+        self.assertEqual(revisions[0], revisions[1])
         try:
             page_a.locator("#pd-about").fill("Saved first in tab A")
             page_a.locator("#pd-save-btn").click()
