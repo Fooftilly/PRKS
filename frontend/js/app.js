@@ -435,14 +435,14 @@ async function prksEffectiveConceptDetailView(item, conceptOps, stale) {
         ? prksEffectiveWorkReferences('concept', overlaid) : overlaid;
 }
 
+/* A reload whose reads began earlier must not present over a newer one. */
+const prksConceptReloadSequence = new WeakMap();
+
 /**
  * Re-read this owner's Concept and repaint it in place, keeping the route
  * generation. Only a Concept the server has, read successfully; anything else
  * leaves the page as it is for the next navigation to settle.
  */
-/* A reload whose reads began earlier must not present over a newer one. */
-const prksConceptReloadSequence = new WeakMap();
-
 async function prksReloadConceptDetail(ctx) {
     if (!ctx || typeof ctx.isCurrent !== 'function') return false;
     const generation = ctx.generation;
