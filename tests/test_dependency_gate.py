@@ -1420,6 +1420,18 @@ class DockerfileConsistencyTests(unittest.TestCase):
             )
         self.assertEqual(pins, {f"{need[0]}.{need[1]}"})
 
+    def test_tooling_targets_the_python_minimum(self):
+        need = python_min_version(_PROJECT)[:2]
+        series = f"{need[0]}.{need[1]}"
+        ruff = (_PROJECT / "ruff.toml").read_text(encoding="utf-8")
+        self.assertRegex(ruff, rf'(?m)^target-version = "py{need[0]}{need[1]}"$')
+        for name in ("pyrightconfig.json", "pyrightconfig.typed-slice.json"):
+            with self.subTest(config=name):
+                config = json.loads((_PROJECT / name).read_text(encoding="utf-8"))
+                self.assertEqual(config["pythonVersion"], series)
+        lock = (_PROJECT / "scripts/lock_runtime_requirements.py").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'"--python-version", "([^"]+)"', lock), [series])
+
     def test_older_base_image_fails_repo_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
