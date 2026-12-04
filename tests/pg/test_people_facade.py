@@ -27,6 +27,7 @@ from backend.domain.people import person_metadata_rules as person_rules
 from backend.domain.people import groups, persons, publishers, queries
 from tests import acting_context as facade_context
 from backend.domain.people.group_rules import GroupRuleError
+from backend.domain.people.errors import PersonNotFoundError
 from tests.pg.test_works_facade import WorksFacadeTestCase
 from tests.narrowing import require
 from tests.pg.answers import AnswerAssertions
@@ -148,7 +149,8 @@ class ActorAndIsolationTests(PeopleFacadeTestCase):
             with self.assertRaisesRegex(ValueError, "publisher not found"):
                 publisher_commands.add_alias(self.db, self.ctx, publisher, "Alias")
             publisher_commands.delete(self.db, self.ctx, publisher)
-            person_commands.update_profile(self.db, self.ctx, person, {"about": "overwritten"})
+            with self.assertRaises(PersonNotFoundError):
+                person_commands.update_profile(self.db, self.ctx, person, {"about": "overwritten"})
             # Names are unique per Library: the other Library has its own.
             theirs = group_commands.create(self.db, self.ctx, "Shared name")
             their_person = people_fixtures.add_person(self.db, self.ctx, "Bo", "Ng")
@@ -846,9 +848,9 @@ class AnswerTests(AnswerAssertions, PeopleFacadeTestCase):
         self.assertEqual(require(person_commands.detail(self.db, self.ctx, benjamin))["about"], "")
         self.refused_with("group_ids must be a JSON array", partial(person_commands.update_profile, self.db, self.ctx), benjamin, {},
                           "not-a-list")
-        # An unknown Person is refused with groups and ignored without.
-        self.refused_with("Person not found.", partial(person_commands.update_profile, self.db, self.ctx), _MISSING_PERSON, {"about": "x"}, [])
-        self.assertIsNone(person_commands.update_profile(self.db, self.ctx, _MISSING_PERSON, {"about": "x"}))
+        for fields, group_ids in (({"about": "x"}, []), ({"about": "x"}, None), ({}, None)):
+            with self.assertRaises(PersonNotFoundError):
+                person_commands.update_profile(self.db, self.ctx, _MISSING_PERSON, fields, group_ids)
 
     def test_a_person_delete(self) -> None:
         leaving, club = self.person("Leaving"), self.group("Club")
