@@ -452,14 +452,35 @@
             typeof root.prksSync.store.savePdfAnnotation !== 'function') {
             throw pdfAnnotationBaseUnavailable();
         }
+        const before = await workOperationIds(workId);
         const row = await root.prksSync.store.savePdfAnnotation(workId, desired, observed);
-        await refreshPending();
+        const after = operationIdsOf(await refreshPending(), workId);
+        // A save that recorded and removed nothing (such as the viewer's
+        // commit echo after a projection) notifies nobody: each notice starts
+        // a catch-up that locks the markup tools.
+        if (row === null && before !== null && before === after) return row;
         // Same wake path as every other durable family: changed() emits + wake().
         // There is no prksSync.kick(); a no-op here strands the row until focus.
         if (root.prksSync && typeof root.prksSync.changed === 'function') {
             try { root.prksSync.changed(); } catch (_e) { /* best-effort */ }
         }
         return row;
+    }
+
+    function operationIdsOf(rows, workId) {
+        if (!Array.isArray(rows)) return null;
+        return rows.filter(function (op) {
+            return op && OPERATIONS.indexOf(op.operation) !== -1 &&
+                op.entity_type === 'work' && String(op.entity_id) === String(workId);
+        }).map(function (op) { return String(op.op_id); }).sort().join(' ');
+    }
+
+    async function workOperationIds(workId) {
+        try {
+            return operationIdsOf(await root.prksSync.store.listOperations(), workId);
+        } catch (_e) {
+            return null;
+        }
     }
 
     /**

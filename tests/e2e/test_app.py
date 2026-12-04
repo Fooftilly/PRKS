@@ -2930,6 +2930,67 @@ class PdfPersistenceTests(_BrowserE2E):
         _wait_annotation_list_rendered(page, 0)
         self.assertEqual(page.locator(".annotation-row").count(), 0)
 
+    def test_a_snapshot_read_during_a_pending_delete_keeps_the_row_off_the_list(self):
+        server, page, _collector = self._start_app()
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_server_annotation(page, work_id, ann_id)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _open_focused_pdf_annotation_drawer(page)
+        _wait_annotation_list_rendered(page, 1)
+
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        _wait_queue_drained(page)
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.locator(".annotation-row__delete").first.click()
+            page.wait_for_selector("#prks-modal-confirm:not(.hidden)")
+            page.locator("#prks-modal-confirm-ok").click()
+            _wait_annotation_list_rendered(page, 0)
+            wait_for_async(
+                page,
+                """(annId) => prksSync.store.listOperations().then(rows => rows.some(
+                    r => r && r.operation === 'DELETE_PDF_ANNOTATION'
+                        && r.payload && r.payload.annotation_id === annId))""",
+                arg=ann_id,
+            )
+            self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
+            page.evaluate(
+                """() => {
+                    const root = window.prksGetFocusedTabContext().root;
+                    const drawer = root.querySelector('[data-prks-role="pdf-annotation-drawer"]');
+                    window.__prksMostListedRows = 0;
+                    new MutationObserver(() => {
+                        const rows = drawer.querySelectorAll('.annotation-row').length;
+                        window.__prksMostListedRows = Math.max(window.__prksMostListedRows, rows);
+                    }).observe(drawer, { childList: true, subtree: true });
+                }"""
+            )
+            # The server still holds the row, so the catch-up snapshot lists it.
+            with page.expect_response(
+                lambda response: (
+                    urlparse(response.url).path == "/api/works/%s/annotations-snapshot" % work_id
+                    and response.status == 200
+                ),
+            ):
+                page.evaluate("() => window.prksSync.changed()")
+            _wait_pdf_annotation_gates_idle(page)
+            _wait_annotation_list_rendered(page, 0)
+            self.assertEqual(page.evaluate("() => window.__prksMostListedRows"), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        self.assertIsNone(_server_annotation(page, work_id, ann_id))
+
     def test_annotation_delete_confirm_cancel_does_not_delete(self):
         _server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)

@@ -1094,6 +1094,109 @@ async function run() {
         );
     }
 
+    /* ---- a waiting worker asked again skips waiting again ---- */
+    {
+        const listeners = {};
+        let skips = 0;
+        const kept = [];
+        const skipped = new Promise(function () {});
+        sw.attachServiceWorkerListeners({
+            addEventListener: function (type, fn) { listeners[type] = fn; },
+            skipWaiting: function () { skips += 1; return skipped; },
+        });
+        listeners.message({ data: { type: sw.PRKS_SW_SKIP_WAITING_MESSAGE }, waitUntil: function (p) { kept.push(p); } });
+        assertEq('skip-waiting message calls skipWaiting', skips, 1);
+        assertEq('the worker stays alive until skipWaiting settles', kept.length === 1 && kept[0] === skipped, true);
+        listeners.message({ data: { type: 'unrelated' }, waitUntil: function (p) { kept.push(p); } });
+        assertEq('other messages do not skip waiting', skips, 1);
+    }
+
+    /* ---- app.js asks a waiting worker again, with backoff ---- */
+    {
+        const vm = require('vm');
+        const appSrc = require('fs').readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+        const marker = 'function prksNudgeWaitingServiceWorker(';
+        const at = appSrc.indexOf(marker);
+        assert('app.js defines one nudge', at >= 0 && appSrc.indexOf(marker, at + 1) < 0);
+        const end = appSrc.indexOf('\n}\n', at);
+        const ctx = {};
+        vm.createContext(ctx);
+        vm.runInContext(appSrc.slice(at, end + 2), ctx);
+        assertEq('app.js and sw.js name the same message',
+            appSrc.indexOf("postMessage({ type: '" + sw.PRKS_SW_SKIP_WAITING_MESSAGE + "' })") > at, true);
+
+        const timers = [];
+        const schedule = function (fn, ms) { timers.push({ fn: fn, ms: ms }); };
+        const posted = [];
+        const waitingWorker = { postMessage: function (m) { posted.push(m.type); } };
+        const handlers = {};
+        const installing = {
+            state: 'installing',
+            addEventListener: function (type, fn) { handlers[type] = fn; },
+        };
+        const registration = {
+            waiting: null,
+            installing: installing,
+            addEventListener: function (type, fn) { handlers[type] = fn; },
+        };
+        ctx.prksNudgeWaitingServiceWorker(registration, schedule);
+        assertEq('nothing waits at registration', timers.length, 0);
+        handlers.updatefound();
+        installing.state = 'installed';
+        registration.waiting = waitingWorker;
+        handlers.statechange();
+        handlers.statechange();
+        assertEq('one watch per waiting worker', timers.length, 1);
+        timers.shift().fn();
+        assertEq('a worker still waiting is asked again', posted.length, 1);
+        assertEq('and asked later, after a longer wait', timers[0].ms, 2000);
+        registration.waiting = null;
+        timers.shift().fn();
+        assertEq('an activated worker is not asked', posted.length, 1);
+        assertEq('and the watch ends', timers.length, 0);
+
+        const early = {};
+        const alreadyInstalling = {
+            state: 'installing',
+            addEventListener: function (type, fn) { early[type] = fn; },
+        };
+        const late = { waiting: null, installing: alreadyInstalling, addEventListener: function () {} };
+        ctx.prksNudgeWaitingServiceWorker(late, schedule);
+        alreadyInstalling.state = 'installed';
+        late.waiting = waitingWorker;
+        early.statechange();
+        assertEq('a worker found before register() resolved is watched too', timers.length, 1);
+        timers.length = 0;
+
+        registration.waiting = waitingWorker;
+        ctx.prksNudgeWaitingServiceWorker(registration, schedule);
+        let rounds = 0;
+        while (timers.length && rounds < 20) { timers.shift().fn(); rounds += 1; }
+        assertEq('a worker that never activates is asked a bounded number of times', posted.length, 1 + 6);
+
+        // A second update in the same page: B replaces A while A's last timer waits.
+        timers.length = 0;
+        const sent = [];
+        const workerA = { postMessage: function () { sent.push('A'); } };
+        const workerB = { postMessage: function () { sent.push('B'); } };
+        const twice = {};
+        let next = null;
+        const repeat = { waiting: workerA, installing: null, addEventListener: function (type, fn) { twice[type] = fn; } };
+        ctx.prksNudgeWaitingServiceWorker(repeat, schedule);
+        for (let step = 0; step < 5; step += 1) timers.shift().fn();
+        assertEq('A was asked five times', sent.join(''), 'AAAAA');
+        next = { state: 'installing', addEventListener: function (type, fn) { next.onstate = fn; } };
+        repeat.installing = next;
+        twice.updatefound();
+        repeat.waiting = workerB;
+        next.state = 'installed';
+        next.onstate();
+        rounds = 0;
+        while (timers.length && rounds < 20) { timers.shift().fn(); rounds += 1; }
+        assertEq('B gets its own full sequence; the stale timer for A does nothing',
+            sent.join(''), 'AAAAA' + 'BBBBBB');
+    }
+
     /* ---- source has no generic /api/... JSON caching and no mutation queueing ---- */
     const src = require('fs').readFileSync(path.join(rootDir, 'frontend/sw.js'), 'utf8');
     assert('sw.js has no localStorage', src.indexOf('localStorage') === -1);
