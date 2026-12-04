@@ -11,8 +11,10 @@ __pycache__
 .idea
 
 tests/
-frontend-app/
 run_tests.py
+**/node_modules
+frontend-app/storybook-static/
+frontend-app/coverage/
 test_*.py
 
 prks_data.db
@@ -26,6 +28,8 @@ secrets/
 !THIRD_PARTY_NOTICES.md
 !frontend/vue/THIRD_PARTY_LICENSES.md
 !frontend/vendor/prks-pdf-viewer/THIRD_PARTY.md
+# The frontend build reads and rewrites this notice.
+!frontend-app/THIRD_PARTY_LICENSES.md
 to-do.md
 folder_res.json
 .env

@@ -12,6 +12,7 @@ on:
       - "frontend/**"
       - Dockerfile
       - scripts/build_classic_distribution.py
+      - scripts/build_frontend.py
       - scripts/e2e_classic_sw_transitions.py
       - tests/e2e/test_classic_sw_transitions.py
       - tests/e2e/run.py

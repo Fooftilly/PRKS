@@ -473,6 +473,7 @@ function prksBindPersonProfileDraft(ctx, personId, fields, groups, replaceGroups
             draft.fieldBaseline[key] = String(draft[key] == null ? '' : draft[key]);
         });
         draft.baselineGroupIds = (draft.groups || []).map((group) => String(group && group.id));
+        prksStartPersonProfileEditPin(ctx, id);
     }
     if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     return draft;
@@ -585,32 +586,16 @@ function openPersonProfileEdit() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const person = ctx && ctx.getEntity ? ctx.getEntity('person') : null;
     if (!ctx || !ctx.ui || !person) return;
-    /* No connectivity guard. Profile fields are durable now, so a cached
-     * profile is editable exactly as a connected one is -- the same feature,
-     * not two. What CAN stop a save is not knowing this Person's revisions,
-     * and that is decided at save time by `prksAcknowledgedPersonBase`,
-     * because it is a fact about this device's cache rather than about the
-     * network. Group membership saves durably via the Person Group pair ops;
-     * unknown-base refusals are decided at save time, not by connectivity. */
+    /* No connectivity guard: profile fields are durable. What can stop a save
+     * is not knowing this Person's revisions, a fact about this device's cache
+     * that the edit pin reports. */
     if (ctx && ctx.ui) {
         ctx.ui.personWorksEditing = false;
         ctx.ui.personDetailEditing = true;
     }
     prksEnsurePersonProfileDraft(ctx, person);
-    /* Warm the revisions this edit will be measured against, the way the Work
-     * metadata editor prepares its own base. Opening the editor is the moment
-     * the user declares an intent to change something, and it is the last
-     * moment the device is reliably able to ask: a save attempted after a
-     * disconnect can only use what was cached before it. */
-    /* Warm-ups, and nothing more: a read that fails here changes nothing the
-     * user asked for, so its rejection is swallowed rather than escaping as an
-     * unhandled one. Whether a SAVE can proceed is decided at save time, where
-     * the answer can actually be reported. */
-    if (typeof prksReadPersonMetadataState === 'function' && person.id) {
-        void Promise.resolve(prksReadPersonMetadataState(person.id)).catch(() => {});
-    }
-    /* And the membership revisions, for the same reason: opening the editor is
-     * the last moment this device can reliably ask. */
+    /* Warm the membership revisions: opening the editor is the last moment
+     * this device can reliably ask. A failed read changes nothing asked for. */
     if (typeof prksReadPersonGroupsStateForPerson === 'function' && person.id) {
         void Promise.resolve(prksReadPersonGroupsStateForPerson(person.id)).catch(() => {});
     }
@@ -832,70 +817,81 @@ const PRKS_PERSON_PROFILE_FIELDS = Object.freeze([
     'links_other', 'birth_date', 'death_date',
 ]);
 
-/**
- * The acknowledged base and the pending intent, read together.
- *
- * Deliberately NOT `ctx.getEntity('person')`: that record is the EFFECTIVE
- * one, already overlaid with this device's unsynchronized edits, and a base
- * taken from it would make a pending value look like the server's own. The
- * shared helper owns that distinction -- and what a pending operation means --
- * so a component cannot grow a second interpretation of either.
- *
- * Returns `{base, operations}`, with a null `base` when it is not knowable.
- */
-async function prksReadPersonProfileBase(personId) {
-    if (typeof prksAcknowledgedPersonBase !== 'function') {
-        return { base: null, operations: [] };
+/* Reads the edit base this session saves against. Null when the revisions cannot be read here. */
+async function prksReadPersonProfileEditPin(pin) {
+    try {
+        const ops = typeof prksDurableOperationsOrNone === 'function'
+            ? await prksDurableOperationsOrNone() : [];
+        const read = await prksPinPersonProfileEditBase(pin.personId, pin.shown, ops);
+        if (!read) return null;
+        pin.awaiting = read.awaiting;
+        return read.pinned;
+    } catch (_e) {
+        return null;
     }
-    const operations = await prksDurableOperationsOrNone();
-    return { base: await prksAcknowledgedPersonBase(personId, operations), operations };
 }
 
-/**
- * Group membership, as one durable intent per PAIR.
- *
- * A membership is a relationship, not a profile scalar: the conflict unit is
- * `(group, person)`, so two devices that added different people to one group
- * have not collided and a profile-wide replacement would have made them look
- * as though they had. Each pair the form changed becomes its own operation,
- * measured against its own acknowledged state.
- *
- * Returns true when every change was recorded. A pair that could not be
- * measured -- this device has never read that group's revisions -- is reported
- * and the editor stays open, because the profile half is already durable and
- * the part worth retrying is the part that failed.
- */
-async function prksSavePersonGroupMemberships(ctx, personId, groupIds) {
-    const before = prksPersonEditGroupIds(ctx);
-    const after = (groupIds || []).map(String);
-    const added = after.filter(id => before.indexOf(id) === -1);
-    const removed = before.filter(id => after.indexOf(id) === -1);
-    if (!added.length && !removed.length) return true;
-    const failures = [];
-    for (const groupId of added.concat(removed)) {
-        const present = added.indexOf(groupId) !== -1;
-        try {
-            if (!await prksSetPersonGroupMembership(groupId, personId, present, true)) {
-                failures.push(groupId);
-            }
-        } catch (_e) {
-            failures.push(groupId);
-        }
-    }
-    if (failures.length) {
-        /* Reports only what it owns, once. The profile half is already durable
-         * by the time this runs, so "could not save" would be wrong twice
-         * over -- and one dialog per pair would be worse than useless. */
-        await prksAlertMessage(
-            failures.length === 1
-                ? 'The profile was saved, but one group change could not be recorded. '
-                  + 'Open that group once while connected to PRKS and try again.'
-                : 'The profile was saved, but ' + failures.length + ' group changes could '
-                  + 'not be recorded. Open those groups once while connected to PRKS and '
-                  + 'try again.',
-            'Groups not updated');
-    }
-    return failures.length === 0;
+/* The sync runtime retires an acknowledged row at once, so each open editor
+ * keeps the ACKs for its Person until its session ends. Unrelated traffic
+ * never evicts them. */
+const prksPersonEditPins = new Set();
+let prksPersonFieldAcksWatched = null;
+
+function prksPersonEditPinLive(entry) {
+    const ui = entry.ctx && !entry.ctx.destroyed ? entry.ctx.ui : null;
+    return !!ui && ui.personProfileEditPin === entry.pin
+        && entry.pin.session === prksPersonEditSessionToken(entry.ctx);
+}
+
+function prksPrunePersonEditPins() {
+    prksPersonEditPins.forEach((entry) => {
+        if (!prksPersonEditPinLive(entry)) prksPersonEditPins.delete(entry);
+    });
+}
+
+function prksWatchPersonFieldAcks() {
+    const sync = window.prksSync;
+    if (!sync || sync === prksPersonFieldAcksWatched || typeof sync.subscribe !== 'function') return;
+    prksPersonFieldAcksWatched = sync;
+    sync.subscribe(event => {
+        const ack = window.prksSyncReconcile.fieldAckOf(event, 'SET_PERSON_METADATA_FIELD');
+        if (!ack) return;
+        prksPrunePersonEditPins();
+        prksPersonEditPins.forEach((entry) => {
+            if (entry.pin.personId === ack.entity_id) entry.pin.acks.set(ack.op_id, ack);
+        });
+    });
+}
+
+/* Pins the base when an edit session starts, from the record the form opened on (#689). */
+function prksStartPersonProfileEditPin(ctx, personId) {
+    if (!ctx || !ctx.ui || typeof prksPinPersonProfileEditBase !== 'function') return;
+    prksWatchPersonFieldAcks();
+    const person = ctx.getEntity ? ctx.getEntity('person') : null;
+    if (!person || String(person.id) !== String(personId)) return;
+    const shown = {};
+    PRKS_PERSON_PROFILE_FIELDS.forEach((key) => {
+        shown[key] = String(person[key] == null ? '' : person[key]);
+    });
+    /* Tracked before the base is read, so an ACK that lands during the read is kept. */
+    const pin = {
+        personId: String(personId),
+        session: prksPersonEditSessionToken(ctx),
+        shown: shown,
+        acks: new Map(),
+        awaiting: {},
+        base: null,
+    };
+    ctx.ui.personProfileEditPin = pin;
+    prksPrunePersonEditPins();
+    prksPersonEditPins.add({ ctx: ctx, pin: pin });
+    pin.base = prksReadPersonProfileEditPin(pin);
+}
+
+function prksPersonProfileEditPin(ctx, personId, session) {
+    const pin = ctx && ctx.ui ? ctx.ui.personProfileEditPin : null;
+    if (!pin || pin.personId !== String(personId) || pin.session !== session) return null;
+    return pin;
 }
 
 /** The groups the Person record on screen says they are in. */
@@ -920,6 +916,10 @@ function prksPersonEditSessionStill(ctx, personId, session) {
 function prksPersonProfileSaveMessage(error) {
     const code = error && error.prksLocalStoreCode;
     if (code === 'scope_busy') return 'One of these fields is syncing or needs a decision. Try again shortly.';
+    if (code === 'pending_elsewhere') {
+        return 'This profile has an unsaved change from another tab on this device. '
+            + 'Copy your changes, then cancel and edit it again to see the current version.';
+    }
     if (code === 'dependency_failed') {
         return 'This person could not be created on PRKS, so their profile cannot be edited. Discard that creation in Sync Diagnostics.';
     }
@@ -964,7 +964,9 @@ function prksFinishPersonProfileSave(ctx, person) {
     if (ctx.ui) {
         ctx.ui.personDetailEditing = false;
         ctx.ui.personProfileDraft = null;
+        ctx.ui.personProfileEditPin = null;
         ctx.ui.personEditSession = prksPersonEditSessionToken(ctx) + 1;
+        prksPrunePersonEditPins();
         if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     }
     if (person && ctx.root && ctx.mounted) renderPersonDetails(ctx, person, ctx.root);
@@ -1005,25 +1007,37 @@ function prksPersonProfileWriteStillOwned(ctx, personId, session) {
 }
 
 async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
-    const read = await prksReadPersonProfileBase(personId);
+    const pin = prksPersonProfileEditPin(ctx, personId, session);
+    const held = pin ? await pin.base : null;
     if (!prksPersonProfileWriteStillOwned(ctx, personId, session)) return { ok: true, skipped: true, message: '' };
-    const base = read && read.base;
-    const operations = read && read.operations;
-    if (!base) {
+    const pinned = held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values(), pin.awaiting);
+    if (!pinned) {
         return {
             ok: false,
             message: 'This profile cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared.',
         };
     }
-    const changes = typeof prksDirtyPersonFields === 'function'
-        ? prksDirtyPersonFields(personId, desired, base, operations)
-        : desired;
-    if (!Object.keys(changes).length || typeof prksSavePersonFieldsDurably !== 'function') {
-        return { ok: true, message: '' };
+    /* Measured against the revisions pinned when Edit opened: a field saved
+     * elsewhere since then reaches the server as a revision conflict instead
+     * of silently replacing that save. */
+    const edits = window.prksSyncReconcile.pinnedEdits(pin.shown, desired, pinned);
+    if (!Object.keys(edits.changes).length) return { ok: true, message: '' };
+    if (edits.unknown.length) {
+        return {
+            ok: false,
+            message: 'This profile changed in another tab or on another device after you started editing. '
+                + 'Copy your changes, then cancel and edit it again to see the current version.',
+        };
     }
     const stillOwned = () => prksPersonProfileWriteStillOwned(ctx, personId, session);
+    const written = await prksSavePersonFieldsDurably(personId, edits.changes, edits.base, stillOwned);
     if (!stillOwned()) return { ok: true, skipped: true, message: '' };
-    await prksSavePersonFieldsDurably(personId, changes, base, stillOwned);
+    /* The editor stays open when a later step fails, and its next Save must
+     * replace these edits rather than refuse them as edits from another session. */
+    const advanced = window.prksSyncReconcile.advanceEditBase(pinned, edits.changes,
+        Array.isArray(written) ? written : []);
+    pin.shown = Object.assign({}, pin.shown, edits.changes);
+    pin.base = Promise.resolve(advanced);
     return { ok: true, message: '' };
 }
 
@@ -1071,169 +1085,6 @@ async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields
     return { ok: true, message: '' };
 }
 window.savePersonProfileDraft = savePersonProfileDraft;
-
-async function savePersonProfile(personId) {
-    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-    const generation = ctx && ctx.generation;
-    const root = ctx && ctx.root;
-    if (
-        typeof prksTabContextOwnsEntityRoute !== 'function' ||
-        !prksTabContextOwnsEntityRoute(ctx, generation, 'person', personId, 'person')
-    ) return;
-    const panel = document.getElementById('panel-content');
-    if (!panel || typeof prksRightPanelOwnedBy !== 'function' || !prksRightPanelOwnedBy(ctx, panel)) return;
-    const editor = panel.querySelector('.person-panel-edit');
-    const draft = ctx && ctx.ui && ctx.ui.personProfileDraft;
-    if (!draft || String(draft.personId) !== String(personId)) return;
-    if (!prksSyncPersonProfileDraftFromEditor(ctx, editor, personId, generation)) return;
-    const birthIso = parsePersonBirthDeathField(draft.birth_date);
-    if (birthIso === null) {
-        await prksAlertMessage(`Birth:\n${PERSON_DATE_HELP}`, 'Validation');
-        return;
-    }
-    const deathIso = parsePersonBirthDeathField(draft.death_date);
-    if (deathIso === null) {
-        await prksAlertMessage(`Date of death:\n${PERSON_DATE_HELP}`, 'Validation');
-        return;
-    }
-    const payload = {
-        first_name: draft.first_name,
-        last_name: draft.last_name,
-        aliases: draft.aliases,
-        about: draft.about,
-        image_url: draft.image_url,
-        link_wikipedia: draft.link_wikipedia,
-        link_stanford_encyclopedia: draft.link_stanford_encyclopedia,
-        link_iep: draft.link_iep,
-        links_other: draft.links_other,
-        birth_date: birthIso,
-        death_date: deathIso,
-        group_ids: (Array.isArray(draft.groups) ? draft.groups : []).map((group) => group.id)
-    };
-    if (!payload.last_name.trim()) {
-        await prksAlertMessage('Last name is required.', 'Validation');
-        return;
-    }
-    const btn = panel.querySelector('#pd-save-btn');
-    if (btn && typeof prksSetButtonBusy === 'function') {
-        prksSetButtonBusy(btn, true, { busyLabel: 'Saving\u2026' });
-    }
-    try {
-        /* Durable-first, with or without the server, through ONE path.
-         *
-         * Saving creates the intent and updates effective local state; putting
-         * it on the wire is subsequent work. A connectivity guard here would
-         * make the same edit two different features -- and a refetch as the
-         * completion condition would make Save fail for a reason the user
-         * cannot act on. */
-        const desired = {};
-        PRKS_PERSON_PROFILE_FIELDS.forEach(function (name) {
-            desired[name] = name === 'birth_date' ? birthIso
-                : name === 'death_date' ? deathIso
-                : String(draft[name] == null ? '' : draft[name]);
-        });
-        const { base, operations } = await prksReadPersonProfileBase(personId);
-        if (!base) {
-            /* Unknown is not empty. Without this Person's revisions, an edit
-             * would have to guess revision 0 and could silently overwrite what
-             * another device wrote -- which is the one thing a base revision
-             * exists to prevent. */
-            await prksAlertMessage(
-                'This profile cannot be edited offline yet. Open it once while connected to '
-                + 'PRKS so its synchronization state is prepared.', 'Unavailable');
-            return;
-        }
-        /* Only what this editing session actually changed. Saving all eleven
-         * fields every time would let one syncing or conflicted field refuse
-         * the whole form -- and would rewrite an untouched field's intent
-         * against a base it was never measured against. */
-        const changes = prksDirtyPersonFields(personId, desired, base, operations);
-        try {
-            if (Object.keys(changes).length) {
-                await prksSavePersonFieldsDurably(personId, changes, base);
-            }
-        } catch (error) {
-            const code = error && error.prksLocalStoreCode;
-            await prksAlertMessage(
-                code === 'scope_busy'
-                    ? 'One of these fields is syncing or needs a decision. Try again shortly.'
-                    : code === 'dependency_failed'
-                      ? 'This person could not be created on PRKS, so their profile cannot be '
-                        + 'edited. Discard that creation in Sync Diagnostics.'
-                      : 'Could not save this profile locally. Please retry.',
-                'Could not save');
-            return;
-        }
-        /* Group membership is a RELATIONSHIP, not a profile scalar, and is not
-         * part of this milestone's durable vocabulary. It stays a canonical
-         * request -- and the controls that change it are disabled offline --
-         * so the two never half-apply: the profile is already durable by the
-         * time this runs, and a failure here reports only what it owns. */
-        /* The editor stays OPEN when only the membership half failed. The
-         * profile is already durable, so re-saving it costs nothing -- there
-         * is no second intent to create for a value that is already the
-         * observed one -- and keeping the draft is what lets the user retry
-         * the part that actually failed. */
-        if (!await prksSavePersonGroupMemberships(ctx, personId,
-                (Array.isArray(draft.groups) ? draft.groups : []).map(g => g.id))) {
-            return;
-        }
-        /* Ownership after the awaits must use the LIVE generation. Capturing
-         * generation at click time would treat a same-Person beginRoute
-         * remount as "left the route" and skip setEntity/render — leaving the
-         * durable write invisible and, when the remount did not run, the
-         * editor stranded open. A real navigation away destroys the draft or
-         * the entity id, which the check below still catches. */
-        if (
-            typeof prksTabContextOwnsEntityRoute === 'function' &&
-            !prksTabContextOwnsEntityRoute(ctx, ctx.generation, 'person', personId, 'person')
-        ) return;
-        /* The record the user now sees: what was cached, overlaid with the
-         * intent just written. No refetch -- there is nothing to fetch, the
-         * change is local, and a reload would throw away every other pending
-         * change on the page. */
-        /* Rebuilt from the ACKNOWLEDGED record, not from the one on screen:
-         * that one is already overlaid, and an overlay can add or remove but
-         * cannot restore what an earlier overlay removed -- so a membership
-         * this save cancelled would survive on the page. */
-        const person = await prksPersonRecordFor(personId);
-        if (person) {
-            if (ctx && typeof ctx.setEntity === 'function') ctx.setEntity('person', person);
-            if (ctx) ctx.routeSidebar = {
-                personDisplayName:
-                    typeof personDisplayName === 'function' ? personDisplayName(person) || 'Person' : 'Person',
-                linkedWorks: prksUniquePersonWorks(person).length
-            };
-        }
-        if (ctx && ctx.ui && ctx.ui.personProfileDraft === draft) {
-            ctx.ui.personDetailEditing = false;
-            ctx.ui.personProfileDraft = null;
-            if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
-        }
-        if (person && root && ctx && ctx.mounted) {
-            renderPersonDetails(ctx, person, root);
-        }
-        if (
-            typeof updatePanelContent === 'function' &&
-            typeof prksRightPanelOwnedBy === 'function' &&
-            prksRightPanelOwnedBy(ctx)
-        ) {
-            updatePanelContent('details');
-        }
-    } catch (_e) {
-        if (
-            prksPersonProfileEditSessionCurrent(ctx, generation, personId, draft) &&
-            typeof prksRightPanelOwnedBy === 'function' &&
-            prksRightPanelOwnedBy(ctx)
-        ) {
-            await prksAlertMessage('Could not save profile.', 'Error');
-        }
-    } finally {
-        if (btn && typeof prksSetButtonBusy === 'function') {
-            prksSetButtonBusy(btn, false);
-        }
-    }
-}
 
 const PRKS_PERSON_WORK_CARD_KEYS = [
     'file_path',

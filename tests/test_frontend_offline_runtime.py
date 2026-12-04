@@ -345,8 +345,8 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
 
     def test_person_mutations_invalidate_people(self):
         people = _read(os.path.join(_FRONTEND, "js", "components", "people.js"))
-        save_at = people.index("async function savePersonProfile(")
-        save_body = people[save_at : save_at + 7000]
+        save_at = people.index("async function prksWriteDirtyPersonFields(")
+        save_body = people[save_at : people.index("\n}", save_at)]
         # Profile editing is durable-first now, so it RECONCILES instead of
         # invalidating: the canonical change happens at ACKNOWLEDGEMENT, and
         # that is where coherence belongs. Invalidating at Save would drop the
@@ -506,7 +506,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         at = runtime.index("async function reconcileDeletedPerson(")
         self.assertIn("prksOfflineMarkPersonGroupsChanged()",
                       runtime[at : runtime.index("\n        }\n", at)])
-        at = people.index("async function prksSavePersonGroupMemberships(")
+        at = people.index("async function prksSavePersonGroupIds(")
         membership = people[at : people.index("\n}", at)]
         self.assertIn("prksSetPersonGroupMembership(", membership)
         self.assertNotIn("prksRequest(", membership)

@@ -524,6 +524,115 @@ export interface PinnedEdits {
   unknown: string[]
 }
 
+/** One operation this edit session queued for a field. */
+export interface QueuedFieldWrite {
+  op_id: string
+  base_revision: number
+  payload: { field: string; value: string }
+}
+
+/**
+ * The pin after this session saved `changes` and queued `writes`. Each written
+ * field now shows its queued value as this session's own unsent edit, so the
+ * next Save of the same session replaces it instead of refusing it as another
+ * session's. A change that queued nothing returned the field to its base.
+ */
+export function advanceEditBase(
+  pinned: PinnedBase,
+  changes: Readonly<Record<string, string>>,
+  writes: readonly QueuedFieldWrite[],
+): PinnedBase {
+  const next: PinnedBase = { ...pinned }
+  for (const field of Object.keys(changes)) {
+    const entry = pinned[field]
+    const write = writes.find((w) => w.payload.field === field)
+    if (!isFieldBase(entry)) {
+      next[field] = null
+    } else if (!write) {
+      next[field] = changes[field] === entry.value ? { value: entry.value, revision: entry.revision } : null
+    } else {
+      // A write measured against the acknowledged shown edit is based on that edit's value.
+      const value = write.base_revision === entry.revision ? entry.value
+        : typeof entry.pending === 'string' ? entry.pending : null
+      next[field] = value === null || !isRevision(write.base_revision)
+        ? null
+        : {
+            value, revision: write.base_revision, pendingOp: write.op_id,
+            ...(write.payload.value === value ? {} : { pending: write.payload.value }),
+          }
+    }
+  }
+  return next
+}
+
+export interface OwnFieldAck {
+  op_id: string
+  entity_id: string
+  server_revision: Revision
+  value: string
+}
+
+/** The acknowledged field write a sync event carries, local or relayed from another tab. */
+export function fieldAckOf(event: unknown, operation: string): OwnFieldAck | null {
+  const raw = event as { relayed?: unknown; acknowledged?: { server_revision?: unknown }; op?: unknown } | null
+  const ev = (raw && raw.relayed ? raw.relayed : raw) as typeof raw
+  const op = ev && (ev.op as { op_id?: unknown; operation?: unknown; entity_id?: unknown; payload?: { value?: unknown } } | undefined)
+  if (!ev || !ev.acknowledged || !op || op.operation !== operation || typeof op.op_id !== 'string') return null
+  const revision = ev.acknowledged.server_revision
+  if (!isRevision(revision)) return null
+  return {
+    op_id: op.op_id,
+    entity_id: String(op.entity_id ?? ''),
+    server_revision: revision,
+    value: String(op.payload?.value ?? ''),
+  }
+}
+
+/**
+ * The unsent edits the form shows but the pin could not pair with the read, by field.
+ * The server may store an edit in another spelling, so a read that already
+ * holds it can differ from the queued value. Its ACK settles the field.
+ */
+export function awaitedEditOps(
+  shown: Readonly<Record<string, unknown>>,
+  pinned: PinnedBase,
+  pending: Readonly<Record<string, unknown>> | null | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const field of Object.keys(pinned)) {
+    if (pinned[field]) continue
+    const own = pending ? (pending[field] as { value?: unknown; pendingOp?: unknown } | undefined) : undefined
+    const value = shown[field] == null ? '' : String(shown[field])
+    if (own && own.value === value && typeof own.pendingOp === 'string') out[field] = own.pendingOp
+  }
+  return out
+}
+
+/**
+ * The pin once the server acknowledged this session's own unsent edits: each
+ * is the server's value at its acknowledged revision. Only an operation id the
+ * pin holds, or one `awaiting` names for a field, is taken, so a newer
+ * revision from anyone else never is.
+ */
+export function settleEditBase(
+  pinned: PinnedBase,
+  acks: Iterable<OwnFieldAck>,
+  awaiting?: Readonly<Record<string, string>> | null,
+): PinnedBase {
+  const byOp = new Map<string, OwnFieldAck>()
+  for (const ack of acks) byOp.set(ack.op_id, ack)
+  let next: PinnedBase | null = null
+  for (const field of Object.keys(pinned)) {
+    const entry = pinned[field]
+    const opId = isFieldBase(entry) ? entry.pendingOp : entry ? undefined : awaiting?.[field]
+    const ack = typeof opId === 'string' ? byOp.get(opId) : undefined
+    if (!ack) continue
+    next = next || { ...pinned }
+    next[field] = { value: ack.value, revision: ack.server_revision }
+  }
+  return next || pinned
+}
+
 /**
  * The fields this session changed, each measured against its pinned base. A
  * changed field whose base is unknown is listed in `unknown` and must not be

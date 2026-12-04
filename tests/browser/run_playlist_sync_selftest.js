@@ -273,8 +273,8 @@ async function aRevertAfterTheShownEditSyncedIsSaved() {
         await store.savePlaylistFields(id, edits.changes, edits.base);
         const rows = await rowsFor(store, "SET_PLAYLIST_FIELD");
         assert.equal(rows.length, 1, "retired: the revert is still recorded");
-        assert.equal(rows[0].base_revision, 3,
-            "against the pinned revision: a server that moved on refuses it as a conflict");
+        assert.equal(rows[0].base_revision, 4,
+            "retired: the revert is measured from the edit's own ACK, kept with its retirement");
     }
     /* The retired edit's revision is taken from the edit-base snapshot its
      * own ACK moved. A snapshot holding any other value keeps the pin. */
@@ -353,8 +353,8 @@ async function aRevertAfterTheShownEditSyncedIsSaved() {
         const edits = core.pinnedEdits(shown, Object.assign({}, shown, { title: "Lectures" }), pinned);
         await store.savePlaylistFields(id, edits.changes, edits.base);
         const rows = await rowsFor(store, "SET_PLAYLIST_FIELD");
-        assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [["Lectures", 3]],
-            "with no snapshot, the revert is queued at the pin and a moved server refuses it");
+        assert.deepEqual(rows.map(r => [r.payload.value, r.base_revision]), [["Lectures", 4]],
+            "the revert is measured from the shown edit's retired ACK, not from the stale row");
 
         const wrapper = newStore();
         const [first] = await wrapper.savePlaylistFields(id, { title: "Seminars" }, read);
@@ -1026,10 +1026,15 @@ async function playlistApiCancellationOrderMembershipAndDeleteContract() {
         const shownQueued = Object.assign({}, base, { title: Object.assign({}, base.title,
             { pending: "Queued", pendingOp: queued.op_id }) });
         let checks = 0;
-        await assert.rejects(store.savePlaylistFields(existing, { title: "Replaced" }, shownQueued, () => ++checks < 2),
+        await assert.rejects(store.savePlaylistFields(existing, { title: "Replaced" }, shownQueued, () => ++checks < 3),
             err => err.prksLocalStoreCode === "ownership_lost");
         assert.deepEqual((await rowsFor(store, "SET_PLAYLIST_FIELD")).map(r => r.payload.value), ["Queued"],
             "the queued row comes back");
+        checks = 0;
+        await assert.rejects(store.savePlaylistFields(existing, { title: base.title.value }, shownQueued, () => ++checks < 4),
+            err => err.prksLocalStoreCode === "ownership_lost");
+        assert.deepEqual((await rowsFor(store, "SET_PLAYLIST_FIELD")).map(r => r.payload.value), ["Queued"],
+            "a revert whose session ends during the retired-ACK read keeps the queued row");
         await store.savePlaylistFields(existing, { title: base.title.value }, shownQueued);
     }
 

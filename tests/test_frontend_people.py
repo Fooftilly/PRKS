@@ -139,7 +139,7 @@ class FrontendPeopleTests(unittest.TestCase):
         self.assertNotIn("function prksMountPersonProfileEditor(ctx, person)", src)
         self.assertNotIn("function renderPersonProfileEditFormHtml", src)
         self.assertIn(':data-person-edit-id="person.id"', vue)
-        self.assertIn("prksSyncPersonProfileDraftFromEditor(ctx, editor, personId, generation)", src)
+        self.assertIn("function prksSyncPersonProfileDraftFromEditor(ctx, editor, personId, generation)", src)
         for field in (
             "first_name",
             "last_name",
@@ -154,7 +154,6 @@ class FrontendPeopleTests(unittest.TestCase):
             "links_other",
         ):
             self.assertIn(field, src)
-        self.assertIn("group_ids: (Array.isArray(draft.groups) ? draft.groups : [])", src)
         self.assertNotIn("prksGetPersonEditGroupIdsFromDom", src + groups)
         self.assertIn("prksMountPersonProfileGroupPicker(ctx, person, editor)", groups)
 
