@@ -558,9 +558,13 @@
             if (draft && Object.prototype.hasOwnProperty.call(draft, field) &&
                 (!baseline || shownText(draft[field]) !== shownText(baseline[field]))) return;
             const value = root.prksCanonicalWorkField(live[field]);
+            /* The form shows the effective value: a pending edit stays on
+             * screen, and only the acknowledged pair under it is recovered. */
+            const effective = typeof root.prksEffectiveWorkSync === 'function'
+                ? root.prksCanonicalWorkField(root.prksEffectiveWorkSync(live)[field]) : value;
             const shown = !draft || !Object.prototype.hasOwnProperty.call(draft, field) ||
-                shownText(draft[field]) === value ||
-                (typeof root.prksVueAcceptWorkMetadataField === 'function' &&
+                shownText(draft[field]) === effective ||
+                (effective === value && typeof root.prksVueAcceptWorkMetadataField === 'function' &&
                     root.prksVueAcceptWorkMetadataField(ctx, field, value) &&
                     shownText(draft[field]) === value);
             if (shown) pin.fields[field] = { revision, value };

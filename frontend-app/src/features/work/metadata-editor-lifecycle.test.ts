@@ -963,6 +963,29 @@ describe('work metadata ACK corrections (#1425)', () => {
     expect(input()?.disabled).toBe(false)
   })
 
+  it('recovers the acknowledged pair under a pending edit without touching the form', async () => {
+    const { ctx } = await openEditor()
+    type Base = { fields: Fields }
+    const pending = (panelWindow as unknown as { prksSetPendingWorkMetadata: (rows: unknown[]) => void })
+      .prksSetPendingWorkMetadata
+    pending([{ operation: 'SET_WORK_METADATA_FIELD', entity_type: 'work', entity_id: 'work-a',
+      status: 'pending', payload: { field: 'title', value: 'Saved offline' } }])
+    try {
+      ctx.ui.workMetaDraft!.title = 'Saved offline'
+      ctx.ui.workMetaBaseline!.title = 'Saved offline'
+      ctx.setEntity('work', { ...work(), title: 'Server',
+        field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 1 } } as unknown as WorkRecord)
+      panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+      await ctx.getResource('workMetadataEditor')?.preparing
+      expect(ctx.ui.workMetaDraft?.title).toBe('Saved offline')
+      expect(ctx.ui.workMetaBaseline?.title).toBe('Saved offline')
+      expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+        .toEqual({ value: 'Server', revision: 1 })
+    } finally {
+      pending([])
+    }
+  })
+
   it('keeps an unknown base for a dirty draft', async () => {
     const { ctx } = await openEditor()
     type Base = { fields: Fields }
