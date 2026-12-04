@@ -266,6 +266,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelBlurCollapse()
   if (window.prksRefreshFolderModalValidation === refreshValidation) delete window.prksRefreshFolderModalValidation
 })
 </script>
