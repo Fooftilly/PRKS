@@ -1740,7 +1740,8 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   viewer state. `asset_page_labels` holds an Asset's mapping as PDF
   `/PageLabels` ranges and is what readers see. The labels of the uploaded
   file are read from its pristine bytes and kept beside the user's mapping,
-  so "the PDF's own labels" is always available. The `pdf.page_labels` job
+  so "the PDF's own labels" is always available. Every save queues the
+  write into the working bytes; there is no opt-out. The `pdf.page_labels` job
   is a rewrite: it writes the mapping into a copy of the working bytes with
   PyMuPDF, stores it like an upload (hashed, linearized) and commits under
   the Work and Asset locks only when the Asset still names the object it

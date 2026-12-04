@@ -24,7 +24,6 @@ CREATE TABLE prks.asset_page_labels (
   page_count            integer NOT NULL CHECK (page_count > 0),
   native_ranges         jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(native_ranges) = 'array'),
   custom_ranges         jsonb CHECK (jsonb_typeof(custom_ranges) = 'array'),
-  write_to_pdf          boolean NOT NULL DEFAULT true,
   revision              bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
   materialized_revision bigint NOT NULL DEFAULT 0 CHECK (materialized_revision >= 0),
   materialized_sha256   text CHECK (materialized_sha256 ~ '^[0-9a-f]{64}$'),

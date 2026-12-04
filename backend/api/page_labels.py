@@ -2,11 +2,12 @@
 
 - ``GET``: the mapping the Work's PDF shows, the labels of the uploaded
   file, and whether the stored bytes hold them.
-- ``PUT`` with ``{base_revision, base_document_version, ranges,
-  write_to_pdf?}``: store the user's mapping (``ranges: null`` goes back to
-  the file's own labels). ``409 PAGE_LABELS_STALE`` when ``base_revision``
-  is not the current revision or ``base_document_version`` does not name
-  the Work's PDF (it was replaced); the client reads again.
+- ``PUT`` with ``{base_revision, base_document_version, ranges}``: store
+  the user's mapping (``ranges: null`` goes back to the file's own labels)
+  and queue its write into the stored PDF. ``409 PAGE_LABELS_STALE`` when
+  ``base_revision`` is not the current revision or
+  ``base_document_version`` does not name the Work's PDF (it was
+  replaced); the client reads again.
 
 The commands (``backend/domain/page_labels/commands``) are imported when a
 route runs (no PostgreSQL module at import time).

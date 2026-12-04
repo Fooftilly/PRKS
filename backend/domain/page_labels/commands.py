@@ -108,7 +108,6 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
         "source": "custom" if custom is not None else ("pdf" if native_ranges else "none"),
         "ranges": rules.wire(shown),
         "native_ranges": rules.wire(native_ranges),
-        "write_to_pdf": True if labels is None else labels.write_to_pdf,
         "pdf_current": labels is None or labels.materialized(asset),
     }
 
@@ -133,9 +132,6 @@ def save(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: st
     document = data.get("base_document_version")
     if not isinstance(document, str):
         raise PageLabelsRefused("base_document_version is the document_version the mapping was read for.")
-    if "write_to_pdf" in data and type(data["write_to_pdf"]) is not bool:
-        raise PageLabelsRefused("write_to_pdf is true or false.")
-    write_to_pdf: Optional[bool] = data.get("write_to_pdf")
     if "ranges" not in data:
         raise PageLabelsRefused("ranges is a list, or null for the PDF's own labels.")
     seen, native = _seen_with_native(db, ctx, storage, work_id, Capability.EDIT_LIBRARY)
@@ -165,9 +161,8 @@ def save(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: st
             store.save_native(scope, now, *native)
             held = store.read_labels(scope, now.asset_id)
             assert held is not None
-        flag = held.write_to_pdf if write_to_pdf is None else write_to_pdf
-        if custom != held.custom or flag != held.write_to_pdf or held.revision == 0:
-            store.set_custom(scope, now, custom, flag)
+        if custom != held.custom or held.revision == 0:
+            store.set_custom(scope, now, custom)
             held = store.read_labels(scope, now.asset_id)
             assert held is not None
         if not held.materialized(now):

@@ -89,8 +89,7 @@ class MergeWritesTests(WorkMergeTestCase):
         seen = page_label_commands.read(self.db, self.ctx, objects, source)
         page_label_commands.save(self.db, self.ctx, objects, source, {
             "base_revision": seen["revision"], "base_document_version": seen["document_version"],
-            "ranges": [{"page_index": 0, "style": "roman_lower", "prefix": "", "first_number": 1}],
-            "write_to_pdf": False})
+            "ranges": [{"page_index": 0, "style": "roman_lower", "prefix": "", "first_number": 1}]})
         labels = self.sql("SELECT * FROM prks.asset_page_labels")
         self.assertEqual(len(labels), 1)
         work_level = argument_commands.create(self.db, self.ctx, name="Cites", kind="argument",

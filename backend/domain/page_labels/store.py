@@ -36,7 +36,7 @@ FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
 """
 _ROW: LiteralString = """
-SELECT native_sha256, page_count, native_ranges, custom_ranges, write_to_pdf, revision,
+SELECT native_sha256, page_count, native_ranges, custom_ranges, revision,
        materialized_revision, materialized_sha256
 FROM prks.asset_page_labels
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
@@ -51,8 +51,7 @@ WHERE l.library_id = %(library_id)s
 """
 _SET_CUSTOM: LiteralString = """
 UPDATE prks.asset_page_labels
-SET custom_ranges = %(custom)s::jsonb, write_to_pdf = %(write_to_pdf)s, revision = revision + 1,
-    updated_at = now()
+SET custom_ranges = %(custom)s::jsonb, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 """
 _MARK: LiteralString = """
@@ -101,7 +100,6 @@ class Labels:
     page_count: int
     native: Ranges
     custom: Optional[Ranges]
-    write_to_pdf: bool
     revision: int
     materialized_revision: int
     materialized_sha256: Optional[str]
@@ -112,9 +110,8 @@ class Labels:
 
     @property
     def for_pdf(self) -> Ranges:
-        """The mapping the working bytes hold: the user's when it is written, else the upload's."""
-        mapping = self.custom if self.custom is not None and self.write_to_pdf else self.native
-        return rules.pdf_form(mapping)
+        """The mapping the working bytes hold."""
+        return rules.pdf_form(self.shown)
 
     def native_current(self, asset: Asset) -> bool:
         return self.native_sha256 == asset.ingest_sha256
@@ -138,7 +135,7 @@ def read_labels(scope: LibraryScope, asset_id: str) -> Optional[Labels]:
         return None
     custom = row["custom_ranges"]
     return Labels(str(row["native_sha256"]), int(row["page_count"]), rules.stored(row["native_ranges"]),
-                  None if custom is None else rules.stored(custom), bool(row["write_to_pdf"]),
+                  None if custom is None else rules.stored(custom),
                   int(row["revision"]), int(row["materialized_revision"]),
                   None if row["materialized_sha256"] is None else str(row["materialized_sha256"]))
 
@@ -164,9 +161,8 @@ def save_native(scope: LibraryScope, asset: Asset, page_count: int, native: Rang
                                    "page_count": page_count, "native": _json(native)})
 
 
-def set_custom(scope: LibraryScope, asset: Asset, custom: Optional[Ranges], write_to_pdf: bool) -> None:
-    scope.execute(_SET_CUSTOM, {"asset_id": asset.asset_id, "write_to_pdf": write_to_pdf,
-                                "custom": None if custom is None else _json(custom)})
+def set_custom(scope: LibraryScope, asset: Asset, custom: Optional[Ranges]) -> None:
+    scope.execute(_SET_CUSTOM, {"asset_id": asset.asset_id, "custom": None if custom is None else _json(custom)})
     scope.execute(_TOUCH_WORK, {"work_id": asset.work_id})
 
 
