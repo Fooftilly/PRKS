@@ -81,7 +81,7 @@ def pins(path: str, text: str) -> dict[str, str]:
             raise ValueError("package.json is not an object")
         sections = {"dependencies": "", "devDependencies": " (dev)", "peerDependencies": " (peer)",
                     "optionalDependencies": " (optional)"}
-        found = {}
+        declared: dict[str, str] = {}
         for section, suffix in sections.items():
             entries = data.get(section, {})
             if not isinstance(entries, dict):
@@ -89,8 +89,8 @@ def pins(path: str, text: str) -> dict[str, str]:
             for name, version in entries.items():
                 if not isinstance(version, str):
                     raise ValueError(f"{section}.{name} is not a string")
-                found[name + suffix] = version
-        return found
+                declared[name + suffix] = version
+        return declared
     if path == "Dockerfile":
         stages = _FROM.findall(text)
         # Key by stage: several stages MAY share one image with different pins.
