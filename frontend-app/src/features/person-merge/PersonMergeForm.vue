@@ -13,7 +13,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { PrksApiError } from '../../api/http'
-import { mergeRefused, newMergeAttemptId } from '../../api/merge-outcome'
+import { mergeRefused } from '../../api/merge-outcome'
+import { newRequestId } from '../../api/request-id'
 import {
   mergePerson,
   personMergeRefusal,
@@ -152,7 +153,7 @@ async function onMerge(): Promise<void> {
   targets.hideNow()
   error.value = ''
   const attempt: PersonMergeAttempt = {
-    person_id: from.id, target_person_id: plan.target.id, attempt_id: newMergeAttemptId(),
+    person_id: from.id, target_person_id: plan.target.id, attempt_id: newRequestId(),
   }
   if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
     if (mine === opening) {

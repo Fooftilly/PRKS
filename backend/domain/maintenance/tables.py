@@ -62,6 +62,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.work_notes",
     "prks.sync_work_lifecycle",
     "prks.duplicate_decisions",
+    "prks.work_imports",
     # People (110_people.sql).
     "prks.persons",
     "prks.person_aliases",

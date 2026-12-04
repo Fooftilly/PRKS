@@ -2076,7 +2076,7 @@ export interface paths {
         put?: never;
         /**
          * Create the chosen entries of a BibTeX or RIS file as Works
-         * @description The file is read again; the chosen entries are created in one transaction.
+         * @description The file is read again; the chosen entries are created in one transaction. A repeated import key answers the first import's Works.
          */
         post: operations["importWorks"];
         delete?: never;
@@ -3473,6 +3473,18 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** @description ``409``: nothing was created. ``duplicates`` is empty for ``IMPORT_KEY_REUSED``. */
+        ImportConflictRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "IMPORT_DUPLICATE" | "IMPORT_KEY_REUSED";
+            /** Duplicates */
+            duplicates: components["schemas"]["ImportDuplicateEntry"][];
+            /** Error */
+            error: string;
+        };
         ImportCreated: {
             /** Number */
             number: number;
@@ -3493,18 +3505,6 @@ export interface components {
              * @default null
              */
             work_id?: string | null;
-        };
-        /** @description ``409 IMPORT_DUPLICATE``: nothing was created. */
-        ImportDuplicateRefusal: {
-            /**
-             * Code
-             * @constant
-             */
-            code: "IMPORT_DUPLICATE";
-            /** Duplicates */
-            duplicates: components["schemas"]["ImportDuplicateEntry"][];
-            /** Error */
-            error: string;
         };
         /** @description The Work of this Library an entry matches. */
         ImportDuplicateWork: {
@@ -3672,7 +3672,7 @@ export interface components {
              */
             text: string;
         };
-        /** @description The previewed file again, with the entry numbers to create. */
+        /** @description The previewed file again, with the entry numbers to create and the import's key. */
         ImportRequest: {
             /** Entries */
             entries: number[];
@@ -3681,6 +3681,11 @@ export interface components {
              * @enum {string}
              */
             format: "bibtex" | "ris";
+            /**
+             * Import Key
+             * @description A UUID the client makes for this import. A retry with the same key, file and entries answers the first import and creates nothing.
+             */
+            import_key: string;
             /**
              * Text
              * @description The file's text, at most 5 MiB of characters and 500 entries.
@@ -7346,9 +7351,9 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
 export type ImportDuplicateEntry = components['schemas']['ImportDuplicateEntry'];
-export type ImportDuplicateRefusal = components['schemas']['ImportDuplicateRefusal'];
 export type ImportDuplicateWork = components['schemas']['ImportDuplicateWork'];
 export type ImportedFields = components['schemas']['ImportedFields'];
 export type ImportEntry = components['schemas']['ImportEntry'];
@@ -14411,7 +14416,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImportResult"];
                 };
             };
-            /** @description Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description Not an object, an unknown format, no entry chosen, a chosen entry that failed to parse or is not in the file, or no import key. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14422,13 +14427,13 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE), or the import key was used for another file or choice (IMPORT_KEY_REUSED). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportDuplicateRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                    "application/json": components["schemas"]["ImportConflictRefusal"] | components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             /** @description The file is too large or holds too many entries. Also: The body is larger than the JSON body limit (request_too_large). */

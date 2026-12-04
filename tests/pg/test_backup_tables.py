@@ -115,7 +115,8 @@ class BackupTableClassificationTests(PostgresTestCase):
         users = {(fk.table, fk.columns) for fk in found["prks.users"]}
         devices = {(fk.table, fk.columns) for fk in found["prks.devices"]}
         self.assertEqual(users, {("prks.sync_operations", ("user_id",)),
-                                 ("prks.processing_items", ("uploaded_by",))})
+                                 ("prks.processing_items", ("uploaded_by",)),
+                                 ("prks.work_imports", ("user_id",))})
         self.assertEqual(devices, {("prks.sync_operations", ("user_id", "device_id"))})
 
 

@@ -586,6 +586,20 @@ async function personField() {
             'detail keeps the newer value at its own revision');
         assert.equal((await cache.getList('people:index')).value[0].about, 'new', 'index keeps the newer value');
     }
+    /* An index read before the operation takes the newer detail pair, not the late ACK. */
+    {
+        const { cache, offline } = setup();
+        await cache.putList('people:index', [{ id: 'P', about: 'before' }], '');
+        await later();
+        const op = createdNow({ payload: { field: 'about', value: 'old' } });
+        await later();
+        await cache.putEntity('person', 'P', personDetail('new', { about: 2 }));
+        assert.equal(await offline.reconcilePersonField(personAck(1), op), true, 'the operation retires');
+        assert.deepEqual((await cache.getEntity('person', 'P')).value.field_revisions.about, 2,
+            'detail keeps its newer revision');
+        assert.equal((await cache.getList('people:index')).value[0].about, 'new',
+            'the stale index row takes the newer value');
+    }
     /* A detail without revisions and a newer index cannot be proven and are dropped. */
     {
         const { cache, offline } = setup();

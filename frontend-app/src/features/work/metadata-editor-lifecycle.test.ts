@@ -77,6 +77,7 @@ type LifecycleWindow = {
   prksResolveWorkMetadataFieldConflict: (opId: string, apply: boolean, groupName: string) => Promise<void>
   prksResolveWorkSourceConflict: (opId: string, apply: boolean) => Promise<void>
   prksVuePresentWorkMetadataEditor: (ctx: WorkCtx, sourceKind: string) => boolean
+  prksVueDismissWorkMetadataEditor: () => void
   prksBindWorkMetaDraftEditor: (ctx: WorkCtx, work: WorkRecord) => void
   prksVueSetWorkMetadataFieldError: (field: string, message: string) => void
   prksSync: {
@@ -917,6 +918,88 @@ describe('work metadata ACK corrections (#1425)', () => {
       .toEqual({ value: 'Mine', revision: 2 })
   })
 
+  it('lets the first read finish when a superseded ACK lands during it', async () => {
+    const ctx = mount()
+    installEditorRuntime()
+    installReads()
+    let listener: ((event: unknown) => void) | null = null
+    panelWindow.prksSync.subscribe = ((fn: (event: unknown) => void) => {
+      listener = fn
+      return () => {}
+    }) as never
+    type StateRead = { source: string; value: { work_id: string; fields: Fields } }
+    const reads: ReturnType<typeof deferred<StateRead>>[] = []
+    panelWindow.prksReadWorkMetadataState = (() => {
+      const read = deferred<StateRead>()
+      reads.push(read)
+      return read.promise
+    }) as unknown as LifecycleWindow['prksReadWorkMetadataState']
+    ctx.setEntity('work', { ...work(), title: 'Theirs',
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 3 } } as unknown as WorkRecord)
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    listener!({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    expect(reads.length).toBe(1)
+    reads[0]!.resolve({ source: 'server', value: { work_id: 'work-a', fields: {} } })
+    await settle()
+    const state = ctx.getResource('workMetadataEditor')
+    expect((state?.observed as { fields: Fields }).fields.title).toEqual({ value: 'Theirs', revision: 3 })
+    expect(ctx.getEntity('work')?.title).toBe('Theirs')
+  })
+
+  it('disables a field without a revision and recovers it from a fresh Work', async () => {
+    const { ctx, state } = await openEditor()
+    type Base = { fields: Fields }
+    const title = () => (ctx.getResource('workMetadataEditor')?.observed as Base).fields.title
+    const input = () => document.querySelector<HTMLInputElement>('[data-prks-work-field="title"]')
+    expect(title()).toEqual({ value: 'Alpha', revision: null })
+    await settle()
+    expect(input()?.disabled).toBe(true)
+    expect(state).toBe(ctx.getResource('workMetadataEditor'))
+    ctx.setEntity('work', { ...work(), title: 'Alpha',
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 4 } } as unknown as WorkRecord)
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    await settle()
+    expect(title()).toEqual({ value: 'Alpha', revision: 4 })
+    expect(input()?.disabled).toBe(false)
+  })
+
+  it('recovers the acknowledged pair under a pending edit without touching the form', async () => {
+    const { ctx } = await openEditor()
+    type Base = { fields: Fields }
+    const pending = (panelWindow as unknown as { prksSetPendingWorkMetadata: (rows: unknown[]) => void })
+      .prksSetPendingWorkMetadata
+    pending([{ operation: 'SET_WORK_METADATA_FIELD', entity_type: 'work', entity_id: 'work-a',
+      status: 'pending', payload: { field: 'title', value: 'Saved offline' } }])
+    try {
+      ctx.ui.workMetaDraft!.title = 'Saved offline'
+      ctx.ui.workMetaBaseline!.title = 'Saved offline'
+      ctx.setEntity('work', { ...work(), title: 'Server',
+        field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 1 } } as unknown as WorkRecord)
+      panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+      await ctx.getResource('workMetadataEditor')?.preparing
+      expect(ctx.ui.workMetaDraft?.title).toBe('Saved offline')
+      expect(ctx.ui.workMetaBaseline?.title).toBe('Saved offline')
+      expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+        .toEqual({ value: 'Server', revision: 1 })
+    } finally {
+      pending([])
+    }
+  })
+
+  it('keeps an unknown base for a dirty draft', async () => {
+    const { ctx } = await openEditor()
+    type Base = { fields: Fields }
+    ctx.ui.workMetaDraft!.title = 'Typed'
+    ctx.setEntity('work', { ...work(), title: 'Theirs',
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 4 } } as unknown as WorkRecord)
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Alpha', revision: null })
+    expect(ctx.ui.workMetaDraft?.title).toBe('Typed')
+  })
+
   it('a correction displaced by a later field ACK still lands', async () => {
     const ctx = mount()
     installEditorRuntime()
@@ -1023,6 +1106,68 @@ describe('work metadata ACK corrections (#1425)', () => {
     await settle()
     expect(ctx.ui.workMetaDraft?.title).toBe('Mine')
     expect((state.observed as { fields: Fields }).fields.title).toEqual({ value: 'Mine', revision: 2 })
+  })
+
+  it('keeps the base of a retained dirty draft corrected while its editor is unfocused', async () => {
+    const { ctx, deliver } = await openEditor()
+    type Base = { fields: Fields }
+    serverFields = { title: { value: 'Theirs', revision: 3 } }
+    deliver({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    ctx.ui.workMetaDraft!.title = 'My next edit'
+    panelWindow.prksVueDismissWorkMetadataEditor()
+    expect(ackWindow.prksVueWorkMetadataEditorOwns(ctx)).toBe(false)
+    await settle()
+    workReads[0]!.resolve({ source: 'server', value: { ...work(), title: 'Theirs', ...theirsAt3 } })
+    await settle()
+    expect(ctx.getEntity('work')?.title).toBe('Theirs')
+    expect(panelWindow.prksVuePresentWorkMetadataEditor(ctx, 'pdf')).toBe(true)
+    await nextTick()
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect(ctx.ui.workMetaDraft?.title).toBe('My next edit')
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Mine', revision: 2 })
+  })
+
+  it('moves a retained clean draft with its base while its editor is unfocused', async () => {
+    const { ctx, deliver } = await openEditor()
+    type Base = { fields: Fields }
+    serverFields = { title: { value: 'Theirs', revision: 3 } }
+    deliver({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    panelWindow.prksVueDismissWorkMetadataEditor()
+    await settle()
+    workReads[0]!.resolve({ source: 'server', value: { ...work(), title: 'Theirs', ...theirsAt3 } })
+    await settle()
+    expect(ctx.ui.workMetaDraft?.title).toBe('Theirs')
+    expect(ctx.ui.workMetaBaseline?.title).toBe('Theirs')
+    expect(panelWindow.prksVuePresentWorkMetadataEditor(ctx, 'pdf')).toBe(true)
+    await nextTick()
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Theirs', revision: 3 })
+  })
+
+  it('moves the session pin with a clean correction when no observed base exists', async () => {
+    const { ctx, deliver } = await openEditor()
+    type Base = { fields: Fields }
+    const reader = panelWindow.prksReadWorkMetadataState
+    panelWindow.prksReadWorkMetadataState = (() => Promise.reject(new Error('offline'))) as
+      unknown as LifecycleWindow['prksReadWorkMetadataState']
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect(ctx.getResource('workMetadataEditor')?.observed).toBeNull()
+    deliver({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    await settle()
+    workReads[0]!.resolve({ source: 'server', value: { ...work(), title: 'Theirs', ...theirsAt3 } })
+    await settle()
+    expect(ctx.ui.workMetaDraft?.title).toBe('Theirs')
+    panelWindow.prksReadWorkMetadataState = reader
+    serverFields = {}
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Theirs', revision: 3 })
   })
 
   it('pairs a correction only with the revisions read before its own answer', async () => {

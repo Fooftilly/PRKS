@@ -96,7 +96,10 @@ the server — not a claim that the rest of PRKS is read-only offline.
   Library's style.
 * **BibTeX and RIS import (#1597).** `POST /api/works/import-preview` and
   `POST /api/works/import` read the file on the server and create the chosen
-  Works in one transaction, so import needs a connection to PRKS.
+  Works in one transaction, so import needs a connection to PRKS. Each import
+  carries a client-made `import_key`. When the answer is lost, the review keeps
+  the choice and retries with the same key; the server answers the first
+  import's Works and creates nothing.
 * **DOI and ISBN lookup (#1597).** `POST /api/works/lookup` asks Crossref or
   Open Library from the server, so Look up needs a connection to PRKS. It
   changes only the open form; the form's own save is the write.

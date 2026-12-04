@@ -1089,6 +1089,39 @@ async function abstractAcknowledgement() {
     delete globalThis.prksSync;
 }
 
+/* An ACK older than the pair the cached detail holds leaves the detail
+ * alone, and a list read before the operation takes the detail's newer
+ * value, not the older ACK. */
+async function aSupersededAckGivesListsTheNewerPair() {
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:superseded', indexedDB: factory, uuid });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:superseded', indexedDB: factory }));
+    globalThis.prksSync = { store };
+    await cache.putEntity('work', 'W-S', { id: 'W-S', title: 'Other', abstract: '',
+        field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 3 } });
+    await cache.putList('works-browse:index', [{ id: 'W-S', title: 'Paper' }], '');
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    const op = await store.saveWorkMetadataFields('W-S', { title: 'Mine' }, resolved(base()));
+    const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true,
+        request: async () => ({ ok: true, status: 200, json: async () => ({
+            code: 'ACKNOWLEDGED', work_id: 'W-S', field: 'title',
+            server_revision: 2, changed: true, value_omitted: true }) }),
+        handlers: { SET_WORK_METADATA_FIELD: Object.assign({}, globalThis.prksWorkMetadataSyncHandler, {
+            reconcile: (data, op) => offline.reconcileWorkField(
+                globalThis.prksEffectiveMetadataAck(data, op), opNow()),
+        }) } });
+    await runtime.wake(); await settle(); runtime.stop();
+
+    assert.equal(await store.getOperation(op[0].op_id), null, 'the operation retires');
+    const work = (await cache.getEntity('work', 'W-S')).value;
+    assert.equal(work.title, 'Other', 'the detail keeps its newer value');
+    assert.equal(work.field_revisions.title, 3, 'and its newer revision');
+    assert.equal((await cache.getList('works-browse:index')).value[0].title, 'Other',
+        'the browse row takes the newer pair, not the older ACK');
+    delete globalThis.prksSync;
+}
+
 /* A metadata state cached in an older shape (revision-only entries for the
  * byte-limited fields) must not hold the queue: the ACK drops it and the
  * operations behind it still drain. */
@@ -2718,6 +2751,7 @@ async function main() {
     await abstracts();
     await abstractAcknowledgement();
     await anOldStateShapeDoesNotBlockTheQueue();
+    await aSupersededAckGivesListsTheNewerPair();
     await aDirtyDraftKeepsItsPinnedBase();
     await highFanOut();
     statusMembership();

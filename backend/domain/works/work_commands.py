@@ -21,7 +21,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
@@ -31,6 +31,9 @@ from backend.domain.objects.content_url import is_current_version
 from backend.domain.works import projection, queries
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.storage.objects import StorageBackend, Writer
+
+if TYPE_CHECKING:
+    from backend.domain.works.commands import NewWork
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -453,17 +456,21 @@ def _new_work_record(fields: dict[str, Any], url: Optional[str], asset: Any) -> 
     )
 
 
-def create_without_files(db: Database, ctx: RequestContext, works: List[dict[str, Any]],
-                         check: Callable[[LibraryScope], None]) -> List[str]:
-    """Create Works with no file or stream, filed in the root "Uncategorized"; their ids, in order.
+@dataclass(frozen=True)
+class NewWorksWithoutFiles:
+    """Works checked by :func:`prepare_without_files`, for :func:`insert_without_files`."""
+
+    records: tuple[NewWork, ...]
+    uncategorized_id: str
+
+
+def prepare_without_files(works: List[dict[str, Any]]) -> NewWorksWithoutFiles:
+    """Check Works that name no file or stream, before any transaction.
 
     ``works`` are :func:`new_work_fields` with no ``stored_key`` and a
     ``source_kind`` of ``"pdf"`` (a ``source_url`` is the citation URL).
-    One SERIALIZABLE transaction creates them all: ``check`` runs first in
-    it and raises to refuse every one, so a refusal leaves no Work.
     """
     from backend.domain.entity_ids import generate
-    from backend.domain.works import commands
     from backend.domain.works.rules import canonical_new_source
 
     records = []
@@ -473,21 +480,25 @@ def create_without_files(db: Database, ctx: RequestContext, works: List[dict[str
         _kind, url, _provider, _provider_id = canonical_new_source(
             fields["source_kind"], fields["source_url"], fields["provider"], fields["provider_id"], "")
         records.append(_new_work_record(fields, url, None))
-    uncategorized_id = generate("F")
+    return NewWorksWithoutFiles(tuple(records), generate("F"))
 
-    def run(scope: LibraryScope) -> List[str]:
-        check(scope)
-        folder_id = _filing_folder(scope, Filing(), uncategorized_id)
-        created: List[str] = []
-        for new in records:
-            work_id = commands.create_work(scope, new)
-            if work_id is None:  # pragma: no cover - only an ``if_absent`` create answers None
-                raise RuntimeError("the Work create returned no id")
-            _file_new(scope, work_id, folder_id, ())
-            created.append(work_id)
-        return created
 
-    return _command(db, ctx, run, serializable=True)
+def insert_without_files(scope: LibraryScope, works: NewWorksWithoutFiles) -> List[str]:
+    """Create the Works in the root "Uncategorized", in the caller's command; their ids, in order.
+
+    Run it in a SERIALIZABLE command, so a duplicate check before it holds.
+    """
+    from backend.domain.works import commands
+
+    folder_id = _filing_folder(scope, Filing(), works.uncategorized_id)
+    created: List[str] = []
+    for new in works.records:
+        work_id = commands.create_work(scope, new)
+        if work_id is None:  # pragma: no cover - only an ``if_absent`` create answers None
+            raise RuntimeError("the Work create returned no id")
+        _file_new(scope, work_id, folder_id, ())
+        created.append(work_id)
+    return created
 
 
 def _filing_folder(scope: LibraryScope, filing: Filing, uncategorized_id: str) -> str:
