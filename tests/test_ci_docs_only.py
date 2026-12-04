@@ -141,7 +141,7 @@ def _repo(root: Path) -> str:
     _write(root, "docs/wiki/Offline-and-Sync.md", "# Offline and Sync\n")
     _write(root, "backend/app.py", "print('ok')\n")
     _write(root, "AGENTS.md", "Rules\n")
-    _write(root, ".codacy.yml", "---\n")
+    _write(root, ".coderabbit.yaml", "---\n")
     _write(root, ".mergify.yml", "rules: []\n")
     _git(root, "add", ".")
     _git(root, "commit", "-qm", "baseline")
@@ -238,12 +238,12 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
                 self.assertIsNone(changed_documentation(root, "0" * 40))
 
     def test_audited_config_files_are_exact_root_paths(self):
-        for path in (".codacy.yml", ".coderabbit.yaml", ".pr_agent.toml"):
+        for path in (".coderabbit.yaml", ".pr_agent.toml"):
             with self.subTest(approved=path):
                 self.assertTrue(is_audited_config(path))
         for path in (
             ".mergify.yml", ".coderabbit.yml", "docs/.coderabbit.yaml", ".greptile/config.json",
-            ".codacy.yaml", "docs/.codacy.yml", "./.codacy.yml", "/.codacy.yml",
+            ".codacy.yml", "docs/.coderabbit.yaml", "./.coderabbit.yaml", "/.coderabbit.yaml",
             ".github/workflows/test-gate.yml", "eslint.config.mjs", "ruff.toml",
             "setup.cfg", "pyrightconfig.json", ".bandit",
             "sonar-project.properties", ".sonarcloud.properties",
@@ -336,14 +336,14 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
 
     def test_audited_config_git_changes_fail_closed(self):
         cases = (
-            ("codacy only", {".codacy.yml": "---\nexclude_paths: []\n"}, True),
-            ("codacy and audited wiki", {
-                ".codacy.yml": "---\n# changed\n",
+            ("coderabbit only", {".coderabbit.yaml": "---\nreviews: {}\n"}, True),
+            ("coderabbit and audited wiki", {
+                ".coderabbit.yaml": "---\n# changed\n",
                 "docs/wiki/Glossary.md": "# Updated\n",
             }, True),
             ("new pr agent config", {".pr_agent.toml": "[config]\n"}, True),
-            ("codacy with code", {
-                ".codacy.yml": "---\n# changed\n",
+            ("coderabbit with code", {
+                ".coderabbit.yaml": "---\n# changed\n",
                 "backend/app.py": "print('changed')\n",
             }, False),
             ("mergify read by tests", {".mergify.yml": "rules: [1]\n"}, False),
@@ -367,7 +367,7 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             base = _repo(root)
-            _git(root, "rm", "-q", ".codacy.yml")
+            _git(root, "rm", "-q", ".coderabbit.yaml")
             _git(root, "commit", "-qm", "delete")
             self.assertIsNone(changed_documentation(root, base))
             self.assertIsNone(changed_documentation(root, base, POSTGRES_SCOPE))
@@ -449,7 +449,7 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
             self.assertEqual(run("--scope", "everything")[0], 2)
             # The default scope still accepts an audited file.
             base = _git(root, "rev-parse", "HEAD")
-            _write(root, ".codacy.yml", "---\nexclude_paths: []\n")
+            _write(root, ".coderabbit.yaml", "---\nreviews: {}\n")
             _git(root, "commit", "-qam", "config")
             self.assertEqual(run(), (0, "true\n"))
             self.assertEqual(_main_in(root, docs_only.main, [])[0], 2)
@@ -475,7 +475,7 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
                              (1, "docs/job-worker.md:2: missing relative target gone.md\n"))
             base = _git(root, "rev-parse", "HEAD")
             _write(root, "docs/job-worker.md", "# Jobs\n")
-            _write(root, ".codacy.yml", "---\nexclude_paths: []\n")
+            _write(root, ".coderabbit.yaml", "---\nreviews: {}\n")
             _git(root, "commit", "-qam", "fix and config")
             self.assertEqual(check("--base", base), (0, (
                 "Validated 1 changed Markdown files (links, anchors, fences)\n"
