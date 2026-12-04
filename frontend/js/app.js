@@ -2742,7 +2742,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     const previousPersonGroupMembersEditing = !!(ctx.ui && ctx.ui.personGroupMembersEditing);
     const previousPersonGroupEditing = !!(ctx.ui && ctx.ui.personGroupEditing);
     const previousPerson = ctx.getEntity && ctx.getEntity('person');
-    const previousPersonId = previousPerson ? String(previousPerson.id) : '';
+    /* A same-Person refresh empties the entity slot until its read lands, so
+     * an overlapping refresh takes the Person it keeps the editor for. */
+    const previousPersonId = previousPerson ? String(previousPerson.id) : (ctx.__prksPersonRefreshId || '');
+    ctx.__prksPersonRefreshId = '';
     const previousPersonEditing = !!(ctx.ui && ctx.ui.personDetailEditing);
     const previousPersonWorksEditing = !!(ctx.ui && ctx.ui.personWorksEditing);
     const previousPersonDraft = ctx.ui && ctx.ui.personProfileDraft ? ctx.ui.personProfileDraft : null;
@@ -2904,6 +2907,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     );
     if (samePersonDetail && typeof prksRetainPersonEditAcrossRefresh === 'function') {
         prksRetainPersonEditAcrossRefresh(ctx, previousPersonEditing, previousPersonDraft, previousPersonWorksEditing);
+        ctx.__prksPersonRefreshId = previousPersonId;
     }
     const routeAbort = ctx.abortController;
     const routeSignal = routeAbort && routeAbort.signal;

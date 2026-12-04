@@ -374,6 +374,51 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.assertIn(person, page.evaluate('() => decodeURIComponent(location.hash)'),
                       'the kept chip arrives without navigating again')
 
+    def test_overlapping_refusal_refreshes_keep_an_open_person_draft(self):
+        server, page, _context = self.start()
+        group = server.ids['person_group']
+        person = server.ids['person']
+        o._open_person(page, person)
+        o._wait_content_contains(page, PERSON_DISPLAY)
+        if page.evaluate("() => !!document.querySelector('.app-container--tiled')"
+                         " && !document.body.classList.contains('prks-right-panel-open')"):
+            page.locator('#prks-mobile-details-btn').click()
+        page.locator('#panel-content button', has_text='Edit profile').click()
+        page.locator('#pd-about').fill('Unsaved biography')
+
+        # The first refresh stops between its reads; a second refusal lands then.
+        page.evaluate("""() => {
+            const effective = window.prksEffectivePersonRecord;
+            const render = window.prksRenderTabRoute;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeld = 0;
+            window.__prksRendered = 0;
+            window.__prksRelease = release;
+            window.prksEffectivePersonRecord = function () {
+                const args = arguments;
+                window.__prksHeld += 1;
+                if (window.__prksHeld > 1) return effective.apply(this, args);
+                return gate.then(() => effective.apply(this, args));
+            };
+            window.prksRenderTabRoute = function () {
+                const task = render.apply(this, arguments);
+                Promise.resolve(task).finally(() => { window.__prksRendered += 1; });
+                return task;
+            };
+        }""")
+        refusal = {'operation': 'SET_PERSON_GROUP_FIELD', 'entity_id': group}
+        page.evaluate('op => { void prksRepaintRefusedRename(op); }', refusal)
+        page.wait_for_function('() => window.__prksHeld === 1', timeout=30000)
+        page.evaluate('op => { void prksRepaintRefusedRename(op); }', refusal)
+        page.wait_for_function('() => window.__prksRendered === 1', timeout=30000)
+        page.evaluate('() => window.__prksRelease()')
+        page.wait_for_function('() => window.__prksRendered === 2', timeout=30000)
+
+        self.assertTrue(page.evaluate('() => prksGetFocusedTabContext().ui.personDetailEditing'),
+                        'the editor stays open')
+        self.assertEqual(page.locator('#pd-about').input_value(), 'Unsaved biography')
+
     def test_a_rename_taken_back_before_it_is_sent_leaves_no_intent(self):
         """A -> B -> A is not two changes, it is none -- and that can only be
         got right by measuring against the ACKNOWLEDGED name rather than the
