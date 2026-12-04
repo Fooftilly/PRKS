@@ -194,7 +194,7 @@ class FieldDecisionTests(MutationTestCase):
     def test_concurrent_writers_of_one_field_on_one_base(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work")
         for _ in range(3):
-            base = require(work_commands.metadata_state(self.db, self.ctx, work_id))["fields"]["title"]["revision"]
+            base = require(work_commands.detail(self.db, self.ctx, work_id))["field_revisions"]["title"]
             results = self.concurrently([
                 (lambda value=value, base=base: self.field(work_id, "title", value, base))
                 for value in ("A%d" % base, "B%d" % base, "C%d" % base, "D%d" % base)
@@ -206,7 +206,7 @@ class FieldDecisionTests(MutationTestCase):
             for _status, body in results:
                 if body["code"] == "REVISION_CONFLICT":
                     self.assertEqual(body["current_revision"], base + 1)
-        self.assertEqual(require(work_commands.metadata_state(self.db, self.ctx, work_id))["fields"]["title"]["revision"], 3)
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["field_revisions"]["title"], 3)
 
     def test_concurrent_writers_of_different_fields_never_block_each_other_out(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work")
@@ -473,7 +473,12 @@ class AnswerTests(WorksAnswerTestCase):
     """What the Work patches, opens and deletes answer and leave, spelled out."""
 
     def state(self, work_id: str) -> tuple[Any, Any]:
-        return (work_commands.metadata_state(self.db, self.ctx, work_id), work_commands.notes_state(self.db, self.ctx, work_id))
+        """The metadata state with each byte-limited revision from the Work detail, and the notes state."""
+        meta = work_commands.metadata_state(self.db, self.ctx, work_id)
+        if meta is not None:
+            revisions = require(work_commands.detail(self.db, self.ctx, work_id))["field_revisions"]
+            meta = {**meta, "fields": {**meta["fields"], **{f: {"revision": r} for f, r in revisions.items()}}}
+        return (meta, work_commands.notes_state(self.db, self.ctx, work_id))
 
     def test_opening_orders_recent(self) -> None:
         first = self.add("first", title="First")

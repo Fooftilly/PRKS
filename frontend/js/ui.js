@@ -4807,6 +4807,7 @@ function prksRetainWorkMetaEditAcrossRefresh(ctx, keep, saved) {
         ctx.ui.workMetaDraft = saved.draft;
         ctx.ui.workMetaBaseline = saved.baseline;
         ctx.ui.workMetaDraftWorkId = String(saved.workId);
+        ctx.ui.workMetaDetailBase = saved.detailBase || null;
         if (typeof saved.session === 'number' && Number.isFinite(saved.session)) {
             ctx.ui.workMetaEditSession = saved.session;
         }

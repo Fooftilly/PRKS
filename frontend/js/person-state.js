@@ -86,7 +86,11 @@
     function detailFromOp(op) {
         const row = catalogRowFromOp(op);
         if (!row) return null;
-        return Object.assign({}, row, { works: [], groups: row.groups || [] });
+        const revisions = typeof root.prksNewPersonFieldRevisions === 'function'
+            ? root.prksNewPersonFieldRevisions() : null;
+        return Object.assign({}, row, {
+            works: [], groups: row.groups || [], field_revisions: revisions,
+        });
     }
 
     async function createPersonDurably(fields) {
@@ -140,7 +144,7 @@
         /* Kept as a conflict, never dropped: it is the only trace of a Person
          * the user believes exists, and it must survive a reload. */
         terminal: data => ({ conflict: { code: String((data && data.code) || 'unknown') } }),
-        reconcile: data => root.prksOfflineReconcileCreatedPerson(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedPerson(data, op),
         failDependentsOnConflict: true,
     };
 

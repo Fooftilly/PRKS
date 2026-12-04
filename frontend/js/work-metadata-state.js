@@ -350,41 +350,75 @@
 
     const revision = v => Number.isSafeInteger(v) && v >= 0;
 
+    /* The projection carries every field but the byte-limited ones; the Work
+     * detail carries those, each value with its revision. */
+    const STATE_FIELDS = FIELDS.filter(field => !BYTE_LIMITED_FIELDS.has(field));
+
     function stateShape(value, workId) {
         if (!value || typeof value !== 'object' || typeof value.work_id !== 'string' ||
             (workId && value.work_id !== workId)) return false;
         const fields = value.fields;
         if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return false;
         const names = Object.keys(fields);
-        if (names.length !== FIELDS.length || !names.every(name => FIELD_SET.has(name))) return false;
+        if (names.length !== STATE_FIELDS.length || !STATE_FIELDS.every(name => names.includes(name))) {
+            return false;
+        }
         return names.every(name => {
             const entry = fields[name];
-            if (!entry || typeof entry !== 'object' || !revision(entry.revision)) return false;
-            // A byte-limited field carries a revision only; its value lives on
-            // the Work record. Anything else must carry both.
-            if (BYTE_LIMITED_FIELDS.has(name)) {
-                return !Object.prototype.hasOwnProperty.call(entry, 'value');
-            }
-            return isCanonicalWireValue(name, entry.value);
+            return !!entry && typeof entry === 'object' && revision(entry.revision) &&
+                isCanonicalWireValue(name, entry.value);
         });
     }
 
+    /** The revision a Work detail holds for a byte-limited field, or null. */
+    function detailRevision(work, field) {
+        const revisions = work && work.field_revisions;
+        const value = revisions && typeof revisions === 'object' ? revisions[field] : undefined;
+        return BYTE_LIMITED_FIELDS.has(field) && revision(value) ? value : null;
+    }
+
     /**
-     * The acknowledged base a save is measured against. For most fields the
-     * projection carries it; for a byte-limited one the Work record does.
+     * A Work detail with one field's acknowledged value. A byte-limited field
+     * takes its revision in the same write, so the pair never splits.
      */
+    function workFieldPatch(work, field, entityValue, revision_) {
+        const next = Object.assign({}, work, { [field]: entityValue });
+        if (BYTE_LIMITED_FIELDS.has(field)) {
+            const held = work && work.field_revisions && typeof work.field_revisions === 'object'
+                ? work.field_revisions : {};
+            next.field_revisions = Object.assign({}, held, { [field]: revision_ });
+        }
+        return next;
+    }
+
+    /**
+     * The acknowledged base a save is measured against. Small fields come
+     * from the projection; a byte-limited field comes from the Work detail,
+     * value and revision from the same read. A detail without the revision
+     * gives a null one, which the durable store refuses as a base.
+     */
+    /* An editor's base: the metadata state plus each byte-limited pair the
+     * Work held when editing opened. Pinned so a later Work read cannot
+     * rebase a draft the form never adopted. */
+    function pinDetailBase(state, work) {
+        if (!state || !state.fields) return state;
+        const fields = Object.assign({}, state.fields);
+        BYTE_LIMITED_FIELDS.forEach(field => {
+            fields[field] = { revision: detailRevision(work, field), value: canonical(work && work[field]) };
+        });
+        return Object.assign({}, state, { fields });
+    }
+
     function observedFields(state, work) {
         const out = {};
         if (!state || !state.fields) return out;
         FIELDS.forEach(field => {
             const entry = state.fields[field];
-            if (!entry) return;
-            out[field] = {
-                revision: entry.revision,
-                value: BYTE_LIMITED_FIELDS.has(field)
-                    ? canonical(work && work[field])
-                    : entry.value,
-            };
+            if (entry) {
+                out[field] = { revision: entry.revision, value: entry.value };
+            } else if (BYTE_LIMITED_FIELDS.has(field)) {
+                out[field] = { revision: detailRevision(work, field), value: canonical(work && work[field]) };
+            }
         });
         return out;
     }
@@ -482,18 +516,9 @@
         return changes;
     }
 
-    /**
-     * The metadata-state entry an acknowledgement produces.
-     *
-     * The projection shape is this module's business, so both the cached
-     * reconciliation and the live editor ask here rather than each deciding
-     * for itself -- otherwise the two could disagree about whether a field
-     * carries a value, and the validator would reject whichever wrote last.
-     */
+    /** The metadata-state entry an acknowledgement of a small field produces. */
     function metadataStateAckPatch(field, revision_, value) {
-        return BYTE_LIMITED_FIELDS.has(field)
-            ? { revision: revision_ }
-            : { value: canonical(value), revision: revision_ };
+        return { value: canonical(value), revision: revision_ };
     }
 
     /**
@@ -544,6 +569,7 @@
         } catch (_) {
             return { code: 'unavailable' };
         }
+        if (!observed.fields[field] || !revision(observed.fields[field].revision)) return { code: 'unavailable' };
         const changes = dirtyFields({ [field]: draftValue }, observed);
         if (!Object.prototype.hasOwnProperty.call(changes, field)) return { code: 'unchanged' };
         const tooLong = fieldLimitError(field, changes[field], label);
@@ -929,6 +955,9 @@
         prksWorkFieldUtf8Bytes: utf8Bytes,
         prksWorkFieldLimitError: fieldLimitError,
         prksObservedWorkFields: observedFields,
+        prksPinWorkDetailBase: pinDetailBase,
+        prksWorkDetailFieldRevision: detailRevision,
+        prksWorkFieldPatch: workFieldPatch,
         prksMetadataStateAckPatch: metadataStateAckPatch,
         prksEffectiveMetadataAck: effectiveAck,
         PRKS_WORK_SUMMARY_FIELDS: SUMMARY_FIELDS,

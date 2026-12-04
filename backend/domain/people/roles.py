@@ -461,8 +461,6 @@ def apply_role_operation(scope: LibraryScope, role: Role, operation: str, credit
         result.update(code="REVISION_CONFLICT", current_revision=revision,
                       current=_reported(existing), requested=_reported(desired))
         return 409, result
-    aliases_scope = persons.scope_id(role.person_id, "aliases")
-    aliases_before = revisions.read(scope, persons.SCOPE_TYPE, [aliases_scope])[aliases_scope]
     changed = existing != desired
     if changed:
         aliases = promoted_aliases(scope, role.person_id, desired) if desired else None
@@ -471,9 +469,6 @@ def apply_role_operation(scope: LibraryScope, role: Role, operation: str, credit
                   **_reported(desired))
     result["first_name"] = person["first_name"] or ""
     result["last_name"] = person["last_name"] or ""
-    aliases_after = revisions.read(scope, persons.SCOPE_TYPE, [aliases_scope])[aliases_scope]
-    if aliases_after != aliases_before:
-        result["aliases_revision"] = aliases_after
     return 200, result
 
 

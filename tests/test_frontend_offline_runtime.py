@@ -363,7 +363,7 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         reconcile = runtime[reconcile_at : runtime.index("\n        }\n", reconcile_at)]
         # Every profile field is in the People read model, so the People
         # snapshots are PATCHED -- precisely, because the new value is known.
-        for patched in ("'person'", "'person-metadata-state'", "PEOPLE_LIST_KEY"):
+        for patched in ("'person'", "field_revisions", "PEOPLE_LIST_KEY"):
             self.assertIn(patched, reconcile, patched)
         # Deletion is durable-first too, so it reconciles on acknowledgement
         # rather than invalidating at the click. The PROTECTION is unchanged and
@@ -925,13 +925,10 @@ class FrontendOfflineRuntimeTests(unittest.TestCase):
         reconcile = reconcile[: reconcile.index("\n        async function ")]
         self.assertIn("prksMarkWorkRoleDependenciesChanged(result.role_type)", reconcile)
         self.assertNotIn("prksMarkWorkRoleChanged(", reconcile)
-        self.assertIn("patchPersonAliasesRevision", reconcile,
-                      "credit promotion must refresh person-metadata-state")
-
-        create = runtime[runtime.index("async function reconcileCreatedWork(") :]
-        create = create[: create.index("\n        /* ----")]
-        self.assertIn("aliases_revisions", create)
-        self.assertIn("patchPersonAliasesRevision", create)
+        self.assertIn("markEntityChanged('person', result.person_id)", reconcile,
+                      "credit promotion re-reads the Person; its aliases value is unknown here")
+        self.assertNotIn("aliases_revision", runtime,
+                         "an aliases revision without its value would split the pair (#1640)")
 
         # ... and no role surface writes through the old direct-API path.
         ui = _read(os.path.join(_FRONTEND, "js", "ui.js"))

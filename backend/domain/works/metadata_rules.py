@@ -21,7 +21,8 @@ renders, so a pending Abstract reaches it through a DERIVATION rather than a
 copy. `abstract` and `author_text` are the BYTE_LIMITS fields: large enough
 that their bound is a storage concern rather than a display one, so they are
 measured in UTF-8 bytes, acknowledged without echoing the value back, and
-carried by the metadata-state projection as a revision alone (see BYTE_LIMITS). `status` decides which GROUP a Work occupies on
+left out of the metadata-state projection: the Work detail carries each value
+with its revision (see BYTE_LIMITS). `status` decides which GROUP a Work occupies on
 Progress, so a pending value moves a card between lists rather than rewriting
 text in it. `author_text` is the field whose stored value is not necessarily
 its displayed value: a linked Author outranks it, and a linked Editor stands in
@@ -85,7 +86,7 @@ MAX_SOURCE_URL_UTF8_BYTES = 64 * 1024
 # writing CJK.
 #
 # Membership of this registry is what makes a field byte-limited. Everything
-# downstream -- compact acknowledgements, revision-only metadata-state entries,
+# downstream -- compact acknowledgements, revisions on the Work detail,
 # bounded conflict previews -- is derived from it, so a second large field is a
 # registry entry rather than another special case threaded through five files.
 BYTE_LIMITS = {

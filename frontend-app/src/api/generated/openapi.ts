@@ -902,25 +902,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/persons/{person_id}/metadata-state": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                person_id: string;
-            };
-            cookie?: never;
-        };
-        /** A Person's field revisions */
-        get: operations["getPersonMetadataState"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/persons/{person_id}/profile-image": {
         parameters: {
             query?: never;
@@ -1866,7 +1847,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A Work's synchronized field revisions */
+        /** A Work's small synchronized fields */
         get: operations["getWorkMetadataState"];
         put?: never;
         post?: never;
@@ -4130,11 +4111,6 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** @description A field measured in bytes: its revision alone, never its value. */
-        MetadataFieldRevision: {
-            /** Revision */
-            revision: number;
-        };
         /** @description A small field: its revision and its current value. */
         MetadataFieldValue: {
             /** Revision */
@@ -4557,6 +4533,8 @@ export interface components {
             created_at: string;
             /** Death Date */
             death_date: string | null;
+            /** @description Each profile field's revision, read with the values. */
+            field_revisions: components["schemas"]["PersonFieldRevisions"];
             /** First Name */
             first_name: string | null;
             /** Groups */
@@ -4586,17 +4564,28 @@ export interface components {
             works: components["schemas"]["PersonWork"][];
         };
         PersonFieldRevisions: {
-            about: components["schemas"]["Revision"];
-            aliases: components["schemas"]["Revision"];
-            birth_date: components["schemas"]["Revision"];
-            death_date: components["schemas"]["Revision"];
-            first_name: components["schemas"]["Revision"];
-            image_url: components["schemas"]["Revision"];
-            last_name: components["schemas"]["Revision"];
-            link_iep: components["schemas"]["Revision"];
-            link_stanford_encyclopedia: components["schemas"]["Revision"];
-            link_wikipedia: components["schemas"]["Revision"];
-            links_other: components["schemas"]["Revision"];
+            /** About */
+            about: number;
+            /** Aliases */
+            aliases: number;
+            /** Birth Date */
+            birth_date: number;
+            /** Death Date */
+            death_date: number;
+            /** First Name */
+            first_name: number;
+            /** Image Url */
+            image_url: number;
+            /** Last Name */
+            last_name: number;
+            /** Link Iep */
+            link_iep: number;
+            /** Link Stanford Encyclopedia */
+            link_stanford_encyclopedia: number;
+            /** Link Wikipedia */
+            link_wikipedia: number;
+            /** Links Other */
+            links_other: number;
         };
         /** @description ``GET /api/person-groups``: a group with its counts. */
         PersonGroupCard: {
@@ -4776,12 +4765,6 @@ export interface components {
             plan_token: string;
             /** Target Person Id */
             target_person_id: string;
-        };
-        /** @description ``GET /api/persons/{id}/metadata-state``: field revisions only. */
-        PersonMetadataState: {
-            fields: components["schemas"]["PersonFieldRevisions"];
-            /** Person Id */
-            person_id: string;
         };
         /** @description The profile fields to change, and with ``group_ids`` the exact group set, together. */
         PersonPatch: {
@@ -6644,6 +6627,17 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        /** @description The revisions of the fields whose values only the Work detail carries. */
+        WorkByteLimitedRevisions: {
+            /** Abstract */
+            abstract: number;
+            /** Author Text */
+            author_text: number;
+            /** Source Url */
+            source_url: number;
+            /** Title */
+            title: number;
+        };
         WorkCreated: {
             /** Id */
             id: string;
@@ -6781,6 +6775,8 @@ export interface components {
             doi: string | null;
             /** Edition */
             edition: string | null;
+            /** @description Each byte-limited field's revision, read with the values above. */
+            field_revisions: components["schemas"]["WorkByteLimitedRevisions"];
             /** File Path */
             file_path: string;
             /** File Size Bytes */
@@ -6966,10 +6962,8 @@ export interface components {
             /** Target Work Id */
             target_work_id: string;
         };
-        /** @description Every synchronized field (``metadata_rules.SYNCED_FIELDS``), each one present. */
+        /** @description Every synchronized field but the byte-limited ones, which the Work detail carries. */
         WorkMetadataFields: {
-            abstract: components["schemas"]["MetadataFieldRevision"];
-            author_text: components["schemas"]["MetadataFieldRevision"];
             citation_style: components["schemas"]["MetadataFieldValue"];
             doc_type: components["schemas"]["MetadataFieldValue"];
             doi: components["schemas"]["MetadataFieldValue"];
@@ -6981,14 +6975,12 @@ export interface components {
             pages: components["schemas"]["MetadataFieldValue"];
             published_date: components["schemas"]["MetadataFieldValue"];
             publisher: components["schemas"]["MetadataFieldValue"];
-            source_url: components["schemas"]["MetadataFieldRevision"];
             status: components["schemas"]["MetadataFieldValue"];
             thumb_page: components["schemas"]["MetadataFieldValue"];
-            title: components["schemas"]["MetadataFieldRevision"];
             volume: components["schemas"]["MetadataFieldValue"];
             year: components["schemas"]["MetadataFieldValue"];
         };
-        /** @description ``GET /api/works/:id/metadata-state``: each synchronized field's revision. */
+        /** @description ``GET /api/works/:id/metadata-state``: each small synchronized field's value and revision. */
         WorkMetadataState: {
             fields: components["schemas"]["WorkMetadataFields"];
             /** Work Id */
@@ -7543,7 +7535,6 @@ export type MergeSides = components['schemas']['MergeSides'];
 export type MergeTags = components['schemas']['MergeTags'];
 export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
-export type MetadataFieldRevision = components['schemas']['MetadataFieldRevision'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
@@ -7581,7 +7572,6 @@ export type PersonMergePreview = components['schemas']['PersonMergePreview'];
 export type PersonMergePreviewRequest = components['schemas']['PersonMergePreviewRequest'];
 export type PersonMergeRefusal = components['schemas']['PersonMergeRefusal'];
 export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
-export type PersonMetadataState = components['schemas']['PersonMetadataState'];
 export type PersonPatch = components['schemas']['PersonPatch'];
 export type PersonWork = components['schemas']['PersonWork'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
@@ -7677,6 +7667,7 @@ export type TextRebuildQueued = components['schemas']['TextRebuildQueued'];
 export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
 export type Verdict = components['schemas']['Verdict'];
 export type WorkBrowseRow = components['schemas']['WorkBrowseRow'];
+export type WorkByteLimitedRevisions = components['schemas']['WorkByteLimitedRevisions'];
 export type WorkCreated = components['schemas']['WorkCreated'];
 export type WorkCreateRequest = components['schemas']['WorkCreateRequest'];
 export type WorkDetail = components['schemas']['WorkDetail'];
@@ -10603,54 +10594,6 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
-        };
-    };
-    getPersonMetadataState: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
-                "If-None-Match"?: string;
-            };
-            path: {
-                person_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The revisions only. */
-            200: {
-                headers: {
-                    /** @description Opaque representation token for conditional GETs. */
-                    ETag: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PersonMetadataState"];
-                };
-            };
-            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
-            304: {
-                headers: {
-                    /** @description Opaque representation token for conditional GETs. */
-                    ETag: string;
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
-            /** @description No Person with that id. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorEnvelope"];
-                };
-            };
-            503: components["responses"]["Unavailable"];
         };
     };
     getPersonProfileImage: {
@@ -13982,7 +13925,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Each synchronized field's revision, with the value of the small ones. */
+            /** @description Each synchronized field's value and revision, except the byte-limited ones: the Work detail carries those. */
             200: {
                 headers: {
                     /** @description Opaque representation token for conditional GETs. */

@@ -23,8 +23,7 @@ from typing import Any
 from backend.domain.people import role_rules as rules
 from backend.db.database import Isolation
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.people import lifecycle, persons, roles
-from backend.domain.works import revisions
+from backend.domain.people import lifecycle, roles
 from backend.sync.families import Environment, FamilyHandler, Result
 
 
@@ -68,15 +67,8 @@ class RoleFiling:
              prepared: dict[str, Any]) -> dict[str, Any]:
         del prepared
         wanted: list[dict[str, Any]] = fields["roles"]
-        if not wanted:
-            return {}
-        aliases = {pid: persons.scope_id(pid, "aliases")
-                   for pid in dict.fromkeys(role["person_id"] for role in wanted)}
-        before = revisions.read(scope, persons.SCOPE_TYPE, list(aliases.values()))
         roles.insert_initial_roles(scope, work_id, [
             roles.InitialRole(role["person_id"], role["role_type"], index, role["credit_name"])
             for index, role in enumerate(wanted)
         ], skip_invalid=True)
-        after = revisions.read(scope, persons.SCOPE_TYPE, list(aliases.values()))
-        advanced = {pid: after[key] for pid, key in aliases.items() if after[key] != before[key]}
-        return {"aliases_revisions": advanced} if advanced else {}
+        return {}

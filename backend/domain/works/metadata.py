@@ -223,16 +223,20 @@ def apply_field_operation(scope: LibraryScope, work_id: str, field: str, value: 
 
 
 def field_state(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
-    """``get_work_metadata_state``: every synchronized field's revision (and small value)."""
+    """``get_work_metadata_state``: every small synchronized field's revision and value."""
     row = target(scope, work_id, for_update=False)
     if row is None:
         return None
-    fields = sorted(rules.SYNCED_FIELDS)
+    fields = sorted(set(rules.SYNCED_FIELDS) - rules.BYTE_LIMITED_FIELDS)
     by_scope = revisions.read(scope, SCOPE_TYPE, [scope_id(work_id, field) for field in fields])
-    out: dict[str, Any] = {}
-    for field in fields:
-        entry: dict[str, Any] = {"revision": by_scope[scope_id(work_id, field)]}
-        if field not in rules.BYTE_LIMITED_FIELDS:
-            entry["value"] = rules.database_to_wire(field, stored_value(row, field))
-        out[field] = entry
-    return {"work_id": work_id, "fields": out}
+    return {"work_id": work_id, "fields": {
+        field: {"revision": by_scope[scope_id(work_id, field)],
+                "value": rules.database_to_wire(field, stored_value(row, field))}
+        for field in fields}}
+
+
+def byte_limited_revisions(scope: LibraryScope, work_id: str) -> dict[str, int]:
+    """Each byte-limited field's revision, read in the caller's snapshot with the Work's values."""
+    fields = sorted(rules.BYTE_LIMITED_FIELDS)
+    by_scope = revisions.read(scope, SCOPE_TYPE, [scope_id(work_id, field) for field in fields])
+    return {field: by_scope[scope_id(work_id, field)] for field in fields}

@@ -473,7 +473,7 @@ exactly one open-event path, because two would let online and offline opens
 diverge.
 
 The ACK carries `code`, `work_id`, `changed`, `effective_opened_at` and the
-compact `/api/recent` row (`db.recent_item_on_conn`), so reconciliation needs no
+compact `/api/recent` row (`recent_item` in `backend/sync/handlers/work_open.py`), so reconciliation needs no
 second request and the client never rebuilds server-derived author or file
 fields itself. `ENTITY_NOT_FOUND` is the only terminal outcome, and it is
 consumed rather than parked: "apply my open event to a Work that no longer
@@ -500,6 +500,11 @@ On acknowledgement the cached list is reconciled **in place** rather than
 dropped, so an open no longer costs Recent its offline availability. The
 `recent` domain generation is bumped before the read, so a `GET /api/recent`
 that began earlier cannot publish its pre-acknowledgement body over it.
+The ACK carries no revision, so it follows the shared ordering rule ("ACK
+ordering: one shared core"): a list whose row already shows this open or a
+later one is kept as it is; the row is written only into a list read before
+the operation; any other list is dropped for the next read, because it may
+hold a newer title or no row for a deleted Work.
 
 Only never-sent open events coalesce, per Work, keeping the latest instant. A
 SENT event is left alone: it may already be ledgered, and it does not need
@@ -557,12 +562,17 @@ the conflict carries `current_revision`, `current_value` and `requested_value`.
 Both are field-specific, so the UI can resolve one field without disturbing the
 others. No second GET is needed before retiring the operation.
 
-`GET /api/works/:id/metadata-state` returns every supported field's value and
-revision, cached as entity kind `work-metadata-state`. It is deliberately its
-own endpoint: revisions are synchronization bookkeeping, and putting them on
-the Work detail would make every consumer of a Work pay for them and re-cache
-on every change. Its ETag hashes the representation, so a value change, a
-same-length replacement and a revision-only change all move it.
+`GET /api/works/:id/metadata-state` returns the value and revision of every
+supported field except the byte-limited ones, cached as entity kind
+`work-metadata-state`. A byte-limited field's value is on the Work detail, so its
+revision is there too: `GET /api/works/:id` carries `field_revisions`, read in the
+same snapshot as the values. A value and a revision from two reads can pair an
+old value with a newer revision, and a save measured against that pair replaces
+another device's save (#1640). The editor pins each byte-limited pair once
+per edit session; a panel remount or same-route refresh keeps it. A later Work read does not move it under a draft: only this
+device's own acknowledgement, or a correction the form adopts, does. The metadata-state ETag hashes the
+representation, so a value change, a same-length replacement and a
+revision-only change all move it.
 
 **The ordinary online PATCH advances the same revisions.** Revisions record
 canonical history, not sync-endpoint history: if `PATCH /api/works/:id` could
@@ -693,12 +703,13 @@ expanding, so a megabyte Abstract costs nothing per render.
 
 Progress never re-truncates the excerpt by UTF-16 units.
 
-**Storage shape.** `abstract` is in `BYTE_LIMITED_FIELDS`, and the
-`metadata-state` projection carries its **revision only**. The Work record
-already holds the acknowledged value; echoing up to a megabyte into a second
-cached entity would double what the endpoint sends, what IndexedDB stores and
-what every re-read costs, for a value the client already has. The editor
-resolves that field's base from the Work.
+**Storage shape.** `abstract` is in `BYTE_LIMITED_FIELDS`, so the
+`metadata-state` projection leaves it out. The Work detail holds the
+acknowledged value and its revision (`field_revisions`); echoing up to a
+megabyte into a second cached entity would double what the endpoint sends, what
+IndexedDB stores and what every re-read costs. The editor takes that field's
+base from the Work detail, and an acknowledgement patches the value and the
+revision there in one write.
 
 **Conflicts.** The durable operation row bounds a structured result to 2 KB, so
 a byte-limited field reports `current_preview`, `current_bytes` and
@@ -941,7 +952,7 @@ is the entire mechanism, and everything else is derived from it:
 | Consequence | Why |
 | --- | --- |
 | The acknowledgement omits the value (`value_omitted: true`) | `sync_operations.result_json` has no retention policy; echoing the value back would make every edit a permanent second copy of it. The client reconstructs from its own immutable operation payload, so replay stays exact. |
-| `work-metadata-state` carries the revision alone | The Work record already has the value; duplicating it into a second cached projection would double what the endpoint sends, what IndexedDB stores and what every re-read costs. |
+| The Work detail carries the revision (`field_revisions`) | The Work detail already has the value, and a revision read apart from its value can pair an old value with a newer revision (#1640). |
 | A conflict reports `current_preview` + byte counts | The browser bounds a durable structured result to 2 KB. Two large values would mean the client could not store the conflict at all — see below. |
 | The durable store bounds the VALUE, not the JSON | Escaping doubles quotes and backslashes; measuring the encoded form would refuse a value exactly at the stated limit. The allowance is shape-scoped so it cannot smuggle an unbounded payload. |
 
@@ -1286,6 +1297,13 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   ACK patches the value); a value cached without one proves nothing. Live
   owners' values carry it in memory through patches.
 - A value that already shows the ACK needs no proof.
+- An ACK with no revision that places a row (a create, a Recent open) writes
+  it only into a list read before the operation. A list that already holds
+  the row keeps it as read; its read was later. A later list that lacks the
+  row may have seen the record deleted, so it is dropped. Tags, Person
+  catalogue rows, Folders, Positions, Concepts, Playlists, Person Groups and
+  Recent follow this rule (`placeCreatedRow`, `reconcileRecentOpen`). A
+  created Person's detail is written only where none is held.
 - Anything else is **unproven**: the disposable cache drops the value so the
   next read refetches it, and a live owner applies the ACK (the user's own
   change must not vanish) and re-reads, adopting the server's answer only if
@@ -1605,10 +1623,11 @@ through `person_metadata_rules.set_field_on_conn` so the Person
 `[person_id, "aliases"]` revision advances with the value — never a direct
 `UPDATE persons SET aliases=…` that would leave offline alias edits believing
 themselves current. Role revision and Person-aliases revision remain separate
-conflict scopes. Role and Work-create acknowledgements carry the resulting
-aliases revision(s) when promotion advanced them, and `reconcileWorkRole` /
-`reconcileCreatedWork` patch cached `person-metadata-state.fields.aliases`
-accordingly so the next offline aliases edit is measured against a current base.
+conflict scopes. The acknowledgement does not report the aliases revision:
+promotion changed the aliases value too, and the client cannot build that value.
+`reconcileWorkRole` and `reconcileCreatedWork` mark the cached Person changed
+instead. Until it is read again, its aliases keep the revision they were read
+at, so a stale aliases edit is refused as a conflict.
 
 `ADD_WORK_PERSON_ROLE` therefore carries `credit_name` — linking with a custom
 credit must not need two operations, which would briefly display the wrong name
@@ -1837,9 +1856,9 @@ Three values, and an editor that collapses any two of them is wrong in a way
 that only shows up later.
 
 * The **acknowledged base** is what the server last confirmed, with the
-  revision it carried. Values come from the cached `person` record; revisions
-  from `person-metadata-state`. For a Person who exists only as a pending
-  `CREATE_PERSON` it is the *construction payload* at revision 0.
+  revision it carried. Both come from the cached `person` detail, which carries
+  `field_revisions` beside the values (#1640). For a Person who exists only as a
+  pending `CREATE_PERSON` it is the *construction payload* at revision 0.
 * The **effective value** is that base overlaid with this device's
   unsynchronized intent. It is what every surface renders and what the editor
   is populated from.
@@ -1885,14 +1904,15 @@ way to discover it was overtaken, and it would overwrite the newer value
 believing itself current. A no-op write advances nothing, and NULL and `""` are
 the same state.
 
-`GET /api/persons/{id}/metadata-state` reports **revisions only**, unlike the
-Work equivalent. The Person detail the client already caches carries all eleven
-values and none of them is bounded, so echoing them here would make a second
-copy of the whole profile -- biography included -- in what the endpoint sends,
-what IndexedDB stores, and what every re-read costs. The acknowledgement omits
-the value for the same reason: the ledger has no retention policy, and a result
-the client cannot durably store is read as a failed sync and retried forever.
-The client holds the authoritative value in its own immutable payload.
+`GET /api/persons/{id}` carries `field_revisions`, read in the same snapshot as
+the values. There is no separate revisions read: a revision read apart from its
+value can pair an old value with a newer revision, and a save measured against
+that pair replaces another device's save (#1640). The acknowledgement omits the
+value: the ledger has no retention policy, and a result the client cannot
+durably store is read as a failed sync and retried forever. The client holds the
+authoritative value in its own immutable payload. `CREATE_PERSON` acknowledges
+with the Person's `field_revisions`, so the cached detail it writes is a full
+base.
 
 ### Composition with a Person created offline
 
@@ -1907,8 +1927,8 @@ unrelated change with it. Ordering comes from the generic dependency mechanism,
 with nothing private to this family.
 
 That Person's base revisions are all 0 -- known, not assumed, because the server
-has never heard of them. For every other Person, an absent `person-metadata-state`
-projection means the revisions are UNKNOWN, and the save is refused rather than
+has never heard of them. For every other Person, a cached detail without
+`field_revisions` means the revisions are UNKNOWN, and the save is refused rather than
 guessing 0: guessing would silently overwrite whatever another device wrote,
 which is the one thing a base revision exists to prevent.
 
@@ -1923,7 +1943,7 @@ source -- through `prksApplyPendingPersonNames`, hydrated alongside the other
 overlays so a card knows the pending name before it paints.
 
 On acknowledgement the reconciler PATCHES what holds the value (the `person`
-snapshot, the `person-metadata-state` projection, the People index) and
+snapshot, value and revision together, and the People index) and
 INVALIDATES the read models that merely display the name, and only when a
 displayed field changed. Those rows are keyed by Work rather than by Person, so
 there is no precise patch to make -- and reconciliation only ever runs while

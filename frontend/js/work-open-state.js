@@ -86,6 +86,14 @@
         return order(rows.filter(row => row.id !== item.id).concat([item]));
     }
 
+    /** True when `rows` already show the acknowledged open: Recent is a max-register. */
+    function showsOpen(rows, ack) {
+        const at = ack && ack.recent_item && ack.recent_item.last_opened_at;
+        if (!Array.isArray(rows) || typeof at !== 'string' || !at) return false;
+        return rows.some(row => !!row && row.id === ack.work_id &&
+            String(row.last_opened_at || '') >= at);
+    }
+
     /** Bounded display snapshot for a Work that Recent may not yet know. */
     function recentSnapshot(work, at) {
         if (!work || typeof work.id !== 'string') return null;
@@ -152,7 +160,7 @@
 
     const handler = {
         isResult, terminal,
-        reconcile: data => root.prksOfflineReconcileRecentOpen(data),
+        reconcile: (data, op) => root.prksOfflineReconcileRecentOpen(data, op),
     };
 
     Object.assign(root, {
@@ -161,6 +169,7 @@
         prksOrderRecentRows: order,
         prksEffectiveRecent: effectiveRecent,
         prksMergeRecentOpen: mergeRecentOpen,
+        prksRecentShowsOpen: showsOpen,
         prksRecentSnapshot: recentSnapshot,
         prksRecordWorkOpened: recordOpened,
         prksWorkOpenSyncHandler: handler,
