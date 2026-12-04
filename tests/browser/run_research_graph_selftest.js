@@ -131,9 +131,13 @@ function fakeCytoscape(opts) {
             return fakeCollection([]);
         },
         getElementById: function (id) {
-            const hit = nodes.find((n) => n.data.id === id);
+            const hit = nodes.find((n) => n.data.id === id) || edges.find((e) => e.data.id === id);
             if (!hit) return fakeCollection([]);
-            return fakeCollection([{ id: id }]);
+            const found = fakeCollection([{ id: id }]);
+            found.select = function () {
+                cy._selected = id;
+            };
+            return found;
         },
         animate: function () {},
         fit: function () {},
@@ -756,22 +760,55 @@ function makeCtx(tabId) {
     assertEq(rows, 'stale reload after leave returns false', leaveResult, false);
     assertEq(rows, 'stale reload does not replace left page', leaveHost.innerHTML, 'WORKS PAGE');
 
-    const earlyHost = makeGraphHost();
-    const earlyHeld = [];
-    fetchImpl = function () {
-        return new Promise(function (resolve) {
-            earlyHeld.push(resolve);
-        });
-    };
-    const earlyStart = g.renderResearchGraph(earlyHost, { focus: 'concept:C-1' });
-    const earlyRefresh = g.reloadGraph();
-    assertEq(rows, 'refresh before the first snapshot started a read', earlyHeld.length, 2);
-    earlyHeld[1](fixture);
-    assertEq(rows, 'refresh before the first snapshot paints', await earlyRefresh, true);
-    earlyHeld[0](fixture);
-    await earlyStart;
-    assertEq(rows, 'refresh before the first snapshot keeps the route focus', g.getSelectedGraphNodeId(), 'concept:C-1');
-    g.destroyResearchGraph(earlyHost);
+    async function untilHeld(list, count) {
+        for (let i = 0; i < 20 && list.length < count; i++) await Promise.resolve();
+    }
+
+    for (const refreshFails of [false, true]) {
+        const earlyHost = makeGraphHost();
+        const earlyHeld = [];
+        fetchImpl = function () {
+            return new Promise(function (resolve, reject) {
+                earlyHeld.push({ resolve: resolve, reject: reject });
+            });
+        };
+        const label = refreshFails ? 'failed refresh' : 'refresh';
+        const earlyStart = g.renderResearchGraph(earlyHost, { focus: 'concept:C-1' });
+        const earlyRefresh = g.reloadGraph();
+        assertEq(rows, label + ' waits for the first snapshot', earlyHeld.length, 1);
+        earlyHeld[0].resolve(fixture);
+        await earlyStart;
+        await untilHeld(earlyHeld, 2);
+        assertEq(rows, label + ' reads after the first snapshot', earlyHeld.length, 2);
+        if (refreshFails) earlyHeld[1].reject(new Error('network'));
+        else earlyHeld[1].resolve(fixture);
+        assertEq(rows, label + ' result', await earlyRefresh, !refreshFails);
+        const earlyCy = fakeElements[fakeElements.length - 1];
+        assertEq(rows, label + ' leaves a mounted graph', earlyCy.destroyed, false);
+        assertEq(rows, label + ' keeps the route focus', g.getSelectedGraphNodeId(), 'concept:C-1');
+        g.destroyResearchGraph(earlyHost);
+    }
+
+    const edgeId = 'argument_position:argument:A-1>position:P-1';
+    for (const edgeKept of [true, false]) {
+        const edgeHost = makeGraphHost();
+        fetchImpl = async function () {
+            return fixture;
+        };
+        await g.renderResearchGraph(edgeHost, {});
+        g.selectGraphEdge(edgeId);
+        fetchImpl = async function () {
+            if (edgeKept) return fixture;
+            return Object.assign({}, fixture, {
+                edges: fixture.edges.filter(function (e) { return e.id !== edgeId; }),
+            });
+        };
+        assertEq(rows, 'edge refresh ' + edgeKept + ' paints', await g.reloadGraph(), true);
+        const edgeCy = fakeElements[fakeElements.length - 1];
+        assertEq(rows, 'edge refresh ' + edgeKept + ' keeps the edge only when present', g.getSelectedGraphEdgeId(), edgeKept ? edgeId : '');
+        assertEq(rows, 'edge refresh ' + edgeKept + ' selects it on the new canvas', edgeCy._selected || '', edgeKept ? edgeId : '');
+        g.destroyResearchGraph(edgeHost);
+    }
 
     for (const next of ['work:W-1', '']) {
         const choiceHost = makeGraphHost();

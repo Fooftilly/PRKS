@@ -744,6 +744,7 @@
         let reloadGeneration = 0;
         /* A reload without a People choice keeps the one still in flight. */
         let requestedPeople = null;
+        let initialLoad = null;
         let graphRouteSignal = options.signal || null;
         let destroyed = false;
         let resizeFrame = 0;
@@ -1438,7 +1439,11 @@
             const focus = pendingFocus;
             pendingFocus = '';
             if (!focus) {
-                renderInspector();
+                if (selectedEdgeId && edgeById(snapshot, selectedEdgeId)) selectEdge(selectedEdgeId);
+                else {
+                    selectedEdgeId = '';
+                    renderInspector();
+                }
                 return;
             }
             const node = nodeById(snapshot, focus);
@@ -1532,6 +1537,8 @@
         }
 
         async function reloadGraph(nextPeople) {
+            // A reload that supersedes the first load and then fails would leave no graph.
+            if (initialLoad) await initialLoad.catch(function () {});
             if (destroyed || !liveDom) return false;
             const wantPeople = nextPeople !== undefined ? !!nextPeople
                 : requestedPeople !== null ? requestedPeople : includePeople;
@@ -1584,7 +1591,16 @@
             }
         }
 
-        async function start() {
+        function start() {
+            initialLoad = startOnce();
+            const settled = function () {
+                initialLoad = null;
+            };
+            initialLoad.then(settled, settled);
+            return initialLoad;
+        }
+
+        async function startOnce() {
             if (destroyed) return;
             const focus = String(options.focus || '');
             includePeople = peopleRequiredForFocus(focus);
