@@ -170,12 +170,12 @@ def build_distribution(root: Path, output: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="prks-classic-stage-", dir=output.parent) as temp:
         staged = Path(temp) / "frontend"
         shutil.copytree(frontend, staged)
-        (staged / "index.html").write_text(html, encoding="utf-8")
-        (staged / "sw.js").write_text(worker, encoding="utf-8")
+        (staged / "index.html").write_text(html, encoding="utf-8", newline="\n")
+        (staged / "sw.js").write_text(worker, encoding="utf-8", newline="\n")
         for url, text in bundles.items():
             path = staged / url.lstrip("/")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="\n")
         if any(not (staged / url.lstrip("/")).is_file() for url in bundles):
             raise ValueError("built frontend missing a required classic bundle")
         staged.rename(output)

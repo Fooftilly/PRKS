@@ -1,6 +1,15 @@
+# The Docker builder rebuilds the frontend and compares it with these files
+# byte for byte, so the checkout MUST keep the committed LF bytes on every OS.
+frontend/** text=auto eol=lf
+frontend-app/** text=auto eol=lf
+tools/** text=auto eol=lf
+*.png binary
+*.pdf binary
+*.wasm binary
+*.woff2 binary
+
 # GitHub collapses these in pull request diffs and leaves them out of the
-# language statistics. They change git nothing else: no diff, merge or
-# line-ending rule is set here.
+# language statistics.
 
 # Third-party files PRKS serves as they are (pinned in DEPENDENCY-MANIFEST.json).
 frontend/vendor/** linguist-vendored
