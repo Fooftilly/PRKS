@@ -40,7 +40,6 @@ import tempfile
 from typing import Callable, LiteralString, Optional, TypeVar
 
 from backend.db.database import Transaction
-from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle
@@ -138,8 +137,8 @@ def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, nati
     A mapping kept across a replacement loses the ranges the new document
     has no page for.
     """
-    asset = store.work_asset(scope, seen.work_id, lock=True)
-    if asset is None or asset.asset_id != seen.asset_id or asset.ingest_sha256 != seen.ingest_sha256:
+    asset = store.lock_asset(scope, seen)
+    if asset is None or asset.ingest_sha256 != seen.ingest_sha256:
         return False
     labels = store.read_labels(scope, asset.asset_id)
     if labels is not None and labels.native_current(asset):
@@ -182,8 +181,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, seen: State,
     row is not what ``seen`` read.
     """
     was, labels = seen
-    target = annotation_store.lock_for_rewrite(scope, was.work_id)
-    asset = None if target is None or target.asset_id != was.asset_id else store.read_asset(scope, was.asset_id)
+    asset = store.lock_asset(scope, was, rewrite=True)
     now = None if asset is None else store.read_labels(scope, was.asset_id)
     if (asset is None or now is None or asset.storage_locator != was.storage_locator
             or asset.content_sha256 != was.content_sha256 or now.revision != labels.revision

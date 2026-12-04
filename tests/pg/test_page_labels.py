@@ -12,6 +12,7 @@ write of the labeled copy, which runs between a pass's read and its commit.
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any, Callable, Optional
 from unittest import mock
 
@@ -393,6 +394,39 @@ class WriteTests(PageLabelTestCase):
         self.assertEqual(held(self.working(work_id)), ["", "1", "2", "3"])
         # The unlinearized copy was an intermediate of this write.
         self.assertEqual(len(self.claims()), 1)
+
+
+class MergedWorkTests(PageLabelTestCase):
+    def merged(self) -> tuple[str, str]:
+        """``(asset_id, work_id)``: a labelled Asset under the Work its own Work was merged into."""
+        source, target = self.add(pdf(4)), self.add(pdf(2), "other.pdf")
+        self.save(source, [ROMAN])
+        moved = self.asset(source)["id"]
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]}, str(uuid.uuid4()))
+        (kept,) = self.sql("SELECT m.primary_asset_id AS id FROM prks.works w JOIN prks.manifestations m"
+                           " ON m.id = w.primary_manifestation_id WHERE w.id = %s", (target,))
+        self.assertNotEqual(kept["id"], moved)
+        return moved, target
+
+    def test_a_write_queued_before_a_merge_reaches_the_asset_under_its_new_work(self) -> None:
+        moved, target = self.merged()
+
+        self.assertEqual(materialize.run(self.command, self.objects, moved), "written")
+        (row,) = self.sql("SELECT work_id, storage_locator FROM prks.assets WHERE id = %s", (moved,))
+        self.assertEqual(row["work_id"], target)
+        self.assertEqual(held(self.read(row["storage_locator"])), ["i", "ii", "iii", "iv"])
+        self.assertEqual(materialize.run(self.command, self.objects, moved), "current")
+
+    def test_a_merged_asset_reads_its_native_labels_again(self) -> None:
+        moved, _target = self.merged()
+        self.sql("UPDATE prks.asset_page_labels SET native_sha256 = repeat('0', 64) WHERE asset_id = %s", (moved,))
+
+        self.assertEqual(materialize.run(self.command, self.objects, moved), "written")
+        (row,) = self.sql("SELECT l.native_sha256 = a.ingest_sha256 AS current FROM prks.asset_page_labels l"
+                          " JOIN prks.assets a ON a.id = l.asset_id WHERE a.id = %s", (moved,))
+        self.assertTrue(row["current"])
 
 
 class ConcurrencyTests(PageLabelTestCase):
