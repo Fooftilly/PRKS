@@ -2641,6 +2641,17 @@ async function delayedAcknowledgement() {
         const work = (await cache.getEntity('work', 'W-D')).value;
         assert.deepEqual([work.title, work.field_revisions.title], ['Mine', 2]);
     }
+    /* An equal value at an older revision still takes the ACK revision. */
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+        const op = opNow();
+        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Mine', field_revisions: { title: 1 } });
+        assert.equal(await offline.reconcileWorkField(ack2, op), true);
+        const work = (await cache.getEntity('work', 'W-D')).value;
+        assert.deepEqual([work.title, work.field_revisions.title], ['Mine', 2]);
+    }
     {
         const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
         const offline = createPrksOfflineRuntime({ store: cache, window: null,

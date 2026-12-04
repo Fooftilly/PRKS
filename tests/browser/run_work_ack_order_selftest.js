@@ -222,6 +222,19 @@ async function parkedMetadataOwner() {
     assert.equal(reads, 1, 'neither needs a re-read');
     assert.deepEqual([behind.entity.title, behind.entity.field_revisions.title], ['Mine', 2],
         'an older pair takes the ACK value and revision together');
+    const same = ownerCtx(core.observe({ id: 'W', title: 'Mine', field_revisions: { title: 1 } },
+        readOrder.watermark()));
+    await later();
+    apply(same, ack, createdNow());
+    await flush();
+    assert.equal(reads, 1, 'an equal value at an older revision needs no re-read');
+    assert.deepEqual([same.entity.title, same.entity.field_revisions.title], ['Mine', 2],
+        'an equal value at an older revision takes the ACK revision');
+    const sameAhead = ownerCtx(core.observe({ id: 'W', title: 'Mine', field_revisions: { title: 3 } },
+        readOrder.watermark()));
+    apply(sameAhead, ack, createdNow());
+    await flush();
+    assert.equal(sameAhead.entity.field_revisions.title, 3, 'an older ACK never lowers the revision');
 }
 
 async function notesOwner() {

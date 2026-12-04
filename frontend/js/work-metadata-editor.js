@@ -472,6 +472,7 @@
     function applyFieldAck(ctx, ack, op, heldRevision) {
         const entity = toEntity(ack.field, ack.value);
         const painted = shownText(ack.value);
+        const pairedOnWork = heldRevision != null && root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field);
         return reconcileCore().applyOwnerAck({
             ackRevision: ack.server_revision,
             heldRevision,
@@ -482,7 +483,10 @@
                 return work && work.id === ack.work_id ? work : null;
             },
             set: value => ctx.setEntity('work', value),
-            agrees: work => work[ack.field] === entity,
+            /* A held revision is half of the pair: an equal value at an
+             * older revision still takes the ACK revision. */
+            agrees: work => work[ack.field] === entity && (!pairedOnWork ||
+                root.prksWorkDetailFieldRevision(work, ack.field) === ack.server_revision),
             patch: work => root.prksWorkFieldPatch(work, ack.field, entity, ack.server_revision),
             read: () => correctiveRead(ack.work_id),
             merge: (held, fresh) => root.prksWorkFieldPatch(held, ack.field, fresh[ack.field],
