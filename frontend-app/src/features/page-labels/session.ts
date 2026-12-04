@@ -30,7 +30,9 @@ export interface PageLabelsBridge {
 
 const states = new Map<string, PageLabelsState>()
 const watchers = new Map<string, Set<ShowPageLabels>>()
-const answers = new Map<string, number>()
+/** The newest read or published answer of each Work; an older read never shows. */
+const latest = new Map<string, number>()
+let sequence = 0
 let opener: OpenPageLabels | null = null
 
 function labelsOf(state: PageLabelsState | undefined): string[] | null {
@@ -44,19 +46,23 @@ function notify(workId: string): void {
 
 /** The Work's labels as PRKS now holds them: every watcher of it shows them. */
 export function publishPageLabels(state: PageLabelsState): void {
-  answers.set(state.work_id, (answers.get(state.work_id) ?? 0) + 1)
-  if (watchers.has(state.work_id)) states.set(state.work_id, state)
+  if (!watchers.has(state.work_id)) return
+  sequence += 1
+  latest.set(state.work_id, sequence)
+  states.set(state.work_id, state)
   notify(state.work_id)
 }
 
 async function refresh(workId: string): Promise<void> {
-  const asked = answers.get(workId) ?? 0
+  sequence += 1
+  const mine = sequence
+  latest.set(workId, mine)
   try {
     const state = await readPageLabels(workId)
-    // A save answered meanwhile holds newer labels than this read.
-    if ((answers.get(workId) ?? 0) === asked) publishPageLabels(state)
+    // A save or a later read holds newer labels than this read.
+    if (latest.get(workId) === mine) publishPageLabels(state)
   } catch {
-    if (!states.has(workId)) notify(workId)
+    if (latest.get(workId) === mine && !states.has(workId)) notify(workId)
   }
 }
 
@@ -71,7 +77,7 @@ export function watchPageLabels(workId: string, show: ShowPageLabels): () => voi
     if (set.size === 0 && watchers.get(workId) === set) {
       watchers.delete(workId)
       states.delete(workId)
-      answers.delete(workId)
+      latest.delete(workId)
     }
   }
 }
@@ -99,6 +105,6 @@ export function registerPageLabelsBridge(target: Window = window): void {
 export function resetPageLabelsForTest(): void {
   states.clear()
   watchers.clear()
-  answers.clear()
+  latest.clear()
   opener = null
 }

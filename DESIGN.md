@@ -968,9 +968,9 @@ The Page numbering dialog (`#page-labels-modal`) edits the page labels of one PD
 - A range is one bordered row: **From PDF page**, **Numbers** (a select of `1, 2, 3`, `i, ii, iii`, `I, II, III`, `a, b, c`, `A, B, C`, `Text only`), **Prefix** (**Text** for `Text only`), **Start at**, and **Remove**. A narrow dialog stacks the fields in two columns.
 - **Number from this page**, **Label only this page** and **Add range** are secondary buttons above the ranges. The first has the initial focus.
 - **Preview** lists what each range labels (`PDF pages 5 to 12: 1 to 8`). It changes with each edit and before a save.
-- A row error is inline under its row and disables Save. Labels on more than one page are a warning, not an error.
-- **Write the labels into the PDF file** is a checkbox. It is on by default.
-- Save is the one primary button. A refused save shows the reason inline and keeps the draft. A save that lost a race reads the current numbering and says so.
+- A row error is inline under its row and disables Save. A quick action keeps a row with an error as typed. Labels on more than one page are a warning, not an error.
+- Every save writes the labels into the stored PDF. The dialog states this in one secondary line. It MUST NOT offer a control to turn the write off.
+- Save is the one primary button. A refused save shows the reason inline and keeps the draft. A save that lost a race reads the current numbering and says so. A save without an answer reads the numbering and reports what PRKS holds.
 
 ### New File / Work creation
 

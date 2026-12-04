@@ -236,6 +236,8 @@ function PageField({
                     className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu"
                     role="menu"
                     aria-label={`Pages with the label ${draft.trim()}`}
+                    // Safari gives a clicked button no focus: the input's blur would close the menu before the click.
+                    onMouseDown={(event) => event.preventDefault()}
                     onKeyDown={(event) => {
                         isolate(event);
                         const items = Array.from(

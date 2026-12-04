@@ -30,7 +30,7 @@ export interface PageLabelsState {
   source: 'custom' | 'pdf' | 'none'
   ranges: PageLabelRange[]
   native_ranges: PageLabelRange[]
-  write_to_pdf: boolean
+  /** False while PRKS still writes the labels into the stored PDF. */
   pdf_current: boolean
 }
 
@@ -67,8 +67,7 @@ export function parsePageLabels(payload: unknown): PageLabelsState {
   const body = payload as Record<string, unknown>
   const source = body.source
   if (typeof body.work_id !== 'string' || (source !== 'custom' && source !== 'pdf' && source !== 'none')
-    || typeof body.document_version !== 'string' || typeof body.write_to_pdf !== 'boolean'
-    || typeof body.pdf_current !== 'boolean') throw invalid()
+    || typeof body.document_version !== 'string' || typeof body.pdf_current !== 'boolean') throw invalid()
   return {
     work_id: body.work_id,
     page_count: body.page_count == null ? null : whole(body.page_count, 0),
@@ -77,7 +76,6 @@ export function parsePageLabels(payload: unknown): PageLabelsState {
     source,
     ranges: ranges(body.ranges),
     native_ranges: ranges(body.native_ranges),
-    write_to_pdf: body.write_to_pdf,
     pdf_current: body.pdf_current,
   }
 }
@@ -97,7 +95,6 @@ export async function savePageLabels(
     base_revision: number
     base_document_version: string
     ranges: PageLabelRange[] | null
-    write_to_pdf: boolean
   },
 ): Promise<PageLabelsState> {
   return parsePageLabels(await prksCoordinatedMutation(path(workId), { method: 'PUT', body: JSON.stringify(save) }))

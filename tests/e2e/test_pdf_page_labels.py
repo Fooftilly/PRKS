@@ -146,7 +146,7 @@ class PdfPageLabelTests(unittest.TestCase):
             arg=dialog.element_handle(),
         )
         self.assertEqual(preview.all_inner_texts(), ["PDF page 1: no label", "PDF page 2: 1"])
-        self.assertTrue(dialog.locator("#page-labels-write").is_checked())
+        self.assertEqual(dialog.locator("input[type=checkbox]").count(), 0)
         dialog.locator("#page-labels-save-btn").click()
         dialog.wait_for(state="hidden")
 
@@ -157,7 +157,7 @@ class PdfPageLabelTests(unittest.TestCase):
         self._wait_box(viewer, "", "PDF 1 / 2")
 
         saved = page.evaluate(_STATE, work_id)
-        self.assertEqual((saved["source"], saved["revision"], saved["write_to_pdf"]), ("custom", 1, True))
+        self.assertEqual((saved["source"], saved["revision"]), ("custom", 1))
         self.assertEqual(saved["ranges"], [{"page_index": 1, "style": "decimal", "prefix": "", "first_number": 1}])
         # The job that writes the labels into the stored PDF finishes on its own.
         page.wait_for_function(

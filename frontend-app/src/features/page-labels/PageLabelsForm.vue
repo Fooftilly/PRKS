@@ -8,6 +8,7 @@
  * range. The editor never changes page order. A save carries the revision
  * and the document version the editor read, so a mapping that changed
  * elsewhere, or a replaced PDF, is read again instead of overwritten.
+ * PRKS writes every saved mapping into the stored PDF.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -36,6 +37,7 @@ import {
 import { publishPageLabels, setPageLabelsOpener, type PageLabelsOpening } from './session'
 
 const MODAL_ID = 'page-labels-modal'
+const STALE_NOTICE = 'The page numbering changed in another window. This is the current numbering. Make your change again.'
 const STYLE_ORDER: PageLabelStyle[] = ['decimal', 'roman_lower', 'roman_upper', 'alpha_lower', 'alpha_upper', 'none']
 
 interface EditorWindow {
@@ -51,7 +53,6 @@ const work = ref<{ id: string, title: string } | null>(null)
 const currentPage = ref(1)
 const state = ref<PageLabelsState | null>(null)
 const rows = ref<RangeRow[]>([])
-const writeToPdf = ref(true)
 const loading = ref(false)
 const loadError = ref('')
 const error = ref('')
@@ -63,7 +64,10 @@ let pending: { work: { id: string, title: string }, pageNumber: number } | null 
 const pageCount = computed(() => state.value?.page_count ?? 0)
 const here = computed(() => Math.min(Math.max(1, currentPage.value), Math.max(1, pageCount.value)))
 const errors = computed(() => rowErrors(rows.value, pageCount.value))
-const ranges = computed<PageLabelRange[] | null>(() => (errors.value.size ? null : rangesOf(rows.value)))
+const tooMany = computed(() => rows.value.length > MAX_RANGES)
+const ranges = computed<PageLabelRange[] | null>(() => (
+  errors.value.size || tooMany.value ? null : rangesOf(rows.value)
+))
 const labels = computed(() => (ranges.value ? pageLabels(ranges.value, pageCount.value) : null))
 const summaries = computed(() => (ranges.value ? rangeSummaries(ranges.value, pageCount.value) : []))
 const duplicates = computed(() => (labels.value ? duplicateLabels(labels.value) : []))
@@ -75,11 +79,12 @@ const full = computed(() => rows.value.length >= MAX_RANGES)
 function show(next: PageLabelsState): void {
   state.value = next
   rows.value = rowsOf(next.ranges)
-  writeToPdf.value = next.write_to_pdf
 }
 
+/** The valid rows become `next`; a row with an error stays as typed. */
 function setRanges(next: PageLabelRange[]): void {
-  rows.value = rowsOf(next)
+  const bad = errors.value
+  rows.value = [...rowsOf(next), ...rows.value.filter((row) => bad.has(row.key))]
 }
 
 function span(from: number, to: number): string {
@@ -143,7 +148,7 @@ function removeRow(key: number): void {
 }
 
 function resetToPdf(): void {
-  if (state.value) setRanges(state.value.native_ranges)
+  if (state.value) rows.value = rowsOf(state.value.native_ranges)
 }
 
 function removeAll(): void {
@@ -187,7 +192,6 @@ async function onSave(): Promise<void> {
       base_revision: held.revision,
       base_document_version: held.document_version,
       ranges: matchesNative.value ? null : next,
-      write_to_pdf: writeToPdf.value,
     })
     publishPageLabels(saved)
     if (mine === opening) {
@@ -200,14 +204,41 @@ async function onSave(): Promise<void> {
     if (code === 'PAGE_LABELS_STALE') {
       await load()
       if (mine !== opening) return
-      notice.value = 'The page numbering changed in another window. This is the current numbering. Make your change again.'
+      notice.value = STALE_NOTICE
+    } else if (failure instanceof PrksApiError) {
+      error.value = failure.message
     } else {
-      error.value = failure instanceof PrksApiError
-        ? failure.message
-        : `${PRKS_API_FALLBACK_ERROR} Nothing was saved.`
+      await afterUnansweredSave(target.id, held, next, mine)
     }
   } finally {
     if (mine === opening) busy.value = false
+  }
+}
+
+/** A save without an answer may be stored: what PRKS holds now decides what the editor says. */
+async function afterUnansweredSave(
+  workId: string,
+  held: PageLabelsState,
+  sent: PageLabelRange[],
+  mine: number,
+): Promise<void> {
+  let now: PageLabelsState
+  try {
+    now = await readPageLabels(workId)
+  } catch {
+    if (mine === opening) error.value = 'PRKS did not answer. Open the page numbering again to see what is saved.'
+    return
+  }
+  publishPageLabels(now)
+  if (mine !== opening) return
+  if (sameRanges(now.ranges, sent)) {
+    busy.value = false
+    runtime().closeModals?.()
+  } else if (now.revision === held.revision && now.document_version === held.document_version) {
+    error.value = `${PRKS_API_FALLBACK_ERROR} Nothing was saved.`
+  } else {
+    show(now)
+    notice.value = STALE_NOTICE
   }
 }
 
@@ -218,7 +249,6 @@ async function prepare(): Promise<void> {
   pending = null
   state.value = null
   rows.value = []
-  writeToPdf.value = true
   error.value = ''
   notice.value = ''
   busy.value = false
@@ -380,19 +410,17 @@ defineExpose({ openFor, prepare })
         >Remove all ranges</PrksButton>
       </div>
 
-      <label class="prks-page-labels__write" for="page-labels-write">
-        <input id="page-labels-write" v-model="writeToPdf" type="checkbox" :disabled="busy">
-        <span>
-          Write the labels into the PDF file
-          <span class="prks-page-labels__detail">
-            Other PDF readers then show the same page numbers. PRKS keeps the uploaded file unchanged.
-          </span>
-        </span>
-      </label>
+      <p class="prks-page-labels__detail" data-prks-role="page-labels-write">
+        PRKS writes the saved labels into the PDF file, so other PDF readers show the same page numbers.
+        The uploaded file stays unchanged.
+      </p>
       <PrksInlineMessage v-if="!state.pdf_current" data-prks-role="page-labels-pending">
         PRKS is still writing the last saved labels into the PDF file.
       </PrksInlineMessage>
 
+      <p v-if="tooMany" class="folder-field-error" role="alert" data-prks-role="page-labels-too-many">
+        A PDF has at most {{ MAX_RANGES }} ranges. Remove a range.
+      </p>
       <p id="page-labels-error" class="folder-field-error" :class="{ hidden: !error }" role="alert">{{ error }}</p>
       <PrksButton
         id="page-labels-save-btn"

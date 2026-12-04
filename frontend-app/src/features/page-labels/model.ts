@@ -103,6 +103,9 @@ export function rowsOf(ranges: readonly PageLabelRange[]): RangeRow[] {
   return inPageOrder(ranges).map(rowOf)
 }
 
+/** What the server refuses in a prefix: controls, line and paragraph separators, lone surrogates. */
+const UNSTORABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+
 function whole(text: string): number | null {
   return /^\d+$/.test(text.trim()) ? parseInt(text.trim(), 10) : null
 }
@@ -122,6 +125,8 @@ export function rowErrors(rows: readonly RangeRow[], pageCount: number): Map<num
       errors.set(row.key, `Enter a start number from 1 to ${MAX_FIRST_NUMBER}.`)
     } else if ([...row.prefix].length > MAX_PREFIX_CHARS) {
       errors.set(row.key, `A prefix has at most ${MAX_PREFIX_CHARS} characters.`)
+    } else if (UNSTORABLE.test(row.prefix)) {
+      errors.set(row.key, 'A prefix cannot hold line breaks or control characters.')
     }
     if (page != null && !starts.has(page)) starts.set(page, row.key)
   }
@@ -172,6 +177,7 @@ export function numberFrom(ranges: readonly PageLabelRange[], pageIndex: number)
 /**
  * `pageIndex` gets `text` as its whole label. The numbering before it goes
  * on at the next page as if this page did not count: an inserted plate.
+ * Without numbering before it, the next page stays without a label.
  */
 export function labelOnePage(
   ranges: readonly PageLabelRange[],
@@ -183,12 +189,14 @@ export function labelOnePage(
   const next = pageIndex + 1
   const out = without(ranges, pageIndex)
   out.push({ page_index: pageIndex, style: 'none', prefix: text, first_number: 1 })
-  if (before && next < pageCount && !ranges.some((range) => range.page_index === next)) {
-    out.push({
-      ...before,
-      page_index: next,
-      first_number: before.style === 'none' ? 1 : before.first_number + pageIndex - before.page_index,
-    })
+  if (next < pageCount && !ranges.some((range) => range.page_index === next)) {
+    out.push(before
+      ? {
+          ...before,
+          page_index: next,
+          first_number: before.style === 'none' ? 1 : before.first_number + pageIndex - before.page_index,
+        }
+      : { page_index: next, style: 'none', prefix: '', first_number: 1 })
   }
   return inPageOrder(out)
 }

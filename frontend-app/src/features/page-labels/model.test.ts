@@ -102,7 +102,16 @@ describe('quick actions', () => {
 
   it('labels the last page and a page with no numbering before it', () => {
     expect(pageLabels(labelOnePage([range(0, 'decimal')], 2, 'End', 3), 3)).toEqual(['1', '2', 'End'])
-    expect(labelOnePage([], 1, 'Map', 4)).toEqual([range(1, 'none', 'Map')])
+  })
+
+  it('labels one page of a PDF without labels and leaves the pages after it without one', () => {
+    expect(pageLabels(labelOnePage([], 1, 'Plate', 6), 6)).toEqual(['', 'Plate', '', '', '', ''])
+    expect(labelOnePage([], 3, 'End', 4)).toEqual([range(3, 'none', 'End')])
+  })
+
+  it('labels one page before the first range and leaves the pages between them without a label', () => {
+    expect(pageLabels(labelOnePage([range(4, 'decimal')], 1, 'Plate', 6), 6)).toEqual(['', 'Plate', '', '', '1', '2'])
+    expect(pageLabels(labelOnePage([range(2, 'decimal')], 1, 'Plate', 4), 4)).toEqual(['', 'Plate', '1', '2'])
   })
 })
 

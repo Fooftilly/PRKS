@@ -8,7 +8,7 @@ const BODY = { page_index: 1, style: 'decimal' as const, prefix: '', first_numbe
 function state(changes: Partial<PageLabelsState> = {}): PageLabelsState {
   return {
     work_id: WORK, page_count: 3, revision: 1, document_version: '0123456789abcdef', source: 'custom',
-    ranges: [BODY], native_ranges: [], write_to_pdf: true, pdf_current: true, ...changes,
+    ranges: [BODY], native_ranges: [], pdf_current: true, ...changes,
   }
 }
 
@@ -80,6 +80,42 @@ describe('page labels session', () => {
     release(new Response(JSON.stringify({ ...state(), asset_id: 'AS-1' }), { status: 200 }))
     await settle()
     expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
+  })
+
+  it('drops the read of a stopped watcher when the Work is watched again', async () => {
+    const releases: Array<(value: Response) => void> = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { releases.push(resolve) })))
+    const answer = (changes: Partial<PageLabelsState>): Response =>
+      new Response(JSON.stringify({ ...state(changes), asset_id: 'AS-1' }), { status: 200 })
+    const first: Array<string[] | null> = []
+    const stop = watchPageLabels(WORK, (labels) => first.push(labels))
+    stop()
+    const later: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => later.push(labels))
+    await settle()
+    releases[0](answer({ revision: 1 }))
+    await settle()
+    expect(later).toEqual([])
+    releases[1](answer({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }))
+    await settle()
+    expect(first).toEqual([])
+    expect(later).toEqual([['', 'i', 'ii']])
+  })
+
+  it('shows the newest of two reads of one Work, whichever answers last', async () => {
+    const releases: Array<(value: Response) => void> = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { releases.push(resolve) })))
+    const answer = (changes: Partial<PageLabelsState>): Response =>
+      new Response(JSON.stringify({ ...state(changes), asset_id: 'AS-1' }), { status: 200 })
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    watchPageLabels(WORK, () => {})
+    await settle()
+    releases[1](answer({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }))
+    await settle()
+    releases[0](answer({ revision: 1 }))
+    await settle()
+    expect(shown).toEqual([['', 'i', 'ii']])
   })
 
   it('stops a watcher and reads again for the next one', async () => {

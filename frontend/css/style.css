@@ -9112,9 +9112,7 @@ textarea[data-prks-autosize="1"] {
 .prks-page-labels__preview h4 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); }
 .prks-page-labels__preview ul { margin: 0 0 var(--space-xs); padding-left: 1.2em; max-height: 10rem; overflow: auto; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .prks-page-labels__duplicate { display: block; overflow-wrap: anywhere; }
-.form-pane .prks-page-labels__write { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-sm); align-items: start; margin: 0; font-size: var(--text-md); font-weight: 400; }
-.form-pane .prks-page-labels__write input { width: auto; margin: 0.2em 0 0; }
-.prks-page-labels__detail { display: block; color: var(--text-secondary); font-size: var(--text-sm); }
+.prks-page-labels__detail { display: block; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 @media (max-width: 640px) {
     .prks-page-labels__range { grid-template-columns: 1fr 1fr; }
     .prks-page-labels__remove { grid-column: 1 / -1; justify-self: start; }

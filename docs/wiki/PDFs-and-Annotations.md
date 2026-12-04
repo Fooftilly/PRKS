@@ -71,7 +71,7 @@ The preview shows the labels before you save. Two pages can have the same label.
 
 **Use the labels of the uploaded PDF** goes back to the labels the file had. **Remove all ranges** shows positions only.
 
-**Write the labels into the PDF file** is on by default. PRKS then writes the labels into the stored PDF in the background, so other PDF readers show the same numbers. PRKS keeps the uploaded file unchanged. A backup holds the numbering, and a restore brings it back.
+Each save writes the labels into the stored PDF in the background, so other PDF readers show the same numbers. PRKS keeps the uploaded file unchanged. A backup holds the numbering, and a restore brings it back.
 
 Page labels and page numbering need a connection to PRKS. Without one, the reader shows positions.
 

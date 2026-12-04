@@ -23,7 +23,6 @@ function state(changes: Record<string, unknown> = {}): Record<string, unknown> {
     source: 'none',
     ranges: [],
     native_ranges: [],
-    write_to_pdf: true,
     pdf_current: true,
     ...changes,
   }
@@ -85,6 +84,7 @@ beforeEach(() => {
   fetchMock = vi.fn(async () => {
     const next = answers.shift()
     if (!next) throw new Error('unexpected request')
+    if (next.status === 0) throw new TypeError('Failed to fetch')
     return new Response(JSON.stringify(next.body), { status: next.status })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -133,7 +133,7 @@ describe('PageLabelsForm', () => {
     answers.push({ status: 200, body: saved })
     await click('page-labels-save-btn')
     const put = fetchMock.mock.calls.map((_call, index) => request(index)).find((call) => call.method === 'PUT')
-    expect(put?.body).toEqual({ base_revision: 0, base_document_version: DOCUMENT, ranges: [BODY], write_to_pdf: true })
+    expect(put?.body).toEqual({ base_revision: 0, base_document_version: DOCUMENT, ranges: [BODY] })
     expect(closeModals).toHaveBeenCalledTimes(1)
     expect(shown.at(-1)).toEqual(['', '', '', '', '1', '2', '3', '4'])
     stop()
@@ -152,7 +152,7 @@ describe('PageLabelsForm', () => {
     expect(preview()).toEqual(['PDF pages 1 to 4: i to iv', 'PDF pages 5 to 8: 1 to 4'])
     answers.push({ status: 200, body: state({ source: 'custom', revision: 4, ranges: [ROMAN, BODY] }) })
     await click('page-labels-save-btn')
-    expect(request(1).body).toEqual({ base_revision: 3, base_document_version: DOCUMENT, ranges: [ROMAN, BODY], write_to_pdf: true })
+    expect(request(1).body).toEqual({ base_revision: 3, base_document_version: DOCUMENT, ranges: [ROMAN, BODY] })
   })
 
   it('labels one page and resumes the numbering', async () => {
@@ -190,18 +190,69 @@ describe('PageLabelsForm', () => {
     expect(rangePages()).toEqual(['1'])
     answers.push({ status: 200, body: state({ source: 'pdf', revision: 3, ranges: [ROMAN], native_ranges: [ROMAN] }) })
     await click('page-labels-save-btn')
-    expect(request(1).body).toEqual({ base_revision: 2, base_document_version: DOCUMENT, ranges: null, write_to_pdf: true })
+    expect(request(1).body).toEqual({ base_revision: 2, base_document_version: DOCUMENT, ranges: null })
   })
 
-  it('removes every range and can keep the labels out of the PDF file', async () => {
+  it('removes every range and offers no way to keep the labels out of the PDF file', async () => {
     await open(state({ source: 'pdf', revision: 1, ranges: [ROMAN], native_ranges: [ROMAN] }))
     await click('page-labels-clear-btn')
-    const write = byId<HTMLInputElement>('page-labels-write')
-    write.checked = false
-    write.dispatchEvent(new Event('change', { bubbles: true }))
-    answers.push({ status: 200, body: state({ source: 'custom', revision: 2, native_ranges: [ROMAN], write_to_pdf: false }) })
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull()
+    expect(document.querySelector('[data-prks-role="page-labels-write"]')!.textContent)
+      .toContain('PRKS writes the saved labels into the PDF file')
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 2, native_ranges: [ROMAN] }) })
     await click('page-labels-save-btn')
-    expect(request(1).body).toEqual({ base_revision: 1, base_document_version: DOCUMENT, ranges: [], write_to_pdf: false })
+    expect(request(1).body).toEqual({ base_revision: 1, base_document_version: DOCUMENT, ranges: [] })
+  })
+
+  it('keeps a row with an error when a quick action changes the ranges', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [ROMAN, { ...BODY, prefix: 'A-' }] }))
+    const second = document.querySelectorAll('[data-prks-role="page-labels-ranges"] > li')[1]
+    type(second.querySelector('input')!, '99')
+    await flush()
+    await click('page-labels-number-here-btn')
+    expect(rangePages()).toEqual(['1', '5', '99'])
+    const kept = document.querySelectorAll('[data-prks-role="page-labels-ranges"] > li')[2]
+    expect((kept.querySelectorAll('input')[1] as HTMLInputElement).value).toBe('A-')
+    expect(byId<HTMLButtonElement>('page-labels-save-btn').disabled).toBe(true)
+  })
+
+  it('refuses a prefix PRKS cannot store', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [ROMAN] }))
+    const row = document.querySelector('[data-prks-role="page-labels-ranges"] > li')!
+    type(row.querySelectorAll('input')[1], 'A\u2028B')
+    await flush()
+    expect(row.querySelector('[role="alert"]')!.textContent).toBe('A prefix cannot hold line breaks or control characters.')
+    expect(byId<HTMLButtonElement>('page-labels-save-btn').disabled).toBe(true)
+  })
+
+  it('closes when a save without an answer was stored', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 0, body: null })
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 1, ranges: [BODY], pdf_current: false }) })
+    await click('page-labels-save-btn')
+    expect(closeModals).toHaveBeenCalledTimes(1)
+  })
+
+  it('says nothing was saved when a save without an answer was not stored', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 0, body: null })
+    answers.push({ status: 200, body: state() })
+    await click('page-labels-save-btn')
+    expect(closeModals).not.toHaveBeenCalled()
+    expect(byId('page-labels-error').textContent).toContain('Nothing was saved.')
+    expect(rangePages()).toEqual(['5'])
+  })
+
+  it('does not claim an outcome when PRKS answers neither the save nor the read', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 0, body: null })
+    answers.push({ status: 0, body: null })
+    await click('page-labels-save-btn')
+    expect(byId('page-labels-error').textContent).toBe('PRKS did not answer. Open the page numbering again to see what is saved.')
+    expect(rangePages()).toEqual(['5'])
   })
 
   it('reads the mapping again when it changed elsewhere', async () => {
