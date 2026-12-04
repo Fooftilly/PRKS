@@ -823,7 +823,8 @@
                     ? (superseded(result.server_revision, heldRevision) ? 'superseded' : 'apply')
                     : reconcileCore.planAck({
                         ackRevision: result.server_revision,
-                        agrees: work[result.field] === entityValue,
+                        /* A byte-limited value without its revision is half a pair. */
+                        agrees: !onDetail && work[result.field] === entityValue,
                         observedOrder: readOrderOf(snapshots[0]),
                         operationOrder: operationOrderOf(op),
                     });

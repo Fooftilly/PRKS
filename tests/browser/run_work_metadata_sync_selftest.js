@@ -2686,7 +2686,8 @@ async function delayedAcknowledgement() {
         await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Mine' });
         await cache.putList('works-browse:index', [{ id: 'W-D', title: 'Mine' }], '');
         assert.equal(await offline.reconcileWorkField(ack2, op), true);
-        assert.equal((await cache.getEntity('work', 'W-D')).value.title, 'Mine', 'a Work that shows the ACK is kept');
+        assert.equal(await cache.getEntity('work', 'W-D'), null,
+            'a Work that shows the ACK value without its revision is dropped for a reread');
         assert.equal((await cache.getList('works-browse:index')).value[0].title, 'Mine');
     }
 }
