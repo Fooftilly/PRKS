@@ -76,6 +76,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         low, high = sorted((first, second))
         self.sql("INSERT INTO prks.duplicate_decisions (library_id, entity_type, low_id, high_id, decision) "
                  "VALUES (%s, 'work', %s, %s, 'not_duplicate')", (self.actor.library_id, low, high))
+        self.sql("INSERT INTO prks.work_imports (library_id, user_id, import_key, request_sha256, created) "
+                 "VALUES (%s, %s, %s, %s, %s)", (self.actor.library_id, self.actor.user_id, str(uuid.uuid4()),
+                                                 "0" * 64, f'[{{"number": 1, "work_id": "{second}"}}]'))
         gone = self.create(self.put(b"%PDF deleted"))
         work_commands.delete(lib.database, current_context(), gone)  # its object is claimed for cleanup
         self.sql("INSERT INTO prks.sync_work_lifecycle (library_id, work_id, state) VALUES (%s, %s, 'deleted')",

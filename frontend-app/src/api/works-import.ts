@@ -73,10 +73,19 @@ export function readImportConflicts(payload: unknown): ImportConflict[] | null {
   return conflicts
 }
 
-export async function importWorks(format: ImportFormat, text: string, entries: readonly number[]): Promise<ImportResult> {
+/**
+ * `importKey` names this import. Sent again with the same file and entries,
+ * it answers the first import's Works and creates nothing.
+ */
+export async function importWorks(
+  format: ImportFormat,
+  text: string,
+  entries: readonly number[],
+  importKey: string,
+): Promise<ImportResult> {
   return parseImportResult(await prksApiRequest('/api/works/import', {
     method: 'POST',
-    body: JSON.stringify({ format, text, entries }),
+    body: JSON.stringify({ format, text, entries, import_key: importKey }),
     readError: readImportConflicts,
   }))
 }

@@ -48,7 +48,7 @@ from backend.api_contract.errors import NotPortedEnvelope
 from backend.api_contract.operation import Operation, Param, Reply, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.works_import import (
-    ImportDuplicateRefusal,
+    ImportConflictRefusal,
     ImportPreview,
     ImportPreviewRequest,
     ImportRequest,
@@ -702,13 +702,15 @@ ROUTES = (
     route("POST", COLLECTION + "/import", import_works, contract=Operation(
         "importWorks", "Create the chosen entries of a BibTeX or RIS file as Works", _TAG,
         {200: ok(ImportResult, "Created and filed in Uncategorized."),
-         400: error("Not an object, an unknown format, no entry chosen, or a chosen entry that failed "
-                    "to parse or is not in the file. Nothing was created."),
+         400: error("Not an object, an unknown format, no entry chosen, a chosen entry that failed "
+                    "to parse or is not in the file, or no import key. Nothing was created."),
          409: error("A chosen entry matches a Work of this Library or another chosen entry "
-                    "(IMPORT_DUPLICATE). Nothing was created.", ImportDuplicateRefusal),
+                    "(IMPORT_DUPLICATE), or the import key was used for another file or choice "
+                    "(IMPORT_KEY_REUSED). Nothing was created.", ImportConflictRefusal),
          413: error("The file is too large or holds too many entries.")},
         request=body(ImportRequest),
-        description="The file is read again; the chosen entries are created in one transaction.")),
+        description="The file is read again; the chosen entries are created in one transaction. "
+                    "A repeated import key answers the first import's Works.")),
     route("POST", COLLECTION + "/lookup", lookup, contract=Operation(
         "lookupWorkMetadata", "Look up a DOI at Crossref or an ISBN at Open Library", _TAG,
         {200: ok(LookupResult, "The record as Work fields, for the person to review. Nothing was saved."),
