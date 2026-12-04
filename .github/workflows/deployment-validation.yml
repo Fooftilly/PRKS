@@ -5,7 +5,8 @@ name: Deployment validation
 # the base commit's scripts/ci/deploy_scope.py and fails closed: any doubt
 # runs both jobs. "Deployment validation gate" is the one required check and
 # reports success only after both jobs pass, or after both skip on a verified
-# irrelevant change. Master runs both nightly from master-ci.yml.
+# irrelevant change. A change of the image Python series also upgrades a
+# Library from the base image. Master runs both nightly from master-ci.yml.
 on:
   pull_request:
     branches:
@@ -80,6 +81,26 @@ jobs:
       - name: Start production image and validate application API
         shell: bash
         run: bash scripts/ci/runtime_smoke.sh prks-ci-runtime-smoke:latest
+
+      # A Python migration must keep the Libraries of the image it replaces.
+      - name: Upgrade a Library from the base image when the Python series changes
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No valid pull request base."; exit 1; }
+          git fetch --no-tags --quiet --depth=1 origin "$BASE"
+          series="$(python3 -I scripts/ci/deploy_scope.py --base "$BASE" --python-series)"
+          if [[ "$series" == "same" ]]; then
+            echo "The image Python series is unchanged; no upgrade check."
+            exit 0
+          fi
+          base_tree="$RUNNER_TEMP/prks-base-image"
+          git worktree add --quiet --detach "$base_tree" "$BASE"
+          docker build --tag prks-ci-base:latest "$base_tree"
+          bash scripts/release/upgrade_check.sh prks-ci-base:latest prks-ci-runtime-smoke:latest
 
   compose:
     name: PostgreSQL Compose acceptance

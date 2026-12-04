@@ -112,6 +112,38 @@ and licensing notices; do not suppress the build-consistency checks.
 This is a maintainer-only operation, never part of application startup or
 a blanket automatic write to untrusted pull-request branches.
 
+## Python version migration
+
+PRKS supports one Python series at a time. CI does not test the old and the
+new series side by side. Support for two series at once is out of scope until
+a deployment needs it.
+
+A Python version migration MUST change these pins in one pull request:
+
+- `python_min_version` in `dependency-inventory.json`;
+- every `FROM python:` stage in the `Dockerfile`;
+- every `python-version` in `.github/workflows/`;
+- `target-version` in `ruff.toml` and `pythonVersion` in both Pyright
+  configurations;
+- `--python-version` in `scripts/lock_runtime_requirements.py`, and a fresh
+  `requirements-lock.txt` from it;
+- each pin in `requirements.txt` and `requirements-dev.txt` that has no wheel
+  for the new series;
+- the Python version in `README.md`, `AGENTS.md` and Getting Started.
+
+The dependency gate and its tests fail while the pins disagree.
+
+The migration MUST pass full CI on the new series. Its workflow edits make the
+E2E gate run the complete suite, and its `Dockerfile` edit runs the full
+packaged suite. The Deployment validation gate builds the new image, then runs
+the runtime smoke with a backup and restore round trip and the PostgreSQL
+Compose acceptance: migrations, restarts, a migrate killed mid-bump, stale
+database copies and a recreated volume. When the image Python series changes,
+it also upgrades a Library from the base image to the new image. The release
+workflow repeats that upgrade from the latest published release.
+
+Existing Libraries MUST keep working after the migration.
+
 ## Update discipline
 
 A dependency update is complete only when:

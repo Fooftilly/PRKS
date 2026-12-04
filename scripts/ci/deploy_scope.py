@@ -18,9 +18,15 @@ both paths are checked.
 The workflow runs this file from the pull request base, never from the pull
 request itself: a pull request cannot narrow its own scope.
 
+With ``--python-series`` it prints ``changed`` or ``same`` instead: whether
+the Python series of the image stages differs between the base and HEAD. A
+change is a Python migration, and the workflow then upgrades a Library from
+the base image to the new one.
+
 Usage::
 
     python scripts/ci/deploy_scope.py --base <40-hex event base SHA>
+    python scripts/ci/deploy_scope.py --base <40-hex event base SHA> --python-series
 """
 
 from __future__ import annotations
@@ -53,11 +59,13 @@ DEPLOYMENT_FILES = frozenset({
     "scripts/ci/runtime_smoke.sh",
     "scripts/ci/docs_only.py",
     "scripts/ci/test_postgres_compose.sh",
+    "scripts/release/upgrade_check.sh",
 })
 DEPLOYMENT_DIRS = ("docker/",)
 _UNBOUNDED = frozenset("*?[$")
 _ESCAPE_DIRECTIVE = re.compile(r"#\s*escape\s*=", re.IGNORECASE)
 _SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
+_PYTHON_FROM = re.compile(r"(?im)^\s*FROM\s+(?:--\S+\s+)*python:(\d+)\.(\d+)")
 
 
 def _is_plain_relative(path: str) -> bool:
@@ -195,10 +203,10 @@ def changed_paths(root: Path, base: str) -> tuple[str, ...] | None:
     return tuple(paths)
 
 
-def head_dockerfile(root: Path) -> str | None:
+def dockerfile_at(root: Path, rev: str) -> str | None:
     try:
-        result = subprocess.run(  # nosec B603,B607 - fixed git argv
-            ["git", "show", "HEAD:Dockerfile"], cwd=root, capture_output=True, check=False)
+        result = subprocess.run(  # nosec B603,B607 - fixed git argv, validated revision
+            ["git", "show", f"{rev}:Dockerfile"], cwd=root, capture_output=True, check=False)
     except OSError:
         return None
     if result.returncode:
@@ -213,7 +221,7 @@ def decide(root: Path, base: str) -> tuple[str, str]:
     """``run`` or ``skip``, and why."""
     if not _SHA.fullmatch(base):
         return "run", "no valid pull request base"
-    dockerfile = head_dockerfile(root)
+    dockerfile = dockerfile_at(root, "HEAD")
     if dockerfile is None:
         return "run", "Dockerfile unreadable at HEAD"
     try:
@@ -230,11 +238,38 @@ def decide(root: Path, base: str) -> tuple[str, str]:
     return "skip", f"none of {len(paths)} changed path(s) reaches the image or the deployment files"
 
 
+def python_series(root: Path, base: str) -> tuple[str, str]:
+    """``changed`` or ``same``: the Python series of the image stages at ``base`` and HEAD.
+
+    Any doubt prints ``changed``, which runs the upgrade from the base image.
+    """
+    if not _SHA.fullmatch(base):
+        return "changed", "no valid pull request base"
+    before, after = dockerfile_at(root, base), dockerfile_at(root, "HEAD")
+    if before is None or after is None:
+        return "changed", "Dockerfile unreadable at the base or HEAD"
+    old, new = _python_stages(before), _python_stages(after)
+    if not old or old != new:
+        return "changed", f"image Python {_series(old)} -> {_series(new)}"
+    return "same", f"image Python stays {_series(new)}"
+
+
+def _python_stages(dockerfile: str) -> tuple[str, ...]:
+    return tuple(f"{major}.{minor}" for major, minor in _PYTHON_FROM.findall(dockerfile))
+
+
+def _series(stages: tuple[str, ...]) -> str:
+    return ", ".join(stages) or "none"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
+    parser.add_argument("--python-series", action="store_true",
+                        help="print changed or same for the image Python series instead")
     args = parser.parse_args(argv)
-    decision, reason = decide(Path.cwd(), args.base)
+    check = python_series if args.python_series else decide
+    decision, reason = check(Path.cwd(), args.base)
     print(reason, file=sys.stderr)
     print(decision)
     return 0

@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import deploy_scope
-from scripts.ci.deploy_scope import Unbounded, decide, image_sources
+from scripts.ci.deploy_scope import Unbounded, decide, image_sources, python_series
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/deployment-validation.yml"
@@ -212,6 +212,29 @@ class DecideTests(unittest.TestCase):
             deploy_scope.subprocess.run = real  # type: ignore[assignment]
 
 
+    def _series(self) -> str:
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "--allow-empty", "-m", "change")
+        return python_series(self.root, self.base)[0]
+
+    def test_a_digest_or_patch_bump_keeps_the_python_series(self):
+        self._write("Dockerfile", DOCKERFILE.replace("python:3.14-slim", "python:3.14.9-slim@sha256:" + "a" * 64))
+        self.assertEqual(self._series(), "same")
+
+    def test_a_new_python_series_in_any_stage_is_a_migration(self):
+        for old, new in (("python:3.14-slim AS builder", "python:3.15-slim AS builder"),
+                         ("python:3.14-slim\nCOPY --chown", "python:3.15-slim\nCOPY --chown")):
+            with self.subTest(new=new):
+                self._write("Dockerfile", DOCKERFILE.replace(old, new))
+                self.assertEqual(self._series(), "changed")
+
+    def test_python_series_doubt_counts_as_a_change(self):
+        self.assertEqual(python_series(self.root, "not-a-sha")[0], "changed")
+        (self.root / "Dockerfile").unlink()
+        self.assertEqual(self._series(), "changed")
+        self._write("Dockerfile", "FROM debian:trixie-slim\nCOPY app.py ./\n")
+        self.assertEqual(self._series(), "changed")
+
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.text = WORKFLOW.read_text(encoding="utf-8")
@@ -243,6 +266,16 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(self.jobs[job]["needs"], "scope")
                 self.assertEqual(self.jobs[job]["if"], "needs.scope.outputs.run == 'true'")
         self.assertIn("bash scripts/ci/test_postgres_compose.sh", self.text)
+
+    def test_a_python_series_change_upgrades_a_library_from_the_base_image(self):
+        step = next(s for s in self.jobs["runtime"]["steps"] if s["name"].startswith("Upgrade a Library"))
+        self.assertEqual(step["if"], "github.event_name == 'pull_request'")
+        script = step["run"]
+        self.assertIn('python3 -I scripts/ci/deploy_scope.py --base "$BASE" --python-series', script)
+        self.assertIn('if [[ "$series" == "same" ]]; then', script)
+        self.assertIn("bash scripts/release/upgrade_check.sh prks-ci-base:latest prks-ci-runtime-smoke:latest",
+                      script)
+        self.assertIn("scripts/release/upgrade_check.sh", deploy_scope.DEPLOYMENT_FILES)
 
     def test_the_gate_reports_after_every_outcome_and_passes_only_on_proof(self):
         gate = self.jobs["gate"]
