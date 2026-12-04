@@ -167,6 +167,7 @@
         const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
         const still = () => typeof root.prksWorkMetaSessionStill !== 'function' ||
             root.prksWorkMetaSessionStill(ctx, state.workId, session);
+        let resolvedElsewhere = false;
         try {
             if (!apply) {
                 /* "Use server" is a decision to adopt a source this device
@@ -186,13 +187,13 @@
             try {
                 await root.prksSync.store.resolveConflict(op.op_id, apply);
             } catch (error) {
-                // Another tab resolved it first.
                 if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
+                resolvedElsewhere = true;
             }
             root.prksSync.changed();
             if (still() && live(ctx, state)) {
                 state.error = null;
-                if (apply) {
+                if (apply && !resolvedElsewhere) {
                     /* The replacement operation was created against the
                      * revision the server reported, so the editor's base has
                      * to move there too -- BOTH halves. The replacement is
@@ -218,9 +219,12 @@
          * source. If it cannot be read -- offline, say -- the base stays
          * null and the editor stays explicitly unavailable rather than
          * falling back to the stale pre-conflict Work. A session that ended
-         * during the resolution must not adopt that re-read. */
-        if (!apply && still() && live(ctx, state)) {
-            const settled = await readBase(ctx, state, { adopt: true, still: still, resolved: true });
+         * during the resolution must not adopt that re-read. Another tab's
+         * resolution, either choice, is re-read the same way; its base is
+         * kept when the read fails, as it may already hold a newer ACK. */
+        if ((!apply || resolvedElsewhere) && still() && live(ctx, state)) {
+            const settled = await readBase(ctx, state,
+                { adopt: true, still: still, resolved: true, keep: resolvedElsewhere });
             if (!settled) return;
         }
         if (still()) await safePaint(ctx, state);
