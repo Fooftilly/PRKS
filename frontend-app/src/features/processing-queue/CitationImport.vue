@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError } from '../../api/http'
+import { newRequestId } from '../../api/request-id'
 import {
   importFormat,
   importWorks,
@@ -32,6 +33,8 @@ const error = ref('')
 const created = ref<{ workId: string; title: string }[]>([])
 /** Entries any import from this review refused as duplicates; they stay unchosen until a file is read again. */
 const conflicts = ref<Map<number, ImportConflict>>(new Map())
+/** An import PRKS did not answer. Retried with its key, it creates nothing twice, so the file and choice stay fixed until Discard. */
+const unconfirmed = ref<{ key: string; numbers: number[] } | null>(null)
 
 const summary = computed(() => {
   const file = loaded.value
@@ -121,25 +124,25 @@ function chooseAll(on: boolean): void {
 async function runImport(): Promise<void> {
   const file = loaded.value
   if (!file || !chosen.value.size) return
+  const attempt = unconfirmed.value ?? { key: newRequestId(), numbers: [...chosen.value].sort((a, b) => a - b) }
   busy.value = 'importing'
   error.value = ''
   try {
-    const numbers = [...chosen.value].sort((a, b) => a - b)
-    const result = await importWorks(file.format, file.text, numbers)
+    const result = await importWorks(file.format, file.text, attempt.numbers, attempt.key)
     const titles = new Map(file.preview.entries.map((entry) => [entry.number, entry.fields.title]))
     created.value = result.created.map((one) => ({ workId: one.work_id, title: titles.get(one.number) ?? '' }))
     close()
   } catch (caught) {
     if (refused(caught)) {
+      // A refused retry proves the first request failed only when the refusal came after the key lookup.
+      if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
       error.value = caught.message || 'PRKS refused the import. Nothing was imported.'
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
       }
     } else {
-      // The Works may exist: importing again from this review could create them twice.
-      error.value = 'PRKS did not confirm the import, so some entries may have been imported. '
-        + 'Choose the file again: entries with a DOI or ISBN now in this Library are marked.'
-      close()
+      unconfirmed.value = attempt
+      error.value = 'PRKS did not confirm the import. Try again: PRKS imports these entries only once.'
     }
   } finally {
     busy.value = ''
@@ -152,6 +155,7 @@ function close(): void {
   loaded.value = null
   chosen.value = new Set()
   conflicts.value = new Map()
+  unconfirmed.value = null
 }
 
 function byline(entry: ImportEntry): string {
@@ -169,7 +173,7 @@ function byline(entry: ImportEntry): string {
         variant="secondary"
         :busy="busy === 'reading'"
         busy-label="Reading…"
-        :disabled="busy === 'importing'"
+        :disabled="busy === 'importing' || unconfirmed !== null"
         data-citation-import-choose
         @click="pick"
       >Import .bib or .ris</PrksButton>
@@ -207,6 +211,7 @@ function byline(entry: ImportEntry): string {
         <input
           type="checkbox"
           :checked="chosen.size === importable.length"
+          :disabled="busy !== '' || unconfirmed !== null"
           data-citation-import-all
           @change="chooseAll(($event.target as HTMLInputElement).checked)"
         >
@@ -223,7 +228,7 @@ function byline(entry: ImportEntry): string {
             <input
               type="checkbox"
               :checked="chosen.has(entry.number)"
-              :disabled="blocked(entry) || busy !== ''"
+              :disabled="blocked(entry) || busy !== '' || unconfirmed !== null"
               @change="toggle(entry.number, ($event.target as HTMLInputElement).checked)"
             >
             <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
@@ -256,7 +261,10 @@ function byline(entry: ImportEntry): string {
           busy-label="Importing…"
           data-citation-import-run
           @click="runImport"
-        >Import {{ chosen.size }} {{ chosen.size === 1 ? 'entry' : 'entries' }}</PrksButton>
+        >
+          <template v-if="unconfirmed">Try the import again</template>
+          <template v-else>Import {{ chosen.size }} {{ chosen.size === 1 ? 'entry' : 'entries' }}</template>
+        </PrksButton>
         <PrksButton :disabled="busy === 'importing'" data-citation-import-discard @click="close">Discard</PrksButton>
       </div>
     </div>

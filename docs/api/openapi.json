@@ -9770,7 +9770,7 @@
         "tags": [
           "works"
         ],
-        "description": "The file is read again; the chosen entries are created in one transaction.",
+        "description": "The file is read again; the chosen entries are created in one transaction. A repeated import key answers the first import's Works.",
         "parameters": [
           {
             "name": "PRKS-Library-Epoch",
@@ -9806,7 +9806,7 @@
             }
           },
           "400": {
-            "description": "Not an object, an unknown format, no entry chosen, or a chosen entry that failed to parse or is not in the file. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "Not an object, an unknown format, no entry chosen, a chosen entry that failed to parse or is not in the file, or no import key. Nothing was created. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9822,13 +9822,13 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "A chosen entry matches a Work of this Library or another chosen entry (IMPORT_DUPLICATE), or the import key was used for another file or choice (IMPORT_KEY_REUSED). Nothing was created. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/ImportDuplicateRefusal"
+                      "$ref": "#/components/schemas/ImportConflictRefusal"
                     },
                     {
                       "$ref": "#/components/schemas/ApiErrorEnvelope"
@@ -15665,6 +15665,37 @@
         ],
         "type": "object"
       },
+      "ImportConflictRefusal": {
+        "additionalProperties": false,
+        "description": "``409``: nothing was created. ``duplicates`` is empty for ``IMPORT_KEY_REUSED``.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "IMPORT_DUPLICATE",
+              "IMPORT_KEY_REUSED"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/ImportDuplicateEntry"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "duplicates"
+        ],
+        "type": "object"
+      },
       "ImportCreated": {
         "additionalProperties": false,
         "properties": {
@@ -15718,34 +15749,6 @@
         },
         "required": [
           "number"
-        ],
-        "type": "object"
-      },
-      "ImportDuplicateRefusal": {
-        "additionalProperties": false,
-        "description": "``409 IMPORT_DUPLICATE``: nothing was created.",
-        "properties": {
-          "error": {
-            "title": "Error",
-            "type": "string"
-          },
-          "code": {
-            "const": "IMPORT_DUPLICATE",
-            "title": "Code",
-            "type": "string"
-          },
-          "duplicates": {
-            "items": {
-              "$ref": "#/components/schemas/ImportDuplicateEntry"
-            },
-            "title": "Duplicates",
-            "type": "array"
-          }
-        },
-        "required": [
-          "error",
-          "code",
-          "duplicates"
         ],
         "type": "object"
       },
@@ -15940,7 +15943,7 @@
         "type": "object"
       },
       "ImportRequest": {
-        "description": "The previewed file again, with the entry numbers to create.",
+        "description": "The previewed file again, with the entry numbers to create and the import's key.",
         "properties": {
           "format": {
             "enum": [
@@ -15962,12 +15965,18 @@
             "minItems": 1,
             "title": "Entries",
             "type": "array"
+          },
+          "import_key": {
+            "description": "A UUID the client makes for this import. A retry with the same key, file and entries answers the first import and creates nothing.",
+            "title": "Import Key",
+            "type": "string"
           }
         },
         "required": [
           "format",
           "text",
-          "entries"
+          "entries",
+          "import_key"
         ],
         "type": "object"
       },
