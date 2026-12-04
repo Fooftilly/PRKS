@@ -605,7 +605,7 @@
                 totalPages: undefined,
             },
             lastPage: opts.lastPage || null,
-            annotationCache: opts.annotationCache || emptyAnnotationCache(workId),
+            annotationCache: emptyAnnotationCache(workId),
             annotationList: emptyAnnotationList(workId),
             annotationEditorState: opts.annotationEditorState || null,
             annotationPopup: emptyAnnotationPopup(),
