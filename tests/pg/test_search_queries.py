@@ -10,6 +10,7 @@ NFD queries), the L-S-2 ranking (#638), and Library isolation.
 from __future__ import annotations
 
 import unicodedata
+from unittest import mock
 from typing import Any
 
 from backend.domain.search import queries
@@ -208,6 +209,15 @@ class OrderTests(SearchQueryTestCase):
         self.assertEqual(ids[0], keyword)
         self.assertEqual(set(ids), {keyword, by_author, by_publisher})
         self.assertNotIn("text_content", rows[0])
+
+    def test_any_mode_raises_a_failed_branch_and_keeps_empty_branches_ordinary(self) -> None:
+        keyword = works_fixtures.add_work(self.db, self.ctx, self.storage, "Orbis")
+        for branch in ("keyword_work_ids", "author_work_ids", "publisher_work_ids"):
+            with self.subTest(branch=branch), mock.patch.object(
+                    queries, branch, side_effect=RuntimeError(branch)), self.assertRaisesRegex(RuntimeError, branch):
+                search_commands.search(self.db, self.ctx, q="orbis", any_mode=True)
+        self.assertEqual([row["id"] for row in search_commands.search(self.db, self.ctx, q="orbis", any_mode=True)],
+                         [keyword])
 
 
 class PublisherRecordTests(SearchQueryTestCase):
