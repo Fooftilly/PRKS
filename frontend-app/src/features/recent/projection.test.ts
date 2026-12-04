@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { acceptRecentRows, buildRecentProjection, recentOpenedSubtitle } from './projection'
 
 describe('Recent projection', () => {
@@ -18,6 +18,20 @@ describe('Recent projection', () => {
     const stamped = recentOpenedSubtitle('2020-01-02T03:04:05.000Z')
     expect(stamped.startsWith('Last opened: ')).toBe(true)
     expect(stamped).not.toBe('Last opened: Unknown')
+  })
+
+  it('reads the zoneless server time as UTC in a non-UTC zone', () => {
+    vi.stubEnv('TZ', 'Pacific/Kiritimati')
+    try {
+      expect(recentOpenedSubtitle('2026-10-15 08:48:10.615')).toBe(
+        `Last opened: ${new Date(Date.UTC(2026, 9, 15, 8, 48, 10, 615)).toLocaleString()}`,
+      )
+      expect(recentOpenedSubtitle('2026-10-15 08:48:10.615')).not.toBe(
+        `Last opened: ${new Date('2026-10-15T08:48:10.615').toLocaleString()}`,
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('records offline provenance without sorting', () => {

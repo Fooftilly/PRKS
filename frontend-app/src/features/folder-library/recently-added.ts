@@ -1,10 +1,10 @@
+import { parseServerInstant } from '../../domain/server-time'
 import type { FolderRow, RecentlyAddedWork } from './types'
 
 /** Concise scan-friendly date, e.g. "Sep 5, 2026". No exact time. */
 export function recentlyAddedDateLabel(createdAt: unknown): string {
-  if (!createdAt) return ''
-  const d = new Date(String(createdAt))
-  if (Number.isNaN(d.getTime())) return ''
+  const d = parseServerInstant(createdAt)
+  if (!d) return ''
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 

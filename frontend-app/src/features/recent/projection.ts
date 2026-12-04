@@ -1,3 +1,5 @@
+import { parseServerInstant } from '../../domain/server-time'
+
 /**
  * Already-effective Recent rows. Order is the coordinator's top-N by
  * last_opened_at. This projection does not sort, filter, or read the
@@ -26,10 +28,9 @@ export function acceptRecentRows(value: unknown): RecentRow[] {
   return out
 }
 
-/** Matches the legacy Recent card subtitle, including an invalid date string. */
 export function recentOpenedSubtitle(lastOpenedAt: unknown): string {
-  const label = lastOpenedAt ? new Date(lastOpenedAt as string | number).toLocaleString() : 'Unknown'
-  return `Last opened: ${label}`
+  const opened = parseServerInstant(lastOpenedAt)
+  return `Last opened: ${opened ? opened.toLocaleString() : 'Unknown'}`
 }
 
 export function buildRecentProjection(input: {

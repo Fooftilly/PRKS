@@ -152,11 +152,31 @@
 
     async function resolveSource(ctx, state, op, apply) {
         if (!live(ctx, state)) return;
+        // A double-click must not resolve an already resolved conflict again.
+        if (!state.resolvingOps) state.resolvingOps = new Set();
+        if (state.resolvingOps.has(op.op_id)) return;
+        state.resolvingOps.add(op.op_id);
+        try {
+            await resolveSourceOnce(ctx, state, op, apply);
+        } finally {
+            state.resolvingOps.delete(op.op_id);
+        }
+    }
+
+    async function resolveSourceOnce(ctx, state, op, apply) {
         const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
         const still = () => typeof root.prksWorkMetaSessionStill !== 'function' ||
             root.prksWorkMetaSessionStill(ctx, state.workId, session);
+        let resolvedElsewhere = false;
         try {
-            if (!apply) {
+            try {
+                await root.prksSync.store.resolveConflict(op.op_id, apply);
+            } catch (error) {
+                if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
+                resolvedElsewhere = true;
+            }
+            root.prksSync.changed();
+            if (!apply && !resolvedElsewhere) {
                 /* "Use server" is a decision to adopt a source this device
                  * has never held, and the terminal result cannot supply
                  * it: the URL came back as a BOUNDED PREVIEW, deliberately
@@ -171,11 +191,9 @@
                 root.prksOfflineMarkEntityChanged('work', state.workId);
                 root.prksOfflineMarkEntityChanged('work-source-state', state.workId);
             }
-            await root.prksSync.store.resolveConflict(op.op_id, apply);
-            root.prksSync.changed();
             if (still() && live(ctx, state)) {
                 state.error = null;
-                if (apply) {
+                if (apply && !resolvedElsewhere) {
                     /* The replacement operation was created against the
                      * revision the server reported, so the editor's base has
                      * to move there too -- BOTH halves. The replacement is
@@ -202,8 +220,14 @@
          * null and the editor stays explicitly unavailable rather than
          * falling back to the stale pre-conflict Work. A session that ended
          * during the resolution must not adopt that re-read. */
-        if (!apply && still() && live(ctx, state)) {
+        if (!apply && !resolvedElsewhere && still() && live(ctx, state)) {
             const settled = await readBase(ctx, state, { adopt: true, still: still, resolved: true });
+            if (!settled) return;
+        }
+        /* Another tab decided, so this click discarded nothing: an unsaved
+         * draft and its base stay, and a failed read keeps the base held. */
+        if (resolvedElsewhere && still() && live(ctx, state)) {
+            const settled = await readBase(ctx, state, { adopt: true, still: still, keep: true });
             if (!settled) return;
         }
         if (still()) await safePaint(ctx, state);
