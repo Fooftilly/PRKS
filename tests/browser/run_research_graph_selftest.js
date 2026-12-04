@@ -756,6 +756,23 @@ function makeCtx(tabId) {
     assertEq(rows, 'stale reload after leave returns false', leaveResult, false);
     assertEq(rows, 'stale reload does not replace left page', leaveHost.innerHTML, 'WORKS PAGE');
 
+    const earlyHost = makeGraphHost();
+    const earlyHeld = [];
+    fetchImpl = function () {
+        return new Promise(function (resolve) {
+            earlyHeld.push(resolve);
+        });
+    };
+    const earlyStart = g.renderResearchGraph(earlyHost, { focus: 'concept:C-1' });
+    const earlyRefresh = g.reloadGraph();
+    assertEq(rows, 'refresh before the first snapshot started a read', earlyHeld.length, 2);
+    earlyHeld[1](fixture);
+    assertEq(rows, 'refresh before the first snapshot paints', await earlyRefresh, true);
+    earlyHeld[0](fixture);
+    await earlyStart;
+    assertEq(rows, 'refresh before the first snapshot keeps the route focus', g.getSelectedGraphNodeId(), 'concept:C-1');
+    g.destroyResearchGraph(earlyHost);
+
     for (const toggle of [true, false]) {
         const refusalHost = makeGraphHost();
         fetchImpl = async function () {

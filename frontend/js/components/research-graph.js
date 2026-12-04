@@ -944,6 +944,7 @@
         }
 
         function selectNode(id, opts) {
+            pendingFocus = '';
             selectedId = id || '';
             selectedEdgeId = '';
             hoverEdgeId = '';
@@ -965,6 +966,7 @@
         }
 
         function selectEdge(id) {
+            pendingFocus = '';
             selectedEdgeId = id || '';
             selectedId = '';
             const cy = liveCy;
@@ -982,6 +984,7 @@
         }
 
         function clearGraphSelection() {
+            pendingFocus = '';
             selectedId = '';
             selectedEdgeId = '';
             hoverEdgeId = '';
@@ -1534,7 +1537,7 @@
                 : requestedPeople !== null ? requestedPeople : includePeople;
             requestedPeople = wantPeople;
             const prevPeople = includePeople;
-            const keep = selectedId;
+            const keep = selectedId || pendingFocus;
             const originDom = liveDom;
             const host = originDom.parentNode;
             const gen = (reloadGeneration += 1);
