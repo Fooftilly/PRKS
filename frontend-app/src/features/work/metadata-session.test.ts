@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import docTypesSource from '../../../../frontend/js/doc-types.js?raw'
 import iconsSource from '../../../../frontend/js/icons.js?raw'
 import { applyWorkMetadataChrome, presentWorkMetadataEditor, registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
-import type { WorkMetadataOwner } from './metadata-session'
+import type { WorkMetadataGroupChrome, WorkMetadataOwner } from './metadata-session'
 import { cloneWorkMetaDraft } from './metadata-draft'
 
 function owner(tabId: string, workId: string, title: string): WorkMetadataOwner & {
@@ -200,6 +200,32 @@ describe('work metadata editor session', () => {
     await nextTick()
     const line = (role: string) => document.querySelector(`[data-prks-role="${role}"] > span`)?.textContent
     expect(line('work-bib-sync')).toBe('Sync failed · retry scheduled · Unsaved changes')
+  })
+
+  it('keeps a field conflict visible next to an unsaved edit in the same section', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+    const group = (name: string, conflicted = false): WorkMetadataGroupChrome & { name: string } => ({
+      name,
+      status: conflicted ? 'DOI changed elsewhere' : 'All changes synced',
+      hasError: false,
+      saveDisabled: false,
+      fields: conflicted ? { doi: { disabled: true, title: 'DOI changed elsewhere' } } : {},
+      conflicts: conflicted
+        ? [{ opId: 'op-doi', field: 'doi', group: 'bib', text: 'DOI changed elsewhere', actions: [] }]
+        : [],
+    })
+    expect(applyWorkMetadataChrome('main', 'A', [group('identity'), group('status'), group('bib', true)])).toBe(true)
+    const year = document.querySelector('[data-prks-work-field="year"]') as HTMLInputElement
+    year.value = '2001'
+    year.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    const line = (role: string) => document.querySelector(`[data-prks-role="${role}"] > span`)?.textContent
+    expect(line('work-bib-sync')).toBe('DOI changed elsewhere · Unsaved changes')
   })
 
   it('saves every section from Save changes and from Ctrl+S or Cmd+Enter', async () => {
