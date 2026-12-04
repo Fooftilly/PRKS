@@ -3,7 +3,7 @@
 For each npm island this script removes the outputs the island owns, runs
 ``npm ci`` and the island build, and then requires every output file to be
 byte-identical to the file that was there before. A missing, extra or
-changed file fails the run.
+changed file fails the run and puts the previous outputs back.
 
 The Docker ``frontend-builder`` stage runs it, so a release image serves
 freshly built files that also match Git. Maintainers can run it locally.
@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -159,29 +160,39 @@ def _copy(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
-def rebuild(root: Path, islands: tuple[Island, ...], npm: str) -> None:
-    """Rebuild each island from empty outputs; a failed build puts the old outputs back."""
+def rebuild(root: Path, islands: tuple[Island, ...], npm: str, keep: Callable[[], bool]) -> None:
+    """Rebuild each island from empty outputs.
+
+    The old outputs come back when a build fails or ``keep`` rejects the new ones.
+    """
     owned = (*(out for island in islands for out in island.outputs), *SHARED_OUTPUTS)
     with tempfile.TemporaryDirectory() as backup:
         for rel in owned:
             _copy(root / rel, Path(backup) / rel)
-        try:
-            for island in islands:
-                remove_outputs(root, island)
-                build(root, island, npm)
-        except BaseException:
+
+        def restore() -> None:
             for rel in owned:
                 if (root / rel).is_dir():
                     shutil.rmtree(root / rel)
                 elif (root / rel).exists():
                     (root / rel).unlink()
                 _copy(Path(backup) / rel, root / rel)
+
+        try:
+            for island in islands:
+                remove_outputs(root, island)
+                build(root, island, npm)
+            kept = keep()
+        except BaseException:
+            restore()
             raise
+        if not kept:
+            restore()
 
 
 def write(root: Path, islands: tuple[Island, ...], npm: str) -> int:
     before = _dirty(root)
-    rebuild(root, islands, npm)
+    rebuild(root, islands, npm, keep=lambda: True)
     after = _dirty(root)
     touched = sorted(rel for rel in before.keys() | after.keys() if before.get(rel, "") != after.get(rel, ""))
     undeclared = [rel for rel in touched if not _declared(rel, islands)]
@@ -215,8 +226,13 @@ def main(argv: list[str] | None = None) -> int:
         return write(root, islands, npm)
 
     before = snapshot(root, islands)
-    rebuild(root, islands, npm)
-    diff = differences(before, snapshot(root, islands))
+    diff: list[str] = []
+
+    def matches() -> bool:
+        diff.extend(differences(before, snapshot(root, islands)))
+        return not diff
+
+    rebuild(root, islands, npm, keep=matches)
     if diff:
         print("Fresh frontend build differs from the committed outputs:", file=sys.stderr)
         for line in diff:

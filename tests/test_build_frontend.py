@@ -71,9 +71,12 @@ class BuildFrontendTests(unittest.TestCase):
         for want, kwargs in cases.items():
             with self.subTest(want=want), mock.patch("sys.stderr") as stderr:
                 self.setUp()
+                self._write("frontend/vendor/demo/demo.min.js", "uncommitted work")
+                before = build_frontend.snapshot(self.root, (self.island,))
                 self.assertEqual(self._run(self._rebuild(**kwargs)), 1)
                 written = "".join(call.args[0] for call in stderr.write.call_args_list)
                 self.assertIn(want, written)
+                self.assertEqual(build_frontend.snapshot(self.root, (self.island,)), before)
 
     def test_shared_output_drift_fails(self) -> None:
         def fake(root: Path, island, npm: str) -> None:
@@ -82,6 +85,7 @@ class BuildFrontendTests(unittest.TestCase):
 
         with mock.patch("sys.stderr"):
             self.assertEqual(self._run(fake), 1)
+        self.assertEqual((self.root / "frontend/sw.js").read_text(encoding="utf-8"), "frontend/sw.js")
 
     def test_failed_build_restores_the_previous_outputs(self) -> None:
         before = build_frontend.snapshot(self.root, (self.island,))
@@ -166,6 +170,42 @@ class WriteModeTests(unittest.TestCase):
         rc, out = self._run("tools/demo/package.json")
         self.assertEqual(rc, 1)
         self.assertIn("tools/demo/package.json", out)
+
+
+class CheckoutLineEndingTests(unittest.TestCase):
+    TREES = ("frontend", "frontend-app", "tools")
+
+    def _git(self, cwd: Path, *argv: str) -> str:
+        return subprocess.run(["git", *argv], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+    def test_build_trees_check_out_with_committed_bytes(self) -> None:
+        files = self._git(ROOT, "ls-files", "-z", "--", *self.TREES).split("\0")
+        attrs = self._git(ROOT, "check-attr", "-z", "text", "eol", "--", *filter(None, files)).split("\0")
+        found: dict[str, dict[str, str]] = {}
+        for path, name, value in zip(attrs[0::3], attrs[1::3], attrs[2::3]):
+            found.setdefault(path, {})[name] = value
+        loose = [path for path, attr in found.items() if attr["text"] != "unset" and attr["eol"] != "lf"]
+        self.assertEqual(loose, [])
+
+    def test_autocrlf_clone_keeps_lf_outputs_and_binaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source, clone = Path(tmp) / "source", Path(tmp) / "clone"
+            committed = {
+                "frontend/vue/BUILD-MANIFEST.json": b'{\n  "files": []\n}\n',
+                "frontend-app/THIRD_PARTY_LICENSES.md": b"# Notices\n",
+                "tools/pdf-viewer/package-lock.json": b"{}\n",
+                "frontend/vendor/demo/viewer.wasm": b"\0asm\r\n\x01",
+                "tests/browser/assets/text-like.pdf": b"%PDF-1.4\r\n%%EOF\n",
+            }
+            for rel, data in {**committed, ".gitattributes": (ROOT / ".gitattributes").read_bytes()}.items():
+                (source / rel).parent.mkdir(parents=True, exist_ok=True)
+                (source / rel).write_bytes(data)
+            self._git(source.parent, "init", "-q", str(source))
+            self._git(source, "add", "-A")
+            self._git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+            self._git(Path(tmp), "-c", "core.autocrlf=true", "clone", "-q", "-c", "core.autocrlf=true", str(source), str(clone))
+            for rel, data in committed.items():
+                self.assertEqual((clone / rel).read_bytes(), data, rel)
 
 
 class DockerfileFrontendBuildTests(unittest.TestCase):

@@ -60,6 +60,8 @@ After a manifest or lockfile change, `python scripts/build_frontend.py --write -
 
 `python scripts/build_frontend.py` runs the same check on a checkout. `--island NAME` limits it to one island.
 
+When the check fails, it puts the previous outputs back. `.gitattributes` checks out `frontend/`, `frontend-app/` and `tools/` with LF line endings on every OS, so `core.autocrlf` cannot change the bytes that the check compares.
+
 ## Release-only outputs
 
 `scripts/build_classic_distribution.py` copies `frontend/` to a new directory and writes into the copy:
