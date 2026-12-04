@@ -86,9 +86,9 @@ class Asset:
     def pristine_locator(self) -> str:
         """The object native labels are read from.
 
-        The kept source, else the working object: no label write has
-        happened while there is no kept source (``materialize.commit`` keeps
-        one), so those bytes still carry the upload's labels.
+        The kept source, else the working object: a rewrite keeps the
+        upload as the source (``lifecycle.replace_object``), so without one
+        the working bytes are the upload.
         """
         return self.source_locator or self.storage_locator
 

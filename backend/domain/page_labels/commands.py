@@ -23,7 +23,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import materialize, rules, store
 from backend.domain.page_labels.rules import PageLabelsRefused, Ranges
-from backend.pdf.pdf_page_labels import PageLabelsUnavailable, PageLabelsUnreadable
+from backend.pdf.pdf_page_labels import PageLabelsUnreadable
 from backend.storage.objects import StorageBackend, StorageObjectError
 
 STALE = "PAGE_LABELS_STALE"
@@ -62,8 +62,32 @@ def _native(storage: StorageBackend, asset: store.Asset) -> Optional[Native]:
     """The pristine bytes' labels; None when the file cannot be read as a PDF."""
     try:
         return materialize.read_native(storage, asset)
-    except (PageLabelsUnreadable, PageLabelsUnavailable, StorageObjectError, OSError):
+    except PageLabelsUnreadable:
         return None
+
+
+def _document_version(asset: store.Asset) -> str:
+    return asset.ingest_sha256[:16]
+
+
+def _seen_with_native(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
+                      capability: Capability) -> tuple[Seen, Optional[Native]]:
+    """The Asset, its row and, while no row holds them, its native labels.
+
+    A replacement between the two reads removes the object the first read
+    named: the Asset is read once more. A second failure is the store's.
+    """
+    for last in (False, True):
+        seen = library_query(db, ctx, lambda scope: _seen(scope, work_id), capability=capability)
+        asset, labels, _ = seen
+        if asset is None or (labels is not None and labels.native_current(asset)):
+            return seen, None
+        try:
+            return seen, _native(storage, asset)
+        except StorageObjectError:
+            if last:
+                raise
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional[Native]) -> dict[str, Any]:
@@ -80,6 +104,7 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
         "asset_id": asset.asset_id,
         "page_count": page_count,
         "revision": 0 if labels is None else labels.revision,
+        "document_version": _document_version(asset),
         "source": "custom" if custom is not None else ("pdf" if native_ranges else "none"),
         "ranges": rules.wire(shown),
         "native_ranges": rules.wire(native_ranges),
@@ -90,11 +115,9 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
 
 def read(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str) -> dict[str, Any]:
     """What the Work's PDF shows as page labels; raises :class:`NotFound`."""
-    seen = library_query(db, ctx, lambda scope: _seen(scope, work_id))
-    asset, labels, _ = seen
-    asset = _require(seen)
-    current = labels is not None and labels.native_current(asset)
-    return _answer(asset, labels, None if current else _native(storage, asset))
+    seen, native = _seen_with_native(db, ctx, storage, work_id, Capability.READ_LIBRARY)
+    _asset, labels, _ = seen
+    return _answer(_require(seen), labels, native)
 
 
 def save(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
@@ -107,19 +130,22 @@ def save(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: st
     base = data.get("base_revision")
     if type(base) is not int or base < 0:
         raise PageLabelsRefused("base_revision is the revision the mapping was read at.")
-    write_to_pdf = data.get("write_to_pdf")
-    if write_to_pdf is not None and type(write_to_pdf) is not bool:
+    document = data.get("base_document_version")
+    if not isinstance(document, str):
+        raise PageLabelsRefused("base_document_version is the document_version the mapping was read for.")
+    if "write_to_pdf" in data and type(data["write_to_pdf"]) is not bool:
         raise PageLabelsRefused("write_to_pdf is true or false.")
+    write_to_pdf: Optional[bool] = data.get("write_to_pdf")
     if "ranges" not in data:
         raise PageLabelsRefused("ranges is a list, or null for the PDF's own labels.")
-    seen = library_query(db, ctx, lambda scope: _seen(scope, work_id), capability=Capability.EDIT_LIBRARY)
+    seen, native = _seen_with_native(db, ctx, storage, work_id, Capability.EDIT_LIBRARY)
     asset, labels, _ = seen
     asset = _require(seen)
-    native: Optional[Native] = None
+    if document != _document_version(asset):
+        raise Stale(STALE)
     if labels is not None and labels.native_current(asset):
         page_count = labels.page_count
     else:
-        native = _native(storage, asset)
         if native is None:
             raise PageLabelsRefused("This file cannot be read as a PDF.", UNREADABLE)
         page_count = native[0]

@@ -117,7 +117,32 @@ class NativeRuleTests(unittest.TestCase):
         ))
 
 
+    def test_rules_a_row_cannot_hold_never_equal_a_mapping(self) -> None:
+        exact = [(0, "r", "", 1), (2, "", "Plate", 7), (3, "D", "A-", 4)]
+        self.assertEqual(rules.held_in_pdf(exact, 5),
+                         (Range(0, "roman_lower"), Range(2, "none", "Plate"), Range(3, "decimal", "A-", 4)))
+        self.assertEqual(rules.held_in_pdf([], 5), ())
+        for lossy in ([(0, "D", "x" * 65, 1)], [(0, "D", "", 0)], [(0, "D", "", 1), (9, "D", "", 1)],
+                      [(0, "D", "a\x00", 1)], [(0, "Z", "", 1)]):
+            with self.subTest(found=lossy):
+                self.assertIsNone(rules.held_in_pdf(lossy, 5))
+        many = [(index, "D", "", 1) for index in range(rules.MAX_RANGES + 1)]
+        self.assertIsNone(rules.held_in_pdf(many, rules.MAX_RANGES + 1))
+
+
 class PdfFileTests(unittest.TestCase):
+    def test_a_read_that_does_not_finish_in_time_is_a_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            path = os.path.join(scratch, "a.pdf")
+            blank_pdf(path, 3)
+            with self.assertRaises(pdf_page_labels.PageLabelsTimeout):
+                pdf_page_labels.read(path, timeout=0.001)
+            target = os.path.join(scratch, "b.pdf")
+            with self.assertRaises(pdf_page_labels.PageLabelsTimeout):
+                pdf_page_labels.write(path, target, [(0, "r", "", 1)], timeout=0.001)
+            self.assertFalse(os.path.exists(target))
+            self.assertEqual(pdf_page_labels.read(path), (3, []))
+
     def test_a_file_that_is_not_a_pdf_is_unreadable(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             path = os.path.join(scratch, "x.pdf")

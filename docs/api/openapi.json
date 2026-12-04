@@ -11967,7 +11967,7 @@
             }
           },
           "400": {
-            "description": "No or invalid file_b64, or an invalid materialization revision. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "No or invalid file_b64, an invalid materialization revision, or a keep_page_labels that is not a boolean. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17623,6 +17623,12 @@
             "title": "Revision",
             "type": "integer"
           },
+          "document_version": {
+            "description": "Names the uploaded file. Send it back as ``base_document_version``.",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Document Version",
+            "type": "string"
+          },
           "source": {
             "description": "``custom``: the user's mapping. ``pdf``: the labels of the uploaded file. ``none``: the file has none.",
             "enum": [
@@ -17665,6 +17671,7 @@
           "asset_id",
           "page_count",
           "revision",
+          "document_version",
           "source",
           "ranges",
           "native_ranges",
@@ -17703,6 +17710,11 @@
             "title": "Base Revision",
             "type": "integer"
           },
+          "base_document_version": {
+            "description": "The ``document_version`` the mapping was read for.",
+            "title": "Base Document Version",
+            "type": "string"
+          },
           "ranges": {
             "anyOf": [
               {
@@ -17726,6 +17738,7 @@
         },
         "required": [
           "base_revision",
+          "base_document_version",
           "ranges"
         ],
         "type": "object"

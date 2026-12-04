@@ -195,6 +195,18 @@ def from_pdf_rules(found: Sequence[PdfRule], page_count: int) -> Ranges:
     return tuple(out)
 
 
+def held_in_pdf(found: Sequence[PdfRule], page_count: int) -> Optional[Ranges]:
+    """The mapping a PDF's rules are, as :func:`pdf_form` gives it.
+
+    None when :func:`from_pdf_rules` had to drop or change a rule: those
+    bytes hold labels no row can, so they never equal a wanted mapping.
+    """
+    ranges = from_pdf_rules(found, page_count)
+    # A rule without a number has no start number to compare.
+    exact = [(index, code, prefix, first if code else 1) for index, code, prefix, first in found]
+    return pdf_form(ranges) if to_pdf_rules(ranges) == exact else None
+
+
 def within(ranges: Sequence[Range], page_count: int) -> Ranges:
     """``ranges`` without those that start past the last page."""
     return tuple(r for r in ranges if r.page_index < page_count)

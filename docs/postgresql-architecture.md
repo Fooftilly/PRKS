@@ -1732,7 +1732,9 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   checks the revision it materialized, adopts the new key (below), switches
   `storage_locator` and
   `content_sha256`, and records a cleanup claim for the old key in the same
-  transaction. No object is ever modified in place.
+  transaction. No object is ever modified in place. The object a rewrite
+  replaces becomes `source_locator` while it is still the upload itself, so
+  the pristine bytes are kept.
 - **Page labels** (#446). A page label is the identifier printed on a page;
   the page index stays the only coordinate for navigation, annotations and
   viewer state. `asset_page_labels` holds an Asset's mapping as PDF
@@ -1743,13 +1745,16 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   PyMuPDF, stores it like an upload (hashed, linearized) and commits under
   the Work and Asset locks only when the Asset still names the object it
   read and the row still has the revision it read; otherwise it claims its
-  keys and runs again. The object it replaces becomes `source_locator` while
-  it is still the upload itself, so the pristine bytes are kept. The row
+  keys and runs again. Every committed change enqueues its own job; none is
+  coalesced into a queued one, which could finish on committed state before
+  the change commits. The row
   records the revision and the `content_sha256` it wrote; any other writer
   of the working bytes (an annotation materialization) changes the hash and
   enqueues the job, which marks the row when the new bytes still hold the
   labels and writes them when they do not. A replacement drops the mapping
-  unless the user chose to keep it. The row travels in a backup, and a
+  unless the user chose to keep it. A save names the `document_version` it
+  read with its revision, so a mapping read from the replaced file is
+  refused. The row travels in a backup, and a
   restore enqueues the job for every restored Asset whose bytes lag.
 - **Adopting a new key.** Every transaction that first references a key it
   wrote earlier (ingest, rewrite, a person-portrait upload, a Processing

@@ -75,7 +75,13 @@ class Contended(RuntimeError):
 
 
 def enqueue(scope: LibraryScope, asset_id: str) -> None:
-    queue.enqueue_library_job(scope, KIND, {"asset_id": asset_id}, dedupe_key=asset_id)
+    """One job per committed change.
+
+    Never coalesced into a queued job: that job can run and finish on
+    committed state before this transaction commits, and nothing would
+    write this change.
+    """
+    queue.enqueue_library_job(scope, KIND, {"asset_id": asset_id})
 
 
 _STALE_ASSETS: LiteralString = """
@@ -96,8 +102,7 @@ def enqueue_for_host(tx: Transaction, library_id: str, epoch: int) -> None:
     """
     for row in tx.execute(_STALE_ASSETS, {"library_id": library_id}).fetchall():
         asset_id = str(row["asset_id"])
-        queue.enqueue_library_job_for_host(tx, library_id, epoch, KIND, {"asset_id": asset_id},
-                                           dedupe_key=asset_id)
+        queue.enqueue_library_job_for_host(tx, library_id, epoch, KIND, {"asset_id": asset_id})
 
 
 def bytes_rewritten(scope: LibraryScope, asset_id: str) -> None:
@@ -215,8 +220,7 @@ def _one_pass(command: Command, storage: StorageBackend, asset_id: str) -> Optio
     wanted = labels.for_pdf
     with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)) as path:
         page_count, found = pdf_page_labels.read(path)
-        held = rules.pdf_form(rules.from_pdf_rules(found, page_count))
-        written = None if held == wanted else _labeled(storage, path, wanted)
+        written = None if rules.held_in_pdf(found, page_count) == wanted else _labeled(storage, path, wanted)
     if not command(lambda scope: commit(scope, storage, state, written)):
         return None
     return "marked" if written is None else "written"
