@@ -177,6 +177,8 @@ async function check(operations, catalogueExpected, options = {}) {
                 ? { reload: async () => { calls.push('graph'); return true; } } : null) },
         { route: { name: 'concepts', canonicalHash: '#/concepts' } },
         { route: { name: 'people-groups', canonicalHash: '#/people/groups' } },
+        { route: { name: 'person', canonicalHash: '#/people/P-1' } },
+        { route: { name: 'people-role', canonicalHash: '#/people/role/author' } },
     ];
     const refusedSandbox = {
         window: {},
@@ -201,8 +203,9 @@ async function check(operations, catalogueExpected, options = {}) {
     calls.length = 0;
     listener({ refused: { operation: 'SET_PERSON_GROUP', entity_id: 'G-1' } });
     for (let i = 0; i < 5; i++) await Promise.resolve();
-    assert.deepEqual(calls.filter(call => call !== 'group detail'), ['render #/people/groups'],
-        'a refused Group rename leaves the Concept overlay and the Graph alone');
+    assert.deepEqual(calls.filter(call => call !== 'group detail'),
+        ['render #/people/groups', 'render #/people/P-1', 'render #/people/role/author'],
+        'a refused Group rename reprojects mounted People surfaces and leaves Concepts and the Graph alone');
 
     // Overlapping reloads: one that gives up does not stop an older one, and
     // an older read never paints over a newer one that painted.

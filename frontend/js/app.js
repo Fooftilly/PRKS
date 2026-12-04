@@ -387,11 +387,13 @@ async function prksRepaintRefusedRename(op) {
     const concept = op.operation === 'SET_CONCEPT_IDENTITY';
     if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
     if (typeof prksForEachMountedTabContext !== 'function') return;
-    const index = concept ? 'concepts' : 'people-groups';
+    /* People routes render Group chips from a projection read at load. A
+     * same-route refresh keeps search and any open Person draft. */
+    const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role', 'person'];
     prksForEachMountedTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute || ctx.route;
         if (!route) return;
-        if (route.name === index && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
+        if (reproject.indexOf(route.name) !== -1 && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
             void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
         } else if (concept && route.name === 'research-graph') {
             const graph = typeof ctx.getResource === 'function' ? ctx.getResource('researchGraph') : null;
