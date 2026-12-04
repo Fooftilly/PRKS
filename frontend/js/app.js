@@ -383,13 +383,37 @@ function initPrksRefusedRenameRepaint() {
     });
 }
 
+const prksPersonChipRepaintStarted = new WeakMap();
+const prksPersonChipRepaintPainted = new WeakMap();
+
+/* Only the chip: a route render would close an open editor and drop its leave
+ * guard while it reads. */
+async function prksRepaintPersonGroupChip(ctx, groupId) {
+    const sequence = (prksPersonChipRepaintStarted.get(ctx) || 0) + 1;
+    prksPersonChipRepaintStarted.set(ctx, sequence);
+    const catalogue = await prksEffectivePersonGroupCatalogue(await prksDurableOperationsOrNone());
+    if (ctx.destroyed || sequence <= (prksPersonChipRepaintPainted.get(ctx) || 0)) return;
+    const route = ctx.lastResolvedRoute;
+    const person = ctx.getEntity && ctx.getEntity('person');
+    if (!route || route.name !== 'person' || !person || !Array.isArray(person.groups)) return;
+    const id = String(groupId);
+    const row = catalogue.find(group => String(group && group.id) === id);
+    if (!row) return;
+    const name = String(row.name || '');
+    if (!person.groups.some(group => String(group && group.id) === id && String(group.name || '') !== name)) return;
+    prksPersonChipRepaintPainted.set(ctx, sequence);
+    renderPersonDetails(ctx, Object.assign({}, person, {
+        groups: person.groups.map(group => String(group && group.id) === id ? Object.assign({}, group, { name: name }) : group),
+    }), ctx.root);
+}
+
 async function prksRepaintRefusedRename(op) {
     const concept = op.operation === 'SET_CONCEPT_IDENTITY';
     if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
     if (typeof prksForEachMountedTabContext !== 'function') return;
     /* People routes render Group chips from a projection read at load. A
-     * same-route refresh keeps search and any open Person draft. */
-    const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role', 'person'];
+     * same-route refresh keeps search. */
+    const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role'];
     prksForEachMountedTabContext(function (ctx) {
         const route = ctx.lastResolvedRoute || ctx.route;
         if (!route) return;
@@ -401,6 +425,8 @@ async function prksRepaintRefusedRename(op) {
         } else if (concept) {
             if (route.name === 'concept-detail' && route.params &&
                 route.params.conceptId === op.entity_id) void prksReloadConceptDetail(ctx);
+        } else if (route.name === 'person') {
+            void prksRepaintPersonGroupChip(ctx, op.entity_id);
         } else if (typeof prksRerenderPersonGroupDetail === 'function') {
             void prksRerenderPersonGroupDetail(ctx, op.entity_id);
         }
@@ -2742,10 +2768,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     const previousPersonGroupMembersEditing = !!(ctx.ui && ctx.ui.personGroupMembersEditing);
     const previousPersonGroupEditing = !!(ctx.ui && ctx.ui.personGroupEditing);
     const previousPerson = ctx.getEntity && ctx.getEntity('person');
-    /* A same-Person refresh empties the entity slot until its read lands, so
-     * an overlapping refresh takes the Person it keeps the editor for. */
-    const previousPersonId = previousPerson ? String(previousPerson.id) : (ctx.__prksPersonRefreshId || '');
-    ctx.__prksPersonRefreshId = '';
+    const previousPersonId = previousPerson ? String(previousPerson.id) : '';
     const previousPersonEditing = !!(ctx.ui && ctx.ui.personDetailEditing);
     const previousPersonWorksEditing = !!(ctx.ui && ctx.ui.personWorksEditing);
     const previousPersonDraft = ctx.ui && ctx.ui.personProfileDraft ? ctx.ui.personProfileDraft : null;
@@ -2907,7 +2930,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     );
     if (samePersonDetail && typeof prksRetainPersonEditAcrossRefresh === 'function') {
         prksRetainPersonEditAcrossRefresh(ctx, previousPersonEditing, previousPersonDraft, previousPersonWorksEditing);
-        ctx.__prksPersonRefreshId = previousPersonId;
     }
     const routeAbort = ctx.abortController;
     const routeSignal = routeAbort && routeAbort.signal;

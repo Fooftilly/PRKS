@@ -177,7 +177,9 @@ async function check(operations, catalogueExpected, options = {}) {
                 ? { reload: async () => { calls.push('graph'); return true; } } : null) },
         { route: { name: 'concepts', canonicalHash: '#/concepts' } },
         { route: { name: 'people-groups', canonicalHash: '#/people/groups' } },
-        { route: { name: 'person', canonicalHash: '#/people/P-1' } },
+        { route: { name: 'person', canonicalHash: '#/people/P-1' },
+            lastResolvedRoute: { name: 'person', canonicalHash: '#/people/P-1' },
+            getEntity: () => ({ id: 'P-1', groups: [{ id: 'G-1', name: 'Taken' }, { id: 'G-2', name: 'Other' }] }) },
         { route: { name: 'people-role', canonicalHash: '#/people/role/author' } },
     ];
     const refusedSandbox = {
@@ -192,6 +194,11 @@ async function check(operations, catalogueExpected, options = {}) {
         prksRenderTabRoute: async (ctx, hash) => { calls.push('render ' + hash); },
         prksReloadConceptDetail: async () => { calls.push('detail'); },
         prksRerenderPersonGroupDetail: async () => { calls.push('group detail'); },
+        prksDurableOperationsOrNone: async () => [],
+        prksEffectivePersonGroupCatalogue: async () => [{ id: 'G-1', name: 'Kept' }],
+        renderPersonDetails: (ctx, person) => {
+            calls.push('chips ' + person.groups.map(group => group.name).join(','));
+        },
     };
     vm.createContext(refusedSandbox);
     vm.runInContext(source.slice(refusedStart, refusedEnd), refusedSandbox);
@@ -202,10 +209,25 @@ async function check(operations, catalogueExpected, options = {}) {
         'the overlay drops the refused name before the Graph and the index repaint');
     calls.length = 0;
     listener({ refused: { operation: 'SET_PERSON_GROUP', entity_id: 'G-1' } });
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
     assert.deepEqual(calls.filter(call => call !== 'group detail'),
-        ['render #/people/groups', 'render #/people/P-1', 'render #/people/role/author'],
-        'a refused Group rename reprojects mounted People surfaces and leaves Concepts and the Graph alone');
+        ['render #/people/groups', 'render #/people/role/author', 'chips Kept,Other'],
+        'a refused Group rename reprojects People indexes, repaints only the chip on a Person, and leaves Concepts and the Graph alone');
+
+    // A Person chip repaint whose read began earlier never paints over a newer one.
+    const person = mounted[3];
+    let releaseOlder;
+    const reads = [
+        new Promise(resolve => { releaseOlder = () => resolve([{ id: 'G-1', name: 'Older' }]); }),
+        Promise.resolve([{ id: 'G-1', name: 'Newer' }]),
+    ];
+    refusedSandbox.prksEffectivePersonGroupCatalogue = () => reads.shift();
+    calls.length = 0;
+    const older = refusedSandbox.prksRepaintPersonGroupChip(person, 'G-1');
+    await refusedSandbox.prksRepaintPersonGroupChip(person, 'G-1');
+    releaseOlder();
+    await older;
+    assert.deepEqual(calls, ['chips Newer,Other'], 'the older read gives way');
 
     // Overlapping reloads: one that gives up does not stop an older one, and
     // an older read never paints over a newer one that painted.

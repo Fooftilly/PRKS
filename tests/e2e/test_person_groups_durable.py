@@ -374,50 +374,81 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.assertIn(person, page.evaluate('() => decodeURIComponent(location.hash)'),
                       'the kept chip arrives without navigating again')
 
-    def test_overlapping_refusal_refreshes_keep_an_open_person_draft(self):
-        server, page, _context = self.start()
+    def test_a_refusal_leaves_an_open_person_editor_and_its_leave_guard(self):
+        server, page, context = self.start()
         group = server.ids['person_group']
         person = server.ids['person']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
         o._open_person(page, person)
         o._wait_content_contains(page, PERSON_DISPLAY)
+
+        # The rename waits in the queue while the Person editor opens.
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksReleasePush = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+        }""")
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+        o._open_person(page, person)
+        self.wait_for_chips(page, ['Taken Group'])
         if page.evaluate("() => !!document.querySelector('.app-container--tiled')"
                          " && !document.body.classList.contains('prks-right-panel-open')"):
             page.locator('#prks-mobile-details-btn').click()
         page.locator('#panel-content button', has_text='Edit profile').click()
         page.locator('#pd-about').fill('Unsaved biography')
 
-        # The first refresh stops between its reads; a second refusal lands then.
+        # Hold the chip repaint's read once the refusal lands.
         page.evaluate("""() => {
-            const effective = window.prksEffectivePersonRecord;
-            const render = window.prksRenderTabRoute;
+            const read = window.prksEffectivePersonGroupCatalogue;
             let release;
             const gate = new Promise(resolve => { release = resolve; });
-            window.__prksHeld = 0;
-            window.__prksRendered = 0;
-            window.__prksRelease = release;
-            window.prksEffectivePersonRecord = function () {
+            window.__prksHeldReads = 0;
+            window.__prksReleaseRead = release;
+            window.prksEffectivePersonGroupCatalogue = function () {
                 const args = arguments;
-                window.__prksHeld += 1;
-                if (window.__prksHeld > 1) return effective.apply(this, args);
-                return gate.then(() => effective.apply(this, args));
+                window.__prksHeldReads += 1;
+                return gate.then(() => read.apply(this, args));
             };
-            window.prksRenderTabRoute = function () {
-                const task = render.apply(this, arguments);
-                Promise.resolve(task).finally(() => { window.__prksRendered += 1; });
-                return task;
-            };
+            window.__prksReleasePush();
         }""")
-        refusal = {'operation': 'SET_PERSON_GROUP_FIELD', 'entity_id': group}
-        page.evaluate('op => { void prksRepaintRefusedRename(op); }', refusal)
-        page.wait_for_function('() => window.__prksHeld === 1', timeout=30000)
-        page.evaluate('op => { void prksRepaintRefusedRename(op); }', refusal)
-        page.wait_for_function('() => window.__prksRendered === 1', timeout=30000)
-        page.evaluate('() => window.__prksRelease()')
-        page.wait_for_function('() => window.__prksRendered === 2', timeout=30000)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function('() => window.__prksHeldReads > 0', timeout=30000)
 
-        self.assertTrue(page.evaluate('() => prksGetFocusedTabContext().ui.personDetailEditing'),
-                        'the editor stays open')
+        page.evaluate("() => { void prksNavigate('#/people'); }")
+        page.locator('#prks-modal-confirm:not(.hidden)').wait_for()
+        self.assertEqual(page.locator('#prks-modal-confirm-title').inner_text(),
+                         'Discard profile changes?')
+        page.locator('#prks-modal-confirm-cancel').click()
         self.assertEqual(page.locator('#pd-about').input_value(), 'Unsaved biography')
+        page.locator('.person-panel-edit button', has_text='Cancel').click()
+        page.wait_for_function('() => !prksGetFocusedTabContext().ui.personDetailEditing')
+
+        page.evaluate('() => window.__prksReleaseRead()')
+        self.wait_for_chips(page, [PERSON_GROUP_NAME])
+        self.assertFalse(page.evaluate('() => prksGetFocusedTabContext().ui.personDetailEditing'),
+                         'a cancelled editor stays closed')
+        self.assertIn(person, page.evaluate('() => decodeURIComponent(location.hash)'))
 
     def test_a_rename_taken_back_before_it_is_sent_leaves_no_intent(self):
         """A -> B -> A is not two changes, it is none -- and that can only be
