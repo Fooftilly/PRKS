@@ -1687,12 +1687,12 @@
             if (!store || !await store.isAvailable()) return false;
             const id = result.person_id;
             const field = result.field;
-            const value = String((op && op.payload && op.payload.value) || '');
+            let value = String((op && op.payload && op.payload.value) || '');
             if (!root.prksIsSupportedPersonField || !root.prksIsSupportedPersonField(field)) {
                 return false;
             }
             if (!reconcileCore.isRevision(result.server_revision)) return false;
-            const ackRevision = result.server_revision;
+            let ackRevision = result.server_revision;
             /* The detail carries each field's revision with its value, so the
              * two are patched together or not at all (#1640). */
             const token = currentEntityGeneration('person', id) + 1;
@@ -1703,8 +1703,12 @@
                 ? root.prksPersonFieldRevisions(person) : null;
             if (person && (!revisions || person.id !== id)) {
                 if (!await dropUnprovenEntity('person', id)) return false;
+            } else if (person && superseded(ackRevision, revisions[field])) {
+                /* Copies that predate the operation take the newer pair
+                 * the detail holds, never the older ACK value. */
+                value = String(person[field] == null ? '' : person[field]);
+                ackRevision = revisions[field];
             } else if (person) {
-                if (superseded(ackRevision, revisions[field])) return true;
                 const next = Object.assign({}, person, {
                     [field]: value,
                     field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
