@@ -369,7 +369,7 @@ function initPrksConceptDetailReturnRefresh() {
 
 /**
  * A refused rename stops naming its Concept or Group (#661). A detail page
- * that showed the refused name repaints with the name the server kept.
+ * or index that showed the refused name repaints with the name the server kept.
  */
 function initPrksRefusedRenameRepaint() {
     if (window.__prksRefusedRenameRepaintBound) return;
@@ -379,9 +379,12 @@ function initPrksRefusedRenameRepaint() {
         const op = event && event.refused;
         if (!op || typeof prksRefusedRename !== 'function' || !prksRefusedRename(op)) return;
         if (typeof prksForEachMountedTabContext !== 'function') return;
+        const index = op.operation === 'SET_CONCEPT_IDENTITY' ? 'concepts' : 'people-groups';
         prksForEachMountedTabContext(function (ctx) {
-            if (op.operation === 'SET_CONCEPT_IDENTITY') {
-                const route = ctx.lastResolvedRoute || ctx.route;
+            const route = ctx.lastResolvedRoute || ctx.route;
+            if (route && route.name === index && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
+                void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+            } else if (op.operation === 'SET_CONCEPT_IDENTITY') {
                 if (route && route.name === 'concept-detail' && route.params &&
                     route.params.conceptId === op.entity_id) void prksReloadConceptDetail(ctx);
             } else if (typeof prksRerenderPersonGroupDetail === 'function') {
