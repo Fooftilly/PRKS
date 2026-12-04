@@ -827,12 +827,6 @@
           "type": "jsonb"
         },
         {
-          "default": "true",
-          "name": "write_to_pdf",
-          "not_null": true,
-          "type": "boolean"
-        },
-        {
           "default": "0",
           "name": "revision",
           "not_null": true,
@@ -881,8 +875,7 @@
         "asset_page_labels_pkey": "PRIMARY KEY (asset_id)",
         "asset_page_labels_revision_check": "CHECK (revision >= 0)",
         "asset_page_labels_revision_not_null": "NOT NULL revision",
-        "asset_page_labels_updated_at_not_null": "NOT NULL updated_at",
-        "asset_page_labels_write_to_pdf_not_null": "NOT NULL write_to_pdf"
+        "asset_page_labels_updated_at_not_null": "NOT NULL updated_at"
       },
       "force_row_security": true,
       "indexes": {

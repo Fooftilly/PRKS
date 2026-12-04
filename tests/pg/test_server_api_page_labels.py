@@ -33,7 +33,7 @@ class PageLabelHttpTests(ServerApiTestCase):
         first = self.labels(work_id)
         self.assertEqual((first["source"], first["ranges"], first["page_count"], first["revision"]),
                          ("pdf", [ROMAN, BODY], 7, 0))
-        saved = self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(4)], "write_to_pdf": True}))
+        saved = self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(4)]}))
         self.assertEqual((saved["source"], saved["ranges"], saved["revision"], saved["native_ranges"]),
                          ("custom", [rule(4)], 1, [ROMAN, BODY]))
         self.assertEqual(self.labels(work_id), saved)
@@ -55,8 +55,6 @@ class PageLabelHttpTests(ServerApiTestCase):
         other = self.refused(self.put(work_id, {"base_revision": 1, "ranges": [],
                                                 "base_document_version": "f" * 16}), 409)
         self.assertEqual(other.get("code"), "PAGE_LABELS_STALE")
-        self.assertEqual(self.refused(self.put(work_id, {"base_revision": 1, "ranges": [], "write_to_pdf": None}),
-                                      400).get("code"), "PAGE_LABELS_INVALID")
 
     def test_a_missing_work_and_a_work_without_a_pdf_are_404(self) -> None:
         plain = self.create_work("No file", status="Planned")["id"]

@@ -11,8 +11,6 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api_contract.boundary import omittable
-
 _FORBID = ConfigDict(extra="forbid")
 _IGNORE = ConfigDict(extra="ignore")
 
@@ -47,7 +45,6 @@ class PageLabels(BaseModel):
                     "``none``: the file has none.")
     ranges: list[PageLabelRange] = Field(description="The mapping shown, in page order.")
     native_ranges: list[PageLabelRange] = Field(description="The labels of the uploaded file.")
-    write_to_pdf: bool = Field(description="Whether the user's mapping is written into the stored PDF.")
     pdf_current: bool = Field(description="Whether the stored PDF already holds the labels it should.")
 
 
@@ -58,7 +55,6 @@ class PageLabelsSaveRequest(BaseModel):
     base_document_version: str = Field(description="The ``document_version`` the mapping was read for.")
     ranges: Optional[list[PageLabelRange]] = Field(
         description="The user's mapping; ``[]`` shows no labels, null goes back to the file's own.")
-    write_to_pdf: bool = omittable("Write the mapping into the stored PDF. Left out: as it was (true at first).")
 
 
 class PageLabelsRefused(BaseModel):

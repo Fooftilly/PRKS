@@ -146,7 +146,7 @@ def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, nati
         return True
     store.save_native(scope, asset, page_count, native)
     if labels is not None and labels.custom is not None:
-        store.set_custom(scope, asset, rules.within(labels.custom, page_count), labels.write_to_pdf)
+        store.set_custom(scope, asset, rules.within(labels.custom, page_count))
     return True
 
 

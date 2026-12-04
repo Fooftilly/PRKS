@@ -109,19 +109,26 @@ def wire(ranges: Iterable[Range]) -> list[dict[str, Any]]:
     return [r.wire() for r in ranges]
 
 
+def _continues(before: Range, after: Range) -> bool:
+    """Whether ``after`` gives its pages the labels ``before`` already gives them."""
+    if (after.style, after.prefix) != (before.style, before.prefix):
+        return False
+    return after.style == "none" or after.first_number == before.first_number + after.page_index - before.page_index
+
+
 def pdf_form(ranges: Sequence[Range]) -> Ranges:
     """The ranges as a PDF holds them: the comparable form of a mapping.
 
     A number tree labels page 0, so a mapping that starts later gets a blank
-    range first. A blank range after a blank range changes nothing and is
-    dropped; a mapping that labels no page is ``()``, a PDF without
-    ``/PageLabels``.
+    range first. A range that only continues the range before it changes
+    nothing and is dropped; a mapping that labels no page is ``()``, a PDF
+    without ``/PageLabels``.
     """
     out: list[Range] = []
     if not ranges or ranges[0].page_index > 0:
         out.append(Range(0, "none"))
     for item in ranges:
-        if item.blank and out and out[-1].blank:
+        if out and _continues(out[-1], item):
             continue
         out.append(item)
     return () if all(item.blank for item in out) else tuple(out)
@@ -177,22 +184,42 @@ def to_pdf_rules(ranges: Sequence[Range]) -> list[PdfRule]:
     return [(r.page_index, _PDF_STYLE[r.style], r.prefix, r.first_number) for r in ranges]
 
 
+def _from_pdf(found: Sequence[PdfRule], page_count: int) -> tuple[Ranges, bool]:
+    """A PDF's rules as ranges, and whether the ranges give every page the label the rules give it."""
+    exact = True
+    by_page: dict[int, Range] = {}
+    last = -1
+    for page_index, code, prefix, first in found:
+        if not 0 <= page_index < page_count:
+            exact = False
+            continue
+        style = _OUR_STYLE.get(code)
+        text = _UNSTORABLE.sub("", prefix)[:MAX_PREFIX_CHARS]
+        number = 1 if style in (None, "none") else min(max(first, 1), MAX_FIRST_NUMBER)
+        if style is None or text != prefix or (style != "none" and number != first) or page_index <= last:
+            exact = False
+        last = max(last, page_index)
+        by_page[page_index] = Range(page_index, style or "none", text, number)
+    out: list[Range] = []
+    for page_index in sorted(by_page):
+        if not (out and _continues(out[-1], by_page[page_index])):
+            out.append(by_page[page_index])
+    if len(out) > MAX_RANGES:
+        return (), False
+    return tuple(out), exact
+
+
 def from_pdf_rules(found: Sequence[PdfRule], page_count: int) -> Ranges:
     """A PDF's own rules as ranges PRKS stores.
 
-    A file is not refused for its labels: a rule past the last page or past
-    ``MAX_RANGES`` is dropped, a prefix is cut to what a row holds and a
-    start number is brought into range.
+    A file is not refused for its labels: a rule past the last page is
+    dropped, a prefix is cut to what a row holds and a start number is
+    brought into range. A rule that only continues the rule before it is
+    not a range of its own. A file that still has more than ``MAX_RANGES``
+    ranges has no labels here: a part of them would label its later pages
+    wrongly.
     """
-    out: list[Range] = []
-    for page_index, code, prefix, first in found:
-        if not 0 <= page_index < page_count or len(out) >= MAX_RANGES:
-            continue
-        style = _OUR_STYLE.get(code, "none")
-        text = _UNSTORABLE.sub("", prefix)[:MAX_PREFIX_CHARS]
-        number = 1 if style == "none" else min(max(first, 1), MAX_FIRST_NUMBER)
-        out.append(Range(page_index, style, text, number))
-    return tuple(out)
+    return _from_pdf(found, page_count)[0]
 
 
 def held_in_pdf(found: Sequence[PdfRule], page_count: int) -> Optional[Ranges]:
@@ -201,10 +228,8 @@ def held_in_pdf(found: Sequence[PdfRule], page_count: int) -> Optional[Ranges]:
     None when :func:`from_pdf_rules` had to drop or change a rule: those
     bytes hold labels no row can, so they never equal a wanted mapping.
     """
-    ranges = from_pdf_rules(found, page_count)
-    # A rule without a number has no start number to compare.
-    exact = [(index, code, prefix, first if code else 1) for index, code, prefix, first in found]
-    return pdf_form(ranges) if to_pdf_rules(ranges) == exact else None
+    ranges, exact = _from_pdf(found, page_count)
+    return pdf_form(ranges) if exact else None
 
 
 def within(ranges: Sequence[Range], page_count: int) -> Ranges:

@@ -134,7 +134,7 @@ class ReadTests(PageLabelTestCase):
             "work_id": work_id, "asset_id": self.asset(work_id)["id"], "page_count": 7, "revision": 0,
             "document_version": uploaded["ingest_sha256"][:16],
             "source": "pdf", "ranges": [ROMAN, BODY], "native_ranges": [ROMAN, BODY],
-            "write_to_pdf": True, "pdf_current": True})
+            "pdf_current": True})
         self.assertEqual(rules.labels(rules.parse(answer["ranges"]), 7), ["i", "ii", "iii", "1", "2", "3", "4"])
         self.assertIsNone(self.row(work_id), "a read stores nothing")
 
@@ -250,8 +250,6 @@ class SaveTests(PageLabelTestCase):
             {"base_revision": 0},
             {"base_revision": 0, "ranges": [rule(5)]},
             {"base_revision": 0, "ranges": [rule(0), rule(0, "roman_lower")]},
-            {"base_revision": 0, "ranges": [], "write_to_pdf": "yes"},
-            {"base_revision": 0, "ranges": [], "write_to_pdf": None},
         ]
         for body in bodies:
             with self.subTest(body=body), self.assertRaises(PageLabelsRefused):
@@ -357,19 +355,13 @@ class WriteTests(PageLabelTestCase):
         self.assertEqual(self.asset(work_id), before)
         self.assertTrue(self.read_labels(work_id)["pdf_current"])
 
-    def test_a_mapping_that_is_not_written_leaves_the_files_own_labels_in_the_bytes(self) -> None:
+    def test_every_save_queues_its_write_and_takes_no_opt_out(self) -> None:
         work_id = self.add(pdf(5, native((0, "r", "", 1))))
         answer = self.save(work_id, [rule(2)], write_to_pdf=False)
-        self.assertEqual((answer["write_to_pdf"], answer["ranges"]), (False, [rule(2)]))
-        self.assertEqual(self.write_labels(work_id), "marked")
-        self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "iv", "v"])
-        # Turning the write on puts the mapping in, turning it off takes it out again.
-        self.save(work_id, [rule(2)], write_to_pdf=True)
+        self.assertNotIn("write_to_pdf", answer)
+        self.assertEqual(self.queued(), [self.asset(work_id)["id"]])
         self.assertEqual(self.write_labels(work_id), "written")
         self.assertEqual(held(self.working(work_id)), ["", "", "1", "2", "3"])
-        self.save(work_id, [rule(2)], write_to_pdf=False)
-        self.assertEqual(self.write_labels(work_id), "written")
-        self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "iv", "v"])
 
     def test_removing_every_label_removes_page_labels_from_the_bytes(self) -> None:
         work_id = self.add(pdf(3, native((0, "r", "", 1))))

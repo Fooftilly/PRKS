@@ -4225,11 +4225,6 @@ export interface components {
             source: "custom" | "pdf" | "none";
             /** Work Id */
             work_id: string;
-            /**
-             * Write To Pdf
-             * @description Whether the user's mapping is written into the stored PDF.
-             */
-            write_to_pdf: boolean;
         };
         PageLabelsRefused: {
             /**
@@ -4256,11 +4251,6 @@ export interface components {
              * @description The user's mapping; ``[]`` shows no labels, null goes back to the file's own.
              */
             ranges: components["schemas"]["PageLabelRange"][] | null;
-            /**
-             * Write To Pdf
-             * @description Write the mapping into the stored PDF. Left out: as it was (true at first).
-             */
-            write_to_pdf?: boolean;
         };
         PageLabelsStale: {
             /**

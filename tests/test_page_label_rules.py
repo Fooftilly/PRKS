@@ -106,6 +106,11 @@ class PdfFormTests(unittest.TestCase):
         self.assertEqual(rules.pdf_form((Range(2, "none"), Range(4, "decimal"))),
                          (Range(0, "none"), Range(4, "decimal")))
 
+    def test_a_range_that_continues_the_range_before_it_is_dropped(self) -> None:
+        self.assertEqual(rules.pdf_form((Range(0, "decimal"), Range(3, "decimal", "", 4), Range(5, "decimal", "", 1),
+                                         Range(6, "none", "Plate"), Range(7, "none", "Plate"))),
+                         (Range(0, "decimal"), Range(5, "decimal"), Range(6, "none", "Plate")))
+
 
 class NativeRuleTests(unittest.TestCase):
     def test_a_files_rules_are_brought_into_what_a_row_holds(self) -> None:
@@ -126,7 +131,17 @@ class NativeRuleTests(unittest.TestCase):
                       [(0, "D", "a\x00", 1)], [(0, "Z", "", 1)]):
             with self.subTest(found=lossy):
                 self.assertIsNone(rules.held_in_pdf(lossy, 5))
+        self.assertIsNone(rules.held_in_pdf([(2, "D", "", 1), (0, "r", "", 1)], 5), "rules out of page order")
+
+    def test_one_rule_per_page_of_one_sequence_is_one_range(self) -> None:
+        pages = rules.MAX_RANGES + 500
+        found = [(index, "D", "", index + 1) for index in range(pages)]
+        self.assertEqual(rules.from_pdf_rules(found, pages), (Range(0, "decimal"),))
+        self.assertEqual(rules.held_in_pdf(found, pages), (Range(0, "decimal"),))
+
+    def test_a_file_with_more_ranges_than_a_row_holds_has_no_labels(self) -> None:
         many = [(index, "D", "", 1) for index in range(rules.MAX_RANGES + 1)]
+        self.assertEqual(rules.from_pdf_rules(many, rules.MAX_RANGES + 1), ())
         self.assertIsNone(rules.held_in_pdf(many, rules.MAX_RANGES + 1))
 
 
