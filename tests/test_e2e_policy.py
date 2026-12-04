@@ -287,6 +287,24 @@ class PackagedGatePlanTests(unittest.TestCase):
         self.assertEqual(len(forced["matrix"]["include"]), policy.PACKAGED_FULL_SHARDS)
 
 
+class PythonMigrationPlanTests(unittest.TestCase):
+    """A Python version migration edits every pin together, so it runs everything."""
+
+    def test_a_python_migration_runs_the_full_source_and_packaged_suites(self):
+        root = Path(_PROJECT_DIR)
+        workflows = sorted(
+            path.relative_to(root).as_posix()
+            for path in (root / ".github/workflows").glob("*.yml")
+            if "python-version:" in path.read_text(encoding="utf-8")
+        )
+        self.assertIn(".github/workflows/e2e-gate.yml", workflows)
+        changed = workflows + [
+            "Dockerfile", "dependency-inventory.json", "ruff.toml", "pyrightconfig.json",
+            "pyrightconfig.typed-slice.json", "scripts/lock_runtime_requirements.py",
+        ]
+        self.assertEqual(policy.plan_ci_e2e(changed)["mode"], "full")
+        self.assertEqual(policy.plan_packaged_e2e(changed)["mode"], "full")
+
 class FeatureSelectionTests(unittest.TestCase):
     @staticmethod
     def _is_exact_method_selector(selector: str) -> bool:
