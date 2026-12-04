@@ -1,4 +1,4 @@
-PyMuPDF==2.1
+PyMuPDF==2.2
 Pillow==13.0.0
 pydantic==2.14.4
 # PostgreSQL canonical runtime and server identity dependencies (#630).
