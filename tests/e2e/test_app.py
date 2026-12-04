@@ -2624,7 +2624,7 @@ def _wait_annotation_list_rendered(page, expected_rows):
     """Wait until the focused pane's overlay has published the annotation list.
 
     Opening the drawer paints an empty session before
-    `renderAnnotationFallbackList` replaces the cache. `data-prks-list-published`
+    `renderAnnotationFallbackList` publishes the list. `data-prks-list-published`
     is set only after that publication, on both the empty and populated paths.
 
     Same missing-wait pattern as #10 / #64: assert after the settle signal, not
@@ -2939,8 +2939,14 @@ class PdfPersistenceTests(_BrowserE2E):
         ann_id = _only_viewer_annotation_id(page)
         _wait_server_annotation(page, work_id, ann_id)
         _wait_pdf_annotation_ops_drained(page, work_id)
+        _close_annotation_popup(page)
+        _commit_pdf_highlight(page, _pdf_text_band_fractions(3, 6))
+        other_id = [i for i in _viewer_annotation_ids(page) if i != ann_id][0]
+        _wait_server_annotation(page, work_id, other_id)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _close_annotation_popup(page)
         _open_focused_pdf_annotation_drawer(page)
-        _wait_annotation_list_rendered(page, 1)
+        _wait_annotation_list_rendered(page, 2)
 
         held = []
 
@@ -2950,10 +2956,12 @@ class PdfPersistenceTests(_BrowserE2E):
         _wait_queue_drained(page)
         page.route("**/api/sync/operations", hold_sync)
         try:
-            page.locator(".annotation-row__delete").first.click()
+            page.locator(
+                '.annotation-row[data-ann-id="%s"] .annotation-row__delete' % ann_id
+            ).click()
             page.wait_for_selector("#prks-modal-confirm:not(.hidden)")
             page.locator("#prks-modal-confirm-ok").click()
-            _wait_annotation_list_rendered(page, 0)
+            _wait_annotation_list_rendered(page, 1)
             wait_for_async(
                 page,
                 """(annId) => prksSync.store.listOperations().then(rows => rows.some(
@@ -2963,15 +2971,17 @@ class PdfPersistenceTests(_BrowserE2E):
             )
             self.assertIsNotNone(_server_annotation(page, work_id, ann_id))
             page.evaluate(
-                """() => {
+                """(annId) => {
                     const root = window.prksGetFocusedTabContext().root;
                     const drawer = root.querySelector('[data-prks-role="pdf-annotation-drawer"]');
-                    window.__prksMostListedRows = 0;
+                    window.__prksDeletedRowListed = false;
                     new MutationObserver(() => {
-                        const rows = drawer.querySelectorAll('.annotation-row').length;
-                        window.__prksMostListedRows = Math.max(window.__prksMostListedRows, rows);
+                        if (drawer.querySelector('.annotation-row[data-ann-id="' + annId + '"]')) {
+                            window.__prksDeletedRowListed = true;
+                        }
                     }).observe(drawer, { childList: true, subtree: true });
-                }"""
+                }""",
+                ann_id,
             )
             # The server still holds the row, so the catch-up snapshot lists it.
             with page.expect_response(
@@ -2982,24 +2992,61 @@ class PdfPersistenceTests(_BrowserE2E):
             ):
                 page.evaluate("() => window.prksSync.changed()")
             _wait_pdf_annotation_gates_idle(page)
-            _wait_annotation_list_rendered(page, 0)
-            self.assertEqual(page.evaluate("() => window.__prksMostListedRows"), 0)
-            # The next write takes its base from server state: the pending
-            # delete hides the row but leaves it acknowledged.
-            acknowledged = page.evaluate(
-                """() => {
-                    const pdf = window.prksGetFocusedTabContext().getResource('pdf');
-                    return ((pdf.annotationCache && pdf.annotationCache.items) || [])
-                        .map(a => String(a && a.id));
-                }"""
+            _wait_annotation_list_rendered(page, 1)
+            self.assertFalse(page.evaluate("() => window.__prksDeletedRowListed"))
+            self.assertEqual(
+                page.locator(".annotation-row").first.get_attribute("data-ann-id"), other_id
             )
-            self.assertEqual(acknowledged, [ann_id])
+
+            # The pending delete hides the row but leaves it acknowledged, so
+            # the next write takes its base from server state only.
+            _save_annotation_comment(page, other_id, "edited while a delete is pending")
+            _close_annotation_popup(page)
+            wait_for_async(
+                page,
+                """(annId) => prksSync.store.listOperations().then(rows => rows.some(
+                    r => r && r.operation === 'SET_PDF_ANNOTATION'
+                        && r.payload && r.payload.annotation_id === annId))""",
+                arg=other_id,
+            )
+            recorded = page.evaluate(
+                """async ([annId, otherId]) => {
+                    const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                    const rows = await prksSync.store.listOperations();
+                    const set = rows.find(r => r && r.operation === 'SET_PDF_ANNOTATION'
+                        && r.payload && r.payload.annotation_id === otherId);
+                    const state = (pdf.annotationState && pdf.annotationState.annotations) || [];
+                    const acked = state.find(r => r && String(r.annotation_id) === otherId);
+                    const cache = (pdf.annotationCache && pdf.annotationCache.items) || [];
+                    const cachedOther = cache.find(a => a && String(a.id) === otherId) || {};
+                    const custom = cachedOther.custom || {};
+                    return {
+                        base: set.base_revision,
+                        acknowledgedRevision: acked ? acked.revision : null,
+                        cacheIds: cache.map(a => String(a && a.id)).sort(),
+                        cachedComments: [cachedOther.contents || null, custom.prksComment || null],
+                        stillDeleting: rows.some(r => r && r.operation === 'DELETE_PDF_ANNOTATION'
+                            && r.payload && r.payload.annotation_id === annId),
+                    };
+                }""",
+                [ann_id, other_id],
+            )
+            self.assertTrue(recorded["stillDeleting"])
+            self.assertIsNotNone(recorded["acknowledgedRevision"])
+            self.assertEqual(recorded["base"], recorded["acknowledgedRevision"])
+            self.assertEqual(recorded["cacheIds"], sorted([ann_id, other_id]))
+            self.assertNotIn("edited while a delete is pending", recorded["cachedComments"])
+            _wait_annotation_list_rendered(page, 1)
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
         _wait_pdf_annotation_ops_drained(page, work_id)
         self.assertIsNone(_server_annotation(page, work_id, ann_id))
+        self.assertEqual(
+            _server_annotation(page, work_id, other_id)["prksComment"],
+            "edited while a delete is pending",
+        )
 
     def test_annotation_delete_confirm_cancel_does_not_delete(self):
         _server, page, _collector = self._start_app()
