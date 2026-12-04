@@ -23,11 +23,18 @@
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
     }
 
+    function refusedRename(op) {
+        const rule = root.prksRefusedRename ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./local-store.js').prksRefusedRename : null);
+        return !!rule && rule(op);
+    }
+
     function unsettled(operations, operation, conceptId) {
         return (operations || []).filter(op => op &&
             op.entity_type === 'concept' && op.operation === operation &&
             (conceptId == null || op.entity_id === conceptId) &&
-            op.status !== 'acknowledged');
+            op.status !== 'acknowledged' && !refusedRename(op));
     }
 
     /* ---- construction ---- */
