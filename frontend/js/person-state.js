@@ -144,7 +144,7 @@
         /* Kept as a conflict, never dropped: it is the only trace of a Person
          * the user believes exists, and it must survive a reload. */
         terminal: data => ({ conflict: { code: String((data && data.code) || 'unknown') } }),
-        reconcile: data => root.prksOfflineReconcileCreatedPerson(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedPerson(data, op),
         failDependentsOnConflict: true,
     };
 

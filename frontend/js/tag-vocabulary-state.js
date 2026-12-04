@@ -138,7 +138,7 @@
                 !!data.tag && data.tag.id === data.tag_id;
         },
         terminal: data => ({ conflict: { code: data.code } }),
-        reconcile: data => root.prksOfflineReconcileCreatedTag(data),
+        reconcile: (data, op) => root.prksOfflineReconcileCreatedTag(data, op),
     };
 
     const deleteHandler = {

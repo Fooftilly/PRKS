@@ -311,8 +311,11 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   SENT event is left alone: it may already be ledgered, and it does not need
   cancelling, because applying two open events in either order converges.
 - The acknowledgement carries the compact `/api/recent` row
-  (`db.recent_item_on_conn`), so reconciliation needs no second request and the
+  (`recent_item` in `backend/sync/handlers/work_open.py`), so reconciliation needs no second request and the
   client never rebuilds server-derived author/display fields itself.
+- That row goes only into a `recent:index` read before the operation, under
+  the shared ACK ordering rule. A list that already shows the open is kept;
+  any other list is dropped.
 - Pending opens are an overlay computed at render time, never written into
   `recent:index`. Without a cached Recent snapshot, Recent stays honestly
   unavailable -- one open event is not a Recent page.

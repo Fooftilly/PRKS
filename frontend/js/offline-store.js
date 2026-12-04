@@ -689,8 +689,9 @@
          * Replaces one entity with `merge(heldValue)` inside the transaction
          * that read it, so a write committed by another tab is merged, never
          * overwritten. `merge` must be synchronous; null writes nothing.
+         * `readOrder` is the order of the read the written value comes from.
          */
-        function updateEntity(kind, id, merge) {
+        function updateEntity(kind, id, merge, readOrder) {
             return inCurrentEpoch(STORE_ENTITIES, function (store, epoch) {
                 return store.get([String(kind), String(id)]).then(function (row) {
                     const next = merge(current(row) ? row.value : null);
@@ -701,7 +702,7 @@
                         id: String(id),
                         value: next,
                         cachedAt: cachedAt,
-                        readOrder: null,
+                        readOrder: readOrder || null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
                     });
