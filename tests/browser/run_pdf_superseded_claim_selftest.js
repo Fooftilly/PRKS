@@ -29,7 +29,7 @@ function shippedExport() {
     return source.slice(at, end + 6);
 }
 
-function harness(runtime) {
+function harness(runtime, saveCopy) {
     const requests = [];
     const ctx = {
         Number,
@@ -39,7 +39,9 @@ function harness(runtime) {
         runtime,
         workId: 'W-1',
         stillLive: () => true,
-        liveAnnotationViewer: () => ({ saveCopy: async () => new Uint8Array([37, 80, 68, 70]).buffer }),
+        liveAnnotationViewer: () => ({
+            saveCopy: saveCopy || (async () => new Uint8Array([37, 80, 68, 70]).buffer),
+        }),
         arrayBufferToBase64: () => 'JVBERg==',
         managedPdfApiPath: () => '',
         prksRequest: async (url, init) => {
@@ -73,6 +75,23 @@ async function aNewerSnapshotSkipsThePost() {
     assert.equal(requests.length, 0);
 }
 
+async function anAckDuringSaveCopySkipsThePost() {
+    let started = null;
+    let release = null;
+    const saving = new Promise((resolve) => { started = resolve; });
+    const runtime = { _annotationAckSetRevision: 2 };
+    const { ctx, requests } = harness(runtime, () => {
+        started();
+        return new Promise((resolve) => { release = () => resolve(new Uint8Array([37]).buffer); });
+    });
+    const done = rejection(ctx.exportAndPersistPdfCopy(2));
+    await saving;
+    runtime._annotationAckSetRevision = 3;
+    release();
+    assert.equal(await done, 'ANNOTATION_MATERIALIZATION_STALE');
+    assert.equal(requests.length, 0, 'the claim is checked after saveCopy');
+}
+
 async function aCurrentClaimIsSent() {
     const { ctx, requests } = harness({ _annotationAckSetRevision: 2, _annotationSnapshotSetRevision: 1 });
     assert.equal(await rejection(ctx.exportAndPersistPdfCopy(2)), 'PDF save failed (500)');
@@ -84,6 +103,7 @@ async function aCurrentClaimIsSent() {
 (async function main() {
     await aNewerAckSkipsThePost();
     await aNewerSnapshotSkipsThePost();
+    await anAckDuringSaveCopySkipsThePost();
     await aCurrentClaimIsSent();
     console.log('All ' + checks + ' superseded claim checks passed');
 })().catch((err) => {

@@ -1099,13 +1099,14 @@ async function run() {
         const listeners = {};
         let skips = 0;
         const kept = [];
+        const skipped = new Promise(function () {});
         sw.attachServiceWorkerListeners({
             addEventListener: function (type, fn) { listeners[type] = fn; },
-            skipWaiting: function () { skips += 1; return Promise.resolve(); },
+            skipWaiting: function () { skips += 1; return skipped; },
         });
         listeners.message({ data: { type: sw.PRKS_SW_SKIP_WAITING_MESSAGE }, waitUntil: function (p) { kept.push(p); } });
         assertEq('skip-waiting message calls skipWaiting', skips, 1);
-        assertEq('the worker stays alive until skipWaiting settles', kept.length, 1);
+        assertEq('the worker stays alive until skipWaiting settles', kept.length === 1 && kept[0] === skipped, true);
         listeners.message({ data: { type: 'unrelated' }, waitUntil: function (p) { kept.push(p); } });
         assertEq('other messages do not skip waiting', skips, 1);
     }
@@ -1153,6 +1154,19 @@ async function run() {
         timers.shift().fn();
         assertEq('an activated worker is not asked', posted.length, 1);
         assertEq('and the watch ends', timers.length, 0);
+
+        const early = {};
+        const alreadyInstalling = {
+            state: 'installing',
+            addEventListener: function (type, fn) { early[type] = fn; },
+        };
+        const late = { waiting: null, installing: alreadyInstalling, addEventListener: function () {} };
+        ctx.prksNudgeWaitingServiceWorker(late, schedule);
+        alreadyInstalling.state = 'installed';
+        late.waiting = waitingWorker;
+        early.statechange();
+        assertEq('a worker found before register() resolved is watched too', timers.length, 1);
+        timers.length = 0;
 
         registration.waiting = waitingWorker;
         ctx.prksNudgeWaitingServiceWorker(registration, schedule);

@@ -75,13 +75,16 @@ function prksNudgeWaitingServiceWorker(registration, schedule = setTimeout) {
         pending = true;
         schedule(() => nudge(1000), 1000);
     }
-    registration.addEventListener('updatefound', () => {
-        const worker = registration.installing;
+    function follow(worker) {
         if (!worker) return;
         worker.addEventListener('statechange', () => {
             if (worker.state === 'installed') watch();
         });
-    });
+    }
+    registration.addEventListener('updatefound', () => follow(registration.installing));
+    // The browser's own update check can find the new worker before
+    // register() resolves.
+    follow(registration.installing);
     if (registration.waiting) watch();
 }
 

@@ -470,7 +470,8 @@
     function operationIdsOf(rows, workId) {
         if (!Array.isArray(rows)) return null;
         return rows.filter(function (op) {
-            return op && op.entity_type === 'work' && String(op.entity_id) === String(workId);
+            return op && OPERATIONS.indexOf(op.operation) !== -1 &&
+                op.entity_type === 'work' && String(op.entity_id) === String(workId);
         }).map(function (op) { return String(op.op_id); }).sort().join(' ');
     }
 
