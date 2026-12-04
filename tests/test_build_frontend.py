@@ -175,12 +175,15 @@ class WriteModeTests(unittest.TestCase):
 class CheckoutLineEndingTests(unittest.TestCase):
     TREES = ("frontend", "frontend-app", "tools")
 
-    def _git(self, cwd: Path, *argv: str) -> str:
-        return subprocess.run(["git", *argv], cwd=cwd, check=True, capture_output=True, text=True).stdout
+    def _git(self, cwd: Path, *argv: str, stdin: str | None = None) -> str:
+        return subprocess.run(
+            ["git", *argv], cwd=cwd, check=True, capture_output=True, text=True, input=stdin
+        ).stdout
 
     def test_build_trees_check_out_with_committed_bytes(self) -> None:
-        files = self._git(ROOT, "ls-files", "-z", "--", *self.TREES).split("\0")
-        attrs = self._git(ROOT, "check-attr", "-z", "text", "eol", "--", *filter(None, files)).split("\0")
+        files = self._git(ROOT, "ls-files", "-z", "--", *self.TREES)
+        # The paths go on stdin: as arguments they pass the Windows command-line limit.
+        attrs = self._git(ROOT, "check-attr", "--stdin", "-z", "text", "eol", stdin=files).split("\0")
         found: dict[str, dict[str, str]] = {}
         for path, name, value in zip(attrs[0::3], attrs[1::3], attrs[2::3]):
             found.setdefault(path, {})[name] = value

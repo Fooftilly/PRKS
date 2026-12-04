@@ -110,7 +110,7 @@ check.
 
 Root `sonar-project.properties` sets test code (`tests/`, `frontend-app`
 `*.test.*`, fixtures and `test-support/`), the vendored and generated
-exclusions (mirroring `.codacy.yml`), and which code coverage applies to:
+exclusions, and which code coverage applies to:
 `backend/` + `prks_app.py` and `frontend-app/src`. New code on `master` is the
 last 30 days (SonarCloud project settings).
 
