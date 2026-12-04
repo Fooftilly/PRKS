@@ -1606,10 +1606,10 @@
          * to reconcile, and one open event is not enough to invent a Recent
          * page from. The next authoritative fetch carries the right state.
          *
-         * The ACK carries no revision. A list that already shows this open
-         * keeps its rows; otherwise the row is written only into a list read
-         * before the operation (#1425). A later list may hold a newer title,
-         * a later open, or no row because the Work was deleted, so it is
+         * The ACK carries no revision. The row is written only into a list
+         * read before the operation (#1425). A later list that already shows
+         * this open or a later one is kept. Any other later list may hold a
+         * newer title or no row because the Work was deleted, so it is
          * dropped for the next read.
          */
         async function reconcileRecentOpen(result, op) {
@@ -1621,15 +1621,13 @@
             if (typeof root.prksIsRecentIndexShape === 'function' && !root.prksIsRecentIndexShape(rows)) {
                 return false;
             }
-            if (typeof root.prksRecentShowsOpen === 'function' && root.prksRecentShowsOpen(rows, result)) {
-                return true;
-            }
             if (!result.recent_item) {
                 return !rows.some(row => row && row.id === result.work_id) ||
                     dropUnprovenList(RECENT_LIST_KEY);
             }
             if (!reconcileCore.readBefore(readOrderOf(cached), operationOrderOf(op))) {
-                return dropUnprovenList(RECENT_LIST_KEY);
+                return (typeof root.prksRecentShowsOpen === 'function' &&
+                    root.prksRecentShowsOpen(rows, result)) || dropUnprovenList(RECENT_LIST_KEY);
             }
             const merged = typeof root.prksMergeRecentOpen === 'function'
                 ? root.prksMergeRecentOpen(rows, result) : null;
@@ -1664,6 +1662,9 @@
                 const token = advanceDomainGeneration(DOMAIN_PEOPLE);
                 return cacheListForDomain(PEOPLE_LIST_KEY, merged, DOMAIN_PEOPLE, token, readOrderOf(cached));
             })) return false;
+            /* A later catalogue without the Person may have seen it deleted. */
+            if (rows && !rows.some(row => row && row.id === person.id) &&
+                !createdRowProven(rows, result, op)) return true;
             const detail = Object.assign({}, person, { field_revisions: result.field_revisions });
             if (typeof root.prksIsPersonShape === 'function' &&
                 !root.prksIsPersonShape(detail, result.person_id)) {
@@ -3463,11 +3464,17 @@
          * queued. A later read that lacks the row may have seen it deleted,
          * so that catalogue is dropped rather than given the row back. */
         async function placeCreatedRow(rows, record, result, op, listKey, domain, add) {
-            if (!rows || rows.some(row => row && row.id === record.id)) return true;
-            if (result.changed && reconcileCore.readBefore(
-                reconcileCore.observedOrder(rows), operationOrderOf(op))) return add();
+            if (rows && !rows.some(row => row && row.id === record.id) &&
+                createdRowProven(rows, result, op)) return add();
+            /* A read begun before the create committed lacks the row. */
             advanceDomainGeneration(domain);
+            if (!rows || rows.some(row => row && row.id === record.id)) return true;
             return dropUnprovenList(listKey);
+        }
+
+        function createdRowProven(rows, result, op) {
+            return !!result.changed && reconcileCore.readBefore(
+                reconcileCore.observedOrder(rows), operationOrderOf(op));
         }
 
         async function patchEntity(kind, id, mutate) {

@@ -69,6 +69,16 @@ async function recentOpens() {
         assert(await offline.reconcileRecentOpen(openAck('A', '2026-01-02 10:00:00.000', 'Before rename'), op));
         assert.equal((await cache.getList(RECENT)).value[0].title, 'Renamed');
     }
+    /* A list read before the operation takes the ACK's row even at the
+     * same open time: the ACK holds the newer display fields. */
+    {
+        const { cache, offline } = setup();
+        await cache.putList(RECENT, [recentRow('A', '2026-01-02 10:00:00.000', 'Before rename')], '');
+        await later();
+        const op = createdNow();
+        assert(await offline.reconcileRecentOpen(openAck('A', '2026-01-02 10:00:00.000', 'Renamed'), op));
+        assert.equal((await cache.getList(RECENT)).value[0].title, 'Renamed');
+    }
     /* A later read without the row may have seen the Work deleted: dropped,
      * never given the row back. */
     {
@@ -255,13 +265,28 @@ async function personCreates() {
         await cache.putList(PEOPLE, [person('P-B', 'Beta')], '');
         assert(await offline.reconcileCreatedPerson(personAck('P-A', 'Alpha'), op));
         assert.equal(await cache.getList(PEOPLE), null, 'an unproven catalogue is dropped');
+        assert.equal(await cache.getEntity('person', 'P-A'), null, 'and no detail is seeded');
     }
+}
+
+/* A catalogue read begun before the create committed cannot publish over
+ * a catalogue that already holds the row. */
+async function inFlightCatalogue() {
+    const { cache, offline } = setup();
+    const op = createdNow();
+    await later();
+    await cache.putList(TAGS, [{ id: 'T-A', name: 'Alpha', color: '#6d6cf7', aliases: [] }], '');
+    const before = offline.currentDomainGeneration('tags');
+    assert(await offline.reconcileCreatedTag(tagAck('T-A', 'Alpha'), op));
+    assert(offline.currentDomainGeneration('tags') > before, 'the ACK fences reads already in flight');
+    assert.equal((await cache.getList(TAGS)).value.length, 1);
 }
 
 async function main() {
     await recentOpens();
     await tagCreates();
     await personCreates();
+    await inFlightCatalogue();
     console.log('All ' + checks + ' Recent open, Tag create and Person create ACK ordering checks passed');
 }
 
