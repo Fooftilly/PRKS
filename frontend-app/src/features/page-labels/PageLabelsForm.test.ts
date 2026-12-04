@@ -1,0 +1,261 @@
+import { defineComponent, h, nextTick } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import PageLabelsForm from './PageLabelsForm.vue'
+import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
+import { installCoordinator, removeCoordinator, type Send } from '../../api/coordinator.fixtures'
+import { pageLabelsBridge, resetPageLabelsForTest } from './session'
+
+type Form = InstanceType<typeof PageLabelsForm>
+
+const WORK = { id: `W-${'A'.repeat(32)}`, title: 'Critique' }
+const ROMAN = { page_index: 0, style: 'roman_lower', prefix: '', first_number: 1 }
+const BODY = { page_index: 4, style: 'decimal', prefix: '', first_number: 1 }
+
+function state(changes: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    work_id: WORK.id,
+    asset_id: `AS-${'B'.repeat(32)}`,
+    page_count: 8,
+    revision: 0,
+    source: 'none',
+    ranges: [],
+    native_ranges: [],
+    write_to_pdf: true,
+    pdf_current: true,
+    ...changes,
+  }
+}
+
+let wrapper: VueWrapper | null = null
+let answers: Array<{ status: number, body: unknown }> = []
+let fetchMock: ReturnType<typeof vi.fn>
+const closeModals = vi.fn(() => dialogsClosed())
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 12; i++) {
+    await Promise.resolve()
+    await nextTick()
+  }
+}
+
+function request(index: number): { url: string, method: string, body: Record<string, unknown> | null } {
+  const [url, init] = fetchMock.mock.calls[index] as unknown as [string, RequestInit]
+  return { url, method: init.method ?? 'GET', body: init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null }
+}
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id)
+  if (!el) throw new Error(`no #${id}`)
+  return el as T
+}
+
+function rangePages(): string[] {
+  return [...document.querySelectorAll('[data-prks-role="page-labels-ranges"] > li')]
+    .map((item) => (item.querySelector('input') as HTMLInputElement).value)
+}
+
+function preview(): string[] {
+  return [...document.querySelectorAll('[data-prks-role="page-labels-preview"] > li')].map((item) => item.textContent ?? '')
+}
+
+function type(el: Element, value: string): void {
+  (el as HTMLInputElement).value = value
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+async function open(first: Record<string, unknown>, pageNumber = 5): Promise<void> {
+  answers.push({ status: 200, body: first })
+  const form = wrapper!.findComponent(PageLabelsForm).vm as unknown as Form
+  expect(pageLabelsBridge().open(WORK, { pageNumber })).toBe(true)
+  await form.prepare()
+  await flush()
+}
+
+async function click(id: string): Promise<void> {
+  byId<HTMLButtonElement>(id).click()
+  await flush()
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '<div id="host"></div>'
+  answers = []
+  fetchMock = vi.fn(async () => {
+    const next = answers.shift()
+    if (!next) throw new Error('unexpected request')
+    return new Response(JSON.stringify(next.body), { status: next.status })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  installCoordinator(fetchMock as unknown as Send)
+  const w = window as unknown as { closeModals?: () => void, openModal?: () => void }
+  w.closeModals = closeModals
+  w.openModal = vi.fn()
+  closeModals.mockClear()
+  const Host = defineComponent({
+    setup() {
+      provideDialogId('page-labels-modal')
+      return () => h(PageLabelsForm)
+    },
+  })
+  wrapper = mount(Host, { attachTo: '#host' })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  removeCoordinator()
+  resetDialogsForTest()
+  resetPageLabelsForTest()
+  vi.unstubAllGlobals()
+})
+
+describe('PageLabelsForm', () => {
+  it('reads the Work and shows no ranges for a PDF without labels', async () => {
+    await open(state())
+    expect(request(0)).toMatchObject({ url: `/api/works/${WORK.id}/page-labels`, method: 'GET' })
+    expect(document.querySelector('[data-prks-role="page-labels-empty"]')).not.toBeNull()
+    expect(document.querySelector('[data-prks-role="page-labels-here"]')!.textContent).toContain('PDF page 5 of 8')
+    expect(preview()).toEqual(['PDF pages 1 to 8: no label'])
+    expect(document.getElementById('page-labels-reset-btn')).toBeNull()
+  })
+
+  it('numbers from the current page and saves the mapping', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    expect(rangePages()).toEqual(['5'])
+    expect(preview()).toEqual(['PDF pages 1 to 4: no label', 'PDF pages 5 to 8: 1 to 4'])
+    const saved = state({ revision: 1, source: 'custom', ranges: [BODY], pdf_current: false })
+    answers.push({ status: 200, body: saved })
+    const shown: Array<string[] | null> = []
+    const stop = pageLabelsBridge().watch(WORK.id, (labels) => shown.push(labels))
+    answers.push({ status: 200, body: saved })
+    await click('page-labels-save-btn')
+    const put = fetchMock.mock.calls.map((_call, index) => request(index)).find((call) => call.method === 'PUT')
+    expect(put?.body).toEqual({ base_revision: 0, ranges: [BODY], write_to_pdf: true })
+    expect(closeModals).toHaveBeenCalledTimes(1)
+    expect(shown.at(-1)).toEqual(['', '', '', '', '1', '2', '3', '4'])
+    stop()
+  })
+
+  it('edits Roman front matter before the body and previews it', async () => {
+    await open(state({ source: 'custom', revision: 3, ranges: [BODY] }))
+    await click('page-labels-add-btn')
+    const added = [...document.querySelectorAll('[data-prks-role="page-labels-ranges"] > li')]
+      .find((item) => (item.querySelector('input') as HTMLInputElement).value === '6')!
+    type(added.querySelector('input')!, '1')
+    const select = added.querySelector('select') as HTMLSelectElement
+    select.value = 'roman_lower'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+    expect(preview()).toEqual(['PDF pages 1 to 4: i to iv', 'PDF pages 5 to 8: 1 to 4'])
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 4, ranges: [ROMAN, BODY] }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 3, ranges: [ROMAN, BODY], write_to_pdf: true })
+  })
+
+  it('labels one page and resumes the numbering', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [{ ...BODY, page_index: 0 }] }), 4)
+    await click('page-labels-label-here-btn')
+    const text = byId<HTMLInputElement>(document.activeElement!.id)
+    expect(text.value).toBe('4')
+    type(text, '3a')
+    await flush()
+    expect(preview()).toEqual(['PDF pages 1 to 3: 1 to 3', 'PDF page 4: 3a', 'PDF pages 5 to 8: 4 to 7'])
+  })
+
+  it('warns about duplicate labels and still saves', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [{ ...BODY, page_index: 0 }, BODY] }))
+    const warning = document.querySelector('[data-prks-role="page-labels-duplicates"]')!
+    expect(warning.textContent).toContain('1: PDF pages 1, 5')
+    expect(byId<HTMLButtonElement>('page-labels-save-btn').disabled).toBe(false)
+  })
+
+  it('refuses two ranges on one page until one is corrected', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [ROMAN, BODY] }))
+    const second = document.querySelectorAll('[data-prks-role="page-labels-ranges"] > li')[1]
+    type(second.querySelector('input')!, '1')
+    await flush()
+    expect(second.querySelector('[role="alert"]')!.textContent).toBe('Another range starts on PDF page 1.')
+    expect(byId<HTMLButtonElement>('page-labels-save-btn').disabled).toBe(true)
+    type(second.querySelector('input')!, '3')
+    await flush()
+    expect(byId<HTMLButtonElement>('page-labels-save-btn').disabled).toBe(false)
+  })
+
+  it('goes back to the labels of the uploaded PDF with ranges: null', async () => {
+    await open(state({ source: 'custom', revision: 2, ranges: [BODY], native_ranges: [ROMAN] }))
+    await click('page-labels-reset-btn')
+    expect(rangePages()).toEqual(['1'])
+    answers.push({ status: 200, body: state({ source: 'pdf', revision: 3, ranges: [ROMAN], native_ranges: [ROMAN] }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 2, ranges: null, write_to_pdf: true })
+  })
+
+  it('removes every range and can keep the labels out of the PDF file', async () => {
+    await open(state({ source: 'pdf', revision: 1, ranges: [ROMAN], native_ranges: [ROMAN] }))
+    await click('page-labels-clear-btn')
+    const write = byId<HTMLInputElement>('page-labels-write')
+    write.checked = false
+    write.dispatchEvent(new Event('change', { bubbles: true }))
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 2, native_ranges: [ROMAN], write_to_pdf: false }) })
+    await click('page-labels-save-btn')
+    expect(request(1).body).toEqual({ base_revision: 1, ranges: [], write_to_pdf: false })
+  })
+
+  it('reads the mapping again when it changed elsewhere', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 409, body: { error: 'The page labels changed.', code: 'PAGE_LABELS_STALE' } })
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 5, ranges: [ROMAN] }) })
+    await click('page-labels-save-btn')
+    expect(closeModals).not.toHaveBeenCalled()
+    expect(rangePages()).toEqual(['1'])
+    expect(document.body.textContent).toContain('changed in another window')
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 6, ranges: [ROMAN] }) })
+    await click('page-labels-save-btn')
+    expect(request(3).body).toMatchObject({ base_revision: 5 })
+  })
+
+  it('shows a refusal and keeps the draft', async () => {
+    await open(state())
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 400, body: { error: 'This file cannot be read as a PDF.', code: 'PAGE_LABELS_UNREADABLE' } })
+    await click('page-labels-save-btn')
+    expect(byId('page-labels-error').textContent).toBe('This file cannot be read as a PDF.')
+    expect(rangePages()).toEqual(['5'])
+    expect(closeModals).not.toHaveBeenCalled()
+  })
+
+  it('offers a retry when the mapping cannot be read', async () => {
+    const form = wrapper!.findComponent(PageLabelsForm).vm as unknown as Form
+    pageLabelsBridge().open(WORK)
+    await form.prepare()
+    await flush()
+    const failure = document.querySelector('[data-prks-role="page-labels-load-error"]')!
+    expect(failure.textContent).toContain('Page numbering needs a connection to PRKS.')
+    expect(document.getElementById('page-labels-save-btn')).toBeNull()
+    answers.push({ status: 200, body: state() })
+    ;(failure.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    expect(document.getElementById('page-labels-save-btn')).not.toBeNull()
+  })
+
+  it('says when the stored PDF is still being written', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [BODY], pdf_current: false }))
+    expect(document.querySelector('[data-prks-role="page-labels-pending"]')).not.toBeNull()
+  })
+
+  it('ignores an answer that arrives after the dialog closed', async () => {
+    let release: (value: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve }))
+    const form = wrapper!.findComponent(PageLabelsForm).vm as unknown as Form
+    pageLabelsBridge().open(WORK)
+    const preparing = form.prepare()
+    await flush()
+    closeModals()
+    release(new Response(JSON.stringify(state({ source: 'custom', ranges: [BODY] })), { status: 200 }))
+    await preparing
+    await flush()
+    expect(document.querySelector('[data-prks-role="page-labels-ranges"]')).toBeNull()
+  })
+})

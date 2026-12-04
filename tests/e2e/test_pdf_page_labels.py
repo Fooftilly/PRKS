@@ -1,0 +1,171 @@
+"""PDF page labels in a real browser: the reader's page box, the outline and the numbering editor (#446)."""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e.fixtures import PAGE_LABELS, WORK_A_TITLE, WORK_B_TITLE, seed_page_labels_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
+
+
+def load_tests(loader, standard_tests, pattern):
+    if os.environ.get("PRKS_E2E") != "1":
+        return unittest.TestSuite()
+    return standard_tests
+
+
+_PW = None
+_BROWSER = None
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    global _PW, _BROWSER
+    try:
+        if _BROWSER is not None:
+            _BROWSER.close()
+    finally:
+        if _PW is not None:
+            _PW.stop()
+        _PW = None
+        _BROWSER = None
+
+
+_VIEWER = '[data-prks-role="pdf-viewer"]'
+_INPUT = ".prks-pdf-toolbar__page-input"
+_POSITION = ".prks-pdf-toolbar__page-total"
+_MENU = ".prks-pdf-toolbar__page-menu"
+_DIALOG = "#page-labels-modal"
+
+_STATE = """async (id) => {
+    const answer = await fetch('/api/works/' + encodeURIComponent(id) + '/page-labels');
+    return answer.json();
+}"""
+
+
+class PdfPageLabelTests(unittest.TestCase):
+    def _start(self):
+        server = AppServer(seed_fn=seed_page_labels_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        page.set_viewport_size({"width": 2000, "height": 900})
+        return server, page
+
+    def _open_work(self, page, work_id, title):
+        page.evaluate("id => prksNavigate('#/works/' + encodeURIComponent(id))", work_id)
+        page.wait_for_function("t => document.body.innerText.indexOf(t) !== -1", arg=title)
+        _wait_pdf_viewer(page)
+        return page.locator(_VIEWER)
+
+    def _wait_box(self, viewer, label, position):
+        """The page box shows ``label`` and the PDF position ``position``."""
+        viewer.page.wait_for_function(
+            """([root, label, position]) => {
+                const input = root.querySelector('%s');
+                const total = root.querySelector('%s');
+                return !!input && !!total && document.activeElement !== input
+                    && input.value === label && total.textContent === position;
+            }""" % (_INPUT, _POSITION),
+            arg=[viewer.element_handle(), label, position],
+        )
+
+    def _type(self, viewer, text):
+        box = viewer.locator(_INPUT)
+        box.click()
+        box.fill(text)
+        box.press("Enter")
+
+    def test_reader_shows_the_pdf_labels_and_goes_to_a_label_or_a_position(self):
+        server, page = self._start()
+        viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        box = viewer.locator(_INPUT)
+        self._wait_box(viewer, "i", "PDF 1 / 5")
+        self.assertEqual(box.get_attribute("aria-label"), "Page label")
+
+        self._type(viewer, "2")
+        self._wait_box(viewer, "2", "PDF 4 / 5")
+        # A label wins over a position; # names the position.
+        self._type(viewer, "#2")
+        self._wait_box(viewer, "ii", "PDF 2 / 5")
+
+        self._type(viewer, "1")
+        choices = viewer.locator(_MENU + ' [role="menuitem"]')
+        choices.first.wait_for(state="visible")
+        self.assertEqual(choices.all_inner_texts(), ["1 · PDF page 3", "1 · PDF page 5"])
+        box.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        self._wait_box(viewer, "1", "PDF 5 / 5")
+        self.assertEqual(viewer.locator(_MENU).count(), 0)
+
+        self._type(viewer, "xiv")
+        missing = viewer.locator(_MENU + '[role="status"]')
+        missing.wait_for(state="visible")
+        self.assertIn("No page has the label “xiv”", missing.inner_text())
+        self.assertEqual(box.get_attribute("aria-invalid"), "true")
+        box.press("Escape")
+        self._wait_box(viewer, "1", "PDF 5 / 5")
+
+        viewer.locator('.prks-pdf-toolbar [aria-label="Outline"]').click()
+        panel = viewer.locator('[data-prks-role="pdf-outline"]')
+        panel.wait_for(state="visible")
+        pages = panel.locator('[role="treeitem"][aria-level="1"] > .prks-pdf-outline__row .prks-pdf-outline__page')
+        pages.first.wait_for(state="visible")
+        self.assertEqual(pages.all_inner_texts(), [PAGE_LABELS[0], PAGE_LABELS[4]])
+        self.assertEqual(pages.first.get_attribute("aria-label"), "page i, PDF page 1")
+
+    def test_editor_numbers_from_the_current_page_and_writes_the_pdf(self):
+        server, page = self._start()
+        work_id = server.ids["work_a"]
+        viewer = self._open_work(page, work_id, WORK_A_TITLE)
+        box = viewer.locator(_INPUT)
+        self._wait_box(viewer, "1", "2")
+        self.assertEqual(box.get_attribute("aria-label"), "Page number")
+
+        self._type(viewer, "2")
+        self._wait_box(viewer, "2", "2")
+        opener = viewer.locator('.prks-pdf-toolbar [aria-label="Page numbering"]')
+        opener.click()
+        dialog = page.locator(_DIALOG)
+        page.wait_for_selector(_DIALOG + '[data-prks-dialog-ready="true"]')
+        self.assertIn("PDF page 2 of 2", dialog.locator('[data-prks-role="page-labels-here"]').inner_text())
+        self.assertEqual(dialog.locator('[data-prks-role="page-labels-ranges"]').count(), 0)
+
+        dialog.locator("#page-labels-number-here-btn").click()
+        preview = dialog.locator('[data-prks-role="page-labels-preview"] > li')
+        page.wait_for_function(
+            "(root) => root.querySelectorAll('[data-prks-role=page-labels-preview] > li').length === 2",
+            arg=dialog.element_handle(),
+        )
+        self.assertEqual(preview.all_inner_texts(), ["PDF page 1: no label", "PDF page 2: 1"])
+        self.assertTrue(dialog.locator("#page-labels-write").is_checked())
+        dialog.locator("#page-labels-save-btn").click()
+        dialog.wait_for(state="hidden")
+
+        self._wait_box(viewer, "1", "PDF 2 / 2")
+        self.assertEqual(box.get_attribute("aria-label"), "Page label")
+        page.wait_for_function("(el) => document.activeElement === el", arg=opener.element_handle())
+        self._type(viewer, "#1")
+        self._wait_box(viewer, "", "PDF 1 / 2")
+
+        saved = page.evaluate(_STATE, work_id)
+        self.assertEqual((saved["source"], saved["revision"], saved["write_to_pdf"]), ("custom", 1, True))
+        self.assertEqual(saved["ranges"], [{"page_index": 1, "style": "decimal", "prefix": "", "first_number": 1}])
+        # The job that writes the labels into the stored PDF finishes on its own.
+        page.wait_for_function(
+            "async (id) => (await (" + _STATE + ")(id)).pdf_current === true", arg=work_id, polling=250,
+        )
+
+        # A reload reads the labels from PRKS again.
+        page.reload()
+        viewer = self._open_work(page, work_id, WORK_A_TITLE)
+        self._type(viewer, "1")
+        self._wait_box(viewer, "1", "PDF 2 / 2")

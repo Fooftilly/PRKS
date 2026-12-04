@@ -801,6 +801,8 @@ interface PrksVueGlobals {
     person: { id: string, name?: string },
     options?: import('./src/features/person-merge/model').PersonMergeOpening,
   ) => void
+  /** Page labels for the PDF reader, and its Page numbering editor. Owned by frontend-app (#446). */
+  prksPageLabels?: import('./src/features/page-labels/session').PageLabelsBridge
   prksSwitchNamedWorkspace?: (id: string) => Promise<unknown>
   prksCycleNamedWorkspace?: (direction: 1 | -1) => Promise<unknown>
   /** Citation copy and export for the selection toolbar. Owned by frontend-app (#41). */

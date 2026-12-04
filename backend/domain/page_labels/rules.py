@@ -9,7 +9,7 @@ prefix leaves the pages without a label. Pages before the first range have
 no label either.
 
 A label never identifies a page: two pages may carry the same one.
-``frontend/js/pdf-page-labels.js`` formats the same labels in the browser;
+``frontend-app/src/features/page-labels/model.ts`` formats the same labels in the browser;
 ``tests/fixtures/page_label_vectors.json`` holds both to one answer.
 """
 

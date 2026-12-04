@@ -691,6 +691,8 @@ Do not add a third in-pane title row. Right-panel Details may still show the Tit
 
 **Outline panel:** The PDF toolbar Outline control opens the document outline as a tree on the left of the pages. It is an overlay, so it does not change the viewer's width, zoom, or reading position. Choosing an entry scrolls to its destination and keeps the zoom. A viewer narrower than 640px closes the panel after the jump and moves focus to the pages; a wider one keeps it open. While the outline is open, Find in document wraps into the space to its right, so neither covers the other. In a narrow viewer that space is too small, so opening one closes the other. A viewer that narrows with both open keeps the one that holds focus. The tree follows the ARIA tree keyboard pattern (arrows, Home, End, Enter, Space). Escape closes it and returns focus to the toolbar control. A PDF without an outline says so in the panel.
 
+**Page labels:** A PDF with page labels shows the label of the current page in the toolbar page box and its position beside it as `PDF 6 / 240`. A PDF without labels shows `6 / 240`. A page without a label shows an empty box with the position. The box takes a label, or `#` and a number for a position. A label wins over a position with the same text. A label that more than one page has opens a menu of those pages under the box; the viewer does not choose one. A label that no page has shows a message under the box and does not navigate. The outline and the annotation list show the label and keep the position (`Page iv (PDF 6)`). The Page numbering control (`#`) after the page box opens the Page numbering dialog. It is in Work mode only.
+
 **Find in document:** The toolbar Find control (search icon, tooltip naming Ctrl+F) and Ctrl/Cmd+F anywhere in the PDF pane, including the focused pane itself, open the find bar and focus its field. The first match of each query, and each Next or Previous, scrolls into view and keeps the active-match highlight. Closing the bar returns focus to the pages.
 
 ### Research Notes presentation
@@ -957,6 +959,18 @@ Escape uses that same lifecycle, not a per-modal key handler. The topmost layer 
 Destructive action uses the danger visual treatment, not ordinary accent primary.
 
 Close controls are `.prks-icon-btn`.
+
+### Page numbering
+
+The Page numbering dialog (`#page-labels-modal`) edits the page labels of one PDF. It is a feature dialog in the Vue modal host.
+
+- The dialog states the PDF page the reader is on and its label.
+- A range is one bordered row: **From PDF page**, **Numbers** (a select of `1, 2, 3`, `i, ii, iii`, `I, II, III`, `a, b, c`, `A, B, C`, `Text only`), **Prefix** (**Text** for `Text only`), **Start at**, and **Remove**. A narrow dialog stacks the fields in two columns.
+- **Number from this page**, **Label only this page** and **Add range** are secondary buttons above the ranges. The first has the initial focus.
+- **Preview** lists what each range labels (`PDF pages 5 to 12: 1 to 8`). It changes with each edit and before a save.
+- A row error is inline under its row and disables Save. Labels on more than one page are a warning, not an error.
+- **Write the labels into the PDF file** is a checkbox. It is on by default.
+- Save is the one primary button. A refused save shows the reason inline and keeps the draft. A save that lost a race reads the current numbering and says so.
 
 ### New File / Work creation
 

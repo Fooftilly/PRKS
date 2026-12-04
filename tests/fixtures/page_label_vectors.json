@@ -1,5 +1,5 @@
 {
-  "about": "Page-label ranges and the label of every page. backend/domain/page_labels/rules.py and frontend/js/pdf-page-labels.js must both give `labels`.",
+  "about": "Page-label ranges and the label of every page. backend/domain/page_labels/rules.py and frontend-app/src/features/page-labels/model.ts must both give `labels`.",
   "vectors": [
     {"name": "no ranges", "page_count": 3, "ranges": [], "labels": ["", "", ""]},
     {"name": "unnumbered scans before printed page 1", "page_count": 6,

@@ -41,4 +41,5 @@ export const ICONS = {
     list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
     outline: 'M3 5h12M7 10h14M7 15h14M11 20h10',
     close: 'M6 6l12 12M18 6L6 18',
+    pageLabels: 'M4 9h16M4 15h16M10 3L8 21M16 3l-2 18',
 } as const;

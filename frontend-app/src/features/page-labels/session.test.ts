@@ -1,0 +1,104 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pageLabelsBridge, publishPageLabels, resetPageLabelsForTest, watchPageLabels } from './session'
+import type { PageLabelsState } from '../../api/page-labels'
+
+const WORK = `W-${'A'.repeat(32)}`
+const BODY = { page_index: 1, style: 'decimal' as const, prefix: '', first_number: 1 }
+
+function state(changes: Partial<PageLabelsState> = {}): PageLabelsState {
+  return {
+    work_id: WORK, page_count: 3, revision: 1, source: 'custom', ranges: [BODY], native_ranges: [],
+    write_to_pdf: true, pdf_current: true, ...changes,
+  }
+}
+
+function answering(...bodies: Array<PageLabelsState | 'offline'>) {
+  const fetchMock = vi.fn(async () => {
+    const next = bodies.shift()
+    if (!next || next === 'offline') throw new TypeError('offline')
+    return new Response(JSON.stringify({ ...next, asset_id: 'AS-1' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+}
+
+afterEach(() => {
+  resetPageLabelsForTest()
+  vi.unstubAllGlobals()
+})
+
+describe('page labels session', () => {
+  it('gives a watcher the labels PRKS holds', async () => {
+    answering(state())
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    expect(shown).toEqual([['', '1', '2']])
+  })
+
+  it('gives null without a connection', async () => {
+    answering('offline')
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    expect(shown).toEqual([null])
+  })
+
+  it('gives null when no page has a label', async () => {
+    answering(state({ source: 'none', ranges: [] }))
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    expect(shown).toEqual([null])
+  })
+
+  it('tells every watcher of the Work about a save, and no other Work', async () => {
+    answering(state(), state(), state({ work_id: 'W-other', ranges: [] }))
+    const first: Array<string[] | null> = []
+    const second: Array<string[] | null> = []
+    const other: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => first.push(labels))
+    watchPageLabels(WORK, (labels) => second.push(labels))
+    watchPageLabels('W-other', (labels) => other.push(labels))
+    await settle()
+    publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }))
+    expect(first.at(-1)).toEqual(['', 'i', 'ii'])
+    expect(second.at(-1)).toEqual(['', 'i', 'ii'])
+    expect(other.at(-1)).toBeNull()
+  })
+
+  it('keeps a save over a read that started before it', async () => {
+    let release: (value: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve })))
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }))
+    release(new Response(JSON.stringify({ ...state(), asset_id: 'AS-1' }), { status: 200 }))
+    await settle()
+    expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
+  })
+
+  it('stops a watcher and reads again for the next one', async () => {
+    const fetchMock = answering(state(), state({ source: 'none', ranges: [] }))
+    const shown: Array<string[] | null> = []
+    const stop = watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    stop()
+    publishPageLabels(state({ revision: 9 }))
+    expect(shown).toHaveLength(1)
+    const later: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => later.push(labels))
+    await settle()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(later).toEqual([null])
+  })
+
+  it('does not open without a mounted editor', () => {
+    expect(pageLabelsBridge().open({ id: WORK })).toBe(false)
+    expect(pageLabelsBridge().reference(['iv'], 1)).toBe('Page iv (PDF 1)')
+  })
+})

@@ -26,6 +26,7 @@ import { clearPdfSearchFlight, commitPdfSearch, type PdfSearchFlightSlot } from 
 import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
 import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
+import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
 import { WheelZoom } from './gestures';
 import type {
     PrksAnnotation,
@@ -450,6 +451,7 @@ function ViewerTree({
     const [outlineOpen, setOutlineOpen] = useState(false);
     const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
     const outlinePanelId = useId();
+    const pageLabels = useControllerPageLabels(controller);
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -491,6 +493,7 @@ function ViewerTree({
     }
 
     return (
+        <PageLabelsContext.Provider value={pageLabels}>
         <EmbedPDF engine={engine} plugins={plugins}>
             {({ activeDocumentId }) => (
                 <>
@@ -512,6 +515,7 @@ function ViewerTree({
                             documentTypeBorder={options.documentTypeBorder}
                             controller={controller}
                             onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
+                            onPageLabelsRequest={options.onPageLabelsRequest}
                             outlineOpen={outlineOpen}
                             outlinePanelId={outlinePanelId}
                             outlineButtonRef={outlineButtonRef}
@@ -601,6 +605,7 @@ function ViewerTree({
                 </>
             )}
         </EmbedPDF>
+        </PageLabelsContext.Provider>
     );
 }
 

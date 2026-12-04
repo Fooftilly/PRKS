@@ -280,8 +280,8 @@ FEATURES = {
         ),
     },
     "pdf-viewer": {
-        "description": "PDF viewer navigation: outline panel and find in document",
-        "selectors": ("tests.e2e.test_pdf_viewer_navigation",),
+        "description": "PDF viewer navigation: outline panel, find in document and page labels",
+        "selectors": ("tests.e2e.test_pdf_viewer_navigation", "tests.e2e.test_pdf_page_labels"),
     },
     "work-detail": {
         "description": (
@@ -603,6 +603,11 @@ AFFECTED_RULES = (
             "tools/pdf-viewer/**",
             "frontend/vendor/prks-pdf-viewer/**",
             "tests/browser/assets/outline.pdf",
+            "frontend-app/src/features/page-labels/**",
+            "frontend-app/src/api/page-labels.ts",
+            "backend/domain/page_labels/**",
+            "backend/pdf/pdf_page_labels.py",
+            "backend/api/page_labels.py",
         ),
         "features": ("pdf-viewer",),
     },
