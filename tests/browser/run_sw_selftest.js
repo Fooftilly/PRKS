@@ -1173,6 +1173,28 @@ async function run() {
         let rounds = 0;
         while (timers.length && rounds < 20) { timers.shift().fn(); rounds += 1; }
         assertEq('a worker that never activates is asked a bounded number of times', posted.length, 1 + 6);
+
+        // A second update in the same page: B replaces A while A's last timer waits.
+        timers.length = 0;
+        const sent = [];
+        const workerA = { postMessage: function () { sent.push('A'); } };
+        const workerB = { postMessage: function () { sent.push('B'); } };
+        const twice = {};
+        let next = null;
+        const repeat = { waiting: workerA, installing: null, addEventListener: function (type, fn) { twice[type] = fn; } };
+        ctx.prksNudgeWaitingServiceWorker(repeat, schedule);
+        for (let step = 0; step < 5; step += 1) timers.shift().fn();
+        assertEq('A was asked five times', sent.join(''), 'AAAAA');
+        next = { state: 'installing', addEventListener: function (type, fn) { next.onstate = fn; } };
+        repeat.installing = next;
+        twice.updatefound();
+        repeat.waiting = workerB;
+        next.state = 'installed';
+        next.onstate();
+        rounds = 0;
+        while (timers.length && rounds < 20) { timers.shift().fn(); rounds += 1; }
+        assertEq('B gets its own full sequence; the stale timer for A does nothing',
+            sent.join(''), 'AAAAA' + 'BBBBBB');
     }
 
     /* ---- source has no generic /api/... JSON caching and no mutation queueing ---- */
