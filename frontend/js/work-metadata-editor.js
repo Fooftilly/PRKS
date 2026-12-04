@@ -374,10 +374,18 @@
         const held = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field)
             ? detailRevision(ctx, ack) : (entry ? entry.revision : null);
         if (applyFieldAck(ctx, ack, op, held) === 'superseded') return;
+        const acknowledged = root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value);
         if (entry) {
-            setObservedField(ctx, state, ack.field,
-                root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value));
+            setObservedField(ctx, state, ack.field, acknowledged);
+        } else {
+            /* The session pin outlives a read this ACK just discarded. */
+            const pin = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field) ? sessionPin(ctx, state.workId) : null;
+            const pinned = pin && pin.fields[ack.field];
+            if (pin && !(pinned && Number.isSafeInteger(pinned.revision) && pinned.revision >= ack.server_revision)) {
+                pin.fields[ack.field] = acknowledged;
+            }
         }
+        if (!state.observed && state.reading) state.preparing = prepare(ctx, state);
         /* The entity write above is scoped to THIS ctx, but the panel is
          * shared: a global lookup would find whichever Work's editor is on
          * screen right now, which is not necessarily this one. An unfocused
@@ -532,8 +540,10 @@
     async function prepare(ctx, state) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
         const pin = sessionPin(ctx, state.workId) || openPin(ctx, state.workId);
+        state.reading = true;
         try {
             const result = await root.prksReadWorkMetadataState(state.workId);
+            if (readVersion === state.readVersion) state.reading = false;
             if (!live(ctx, state) || readVersion !== state.readVersion) return;
             state.observed = result.value && result.value.fields
                 ? Object.assign({}, result.value, { fields: Object.assign({}, result.value.fields, pin.fields) })
@@ -544,6 +554,7 @@
              * starts a newer read; the older rejection must not clear the
              * base that newer read installed, or repaint from the failure. */
             if (!live(ctx, state) || readVersion !== state.readVersion) return;
+            state.reading = false;
             state.observed = null;
         }
         await safePaint(ctx, state);

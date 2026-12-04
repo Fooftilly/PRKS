@@ -879,6 +879,44 @@ describe('work metadata ACK corrections (#1425)', () => {
     expect(observedTitle()).toEqual({ value: 'Old', revision: 1 })
   })
 
+  it('moves the session pin on an own ACK that lands while the first read is pending', async () => {
+    const ctx = mount()
+    installEditorRuntime()
+    installReads()
+    let listener: ((event: unknown) => void) | null = null
+    panelWindow.prksSync.subscribe = ((fn: (event: unknown) => void) => {
+      listener = fn
+      return () => {}
+    }) as never
+    type StateRead = { source: string; value: { work_id: string; fields: Fields } }
+    const reads: ReturnType<typeof deferred<StateRead>>[] = []
+    panelWindow.prksReadWorkMetadataState = (() => {
+      const read = deferred<StateRead>()
+      reads.push(read)
+      return read.promise
+    }) as unknown as LifecycleWindow['prksReadWorkMetadataState']
+    const answer = (): StateRead => ({ source: 'server', value: { work_id: 'work-a', fields: {} } })
+    ctx.setEntity('work', { ...work(), title: 'Old',
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 1 } } as unknown as WorkRecord)
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    expect(reads.length).toBe(1)
+    const answerAll = async () => {
+      reads.forEach((read) => read.resolve(answer()))
+      workReads.forEach((read) => read.resolve({ source: 'server', value: { ...work(), title: 'Mine',
+        field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 2 } } as unknown as WorkRecord }))
+      await settle()
+    }
+    listener!({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    await answerAll()
+    type Base = { fields: Fields }
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Mine', revision: 2 })
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await answerAll()
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Mine', revision: 2 })
+  })
+
   it('a correction displaced by a later field ACK still lands', async () => {
     const ctx = mount()
     installEditorRuntime()
