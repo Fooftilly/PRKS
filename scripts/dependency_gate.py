@@ -866,7 +866,7 @@ def write_dependency_manifest(repo_root: Path | None = None) -> Path:
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     manifest = build_dependency_manifest(root)
     path = root / "frontend" / "vendor" / "DEPENDENCY-MANIFEST.json"
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     return path
 
 
@@ -890,7 +890,7 @@ def write_sw_dependency_revision(repo_root: Path | None = None) -> str:
     revision = dependency_manifest_revision(repo_root=root)
     path = root / "frontend" / "sw.js"
     text = path.read_text(encoding="utf-8")
-    path.write_text(apply_sw_dependency_revision(text, revision), encoding="utf-8")
+    path.write_text(apply_sw_dependency_revision(text, revision), encoding="utf-8", newline="\n")
     return revision
 
 

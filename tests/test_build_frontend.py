@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts import build_frontend  # noqa: E402
+from scripts import build_frontend, dependency_gate  # noqa: E402
 from scripts.ci.deploy_scope import image_sources  # noqa: E402
 
 
@@ -207,6 +207,21 @@ class CheckoutLineEndingTests(unittest.TestCase):
             for rel, data in committed.items():
                 self.assertEqual((clone / rel).read_bytes(), data, rel)
 
+
+    def test_gate_rewrites_shared_outputs_byte_for_byte_with_windows_newlines(self) -> None:
+        written: dict[str, bytes] = {}
+
+        def windows_write_text(path: Path, data: str, encoding=None, errors=None, newline=None) -> int:
+            translated = data.replace("\n", "\r\n" if newline is None else newline or "\n")
+            written[path.relative_to(ROOT).as_posix()] = translated.encode(encoding)
+            return len(data)
+
+        with mock.patch.object(Path, "write_text", windows_write_text):
+            dependency_gate.write_dependency_manifest(ROOT)
+            dependency_gate.write_sw_dependency_revision(ROOT)
+        self.assertEqual(set(written), {"frontend/vendor/DEPENDENCY-MANIFEST.json", "frontend/sw.js"})
+        for rel, data in written.items():
+            self.assertEqual(data, (ROOT / rel).read_bytes(), rel)
 
 class DockerfileFrontendBuildTests(unittest.TestCase):
     def setUp(self) -> None:
