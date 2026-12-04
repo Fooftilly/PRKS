@@ -181,6 +181,33 @@ describe('CitationImport', () => {
     }
   })
 
+  it('keeps the unconfirmed key when a retry is refused before PRKS reads the key', async () => {
+    const replies = [
+      () => { throw new TypeError('offline') },
+      () => answer(403, { error: 'You may not edit this Library.', code: 'forbidden' }),
+      () => answer(200, { created: [{ number: 1, work_id: 'W-1' }, { number: 3, work_id: 'W-3' }] }),
+    ]
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === '/api/works/import-preview') return answer(200, PREVIEW)
+      return replies.shift()!()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(CitationImport)
+    await choose(wrapper)
+    for (let n = 0; n < 3; n += 1) {
+      await wrapper.get('[data-citation-import-run]').trigger('click')
+      await flushPromises()
+      if (n === 1) {
+        expect(wrapper.get('[data-citation-import-error]').text()).toBe('You may not edit this Library.')
+        expect(wrapper.get('[data-citation-import-run]').text()).toBe('Try the import again')
+      }
+    }
+    const sent = [1, 2, 3].map((n) => JSON.parse(String(fetchMock.mock.calls[n]?.[1]?.body)))
+    expect(sent[1]).toEqual(sent[0])
+    expect(sent[2]).toEqual(sent[0])
+    expect(wrapper.findAll('[data-citation-import-created] li')).toHaveLength(2)
+  })
+
   it('makes a new import after Discard of an unconfirmed one', async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (url === '/api/works/import-preview') return answer(200, PREVIEW)

@@ -134,7 +134,8 @@ async function runImport(): Promise<void> {
     close()
   } catch (caught) {
     if (refused(caught)) {
-      unconfirmed.value = null
+      // A refused retry proves the first request failed only when the refusal came after the key lookup.
+      if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
       error.value = caught.message || 'PRKS refused the import. Nothing was imported.'
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
