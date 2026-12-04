@@ -52,6 +52,7 @@ function track(fn) {
     };
 }
 
+require(path.join(rootDir, 'frontend/js/work-metadata-state.js'));
 global.prksSync = {
     subscribe: function (fn) { return track(fn); },
     changed: function () {},

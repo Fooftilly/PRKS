@@ -79,11 +79,11 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.annotations import store as annotation_store
     from backend.domain.organization import links
     from backend.domain.research import reindex
-    from backend.domain.works import lifecycle, wiki_links
+    from backend.domain.works import lifecycle, metadata, wiki_links
 
     merged_from: list[str] = []
 
-    def read(scope: LibraryScope) -> Optional[tuple[dict, List[dict], Optional[str], List[dict], dict]]:
+    def read(scope: LibraryScope) -> Optional[tuple[dict, List[dict], Optional[str], List[dict], dict, dict]]:
         shown = work_id
         found = queries.work(scope, shown)
         merged_from.clear()
@@ -99,13 +99,15 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         html_content = wiki_links.render(scope, text) if text else None
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
-                annotation_store.work_annotations(scope, shown), refs)
+                annotation_store.work_annotations(scope, shown), refs,
+                metadata.byte_limited_revisions(scope, shown))
 
     taken = library_query(db, ctx, read)
     if taken is None:
         return None
-    core, tags, html_content, annotations, refs = taken
+    core, tags, html_content, annotations, refs, field_revisions = taken
     work = projection.work_detail(core)
+    work["field_revisions"] = field_revisions
     work["tags"] = tags
     work["annotations"] = json.dumps(annotations)
     work["research_refs"] = refs

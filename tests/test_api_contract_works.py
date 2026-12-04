@@ -8,23 +8,22 @@ from pydantic import TypeAdapter, ValidationError
 
 from backend.api_contract.works import (
     BulkWorkRequest,
-    MetadataFieldRevision,
     MetadataFieldValue,
+    WorkByteLimitedRevisions,
     WorkMetadataFields,
 )
 from backend.domain.works import metadata_rules
 
 
 class WorkMetadataFieldsTests(unittest.TestCase):
-    def test_every_synchronized_field_is_named_and_byte_fields_carry_no_value(self) -> None:
+    def test_the_state_names_every_small_field_and_the_detail_each_byte_limited_revision(self) -> None:
         fields = WorkMetadataFields.model_fields
-        self.assertEqual(set(fields), set(metadata_rules.SYNCED_FIELDS))
+        self.assertEqual(set(fields), set(metadata_rules.SYNCED_FIELDS) - metadata_rules.BYTE_LIMITED_FIELDS)
         for name, info in fields.items():
             with self.subTest(field=name):
-                expected = (MetadataFieldRevision if name in metadata_rules.BYTE_LIMITED_FIELDS
-                            else MetadataFieldValue)
-                self.assertIs(info.annotation, expected)
+                self.assertIs(info.annotation, MetadataFieldValue)
                 self.assertTrue(info.is_required())
+        self.assertEqual(set(WorkByteLimitedRevisions.model_fields), metadata_rules.BYTE_LIMITED_FIELDS)
 
 
 class BulkWorkRequestTests(unittest.TestCase):

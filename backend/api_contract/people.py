@@ -127,11 +127,28 @@ class PersonWork(WorkSummary):
     credit_name: Optional[str]
 
 
+class PersonFieldRevisions(BaseModel):
+    model_config = _FORBID
+
+    first_name: int
+    last_name: int
+    aliases: int
+    about: int
+    image_url: int
+    link_wikipedia: int
+    link_stanford_encyclopedia: int
+    link_iep: int
+    links_other: int
+    birth_date: int
+    death_date: int
+
+
 class PersonDetail(PersonProfile):
     """``GET /api/persons/{id}``: the profile with one Work row per credit and its groups."""
 
     works: list[PersonWork]
     groups: list[PersonGroupRef]
+    field_revisions: PersonFieldRevisions = Field(description="Each profile field's revision, read with the values.")
     merged_from: str = omittable("The id asked for, when it was merged into this Person; left out otherwise.")
 
 
@@ -262,31 +279,6 @@ class PersonPatch(PersonCreateRequest):
     """The profile fields to change, and with ``group_ids`` the exact group set, together."""
 
     group_ids: Optional[list[str]] = omittable("The Person's whole group set; left out or null: unchanged.")
-
-
-class PersonFieldRevisions(BaseModel):
-    model_config = _FORBID
-
-    first_name: Revision
-    last_name: Revision
-    aliases: Revision
-    about: Revision
-    image_url: Revision
-    link_wikipedia: Revision
-    link_stanford_encyclopedia: Revision
-    link_iep: Revision
-    links_other: Revision
-    birth_date: Revision
-    death_date: Revision
-
-
-class PersonMetadataState(BaseModel):
-    """``GET /api/persons/{id}/metadata-state``: field revisions only."""
-
-    model_config = _FORBID
-
-    person_id: str
-    fields: PersonFieldRevisions
 
 
 # -- Person groups -------------------------------------------------------------------

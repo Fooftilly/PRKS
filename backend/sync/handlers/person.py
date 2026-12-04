@@ -63,7 +63,8 @@ def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
 
 def _acknowledged(scope: LibraryScope, person_id: str, created: bool) -> Result:
     return 200, {"code": "ACKNOWLEDGED", "person_id": person_id, "changed": created,
-                 "person": queries.person_catalog_row(scope, person_id)}
+                 "person": queries.person_catalog_row(scope, person_id),
+                 "field_revisions": persons.field_revisions(scope, person_id)}
 
 
 def apply_delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime,

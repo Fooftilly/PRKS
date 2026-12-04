@@ -339,7 +339,7 @@ class CreateWorkFilingTests(FolderSyncTestCase):
         data = self.create_work(folder_id=folder_id, roles=[{"person_id": person, "role_type": "Author",
                                                              "credit_name": "A. Lee"}])
         status, result = self.send(data)
-        self.assertEqual((status, result["role_count"], result["aliases_revisions"]), (200, 1, {person: 1}))
+        self.assertEqual((status, result["role_count"], "aliases_revisions" in result), (200, 1, False))
         self.assertEqual([row["id"] for row in library_query(self.db, self.ctx, lambda scope: roles.work_roles(scope, data["entity_id"]))], [person])
         self.assertEqual(folder_commands.related(self.db, self.ctx, data["entity_id"]), [])
 

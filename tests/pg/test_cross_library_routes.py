@@ -385,7 +385,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "POST /api/playlists/{playlist_id}/reorder": Case(
         path={"playlist_id": "@playlist"}, body={"work_ids": ["@work"]},
         setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
-    **_state("persons", "person_id", "person", "", "/metadata-state", "/group-state"),
+    **_state("persons", "person_id", "person", "", "/group-state"),
     "DELETE /api/persons/{person_id}": Case(path={"person_id": "@person"}),
     "POST /api/persons/{person_id}/merge-preview": Case(path={"person_id": "@person"},
                                                         body={"target_person_id": "@person2"}),
@@ -581,7 +581,6 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/person-groups/{group_id}/sync-state": {"path.group_id": (404, "Group not found")},
     "GET /api/persons/{person_id}": {"path.person_id": (404, "Person not found")},
     "GET /api/persons/{person_id}/group-state": {"path.person_id": (404, "Person not found")},
-    "GET /api/persons/{person_id}/metadata-state": {"path.person_id": (404, "Person not found")},
     "GET /api/persons/{person_id}/profile-image": {"path.person_id": (404, "Person not found")},
     "GET /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found")},
     "GET /api/playlists/{playlist_id}/sync-state": {"path.playlist_id": (404, "Playlist not found")},

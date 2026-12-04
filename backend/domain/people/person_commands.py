@@ -73,11 +73,6 @@ def detail(db: Database, ctx: RequestContext, person_id: str) -> Optional[dict[s
     return library_query(db, ctx, read)
 
 
-def metadata_state(db: Database, ctx: RequestContext, person_id: str) -> Optional[dict[str, Any]]:
-    """The Person's field revisions; ``None`` when absent."""
-    return library_query(db, ctx, lambda scope: persons.field_state(scope, person_id))
-
-
 # -- Writes --------------------------------------------------------------------
 def create(db: Database, ctx: RequestContext, fields: dict[str, Any],
            person_id: Optional[str] = None) -> str:

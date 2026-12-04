@@ -59,15 +59,13 @@ class OfflinePersonEditTests(unittest.TestCase):
     def prepare_person(self, page, person_id):
         """Open the Person once while connected, so its revisions are cached.
 
-        Unknown durable state is not empty: without this projection the client
+        Unknown durable state is not empty: without the revisions the client
         would have to guess revision 0 and could overwrite another device.
         """
         o._open_person(page, person_id)
         o._wait_content_contains(page, PERSON_DISPLAY)
         o._wait_entity_cached(page, 'person', person_id)
         o._open_details_drawer_if_tiled(page)
-        page.evaluate("id => { void prksReadPersonMetadataState(id); }", person_id)
-        o._wait_entity_cached(page, 'person-metadata-state', person_id)
 
     def open_editor(self, page):
         o._open_details_drawer_if_tiled(page)
@@ -405,8 +403,8 @@ class OfflinePersonEditTests(unittest.TestCase):
         self.assertEqual(self.stored(server, person, 'about'), 'Saved while connected')
         # The revision moved, which is what an offline device needs in order to
         # discover it was overtaken.
-        state = require(self.db_for(server).run(person_commands.metadata_state, person))
-        self.assertEqual(state['fields']['about']['revision'], 1)
+        detail = require(self.db_for(server).run(person_commands.detail, person))
+        self.assertEqual(detail['field_revisions']['about'], 1)
 
     # ---- composition with a Person created offline ---------------------------
 

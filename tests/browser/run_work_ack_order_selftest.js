@@ -13,6 +13,7 @@ const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/work-source-state.js');
 require('../../frontend/js/work-notes-state.js');
+require('../../frontend/js/work-metadata-state.js');
 
 const core = globalThis.prksSyncReconcile;
 const later = () => new Promise(resolve => setTimeout(resolve, 3));
@@ -178,7 +179,8 @@ async function parkedSourceOwner() {
 async function parkedMetadataOwner() {
     let reads = 0;
     const policies = [];
-    globalThis.prksOfflineReadEntity = async (_kind, _id, _path, options) => {
+    globalThis.prksOfflineReadEntity = async (kind, _id, _path, options) => {
+        if (kind !== 'work') return { value: null, source: 'unavailable', cachedAt: null };
         reads += 1;
         policies.push(options && options.requestPolicy && options.requestPolicy.dedupe);
         return { value: core.observe({ id: 'W', title: 'Theirs', year: '2001' }, readOrder.watermark()),
@@ -203,6 +205,42 @@ async function parkedMetadataOwner() {
     await flush();
     assert.equal(reads, 1, 'a proven ACK needs no re-read');
     assert.equal(older.entity.title, 'Mine', 'a proven ACK applies');
+
+    /* #1640: a revision held beside the title orders the ACK, and a patch
+     * moves value and revision together. */
+    const ahead = ownerCtx(core.observe({ id: 'W', title: 'Theirs', field_revisions: { title: 3 } },
+        readOrder.watermark()));
+    apply(ahead, ack, createdNow());
+    await flush();
+    assert.deepEqual([ahead.entity.title, ahead.entity.field_revisions.title], ['Theirs', 3],
+        'a newer pair is kept');
+    const behind = ownerCtx(core.observe({ id: 'W', title: 'Old', field_revisions: { title: 1 } },
+        readOrder.watermark()));
+    await later();
+    apply(behind, ack, createdNow());
+    await flush();
+    assert.equal(reads, 1, 'neither needs a re-read');
+    assert.deepEqual([behind.entity.title, behind.entity.field_revisions.title], ['Mine', 2],
+        'an older pair takes the ACK value and revision together');
+    const same = ownerCtx(core.observe({ id: 'W', title: 'Mine', field_revisions: { title: 1 } },
+        readOrder.watermark()));
+    await later();
+    apply(same, ack, createdNow());
+    await flush();
+    assert.equal(reads, 1, 'an equal value at an older revision needs no re-read');
+    assert.deepEqual([same.entity.title, same.entity.field_revisions.title], ['Mine', 2],
+        'an equal value at an older revision takes the ACK revision');
+    const sameAhead = ownerCtx(core.observe({ id: 'W', title: 'Mine', field_revisions: { title: 3 } },
+        readOrder.watermark()));
+    apply(sameAhead, ack, createdNow());
+    await flush();
+    assert.equal(sameAhead.entity.field_revisions.title, 3, 'an older ACK never lowers the revision');
+    const bare = ownerCtx(core.observe({ id: 'W', title: 'Mine' }, readOrder.watermark()));
+    await later();
+    apply(bare, ack, createdNow());
+    await flush();
+    assert.deepEqual([bare.entity.title, bare.entity.field_revisions && bare.entity.field_revisions.title],
+        ['Mine', 2], 'an equal value without its revision takes the ACK revision');
 }
 
 async function notesOwner() {
@@ -413,7 +451,7 @@ async function cacheEdges() {
         globalThis.prksMergeRecentOpen = (rows, result) => [{ id: result.work_id }, ...rows];
         await cache.putList('recent:index', [{ id: 'OLD' }], '', readAt);
         const open = createdNow();
-        assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
+        assert(await offline.reconcileRecentOpen({ work_id: 'W', recent_item: { id: 'W' } }, open));
         const after = await cache.getList('recent:index');
         assert.deepEqual(after.value.map(row => row.id), ['W', 'OLD'], 'Recent is patched');
         assert.equal(after.readOrder.sequence, open.sequence,
@@ -422,7 +460,7 @@ async function cacheEdges() {
         globalThis.prksMergeRecentOpen = (rows, result) => [{ id: result.work_id, ...video('BBB') }, ...rows];
         const op = createdNow();
         await later();
-        assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
+        assert(await offline.reconcileRecentOpen({ work_id: 'W', recent_item: { id: 'W' } }, op));
         assert(await offline.reconcileWorkSource(sourceAck(1, 'AAA'), op));
         assert.equal(await cache.getList('recent:index'), null, 'the fresh row is dropped, not rewritten');
     }
@@ -431,7 +469,7 @@ async function cacheEdges() {
         const readAt = readOrder.watermark();
         globalThis.prksMergeRecentOpen = rows => rows.slice();
         await cache.putList('recent:index', [{ id: 'OLD' }], '', readAt);
-        assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
+        assert(await offline.reconcileRecentOpen({ work_id: 'W', recent_item: { id: 'W' } }, createdNow()));
         assert.deepEqual((await cache.getList('recent:index')).readOrder, readAt,
             'a merge that trimmed the opened row keeps the order of the read');
     }

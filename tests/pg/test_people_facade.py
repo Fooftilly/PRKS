@@ -138,7 +138,6 @@ class ActorAndIsolationTests(PeopleFacadeTestCase):
             self.assertEqual(publisher_commands.in_use(self.db, self.ctx), [])
             self.assertIsNone(person_commands.detail(self.db, self.ctx, person))
             self.assertIsNone(group_commands.detail(self.db, self.ctx, group))
-            self.assertIsNone(person_commands.metadata_state(self.db, self.ctx, person))
             self.assertIsNone(group_commands.sync_state(self.db, self.ctx, group))
             with self.assertRaisesRegex(ValueError, "Person not found"):
                 person_commands.delete_if_unlinked(self.db, self.ctx, person)
@@ -226,10 +225,10 @@ class IdentityTests(PeopleFacadeTestCase):
         self.assertEqual([(r["position"], r["alias"]) for r in rows], [(0, "A. Lee"), (1, "Anna  Lee")])
         # Re-spacing the same aliases, or repeating one, is no change.
         person_commands.update_profile(self.db, self.ctx, person, {"aliases": "A. Lee,Anna  Lee, a. LEE"})
-        self.assertEqual(require(person_commands.metadata_state(self.db, self.ctx, person))["fields"]["aliases"]["revision"], 0)
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, person))["field_revisions"]["aliases"], 0)
         person_commands.update_profile(self.db, self.ctx, person, {"aliases": ""})
         self.assertEqual(self.count("person_aliases"), 0)
-        self.assertEqual(require(person_commands.metadata_state(self.db, self.ctx, person))["fields"]["aliases"]["revision"], 1)
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, person))["field_revisions"]["aliases"], 1)
 
 
 class InvalidInputTests(PeopleFacadeTestCase):
@@ -451,9 +450,8 @@ class DeletionTests(PeopleFacadeTestCase):
 
     def test_a_recreated_person_refuses_a_field_base_0_from_before_the_delete(self) -> None:
         person = people_fixtures.add_person(self.db, self.ctx, "Ann", "Lee")
-        before = require(person_commands.metadata_state(self.db, self.ctx, person))["fields"]
-        self.assertEqual({field: state["revision"] for field, state in before.items()},
-                         dict.fromkeys(person_rules.SYNCED_FIELDS, 0))
+        before = require(person_commands.detail(self.db, self.ctx, person))["field_revisions"]
+        self.assertEqual(before, dict.fromkeys(person_rules.SYNCED_FIELDS, 0))
         person_commands.delete_if_unlinked(self.db, self.ctx, person)
         self.assertEqual(people_fixtures.add_person(self.db, self.ctx, "Ann", "Lee", person_id=person), person)
         for field in sorted(person_rules.SYNCED_FIELDS):
@@ -564,7 +562,7 @@ class ConcurrencyTests(PeopleFacadeTestCase):
         self.assertEqual(holder, (True, 1))
         self.assertIsNone(contender)
         self.assertEqual(require(person_commands.detail(self.db, self.ctx, person))["about"], "second")
-        self.assertEqual(require(person_commands.metadata_state(self.db, self.ctx, person))["fields"]["about"]["revision"], 2)
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, person))["field_revisions"]["about"], 2)
 
     def test_a_member_added_while_the_person_is_deleted(self) -> None:
         person = people_fixtures.add_person(self.db, self.ctx, "Ann", "Lee")
@@ -800,11 +798,9 @@ class AnswerTests(AnswerAssertions, PeopleFacadeTestCase):
         arendt = self.person("Arendt", **_PROFILE)
         self.answer(person_commands.detail(self.db, self.ctx, arendt), {
             **_PROFILE, "created_at": "<s>", "groups": [], "id": "<P Arendt>", "last_name": "Arendt",
-            "updated_at": "<s>", "works": []})
-        self.answer(person_commands.metadata_state(self.db, self.ctx, arendt), {
-            "fields": {field: {"revision": 0} for field in sorted([*_PROFILE, "last_name"])},
-            "person_id": "<P Arendt>"})
-        for read in (lambda person_id: person_commands.detail(self.db, self.ctx, person_id), partial(person_commands.metadata_state, self.db, self.ctx),
+            "updated_at": "<s>", "works": [],
+            "field_revisions": {field: 0 for field in sorted([*_PROFILE, "last_name"])}})
+        for read in (lambda person_id: person_commands.detail(self.db, self.ctx, person_id),
                      partial(group_commands.person_state, self.db, self.ctx)):
             self.assertIsNone(read(_MISSING_PERSON))
         self.refused_with("javascript:alert(1) is not a valid value for image_url", partial(person_commands.update_profile, self.db, self.ctx), arendt,
@@ -829,8 +825,7 @@ class AnswerTests(AnswerAssertions, PeopleFacadeTestCase):
         for fields in ({"about": "Philosopher"}, {"about": "Philosopher"},
                        {"first_name": "S.", "aliases": "Simone Weil"}, {"not_a_field": "ignored"}):
             self.assertIsNone(person_commands.update_profile(self.db, self.ctx, weil, fields))
-        revisions = {field: value["revision"]
-                     for field, value in require(person_commands.metadata_state(self.db, self.ctx, weil))["fields"].items()}
+        revisions = require(person_commands.detail(self.db, self.ctx, weil))["field_revisions"]
         self.assertEqual({field: n for field, n in revisions.items() if n}, {"about": 1, "first_name": 1, "aliases": 1})
         adorno = self.person("Adorno")
         frankfurt, critical = self.group("Frankfurt"), self.group("Critical theory")

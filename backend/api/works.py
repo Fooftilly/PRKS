@@ -759,8 +759,9 @@ ROUTES = (
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Work are refused WORK_MERGED.")),
     route("GET", COLLECTION + "/{work_id}/metadata-state", metadata_state, contract=_revalidated(
-        "getWorkMetadataState", "A Work's synchronized field revisions", WorkMetadataState,
-        "Each synchronized field's revision, with the value of the small ones.", {404: _MISSING})),
+        "getWorkMetadataState", "A Work's small synchronized fields", WorkMetadataState,
+        "Each synchronized field's value and revision, except the byte-limited ones: the "
+        "Work detail carries those.", {404: _MISSING})),
     route("GET", COLLECTION + "/{work_id}/source-state", source_state, contract=_revalidated(
         "getWorkSourceState", "A Work's stored source and its revision", WorkSourceState,
         "The stored source and its revision, from one read.",

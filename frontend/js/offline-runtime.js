@@ -668,10 +668,10 @@
         }
 
         /** Merge into a cached entity in one store transaction (`store.updateEntity`). */
-        function mergeEntityIfCurrent(kind, id, merge, coherenceToken) {
+        function mergeEntityIfCurrent(kind, id, merge, coherenceToken, readOrder) {
             if (!store || typeof store.updateEntity !== 'function') return Promise.resolve(false);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
-            return Promise.resolve(store.updateEntity(kind, id, merge)).then(function (ok) {
+            return Promise.resolve(store.updateEntity(kind, id, merge, readOrder)).then(function (ok) {
                 return !!ok && coherenceToken === currentEntityGeneration(kind, id);
             }, function () {
                 return false;
@@ -768,8 +768,9 @@
                 root.prksIsFolderTagOptionsShape);
         }
 
-        /* Reconcile one acknowledged field edit into both cached records that
-         * carry it: the Work itself and its metadata-state projection.
+        /* Reconcile one acknowledged field edit into the cached record that
+         * carries its revision: the metadata-state projection for a small
+         * field, the Work detail itself for a byte-limited one.
          *
          * Both generations are bumped BEFORE the reads, so a GET that began
          * earlier cannot publish its pre-acknowledgement body over either. A
@@ -789,19 +790,23 @@
             });
             const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
             const work = snapshots[0] && snapshots[0].value;
-            const state = snapshots[1] && snapshots[1].value;
+            let state = snapshots[1] && snapshots[1].value;
+            const onDetail = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(result.field);
+            /* A state the validator rejects (an older cached shape) can never
+             * take this ACK; keeping it would block the queue forever. */
+            if (state && typeof root.prksIsWorkMetadataStateShape === 'function' &&
+                !root.prksIsWorkMetadataStateShape(state, id)) {
+                if (!await dropStaleEntity('work-metadata-state', id)) return false;
+                state = null;
+            }
             if (state) {
-                if (typeof root.prksIsWorkMetadataStateShape === 'function' &&
-                    !root.prksIsWorkMetadataStateShape(state, id)) return false;
-                const entry = state.fields[result.field];
-                if (!entry) return false;
-                if (superseded(result.server_revision, entry.revision)) return true;
-                // The projection's shape belongs to work-metadata-state.js: a
-                // byte-limited field keeps its revision ONLY, and writing a
-                // value here would make the cached projection fail its own
-                // validator on the next read.
-                state.fields[result.field] = root.prksMetadataStateAckPatch(
-                    result.field, result.server_revision, result.value);
+                if (!onDetail) {
+                    const entry = state.fields[result.field];
+                    if (!entry) return false;
+                    if (superseded(result.server_revision, entry.revision)) return true;
+                    state.fields[result.field] = root.prksMetadataStateAckPatch(
+                        result.field, result.server_revision, result.value);
+                }
             }
             /* The acknowledgement carries the WIRE value; a Work record
              * carries the ENTITY one. Identical for every field but
@@ -812,17 +817,30 @@
              * this is it for the record itself. */
             let held = work;
             if (work) {
-                const plan = reconcileCore.planAck({
-                    ackRevision: result.server_revision,
-                    agrees: work[result.field] === entityValue,
-                    observedOrder: readOrderOf(snapshots[0]),
-                    operationOrder: operationOrderOf(op),
-                });
+                /* A revision held beside the value orders the ACK exactly. */
+                const heldRevision = onDetail ? root.prksWorkDetailFieldRevision(work, result.field) : null;
+                const plan = heldRevision !== null
+                    ? (superseded(result.server_revision, heldRevision) ? 'superseded' : 'apply')
+                    : reconcileCore.planAck({
+                        ackRevision: result.server_revision,
+                        /* A byte-limited value without its revision is half a pair. */
+                        agrees: !onDetail && work[result.field] === entityValue,
+                        observedOrder: readOrderOf(snapshots[0]),
+                        operationOrder: operationOrderOf(op),
+                    });
+                if (plan === 'superseded' && heldRevision !== null) {
+                    /* Copies that predate the operation take the newer pair
+                     * the detail holds, never the older ACK value. */
+                    const newer = Object.assign({}, result,
+                        { value: work[result.field], server_revision: heldRevision });
+                    return await reconcileFieldProjections(newer, op) &&
+                        await reconcileEmbeddedSummaries(newer, op) && reconcileWorkReferences(newer, op);
+                }
                 if (plan === 'unproven') {
                     if (!await dropUnprovenEntity('work', id)) return false;
                     held = null;
                 } else if (plan === 'apply') {
-                    work[result.field] = entityValue;
+                    held = root.prksWorkFieldPatch(work, result.field, entityValue, result.server_revision);
                 } else {
                     held = null;
                 }
@@ -1030,44 +1048,6 @@
             return cacheEntityIfCurrent(kind, 'snapshot', next, entityToken, readOrderOf(cached));
         }
 
-        /**
-         * Patch `person-metadata-state.fields.aliases.revision` after a role
-         * credit promoted an alias (or Work construction did). Unknown /
-         * missing cache is a no-op -- there is no stale base to correct.
-         * Corrupt shape is invalidated rather than guessed at.
-         */
-        async function patchPersonAliasesRevision(personId, aliasesRevision) {
-            if (aliasesRevision == null) return true;
-            if (!Number.isSafeInteger(aliasesRevision) || aliasesRevision < 0) {
-                return false;
-            }
-            if (!store || !await store.isAvailable()) return false;
-            const token = currentEntityGeneration('person-metadata-state', personId) + 1;
-            entityCoherence.set(entityKey('person-metadata-state', personId), token);
-            const snapshot = await store.getEntity('person-metadata-state', personId)
-                .catch(function () { return undefined; });
-            if (snapshot === undefined) return false;
-            if (snapshot === null) return true;
-            const state = snapshot.value;
-            if (typeof root.prksIsPersonMetadataStateShape === 'function' &&
-                !root.prksIsPersonMetadataStateShape(state, personId)) {
-                await invalidateEntity('person-metadata-state', personId);
-                return true;
-            }
-            const entry = state && state.fields && state.fields.aliases;
-            if (!entry || !Number.isSafeInteger(entry.revision)) {
-                await invalidateEntity('person-metadata-state', personId);
-                return true;
-            }
-            if (entry.revision >= aliasesRevision) return true;
-            const next = Object.assign({}, state, {
-                fields: Object.assign({}, state.fields, {
-                    aliases: { revision: aliasesRevision },
-                }),
-            });
-            return cacheEntityIfCurrent('person-metadata-state', personId, next, token);
-        }
-
         async function reconcileWorkRole(result, op) {
             if (!store || !await store.isAvailable()) return false;
             if (!reconcileCore.isRevision(result.server_revision)) return false;
@@ -1163,15 +1143,6 @@
              * would have to be invented), so the Person is marked changed and
              * re-read rather than guessed at. */
             markEntityChanged('person', result.person_id);
-            /* Credit promotion advances [person_id, "aliases"] on the server.
-             * That revision lives in person-metadata-state, not the Person
-             * entity -- patch it from the acknowledgement when present, else
-             * a later offline aliases edit would falsely conflict against the
-             * stale cached base. Missing cache is fine (nothing to patch). */
-            if (!await patchPersonAliasesRevision(
-                    result.person_id, result.aliases_revision)) {
-                return false;
-            }
             if (!await reconcileGraphAuthorEdge(result, op)) return false;
             /* The remaining dependencies, through the ONE helper that owns what
              * a role change stales -- Person Groups, and for an Author the
@@ -1641,8 +1612,14 @@
          * A missing Recent snapshot is success, not failure: there is nothing
          * to reconcile, and one open event is not enough to invent a Recent
          * page from. The next authoritative fetch carries the right state.
+         *
+         * The ACK carries no revision. The row is written only into a list
+         * read before the operation (#1425). A later list that already shows
+         * this open or a later one is kept. Any other later list may hold a
+         * newer title or no row because the Work was deleted, so it is
+         * dropped for the next read.
          */
-        async function reconcileRecentOpen(result) {
+        async function reconcileRecentOpen(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const token = advanceDomainGeneration(DOMAIN_RECENT);
             const cached = await store.getList(RECENT_LIST_KEY).catch(function () { return null; });
@@ -1650,6 +1627,14 @@
             const rows = cached.value;
             if (typeof root.prksIsRecentIndexShape === 'function' && !root.prksIsRecentIndexShape(rows)) {
                 return false;
+            }
+            if (!result.recent_item) {
+                return !rows.some(row => row && row.id === result.work_id) ||
+                    dropUnprovenList(RECENT_LIST_KEY);
+            }
+            if (!reconcileCore.readBefore(readOrderOf(cached), operationOrderOf(op))) {
+                return (typeof root.prksRecentShowsOpen === 'function' &&
+                    root.prksRecentShowsOpen(rows, result)) || dropUnprovenList(RECENT_LIST_KEY);
             }
             const merged = typeof root.prksMergeRecentOpen === 'function'
                 ? root.prksMergeRecentOpen(rows, result) : null;
@@ -1665,33 +1650,38 @@
                 upserted ? await readWatermark() : readOrderOf(cached));
         }
 
-        async function reconcileCreatedPerson(result) {
+        /* The catalogue row as for any created record (`placeCreatedRow`).
+         * A held detail was read from the server after the create, so its
+         * field revisions are at least the ACK's and it is kept. */
+        async function reconcileCreatedPerson(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const person = result && result.person;
             if (!person || person.id !== result.person_id) return false;
-            const token = advanceDomainGeneration(DOMAIN_PEOPLE);
             const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
-            if (cached) {
-                const rows = cached.value;
-                if (typeof root.prksIsPeopleIndexShape === 'function' &&
-                    Array.isArray(rows) && !root.prksIsPeopleIndexShape(rows)) {
-                    return false;
-                }
+            const rows = cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            if (rows && typeof root.prksIsPeopleIndexShape === 'function' &&
+                !root.prksIsPeopleIndexShape(rows)) return false;
+            if (!await placeCreatedRow(rows, person, result, op, PEOPLE_LIST_KEY, DOMAIN_PEOPLE, function () {
                 const merged = typeof root.prksMergeCreatedPerson === 'function'
                     ? root.prksMergeCreatedPerson(rows, result) : null;
                 if (!merged) return false;
-                /* No operation on a new Person precedes its create. */
-                if (!await cacheListForDomain(PEOPLE_LIST_KEY, merged, DOMAIN_PEOPLE, token, readOrderOf(cached))) {
-                    return false;
-                }
-            }
+                const token = advanceDomainGeneration(DOMAIN_PEOPLE);
+                return cacheListForDomain(PEOPLE_LIST_KEY, merged, DOMAIN_PEOPLE, token, readOrderOf(cached));
+            })) return false;
+            /* A later catalogue without the Person may have seen it deleted. */
+            if (rows && !rows.some(row => row && row.id === person.id) &&
+                !createdRowProven(rows, result, op)) return true;
+            const detail = Object.assign({}, person, { field_revisions: result.field_revisions });
             if (typeof root.prksIsPersonShape === 'function' &&
-                !root.prksIsPersonShape(person, result.person_id)) {
+                !root.prksIsPersonShape(detail, result.person_id)) {
                 return true;
             }
             const entityToken = currentEntityGeneration('person', result.person_id) + 1;
             entityCoherence.set(entityKey('person', result.person_id), entityToken);
-            return cacheEntityIfCurrent('person', result.person_id, person, entityToken, await readWatermark());
+            const order = await readWatermark();
+            return mergeEntityIfCurrent('person', result.person_id,
+                held => (held ? null : detail), entityToken, order);
         }
 
         /**
@@ -1715,33 +1705,33 @@
             if (!store || !await store.isAvailable()) return false;
             const id = result.person_id;
             const field = result.field;
-            const value = String((op && op.payload && op.payload.value) || '');
+            let value = String((op && op.payload && op.payload.value) || '');
             if (!root.prksIsSupportedPersonField || !root.prksIsSupportedPersonField(field)) {
                 return false;
             }
             if (!reconcileCore.isRevision(result.server_revision)) return false;
-            const ackRevision = result.server_revision;
-            const stateToken = currentEntityGeneration('person-metadata-state', id) + 1;
-            entityCoherence.set(entityKey('person-metadata-state', id), stateToken);
-            const snapshot = await store.getEntity('person-metadata-state', id);
-            const state = snapshot && snapshot.value;
-            if (state) {
-                if (typeof root.prksIsPersonMetadataStateShape === 'function' &&
-                    !root.prksIsPersonMetadataStateShape(state, id)) return false;
-                const entry = state.fields[field];
-                if (!entry) return false;
-                if (superseded(ackRevision, entry.revision)) return true;
-            }
-            /* A detail or index read after this operation may hold a newer
-             * value (#1425): each is patched only where the ACK proves it
-             * current, and an unproven one is dropped. */
-            if (!await patchProvenEntity('person', id, ackRevision, op,
-                person => person.id === id && person[field] === value,
-                person => Object.assign({}, person, { [field]: value }))) return false;
-            if (state) {
-                state.fields[field] = { revision: ackRevision };
-                if (!await cacheEntityIfCurrent('person-metadata-state', id, state, stateToken,
-                    readOrderOf(snapshot))) return false;
+            let ackRevision = result.server_revision;
+            /* The detail carries each field's revision with its value, so the
+             * two are patched together or not at all (#1640). */
+            const token = currentEntityGeneration('person', id) + 1;
+            entityCoherence.set(entityKey('person', id), token);
+            const snapshot = await store.getEntity('person', id).catch(function () { return null; });
+            const person = snapshot && snapshot.value;
+            const revisions = person && typeof root.prksPersonFieldRevisions === 'function'
+                ? root.prksPersonFieldRevisions(person) : null;
+            if (person && (!revisions || person.id !== id)) {
+                if (!await dropUnprovenEntity('person', id)) return false;
+            } else if (person && superseded(ackRevision, revisions[field])) {
+                /* Copies that predate the operation take the newer pair
+                 * the detail holds, never the older ACK value. */
+                value = String(person[field] == null ? '' : person[field]);
+                ackRevision = revisions[field];
+            } else if (person) {
+                const next = Object.assign({}, person, {
+                    [field]: value,
+                    field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
+                });
+                if (!await cacheEntityIfCurrent('person', id, next, token, readOrderOf(snapshot))) return false;
             }
             if (!await patchProvenList(PEOPLE_LIST_KEY, DOMAIN_PEOPLE, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || row[field] === value),
@@ -1790,7 +1780,7 @@
                     DOMAIN_PEOPLE, token, readOrderOf(cached))) return false;
             }
             const dropped = await dropStaleEntities([['person', id],
-                ['person-metadata-state', id], ['person-group-memberships', id]]);
+                ['person-group-memberships', id]]);
             prksOfflineMarkPersonGroupsChanged();
             /* The name is gone from every read model that merely displayed it.
              * Those rows are keyed by Work, so there is no precise patch -- and
@@ -1825,7 +1815,7 @@
             });
             if (!store || !await store.isAvailable()) return false;
             const gone = await reconcileDeletedPerson({ person_id: source });
-            const kept = await dropStaleEntities([['person', target], ['person-metadata-state', target],
+            const kept = await dropStaleEntities([['person', target],
                 ['person-group-memberships', target]]);
             const works = await dropStaleKinds(kinds);
             return await swept && gone && kept && works;
@@ -1965,7 +1955,7 @@
             if (!await patchEntity('work-folder-state', workId, function (state) {
                 if (typeof root.prksIsWorkFolderStateShape === 'function' &&
                     !root.prksIsWorkFolderStateShape(state, workId)) return null;
-                if (state.revision > result.server_revision) return null;
+                if (superseded(result.server_revision, state.revision)) return null;
                 return Object.assign({}, state, { folder_id: result.folder_id,
                     revision: result.server_revision });
             })) return false;
@@ -2281,10 +2271,11 @@
         /** The whole citation list the server has applied. */
         async function reconcileArgumentSources(result, op) {
             if (!store || !await store.isAvailable()) return false;
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
             const id = result.argument_id;
             if (!await patchArgumentStateRevision(id, function (state) {
                 const entry = state.sources;
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (!entry || superseded(result.server_revision, entry.revision)) return null;
                 return Object.assign({}, state,
                     { sources: { revision: result.server_revision } });
             })) return false;
@@ -2303,10 +2294,11 @@
         /** The whole target list the server has applied. */
         async function reconcileArgumentTargets(result, op) {
             if (!store || !await store.isAvailable()) return false;
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
             const id = result.argument_id;
             if (!await patchArgumentStateRevision(id, function (state) {
                 const entry = state.targets;
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (!entry || superseded(result.server_revision, entry.revision)) return null;
                 return Object.assign({}, state,
                     { targets: { revision: result.server_revision } });
             })) return false;
@@ -2387,8 +2379,7 @@
             const held = await store.getEntity('concept-state', id).catch(() => null);
             const heldEntry = held && held.value && held.value.fields &&
                 held.value.fields[field];
-            if (heldEntry && Number.isSafeInteger(heldEntry.revision) &&
-                heldEntry.revision > result.server_revision) return true;
+            if (heldEntry && superseded(result.server_revision, heldEntry.revision)) return true;
             /* A catalogue or detail read after this operation may hold newer
              * text (#1425), so each is patched only where the ACK proves it
              * current, and an unproven one is dropped. */
@@ -2414,7 +2405,7 @@
                 if (typeof root.prksIsConceptStateShape === 'function' &&
                     !root.prksIsConceptStateShape(state, id)) return null;
                 const entry = state.fields[field];
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (!entry || superseded(result.server_revision, entry.revision)) return null;
                 const next = Object.assign({}, state,
                     { fields: Object.assign({}, state.fields) });
                 next.fields[field] = { value: value, revision: result.server_revision };
@@ -2488,12 +2479,13 @@
         /** A Concept's parent set, as the server now has it. */
         async function reconcileConceptParents(result, op) {
             if (!store || !await store.isAvailable()) return false;
+            if (!reconcileCore.isRevision(result.server_revision)) return false;
             const id = result.concept_id;
             const parentIds = Array.isArray(result.parent_ids) ? result.parent_ids.slice() : [];
             if (!await patchEntity('concept-state', id, function (state) {
                 if (typeof root.prksIsConceptStateShape === 'function' &&
                     !root.prksIsConceptStateShape(state, id)) return null;
-                if (state.parents_revision > result.server_revision) return null;
+                if (superseded(result.server_revision, state.parents_revision)) return null;
                 return Object.assign({}, state, {
                     parent_ids: parentIds, parents_revision: result.server_revision,
                 });
@@ -2630,8 +2622,8 @@
                 if (typeof root.prksIsPlaylistStateShape === 'function' &&
                     !root.prksIsPlaylistStateShape(state, id)) return null;
                 const entry = state.fields[field];
-                if (entry && entry.revision > result.server_revision) stateNewer = true;
-                if (!entry || entry.revision > result.server_revision) return null;
+                if (entry && superseded(result.server_revision, entry.revision)) stateNewer = true;
+                if (!entry || stateNewer) return null;
                 const next = Object.assign({}, state,
                     { fields: Object.assign({}, state.fields) });
                 next.fields[field] = { revision: result.server_revision };
@@ -2902,25 +2894,23 @@
         /**
          * A Tag the server has accepted.
          *
-         * The acknowledgement carries the stored row, so the catalogue is
-         * PATCHED rather than dropped: discarding it would leave an offline
-         * device with no Tag list, and the picker unable to offer anything.
+         * The acknowledgement carries the stored row, so a catalogue read
+         * before the create is PATCHED rather than dropped: discarding it
+         * would leave an offline device with no Tag list, and the picker
+         * unable to offer anything.
          */
-        async function reconcileCreatedTag(result) {
+        async function reconcileCreatedTag(result, op) {
             if (!store || !await store.isAvailable()) return false;
             const tag = result && result.tag;
             if (!tag || tag.id !== result.tag_id) return false;
             const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
-            if (cached) {
-                const rows = Array.isArray(cached.value) ? cached.value : [];
+            const rows = cached && Array.isArray(cached.value)
+                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return placeCreatedRow(rows, tag, result, op, TAGS_LIST_KEY, DOMAIN_TAGS, function () {
                 const token = advanceDomainGeneration(DOMAIN_TAGS);
-                const merged = rows.filter(row => row && row.id !== tag.id)
-                    .concat([Object.assign({ aliases: [] }, tag)]);
-                if (!await cacheListForDomain(TAGS_LIST_KEY, merged, DOMAIN_TAGS, token)) {
-                    return false;
-                }
-            }
-            return true;
+                return cacheListForDomain(TAGS_LIST_KEY, rows.concat([Object.assign({ aliases: [] }, tag)]),
+                    DOMAIN_TAGS, token, readOrderOf(cached));
+            });
         }
 
         /**
@@ -2939,7 +2929,8 @@
                 const rows = Array.isArray(cached.value) ? cached.value : [];
                 const token = advanceDomainGeneration(DOMAIN_TAGS);
                 if (!await cacheListForDomain(TAGS_LIST_KEY,
-                    rows.filter(row => row && row.id !== id), DOMAIN_TAGS, token)) return false;
+                    rows.filter(row => row && row.id !== id), DOMAIN_TAGS, token,
+                    readOrderOf(cached))) return false;
             }
             const works = Array.isArray(result.affected_work_ids)
                 ? result.affected_work_ids : [];
@@ -2996,7 +2987,7 @@
                     if (aliases.some(a => String(a || '').toLowerCase() === lower)) return row;
                     return Object.assign({}, row, { aliases: aliases.concat([sourceName]) });
                 });
-                if (!await cacheListForDomain(TAGS_LIST_KEY, next, DOMAIN_TAGS, token)) {
+                if (!await cacheListForDomain(TAGS_LIST_KEY, next, DOMAIN_TAGS, token, readOrderOf(cached))) {
                     return false;
                 }
             }
@@ -3058,7 +3049,7 @@
         const MERGE_SWEPT_DOMAINS = WORK_SWEEP.map(entry => entry[0]);
         const MERGE_SWEPT_KINDS = [].concat(...WORK_SWEEP.map(entry => entry[1]));
         const MERGE_SWEPT_LISTS = [].concat(...WORK_SWEEP.map(entry => entry[2]));
-        const PERSON_MERGE_KINDS = ['person', 'person-metadata-state', 'person-group-memberships'];
+        const PERSON_MERGE_KINDS = ['person', 'person-group-memberships'];
         const PERSON_MERGE_SWEPT_KINDS = ['work', 'work-people-state', 'person-group-state'];
 
         function sweepWorkDomains() {
@@ -3458,14 +3449,6 @@
                     prksOfflineMarkPersonGroupsChanged();
                 }
             }
-            const revisions = result.aliases_revisions;
-            if (revisions && typeof revisions === 'object' && !Array.isArray(revisions)) {
-                for (const personId of Object.keys(revisions)) {
-                    if (!await patchPersonAliasesRevision(personId, revisions[personId])) {
-                        return false;
-                    }
-                }
-            }
             return true;
         }
 
@@ -3493,11 +3476,17 @@
          * queued. A later read that lacks the row may have seen it deleted,
          * so that catalogue is dropped rather than given the row back. */
         async function placeCreatedRow(rows, record, result, op, listKey, domain, add) {
-            if (!rows || rows.some(row => row && row.id === record.id)) return true;
-            if (result.changed && reconcileCore.readBefore(
-                reconcileCore.observedOrder(rows), operationOrderOf(op))) return add();
+            if (rows && !rows.some(row => row && row.id === record.id) &&
+                createdRowProven(rows, result, op)) return add();
+            /* A read begun before the create committed lacks the row. */
             advanceDomainGeneration(domain);
+            if (!rows || rows.some(row => row && row.id === record.id)) return true;
             return dropUnprovenList(listKey);
+        }
+
+        function createdRowProven(rows, result, op) {
+            return !!result.changed && reconcileCore.readBefore(
+                reconcileCore.observedOrder(rows), operationOrderOf(op));
         }
 
         async function patchEntity(kind, id, mutate) {
@@ -4672,7 +4661,7 @@
             production.reconcilePrivateNote(result, op),
         prksOfflineReconcileWorkRole: (result, op) => production.reconcileWorkRole(result, op),
         prksOfflineReconcilePdfAnnotation: (result, op) => production.reconcilePdfAnnotation(result, op),
-        prksOfflineReconcileRecentOpen: result => production.reconcileRecentOpen(result),
+        prksOfflineReconcileRecentOpen: (result, op) => production.reconcileRecentOpen(result, op),
         prksOfflineReconcileCreatedFolder: (result, op) => production.reconcileCreatedFolder(result, op),
         prksOfflineReconcileFolderField: (result, op) =>
             production.reconcileFolderField(result, op),
@@ -4715,7 +4704,7 @@
             production.reconcileArgumentTargets(result, op),
         prksOfflineReconcileDeletedArgument: result =>
             production.reconcileDeletedArgument(result),
-        prksOfflineReconcileCreatedTag: result => production.reconcileCreatedTag(result),
+        prksOfflineReconcileCreatedTag: (result, op) => production.reconcileCreatedTag(result, op),
         prksOfflineReconcileDeletedTag: result => production.reconcileDeletedTag(result),
         prksOfflineReconcileMergedTag: result => production.reconcileMergedTag(result),
         prksOfflineReconcileCreatedWork: result => production.reconcileCreatedWork(result),
@@ -4727,7 +4716,7 @@
         prksOfflineAbandonMerge: repair => production.abandonMerge(repair),
         prksOfflineCommitMerge: repair => production.commitMerge(repair),
         prksOfflineHoldMerge: repair => production.holdMerge(repair),
-        prksOfflineReconcileCreatedPerson: result => production.reconcileCreatedPerson(result),
+        prksOfflineReconcileCreatedPerson: (result, op) => production.reconcileCreatedPerson(result, op),
         prksOfflineReconcilePersonField: (result, op) => production.reconcilePersonField(result, op),
         prksOfflineReconcileDeletedPerson: result => production.reconcileDeletedPerson(result),
         prksOfflineReconcileMergedPerson: result => production.reconcileMergedPerson(result),

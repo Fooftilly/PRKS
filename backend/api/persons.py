@@ -3,8 +3,7 @@
 ``/api/persons`` (GET the catalog with an ETag, POST create),
 ``/api/persons/:id`` (GET with its Works and groups; PATCH profile fields
 and, with ``group_ids``, the exact group set in the same transaction;
-DELETE one no role names), ``GET /api/persons/:id/metadata-state`` (field
-revisions), ``GET /api/persons/:id/profile-image`` (the cached portrait), and
+DELETE one no role names), ``GET /api/persons/:id/profile-image`` (the cached portrait), and
 the Person merge (``POST /api/persons/:id/merge-preview``,
 ``POST /api/persons/:id/merge``).
 An ``image_url`` that is not a public http(s) URL is ``400 Invalid
@@ -40,7 +39,6 @@ from backend.api_contract.people import (
     PersonMergePreviewRequest,
     PersonMergeRefusal,
     PersonMergeRequest,
-    PersonMetadataState,
     PersonPatch,
 )
 from backend.runtime.log_safety import safe_error_type, safe_log_id
@@ -71,18 +69,6 @@ def catalog(req: Request) -> Response:
     from backend.domain.people import person_commands
 
     return revalidated(req, "persons", person_commands.catalog(*req.actor))
-
-
-def metadata_state(req: Request) -> Response:
-    """``GET /api/persons/:id/metadata-state``."""
-    from backend.domain.people import person_commands
-
-    # REVISIONS ONLY. The Person detail already carries every profile value
-    # and none of them has a length bound, so echoing them here would make a
-    # second copy of the whole biography in what this sends and what
-    # IndexedDB stores.
-    data = person_commands.metadata_state(*req.actor, unquote(req.params["person_id"]))
-    return revalidated(req, "person-metadata-state", data, missing="Person not found")
 
 
 def detail(req: Request) -> Response:
@@ -304,9 +290,6 @@ ROUTES = (
         request=body(PersonMergeRequest),
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Person are refused PERSON_MERGED.")),
-    route("GET", "/api/persons/{person_id}/metadata-state", metadata_state, contract=revalidated_read(
-        "getPersonMetadataState", "A Person's field revisions", _TAG, PersonMetadataState,
-        "The revisions only.", {404: error("No Person with that id.")})),
     route("GET", "/api/persons/{person_id}/profile-image", profile_image, contract=Operation(
         "getPersonProfileImage", "A Person's cached portrait, fetched and cached on a miss", _TAG,
         {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"),

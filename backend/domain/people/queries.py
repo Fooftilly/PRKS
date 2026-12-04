@@ -123,7 +123,8 @@ def person_detail(scope: LibraryScope, person_id: str) -> Optional[dict[str, Any
     """``get_person`` less each Work's ``file_size_bytes`` (None when absent).
 
     ``works`` has one row per credited role, the Work with its people
-    columns and the role, in SQLite's role order.
+    columns and the role, in SQLite's role order. ``field_revisions`` is read
+    in the same snapshot as the values, so an edit base pairs them exactly.
     """
     from backend.domain.works import projection
     from backend.domain.works import queries as works
@@ -137,6 +138,7 @@ def person_detail(scope: LibraryScope, person_id: str) -> Optional[dict[str, Any
                     for c in credits if str(c["work_id"]) in cores]
     row["groups"] = [dict(group) for group in
                      scope.execute(_GROUPS_FOR_PERSON_SQL, {"person_id": person_id}).fetchall()]
+    row["field_revisions"] = persons.field_revisions(scope, person_id)
     return row
 
 

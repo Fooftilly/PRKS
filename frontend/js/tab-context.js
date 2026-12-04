@@ -64,6 +64,7 @@
             workMetaDraft: null,
             workMetaBaseline: null,
             workMetaDraftWorkId: null,
+            workMetaDetailBase: null,
             workMetaEditSession: 0,
             workPrivateNoteSession: null,
             folderPrivateNoteSession: null,
@@ -88,6 +89,7 @@
         ui.workMetaDraft = null;
         ui.workMetaBaseline = null;
         ui.workMetaDraftWorkId = null;
+        ui.workMetaDetailBase = null;
         /* Monotonic for this TabContext. Resetting the token to 0 would let a
          * save captured as session 1 match the next time Edit metadata opens. */
         ui.researchNotesHints = null;
