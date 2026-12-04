@@ -407,7 +407,7 @@ describe('work PDF adapter', () => {
   it('does not jump from a stale annotation drawer', () => {
     const ctx = mount('drawer')
     const runtime = pdfWindow.createWorkPdfRuntime({ workId: 'work-a' }) as unknown as WorkPdfRuntime & {
-      annotationCache: { items: Array<{ id: string }>; listPublished?: boolean }
+      annotationList: { items: Array<{ id: string }>; published?: boolean }
       openAnnotationDrawer: () => boolean
       closeAnnotationDrawer: () => boolean
       viewer: { id: string }
@@ -417,7 +417,7 @@ describe('work PDF adapter', () => {
     const viewer = { id: 'v1' }
     runtime.viewer = viewer
     runtime.viewerSetupToken = 2
-    runtime.annotationCache = { items: [{ id: 'ann-a' }], listPublished: true }
+    runtime.annotationList = { items: [{ id: 'ann-a' }], published: true }
     ctx.registerResource(ctx.resourceTicket(), { kind: 'pdf', value: runtime, suspendable: true, dispose: () => runtime.destroy() })
     expect(runtime.openAnnotationDrawer()).toBe(true)
     const read = readWorkPdfAnnotationDrawer(ctx)
@@ -548,13 +548,13 @@ describe('work PDF adapter', () => {
     pane.className = 'work-pdf-pane'
     if (ctx.root instanceof HTMLElement) ctx.root.appendChild(pane)
     const runtime = pdfWindow.createWorkPdfRuntime({ workId: 'work-a' }) as unknown as WorkPdfRuntime & {
-      annotationCache: { items: Array<{ id: string }>; listPublished?: boolean }
+      annotationList: { items: Array<{ id: string }>; published?: boolean }
       openAnnotationDrawer: () => boolean
       openAnnotationPopup?: (info: { annId: string }) => boolean
       closeAnnotationPopup?: (annId: string) => boolean
       destroy: () => void
     }
-    runtime.annotationCache = { items: [{ id: 'ann-a' }], listPublished: true }
+    runtime.annotationList = { items: [{ id: 'ann-a' }], published: true }
     ctx.registerResource(ctx.resourceTicket(), { kind: 'pdf', value: runtime, suspendable: true, dispose: () => runtime.destroy() })
     expect(runtime.openAnnotationDrawer()).toBe(true)
     const row = () => document.querySelector('[data-ann-id="ann-a"]')

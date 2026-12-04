@@ -206,14 +206,17 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
             r"\? window\.prksEffectiveWorkAnnotations\(saved, String\(workId\)\)\s*: saved;\s*"
             r"renderAnnotationFallbackList\(effective, docId \|\| 'DB', workId, ctx\);",
         )
-        keep = PDF[
+        decide = PDF[
             PDF.index("let nextList = ackList.filter")
-            : PDF.index("await window.prksSync.store.resolveConflict")
+            : PDF.index("void maybeCatchUpMaterialization();", PDF.index("let nextList = ackList.filter"))
         ]
-        self.assertLess(
-            keep.index("await window.prksReconcileViewerAnnotations"),
-            keep.index("renderAnnotationFallbackList(nextList, publishedDocId, workId, ctx);"),
-        )
+        self.assertNotIn("renderAnnotationFallbackList(nextList", decide)
+        resolved = decide.index("await window.prksSync.store.resolveConflict")
+        refreshed = decide.index("await window.prksRefreshPendingPdfAnnotations();")
+        projected = decide.index("await restoreEffectiveViewerAnnotations()")
+        self.assertLess(resolved, refreshed)
+        self.assertLess(refreshed, projected)
+        self.assertIn("window.prksEffectiveWorkAnnotations(ackItems, String(workId))", decide[projected:])
 
     def test_popup_session_republishes_the_drawer(self):
         sync = PDF[

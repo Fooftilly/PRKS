@@ -5,13 +5,23 @@
 (function (root) {
     'use strict';
 
+    // annotationCache holds server state only: writes take their base from
+    // it. annotationList is what the drawer shows, with pending changes.
     function emptyAnnotationCache(workId) {
         return {
-            allItems: [],
-            rawItems: [],
             items: [],
             docId: null,
             workId: String(workId || ''),
+        };
+    }
+
+    function emptyAnnotationList(workId) {
+        return {
+            allItems: [],
+            items: [],
+            docId: null,
+            workId: String(workId || ''),
+            published: false,
         };
     }
 
@@ -386,8 +396,8 @@
     }
 
     function projectAnnotationDrawerItems(runtime) {
-        const cache = runtime.annotationCache;
-        const items = cache && Array.isArray(cache.items) ? cache.items : [];
+        const list = runtime.annotationList;
+        const items = list && Array.isArray(list.items) ? list.items : [];
         const project = typeof root.prksProjectPdfAnnotationDrawerItem === 'function'
             ? root.prksProjectPdfAnnotationDrawerItem
             : null;
@@ -423,14 +433,14 @@
     }
 
     function annotationDrawerStatus(runtime) {
-        const cache = runtime.annotationCache;
-        const count = cache && Array.isArray(cache.items) ? cache.items.length : 0;
+        const list = runtime.annotationList;
+        const count = list && Array.isArray(list.items) ? list.items.length : 0;
         return count + (count === 1 ? ' annotation' : ' annotations');
     }
 
     function annotationDrawerPublished(runtime) {
-        const cache = runtime.annotationCache;
-        return !!(cache && cache.listPublished);
+        const list = runtime.annotationList;
+        return !!(list && list.published);
     }
 
     function pdfSearchMatchLabel(search) {
@@ -595,7 +605,8 @@
                 totalPages: undefined,
             },
             lastPage: opts.lastPage || null,
-            annotationCache: opts.annotationCache || emptyAnnotationCache(workId),
+            annotationCache: emptyAnnotationCache(workId),
+            annotationList: emptyAnnotationList(workId),
             annotationEditorState: opts.annotationEditorState || null,
             annotationPopup: emptyAnnotationPopup(),
             annotationDrawer: emptyAnnotationDrawer(drawerPref),
@@ -677,7 +688,7 @@
         }
 
         runtime.getAnnotationHints = function () {
-            const c = runtime.annotationCache;
+            const c = runtime.annotationList;
             const items = c && Array.isArray(c.items) ? c.items : [];
             const out = [];
             for (let idx = 0; idx < items.length; idx++) {

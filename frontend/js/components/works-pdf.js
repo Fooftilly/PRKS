@@ -774,8 +774,8 @@ function prksRestoreAnnotationDrawerWidth(ctx) {
 window.prksRestoreAnnotationDrawerWidth = prksRestoreAnnotationDrawerWidth;
 
 function prksDrawerAnnotationItem(pdf, annId) {
-    const items = pdf && pdf.annotationCache && Array.isArray(pdf.annotationCache.items)
-        ? pdf.annotationCache.items
+    const items = pdf && pdf.annotationList && Array.isArray(pdf.annotationList.items)
+        ? pdf.annotationList.items
         : [];
     const id = annId == null ? '' : String(annId);
     if (!id) return null;
@@ -977,7 +977,7 @@ window.openPdfAnnotationEditorByIndex = async function (idx, ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
     if (!owner) return;
     const pdf = prksPdfRuntime(owner);
-    const c = pdf && pdf.annotationCache;
+    const c = pdf && pdf.annotationList;
     if (!c || !Array.isArray(c.items) || c.items[idx] == null) return;
     const item = c.items[idx];
     const annId = item.id || item.uuid || item.annotationId || item._id;
@@ -999,7 +999,7 @@ window.openPdfAnnotationEditorById = async function (ctxOrId, maybeId, opts) {
     if (!owner || annId == null || annId === '') return;
     const id = String(annId);
     const pdf = prksPdfRuntime(owner);
-    const c = pdf && pdf.annotationCache;
+    const c = pdf && pdf.annotationList;
     const items = c && Array.isArray(c.items) ? c.items : [];
     const item = items.find((entry) => {
         const itemId = entry && (entry.id || entry.uuid || entry.annotationId || entry._id);
@@ -1338,7 +1338,7 @@ function prksPageIndexFromAnnotationObject(obj) {
 window.jumpToPdfAnnotationByIndex = async (idx, ctx) => {
     const owner = prksPdfOwnerOrFocused(ctx);
     const pdf = prksPdfRuntime(owner);
-    const c = pdf && pdf.annotationCache;
+    const c = pdf && pdf.annotationList;
     if (!c || !Array.isArray(c.items) || c.items[idx] == null) return;
     const item = c.items[idx];
     const id = item.id || item.uuid || item.annotationId || item._id;
@@ -1380,11 +1380,10 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
     if (!prksPdfViewer(owner)) return;
     const pdf = prksPdfRuntime(owner);
-    const c = pdf && pdf.annotationCache;
+    const c = pdf && pdf.annotationList;
     const searchPools = [];
     if (c && Array.isArray(c.allItems)) searchPools.push(c.allItems);
     if (c && Array.isArray(c.items)) searchPools.push(c.items);
-    if (c && Array.isArray(c.rawItems)) searchPools.push(c.rawItems);
     for (const pool of searchPools) {
         for (const item of pool) {
             const iid = item && (item.id || item.uuid || item.annotationId || item._id);
@@ -1444,16 +1443,15 @@ function renderAnnotationFallbackList(items, docId = null, workId = null, ctx) {
                   })()
                 : null;
     const sorted = sortAnnotationsByPage(Array.isArray(items) ? items : []);
-    const list = sorted.filter(prksIsUserMarkupAnnotation);
-    const cache = {
-        allItems: sorted,
-        rawItems: sorted,
-        items: list,
-        docId: docId != null && docId !== '' ? docId : null,
-        workId: resolvedWorkId,
-        listPublished: true,
-    };
-    if (pdf) pdf.annotationCache = cache;
+    if (pdf) {
+        pdf.annotationList = {
+            allItems: sorted,
+            items: sorted.filter(prksIsUserMarkupAnnotation),
+            docId: docId != null && docId !== '' ? docId : null,
+            workId: resolvedWorkId,
+            published: true,
+        };
+    }
     prksSyncAnnotationDrawer(owner);
 }
 
@@ -1755,8 +1753,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                         if (ack.present && ack.annotation) nextList = nextList.concat([ack.annotation]);
                         const publishedDocId = runtime.annotationCache && runtime.annotationCache.docId;
                         runtime.annotationCache = {
-                            allItems: nextList,
-                            rawItems: nextList,
                             items: nextList,
                             docId: publishedDocId,
                             workId: String(workId),
@@ -1785,22 +1781,30 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 known_absent: knownAbsent,
                             });
                         }
-                        if (typeof window.prksReconcileViewerAnnotations === 'function' && viewer) {
-                            const effective =
-                                typeof window.prksEffectiveWorkAnnotations === 'function'
-                                    ? window.prksEffectiveWorkAnnotations(nextList, String(workId))
-                                    : nextList;
-                            await window.prksReconcileViewerAnnotations(viewer, effective, {
-                                isManaged: prksIsUserMarkupAnnotation,
-                                knownAbsent: prksKnownAbsentAnnotationSeed(runtime),
-                            });
-                        }
-                        renderAnnotationFallbackList(nextList, publishedDocId, workId, ctx);
                     }
                     await window.prksSync.store.resolveConflict(op.op_id, apply);
                     if (window.prksSync && typeof window.prksSync.changed === 'function') {
                         window.prksSync.changed();
                     }
+                    // Project only after the resolved operation leaves the
+                    // pending set, so other pending changes stay displayed.
+                    try {
+                        if (typeof window.prksRefreshPendingPdfAnnotations === 'function') {
+                            await window.prksRefreshPendingPdfAnnotations();
+                        }
+                        if (!await restoreEffectiveViewerAnnotations() && stillLive()) {
+                            const ackItems =
+                                (runtime.annotationCache && runtime.annotationCache.items) || [];
+                            renderAnnotationFallbackList(
+                                typeof window.prksEffectiveWorkAnnotations === 'function'
+                                    ? window.prksEffectiveWorkAnnotations(ackItems, String(workId))
+                                    : ackItems,
+                                runtime.annotationCache && runtime.annotationCache.docId,
+                                workId,
+                                ctx
+                            );
+                        }
+                    } catch (_eProject) { /* the decision is recorded; projection is best-effort */ }
                     // Keep-server / discard may leave server materialization lagging
                     // the live canonical set — refresh gens from the server, never
                     // trust cached runtime integers alone.
@@ -1896,8 +1900,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         }
         const saved = snapBody.items;
         runtime.annotationCache = {
-            allItems: saved,
-            rawItems: saved,
             items: saved,
             docId: docId || 'DB',
             workId: String(workId),
@@ -2035,8 +2037,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // Do NOT enable mutation yet — capability re-resolve after bridge install.
 
     runtime.annotationCache = runtime.annotationCache || {
-        allItems: [],
-        rawItems: [],
         items: [],
         docId: viewer.getDocumentId ? viewer.getDocumentId() : null,
         workId: String(workId),
@@ -2689,8 +2689,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 : ackOnly;
         // Annotations with a newer edit still to be recorded keep what the
         // viewer shows: that write reads the viewer when it runs (#401).
-        // Only the viewer projection holds them; the list (which also sets
-        // the acknowledged cache) stays on stored state.
+        // Only the viewer projection holds them; the list stays on stored
+        // state.
         let projected = effective;
         const holdIds = (opts && opts.holdIds) || newerEditIds();
         if (holdIds.size > 0) {
@@ -3447,8 +3447,6 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const ackOnly = Array.isArray(current.items) ? current.items : [];
         const cacheViewer = liveAnnotationViewer();
         runtime.annotationCache = {
-            allItems: Array.isArray(current.allItems) ? current.allItems : ackOnly,
-            rawItems: Array.isArray(current.rawItems) ? current.rawItems : ackOnly,
             items: ackOnly,
             docId: cacheViewer && cacheViewer.getDocumentId
                 ? cacheViewer.getDocumentId()
@@ -4387,7 +4385,8 @@ export function initPdfViewerForWork(ctx, work) {
                       viewer: null,
                       workId: String(work.id),
                       pageSession: { workId: String(work.id), pageNumber: 1 },
-                      annotationCache: { allItems: [], rawItems: [], items: [], docId: null, workId: String(work.id) },
+                      annotationCache: { items: [], docId: null, workId: String(work.id) },
+                      annotationList: { allItems: [], items: [], docId: null, workId: String(work.id), published: false },
                       syncState: { pendingChanges: false, inFlight: false },
                       hasPendingSync: function () { return false; },
                       flushAnnotations: async function () {},

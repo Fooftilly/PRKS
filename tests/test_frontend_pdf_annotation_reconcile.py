@@ -40,8 +40,9 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
         self.assertIn("prksEffectiveWorkAnnotations", src)
         self.assertIn("prksKnownAbsentAnnotationSeed", src)
         self.assertIn("knownAbsent: prksKnownAbsentAnnotationSeed(runtime)", src)
-        # Every reconcile call must seed known-absent (4 call sites).
-        self.assertEqual(src.count("knownAbsent: prksKnownAbsentAnnotationSeed(runtime)"), 4)
+        calls = src.count("await window.prksReconcileViewerAnnotations(")
+        self.assertGreater(calls, 0)
+        self.assertEqual(src.count("knownAbsent: prksKnownAbsentAnnotationSeed(runtime)"), calls)
 
     def test_reconcile_accepts_known_absent_seed(self) -> None:
         src = (ROOT / "frontend" / "js" / "pdf-annotation-reconcile.js").read_text(
