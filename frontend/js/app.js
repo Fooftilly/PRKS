@@ -60,20 +60,20 @@
  * activates.
  */
 function prksNudgeWaitingServiceWorker(registration, schedule = setTimeout) {
-    let pending = false;
-    function nudge(delay) {
-        pending = false;
-        const waiting = registration.waiting;
-        if (!waiting) return;
-        waiting.postMessage({ type: 'prks-skip-waiting' });
+    let watched = null;
+    // Each waiting worker gets its own sequence; a timer for a worker that
+    // is no longer the one waiting does nothing.
+    function nudge(worker, delay) {
+        if (watched !== worker || registration.waiting !== worker) return;
+        worker.postMessage({ type: 'prks-skip-waiting' });
         if (delay > 16000) return;
-        pending = true;
-        schedule(() => nudge(delay * 2), delay * 2);
+        schedule(() => nudge(worker, delay * 2), delay * 2);
     }
     function watch() {
-        if (pending) return;
-        pending = true;
-        schedule(() => nudge(1000), 1000);
+        const worker = registration.waiting;
+        if (!worker || watched === worker) return;
+        watched = worker;
+        schedule(() => nudge(worker, 1000), 1000);
     }
     function follow(worker) {
         if (!worker) return;
