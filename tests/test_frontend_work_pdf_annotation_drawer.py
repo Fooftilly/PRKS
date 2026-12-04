@@ -200,7 +200,8 @@ class WorkPdfAnnotationDrawerTests(unittest.TestCase):
             : PDF.index("async function hydrateAnnotationBaseFromServer")
         ]
         self.assertNotIn("saved.length > 0", apply)
-        self.assertIn("renderAnnotationFallbackList(saved, docId || 'DB', workId, ctx);", apply)
+        self.assertIn("window.prksEffectiveWorkAnnotations(saved, String(workId))", apply)
+        self.assertIn("renderAnnotationFallbackList(effective, docId || 'DB', workId, ctx);", apply)
         keep = PDF[
             PDF.index("let nextList = ackList.filter")
             : PDF.index("await window.prksSync.store.resolveConflict")

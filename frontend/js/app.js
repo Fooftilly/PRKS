@@ -53,9 +53,41 @@
     }
 })();
 
+/**
+ * The worker skips waiting at install, but Chromium can still leave it
+ * waiting: a page request that restarts the old worker during the hand-over
+ * stops the hand-over. Ask the waiting worker again, with backoff, until it
+ * activates.
+ */
+function prksNudgeWaitingServiceWorker(registration, schedule = setTimeout) {
+    let pending = false;
+    function nudge(delay) {
+        pending = false;
+        const waiting = registration.waiting;
+        if (!waiting) return;
+        waiting.postMessage({ type: 'prks-skip-waiting' });
+        if (delay > 16000) return;
+        pending = true;
+        schedule(() => nudge(delay * 2), delay * 2);
+    }
+    function watch() {
+        if (pending) return;
+        pending = true;
+        schedule(() => nudge(1000), 1000);
+    }
+    registration.addEventListener('updatefound', () => {
+        const worker = registration.installing;
+        if (!worker) return;
+        worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed') watch();
+        });
+    });
+    if (registration.waiting) watch();
+}
+
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch((err) => {
+        navigator.serviceWorker.register('/sw.js').then(prksNudgeWaitingServiceWorker).catch((err) => {
             console.warn('PRKS service worker registration failed:', err);
         });
     });
