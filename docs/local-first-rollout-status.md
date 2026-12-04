@@ -135,11 +135,12 @@ the server — not a claim that the rest of PRKS is read-only offline.
   one file at a time.
 * **PDF page labels (#446).** `GET /api/works/:id/page-labels` and
   `PUT /api/works/:id/page-labels` need a connection. The browser does not
-  cache labels. While PRKS is unreachable, the reader shows PDF page
-  positions, and the **Page numbering** dialog shows "Page numbering needs a
-  connection to PRKS." and saves nothing. The reader reads the labels again
-  when the Work is opened again. The server writes a saved numbering into
-  the PDF. Vitest covers the unreachable paths; no offline E2E does.
+  cache labels. A Work opened while PRKS is unreachable shows PDF page
+  positions. An open reader keeps the labels it read until the Work is
+  opened again. While PRKS is unreachable, the **Page numbering** dialog
+  shows "Page numbering needs a connection to PRKS." and saves nothing. The
+  server writes a saved numbering into the PDF. Vitest covers these paths;
+  no offline E2E does.
 
 ### Not yet durable, no known blocker
 

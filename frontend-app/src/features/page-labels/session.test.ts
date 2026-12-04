@@ -48,6 +48,18 @@ describe('page labels session', () => {
     expect(shown).toEqual([null])
   })
 
+  it('keeps the labels it read when a later read gets no answer', async () => {
+    answering(state(), 'offline')
+    const first: Array<string[] | null> = []
+    const second: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => first.push(labels))
+    await settle()
+    watchPageLabels(WORK, (labels) => second.push(labels))
+    await settle()
+    expect(first).toEqual([['', '1', '2']])
+    expect(second).toEqual([['', '1', '2']])
+  })
+
   it('gives null when no page has a label', async () => {
     answering(state({ source: 'none', ranges: [] }))
     const shown: Array<string[] | null> = []
