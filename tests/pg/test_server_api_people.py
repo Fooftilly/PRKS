@@ -216,6 +216,15 @@ class ProfileEditTests(ServerApiTestCase):
         person = self.person(person_id)
         self.assertEqual((person["first_name"], [g["id"] for g in person["groups"]]), ("After", [group_b]))
 
+    def test_an_edit_of_a_missing_person_is_not_found(self) -> None:
+        person_id, (group_id,) = self.setup_person("Gone", "Soon", "Missing Person Group")
+        self.ok(self.send("DELETE", f"/api/persons/{quote(person_id)}"))
+        for body in ({"about": "Never written."}, {}, {"group_ids": [group_id]}):
+            with self.subTest(body=body):
+                refused = self.refused(self.send("PATCH", f"/api/persons/{quote(person_id)}", body), 404)
+                self.assertEqual(refused["error"], "Person not found.")
+        self.assertEqual(self.get(f"/api/persons/{quote(person_id)}").status, 404)
+
     def test_a_metadata_only_edit_keeps_the_memberships(self) -> None:
         person_id, (group_id,) = self.setup_person("Meta", "Only", "Metadata Only Group")
         self.ok(self.send("PATCH", f"/api/persons/{quote(person_id)}", {"about": "A new biography."}))
