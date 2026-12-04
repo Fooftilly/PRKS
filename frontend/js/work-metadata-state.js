@@ -909,9 +909,9 @@
         const draft = ctx.ui && ctx.ui.workMetaDraft;
         const baseline = ctx.ui && ctx.ui.workMetaBaseline;
         if (!draft || !baseline || !snapshot) return;
+        /* The baseline is what the queue now holds. A draft typed past it stays dirty. */
         (fields || []).forEach((field) => {
-            const saved = snapshot[field] == null ? '' : String(snapshot[field]);
-            if (String(draft[field] == null ? '' : draft[field]) === saved) baseline[field] = saved;
+            baseline[field] = snapshot[field] == null ? '' : String(snapshot[field]);
         });
     }
 

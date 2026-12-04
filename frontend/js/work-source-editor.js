@@ -60,6 +60,7 @@
             root.prksVueApplyWorkMetadataChrome(String(ctx.tabId), state.workId, [{
                 name: 'source',
                 status: state.error || (editable ? statusText(state.operations) : unavailable),
+                hasError: !!state.error,
                 saveDisabled: !editable || busy,
                 fields: {
                     source_url: {
@@ -256,7 +257,7 @@
         if (typeof root.prksVueAcceptWorkMetadataField === 'function' &&
             typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
             root.prksVueWorkMetadataEditorOwns(ctx)) {
-            root.prksVueAcceptWorkMetadataField(ctx, 'source_url', url == null ? '' : String(url));
+            root.prksVueAcceptWorkMetadataField(ctx, 'source_url', url == null ? '' : String(url), !!resolved);
             return true;
         }
         const section = owns(ctx, state) ? sectionOf() : null;

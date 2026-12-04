@@ -150,7 +150,7 @@ interface PrksClassicGlobals {
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
   prksProgressStatusIconHtml?: (status: string, opts?: { className?: string; size?: string | number }) => string
   initPrksDocTypeMenu?: (hiddenInputId: string, opts?: { disabled?: boolean; selectedValue?: string }) => void
-  prksSaveWorkMetadataFields?: (workId: string, groupName?: string) => void
+  prksSaveWorkMetadataEdits?: (workId: string) => Promise<void>
   prksSaveWorkSource?: (workId: string) => void
   prksCancelWorkMetaEdit?: () => void | Promise<void>
   prksBindPrivateNotesField?: (entityType: string, entityId: string, owner?: object) => void
@@ -776,7 +776,7 @@ interface PrksVueGlobals {
   _personAliasesManual?: boolean
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
-  prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown) => boolean
+  prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
   prksVueDismissRoute?: (owner: object) => void
   prksVueCloseTagsAliasModal?: (modal?: Element | null) => void

@@ -295,3 +295,9 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
             with self.subTest(module=str(path.relative_to(ROOT))):
                 for forbidden in ('SET_WORK_SOURCE', 'listOperations', 'prksSync.store'):
                     self.assertNotIn(forbidden, source, forbidden)
+
+    def test_a_failed_source_save_reports_its_error_to_the_section_line(self):
+        """The section line prefers "Unsaved changes" unless the group says it
+        holds an error, so the source group must say so."""
+        editor = (FRONTEND / 'work-source-editor.js').read_text()
+        self.assertRegex(editor, r"status: state\.error \|\|[^\n]*\n\s*hasError: !!state\.error,")

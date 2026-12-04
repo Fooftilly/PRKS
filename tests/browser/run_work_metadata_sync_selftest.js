@@ -299,6 +299,312 @@ async function coalescing() {
     assert.deepEqual(await store.listOperations(), []);
 }
 
+/* ---- one Save stays with the pane that pressed it ----
+ *
+ * A focus switch while the first group's write resolves must not let the
+ * next group read the newly focused pane's draft.
+ */
+async function oneSaveStaysWithItsPane() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        doi: { value: '', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { doi: '' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const pane = (draft) => {
+        const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+        return {
+            destroyed: false,
+            generation: 1,
+            ui: { workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', doi: '' }, workMetaEditSession: 1 },
+            getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+            getEntity: (name) => (name === 'work' ? work : null),
+            setResource() {},
+        };
+    };
+    const paneA = pane({ status: 'Planned', doi: 'A-doi' });
+    const paneB = pane({ status: 'Not Started', doi: 'B-doi' });
+    let focused = paneA;
+    globalThis.prksGetFocusedTabContext = () => focused;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['doi'] })[name] || [];
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    store.saveWorkMetadataFields = async (...args) => {
+        const out = await realSave(...args);
+        focused = paneB;
+        return out;
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]), [['status', 'Planned']],
+        'the Save writes only the pressing pane; another pane draft is never saved');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    harness.teardown();
+}
+
+/* ---- one Save writes what was on screen when it was pressed ---- */
+async function oneSaveWritesWhatWasOnScreen() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { year: '' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+    const draft = { status: 'Planned', year: '2001' };
+    const pane = {
+        destroyed: false,
+        generation: 1,
+        ui: { workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '' }, workMetaEditSession: 1 },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['year'] })[name] || [];
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    let overlapping = null;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        if (writes === 1) {
+            draft.year = '2002';
+            overlapping = globalThis.prksSaveWorkMetadataEdits('W-M');
+        }
+        return realSave(...args);
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    await overlapping;
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]).sort(),
+        [['status', 'Planned'], ['year', '2001']],
+        'each group writes the value shown at Save, not one typed during the writes');
+    assert.equal(writes, 2, 'a second Save during the batch starts no writes of its own');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    harness.teardown();
+}
+
+/* ---- a revert typed during the batch stays unsaved, then cancels ---- */
+async function aRevertDuringTheBatchStaysUnsaved() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '2000', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { year: '2000' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+    const draft = { status: 'Planned', year: '2001' };
+    const ui = {
+        workDetailsMode: 'metadata', workMetaDraftWorkId: 'W-M', workMetaEditSession: 1,
+        workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '2000' },
+    };
+    const pane = {
+        destroyed: false, generation: 1, ui,
+        lastResolvedRoute: { name: 'work', params: { workId: 'W-M' } },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['year'] })[name] || [];
+    globalThis.prksCommitWorkMetaBaseline = globalThis.prksCommitDurableWorkMetaBaseline;
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        if (writes === 1) draft.year = '2000';
+        return realSave(...args);
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    let rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]).sort(),
+        [['status', 'Planned'], ['year', '2001']], 'the batch writes the Year shown at Save');
+    assert.equal(ui.workMetaBaseline.year, '2001', 'the baseline is what the queue holds');
+    assert.notEqual(draft.year, ui.workMetaBaseline.year, 'the revert typed during the batch stays unsaved');
+
+    state.operations = rows;
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]), [['status', 'Planned']],
+        'saving the revert cancels the queued Year');
+    assert.equal(ui.workMetaBaseline.year, '2000');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    delete globalThis.prksCommitWorkMetaBaseline;
+    harness.teardown();
+}
+
+/* ---- an ACK of a dirty later-group field during the batch manufactures no reversal ---- */
+async function anAckDuringTheBatchKeepsTheNewerEdit() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '1999', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const [unsent] = await store.saveWorkMetadataFields('W-M', { year: '2000' },
+        Object.fromEntries(Object.entries(observed).map(([f, e]) => [f, { value: e.value, revision: e.revision }])));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { year: '2000' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, {
+        observed: { fields: observed }, errors: {}, operations: await store.listOperations(),
+    });
+    const draft = { status: 'Planned', year: '2001' };
+    const ui = {
+        workDetailsMode: 'metadata', workMetaDraftWorkId: 'W-M', workMetaEditSession: 1,
+        workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '2000' },
+    };
+    const pane = {
+        destroyed: false, generation: 1, ui,
+        lastResolvedRoute: { name: 'work', params: { workId: 'W-M' } },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['year'] })[name] || [];
+    globalThis.prksCommitWorkMetaBaseline = globalThis.prksCommitDurableWorkMetaBaseline;
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        const out = await realSave(...args);
+        if (writes === 1) {
+            await store.updateOperationSyncState(unsent.op_id, { status: 'acknowledged', server_revision: 5 });
+            await store.deleteAcknowledgedOperation(unsent.op_id);
+            observed.year = { value: '2000', revision: 5 };
+            work.year = '2000';
+            state.operations = await store.listOperations();
+            /* The editor's ACK moves the baseline. The newer edit stays in the draft. */
+            ui.workMetaBaseline.year = '2000';
+        }
+        return out;
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    let rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value, r.base_revision]).sort(),
+        [['status', 'Planned', 2], ['year', '2001', 5]], 'the newer Year is measured from the acknowledged revision');
+    assert.equal(draft.year, '2001');
+    assert.equal(ui.workMetaBaseline.year, '2001');
+
+    state.operations = rows;
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]).sort(),
+        [['status', 'Planned'], ['year', '2001']], 'a second Save cancels nothing');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    delete globalThis.prksCommitWorkMetaBaseline;
+    harness.teardown();
+}
+
+/* ---- a later group that fails keeps its draft; an earlier one stays stored ---- */
+async function aFailedLaterGroupKeepsItsDraft() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '2000', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { year: '2000' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+    const draft = { status: 'Planned', year: '2001' };
+    const ui = {
+        workDetailsMode: 'metadata', workMetaDraftWorkId: 'W-M', workMetaEditSession: 1,
+        workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '2000' },
+    };
+    const pane = {
+        destroyed: false, generation: 1, ui,
+        lastResolvedRoute: { name: 'work', params: { workId: 'W-M' } },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['year'] })[name] || [];
+    globalThis.prksCommitWorkMetaBaseline = globalThis.prksCommitDurableWorkMetaBaseline;
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        if (writes === 2) throw Object.assign(new Error('busy'), { prksLocalStoreCode: 'scope_busy' });
+        return realSave(...args);
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]), [['status', 'Planned']],
+        'the earlier group stays stored');
+    assert.equal(ui.workMetaBaseline.status, 'Planned');
+    assert.equal(ui.workMetaBaseline.year, '2000', 'the failed group stays unsaved');
+    assert.equal(draft.year, '2001', 'the failed group keeps its draft');
+    assert.ok(state.errors.bib, 'the failed group shows its own error');
+    assert.ok(!state.errors.status, 'the stored group shows no error');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    delete globalThis.prksCommitWorkMetaBaseline;
+    harness.teardown();
+}
+
+/* ---- an ACK for a clean field during the batch is never overwritten ---- */
+async function aCleanFieldKeepsItsAckDuringTheBatch() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '2000', revision: 4 },
+        publisher: { value: 'Old Press', revision: 1 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const harness = installWorkMetadataEditorHarness({
+        workId: 'W-M', fields: { year: '2000', publisher: 'Old Press' }, observed, store,
+    });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, { observed: { fields: observed }, errors: {} });
+    const draft = { status: 'Planned', year: '2001', publisher: 'Old Press' };
+    const ui = {
+        workDetailsMode: 'metadata', workMetaDraftWorkId: 'W-M', workMetaEditSession: 1,
+        workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '2000', publisher: 'Old Press' },
+    };
+    const pane = {
+        destroyed: false, generation: 1, ui,
+        lastResolvedRoute: { name: 'work', params: { workId: 'W-M' } },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) =>
+        ({ identity: [], status: ['status'], bib: ['year', 'publisher'] })[name] || [];
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        if (writes === 1) {
+            observed.publisher = { value: 'New Press', revision: 2 };
+            work.publisher = 'New Press';
+            draft.publisher = 'New Press';
+            ui.workMetaBaseline.publisher = 'New Press';
+        }
+        return realSave(...args);
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]).sort(),
+        [['status', 'Planned'], ['year', '2001']],
+        'the batch writes only edited fields; an acknowledged clean field is left alone');
+    assert.equal(ui.workMetaBaseline.publisher, 'New Press');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    harness.teardown();
+}
+
 /* ---- editor Save path: pending stays editable; diffs use displayed pending ----
  *
  * Store coalescing() alone does not load work-metadata-editor.js. A regression
@@ -2276,6 +2582,12 @@ async function main() {
     backgroundSaveBaselineCommit();
     await coalescing();
     await editorCoalescing();
+    await oneSaveStaysWithItsPane();
+    await oneSaveWritesWhatWasOnScreen();
+    await aRevertDuringTheBatchStaysUnsaved();
+    await aCleanFieldKeepsItsAckDuringTheBatch();
+    await aFailedLaterGroupKeepsItsDraft();
+    await anAckDuringTheBatchKeepsTheNewerEdit();
     await independence();
     await atomicity();
     await overlay();

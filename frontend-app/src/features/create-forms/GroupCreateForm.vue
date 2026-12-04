@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -93,6 +93,7 @@ function bindParentKeys(): void {
 }
 
 onMounted(bindParentKeys)
+onBeforeUnmount(cancelBlurCollapse)
 
 async function prepare(): Promise<void> {
   setFieldValue('group-parent-search', '')

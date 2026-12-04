@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import docTypesSource from '../../../../frontend/js/doc-types.js?raw'
 import iconsSource from '../../../../frontend/js/icons.js?raw'
 import { applyWorkMetadataChrome, presentWorkMetadataEditor, registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
-import type { WorkMetadataOwner } from './metadata-session'
+import type { WorkMetadataGroupChrome, WorkMetadataOwner } from './metadata-session'
 import { cloneWorkMetaDraft } from './metadata-draft'
 
 function owner(tabId: string, workId: string, title: string): WorkMetadataOwner & {
@@ -132,6 +132,24 @@ describe('work metadata editor session', () => {
     expect(main.ui.workMetaDraft.doc_type).toBe('book')
   })
 
+  it('replaces an unsaved source draft only on an explicit server choice', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'video')).toBe(true)
+    await nextTick()
+    main.ui.workMetaDraft.source_url = 'https://video/C'
+    registerWorkMetadataEditorBridge(window)
+    const accept = window.prksVueAcceptWorkMetadataField!
+    expect(accept(main, 'source_url', 'https://video/B')).toBe(true)
+    expect(main.ui.workMetaDraft.source_url).toBe('https://video/C')
+    expect(accept(main, 'source_url', 'https://video/D', true)).toBe(true)
+    expect(main.ui.workMetaDraft.source_url).toBe('https://video/D')
+    expect(window.prksVueWorkMetaDraftIsDirty!(main.ui.workMetaDraft, main.ui.workMetaBaseline)).toBe(false)
+  })
+
   it('writes a typed field onto the owning draft', async () => {
     document.body.innerHTML = `
       <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
@@ -145,10 +163,110 @@ describe('work metadata editor session', () => {
     title.dispatchEvent(new Event('input', { bubbles: true }))
     expect(main.ui.workMetaDraft.title).toBe('Typed title')
     const author = document.getElementById('meta-author-text') as HTMLInputElement
-    const save = document.getElementById('save-work-bib-btn')
+    const save = document.getElementById('save-work-metadata-btn')
     expect(author).toBeInstanceOf(HTMLInputElement)
     expect(save).toBeInstanceOf(HTMLButtonElement)
     expect(document.querySelectorAll('#meta-author-text')).toHaveLength(1)
-    expect(document.querySelectorAll('#save-work-bib-btn')).toHaveLength(1)
+    expect(document.querySelectorAll('[id^="save-work-"]')).toHaveLength(1)
+  })
+
+  function syncedChrome(workId: string): void {
+    const group = (name: string) => ({ name, status: 'All changes synced', saveDisabled: false, fields: {}, conflicts: [] })
+    expect(applyWorkMetadataChrome('main', workId, [group('identity'), group('status'), group('bib')])).toBe(true)
+  }
+
+  it('marks only the section that holds an unsaved edit', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+    syncedChrome('A')
+    const title = document.getElementById('meta-title') as HTMLInputElement
+    title.value = 'Typed title'
+    title.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    const line = (role: string) => document.querySelector(`[data-prks-role="${role}"] > span`)?.textContent
+    expect(line('work-identity-sync')).toBe('Unsaved changes')
+    expect(line('work-bib-sync')).toBe('All changes synced')
+
+    main.ui.workMetaBaseline.title = 'Typed title'
+    await nextTick()
+    expect(line('work-identity-sync')).toBe('All changes synced')
+  })
+
+  it('keeps a sync failure visible next to an unsaved edit', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+    const group = (name: string, failed = false) => ({
+      name,
+      status: failed ? 'Sync failed · retry scheduled' : 'All changes synced',
+      hasError: failed,
+      saveDisabled: false,
+      fields: {},
+      conflicts: [],
+    })
+    expect(applyWorkMetadataChrome('main', 'A', [group('identity'), group('status'), group('bib', true)])).toBe(true)
+    const year = document.querySelector('[data-prks-work-field="year"]') as HTMLInputElement
+    year.value = '2001'
+    year.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    const line = (role: string) => document.querySelector(`[data-prks-role="${role}"] > span`)?.textContent
+    expect(line('work-bib-sync')).toBe('Sync failed · retry scheduled · Unsaved changes')
+  })
+
+  it('keeps a field conflict visible next to an unsaved edit in the same section', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+    const group = (name: string, conflicted = false): WorkMetadataGroupChrome & { name: string } => ({
+      name,
+      status: conflicted ? 'DOI changed elsewhere' : 'All changes synced',
+      hasError: false,
+      saveDisabled: false,
+      fields: conflicted ? { doi: { disabled: true, title: 'DOI changed elsewhere' } } : {},
+      conflicts: conflicted
+        ? [{ opId: 'op-doi', field: 'doi', group: 'bib', text: 'DOI changed elsewhere', actions: [] }]
+        : [],
+    })
+    expect(applyWorkMetadataChrome('main', 'A', [group('identity'), group('status'), group('bib', true)])).toBe(true)
+    const year = document.querySelector('[data-prks-work-field="year"]') as HTMLInputElement
+    year.value = '2001'
+    year.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    const line = (role: string) => document.querySelector(`[data-prks-role="${role}"] > span`)?.textContent
+    expect(line('work-bib-sync')).toBe('DOI changed elsewhere · Unsaved changes')
+  })
+
+  it('saves every section from Save changes and from Ctrl+S or Cmd+Enter', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const calls: string[] = []
+    const target = window as unknown as { prksSaveWorkMetadataEdits?: (workId: string) => Promise<void> }
+    target.prksSaveWorkMetadataEdits = async (workId) => { calls.push(workId) }
+    try {
+      const main = owner('main', 'A', 'Alpha')
+      expect(presentWorkMetadataEditor(main, 'pdf')).toBe(true)
+      syncedChrome('A')
+      await nextTick()
+      ;(document.getElementById('save-work-metadata-btn') as HTMLButtonElement).click()
+      const year = document.querySelector('[data-prks-work-field="year"]') as HTMLElement
+      year.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }))
+      year.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))
+      year.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      expect(calls).toEqual(['A', 'A', 'A'])
+    } finally {
+      delete target.prksSaveWorkMetadataEdits
+    }
   })
 })

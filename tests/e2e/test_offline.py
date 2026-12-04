@@ -117,12 +117,12 @@ def _rename_work_durably(page, new_title, timeout=15000):
     # read: saving against a base this session could not establish would
     # overwrite an edit it never saw. Wait for that, exactly as a user would.
     page.wait_for_function(
-        "() => { const b = document.getElementById('save-work-identity-btn');"
+        "() => { const b = document.getElementById('save-work-metadata-btn');"
         "        return !!b && !b.disabled; }",
         timeout=timeout,
     )
     page.locator('[data-prks-work-field="title"]').fill(new_title)
-    page.locator("#save-work-identity-btn").click()
+    page.locator("#save-work-metadata-btn").click()
     # The operation is enqueued ASYNCHRONOUSLY by the click handler, so waiting
     # for an EMPTY queue can be satisfied by the instant before it is created.
     # Wait for it to exist first, then for it to retire.
@@ -1246,7 +1246,7 @@ class OfflineFoundationTests(unittest.TestCase):
         # with the controls disabled and a reason -- and the rest of the app
         # keeps working online exactly as before.
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-identity-btn');"
+            "() => { const b = document.getElementById('save-work-metadata-btn');"
             "        return !!b && b.disabled; }",
             timeout=15000,
         )
@@ -3334,7 +3334,7 @@ class OfflineConceptTests(unittest.TestCase):
         try:
             page.locator("#panel-content button", has_text="Edit metadata").click()
             page.locator('[data-prks-work-field="title"]').fill("Rejected title")
-            page.locator("#save-work-identity-btn").click()
+            page.locator("#save-work-metadata-btn").click()
             page.wait_for_timeout(900)
             # Nothing was acknowledged, so nothing was reconciled -- and
             # nothing was invalidated either.

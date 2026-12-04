@@ -713,7 +713,7 @@ class MetadataImportTests(unittest.TestCase):
         a._open_work_from_home(page, WORK_A_TITLE)
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-bib-btn'); return b && !b.disabled; }")
+            "() => { const b = document.getElementById('save-work-metadata-btn'); return b && !b.disabled; }")
         page.fill("#meta-doi", "10.1038/nphys1170")
         page.locator('[data-metadata-lookup-run="doi"]').click()
         review = page.locator("[data-metadata-lookup-review]")
@@ -726,7 +726,7 @@ class MetadataImportTests(unittest.TestCase):
         self.assertEqual(page.locator("#meta-journal").input_value(), "Nature Physics")
         self.assertEqual(page.locator("#meta-title").input_value(), WORK_A_TITLE)
 
-        page.locator("#save-work-bib-btn").click()
+        page.locator("#save-work-metadata-btn").click()
         wait_for_async(
             page,
             """async (id) => {

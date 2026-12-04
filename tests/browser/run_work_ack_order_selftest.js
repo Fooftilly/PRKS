@@ -726,7 +726,8 @@ async function mountedSourceCorrectiveRead() {
         globalThis.prksSync.changed = () => {};
         const accepted = [];
         globalThis.prksVueWorkMetadataEditorOwns = () => true;
-        globalThis.prksVueAcceptWorkMetadataField = (_ctx, field, value) => accepted.push([field, value]);
+        globalThis.prksVueAcceptWorkMetadataField = (_ctx, field, value, replace) =>
+            accepted.push([field, value, replace]);
         globalThis.document = { activeElement: null, getElementById: () => null };
         ctx.ui = { workMetaDraftWorkId: 'W', workMetaDraft: { source_url: WATCH('CCC') },
             workMetaBaseline: { source_url: WATCH('ZZZ') } };
@@ -740,7 +741,7 @@ async function mountedSourceCorrectiveRead() {
         globalThis.prksRightPanelOwnedBy = () => false;
         globalThis.prksOwnerTabIsFocused = () => false;
         assert.deepEqual(resolved, [['op-1', false]]);
-        assert.deepEqual(accepted, [['source_url', WATCH('DDD')]], 'the server source replaces the draft');
+        assert.deepEqual(accepted, [['source_url', WATCH('DDD'), true]], 'the server source replaces the draft');
         assert.deepEqual(state.observed, { revision: 2, identity: identity('DDD') }, 'editing resumes');
         listeners.length = 0;
     }

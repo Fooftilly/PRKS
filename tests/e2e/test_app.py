@@ -1310,12 +1310,12 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-date").wait_for()
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-bib-btn'); return b && !b.disabled; }"
+            "() => { const b = document.getElementById('save-work-metadata-btn'); return b && !b.disabled; }"
         )
         page.fill("#meta-date", "31/02/2020")
         page.route("**/api/works/*", count_patch)
         try:
-            page.locator("#save-work-bib-btn").click()
+            page.locator("#save-work-metadata-btn").click()
             page.wait_for_function(
                 "() => document.getElementById('meta-date').getAttribute('aria-invalid') === 'true'"
             )
@@ -1375,7 +1375,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-title").wait_for()
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-identity-btn');"
+            "() => { const b = document.getElementById('save-work-metadata-btn');"
             "        return !!b && !b.disabled; }"
         )
         # Opening the Work queued its own operation. Let it land first, so the
@@ -1384,7 +1384,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.route("**/api/sync/operations", hold_send)
         try:
             page.fill("#meta-title", "Busy Save Title")
-            page.locator("#save-work-identity-btn").click()
+            page.locator("#save-work-metadata-btn").click()
             wait_for_async(page,
                 "() => prksSync.store.listOperations().then(r => r.length === 1)"
             )
@@ -1402,7 +1402,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
                 "        return !!el && el.disabled; }",
                 timeout=10000,
             )
-            page.locator("#save-work-identity-btn").click()
+            page.locator("#save-work-metadata-btn").click()
             page.wait_for_timeout(200)
             self.assertEqual(
                 page.evaluate("() => prksSync.store.listOperations().then(r => r.length)"),
@@ -6130,7 +6130,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
         page.wait_for_selector("#meta-title")
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-identity-btn');"
+            "() => { const b = document.getElementById('save-work-metadata-btn');"
             "        return !!b && !b.disabled; }"
         )
         # Opening the Work queued its own operation; the held send must be A's save.
@@ -6138,7 +6138,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.route("**/api/sync/operations", hold_send)
         try:
             page.fill("#meta-title", "E2E Research Work Saved")
-            page.locator("#save-work-identity-btn").click()
+            page.locator("#save-work-metadata-btn").click()
             deadline = time.time() + 8
             while time.time() < deadline and not held:
                 page.wait_for_timeout(50)
@@ -6157,7 +6157,7 @@ class TabContextHostRootTests(_BrowserE2E):
             page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
             page.wait_for_selector("#meta-title")
             page.wait_for_function(
-                "() => { const b = document.getElementById('save-work-identity-btn');"
+                "() => { const b = document.getElementById('save-work-metadata-btn');"
                 "        return !!b && !b.disabled; }"
             )
             self.assertEqual(page.input_value("#meta-title"), WORK_B_TITLE)
@@ -6246,7 +6246,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-title").wait_for()
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-identity-btn');"
+            "() => { const b = document.getElementById('save-work-metadata-btn');"
             "        return !!b && !b.disabled; }"
         )
         # Opening A and B queued their own operations. Let them land first, so
@@ -6256,7 +6256,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.route("**/api/sync/operations", hold_send)
         try:
             page.fill("#meta-title", "Saved While Unfocused")
-            page.locator("#save-work-identity-btn").click()
+            page.locator("#save-work-metadata-btn").click()
             deadline = time.time() + 8
             while time.time() < deadline and not held:
                 page.wait_for_timeout(50)
