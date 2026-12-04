@@ -469,6 +469,43 @@ async function metadataResolveDuringGate(tabId, workId, opId, during) {
     }
 }
 
+/* "Use server" on a metadata conflict replaces an unsaved edit of that field. */
+async function metadataUseServerReplacesTheDraft() {
+    prksDestroyAllTabContexts();
+    hosts();
+    resolveConflictCalls = 0;
+    const workId = 'work-meta-use-server';
+    const ctx = mountTab('meta-use-server');
+    armMetadataSession(ctx, workId);
+    const previousReconcile = global.prksOfflineReconcileWorkField;
+    const previousAccept = global.prksVueAcceptWorkMetadataField;
+    const previousPatch = global.prksMetadataStateAckPatch;
+    const accepted = [];
+    global.prksOfflineReconcileWorkField = async function () { return true; };
+    global.prksMetadataStateAckPatch = function (_field, revision, value) { return { revision: revision, value: value }; };
+    global.prksVueAcceptWorkMetadataField = function (_ctx, field, value, replace) {
+        accepted.push([field, value, replace]);
+        return true;
+    };
+    try {
+        prksMountWorkMetadataEditor(ctx, workId);
+        await flush();
+        const state = ctx.getResource('workMetadataEditor');
+        state.operations = [metadataConflictOp(workId, 'op-meta-use-server')];
+        state.observed = { fields: { title: { revision: 1, value: 'Local Title' } } };
+        await prksResolveWorkMetadataFieldConflict('op-meta-use-server', false, 'bib');
+        await flush();
+        assertEq('Use server resolves the conflict', resolveConflictCalls, 1);
+        assertEq('Use server replaces the unsaved edit',
+            JSON.stringify(accepted), JSON.stringify([['title', 'Server Title', true]]));
+    } finally {
+        global.prksOfflineReconcileWorkField = previousReconcile;
+        global.prksVueAcceptWorkMetadataField = previousAccept;
+        global.prksMetadataStateAckPatch = previousPatch;
+        prksDestroyTabContext('meta-use-server');
+    }
+}
+
 async function warmAcknowledgementSurvivesActivation() {
     const previousSnapshot = global.prksWorkspaceSnapshot;
     const previousHtml = global.buildWorkLinkedPersonsHtml;
@@ -1390,6 +1427,7 @@ async function main() {
     await metadataResolveDuringGate('meta-fence', 'work-meta-fence', 'op-meta-fence', async function (ctx) {
         ctx.ui.workMetaEditSession += 1;
     });
+    await metadataUseServerReplacesTheDraft();
     await warmAcknowledgementSurvivesActivation();
 
     prksDestroyAllTabContexts();

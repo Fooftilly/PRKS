@@ -35,26 +35,20 @@
     }
     function panelOf() { return document.getElementById('panel-content'); }
 
-    /* Each durable Save covers EXACTLY the fields in its own section. Status
-     * decides which Progress group a Work belongs to, which is not a
-     * bibliographic edit and must not ride along on a button labelled "Save
-     * bibliographic details" -- nor the reverse. One button that quietly meant
-     * "these fields plus that one" is the mixed-atomicity contract 2D removed
-     * from the online save; reintroducing it inside the durable path would be
-     * the same mistake with better storage.
-     *
-     * Which fields belong to a group is read from the DOM rather than listed
-     * here, so the control's position IS the answer and the two cannot drift. */
+    /* Each group is its own durable transaction. Status decides which
+     * Progress group a Work belongs to and must not share a transaction with
+     * bibliographic fields, nor the reverse. One Save writes each dirty group
+     * in turn. */
     const SAVE_GROUPS = Object.freeze([
-        { name: 'bib', role: 'work-bib-editor', saveId: 'save-work-bib-btn',
-          syncRole: 'work-bib-sync',
-          failure: 'Could not save these details locally. Please retry.' },
-        { name: 'status', role: 'work-status-editor', saveId: 'save-work-status-btn',
-          syncRole: 'work-status-sync',
-          failure: 'Could not save the status locally. Please retry.' },
         { name: 'identity', role: 'work-identity-editor', saveId: 'save-work-identity-btn',
           syncRole: 'work-identity-sync',
           failure: 'Could not save the identity locally. Please retry.' },
+        { name: 'status', role: 'work-status-editor', saveId: 'save-work-status-btn',
+          syncRole: 'work-status-sync',
+          failure: 'Could not save the status locally. Please retry.' },
+        { name: 'bib', role: 'work-bib-editor', saveId: 'save-work-bib-btn',
+          syncRole: 'work-bib-sync',
+          failure: 'Could not save these details locally. Please retry.' },
     ]);
 
     function groupSection(group) {
@@ -192,6 +186,7 @@
                 });
                 return {
                     name: group.name,
+                    hasError: !!errorFor(state, group) || ops.some(o => o.last_error),
                     status: errorFor(state, group) || (editable ? statusText(ops) : blockedText),
                     saveDisabled: !editable,
                     fields: fieldChrome,
@@ -370,8 +365,9 @@
     }
 
     /* An acknowledgement moves both the cached Work and the observed base this
-     * editor measures its next save against. */
-    function acceptAck(ctx, state, ack, op) {
+     * editor measures its next save against. `replace` is the user's explicit
+     * "Use server": it discards an unsaved edit. */
+    function acceptAck(ctx, state, ack, op, replace) {
         if (!live(ctx, state) || ack.work_id !== state.workId) return;
         state.readVersion = (state.readVersion || 0) + 1;
         const entry = state.observed && state.observed.fields[ack.field];
@@ -390,7 +386,7 @@
          * owner of the panel may touch the panel, and only within it. */
         const panel = owns(ctx, state) ? panelOf() : null;
         if (typeof root.prksVueAcceptWorkMetadataField === 'function' &&
-            root.prksVueAcceptWorkMetadataField(ctx, ack.field, shownText(ack.value))) {
+            root.prksVueAcceptWorkMetadataField(ctx, ack.field, shownText(ack.value), !!replace)) {
             return;
         }
         const input = panel && panel.querySelector('[data-prks-work-field="' + ack.field + '"]');
@@ -560,14 +556,18 @@
     }
 
     /**
-     * One Save, one transaction, however many fields it touched -- and only the
-     * fields of ONE group. Only values that actually differ from the observed
+     * One group, one transaction, however many fields it touched. Only values that actually differ from the observed
      * server state become operations: the form submits every field every time,
      * and one operation per field per Save would be one chance to conflict
      * over nothing per field.
      */
-    async function save(workId, groupName) {
-        const ctx = root.prksGetFocusedTabContext ? root.prksGetFocusedTabContext() : null;
+    function focusedContext() {
+        return root.prksGetFocusedTabContext ? root.prksGetFocusedTabContext() : null;
+    }
+
+    async function save(workId, groupName, origin, submitted) {
+        const ctx = origin || focusedContext();
+        if (origin && focusedContext() !== origin) return;
         const state = ctx && ctx.getResource('workMetadataEditor');
         if (!state || !live(ctx, state) || state.workId !== workId) return;
         const group = SAVE_GROUPS.find(g => g.name === (groupName || 'bib'));
@@ -592,12 +592,14 @@
             }
             clearFieldErrors(ctx);
             const names = fieldsFor(group, ctx.getEntity('work'));
-            const source = ctx.ui && ctx.ui.workMetaDraft;
+            const source = submitted || (ctx.ui && ctx.ui.workMetaDraft);
             const draft = {};
             if (source) {
                 names.forEach(field => {
+                    if (submitted && !Object.prototype.hasOwnProperty.call(submitted, field)) return;
                     draft[field] = source[field] == null ? '' : String(source[field]);
                 });
+                if (!Object.keys(draft).length) return;
             } else if (section) {
                 groupInputs(section).forEach(input => {
                     draft[input.dataset.prksWorkField] = input.value;
@@ -650,7 +652,7 @@
             // even if a focus switch gave another Work the shared panel while
             // IndexedDB was resolving. Never paint or update the other panel.
             if (typeof root.prksCommitWorkMetaBaseline === 'function') {
-                root.prksCommitWorkMetaBaseline(ctx, workId, session, snapshot, Object.keys(changes));
+                root.prksCommitWorkMetaBaseline(ctx, workId, session, snapshot, Object.keys(snapshot));
             }
             if (!sessionOwned()) return;
             if (!live(ctx, state)) return;
@@ -664,6 +666,48 @@
                 : group.failure);
             await safePaint(ctx, state);
         } finally {
+            if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, false);
+        }
+    }
+
+    /** The editor's one Save: every group with an unsaved edit, in form order. */
+    async function saveEdits(workId) {
+        const ctx = focusedContext();
+        const state = ctx && ctx.getResource('workMetadataEditor');
+        if (!state || !live(ctx, state) || state.workId !== workId || state.savingEdits) return;
+        const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
+        /* Saves the edits on screen at Save. Typing during the writes stays unsaved.
+         * A clean field is left out: an ACK may move it while an earlier group writes. */
+        const source = ctx.ui && ctx.ui.workMetaDraft;
+        const baseline = (ctx.ui && ctx.ui.workMetaBaseline) || {};
+        const work = ctx.getEntity('work');
+        const draft = source ? {} : null;
+        const dirty = SAVE_GROUPS.filter(group => {
+            if (!source) return true;
+            let edited = false;
+            fieldsFor(group, work).forEach(field => {
+                const value = source[field] == null ? '' : String(source[field]);
+                if (value === String(baseline[field] == null ? '' : baseline[field])) return;
+                draft[field] = value;
+                edited = true;
+            });
+            return edited;
+        });
+        if (!dirty.length) return;
+        const panel = panelOf();
+        const button = panel && panel.querySelector('#save-work-metadata-btn');
+        if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, true, { busyLabel: 'Saving…' });
+        state.savingEdits = true;
+        try {
+            for (const group of dirty) {
+                // A focus switch hands the panel to another pane's draft.
+                // The rest of this opening's edits stay unsaved.
+                if (focusedContext() !== ctx || !live(ctx, state)) return;
+                if (draft && !sessionStill(ctx, workId, session)) return;
+                await save(workId, group.name, ctx, draft);
+            }
+        } finally {
+            state.savingEdits = false;
             if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, false);
         }
     }
@@ -688,7 +732,7 @@
                     changed: false, code: 'ACKNOWLEDGED' };
                 if (!await root.prksOfflineReconcileWorkField(ack, op)) throw new Error();
                 if (!still() || !live(ctx, state)) return;
-                acceptAck(ctx, state, ack, op);
+                acceptAck(ctx, state, ack, op, true);
             } else if (!apply) {
                 if (!still() || !live(ctx, state)) return;
                 root.prksOfflineMarkEntityChanged('work', state.workId);
@@ -725,5 +769,6 @@
 
     root.prksMountWorkMetadataEditor = mount;
     root.prksSaveWorkMetadataFields = save;
+    root.prksSaveWorkMetadataEdits = saveEdits;
     root.prksApplyWorkMetadataEntityAck = applyWorkMetadataEntityAck;
 })(typeof window === 'undefined' ? globalThis : window);

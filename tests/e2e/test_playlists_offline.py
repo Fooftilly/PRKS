@@ -912,7 +912,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
     # ---- Work -> Playlist coherence ----------------------------------------
 
     def test_work_metadata_save_reconciles_playlists_rather_than_dropping_them(self):
-        """Work metadata editor save (#save-work-identity-btn) must reconcile
+        """Work metadata editor save (#save-work-metadata-btn) must reconcile
         Playlist embedded titles in place rather than dropping the cache.
 
         Inline rename covers the playlist-local UI path that shares
@@ -928,7 +928,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.open_details_panel(page)
         page.locator('#panel-content button', has_text='Edit metadata').click()
         page.locator('[data-prks-work-field="title"]').fill('Playlist Video Renamed')
-        page.locator('#save-work-identity-btn').click()
+        page.locator('#save-work-metadata-btn').click()
         wait_for_async(page,
             "() => prksSync.store.listOperations().then(r => r.length === 0)")
         wait_for_async(page, '''id => window.createPrksOfflineStore()

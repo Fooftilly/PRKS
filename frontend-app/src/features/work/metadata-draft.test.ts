@@ -31,7 +31,7 @@ describe('work metadata draft', () => {
     expect(workMetaDraftIsDirty(cloneWorkMetaDraft(baseline), baseline)).toBe(false)
   })
 
-  it('commits only the saved fields the user has not typed past', () => {
+  it('commits the saved values and keeps a field typed past them dirty', () => {
     const baseline = draft()
     const current = cloneWorkMetaDraft(baseline)
     current.title = 'Saved title'
@@ -39,9 +39,9 @@ describe('work metadata draft', () => {
     const snapshot = cloneWorkMetaDraft(current)
     snapshot.publisher = 'Still typing'
     current.publisher = 'Typed after save'
-    commitWorkMetaBaseline(current, baseline, snapshot, ['title', 'publisher'])
+    commitWorkMetaBaseline(baseline, snapshot, ['title', 'publisher'])
     expect(baseline.title).toBe('Saved title')
-    expect(baseline.publisher).toBe('Held Press')
+    expect(baseline.publisher).toBe('Still typing')
     expect(workMetaDraftIsDirty(current, baseline)).toBe(true)
   })
 
@@ -55,6 +55,28 @@ describe('work metadata draft', () => {
     expect(current.publisher).toBe('Ack Press')
     expect(baseline.publisher).toBe('Ack Press')
     expect(baseline.title).toBe('Alpha')
+  })
+
+  it('keeps an unsaved edit when an acknowledgement moves its baseline', () => {
+    const baseline = draft()
+    baseline.year = '2000'
+    const current = cloneWorkMetaDraft(baseline)
+    current.year = '2001'
+    acceptWorkMetaField(current, baseline, 'year', '2000', '')
+    expect(current.year).toBe('2001')
+    expect(baseline.year).toBe('2000')
+    commitWorkMetaBaseline(baseline, { year: '2001' }, ['year'])
+    expect(workMetaDraftIsDirty(current, baseline)).toBe(false)
+  })
+
+  it('replaces an unsaved edit when the user chooses the server value', () => {
+    const baseline = draft()
+    baseline.source_url = 'https://video/B'
+    const current = cloneWorkMetaDraft(baseline)
+    current.source_url = 'https://video/C'
+    acceptWorkMetaField(current, baseline, 'source_url', 'https://video/D', '', true)
+    expect(current.source_url).toBe('https://video/D')
+    expect(workMetaDraftIsDirty(current, baseline)).toBe(false)
   })
 
   it('refuses a save once the panel or the session has moved on', () => {

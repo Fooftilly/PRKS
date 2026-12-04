@@ -37,6 +37,7 @@ export interface WorkMetadataFieldChrome {
 
 export interface WorkMetadataGroupChrome {
   status: string
+  hasError?: boolean
   saveDisabled: boolean
   fields: Record<string, WorkMetadataFieldChrome>
   conflicts: WorkMetadataConflict[]
@@ -157,6 +158,7 @@ export function presentWorkMetadataEditor(ctx: WorkMetadataOwner, sourceKind: st
       workId,
       sourceKind: sourceKind || '',
       draft,
+      baseline,
       chrome,
       onFocusField: focus,
       onBlurField: blur,
@@ -195,6 +197,7 @@ export function applyWorkMetadataChrome(
   for (const group of groups) {
     mounted.chrome.groups[group.name] = {
       status: group.status,
+      hasError: !!group.hasError,
       saveDisabled: group.saveDisabled,
       fields: group.fields,
       conflicts: group.conflicts.slice(),
@@ -217,9 +220,14 @@ export function setWorkMetadataFieldError(field: string, message: string): void 
   if (input instanceof HTMLElement) input.focus()
 }
 
-export function acceptMountedWorkMetadataField(ctx: WorkMetadataOwner, field: string, value: unknown): boolean {
+export function acceptMountedWorkMetadataField(
+  ctx: WorkMetadataOwner,
+  field: string,
+  value: unknown,
+  replace = false,
+): boolean {
   if (!mounted || !ctx?.ui || ctx.ui.workMetaDraft !== mounted.draft) return false
-  acceptWorkMetaField(mounted.draft, mounted.baseline, field, value, mounted.focusedField)
+  acceptWorkMetaField(mounted.draft, mounted.baseline, field, value, mounted.focusedField, replace)
   syncWorkMetadataLeaveGuard(ctx)
   return true
 }
@@ -254,7 +262,7 @@ export function registerWorkMetadataEditorBridge(root: Window & typeof globalThi
       groups: readonly (WorkMetadataGroupChrome & { name: string })[],
     ) => boolean
     prksVueSetWorkMetadataFieldError?: (field: string, message: string) => void
-    prksVueAcceptWorkMetadataField?: (ctx: WorkMetadataOwner, field: string, value: unknown) => boolean
+    prksVueAcceptWorkMetadataField?: (ctx: WorkMetadataOwner, field: string, value: unknown, replace?: boolean) => boolean
     prksWorkMetadataGroupFields?: (group: string, sourceKind: string) => readonly string[]
     prksVueWorkMetaDraftIsDirty?: (
       draft: Partial<Record<string, unknown>> | null | undefined,
@@ -270,7 +278,8 @@ export function registerWorkMetadataEditorBridge(root: Window & typeof globalThi
   target.prksVueApplyWorkMetadataChrome = (ownerTabId, workId, groups) =>
     applyWorkMetadataChrome(ownerTabId, workId, groups)
   target.prksVueSetWorkMetadataFieldError = (field, message) => setWorkMetadataFieldError(field, message)
-  target.prksVueAcceptWorkMetadataField = (ctx, field, value) => acceptMountedWorkMetadataField(ctx, field, value)
+  target.prksVueAcceptWorkMetadataField = (ctx, field, value, replace) =>
+    acceptMountedWorkMetadataField(ctx, field, value, !!replace)
   target.prksWorkMetadataGroupFields = (group, sourceKind) => workMetaGroupFields(group, sourceKind).slice()
   target.prksVueWorkMetaDraftIsDirty = (draft, baseline) => workMetaDraftIsDirty(draft, baseline)
   target.prksVueWorkMetaSessionStill = (ctx, workId, session) =>

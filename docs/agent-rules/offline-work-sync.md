@@ -43,7 +43,7 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   exactly what makes every other device's staleness check lie.
 - `GET /api/works/:id/metadata-state` is its own projection, cached as
   `work-metadata-state`. Do not move revisions onto the Work detail.
-- One Save is one IndexedDB transaction across every changed field. "Changed"
+- One group is one IndexedDB transaction across its changed fields. "Changed"
   is measured against what the form was SHOWING (pending value, else server
   value), not against the server base -- otherwise editing back to the server
   value strands the pending operation.
@@ -116,11 +116,12 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   one rule the sync handler, the PATCH and the bulk action all ask. The SQLite
   CHECK constraint is a last line of defence, not the first: it raises an
   IntegrityError instead of telling the client what it should have sent.
-- **Status has its own bounded Save**, separate from "Save bibliographic
-  details". One durable button covering both would be the mixed-atomicity
-  contract 2D removed from the online save, rebuilt inside the durable path.
-  Each group reads its own fields from the DOM and reports only its own
-  conflicts.
+- **Each group is its own transaction.** Status never shares a transaction
+  with bibliographic fields, nor the reverse. The editor has one Save
+  (`prksSaveWorkMetadataEdits`). It writes each group that holds an unsaved
+  edit, in form order, one transaction per group. Each group reports only its
+  own conflicts and errors, and says `Unsaved changes` while its draft
+  differs from the session baseline.
 - **Server-backed Search and Saved View results are overlaid too**
   (`prksEffectiveWorksSync()` inside `prksEffectiveSearchResults()`). They are
   fetched fresh, so without it a card shows the acknowledged Status seconds

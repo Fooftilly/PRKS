@@ -92,7 +92,7 @@ class OfflineWorkPeopleTests(unittest.TestCase):
         """
         page.evaluate("() => { void prksSetWorkDetailsMode('metadata'); }")
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-bib-btn');"
+            "() => { const b = document.getElementById('save-work-metadata-btn');"
             "        const f = document.querySelector('[data-prks-work-field=\"author_text\"]');"
             "        return !!b && !b.disabled && !!f && !f.disabled; }")
 
@@ -337,7 +337,7 @@ class OfflineWorkPeopleTests(unittest.TestCase):
         # panel's mode machinery.
         self.metadata_editor(page, work)
         page.locator('[data-prks-work-field="author_text"]').fill('New Text Author')
-        page.locator('#save-work-bib-btn').click()
+        page.locator('#save-work-metadata-btn').click()
         self.pending(page, 1, self.FIELD_OPS)
         operations = page.evaluate(
             "() => prksSync.store.listOperations().then(r => r"

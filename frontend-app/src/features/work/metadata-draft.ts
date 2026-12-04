@@ -86,12 +86,10 @@ export function workMetaDraftIsDirty(
 }
 
 /**
- * A successful group save moves the baseline only for fields the user has not
- * typed past since the snapshot. Other groups stay dirty. The draft itself is
- * left alone.
+ * A successful group save moves the baseline of its fields to the saved values.
+ * A field typed past them stays dirty. The draft itself is left alone.
  */
 export function commitWorkMetaBaseline(
-  draft: WorkMetaDraft,
   baseline: WorkMetaDraft,
   snapshot: Partial<Record<string, unknown>>,
   fields: readonly string[],
@@ -99,24 +97,28 @@ export function commitWorkMetaBaseline(
   for (const field of fields) {
     if (!(WORK_META_FIELDS as readonly string[]).includes(field)) continue
     const key = field as WorkMetaField
-    const saved = snapshot[key] == null ? '' : String(snapshot[key])
-    if (draft[key] === saved) baseline[key] = saved
+    baseline[key] = snapshot[key] == null ? '' : String(snapshot[key])
   }
 }
 
-/** An acknowledgement may rewrite an unfocused field. A focused field stays. */
+/**
+ * An acknowledgement moves an unfocused field's baseline. It rewrites the draft
+ * only where the draft had no unsaved edit, so an edit typed past it stays.
+ * `replace` is the user's explicit choice of the server value: it discards that edit.
+ */
 export function acceptWorkMetaField(
   draft: WorkMetaDraft,
   baseline: WorkMetaDraft,
   field: string,
   value: unknown,
   focusedField: string,
+  replace = false,
 ): void {
   if (!(WORK_META_FIELDS as readonly string[]).includes(field)) return
   if (focusedField === field) return
   const key = field as WorkMetaField
   const next = value == null ? '' : String(value)
-  draft[key] = next
+  if (replace || String(draft[key] ?? '') === String(baseline[key] ?? '')) draft[key] = next
   baseline[key] = next
 }
 

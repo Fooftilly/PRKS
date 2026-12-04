@@ -89,13 +89,13 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         """Open Edit metadata and wait for the synchronized group to be usable."""
         page.locator('#panel-content button', has_text='Edit metadata').click()
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-bib-btn'); return b && !b.disabled; }")
+            "() => { const b = document.getElementById('save-work-metadata-btn'); return b && !b.disabled; }")
 
     def field(self, page, name, value):
         page.locator('[data-prks-work-field="%s"]' % name).fill(value)
 
     def save(self, page):
-        page.locator('#save-work-bib-btn').click()
+        page.locator('#save-work-metadata-btn').click()
 
     # Durable-store gates used to be one long page.evaluate with a JS deadline
     # checked only AFTER await listOperations(). If that Promise never settled,
@@ -255,6 +255,32 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(state['doi']['value'], '10.1/multi')
         self.assertEqual(state['isbn']['value'], '978-multi')
         self.assertEqual(state['journal']['value'], 'Multi Journal')
+
+    def test_one_save_writes_every_edited_section_and_marks_unsaved_ones(self):
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        self.offline(page, context)
+        bib = page.locator('[data-prks-role="work-bib-sync"] > span')
+        self.field(page, 'title', 'Edited Title 483')
+        self.field(page, 'year', '1977')
+        page.wait_for_function(
+            """() => document.querySelector('[data-prks-role="work-identity-sync"] > span')
+                .textContent === 'Unsaved changes'""")
+        self.assertEqual(bib.inner_text(), 'Unsaved changes')
+        self.assertNotEqual(page.locator('[data-prks-role="work-status-sync"] > span').inner_text(),
+                            'Unsaved changes')
+        page.locator('[data-prks-work-field="year"]').press('Control+s')
+        self.pending(page, 2)
+        self.assertEqual(sorted(op['payload']['field'] for op in self.operations(page)),
+                         ['title', 'year'])
+        page.wait_for_function(
+            """() => ['identity', 'bib'].every(name => document.querySelector(
+                '[data-prks-role="work-' + name + '-sync"] > span').textContent !== 'Unsaved changes')""")
+        self.reconnect(page, context)
+        self.pending(page, 0)
+        state = self.server_fields(server, work)
+        self.assertEqual(state['year']['value'], '1977')
+        self.assertEqual(self.server_value(server, work, 'title'), 'Edited Title 483')
 
     # ---- the point of the milestone ----------------------------------------
 
@@ -884,7 +910,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         page.locator('%s .prks-segmented__btn[data-value="%s"]' % (self.STATUS_SECTION, value)).click()
 
     def save_status(self, page):
-        page.locator('#save-work-status-btn').click()
+        page.locator('#save-work-metadata-btn').click()
 
     def progress_ids(self, page, status):
         """The Work ids Progress shows for one status group."""
@@ -1375,7 +1401,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         server, page, context = self.start()
         work = server.ids['work_a']
         self.field(page, 'title', 'A Durable Rename')
-        page.locator('#save-work-identity-btn').click()
+        page.locator('#save-work-metadata-btn').click()
         self.pending(page, 0)
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['title'], 'A Durable Rename')
         self.assertEqual(self.server_fields(server, work)['title'], {'revision': 1})
@@ -1420,7 +1446,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.edit(page)
         self.offline(page, context)
         self.pick_doc_type(page, 'phdthesis')
-        page.locator('#save-work-identity-btn').click()
+        page.locator('#save-work-metadata-btn').click()
         self.pending(page, 1)
 
         self.assertIn(work, self.type_group_ids(page, 'phdthesis'),
@@ -1453,7 +1479,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
 
         self.offline(page, context)
         self.field(page, 'title', renamed)
-        page.locator('#save-work-identity-btn').click()
+        page.locator('#save-work-metadata-btn').click()
         self.pending(page, 1)
 
         for route in (self.PROGRESS, '#/recent'):
@@ -2149,8 +2175,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(page.locator('[data-prks-role="work-meta-online-only"]').count(), 0)
         self.offline(page, context)
         # Every durable group stays fully usable offline.
-        for button in ('#save-work-identity-btn', '#save-work-status-btn', '#save-work-bib-btn'):
-            self.assertFalse(page.locator(button).is_disabled(), button)
+        self.assertFalse(page.locator('#save-work-metadata-btn').is_disabled())
         for field in ('title', 'doi', 'thumb_page', 'source_url'):
             self.assertFalse(page.locator('[data-prks-work-field="%s"]' % field).is_disabled(),
                              field)
@@ -2166,7 +2191,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         page.wait_for_selector('#sidebar')
         page.locator('#panel-content button', has_text='Edit metadata').click()
         page.wait_for_function(
-            "() => { const b = document.getElementById('save-work-bib-btn'); return b && b.disabled; }")
+            "() => { const b = document.getElementById('save-work-metadata-btn'); return b && b.disabled; }")
         self.assertTrue(page.locator('[data-prks-work-field="doi"]').is_disabled())
         self.assertIn('not available offline',
                       page.locator('[data-prks-role="work-bib-sync"]').inner_text())
