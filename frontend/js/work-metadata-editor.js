@@ -365,8 +365,9 @@
     }
 
     /* An acknowledgement moves both the cached Work and the observed base this
-     * editor measures its next save against. */
-    function acceptAck(ctx, state, ack, op) {
+     * editor measures its next save against. `replace` is the user's explicit
+     * "Use server": it discards an unsaved edit. */
+    function acceptAck(ctx, state, ack, op, replace) {
         if (!live(ctx, state) || ack.work_id !== state.workId) return;
         state.readVersion = (state.readVersion || 0) + 1;
         const entry = state.observed && state.observed.fields[ack.field];
@@ -385,7 +386,7 @@
          * owner of the panel may touch the panel, and only within it. */
         const panel = owns(ctx, state) ? panelOf() : null;
         if (typeof root.prksVueAcceptWorkMetadataField === 'function' &&
-            root.prksVueAcceptWorkMetadataField(ctx, ack.field, shownText(ack.value))) {
+            root.prksVueAcceptWorkMetadataField(ctx, ack.field, shownText(ack.value), !!replace)) {
             return;
         }
         const input = panel && panel.querySelector('[data-prks-work-field="' + ack.field + '"]');
@@ -731,7 +732,7 @@
                     changed: false, code: 'ACKNOWLEDGED' };
                 if (!await root.prksOfflineReconcileWorkField(ack, op)) throw new Error();
                 if (!still() || !live(ctx, state)) return;
-                acceptAck(ctx, state, ack, op);
+                acceptAck(ctx, state, ack, op, true);
             } else if (!apply) {
                 if (!still() || !live(ctx, state)) return;
                 root.prksOfflineMarkEntityChanged('work', state.workId);
