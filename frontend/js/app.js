@@ -434,8 +434,10 @@ async function prksRepaintRefusedRename(op) {
             if (route.name === 'concept-detail') void prksReloadConceptDetail(ctx);
         } else if (route.name === 'person') {
             void prksRepaintPersonGroupChip(ctx, op.entity_id);
-        } else if (typeof prksRerenderPersonGroupDetail === 'function') {
-            void prksRerenderPersonGroupDetail(ctx, op.entity_id);
+        } else if (route.name === 'person-group-detail' && typeof prksRerenderPersonGroupDetail === 'function') {
+            /* Any Group detail can name the refused Group as its parent. */
+            const group = ctx.getEntity && ctx.getEntity('personGroup');
+            if (group) void prksRerenderPersonGroupDetail(ctx, group.id);
         }
     });
 }

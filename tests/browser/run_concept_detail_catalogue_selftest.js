@@ -182,6 +182,8 @@ async function check(operations, catalogueExpected, options = {}) {
             lastResolvedRoute: { name: 'person', canonicalHash: '#/people/P-1' },
             getEntity: () => ({ id: 'P-1', groups: [{ id: 'G-1', name: 'Taken' }, { id: 'G-2', name: 'Other' }] }) },
         { route: { name: 'people-role', canonicalHash: '#/people/role/author' } },
+        { route: { name: 'person-group-detail', params: { groupId: 'G-child' } },
+            getEntity: kind => (kind === 'personGroup' ? { id: 'G-child' } : null) },
     ];
     const refusedSandbox = {
         window: {},
@@ -194,7 +196,7 @@ async function check(operations, catalogueExpected, options = {}) {
         prksForEachMountedTabContext: fn => mounted.forEach(fn),
         prksRenderTabRoute: async (ctx, hash) => { calls.push('render ' + hash); },
         prksReloadConceptDetail: async () => { calls.push('detail'); },
-        prksRerenderPersonGroupDetail: async () => { calls.push('group detail'); },
+        prksRerenderPersonGroupDetail: async (ctx, id) => { calls.push('group detail ' + id); },
         prksDurableOperationsOrNone: async () => [],
         prksEffectivePersonGroupCatalogue: async () => [{ id: 'G-1', name: 'Kept' }],
         renderPersonDetails: (ctx, person) => {
@@ -211,9 +213,9 @@ async function check(operations, catalogueExpected, options = {}) {
     calls.length = 0;
     listener({ refused: { operation: 'SET_PERSON_GROUP', entity_id: 'G-1' } });
     for (let i = 0; i < 10; i++) await Promise.resolve();
-    assert.deepEqual(calls.filter(call => call !== 'group detail'),
-        ['render #/people/groups', 'render #/people/role/author', 'chips Kept,Other'],
-        'a refused Group rename reprojects People indexes, repaints only the chip on a Person, and leaves Concepts and the Graph alone');
+    assert.deepEqual(calls,
+        ['render #/people/groups', 'render #/people/role/author', 'group detail G-child', 'chips Kept,Other'],
+        'a refused Group rename reprojects People indexes and every Group detail, repaints only the chip on a Person, and leaves Concepts and the Graph alone');
 
     // A Person chip repaint whose read began earlier never paints over a newer one.
     const person = mounted.find(ctx => ctx.route.name === 'person');

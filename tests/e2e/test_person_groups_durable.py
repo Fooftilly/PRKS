@@ -314,6 +314,79 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.assertIn('Renamed After Refusal', self.groups_in_db(server))
         notice.wait_for(state='detached')
 
+    def test_a_refused_rename_leaves_another_groups_page_on_the_kept_name(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        child = self.create_group(page, 'Child Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other groups were never created')
+        self.prepare_group(page, group)
+        self.prepare_group(page, child)
+        self.offline(page, context)
+
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+        self.detail(page, child)
+        self.open_editor(page)
+        page.evaluate("""id => {
+            document.getElementById('gd-parent-id').value = id;
+            document.getElementById('gd-parent-search').value = 'Taken Group';
+        }""", group)
+        self.save_editor(page)
+        wait_for_async(
+            page,
+            "id => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.entity_id === id && o.payload.field === 'parent_id'))",
+            arg=child, timeout=30000, message='the move was never enqueued')
+        parent = """([id, name]) => {
+            const link = window.prksGetFocusedTabContext().root
+                .querySelector('a[href="#/people/groups/' + id + '"]');
+            return !!link && link.textContent.indexOf(name) !== -1;
+        }"""
+        page.wait_for_function(parent, arg=[group, 'Taken Group'], timeout=30000)
+
+        # Hold the push until the reconnect refresh has painted, so only the
+        # refusal itself can bring back the kept name.
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            const render = window.prksRenderTabRoute;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeld = 0;
+            window.__prksRendered = 0;
+            window.__prksRelease = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                window.__prksHeld += 1;
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+            window.prksRenderTabRoute = function () {
+                const task = render.apply(this, arguments);
+                Promise.resolve(task).finally(() => { window.__prksRendered += 1; });
+                return task;
+            };
+        }""")
+        self.reconnect(page, context)
+        page.wait_for_function('() => window.__prksHeld > 0 && window.__prksRendered > 0',
+                               timeout=30000)
+        page.wait_for_function(parent, arg=[group, 'Taken Group'], timeout=30000)
+        page.evaluate('() => window.__prksRelease()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function(parent, arg=[group, PERSON_GROUP_NAME], timeout=30000)
+
     def test_a_refused_rename_leaves_an_open_person_on_the_kept_chip(self):
         server, page, context = self.start()
         group = server.ids['person_group']
