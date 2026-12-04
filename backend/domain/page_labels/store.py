@@ -151,6 +151,18 @@ def work_asset(scope: LibraryScope, work_id: str, *, lock: bool = False) -> Opti
     return read_asset(scope, target.asset_id)
 
 
+def lock_asset(scope: LibraryScope, seen: Asset, *, rewrite: bool = False) -> Optional[Asset]:
+    """Lock ``seen``'s Work and then the Asset for a write; None when the Asset is gone or left that Work.
+
+    A merged Work's Asset is not the primary one of the Work that holds it now.
+    """
+    lock = annotation_store.lock_for_rewrite if rewrite else annotation_store.lock_target
+    if lock(scope, seen.work_id) is None:
+        return None
+    asset = read_asset(scope, seen.asset_id, lock=True)
+    return None if asset is None or asset.work_id != seen.work_id else asset
+
+
 def _json(ranges: Ranges) -> str:
     return json.dumps(rules.wire(ranges), ensure_ascii=False, separators=(",", ":"))
 
