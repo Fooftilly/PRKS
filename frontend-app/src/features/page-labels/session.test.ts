@@ -7,8 +7,8 @@ const BODY = { page_index: 1, style: 'decimal' as const, prefix: '', first_numbe
 
 function state(changes: Partial<PageLabelsState> = {}): PageLabelsState {
   return {
-    work_id: WORK, page_count: 3, revision: 1, source: 'custom', ranges: [BODY], native_ranges: [],
-    write_to_pdf: true, pdf_current: true, ...changes,
+    work_id: WORK, page_count: 3, revision: 1, document_version: '0123456789abcdef', source: 'custom',
+    ranges: [BODY], native_ranges: [], write_to_pdf: true, pdf_current: true, ...changes,
   }
 }
 

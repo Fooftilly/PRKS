@@ -6,8 +6,8 @@
  *
  * Each range starts on a PDF page and labels every page up to the next
  * range. The editor never changes page order. A save carries the revision
- * the editor read, so a mapping that changed elsewhere is read again
- * instead of overwritten.
+ * and the document version the editor read, so a mapping that changed
+ * elsewhere, or a replaced PDF, is read again instead of overwritten.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -185,6 +185,7 @@ async function onSave(): Promise<void> {
   try {
     const saved = await savePageLabels(target.id, {
       base_revision: held.revision,
+      base_document_version: held.document_version,
       ranges: matchesNative.value ? null : next,
       write_to_pdf: writeToPdf.value,
     })

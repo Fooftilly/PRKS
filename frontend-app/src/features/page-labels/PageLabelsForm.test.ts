@@ -11,6 +11,7 @@ type Form = InstanceType<typeof PageLabelsForm>
 const WORK = { id: `W-${'A'.repeat(32)}`, title: 'Critique' }
 const ROMAN = { page_index: 0, style: 'roman_lower', prefix: '', first_number: 1 }
 const BODY = { page_index: 4, style: 'decimal', prefix: '', first_number: 1 }
+const DOCUMENT = '0123456789abcdef'
 
 function state(changes: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -18,6 +19,7 @@ function state(changes: Record<string, unknown> = {}): Record<string, unknown> {
     asset_id: `AS-${'B'.repeat(32)}`,
     page_count: 8,
     revision: 0,
+    document_version: DOCUMENT,
     source: 'none',
     ranges: [],
     native_ranges: [],
@@ -131,7 +133,7 @@ describe('PageLabelsForm', () => {
     answers.push({ status: 200, body: saved })
     await click('page-labels-save-btn')
     const put = fetchMock.mock.calls.map((_call, index) => request(index)).find((call) => call.method === 'PUT')
-    expect(put?.body).toEqual({ base_revision: 0, ranges: [BODY], write_to_pdf: true })
+    expect(put?.body).toEqual({ base_revision: 0, base_document_version: DOCUMENT, ranges: [BODY], write_to_pdf: true })
     expect(closeModals).toHaveBeenCalledTimes(1)
     expect(shown.at(-1)).toEqual(['', '', '', '', '1', '2', '3', '4'])
     stop()
@@ -150,7 +152,7 @@ describe('PageLabelsForm', () => {
     expect(preview()).toEqual(['PDF pages 1 to 4: i to iv', 'PDF pages 5 to 8: 1 to 4'])
     answers.push({ status: 200, body: state({ source: 'custom', revision: 4, ranges: [ROMAN, BODY] }) })
     await click('page-labels-save-btn')
-    expect(request(1).body).toEqual({ base_revision: 3, ranges: [ROMAN, BODY], write_to_pdf: true })
+    expect(request(1).body).toEqual({ base_revision: 3, base_document_version: DOCUMENT, ranges: [ROMAN, BODY], write_to_pdf: true })
   })
 
   it('labels one page and resumes the numbering', async () => {
@@ -188,7 +190,7 @@ describe('PageLabelsForm', () => {
     expect(rangePages()).toEqual(['1'])
     answers.push({ status: 200, body: state({ source: 'pdf', revision: 3, ranges: [ROMAN], native_ranges: [ROMAN] }) })
     await click('page-labels-save-btn')
-    expect(request(1).body).toEqual({ base_revision: 2, ranges: null, write_to_pdf: true })
+    expect(request(1).body).toEqual({ base_revision: 2, base_document_version: DOCUMENT, ranges: null, write_to_pdf: true })
   })
 
   it('removes every range and can keep the labels out of the PDF file', async () => {
@@ -199,7 +201,7 @@ describe('PageLabelsForm', () => {
     write.dispatchEvent(new Event('change', { bubbles: true }))
     answers.push({ status: 200, body: state({ source: 'custom', revision: 2, native_ranges: [ROMAN], write_to_pdf: false }) })
     await click('page-labels-save-btn')
-    expect(request(1).body).toEqual({ base_revision: 1, ranges: [], write_to_pdf: false })
+    expect(request(1).body).toEqual({ base_revision: 1, base_document_version: DOCUMENT, ranges: [], write_to_pdf: false })
   })
 
   it('reads the mapping again when it changed elsewhere', async () => {
