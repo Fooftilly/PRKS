@@ -43,10 +43,17 @@ const STYLE_ORDER: PageLabelStyle[] = ['decimal', 'roman_lower', 'roman_upper', 
 interface EditorWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
+  prksOfflineMarkEntityChanged?: (kind: 'work', id: string, options: { refill: boolean }) => unknown
 }
 
 function runtime(): EditorWindow {
   return window as unknown as EditorWindow
+}
+
+/** A stored save changed the Work: the offline cache reads it again. */
+function publishStored(stored: PageLabelsState): void {
+  publishPageLabels(stored)
+  runtime().prksOfflineMarkEntityChanged?.('work', stored.work_id, { refill: true })
 }
 
 const work = ref<{ id: string, title: string } | null>(null)
@@ -193,7 +200,7 @@ async function onSave(): Promise<void> {
       base_document_version: held.document_version,
       ranges: matchesNative.value ? null : next,
     })
-    publishPageLabels(saved)
+    publishStored(saved)
     if (mine === opening) {
       busy.value = false
       runtime().closeModals?.()
@@ -229,9 +236,11 @@ async function afterUnansweredSave(
     if (mine === opening) error.value = 'PRKS did not answer. Open the page numbering again to see what is saved.'
     return
   }
-  publishPageLabels(now)
+  const stored = sameRanges(now.ranges, sent)
+  if (stored) publishStored(now)
+  else publishPageLabels(now)
   if (mine !== opening) return
-  if (sameRanges(now.ranges, sent)) {
+  if (stored) {
     busy.value = false
     runtime().closeModals?.()
   } else if (now.revision === held.revision && now.document_version === held.document_version) {

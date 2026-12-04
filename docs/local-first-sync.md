@@ -2924,6 +2924,11 @@ and fenced like any canonical change, then re-read from the server the way a
 Work dropped after an unproven ACK is, so the Work stays available offline.
 Other `markEntityChanged` callers, which can name many Works, only drop them.
 
+A page numbering save (`PUT /api/works/:id/page-labels`) makes the same call.
+The server writes the numbering into the PDF after it answers. The
+`file_path` version and `file_size_bytes` of cached Work, browse and People
+rows can therefore lag until the next online read of those rows.
+
 Legacy byte-only user markup is adopted into metadata
 (`POST /api/works/:id/annotations/adopt`) without deleting metadata-only rows
 and without adopting Links/widgets. Full-list

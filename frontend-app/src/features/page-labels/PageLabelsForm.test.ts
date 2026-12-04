@@ -32,6 +32,7 @@ let wrapper: VueWrapper | null = null
 let answers: Array<{ status: number, body: unknown }> = []
 let fetchMock: ReturnType<typeof vi.fn>
 const closeModals = vi.fn(() => dialogsClosed())
+const workChanged = vi.fn()
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 12; i++) {
@@ -89,10 +90,14 @@ beforeEach(() => {
   })
   vi.stubGlobal('fetch', fetchMock)
   installCoordinator(fetchMock as unknown as Send)
-  const w = window as unknown as { closeModals?: () => void, openModal?: () => void }
+  const w = window as unknown as {
+    closeModals?: () => void, openModal?: () => void, prksOfflineMarkEntityChanged?: typeof workChanged,
+  }
   w.closeModals = closeModals
   w.openModal = vi.fn()
+  w.prksOfflineMarkEntityChanged = workChanged
   closeModals.mockClear()
+  workChanged.mockClear()
   const Host = defineComponent({
     setup() {
       provideDialogId('page-labels-modal')
@@ -136,6 +141,7 @@ describe('PageLabelsForm', () => {
     expect(put?.body).toEqual({ base_revision: 0, base_document_version: DOCUMENT, ranges: [BODY] })
     expect(closeModals).toHaveBeenCalledTimes(1)
     expect(shown.at(-1)).toEqual(['', '', '', '', '1', '2', '3', '4'])
+    expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
     stop()
   })
 
@@ -232,6 +238,7 @@ describe('PageLabelsForm', () => {
     answers.push({ status: 200, body: state({ source: 'custom', revision: 1, ranges: [BODY], pdf_current: false }) })
     await click('page-labels-save-btn')
     expect(closeModals).toHaveBeenCalledTimes(1)
+    expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
   })
 
   it('says nothing was saved when a save without an answer was not stored', async () => {
@@ -243,6 +250,7 @@ describe('PageLabelsForm', () => {
     expect(closeModals).not.toHaveBeenCalled()
     expect(byId('page-labels-error').textContent).toContain('Nothing was saved.')
     expect(rangePages()).toEqual(['5'])
+    expect(workChanged).not.toHaveBeenCalled()
   })
 
   it('does not claim an outcome when PRKS answers neither the save nor the read', async () => {
@@ -277,6 +285,7 @@ describe('PageLabelsForm', () => {
     expect(byId('page-labels-error').textContent).toBe('This file cannot be read as a PDF.')
     expect(rangePages()).toEqual(['5'])
     expect(closeModals).not.toHaveBeenCalled()
+    expect(workChanged).not.toHaveBeenCalled()
   })
 
   it('offers a retry when the mapping cannot be read', async () => {
