@@ -76,16 +76,15 @@ This table shows which check covers each third-party component. "Image SBOM" is 
 | Python interpreter and Debian packages of the base image | `Dockerfile` digest | Dependabot `docker` | Grype | Yes |
 | `qpdf` and the Debian packages it needs | Debian release of the base image (APT, no version pin) | Each rebuild that does not reuse a cached APT layer installs the current Debian versions, with or without a digest update | Grype | Yes, with exact versions |
 | Native libraries inside Python wheels (for example MuPDF in PyMuPDF) | Wheel version | With the wheel | Only advisories filed against the Python package | Only as the Python package |
-| Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (dependency gate checks the committed output) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
-| `idb` (`frontend/vendor/idb`) | `VERSION` file with sha256 | None | None | No |
+| Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (the image build rebuilds the output and compares it with Git; the dependency gate checks the committed output) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
 | Inter font, CSL styles and locales | `VERSION` files with sha256 | None | Not applicable (data) | No |
 | PostgreSQL image (`docker-compose.yml`, CI services, `scripts/test-postgres`) | Tag and digest | None | None | No |
 | GitHub Actions | Commit SHA | Dependabot `github-actions` | Dependency Review, zizmor, CodeQL (`actions`) | Not applicable |
-| Build-only tools (Node.js on CI runners, npm development packages) | Node.js major in workflows; lockfiles | Dependabot `npm` for packages | Dependabot alerts | Not shipped |
+| Build-only tools (Node.js on CI runners and in the Docker builder stage, npm development packages) | Node.js major in workflows; `Dockerfile` digest; lockfiles | Dependabot `npm` for packages, `docker` for the builder image | Dependabot alerts | Not shipped |
 
 CodeQL (Python, JavaScript/TypeScript, Actions) and SonarCloud analyze PRKS code, not third-party components.
 
-The image SBOM has no npm packages: the image holds the built browser code but no package manifest. The npm lockfiles are the record for that code. These components have no automatic update or vulnerability signal: `idb`, the PostgreSQL image, and native libraries inside wheels apart from the Python package's own advisories. A maintainer MUST check them by hand when the Python dependencies or the PostgreSQL version change.
+The image SBOM has no npm packages: the image holds the built browser code but no package manifest. The npm lockfiles are the record for that code. These components have no automatic update or vulnerability signal: the PostgreSQL image, and native libraries inside wheels apart from the Python package's own advisories. A maintainer MUST check them by hand when the Python dependencies or the PostgreSQL version change.
 
 ## CI Workflow Security
 
