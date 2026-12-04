@@ -399,11 +399,15 @@ async function prksRepaintPersonGroupChip(ctx, groupId) {
     const painted = prksPersonChipSequences(prksPersonChipRepaintPainted, ctx);
     const sequence = (started.get(id) || 0) + 1;
     started.set(id, sequence);
+    const generation = ctx.generation;
+    const shown = ctx.getEntity && ctx.getEntity('person');
+    const personId = shown ? String(shown.id) : '';
     const catalogue = await prksEffectivePersonGroupCatalogue(await prksDurableOperationsOrNone());
-    if (ctx.destroyed || sequence <= (painted.get(id) || 0)) return;
+    if (ctx.destroyed || ctx.generation !== generation || sequence <= (painted.get(id) || 0)) return;
     const route = ctx.lastResolvedRoute;
     const person = ctx.getEntity && ctx.getEntity('person');
-    if (!route || route.name !== 'person' || !person || !Array.isArray(person.groups)) return;
+    if (!route || route.name !== 'person' || !person || !Array.isArray(person.groups) ||
+        !personId || String(person.id) !== personId) return;
     const row = catalogue.find(group => String(group && group.id) === id);
     if (!row) return;
     const name = String(row.name || '');

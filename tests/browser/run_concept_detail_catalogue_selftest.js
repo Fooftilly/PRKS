@@ -247,6 +247,24 @@ async function check(operations, catalogueExpected, options = {}) {
     assert.deepEqual(calls, ['chips Taken,Kept Other', 'chips Kept,Other'],
         'each Group orders its own repaints');
 
+    // A read that outlives its route paints nothing on the route that replaced it.
+    for (const replace of [
+        ctx => { ctx.generation = 2; },
+        ctx => { ctx.getEntity = () => ({ id: 'P-2', groups: [{ id: 'G-1', name: 'Newer' }] }); },
+    ]) {
+        const routeCtx = Object.assign({}, person, { generation: 1 });
+        let releaseRead;
+        refusedSandbox.prksEffectivePersonGroupCatalogue = () =>
+            new Promise(resolve => { releaseRead = () => resolve([{ id: 'G-1', name: 'Kept' }]); });
+        calls.length = 0;
+        const late = refusedSandbox.prksRepaintPersonGroupChip(routeCtx, 'G-1');
+        while (!releaseRead) await Promise.resolve();
+        replace(routeCtx);
+        releaseRead();
+        await late;
+        assert.deepEqual(calls, [], 'a replaced route keeps its own chips');
+    }
+
     // Overlapping reloads: one that gives up does not stop an older one, and
     // an older read never paints over a newer one that painted.
     const reloadStart = source.indexOf('/* A reload whose reads began earlier');
