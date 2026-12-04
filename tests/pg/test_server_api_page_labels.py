@@ -1,0 +1,74 @@
+"""PDF page labels over HTTP on the PostgreSQL Library (#446).
+
+``GET`` and ``PUT /api/works/{id}/page-labels``: the mapping, its revision,
+the refusals with their codes, and ``keep_page_labels`` on a replacement.
+Every answer is checked against the route's contract by the fixture.
+"""
+
+from __future__ import annotations
+
+import base64
+from typing import Any
+
+from tests.pg.server_api_fixtures import ServerApiTestCase
+from tests.pg.test_page_labels import BODY, ROMAN, native, pdf, rule
+
+
+class PageLabelHttpTests(ServerApiTestCase):
+    def pdf_work(self, data: bytes) -> str:
+        return self.create_work("Book", status="Planned", file_name="book.pdf",
+                                file_b64=base64.b64encode(data).decode("ascii"))["id"]
+
+    def labels(self, work_id: str) -> dict[str, Any]:
+        return self.ok(self.get(f"/api/works/{work_id}/page-labels"))
+
+    def put(self, work_id: str, body: dict[str, Any]):
+        return self.send("PUT", f"/api/works/{work_id}/page-labels", body)
+
+    def test_the_files_labels_are_read_and_a_mapping_is_saved_at_its_revision(self) -> None:
+        work_id = self.pdf_work(pdf(7, native((0, "r", "", 1), (3, "D", "", 1))))
+        first = self.labels(work_id)
+        self.assertEqual((first["source"], first["ranges"], first["page_count"], first["revision"]),
+                         ("pdf", [ROMAN, BODY], 7, 0))
+        saved = self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(4)], "write_to_pdf": True}))
+        self.assertEqual((saved["source"], saved["ranges"], saved["revision"], saved["native_ranges"]),
+                         ("custom", [rule(4)], 1, [ROMAN, BODY]))
+        self.assertEqual(self.labels(work_id), saved)
+        reset = self.ok(self.put(work_id, {"base_revision": 1, "ranges": None}))
+        self.assertEqual((reset["source"], reset["ranges"], reset["revision"]), ("pdf", [ROMAN, BODY], 2))
+
+    def test_refusals_carry_their_codes(self) -> None:
+        work_id = self.pdf_work(pdf(4))
+        self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(1)]}))
+        stale = self.refused(self.put(work_id, {"base_revision": 0, "ranges": []}), 409)
+        self.assertEqual(stale.get("code"), "PAGE_LABELS_STALE")
+        for body in ({"base_revision": 1, "ranges": [rule(9)]},
+                     {"base_revision": 1, "ranges": [rule(1, "greek")]},
+                     {"base_revision": 1},
+                     {"ranges": []}):
+            with self.subTest(body=body):
+                self.assertEqual(self.refused(self.put(work_id, body), 400).get("code"), "PAGE_LABELS_INVALID")
+        self.assertEqual(self.labels(work_id)["ranges"], [rule(1)])
+
+    def test_a_missing_work_and_a_work_without_a_pdf_are_404(self) -> None:
+        plain = self.create_work("No file", status="Planned")["id"]
+        for work_id in ("W-" + "0" * 32, plain):
+            self.refused(self.get(f"/api/works/{work_id}/page-labels"), 404)
+            self.refused(self.put(work_id, {"base_revision": 0, "ranges": []}), 404)
+
+    def test_a_file_that_is_not_a_pdf_is_refused_as_unreadable(self) -> None:
+        work_id = self.pdf_work(b"%PDF-1.4\nnot really a document")
+        self.assertIsNone(self.labels(work_id)["page_count"])
+        refused = self.refused(self.put(work_id, {"base_revision": 0, "ranges": []}), 400)
+        self.assertEqual(refused.get("code"), "PAGE_LABELS_UNREADABLE")
+
+    def test_a_replacement_keeps_the_mapping_only_when_asked(self) -> None:
+        work_id = self.pdf_work(pdf(6))
+        self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(2)]}))
+        other = base64.b64encode(pdf(5, text="second")).decode("ascii")
+        self.ok(self.send("POST", f"/api/works/{work_id}/pdf", {"file_b64": other, "keep_page_labels": True}))
+        self.assertEqual(self.sql("SELECT custom_ranges FROM prks.asset_page_labels")[0]["custom_ranges"],
+                         [rule(2)])
+        self.ok(self.send("POST", f"/api/works/{work_id}/pdf", {"file_b64": other}))
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.asset_page_labels")[0]["n"], 0)
+        self.assertEqual(self.labels(work_id)["source"], "none")

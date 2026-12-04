@@ -90,6 +90,10 @@ ROWS: tuple[Row, ...] = (
         verify="note_saved"),
     Row("annotations", READ, "GET", "/api/works/{work}/annotations"),
     Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0}),
+    Row("page_labels", READ, "GET", "/api/works/{work}/page-labels"),
+    # One caller's save moves the revision, so the next caller's base is stale.
+    Row("page_labels", EDIT, "PUT", "/api/works/{work}/page-labels", {"base_revision": 0, "ranges": []},
+        allowed=(409,)),
     Row("work_roles", EDIT, "POST", "/api/roles", {"person_id": "{person}", "work_id": "{work}", "role_type": "{role}"}),
     Row("tags", READ, "GET", "/api/tags"),
     Row("tags", EDIT, "POST", "/api/tags", {"name": "Matrix tag {unique}"}),

@@ -125,7 +125,7 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
 
 
 def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                write: Writer) -> dict[str, Any]:
+                write: Writer, *, keep_page_labels: bool = False) -> dict[str, Any]:
     """Replace the Work's managed PDF with the document ``write`` produces.
 
     One command adopts the bytes under the Work and Asset locks
@@ -138,7 +138,8 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
         _raise_refused(refused)
     written = ingest.store_pdf(storage, "replaced.pdf", write, context="work-pdf-overwrite")
     labels = _labels(storage, written)
-    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written))
+    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written,
+                                                          keep_page_labels=keep_page_labels))
     if isinstance(done, str):
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)

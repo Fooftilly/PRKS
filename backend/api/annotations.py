@@ -141,7 +141,8 @@ def post_pdf(req: Request) -> Response:
     work_id = req.params["work_id"]
     try:
         if claimed_set_rev is None:
-            result = annotation_commands.replace_pdf(database, ctx, objects(req), work_id, write)
+            result = annotation_commands.replace_pdf(database, ctx, objects(req), work_id, write,
+                                                     keep_page_labels=data.get("keep_page_labels") is True)
         else:
             result = annotation_commands.materialize_pdf(database, ctx, objects(req), work_id, write,
                                                          claimed_set_rev)

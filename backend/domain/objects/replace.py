@@ -35,6 +35,12 @@ new canonical revision when the Asset has no annotations (the empty set is
 trivially embedded), else 0, so the viewer sees the bytes as stale and
 materializes the set into the new document.
 
+**Page labels.** The user's page-label mapping numbered the old document's
+pages. It is dropped, so the new document shows its own labels, unless the
+caller passes ``keep_page_labels`` (the user's explicit choice): then the
+mapping stays, loses the ranges the new document has no page for, and is
+written into the new bytes (``page_labels.materialize``).
+
 **Mentioned roles.** :func:`mention` is SQLite's best-effort
 ``_sync_mentioned_roles``: a ``[[label]]`` in the bytes names the first
 Person whose full or last name equals it, and that Person is linked to the
@@ -54,6 +60,7 @@ from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.objects.ingest import IngestedPdf
+from backend.domain.page_labels import materialize as page_labels
 from backend.domain.people import roles
 from backend.domain.search import text as search_text
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
@@ -116,7 +123,7 @@ def _keys(written: IngestedPdf) -> list[StorageKey]:
 
 
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str,
-           written: IngestedPdf) -> Union[Replaced, str]:
+           written: IngestedPdf, *, keep_page_labels: bool = False) -> Union[Replaced, str]:
     """Make ``written`` the Work's PDF; ``NOT_FOUND`` (its keys claimed) when there is none.
 
     Runs in the caller's Library command. Raises ``lifecycle.ObjectMissing``
@@ -141,6 +148,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str,
         storage_locator=written.working.key.name, source_locator=source, sha256=written.working.sha256,
         ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized))
     search_text.content_changed(scope, asset_id, written.working.sha256)
+    page_labels.document_replaced(scope, asset_id, keep=keep_page_labels)
     new = {written.working.key.name, written.source.key.name}
     stale = sorted({str(name) for name in (old["storage_locator"], old["source_locator"])
                     if name is not None} - new)
