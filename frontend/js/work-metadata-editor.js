@@ -450,17 +450,18 @@
         const state = ctx.getResource('workMetadataEditor');
         if (!state || !live(ctx, state) || state.workId !== workId) return;
         const revisions = readRevisions.get(own) || null;
-        const vue = typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
-            root.prksVueWorkMetadataEditorOwns(ctx) && ctx.ui.workMetaDraftWorkId === workId;
-        const draft = vue ? ctx.ui.workMetaDraft : null;
+        /* A retained draft outlives the panel: an unfocused session still
+         * holds the base its draft was typed on. */
+        const draft = ctx.ui && ctx.ui.workMetaDraftWorkId === workId ? ctx.ui.workMetaDraft : null;
         const baseline = draft ? ctx.ui.workMetaBaseline : null;
         const panel = owns(ctx, state) ? panelOf() : null;
         const text = shownText(fresh[field]);
         let clean = true;
         if (draft && Object.prototype.hasOwnProperty.call(draft, field)) {
             clean = shownText(draft[field]) === painted && !!baseline && shownText(baseline[field]) === painted;
-            if (clean && typeof root.prksVueAcceptWorkMetadataField === 'function') {
-                root.prksVueAcceptWorkMetadataField(ctx, field, text);
+            if (clean && !(typeof root.prksVueAcceptWorkMetadataField === 'function' &&
+                root.prksVueAcceptWorkMetadataField(ctx, field, text))) {
+                draft[field] = baseline[field] = text;
             }
             /* A focused field refuses the correction. */
             clean = clean && shownText(draft[field]) === text;
