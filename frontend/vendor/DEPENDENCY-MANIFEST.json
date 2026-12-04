@@ -211,7 +211,7 @@
       "runtime_files": [
         {
           "path": "/js/sync-reconcile.js",
-          "sha256": "357a301fe979711bc0ed169d424648cd47f8a29f1b03b6a5474969601c107a08"
+          "sha256": "8d5b8b33a737b9c2f3459057b8a4a722b9aeee9a2ffb8ace42cd9530d8568ab8"
         }
       ],
       "source_category": "frontend-app:sync-reconcile",
@@ -233,7 +233,7 @@
       "runtime_files": [
         {
           "path": "/vue/prks-vue.js",
-          "sha256": "850e728af59902e025d2415fa087118f61957d94ac5e8de0dc0cfd8899162b44"
+          "sha256": "833b5ad407bacc488a492194ecf7525e862b9f434e2c4fef801fc4defcc93f67"
         }
       ],
       "source_category": "npm:frontend-app",

@@ -2039,7 +2039,7 @@
                 if (!mountedLeaves.length) {
                     narrowFallback = true;
                     state.focusedTabId = state.mainTabId;
-                    paintAndRestore(state.mainTabId);
+                    paint();
                     refreshFocusedPanel();
                     return Promise.resolve(true);
                 }

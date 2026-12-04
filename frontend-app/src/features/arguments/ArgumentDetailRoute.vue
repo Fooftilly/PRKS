@@ -402,7 +402,6 @@ watch(
             </select>
             <PrksButton
               variant="ghost"
-              size="sm"
               data-remove="target"
               @click="removeTarget(row.rowKey)"
             >
@@ -445,7 +444,6 @@ watch(
             >
             <PrksButton
               variant="ghost"
-              size="sm"
               data-remove="source"
               @click="removeSource(row.rowKey)"
             >

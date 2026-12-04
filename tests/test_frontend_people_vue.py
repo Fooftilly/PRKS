@@ -127,7 +127,7 @@ class PeopleVueContracts(unittest.TestCase):
         saved = write.index("await prksSavePersonFieldsDurably")
         self.assertLess(owned, saved)
         self.assertNotIn("await ", write[owned:saved])
-        self.assertIn("prksSavePersonFieldsDurably(personId, changes, base, stillOwned)", write)
+        self.assertIn("prksSavePersonFieldsDurably(personId, edits.changes, edits.base, stillOwned)", write)
         groups = people[
             people.index("async function prksSavePersonGroupIds(") : people.index(
                 "function prksFinishPersonProfileSave("
@@ -201,8 +201,7 @@ globalThis.prksNavigate = (hash, opts) => { navigated = { hash, tabId: opts && o
         script = _profile_save_script(
             people,
             (
-                "const prksReadPersonProfileBase = async () => ({ base: { first_name: { value: 'Ada' }, last_name: { value: 'Lovelace' } }, operations: [] });",
-                "const prksDirtyPersonFields = (id, desired) => desired;",
+                "const editPin = pinFor(Promise.resolve(PINNED));",
                 "let writes = 0;",
                 "const prksSavePersonFieldsDurably = async () => { writes += 1; };",
                 "const prksPersonRecordFor = async () => ({ id: 'P1', first_name: 'Augusta', last_name: 'Lovelace', works: [] });",
@@ -220,7 +219,7 @@ const prksTabContextOwnsEntityRoute = (ctx, generation, type, id) => {
 const ctx = {
   mounted: true,
   root: {},
-  ui: { personDetailEditing: true, personEditSession: 2, personProfileDraft: { personId: 'P1' } },
+  ui: { personDetailEditing: true, personEditSession: 2, personProfileDraft: { personId: 'P1' }, personProfileEditPin: editPin },
   lastResolvedRoute: { name: 'person', params: { personId: 'P1' } },
   getEntity: () => ({ id: 'P1' }),
   setEntity() {},
@@ -260,8 +259,7 @@ const ctx = {
             (
                 "let writes = 0;",
                 "let memberships = 0;",
-                "const prksReadPersonProfileBase = async () => { moved(); return { base: { first_name: { value: 'Ada' }, last_name: { value: 'Lovelace' } }, operations: [] }; };",
-                "const prksDirtyPersonFields = (id, desired) => desired;",
+                "const editPin = pinFor({ then(resolve) { moved(); resolve(PINNED); } });",
                 "const prksSavePersonFieldsDurably = async () => { writes += 1; };",
                 "const prksSetPersonGroupMembership = async () => { memberships += 1; return true; };",
                 "const prksPersonRecordFor = async () => null;",
@@ -281,7 +279,7 @@ const prksTabContextOwnsEntityRoute = (ctx, generation, type, id) => {
 const ctx = {
   mounted: true,
   root: {},
-  ui: { personDetailEditing: true, personEditSession: 2, personProfileDraft: { personId: 'P1' } },
+  ui: { personDetailEditing: true, personEditSession: 2, personProfileDraft: { personId: 'P1' }, personProfileEditPin: editPin },
   lastResolvedRoute: { name: 'person', params: { personId: 'P1' } },
   getEntity: () => ({ id: 'P1' }),
   setEntity() {},
@@ -315,6 +313,46 @@ function moved() {
         self.assertEqual(payload["writes"], 0)
         self.assertEqual(payload["memberships"], 0)
 
+    def test_an_open_editor_keeps_its_ack_through_unrelated_traffic(self):
+        """The sync runtime retires an ACK row at once. Many later ACKs for
+        other edits must not evict the one this open editor still needs."""
+        people = (FRONTEND / "components" / "people.js").read_text()
+        script = _profile_save_script(
+            people,
+            (
+                "const listeners = [];",
+                "window.prksSync = { subscribe(fn) { listeners.push(fn); return () => {}; } };",
+                "const emit = (op_id, entity_id, server_revision, value) => listeners.forEach((fn) => fn({ acknowledged: { server_revision }, op: { op_id, operation: 'SET_PERSON_METADATA_FIELD', entity_id, payload: { field: 'about', value } } }));",
+                "const prksPinPersonProfileEditBase = () => null;",
+                "const prksReadPersonProfileEditPin = async () => { emit('op-own', 'P1', 4, 'First'); return Object.assign({}, PINNED, { about: { value: '', revision: 3, pending: 'First', pendingOp: 'op-own' } }); };",
+                "const bases = [];",
+                "const prksSavePersonFieldsDurably = async (_id, _changes, base) => { bases.push(base.about); return []; };",
+            ),
+            r"""
+const ctx = {
+  ui: { personDetailEditing: true, personEditSession: 2 },
+  lastResolvedRoute: { name: 'person', params: { personId: 'P1' } },
+  getEntity: () => Object.assign({ id: 'P1' }, SHOWN, { about: 'First' }),
+};
+(async () => {
+  prksStartPersonProfileEditPin(ctx, 'P1');
+  for (let index = 0; index < 300; index += 1) emit('op-' + index, index % 2 ? 'P1' : 'P2', 10 + index, 'x');
+  const result = await prksWriteDirtyPersonFields(ctx, 'P1', { about: 'Second' }, 2);
+  if (!result.ok) throw new Error(result.message);
+  const pin = ctx.ui.personProfileEditPin;
+  ctx.ui.personProfileEditPin = null;
+  emit('op-late', 'P1', 99, 'y');
+  process.stdout.write(JSON.stringify({ base: bases[0], tracked: prksPersonEditPins.size, kept: pin.acks.has('op-late') }));
+})().catch((error) => { console.error(error); process.exit(1); });
+""",
+        )
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["base"], {"value": "First", "revision": 4})
+        self.assertEqual(payload["tracked"], 0)
+        self.assertFalse(payload["kept"])
+
     def test_retained_same_person_refresh_still_writes_once(self):
         people = (FRONTEND / "components" / "people.js").read_text()
         guard = people[
@@ -328,8 +366,7 @@ function moved() {
             people,
             (
                 "let releaseRead;",
-                "const prksReadPersonProfileBase = () => new Promise((resolve) => { releaseRead = resolve; });",
-                "const prksDirtyPersonFields = (id, desired) => desired;",
+                "const editPin = pinFor(new Promise((resolve) => { releaseRead = resolve; }));",
                 "let writes = 0;",
                 "const prksSavePersonFieldsDurably = async () => { writes += 1; };",
                 "const prksPersonRecordFor = async () => ({ id: 'P1', first_name: 'Augusta', last_name: 'Lovelace', works: [] });",
@@ -341,7 +378,7 @@ const ctx = {
   mounted: true,
   root: {},
   generation: 4,
-  ui: { personDetailEditing: true, personEditSession: 2, personProfileDraft: { personId: 'P1', first_name: 'Augusta' } },
+  ui: { personDetailEditing: true, personEditSession: 2, personProfileDraft: { personId: 'P1', first_name: 'Augusta' }, personProfileEditPin: editPin },
   lastResolvedRoute: { name: 'person', params: { personId: 'P1' } },
   getEntity: () => ({ id: 'P1' }),
   setEntity() {},
@@ -355,7 +392,7 @@ const ctx = {
   ctx.generation = 9;
   if (ctx.isCurrent(4)) throw new Error('retained refresh left the captured generation current');
   if (ctx.ui.personEditSession !== 2 || !ctx.ui.personDetailEditing) throw new Error('retained refresh dropped the edit session');
-  releaseRead({ base: { first_name: { value: 'Ada' }, last_name: { value: 'Lovelace' } }, operations: [] });
+  releaseRead(PINNED);
   const result = await pending;
   if (!result.ok || result.message) throw new Error('same-person save should complete quietly');
   if (writes !== 1) throw new Error('expected one durable write, got ' + writes);
@@ -503,6 +540,13 @@ _PROFILE_SAVE_SETUP = (
     "const PRKS_PERSON_PROFILE_FIELDS = ['first_name','last_name','aliases','about','image_url','link_wikipedia','link_stanford_encyclopedia','link_iep','links_other','birth_date','death_date'];",
     "const PERSON_DATE_HELP = 'date';",
     "const parsePersonBirthDeathField = (value) => String(value || '');",
+    "globalThis.window = globalThis;",
+    "window.prksSyncReconcile = require(%s);" % json.dumps(str(FRONTEND / "sync-reconcile.js")),
+    "const SHOWN = { first_name: 'Ada', last_name: 'Lovelace', aliases: '', about: '', image_url: '', link_wikipedia: '', link_stanford_encyclopedia: '', link_iep: '', links_other: '', birth_date: '', death_date: '' };",
+    "const PINNED = Object.fromEntries(Object.entries(SHOWN).map(([field, value]) => [field, { value, revision: 1 }]));",
+    "const pinFor = (base) => ({ personId: 'P1', session: 2, shown: SHOWN, acks: new Map(), base });",
+    "const prksPersonEditPins = new Set();",
+    "let prksPersonFieldAcksWatched = null;",
 )
 
 _PROFILE_SAVE_FUNCTIONS = (
@@ -514,6 +558,11 @@ _PROFILE_SAVE_FUNCTIONS = (
     "prksPersonProfileSaveMessage",
     "prksPersonProfileDesiredChanges",
     "prksPersonProfileWriteStillOwned",
+    "prksPersonProfileEditPin",
+    "prksPersonEditPinLive",
+    "prksPrunePersonEditPins",
+    "prksWatchPersonFieldAcks",
+    "prksStartPersonProfileEditPin",
     "prksWriteDirtyPersonFields",
     "prksSavePersonGroupIds",
     "prksFinishPersonProfileSave",
