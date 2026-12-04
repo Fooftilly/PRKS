@@ -1537,7 +1537,6 @@
                 : requestedPeople !== null ? requestedPeople : includePeople;
             requestedPeople = wantPeople;
             const prevPeople = includePeople;
-            const keep = selectedId || pendingFocus;
             const originDom = liveDom;
             const host = originDom.parentNode;
             const gen = (reloadGeneration += 1);
@@ -1552,6 +1551,7 @@
                 }
                 includePeople = wantPeople;
                 filters.people = wantPeople;
+                const keep = selectedId || pendingFocus;
                 snapshot = data;
                 statusMessage = '';
                 if (keep && nodeById(snapshot, keep)) pendingFocus = keep;

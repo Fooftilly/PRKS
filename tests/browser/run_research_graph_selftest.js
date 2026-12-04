@@ -773,6 +773,27 @@ function makeCtx(tabId) {
     assertEq(rows, 'refresh before the first snapshot keeps the route focus', g.getSelectedGraphNodeId(), 'concept:C-1');
     g.destroyResearchGraph(earlyHost);
 
+    for (const next of ['work:W-1', '']) {
+        const choiceHost = makeGraphHost();
+        fetchImpl = async function () {
+            return fixture;
+        };
+        await g.renderResearchGraph(choiceHost, { focus: 'concept:C-1' });
+        let releaseChoice;
+        fetchImpl = function () {
+            return new Promise(function (resolve) {
+                releaseChoice = resolve;
+            });
+        };
+        const choiceRefresh = g.reloadGraph();
+        if (next) g.selectGraphNode(next);
+        else g.clearGraphSelection();
+        releaseChoice(fixture);
+        assertEq(rows, 'refresh after choosing "' + next + '" paints', await choiceRefresh, true);
+        assertEq(rows, 'refresh keeps the choice "' + next + '" made during the read', g.getSelectedGraphNodeId(), next);
+        g.destroyResearchGraph(choiceHost);
+    }
+
     for (const toggle of [true, false]) {
         const refusalHost = makeGraphHost();
         fetchImpl = async function () {
