@@ -396,24 +396,28 @@ async function prksFreshPersonGroupRecordFor(groupId) {
         ? await prksEffectivePersonGroupRecord(fresh) : fresh;
 }
 
-/* Only the latest repaint of an owner paints: an older read may hold an edit the server has since refused. */
-const prksPersonGroupRepaintSequence = new WeakMap();
+/* An older read may hold an edit the server has since refused, so it never
+ * paints over a newer repaint that painted. A newer one that gave up does not
+ * stop it. */
+const prksPersonGroupRepaintStarted = new WeakMap();
+const prksPersonGroupRepaintPainted = new WeakMap();
 
 async function prksRerenderPersonGroupDetail(ctx, groupId, options) {
     if (!ctx || ctx.destroyed) return;
     const live = ctx.getEntity ? ctx.getEntity('personGroup') : null;
     if (!live || String(live.id) !== String(groupId)) return;
     const generation = ctx.generation;
-    const sequence = (prksPersonGroupRepaintSequence.get(ctx) || 0) + 1;
-    prksPersonGroupRepaintSequence.set(ctx, sequence);
+    const sequence = (prksPersonGroupRepaintStarted.get(ctx) || 0) + 1;
+    prksPersonGroupRepaintStarted.set(ctx, sequence);
     const fresh = !!(options && options.fresh);
     const group = fresh
         ? await prksFreshPersonGroupRecordFor(groupId)
         : (typeof prksPersonGroupRecordFor === 'function' ? await prksPersonGroupRecordFor(groupId) : null);
     if (!group || ctx.destroyed || ctx.generation !== generation) return;
-    if (prksPersonGroupRepaintSequence.get(ctx) !== sequence) return;
     const stillLive = ctx.getEntity ? ctx.getEntity('personGroup') : null;
     if (!stillLive || String(stillLive.id) !== String(groupId)) return;
+    if (sequence <= (prksPersonGroupRepaintPainted.get(ctx) || 0)) return 'superseded';
+    prksPersonGroupRepaintPainted.set(ctx, sequence);
     if (fresh && ctx.ui && ctx.ui.personGroupStale === String(groupId)) {
         ctx.ui.personGroupStale = null;
         ctx.ui.personGroupEditNotice = null;
@@ -433,13 +437,15 @@ function prksRepaintPersonGroupLocally(ctx, groupId) {
     const inFlight = ctx.ui.personGroupLocalRead;
     if (inFlight && inFlight.groupId === id) return inFlight.promise;
     const read = { groupId: id, promise: null };
-    read.promise = prksRerenderPersonGroupDetail(ctx, id).then((painted) => {
+    /* 'superseded': a newer repaint already shows the current record. */
+    read.promise = prksRerenderPersonGroupDetail(ctx, id).then((result) => {
+        const shown = result === true || result === 'superseded';
         if (ctx.ui && ctx.ui.personGroupLocalRead === read) ctx.ui.personGroupLocalRead = null;
-        if (painted && ctx.ui && ctx.ui.personGroupLocalRefresh === id) {
+        if (shown && ctx.ui && ctx.ui.personGroupLocalRefresh === id) {
             ctx.ui.personGroupLocalRefresh = null;
             ctx.ui.personGroupEditNotice = null;
         }
-        return !!painted;
+        return shown;
     });
     ctx.ui.personGroupLocalRead = read;
     return read.promise;

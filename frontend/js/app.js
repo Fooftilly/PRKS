@@ -449,8 +449,10 @@ async function prksEffectiveConceptDetailView(item, conceptOps, stale) {
         ? prksEffectiveWorkReferences('concept', overlaid) : overlaid;
 }
 
-/* A reload whose reads began earlier must not present over a newer one. */
-const prksConceptReloadSequence = new WeakMap();
+/* A reload whose reads began earlier must not present over a newer one that
+ * painted. A newer one that gave up does not stop it. */
+const prksConceptReloadStarted = new WeakMap();
+const prksConceptReloadPainted = new WeakMap();
 
 /**
  * Re-read this owner's Concept and repaint it in place, keeping the route
@@ -464,8 +466,8 @@ async function prksReloadConceptDetail(ctx) {
     if (!route || route.name !== 'concept-detail' || !ctx.root || !ctx.root.isConnected) return false;
     const conceptId = route.params && route.params.conceptId;
     if (!conceptId) return false;
-    const sequence = (prksConceptReloadSequence.get(ctx) || 0) + 1;
-    prksConceptReloadSequence.set(ctx, sequence);
+    const sequence = (prksConceptReloadStarted.get(ctx) || 0) + 1;
+    prksConceptReloadStarted.set(ctx, sequence);
     const conceptOps = await prksDurableOperationsOrNone();
     if (typeof prksPendingConceptDeletions === 'function' &&
         prksPendingConceptDeletions(conceptOps).has(conceptId)) return false;
@@ -481,7 +483,7 @@ async function prksReloadConceptDetail(ctx) {
     } catch (_e) { return false; }
     const owns = () => {
         const live = ctx.lastResolvedRoute || ctx.route;
-        return prksConceptReloadSequence.get(ctx) === sequence &&
+        return sequence > (prksConceptReloadPainted.get(ctx) || 0) &&
             ctx.isCurrent(generation) && !!live && live.name === 'concept-detail' &&
             live.params && live.params.conceptId === conceptId && !!ctx.root && ctx.root.isConnected;
     };
@@ -491,6 +493,7 @@ async function prksReloadConceptDetail(ctx) {
     const effective = await prksEffectiveConceptDetailView(resolved.concept, conceptOps,
         () => !owns());
     if (!effective || !owns()) return false;
+    prksConceptReloadPainted.set(ctx, sequence);
     ctx.setEntity('concept', effective);
     prksPresentVueRoute(ctx, ctx.root, 'concept-detail', {
         availability: 'ready',

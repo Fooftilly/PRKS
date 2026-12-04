@@ -204,6 +204,61 @@ async function check(operations, catalogueExpected, options = {}) {
     assert.deepEqual(calls.filter(call => call !== 'group detail'), ['render #/people/groups'],
         'a refused Group rename leaves the Concept overlay and the Graph alone');
 
+    // Overlapping reloads: one that gives up does not stop an older one, and
+    // an older read never paints over a newer one that painted.
+    const reloadStart = source.indexOf('/* A reload whose reads began earlier');
+    const reloadEnd = source.indexOf('const PRKS_LS_FORCE_MOBILE', reloadStart);
+    assert.ok(reloadStart > 0 && reloadEnd > reloadStart);
+    function reloadHarness() {
+        const opsQueue = [];
+        const reads = [];
+        const painted = [];
+        const sandbox = {
+            PRKS_CONCEPTS_DOMAIN: 'concepts',
+            prksDurableOperationsOrNone: async () => opsQueue.shift() || [],
+            prksPendingConceptDeletions: ops => new Set(ops.filter(op => op.deleted).map(op => op.entity_id)),
+            prksPendingConceptCreates: () => [],
+            prksOfflineDetailFetch: () => new Promise(resolve => reads.push(resolve)),
+            prksIsConceptShape: () => true,
+            prksResolveOfflineConcept: read => ({ concept: read.value }),
+            prksEffectiveConceptDetailView: async concept => concept,
+            prksPresentVueRoute: (_ctx, _root, _name, props) => painted.push(props.concept.name),
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(source.slice(reloadStart, reloadEnd), sandbox);
+        const ctx = {
+            generation: 1,
+            isCurrent: () => true,
+            lastResolvedRoute: { name: 'concept-detail', params: { conceptId: 'C' } },
+            root: { isConnected: true },
+            setEntity: () => {},
+        };
+        return { sandbox, ctx, opsQueue, reads, painted };
+    }
+    const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+    {
+        const h = reloadHarness();
+        h.opsQueue.push([], [{ entity_id: 'C', deleted: true }]);
+        const older = h.sandbox.prksReloadConceptDetail(h.ctx);
+        await settle();
+        assert.equal(await h.sandbox.prksReloadConceptDetail(h.ctx), false);
+        h.reads[0]({ value: { id: 'C', name: 'Kept' } });
+        assert.equal(await older, true, 'a newer reload that gave up does not stop an older one');
+        assert.deepEqual(h.painted, ['Kept']);
+    }
+    {
+        const h = reloadHarness();
+        const older = h.sandbox.prksReloadConceptDetail(h.ctx);
+        await settle();
+        const newer = h.sandbox.prksReloadConceptDetail(h.ctx);
+        await settle();
+        h.reads[1]({ value: { id: 'C', name: 'Newer' } });
+        assert.equal(await newer, true);
+        h.reads[0]({ value: { id: 'C', name: 'Older' } });
+        assert.equal(await older, false, 'an older read does not paint over a newer one');
+        assert.deepEqual(h.painted, ['Newer']);
+    }
+
     console.log('concept detail catalogue fast-path checks passed');
 })().catch(err => {
     console.error(err);
