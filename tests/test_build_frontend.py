@@ -211,9 +211,11 @@ class CheckoutLineEndingTests(unittest.TestCase):
     def test_gate_rewrites_shared_outputs_byte_for_byte_with_windows_newlines(self) -> None:
         written: dict[str, bytes] = {}
 
-        def windows_write_text(path: Path, data: str, encoding=None, errors=None, newline=None) -> int:
+        def windows_write_text(
+            path: Path, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None
+        ) -> int:
             translated = data.replace("\n", "\r\n" if newline is None else newline or "\n")
-            written[path.relative_to(ROOT).as_posix()] = translated.encode(encoding)
+            written[path.relative_to(ROOT).as_posix()] = translated.encode(encoding or "utf-8")
             return len(data)
 
         with mock.patch.object(Path, "write_text", windows_write_text):
