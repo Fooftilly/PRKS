@@ -129,10 +129,10 @@ class ReadTests(PageLabelTestCase):
     def test_roman_front_matter_and_an_arabic_body_are_read_from_the_file(self) -> None:
         work_id = self.add(pdf(7, native((0, "r", "", 1), (3, "D", "", 1))))
         answer = self.read_labels(work_id)
-        (uploaded,) = self.sql("SELECT ingest_sha256 FROM prks.assets WHERE work_id = %s", (work_id,))
+        self.assertRegex(answer["document_version"], "^[0-9a-f]{16}$")
         self.assertEqual(answer, {
             "work_id": work_id, "asset_id": self.asset(work_id)["id"], "page_count": 7, "revision": 0,
-            "document_version": uploaded["ingest_sha256"][:16],
+            "document_version": answer["document_version"],
             "source": "pdf", "ranges": [ROMAN, BODY], "native_ranges": [ROMAN, BODY],
             "pdf_current": True})
         self.assertEqual(rules.labels(rules.parse(answer["ranges"]), 7), ["i", "ii", "iii", "1", "2", "3", "4"])
@@ -563,6 +563,29 @@ class ReplacementTests(PageLabelTestCase):
                            "ranges": [rule(4)]})
         self.assertIsNone(self.row(work_id))
         self.assertEqual(self.save(work_id, [rule(4)])["ranges"], [rule(4)])
+
+    def test_the_same_bytes_uploaded_again_are_another_document(self) -> None:
+        data = pdf(6)
+        work_id = self.add(data)
+        self.save(work_id, [rule(4)])
+        open_editor = self.read_labels(work_id)
+        self.replace(work_id, data)
+        self.save(work_id, [rule(2, "roman_lower")])
+        now = self.read_labels(work_id)
+        self.assertEqual((open_editor["revision"], now["revision"]), (1, 1))
+        self.assertNotEqual(open_editor["document_version"], now["document_version"])
+        with self.assertRaises(commands.Stale):
+            commands.save(self.db, self.ctx, self.objects, work_id,
+                          {"base_revision": 1, "base_document_version": open_editor["document_version"],
+                           "ranges": [rule(4)]})
+        self.assertEqual(self.read_labels(work_id)["ranges"], [rule(2, "roman_lower")])
+
+    def test_a_rewrite_of_the_working_bytes_keeps_the_document_version(self) -> None:
+        work_id = self.add(pdf(6, highlight=True))
+        before = self.read_labels(work_id)
+        self.save(work_id, [rule(4)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(self.read_labels(work_id)["document_version"], before["document_version"])
 
     def test_a_kept_mapping_loses_the_ranges_the_new_document_has_no_page_for(self) -> None:
         work_id = self.add(pdf(6))

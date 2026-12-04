@@ -4189,7 +4189,7 @@ export interface components {
             asset_id: string;
             /**
              * Document Version
-             * @description Names the uploaded file. Send it back as ``base_document_version``.
+             * @description Names one upload of the file. Send it back as ``base_document_version``.
              */
             document_version: string;
             /**

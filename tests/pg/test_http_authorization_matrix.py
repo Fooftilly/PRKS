@@ -41,6 +41,7 @@ from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.pg.test_http_processing import ProcessingHttpTestCase
 from tests.pg.test_search_text import pdf_bytes
 from backend.domain.organization import tag_commands
+from backend.domain.page_labels import commands as page_label_commands
 from tests.acting_context import current_context
 from tests import people_fixtures
 from backend.domain.people import person_commands
@@ -195,8 +196,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
             cached = person_commands.cache_portrait(self.facade.database, current_context(), LocalFilesystemStorage.for_config(require(self.facade.storage)), 
                 self.ids["person"], lambda _url: PortraitImage(portrait.getvalue(), "jpeg"))
             assert cached is not None, "the portrait was not cached"
-        (uploaded_as,) = self.run_sql("SELECT ingest_sha256 FROM prks.assets WHERE id = %s", (self.ids["asset"],))
-        self.ids["document"] = uploaded_as["ingest_sha256"][:16]
+            self.ids["document"] = page_label_commands.read(
+                self.facade.database, current_context(),
+                LocalFilesystemStorage.for_config(require(self.facade.storage)), self.ids["work"])["document_version"]
         self.cookies = cookie
         uploaded = self.raw_upload(pdf_bytes("Matrix upload"), filename="matrix-upload.pdf")
         self.assertEqual(uploaded.status, 201, uploaded.raw[:300])
