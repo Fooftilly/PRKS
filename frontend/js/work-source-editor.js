@@ -169,7 +169,14 @@
             root.prksWorkMetaSessionStill(ctx, state.workId, session);
         let resolvedElsewhere = false;
         try {
-            if (!apply) {
+            try {
+                await root.prksSync.store.resolveConflict(op.op_id, apply);
+            } catch (error) {
+                if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
+                resolvedElsewhere = true;
+            }
+            root.prksSync.changed();
+            if (!apply && !resolvedElsewhere) {
                 /* "Use server" is a decision to adopt a source this device
                  * has never held, and the terminal result cannot supply
                  * it: the URL came back as a BOUNDED PREVIEW, deliberately
@@ -184,13 +191,6 @@
                 root.prksOfflineMarkEntityChanged('work', state.workId);
                 root.prksOfflineMarkEntityChanged('work-source-state', state.workId);
             }
-            try {
-                await root.prksSync.store.resolveConflict(op.op_id, apply);
-            } catch (error) {
-                if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
-                resolvedElsewhere = true;
-            }
-            root.prksSync.changed();
             if (still() && live(ctx, state)) {
                 state.error = null;
                 if (apply && !resolvedElsewhere) {
@@ -219,12 +219,15 @@
          * source. If it cannot be read -- offline, say -- the base stays
          * null and the editor stays explicitly unavailable rather than
          * falling back to the stale pre-conflict Work. A session that ended
-         * during the resolution must not adopt that re-read. Another tab's
-         * resolution, either choice, is re-read the same way; its base is
-         * kept when the read fails, as it may already hold a newer ACK. */
-        if ((!apply || resolvedElsewhere) && still() && live(ctx, state)) {
-            const settled = await readBase(ctx, state,
-                { adopt: true, still: still, resolved: true, keep: resolvedElsewhere });
+         * during the resolution must not adopt that re-read. */
+        if (!apply && !resolvedElsewhere && still() && live(ctx, state)) {
+            const settled = await readBase(ctx, state, { adopt: true, still: still, resolved: true });
+            if (!settled) return;
+        }
+        /* Another tab decided, so this click discarded nothing: an unsaved
+         * draft and its base stay, and a failed read keeps the base held. */
+        if (resolvedElsewhere && still() && live(ctx, state)) {
+            const settled = await readBase(ctx, state, { adopt: true, still: still, keep: true });
             if (!settled) return;
         }
         if (still()) await safePaint(ctx, state);
