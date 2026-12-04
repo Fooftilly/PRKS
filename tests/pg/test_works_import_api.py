@@ -175,10 +175,8 @@ class ImportRouteTests(ServerApiTestCase):
         res = self.call("POST", "/api/works/import",
                         body={"format": "bibtex", "text": text, "entries": [1], "import_key": key},
                         cookies=self.session_cookie("Editor"), epoch=self.library_epoch())
-        self.assertEqual(len(self.ok(res)["created"]), 1)
-        self.assertEqual(self.work_count(), 2)
-        rows = self.sql("SELECT count(DISTINCT user_id) AS n FROM prks.work_imports")
-        self.assertEqual(rows[0]["n"], 2)
+        self.assertEqual(self.refused(res, 409)["code"], "IMPORT_KEY_REUSED")
+        self.assertEqual(self.work_count(), 1)
 
     def test_an_import_needs_a_uuid_key(self) -> None:
         for key in (None, "", "not-a-uuid", 7):

@@ -167,6 +167,7 @@ describe('CitationImport', () => {
       const box = (n: number) => review.get(`[data-citation-import-entry="${n}"] input`).element as HTMLInputElement
       expect([1, 3].map((n) => [box(n).checked, box(n).disabled])).toEqual([[true, true], [true, true]])
       expect(review.get('[data-citation-import-run]').text()).toBe('Try the import again')
+      expect(wrapper.get('[data-citation-import-choose]').attributes('disabled')).toBeDefined()
 
       lost = false
       await review.get('[data-citation-import-run]').trigger('click')

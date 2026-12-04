@@ -175,8 +175,8 @@ def _chosen(data: dict[str, Any], result: parse.ParseResult) -> list[parse.Parse
 
 
 _RECORDED: LiteralString = """
-SELECT request_sha256, created FROM prks.work_imports
-WHERE library_id = %(library_id)s AND user_id = %(user_id)s AND import_key = %(import_key)s
+SELECT user_id, request_sha256, created FROM prks.work_imports
+WHERE library_id = %(library_id)s AND import_key = %(import_key)s
 """
 _RECORD: LiteralString = """
 INSERT INTO prks.work_imports (library_id, user_id, import_key, request_sha256, created)
@@ -203,9 +203,9 @@ def commit(db: Database, ctx: RequestContext, data: Any) -> dict[str, Any]:
     ``data`` is the preview's ``format`` and ``text`` with ``entries``, the
     chosen entry numbers, and ``import_key``, a UUID the client makes for this
     import. An entry that failed to parse, or that matches a Work of this
-    Library or another chosen entry, refuses the whole import. A request that
-    repeats an import key of this user and Library answers the first import's
-    Works and creates nothing.
+    Library or another chosen entry, refuses the whole import. A request by the
+    same user that repeats an import key with the same file and choice answers
+    the first import's Works and creates nothing.
     """
     from backend.domain.works import work_commands
 
@@ -229,9 +229,9 @@ def commit(db: Database, ctx: RequestContext, data: Any) -> dict[str, Any]:
         [work_commands.new_work_fields(source_kind="pdf", **entry.fields) for entry in chosen])
 
     def run(scope: LibraryScope) -> tuple[list[dict[str, Any]], bool]:
-        recorded = scope.execute(_RECORDED, key).fetchone()
+        recorded = scope.execute(_RECORDED, {"import_key": import_key}).fetchone()
         if recorded is not None:
-            if recorded["request_sha256"] != request_sha256:
+            if recorded["user_id"] != ctx.user_id or recorded["request_sha256"] != request_sha256:
                 raise ImportRefused("This import key was used for another import.", "IMPORT_KEY_REUSED", 409,
                                     {"duplicates": []})
             return list(recorded["created"]), False

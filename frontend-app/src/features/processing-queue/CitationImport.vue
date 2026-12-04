@@ -33,7 +33,7 @@ const error = ref('')
 const created = ref<{ workId: string; title: string }[]>([])
 /** Entries any import from this review refused as duplicates; they stay unchosen until a file is read again. */
 const conflicts = ref<Map<number, ImportConflict>>(new Map())
-/** An import PRKS did not answer. Retried with its key, it creates nothing twice, so the choice stays fixed. */
+/** An import PRKS did not answer. Retried with its key, it creates nothing twice, so the file and choice stay fixed until Discard. */
 const unconfirmed = ref<{ key: string; numbers: number[] } | null>(null)
 
 const summary = computed(() => {
@@ -172,7 +172,7 @@ function byline(entry: ImportEntry): string {
         variant="secondary"
         :busy="busy === 'reading'"
         busy-label="Reading…"
-        :disabled="busy === 'importing'"
+        :disabled="busy === 'importing' || unconfirmed !== null"
         data-citation-import-choose
         @click="pick"
       >Import .bib or .ris</PrksButton>

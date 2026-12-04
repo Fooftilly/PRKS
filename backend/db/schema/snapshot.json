@@ -4872,7 +4872,7 @@
         "work_imports_imported_at_not_null": "NOT NULL imported_at",
         "work_imports_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
         "work_imports_library_id_not_null": "NOT NULL library_id",
-        "work_imports_pkey": "PRIMARY KEY (library_id, user_id, import_key)",
+        "work_imports_pkey": "PRIMARY KEY (library_id, import_key)",
         "work_imports_request_sha256_check": "CHECK (request_sha256 ~ '^[0-9a-f]{64}$'::text)",
         "work_imports_request_sha256_not_null": "NOT NULL request_sha256",
         "work_imports_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
@@ -4880,7 +4880,7 @@
       },
       "force_row_security": true,
       "indexes": {
-        "work_imports_pkey": "CREATE UNIQUE INDEX work_imports_pkey ON prks.work_imports USING btree (library_id, user_id, import_key)"
+        "work_imports_pkey": "CREATE UNIQUE INDEX work_imports_pkey ON prks.work_imports USING btree (library_id, import_key)"
       },
       "policies": {
         "library_isolation": [
