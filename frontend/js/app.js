@@ -150,6 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksConnectivityIndicator();
     initPrksPdfLastPageVisibilityFlush();
     initPrksConceptDetailReturnRefresh();
+    initPrksRefusedRenameRepaint();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -401,6 +402,108 @@ function initPrksConceptDetailReturnRefresh() {
     window.addEventListener('focus', schedule);
 }
 
+/**
+ * A refused rename stops naming its Concept or Group (#661). The shared name
+ * overlay drops it, and a detail page, index or Graph that showed the refused
+ * name repaints with the name the server kept.
+ */
+function initPrksRefusedRenameRepaint() {
+    if (window.__prksRefusedRenameRepaintBound) return;
+    if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
+    window.__prksRefusedRenameRepaintBound = true;
+    prksSync.subscribe(function (event) {
+        const op = event && event.refused;
+        if (!op || typeof prksRefusedRename !== 'function' || !prksRefusedRename(op)) return;
+        void prksRepaintRefusedRename(op);
+    });
+}
+
+const prksPersonChipRepaintStarted = new WeakMap();
+const prksPersonChipRepaintPainted = new WeakMap();
+
+function prksPersonChipSequences(store, ctx) {
+    if (!store.has(ctx)) store.set(ctx, new Map());
+    return store.get(ctx);
+}
+
+/* Only the chip: a route render would close an open editor and drop its leave
+ * guard while it reads. Ordered per Group, since a repaint touches one chip. */
+async function prksRepaintPersonGroupChip(ctx, groupId) {
+    const id = String(groupId);
+    const started = prksPersonChipSequences(prksPersonChipRepaintStarted, ctx);
+    const painted = prksPersonChipSequences(prksPersonChipRepaintPainted, ctx);
+    const sequence = (started.get(id) || 0) + 1;
+    started.set(id, sequence);
+    const generation = ctx.generation;
+    const shown = ctx.getEntity && ctx.getEntity('person');
+    const personId = shown ? String(shown.id) : '';
+    const catalogue = await prksEffectivePersonGroupCatalogue(await prksDurableOperationsOrNone());
+    if (ctx.destroyed || ctx.generation !== generation || sequence <= (painted.get(id) || 0)) return;
+    const route = ctx.lastResolvedRoute;
+    const person = ctx.getEntity && ctx.getEntity('person');
+    if (!route || route.name !== 'person' || !person || !Array.isArray(person.groups) ||
+        !personId || String(person.id) !== personId) return;
+    const row = catalogue.find(group => String(group && group.id) === id);
+    if (!row) return;
+    const name = String(row.name || '');
+    painted.set(id, sequence);
+    if (!person.groups.some(group => String(group && group.id) === id && String(group.name || '') !== name)) return;
+    renderPersonDetails(ctx, Object.assign({}, person, {
+        groups: person.groups.map(group => String(group && group.id) === id ? Object.assign({}, group, { name: name }) : group),
+    }), ctx.root);
+}
+
+/* A route still reading may already hold the operations from before the
+ * refusal, so it repaints once it has painted. */
+function prksDeferRefusalRepaint(ctx, op) {
+    const deferred = ctx.__prksDeferredRefusals;
+    if (!deferred || deferred.generation !== ctx.generation) {
+        ctx.__prksDeferredRefusals = { generation: ctx.generation, ops: [] };
+    }
+    ctx.__prksDeferredRefusals.ops.push(op);
+}
+
+function prksFlushDeferredRefusalRepaints(ctx, generation) {
+    const deferred = ctx.__prksDeferredRefusals;
+    ctx.__prksDeferredRefusals = null;
+    if (!deferred || deferred.generation !== generation) return;
+    deferred.ops.forEach(op => prksRepaintRefusedRenameIn(ctx, op));
+}
+
+function prksRepaintRefusedRenameIn(ctx, op) {
+    const route = ctx.lastResolvedRoute;
+    if (!route) {
+        if (ctx.route) prksDeferRefusalRepaint(ctx, op);
+        return;
+    }
+    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
+    /* People routes render Group chips from a projection read at load. A
+     * same-route refresh keeps search. */
+    const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role'];
+    if (reproject.indexOf(route.name) !== -1 && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
+        void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+    } else if (concept && route.name === 'research-graph') {
+        const graph = typeof ctx.getResource === 'function' ? ctx.getResource('researchGraph') : null;
+        if (graph && typeof graph.reload === 'function') void graph.reload();
+    } else if (concept) {
+        /* Any Concept detail can name the refused Concept as parent or child. */
+        if (route.name === 'concept-detail') void prksReloadConceptDetail(ctx);
+    } else if (route.name === 'person') {
+        void prksRepaintPersonGroupChip(ctx, op.entity_id);
+    } else if (route.name === 'person-group-detail' && typeof prksRerenderPersonGroupDetail === 'function') {
+        /* Any Group detail can name the refused Group as its parent. */
+        const group = ctx.getEntity && ctx.getEntity('personGroup');
+        if (group) void prksRerenderPersonGroupDetail(ctx, group.id);
+    }
+}
+
+async function prksRepaintRefusedRename(op) {
+    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
+    if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
+    if (typeof prksForEachMountedTabContext !== 'function') return;
+    prksForEachMountedTabContext(ctx => prksRepaintRefusedRenameIn(ctx, op));
+}
+
 /** Whether unsettled Concept parent edits require names from the catalogue. */
 function prksConceptDetailNeedsCatalogue(ops) {
     // The catalogue supplies names only when pending parent-set operations
@@ -445,6 +548,11 @@ async function prksEffectiveConceptDetailView(item, conceptOps, stale) {
         ? prksEffectiveWorkReferences('concept', overlaid) : overlaid;
 }
 
+/* A reload whose reads began earlier must not present over a newer one that
+ * painted. A newer one that gave up does not stop it. */
+const prksConceptReloadStarted = new WeakMap();
+const prksConceptReloadPainted = new WeakMap();
+
 /**
  * Re-read this owner's Concept and repaint it in place, keeping the route
  * generation. Only a Concept the server has, read successfully; anything else
@@ -457,6 +565,8 @@ async function prksReloadConceptDetail(ctx) {
     if (!route || route.name !== 'concept-detail' || !ctx.root || !ctx.root.isConnected) return false;
     const conceptId = route.params && route.params.conceptId;
     if (!conceptId) return false;
+    const sequence = (prksConceptReloadStarted.get(ctx) || 0) + 1;
+    prksConceptReloadStarted.set(ctx, sequence);
     const conceptOps = await prksDurableOperationsOrNone();
     if (typeof prksPendingConceptDeletions === 'function' &&
         prksPendingConceptDeletions(conceptOps).has(conceptId)) return false;
@@ -472,7 +582,8 @@ async function prksReloadConceptDetail(ctx) {
     } catch (_e) { return false; }
     const owns = () => {
         const live = ctx.lastResolvedRoute || ctx.route;
-        return ctx.isCurrent(generation) && !!live && live.name === 'concept-detail' &&
+        return sequence > (prksConceptReloadPainted.get(ctx) || 0) &&
+            ctx.isCurrent(generation) && !!live && live.name === 'concept-detail' &&
             live.params && live.params.conceptId === conceptId && !!ctx.root && ctx.root.isConnected;
     };
     if (!owns()) return false;
@@ -481,6 +592,7 @@ async function prksReloadConceptDetail(ctx) {
     const effective = await prksEffectiveConceptDetailView(resolved.concept, conceptOps,
         () => !owns());
     if (!effective || !owns()) return false;
+    prksConceptReloadPainted.set(ctx, sequence);
     ctx.setEntity('concept', effective);
     prksPresentVueRoute(ctx, ctx.root, 'concept-detail', {
         availability: 'ready',
@@ -4789,6 +4901,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         }
         prksPlayPageEnterAnimation(contentDiv);
     }
+    prksFlushDeferredRefusalRepaints(ctx, generation);
 }
 
 window.prksRenderTabRoute = prksRenderTabRoute;

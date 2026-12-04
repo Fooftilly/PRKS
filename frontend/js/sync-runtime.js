@@ -123,7 +123,7 @@
             deps.relay.subscribe(event => {
                 if (!event || permanentlyHeld()) return;
                 if (event.acknowledged && event.op) emit({ relayed: event });
-                else if (event.conflicted) emit();
+                else if (event.conflicted) emit(event.op ? { refused: event.op } : {});
             });
             if (typeof store.onConflictsChanged === 'function') {
                 stopConflictRelay = store.onConflictsChanged(() => deps.relay.post({ conflicted: true }));
@@ -241,8 +241,9 @@
                     blocksDependents(outcome.conflict)) {
                     await blockDependents(op.op_id);
                 }
-                emit();
-                if (deps.relay) deps.relay.post({ conflicted: true, op });
+                const refused = Object.assign({}, op, { status: 'conflict', server_result: outcome.conflict });
+                emit({ refused });
+                if (deps.relay) deps.relay.post({ conflicted: true, op: refused });
                 return;
             }
             /* The consumed row records WHY it was consumed.

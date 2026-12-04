@@ -99,6 +99,16 @@ class DurablePersonGroupTests(unittest.TestCase):
             "  o => [o.operation, o.entity_id, o.status,"
             "        JSON.stringify(o.payload), JSON.stringify(o.depends_on || [])]))")]
 
+    def wait_for_chips(self, page, names):
+        page.wait_for_function(
+            """names => {
+                const ctx = prksGetFocusedTabContext();
+                const chips = ctx && ctx.root
+                    ? ctx.root.querySelectorAll('[data-prks-role="person-group-link"]') : [];
+                return JSON.stringify(Array.from(chips, c => c.textContent.trim())) === JSON.stringify(names);
+            }""",
+            arg=names, timeout=60000)
+
     def wait_for_family(self, page, operation):
         wait_for_async(
             page,
@@ -266,6 +276,376 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.reconnect(page, context)
         self.settled(page)
         self.assertIn('Renamed Offline', self.groups_in_db(server))
+
+    def test_a_rename_to_a_taken_name_says_so_and_the_next_rename_lands(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        # Offline, so the creation row is still queued when create_group looks for it.
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+
+        notice = page.locator('[data-prks-role="refused-change"]')
+        notice.wait_for()
+        self.assertIn('Taken Group', notice.inner_text())
+        o._wait_content_contains(page, PERSON_GROUP_NAME, timeout=30000)
+        self.open_editor(page)
+        self.assertEqual(page.locator('#gd-name').input_value(), PERSON_GROUP_NAME,
+                         'the editor opens on the name the server kept')
+        page.locator('#gd-name').fill('Renamed After Refusal')
+        self.save_editor(page)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the next rename never landed')
+        self.assertIn('Renamed After Refusal', self.groups_in_db(server))
+        notice.wait_for(state='detached')
+
+    def test_a_refused_rename_leaves_another_groups_page_on_the_kept_name(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        child = self.create_group(page, 'Child Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other groups were never created')
+        self.prepare_group(page, group)
+        self.prepare_group(page, child)
+        self.offline(page, context)
+
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+        self.detail(page, child)
+        self.open_editor(page)
+        page.evaluate("""id => {
+            document.getElementById('gd-parent-id').value = id;
+            document.getElementById('gd-parent-search').value = 'Taken Group';
+        }""", group)
+        self.save_editor(page)
+        wait_for_async(
+            page,
+            "id => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.entity_id === id && o.payload.field === 'parent_id'))",
+            arg=child, timeout=30000, message='the move was never enqueued')
+        parent = """([id, name]) => {
+            const link = window.prksGetFocusedTabContext().root
+                .querySelector('a[href="#/people/groups/' + id + '"]');
+            return !!link && link.textContent.indexOf(name) !== -1;
+        }"""
+        page.wait_for_function(parent, arg=[group, 'Taken Group'], timeout=30000)
+
+        # Hold the push until the reconnect refresh has painted, so only the
+        # refusal itself can bring back the kept name.
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            const render = window.prksRenderTabRoute;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeld = 0;
+            window.__prksRendered = 0;
+            window.__prksRelease = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                window.__prksHeld += 1;
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+            window.prksRenderTabRoute = function () {
+                const task = render.apply(this, arguments);
+                Promise.resolve(task).finally(() => { window.__prksRendered += 1; });
+                return task;
+            };
+        }""")
+        self.reconnect(page, context)
+        page.wait_for_function('() => window.__prksHeld > 0 && window.__prksRendered > 0',
+                               timeout=30000)
+        page.wait_for_function(parent, arg=[group, 'Taken Group'], timeout=30000)
+        page.evaluate('() => window.__prksRelease()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function(parent, arg=[group, PERSON_GROUP_NAME], timeout=30000)
+
+    def test_a_refusal_during_the_group_projection_reaches_its_title(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        member = server.ids['person_b']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
+        o._open_person(page, member)
+        o._wait_entity_cached(page, 'person', member)
+
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksReleasePush = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+        }""")
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+        self.open_member_manager(page)
+        self.add_member(page, member)
+        self.wait_for_family(page, 'ADD_PERSON_GROUP_MEMBER')
+        self.index(page)
+        o._wait_content_contains(page, 'Taken Group')
+
+        # The Group route reads its operations, then waits on the People rows
+        # that name its pending member while the refusal lands.
+        page.evaluate("""() => {
+            const read = window.prksCachedPeopleRows;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeldReads = 0;
+            window.__prksReleaseRead = release;
+            window.prksCachedPeopleRows = function () {
+                const args = arguments;
+                window.__prksHeldReads += 1;
+                return gate.then(() => read.apply(this, args));
+            };
+        }""")
+        page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", group)
+        page.wait_for_function('() => window.__prksHeldReads > 0', timeout=30000)
+        page.evaluate('() => window.__prksReleasePush()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        page.evaluate('() => window.__prksReleaseRead()')
+        page.wait_for_function(
+            """name => {
+                const title = prksGetFocusedTabContext().root.querySelector('.prks-page-title');
+                return !!title && title.textContent.trim() === name;
+            }""",
+            arg=PERSON_GROUP_NAME, timeout=30000)
+
+    def test_a_refused_rename_leaves_an_open_person_on_the_kept_chip(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        person = server.ids['person']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
+        o._open_person(page, person)
+        o._wait_content_contains(page, PERSON_DISPLAY)
+        self.offline(page, context)
+
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+        o._open_person(page, person)
+        self.wait_for_chips(page, ['Taken Group'])
+
+        # Hold the push until the reconnect refresh has painted, so only the
+        # refusal itself can bring back the kept name.
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            const render = window.prksRenderTabRoute;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeld = 0;
+            window.__prksRendered = 0;
+            window.__prksRelease = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                window.__prksHeld += 1;
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+            window.prksRenderTabRoute = function () {
+                const task = render.apply(this, arguments);
+                Promise.resolve(task).finally(() => { window.__prksRendered += 1; });
+                return task;
+            };
+        }""")
+        self.reconnect(page, context)
+        page.wait_for_function('() => window.__prksHeld > 0 && window.__prksRendered > 0',
+                               timeout=30000)
+        self.wait_for_chips(page, ['Taken Group'])
+        page.evaluate('() => window.__prksRelease()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        self.wait_for_chips(page, [PERSON_GROUP_NAME])
+        self.assertIn(person, page.evaluate('() => decodeURIComponent(location.hash)'),
+                      'the kept chip arrives without navigating again')
+
+    def test_a_refusal_during_the_person_projection_reaches_its_chip(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        person = server.ids['person']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
+        o._open_person(page, person)
+        o._wait_content_contains(page, PERSON_DISPLAY)
+
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksReleasePush = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+        }""")
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+
+        # The Person route reads its operations, then waits on the Group
+        # catalogue while the refusal lands.
+        page.evaluate("""() => {
+            const read = window.prksEffectivePersonGroupCatalogue;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeldReads = 0;
+            window.__prksReleaseRead = release;
+            window.prksEffectivePersonGroupCatalogue = function () {
+                const args = arguments;
+                window.__prksHeldReads += 1;
+                return gate.then(() => read.apply(this, args));
+            };
+        }""")
+        o._open_person(page, person)
+        page.wait_for_function('() => window.__prksHeldReads > 0', timeout=30000)
+        page.evaluate('() => window.__prksReleasePush()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        page.evaluate('() => window.__prksReleaseRead()')
+        self.wait_for_chips(page, [PERSON_GROUP_NAME])
+
+    def test_a_refusal_leaves_an_open_person_editor_and_its_leave_guard(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        person = server.ids['person']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
+        o._open_person(page, person)
+        o._wait_content_contains(page, PERSON_DISPLAY)
+
+        # The rename waits in the queue while the Person editor opens.
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksReleasePush = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+        }""")
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+        o._open_person(page, person)
+        self.wait_for_chips(page, ['Taken Group'])
+        if page.evaluate("() => !!document.querySelector('.app-container--tiled')"
+                         " && !document.body.classList.contains('prks-right-panel-open')"):
+            page.locator('#prks-mobile-details-btn').click()
+        page.locator('#panel-content button', has_text='Edit profile').click()
+        page.locator('#pd-about').fill('Unsaved biography')
+
+        # Hold the chip repaint's read once the refusal lands.
+        page.evaluate("""() => {
+            const read = window.prksEffectivePersonGroupCatalogue;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeldReads = 0;
+            window.__prksReleaseRead = release;
+            window.prksEffectivePersonGroupCatalogue = function () {
+                const args = arguments;
+                window.__prksHeldReads += 1;
+                return gate.then(() => read.apply(this, args));
+            };
+            window.__prksReleasePush();
+        }""")
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function('() => window.__prksHeldReads > 0', timeout=30000)
+
+        page.evaluate("() => { void prksNavigate('#/people'); }")
+        page.locator('#prks-modal-confirm:not(.hidden)').wait_for()
+        self.assertEqual(page.locator('#prks-modal-confirm-title').inner_text(),
+                         'Discard profile changes?')
+        page.locator('#prks-modal-confirm-cancel').click()
+        self.assertEqual(page.locator('#pd-about').input_value(), 'Unsaved biography')
+        page.locator('.person-panel-edit button', has_text='Cancel').click()
+        page.wait_for_function('() => !prksGetFocusedTabContext().ui.personDetailEditing')
+
+        page.evaluate('() => window.__prksReleaseRead()')
+        self.wait_for_chips(page, [PERSON_GROUP_NAME])
+        self.assertFalse(page.evaluate('() => prksGetFocusedTabContext().ui.personDetailEditing'),
+                         'a cancelled editor stays closed')
+        self.assertIn(person, page.evaluate('() => decodeURIComponent(location.hash)'))
 
     def test_a_rename_taken_back_before_it_is_sent_leaves_no_intent(self):
         """A -> B -> A is not two changes, it is none -- and that can only be

@@ -674,6 +674,37 @@ async function aPendingRenameReachesEverySurfaceThatNamesIt() {
     assert.equal(chips[0].name, "Emergent behaviour");
 }
 
+async function aRefusedRenameNamesNothingAndTheNextRenameReplacesIt() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "C-" + "B".repeat(31) + "7";
+    const base = identityBase("Emergence", [], 3);
+    const refused = await store.setConceptIdentity(id, "Systems", ["Emergence"], base);
+    await store.updateOperationSyncState(refused.op_id,
+        { status: "conflict", server_result: { code: "CONCEPT_EXISTS" } });
+    let ops = await store.listOperations();
+    const rows = [{ id: id, name: "Emergence", aliases: [] }];
+    assert.equal(globalThis.prksEffectiveConcepts(rows, ops)[0].name, "Emergence",
+        "the server kept the old name, so PRKS shows it");
+    await globalThis.prksRefreshPendingConceptNames();
+    assert.equal(globalThis.prksApplyPendingConceptNames([{ id: id, name: "Emergence" }])[0].name,
+        "Emergence", "chips show the kept name too");
+
+    const next = await store.setConceptIdentity(id, "Emergent order", ["Emergence"], base, null);
+    ops = await store.listOperations();
+    assert.deepEqual(ops.map(r => r.op_id), [next.op_id], "the next rename replaces the refused one");
+    assert.equal(ops[0].status, "pending");
+
+    /* A rename refused for a revision is a decision, not a taken name. */
+    await store.updateOperationSyncState(next.op_id,
+        { status: "conflict", server_result: { code: "REVISION_CONFLICT", current_revision: 4,
+            current_value: "Emergence" } });
+    ops = await store.listOperations();
+    assert.equal(globalThis.prksEffectiveConcepts(rows, ops)[0].name, "Emergent order");
+    await assert.rejects(store.setConceptIdentity(id, "Other", ["Emergence"], base),
+        err => err.prksLocalStoreCode === "scope_busy");
+}
+
 async function anIdentityEditSurvivesAReload() {
     const store = newStore();
     const id = "C-" + "E".repeat(32);
@@ -1383,6 +1414,7 @@ async function main() {
     await aRenameAndAnAliasEditAreOneRow();
     await theAliasLimitCountsWhatIsQueued();
     await aPendingRenameReachesEverySurfaceThatNamesIt();
+    await aRefusedRenameNamesNothingAndTheNextRenameReplacesIt();
     await anIdentityEditSurvivesAReload();
     await theParentSetIsASet();
     await theParentSetCancelGoesThroughApiWrapper();

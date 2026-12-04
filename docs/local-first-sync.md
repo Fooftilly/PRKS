@@ -2021,6 +2021,17 @@ effective hierarchy stays connected instead of growing an orphan the moment a
 delete is enqueued. The acknowledged rows are untouched, so a refusal restores
 the group by doing nothing at all.
 
+### A refused rename names nothing
+
+A rename the server refuses because the name is taken (`NAME_TAKEN` for a Group
+name; `CONCEPT_EXISTS`, `AMBIGUOUS_CONCEPT` or `ALIAS_CONFLICT` for a Concept
+identity) stays a conflict row, but it is no overlay: every surface shows the
+name the server kept (`prksRefusedRename` in `local-store.js`). The page shows a
+"Not saved" notice with the reason, and an open detail page repaints when the
+refusal arrives. The next rename replaces the refused row in its own
+transaction, unless a queued row still waits on it. Any other conflict, such as
+`REVISION_CONFLICT`, still blocks the next edit until the user decides.
+
 ### What the ordinary endpoints share
 
 `add_person_group`, `update_person_group`, `delete_person_group`,
