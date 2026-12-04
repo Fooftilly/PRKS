@@ -446,60 +446,62 @@ async function prksRepaintPersonGroupChip(ctx, groupId) {
     const row = catalogue.find(group => String(group && group.id) === id);
     if (!row) return;
     const name = String(row.name || '');
-    if (!person.groups.some(group => String(group && group.id) === id && String(group.name || '') !== name)) return;
     painted.set(id, sequence);
+    if (!person.groups.some(group => String(group && group.id) === id && String(group.name || '') !== name)) return;
     renderPersonDetails(ctx, Object.assign({}, person, {
         groups: person.groups.map(group => String(group && group.id) === id ? Object.assign({}, group, { name: name }) : group),
     }), ctx.root);
 }
 
-/* A Person route still reading may already hold the operations from before
- * the refusal, so its chip repaints once that route has painted. */
-function prksRepaintPersonGroupChipWhenSettled(ctx, groupId) {
-    if (ctx.lastResolvedRoute) {
-        void prksRepaintPersonGroupChip(ctx, groupId);
-        return;
-    }
-    const deferred = ctx.__prksDeferredPersonChips;
+/* A route still reading may already hold the operations from before the
+ * refusal, so it repaints once it has painted. */
+function prksDeferRefusalRepaint(ctx, op) {
+    const deferred = ctx.__prksDeferredRefusals;
     if (!deferred || deferred.generation !== ctx.generation) {
-        ctx.__prksDeferredPersonChips = { generation: ctx.generation, ids: new Set() };
+        ctx.__prksDeferredRefusals = { generation: ctx.generation, ops: [] };
     }
-    ctx.__prksDeferredPersonChips.ids.add(String(groupId));
+    ctx.__prksDeferredRefusals.ops.push(op);
 }
 
-function prksFlushDeferredPersonChips(ctx, generation) {
-    const deferred = ctx.__prksDeferredPersonChips;
-    ctx.__prksDeferredPersonChips = null;
+function prksFlushDeferredRefusalRepaints(ctx, generation) {
+    const deferred = ctx.__prksDeferredRefusals;
+    ctx.__prksDeferredRefusals = null;
     if (!deferred || deferred.generation !== generation) return;
-    deferred.ids.forEach(id => { void prksRepaintPersonGroupChip(ctx, id); });
+    deferred.ops.forEach(op => prksRepaintRefusedRenameIn(ctx, op));
+}
+
+function prksRepaintRefusedRenameIn(ctx, op) {
+    const route = ctx.lastResolvedRoute;
+    if (!route) {
+        if (ctx.route) prksDeferRefusalRepaint(ctx, op);
+        return;
+    }
+    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
+    /* People routes render Group chips from a projection read at load. A
+     * same-route refresh keeps search. */
+    const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role'];
+    if (reproject.indexOf(route.name) !== -1 && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
+        void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+    } else if (concept && route.name === 'research-graph') {
+        const graph = typeof ctx.getResource === 'function' ? ctx.getResource('researchGraph') : null;
+        if (graph && typeof graph.reload === 'function') void graph.reload();
+    } else if (concept) {
+        /* Any Concept detail can name the refused Concept as parent or child. */
+        if (route.name === 'concept-detail') void prksReloadConceptDetail(ctx);
+    } else if (route.name === 'person') {
+        void prksRepaintPersonGroupChip(ctx, op.entity_id);
+    } else if (route.name === 'person-group-detail' && typeof prksRerenderPersonGroupDetail === 'function') {
+        /* Any Group detail can name the refused Group as its parent. */
+        const group = ctx.getEntity && ctx.getEntity('personGroup');
+        if (group) void prksRerenderPersonGroupDetail(ctx, group.id);
+    }
 }
 
 async function prksRepaintRefusedRename(op) {
     const concept = op.operation === 'SET_CONCEPT_IDENTITY';
     if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
     if (typeof prksForEachMountedTabContext !== 'function') return;
-    /* People routes render Group chips from a projection read at load. A
-     * same-route refresh keeps search. */
-    const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role'];
-    prksForEachMountedTabContext(function (ctx) {
-        const route = ctx.lastResolvedRoute || ctx.route;
-        if (!route) return;
-        if (reproject.indexOf(route.name) !== -1 && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
-            void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
-        } else if (concept && route.name === 'research-graph') {
-            const graph = typeof ctx.getResource === 'function' ? ctx.getResource('researchGraph') : null;
-            if (graph && typeof graph.reload === 'function') void graph.reload();
-        } else if (concept) {
-            /* Any Concept detail can name the refused Concept as parent or child. */
-            if (route.name === 'concept-detail') void prksReloadConceptDetail(ctx);
-        } else if (route.name === 'person') {
-            prksRepaintPersonGroupChipWhenSettled(ctx, op.entity_id);
-        } else if (route.name === 'person-group-detail' && typeof prksRerenderPersonGroupDetail === 'function') {
-            /* Any Group detail can name the refused Group as its parent. */
-            const group = ctx.getEntity && ctx.getEntity('personGroup');
-            if (group) void prksRerenderPersonGroupDetail(ctx, group.id);
-        }
-    });
+    prksForEachMountedTabContext(ctx => prksRepaintRefusedRenameIn(ctx, op));
 }
 
 /** Whether unsettled Concept parent edits require names from the catalogue. */
@@ -4898,7 +4900,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         }
         prksPlayPageEnterAnimation(contentDiv);
     }
-    if (route.name === 'person') prksFlushDeferredPersonChips(ctx, generation);
+    prksFlushDeferredRefusalRepaints(ctx, generation);
 }
 
 window.prksRenderTabRoute = prksRenderTabRoute;
