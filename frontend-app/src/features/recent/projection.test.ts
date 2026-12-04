@@ -18,6 +18,9 @@ describe('Recent projection', () => {
     const stamped = recentOpenedSubtitle('2020-01-02T03:04:05.000Z')
     expect(stamped.startsWith('Last opened: ')).toBe(true)
     expect(stamped).not.toBe('Last opened: Unknown')
+    expect(recentOpenedSubtitle('2026-10-15 08:48:10.615')).toBe(
+      `Last opened: ${new Date(Date.UTC(2026, 9, 15, 8, 48, 10, 615)).toLocaleString()}`,
+    )
   })
 
   it('records offline provenance without sorting', () => {

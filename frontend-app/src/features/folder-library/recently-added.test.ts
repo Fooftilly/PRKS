@@ -30,5 +30,9 @@ describe('recently added helpers', () => {
     expect(recentlyAddedDateLabel('')).toBe('')
     expect(recentlyAddedDateLabel('not a date')).toBe('')
     expect(recentlyAddedDateLabel('2026-09-05T10:00:00Z')).toMatch(/2026/)
+    const options = { month: 'short', day: 'numeric', year: 'numeric' } as const
+    expect(recentlyAddedDateLabel('2026-09-05 23:30:00')).toBe(
+      new Date(Date.UTC(2026, 8, 5, 23, 30)).toLocaleDateString(undefined, options),
+    )
   })
 })
