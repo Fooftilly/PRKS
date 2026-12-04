@@ -152,6 +152,18 @@
 
     async function resolveSource(ctx, state, op, apply) {
         if (!live(ctx, state)) return;
+        // A double-click must not resolve an already resolved conflict again.
+        if (!state.resolvingOps) state.resolvingOps = new Set();
+        if (state.resolvingOps.has(op.op_id)) return;
+        state.resolvingOps.add(op.op_id);
+        try {
+            await resolveSourceOnce(ctx, state, op, apply);
+        } finally {
+            state.resolvingOps.delete(op.op_id);
+        }
+    }
+
+    async function resolveSourceOnce(ctx, state, op, apply) {
         const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
         const still = () => typeof root.prksWorkMetaSessionStill !== 'function' ||
             root.prksWorkMetaSessionStill(ctx, state.workId, session);

@@ -1106,14 +1106,14 @@ async function main() {
         folderResolve.indexOf('if (!live(ctx, state)) return;') !== -1 &&
         folderResolve.indexOf('if (!live(ctx, state)) return;') < folderResolve.indexOf('store.resolveConflict'));
     const metaResolve = mountSlice(source('frontend/js/work-metadata-editor.js'),
-        'async function actionResolve', 'root.prksResolveWorkMetadataFieldConflict');
+        'async function resolveOnce', 'root.prksResolveWorkMetadataFieldConflict');
     assert('metadata rechecks the edit session before resolveConflict',
         metaResolve.indexOf('if (!still() || !live(ctx, state)) return;') !== -1 &&
         metaResolve.indexOf('if (!still() || !live(ctx, state)) return;') < metaResolve.indexOf('store.resolveConflict'));
     assert('metadata still() return stays after the sync change',
         metaResolve.indexOf('prksSync.changed()') < metaResolve.indexOf('if (!still()) return;'));
     const sourceResolve = mountSlice(source('frontend/js/work-source-editor.js'),
-        'async function resolveSource', 'function writeInput');
+        'async function resolveSourceOnce', 'function writeInput');
     const sourceResolveAt = sourceResolve.indexOf('store.resolveConflict');
     const sourceBeforeResolve = sourceResolve.slice(0, sourceResolve.lastIndexOf('\n', sourceResolveAt));
     assert('work source does not await reconciliation before resolveConflict',
