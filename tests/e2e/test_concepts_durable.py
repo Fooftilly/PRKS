@@ -312,6 +312,37 @@ class DurableConceptTests(unittest.TestCase):
             timeout=30000, message='the taken name was never refused')
         page.wait_for_function(row, arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
 
+    def test_a_refused_rename_leaves_an_open_graph_on_the_kept_name(self):
+        server, page, context = self.start()
+        child = server.ids['concept_child']
+        self.prepare(page, child)
+        page.evaluate("() => prksNavigate('#/graph')")
+        page.wait_for_function("() => { const d = prksGetResearchGraphDebug(); return !!(d && d.cy); }")
+        o._wait_entity_cached(page, 'research-graph-core', 'snapshot')
+        self.offline(page, context)
+        page.evaluate("async ([id, name]) => updateConcept(id, { name: name },"
+                      " { identityEdit: await prksBeginConceptAliasesEdit(id) })",
+                      [child, CONCEPT_PARENT_NAME])
+        self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
+        page.evaluate("() => prksNavigate('#/concepts')")
+        page.evaluate("() => prksNavigate('#/graph')")
+        label = """([id, name]) => {
+            const d = prksGetResearchGraphDebug();
+            const node = d && d.cy && d.cy.getElementById('concept:' + id);
+            return !!node && node.length > 0 && node.data('label') === name;
+        }"""
+        page.wait_for_function(label, arg=[child, CONCEPT_PARENT_NAME], timeout=30000)
+
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'CONCEPT_EXISTS'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function(label, arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
+        self.assertTrue(page.evaluate("() => reloadGraph()"), 'the Graph reloads in place')
+        page.wait_for_function(label, arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
+
     def test_an_alias_set_edited_offline_survives_a_reload(self):
         from backend.domain.research import concept_commands
         server, page, context = self.start()

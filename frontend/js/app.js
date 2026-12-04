@@ -368,8 +368,9 @@ function initPrksConceptDetailReturnRefresh() {
 }
 
 /**
- * A refused rename stops naming its Concept or Group (#661). A detail page
- * or index that showed the refused name repaints with the name the server kept.
+ * A refused rename stops naming its Concept or Group (#661). The shared name
+ * overlay drops it, and a detail page, index or Graph that showed the refused
+ * name repaints with the name the server kept.
  */
 function initPrksRefusedRenameRepaint() {
     if (window.__prksRefusedRenameRepaintBound) return;
@@ -378,19 +379,29 @@ function initPrksRefusedRenameRepaint() {
     prksSync.subscribe(function (event) {
         const op = event && event.refused;
         if (!op || typeof prksRefusedRename !== 'function' || !prksRefusedRename(op)) return;
-        if (typeof prksForEachMountedTabContext !== 'function') return;
-        const index = op.operation === 'SET_CONCEPT_IDENTITY' ? 'concepts' : 'people-groups';
-        prksForEachMountedTabContext(function (ctx) {
-            const route = ctx.lastResolvedRoute || ctx.route;
-            if (route && route.name === index && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
-                void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
-            } else if (op.operation === 'SET_CONCEPT_IDENTITY') {
-                if (route && route.name === 'concept-detail' && route.params &&
-                    route.params.conceptId === op.entity_id) void prksReloadConceptDetail(ctx);
-            } else if (typeof prksRerenderPersonGroupDetail === 'function') {
-                void prksRerenderPersonGroupDetail(ctx, op.entity_id);
-            }
-        });
+        void prksRepaintRefusedRename(op);
+    });
+}
+
+async function prksRepaintRefusedRename(op) {
+    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
+    if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
+    if (typeof prksForEachMountedTabContext !== 'function') return;
+    const index = concept ? 'concepts' : 'people-groups';
+    prksForEachMountedTabContext(function (ctx) {
+        const route = ctx.lastResolvedRoute || ctx.route;
+        if (!route) return;
+        if (route.name === index && route.canonicalHash && typeof prksRenderTabRoute === 'function') {
+            void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+        } else if (concept && route.name === 'research-graph') {
+            const graph = typeof ctx.getResource === 'function' ? ctx.getResource('researchGraph') : null;
+            if (graph && typeof graph.reload === 'function') void graph.reload();
+        } else if (concept) {
+            if (route.name === 'concept-detail' && route.params &&
+                route.params.conceptId === op.entity_id) void prksReloadConceptDetail(ctx);
+        } else if (typeof prksRerenderPersonGroupDetail === 'function') {
+            void prksRerenderPersonGroupDetail(ctx, op.entity_id);
+        }
     });
 }
 

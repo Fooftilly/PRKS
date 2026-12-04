@@ -164,6 +164,46 @@ async function check(operations, catalogueExpected, options = {}) {
     assert.equal(observed[1][3].preferCacheWhenOffline, false,
         'default Concept reads must remain server-first');
 
+    // A refused rename drops the shared Concept name overlay before any
+    // mounted surface repaints, and a mounted Graph reloads from it.
+    const refusedStart = source.indexOf('function initPrksRefusedRenameRepaint(');
+    const refusedEnd = source.indexOf('/** Whether unsettled Concept parent edits', refusedStart);
+    assert.ok(refusedStart > 0 && refusedEnd > refusedStart);
+    const calls = [];
+    let listener = null;
+    const mounted = [
+        { route: { name: 'research-graph' },
+            getResource: kind => (kind === 'researchGraph'
+                ? { reload: async () => { calls.push('graph'); return true; } } : null) },
+        { route: { name: 'concepts', canonicalHash: '#/concepts' } },
+        { route: { name: 'people-groups', canonicalHash: '#/people/groups' } },
+    ];
+    const refusedSandbox = {
+        window: {},
+        prksSync: { subscribe: fn => { listener = fn; } },
+        prksRefusedRename: () => true,
+        prksRefreshPendingConceptNames: async () => {
+            await Promise.resolve();
+            calls.push('names');
+        },
+        prksForEachMountedTabContext: fn => mounted.forEach(fn),
+        prksRenderTabRoute: async (ctx, hash) => { calls.push('render ' + hash); },
+        prksReloadConceptDetail: async () => { calls.push('detail'); },
+        prksRerenderPersonGroupDetail: async () => { calls.push('group detail'); },
+    };
+    vm.createContext(refusedSandbox);
+    vm.runInContext(source.slice(refusedStart, refusedEnd), refusedSandbox);
+    refusedSandbox.initPrksRefusedRenameRepaint();
+    listener({ refused: { operation: 'SET_CONCEPT_IDENTITY', entity_id: 'C-child' } });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    assert.deepEqual(calls, ['names', 'graph', 'render #/concepts'],
+        'the overlay drops the refused name before the Graph and the index repaint');
+    calls.length = 0;
+    listener({ refused: { operation: 'SET_PERSON_GROUP', entity_id: 'G-1' } });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    assert.deepEqual(calls.filter(call => call !== 'group detail'), ['render #/people/groups'],
+        'a refused Group rename leaves the Concept overlay and the Graph alone');
+
     console.log('concept detail catalogue fast-path checks passed');
 })().catch(err => {
     console.error(err);
