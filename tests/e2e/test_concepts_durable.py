@@ -252,6 +252,153 @@ class DurableConceptTests(unittest.TestCase):
         self.assertIn(CONCEPT_CHILD_NAME, stored['aliases'],
                       'the old name stays reachable, so existing notes still resolve')
 
+    def test_a_rename_to_a_taken_name_says_so_and_the_next_rename_lands(self):
+        from backend.domain.research import concept_commands
+        server, page, context = self.start()
+        child = server.ids['concept_child']
+        self.prepare(page, child)
+        rename = ("async ([id, name]) => updateConcept(id, { name: name }, "
+                  "{ identityEdit: await prksBeginConceptAliasesEdit(id) })")
+        page.evaluate(rename, [child, CONCEPT_PARENT_NAME])
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'CONCEPT_EXISTS'))",
+            timeout=30000, message='the taken name was never refused')
+
+        self.detail(page, child)
+        notice = page.locator('[data-prks-role="refused-change"]')
+        notice.wait_for()
+        self.assertIn('Another concept already has that name or alias.', notice.inner_text())
+        o._wait_content_contains(page, CONCEPT_CHILD_NAME)
+        heading = page.evaluate(
+            "() => window.prksGetFocusedTabContext().root.querySelector('h1, h2').textContent")
+        self.assertIn(CONCEPT_CHILD_NAME, heading)
+        self.index(page)
+        page.wait_for_function(
+            """([id, name]) => {
+                const row = window.prksGetFocusedTabContext().root
+                    .querySelector('a[href="#/concepts/' + id + '"]');
+                return !!row && row.textContent.indexOf(name) !== -1;
+            }""", arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
+
+        page.evaluate(rename, [child, 'Renamed After Refusal'])
+        self.drained(page)
+        stored = require(self.db_for(server).run(concept_commands.detail, child))
+        self.assertEqual(stored['name'], 'Renamed After Refusal')
+
+    def test_a_refused_rename_leaves_an_open_index_on_the_kept_name(self):
+        server, page, context = self.start()
+        child = server.ids['concept_child']
+        self.prepare(page, child)
+        self.offline(page, context)
+        page.evaluate("async ([id, name]) => updateConcept(id, { name: name },"
+                      " { identityEdit: await prksBeginConceptAliasesEdit(id) })",
+                      [child, CONCEPT_PARENT_NAME])
+        self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
+        self.index(page)
+        row = """([id, name]) => {
+            const link = window.prksGetFocusedTabContext().root
+                .querySelector('a[href="#/concepts/' + id + '"]');
+            return !!link && link.textContent.indexOf(name) !== -1;
+        }"""
+        page.wait_for_function(row, arg=[child, CONCEPT_PARENT_NAME], timeout=30000)
+
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'CONCEPT_EXISTS'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function(row, arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
+
+    def test_a_refused_rename_leaves_another_concepts_page_on_the_kept_name(self):
+        server, page, context = self.start()
+        child = server.ids['concept_child']
+        unvisited = server.ids['concept_unvisited']
+        self.prepare(page, child)
+        self.prepare(page, unvisited)
+        self.offline(page, context)
+        page.evaluate("async ([id, name]) => updateConcept(id, { name: name },"
+                      " { identityEdit: await prksBeginConceptAliasesEdit(id) })",
+                      [unvisited, CONCEPT_PARENT_NAME])
+        self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
+        page.evaluate("([cid, pid]) => putConceptParents(cid, [pid])", [child, unvisited])
+        self.wait_for_family(page, 'SET_CONCEPT_PARENTS')
+        self.detail(page, child)
+        link = """([id, name]) => {
+            const link = window.prksGetFocusedTabContext().root
+                .querySelector('a[href="#/concepts/' + id + '"]');
+            return !!link && link.textContent.indexOf(name) !== -1;
+        }"""
+        page.wait_for_function(link, arg=[unvisited, CONCEPT_PARENT_NAME], timeout=30000)
+
+        # Hold the push until the reconnect refresh has painted, so only the
+        # refusal itself can bring back the kept name.
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            const render = window.prksRenderTabRoute;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeld = 0;
+            window.__prksRendered = 0;
+            window.__prksRelease = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                window.__prksHeld += 1;
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+            window.prksRenderTabRoute = function () {
+                const task = render.apply(this, arguments);
+                Promise.resolve(task).finally(() => { window.__prksRendered += 1; });
+                return task;
+            };
+        }""")
+        self.reconnect(page, context)
+        page.wait_for_function('() => window.__prksHeld > 0 && window.__prksRendered > 0',
+                               timeout=30000)
+        page.wait_for_function(link, arg=[unvisited, CONCEPT_PARENT_NAME], timeout=30000)
+        page.evaluate('() => window.__prksRelease()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'CONCEPT_EXISTS'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function(link, arg=[unvisited, server.ids['concept_unvisited_name']],
+                               timeout=30000)
+
+    def test_a_refused_rename_leaves_an_open_graph_on_the_kept_name(self):
+        server, page, context = self.start()
+        child = server.ids['concept_child']
+        self.prepare(page, child)
+        page.evaluate("() => prksNavigate('#/graph')")
+        page.wait_for_function("() => { const d = prksGetResearchGraphDebug(); return !!(d && d.cy); }")
+        o._wait_entity_cached(page, 'research-graph-core', 'snapshot')
+        self.offline(page, context)
+        page.evaluate("async ([id, name]) => updateConcept(id, { name: name },"
+                      " { identityEdit: await prksBeginConceptAliasesEdit(id) })",
+                      [child, CONCEPT_PARENT_NAME])
+        self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
+        page.evaluate("() => prksNavigate('#/concepts')")
+        page.evaluate("() => prksNavigate('#/graph')")
+        label = """([id, name]) => {
+            const d = prksGetResearchGraphDebug();
+            const node = d && d.cy && d.cy.getElementById('concept:' + id);
+            return !!node && node.length > 0 && node.data('label') === name;
+        }"""
+        page.wait_for_function(label, arg=[child, CONCEPT_PARENT_NAME], timeout=30000)
+
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'CONCEPT_EXISTS'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function(label, arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
+        self.assertTrue(page.evaluate("() => reloadGraph()"), 'the Graph reloads in place')
+        page.wait_for_function(label, arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
+
     def test_an_alias_set_edited_offline_survives_a_reload(self):
         from backend.domain.research import concept_commands
         server, page, context = self.start()

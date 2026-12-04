@@ -742,6 +742,9 @@
         let pendingFocus = '';
         let boundKeyHandler = null;
         let reloadGeneration = 0;
+        /* A reload without a People choice keeps the one still in flight. */
+        let requestedPeople = null;
+        let initialLoad = null;
         let graphRouteSignal = options.signal || null;
         let destroyed = false;
         let resizeFrame = 0;
@@ -942,6 +945,7 @@
         }
 
         function selectNode(id, opts) {
+            pendingFocus = '';
             selectedId = id || '';
             selectedEdgeId = '';
             hoverEdgeId = '';
@@ -963,6 +967,7 @@
         }
 
         function selectEdge(id) {
+            pendingFocus = '';
             selectedEdgeId = id || '';
             selectedId = '';
             const cy = liveCy;
@@ -980,6 +985,7 @@
         }
 
         function clearGraphSelection() {
+            pendingFocus = '';
             selectedId = '';
             selectedEdgeId = '';
             hoverEdgeId = '';
@@ -1433,7 +1439,11 @@
             const focus = pendingFocus;
             pendingFocus = '';
             if (!focus) {
-                renderInspector();
+                if (selectedEdgeId && edgeById(snapshot, selectedEdgeId)) selectEdge(selectedEdgeId);
+                else {
+                    selectedEdgeId = '';
+                    renderInspector();
+                }
                 return;
             }
             const node = nodeById(snapshot, focus);
@@ -1527,10 +1537,13 @@
         }
 
         async function reloadGraph(nextPeople) {
+            // A reload that supersedes the first load and then fails would leave no graph.
+            if (initialLoad) await initialLoad.catch(function () {});
             if (destroyed || !liveDom) return false;
-            const wantPeople = nextPeople === undefined ? includePeople : !!nextPeople;
+            const wantPeople = nextPeople !== undefined ? !!nextPeople
+                : requestedPeople !== null ? requestedPeople : includePeople;
+            requestedPeople = wantPeople;
             const prevPeople = includePeople;
-            const keep = selectedId;
             const originDom = liveDom;
             const host = originDom.parentNode;
             const gen = (reloadGeneration += 1);
@@ -1538,12 +1551,14 @@
                 const result = await loadSnapshot(wantPeople, graphRouteSignal);
                 const data = result.snapshot;
                 if (graphReloadIsStale(gen, originDom)) return false;
+                requestedPeople = null;
                 if (!ownerStillMounts()) {
                     destroy();
                     return false;
                 }
                 includePeople = wantPeople;
                 filters.people = wantPeople;
+                const keep = selectedId || pendingFocus;
                 snapshot = data;
                 statusMessage = '';
                 if (keep && nodeById(snapshot, keep)) pendingFocus = keep;
@@ -1563,6 +1578,7 @@
                 return true;
             } catch (e) {
                 if (graphReloadIsStale(gen, originDom)) return false;
+                requestedPeople = null;
                 if (typeof root.prksIsAbortError === 'function' && root.prksIsAbortError(e)) return false;
                 includePeople = prevPeople;
                 filters.people = prevPeople;
@@ -1575,7 +1591,16 @@
             }
         }
 
-        async function start() {
+        function start() {
+            initialLoad = startOnce();
+            const settled = function () {
+                initialLoad = null;
+            };
+            initialLoad.then(settled, settled);
+            return initialLoad;
+        }
+
+        async function startOnce() {
             if (destroyed) return;
             const focus = String(options.focus || '');
             includePeople = peopleRequiredForFocus(focus);
@@ -1600,6 +1625,7 @@
                 return;
             }
             const gen = (reloadGeneration += 1);
+            requestedPeople = null;
             const originHost = container;
             bindShell(container);
             syncPeopleCheckbox();

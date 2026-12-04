@@ -131,9 +131,13 @@ function fakeCytoscape(opts) {
             return fakeCollection([]);
         },
         getElementById: function (id) {
-            const hit = nodes.find((n) => n.data.id === id);
+            const hit = nodes.find((n) => n.data.id === id) || edges.find((e) => e.data.id === id);
             if (!hit) return fakeCollection([]);
-            return fakeCollection([{ id: id }]);
+            const found = fakeCollection([{ id: id }]);
+            found.select = function () {
+                cy._selected = id;
+            };
+            return found;
         },
         animate: function () {},
         fit: function () {},
@@ -755,6 +759,101 @@ function makeCtx(tabId) {
     const leaveResult = await leavePending;
     assertEq(rows, 'stale reload after leave returns false', leaveResult, false);
     assertEq(rows, 'stale reload does not replace left page', leaveHost.innerHTML, 'WORKS PAGE');
+
+    async function untilHeld(list, count) {
+        for (let i = 0; i < 20 && list.length < count; i++) await Promise.resolve();
+    }
+
+    for (const refreshFails of [false, true]) {
+        const earlyHost = makeGraphHost();
+        const earlyHeld = [];
+        fetchImpl = function () {
+            return new Promise(function (resolve, reject) {
+                earlyHeld.push({ resolve: resolve, reject: reject });
+            });
+        };
+        const label = refreshFails ? 'failed refresh' : 'refresh';
+        const earlyStart = g.renderResearchGraph(earlyHost, { focus: 'concept:C-1' });
+        const earlyRefresh = g.reloadGraph();
+        assertEq(rows, label + ' waits for the first snapshot', earlyHeld.length, 1);
+        earlyHeld[0].resolve(fixture);
+        await earlyStart;
+        await untilHeld(earlyHeld, 2);
+        assertEq(rows, label + ' reads after the first snapshot', earlyHeld.length, 2);
+        if (refreshFails) earlyHeld[1].reject(new Error('network'));
+        else earlyHeld[1].resolve(fixture);
+        assertEq(rows, label + ' result', await earlyRefresh, !refreshFails);
+        const earlyCy = fakeElements[fakeElements.length - 1];
+        assertEq(rows, label + ' leaves a mounted graph', earlyCy.destroyed, false);
+        assertEq(rows, label + ' keeps the route focus', g.getSelectedGraphNodeId(), 'concept:C-1');
+        g.destroyResearchGraph(earlyHost);
+    }
+
+    const edgeId = 'argument_position:argument:A-1>position:P-1';
+    for (const edgeKept of [true, false]) {
+        const edgeHost = makeGraphHost();
+        fetchImpl = async function () {
+            return fixture;
+        };
+        await g.renderResearchGraph(edgeHost, {});
+        g.selectGraphEdge(edgeId);
+        fetchImpl = async function () {
+            if (edgeKept) return fixture;
+            return Object.assign({}, fixture, {
+                edges: fixture.edges.filter(function (e) { return e.id !== edgeId; }),
+            });
+        };
+        assertEq(rows, 'edge refresh ' + edgeKept + ' paints', await g.reloadGraph(), true);
+        const edgeCy = fakeElements[fakeElements.length - 1];
+        assertEq(rows, 'edge refresh ' + edgeKept + ' keeps the edge only when present', g.getSelectedGraphEdgeId(), edgeKept ? edgeId : '');
+        assertEq(rows, 'edge refresh ' + edgeKept + ' selects it on the new canvas', edgeCy._selected || '', edgeKept ? edgeId : '');
+        g.destroyResearchGraph(edgeHost);
+    }
+
+    for (const next of ['work:W-1', '']) {
+        const choiceHost = makeGraphHost();
+        fetchImpl = async function () {
+            return fixture;
+        };
+        await g.renderResearchGraph(choiceHost, { focus: 'concept:C-1' });
+        let releaseChoice;
+        fetchImpl = function () {
+            return new Promise(function (resolve) {
+                releaseChoice = resolve;
+            });
+        };
+        const choiceRefresh = g.reloadGraph();
+        if (next) g.selectGraphNode(next);
+        else g.clearGraphSelection();
+        releaseChoice(fixture);
+        assertEq(rows, 'refresh after choosing "' + next + '" paints', await choiceRefresh, true);
+        assertEq(rows, 'refresh keeps the choice "' + next + '" made during the read', g.getSelectedGraphNodeId(), next);
+        g.destroyResearchGraph(choiceHost);
+    }
+
+    for (const toggle of [true, false]) {
+        const refusalHost = makeGraphHost();
+        fetchImpl = async function () {
+            return fixture;
+        };
+        await g.renderResearchGraph(refusalHost, {});
+        if (!toggle) await g.reloadGraph(true);
+        const held = [];
+        fetchImpl = function (opts) {
+            return new Promise(function (resolve) {
+                held.push({ opts: opts || {}, resolve: resolve });
+            });
+        };
+        const userPending = g.reloadGraph(toggle);
+        const refreshPending = g.reloadGraph();
+        assertEq(rows, 'refresh during people ' + toggle + ' keeps the requested filter', held[1].opts.people, toggle);
+        held[0].resolve(fixture);
+        held[1].resolve(fixture);
+        assertEq(rows, 'people ' + toggle + ' reload gives way to the refresh', await userPending, false);
+        assertEq(rows, 'refresh during people ' + toggle + ' paints', await refreshPending, true);
+        assertEq(rows, 'checkbox keeps people ' + toggle + ' after the refresh', refusalHost._peopleBox.checked, toggle);
+        g.destroyResearchGraph(refusalHost);
+    }
 
     const raceHost = makeGraphHost();
     fetchImpl = async function () {

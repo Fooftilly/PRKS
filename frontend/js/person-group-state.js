@@ -41,13 +41,20 @@
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
     }
 
+    function refusedRename(op) {
+        const rule = root.prksRefusedRename ||
+            (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+                ? require('./local-store.js').prksRefusedRename : null);
+        return !!rule && rule(op);
+    }
+
     function unsettled(operations, operation, groupId) {
         return (operations || []).filter(op => op &&
             op.entity_type === 'person-group' &&
             (Array.isArray(operation) ? operation.indexOf(op.operation) !== -1
                 : op.operation === operation) &&
             (groupId == null || op.entity_id === groupId) &&
-            op.status !== 'acknowledged');
+            op.status !== 'acknowledged' && !refusedRename(op));
     }
 
     /* ---- construction ---- */
