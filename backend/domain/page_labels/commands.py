@@ -14,6 +14,7 @@ bytes (:mod:`.materialize`). The answer never waits for that write.
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any, Optional
 
 from backend.db.database import Database
@@ -67,7 +68,12 @@ def _native(storage: StorageBackend, asset: store.Asset) -> Optional[Native]:
 
 
 def _document_version(asset: store.Asset) -> str:
-    return asset.ingest_sha256[:16]
+    """Names one upload into the Asset.
+
+    Made from the upload's object, which no later upload reuses: the same
+    bytes uploaded again are another document, with its own mapping.
+    """
+    return hashlib.sha256(f"{asset.asset_id}:{asset.pristine_locator}".encode()).hexdigest()[:16]
 
 
 def _seen_with_native(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
@@ -153,7 +159,7 @@ def save(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: st
             raise NotFound(NO_PDF)
         held = store.read_labels(scope, now.asset_id)
         if (now.asset_id != asset.asset_id or now.ingest_sha256 != asset.ingest_sha256
-                or base != (0 if held is None else held.revision)):
+                or _document_version(now) != document or base != (0 if held is None else held.revision)):
             raise Stale(STALE)
         if held is None or not held.native_current(now):
             if native is None:

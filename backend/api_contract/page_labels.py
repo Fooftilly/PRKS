@@ -39,7 +39,7 @@ class PageLabels(BaseModel):
     revision: int = Field(description="Send it back as ``base_revision``.")
     document_version: str = Field(
         pattern="^[0-9a-f]{16}$",
-        description="Names the uploaded file. Send it back as ``base_document_version``.")
+        description="Names one upload of the file. Send it back as ``base_document_version``.")
     source: Literal["custom", "pdf", "none"] = Field(
         description="``custom``: the user's mapping. ``pdf``: the labels of the uploaded file. "
                     "``none``: the file has none.")

@@ -17624,7 +17624,7 @@
             "type": "integer"
           },
           "document_version": {
-            "description": "Names the uploaded file. Send it back as ``base_document_version``.",
+            "description": "Names one upload of the file. Send it back as ``base_document_version``.",
             "pattern": "^[0-9a-f]{16}$",
             "title": "Document Version",
             "type": "string"
