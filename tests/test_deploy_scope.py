@@ -223,7 +223,8 @@ class DecideTests(unittest.TestCase):
 
     def test_a_new_python_series_in_any_stage_is_a_migration(self):
         for old, new in (("python:3.14-slim AS builder", "python:3.15-slim AS builder"),
-                         ("python:3.14-slim\nCOPY --chown", "python:3.15-slim\nCOPY --chown")):
+                         ("python:3.14-slim\nCOPY --chown", "python:3.15-slim\nCOPY --chown"),
+                         ("python:3.14-slim\nCOPY --chown", "docker.io/library/python:3.15-slim\nCOPY --chown")):
             with self.subTest(new=new):
                 self._write("Dockerfile", DOCKERFILE.replace(old, new))
                 self.assertEqual(self._series(), "changed")
@@ -271,10 +272,17 @@ class WorkflowTests(unittest.TestCase):
         step = next(s for s in self.jobs["runtime"]["steps"] if s["name"].startswith("Upgrade a Library"))
         self.assertEqual(step["if"], "github.event_name == 'pull_request'")
         script = step["run"]
-        self.assertIn('python3 -I scripts/ci/deploy_scope.py --base "$BASE" --python-series', script)
-        self.assertIn('if [[ "$series" == "same" ]]; then', script)
-        self.assertIn("bash scripts/release/upgrade_check.sh prks-ci-base:latest prks-ci-runtime-smoke:latest",
-                      script)
+        lines = [line.strip() for line in script.splitlines()]
+        order = [
+            'git worktree add --quiet --detach "$base_tree" "$BASE"',
+            'series="$(python3 -I "$base_tree/scripts/ci/deploy_scope.py" --base "$BASE" --python-series)"'
+            " || series=changed",
+            'git diff --quiet "$BASE" HEAD -- scripts/release/upgrade_check.sh || series=changed',
+            'if [[ "$series" == "same" ]]; then',
+            'docker build --tag prks-ci-base:latest "$base_tree"',
+            "bash scripts/release/upgrade_check.sh prks-ci-base:latest prks-ci-runtime-smoke:latest",
+        ]
+        self.assertEqual([line for line in lines if line in order], order)
         self.assertIn("scripts/release/upgrade_check.sh", deploy_scope.DEPLOYMENT_FILES)
 
     def test_the_gate_reports_after_every_outcome_and_passes_only_on_proof(self):

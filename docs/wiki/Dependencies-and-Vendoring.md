@@ -131,7 +131,9 @@ A Python version migration MUST change these pins in one pull request:
   for the new series;
 - the Python version in `README.md`, `AGENTS.md` and Getting Started.
 
-The dependency gate and its tests fail while the pins disagree.
+The dependency gate fails when a `Dockerfile` stage differs from
+`python_min_version`. `tests/test_dependency_gate.py` also fails when a
+workflow, Ruff, Pyright or lock-command pin differs.
 
 The migration MUST pass full CI on the new series. Its workflow edits make the
 E2E gate run the complete suite, and its `Dockerfile` edit runs the full

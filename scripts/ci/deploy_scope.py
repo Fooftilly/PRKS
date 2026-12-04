@@ -65,7 +65,7 @@ DEPLOYMENT_DIRS = ("docker/",)
 _UNBOUNDED = frozenset("*?[$")
 _ESCAPE_DIRECTIVE = re.compile(r"#\s*escape\s*=", re.IGNORECASE)
 _SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
-_PYTHON_FROM = re.compile(r"(?im)^\s*FROM\s+(?:--\S+\s+)*python:(\d+)\.(\d+)")
+_PYTHON_FROM = re.compile(r"(?im)^\s*FROM\s+(?:--\S+\s+)*(?:\S+/)?python:(\d+)\.(\d+)")
 
 
 def _is_plain_relative(path: str) -> bool:
