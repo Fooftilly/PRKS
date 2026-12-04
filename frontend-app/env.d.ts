@@ -120,7 +120,7 @@ interface PrksClassicGlobals {
   /** The Library's default citation style id (`/api/settings` `citation_style`). */
   __prksCitationStyle?: string
   prksLoadOfflineCacheStatus?: () => Promise<void> | void
-  prksOfflineClearCache?: () => Promise<void>
+  prksOfflineClearCache?: () => Promise<boolean>
   prksStartBackupProgress?: (signal: AbortSignal) => Promise<ReadableStreamDefaultReader<Uint8Array>>
   prksStageBackup?: (file: File) => Promise<{
     token?: string

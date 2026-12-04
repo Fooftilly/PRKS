@@ -87,10 +87,10 @@ class WorkMetadataEditorContractTests(unittest.TestCase):
         self.assertLess(date_clear.index("return"), date_clear.index("removeAttribute('aria-invalid')"))
 
     def test_conflict_continuations_stay_on_the_captured_session(self):
-        resolve = _META[_META.index("async function actionResolve"):_META.index("root.prksResolveWorkMetadataFieldConflict")]
+        resolve = _META[_META.index("async function resolveOnce"):_META.index("root.prksResolveWorkMetadataFieldConflict")]
         self.assertLess(resolve.index("const still"), resolve.index("await root.prksOfflineReconcileWorkField"))
         self.assertLess(resolve.index("prksSync.changed()"), resolve.index("if (!still()) return;"))
-        source = _SOURCE[_SOURCE.index("async function resolveSource"):_SOURCE.index("function writeInput")]
+        source = _SOURCE[_SOURCE.index("async function resolveSourceOnce"):_SOURCE.index("function writeInput")]
         self.assertLess(source.index("const still"), source.index("await root.prksSync.store.resolveConflict"))
         self.assertLess(source.index("prksSync.changed()"), source.index("state.error = null"))
         base = _SOURCE[_SOURCE.index("async function readBase"):_SOURCE.index("async function prepare")]

@@ -2879,6 +2879,14 @@ PDFs. One annotation is one revisioned aggregate under scope
 3. Disposable acknowledged snapshot — offline cache entity `work-annotations`
 4. PDF bytes — materialized artifact in Cache Storage `prks-pdf-v3:<scope>:<epoch>` only
 
+A mounted Work PDF runtime keeps two lists apart:
+
+- `annotationCache` holds acknowledged server state only. Write bases and ACK
+  patches read it. It MUST NOT hold pending intent.
+- `annotationList` is the displayed list: acknowledged state with pending
+  intent laid over. Only `renderAnnotationFallbackList` writes it. The drawer,
+  popup, jump-to, search and hints read it. A write base MUST NOT come from it.
+
 Offline mutation requires all of: usable cached PDF bytes, an acknowledged
 annotation base on this device, and a writable durable store. Connectivity
 alone must not disable editing when those hold, and must not enable it when

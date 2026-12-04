@@ -718,6 +718,18 @@
 
     async function actionResolve(ctx, state, op, apply, group) {
         if (!live(ctx, state)) return;
+        // A double-click must not resolve an already resolved conflict again.
+        if (!state.resolvingOps) state.resolvingOps = new Set();
+        if (state.resolvingOps.has(op.op_id)) return;
+        state.resolvingOps.add(op.op_id);
+        try {
+            await resolveOnce(ctx, state, op, apply, group);
+        } finally {
+            state.resolvingOps.delete(op.op_id);
+        }
+    }
+
+    async function resolveOnce(ctx, state, op, apply, group) {
         const session = ctx.ui && typeof ctx.ui.workMetaEditSession === 'number' ? ctx.ui.workMetaEditSession : 0;
         const still = () => sessionStill(ctx, state.workId, session);
         try {
@@ -740,7 +752,12 @@
                 state.observed = null;
             }
             if (!still() || !live(ctx, state)) return;
-            await root.prksSync.store.resolveConflict(op.op_id, apply);
+            try {
+                await root.prksSync.store.resolveConflict(op.op_id, apply);
+            } catch (error) {
+                // Another tab resolved it first.
+                if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
+            }
             root.prksSync.changed();
             if (!still()) return;
             if (!live(ctx, state)) return;
