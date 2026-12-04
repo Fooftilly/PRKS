@@ -99,7 +99,7 @@ function makeOwner(viewer, ackItems, state, opts) {
         mode: 'work',
         annotationMutationAllowed: true,
         annotationMutationDurable: !(opts && opts.legacy),
-        annotationCache: { items: ackItems, allItems: ackItems, rawItems: ackItems },
+        annotationCache: { items: ackItems },
         annotationState: state,
         annotationPopup: { open: true, annId: 'ann-1', epoch: 1, comment: '' },
         captureAnnotationPopupTicket: function () {

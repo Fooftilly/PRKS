@@ -2984,6 +2984,16 @@ class PdfPersistenceTests(_BrowserE2E):
             _wait_pdf_annotation_gates_idle(page)
             _wait_annotation_list_rendered(page, 0)
             self.assertEqual(page.evaluate("() => window.__prksMostListedRows"), 0)
+            # The next write takes its base from server state: the pending
+            # delete hides the row but leaves it acknowledged.
+            acknowledged = page.evaluate(
+                """() => {
+                    const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                    return ((pdf.annotationCache && pdf.annotationCache.items) || [])
+                        .map(a => String(a && a.id));
+                }"""
+            )
+            self.assertEqual(acknowledged, [ann_id])
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
@@ -3432,6 +3442,15 @@ class PdfAnnotationStaleSnapshotTests(_BrowserE2E):
         _commit_pdf_highlight(page)
         first_id = _only_viewer_annotation_id(page)
         page.wait_for_function("() => window.__prksSnapshotHeld === true", timeout=30000)
+        page.wait_for_function(
+            """(id) => {
+                const pdf = window.prksGetFocusedTabContext().getResource('pdf');
+                return ((pdf.annotationCache && pdf.annotationCache.items) || [])
+                    .some(a => a && String(a.id) === id);
+            }""",
+            arg=first_id,
+            timeout=30000,
+        )
         # A second highlight is recorded and acknowledged meanwhile.
         second_id = page.evaluate(
             """async ([workId, firstId]) => {

@@ -675,8 +675,6 @@
         });
         if (present) nextList = nextList.concat([data.annotation]);
         runtime.annotationCache = {
-            allItems: nextList,
-            rawItems: nextList,
             items: nextList,
             docId: runtime.annotationCache && runtime.annotationCache.docId,
             workId: String(runtime.workId || data.work_id || ''),

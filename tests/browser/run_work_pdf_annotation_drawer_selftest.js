@@ -71,9 +71,9 @@ function testOpenAndCloseDoNotTouchTheViewer() {
     runtime.viewer = viewer;
     runtime.viewerSetupToken = 4;
     runtime.pageSession.pageNumber = 3;
-    runtime.annotationCache = {
+    runtime.annotationList = {
         items: [{ id: 'ann-a', custom: { metadataLabels: ['Topic'] } }],
-        listPublished: true,
+        published: true,
     };
     globalThis.prksProjectPdfAnnotationDrawerItem = function (item, index) {
         return {
@@ -125,14 +125,26 @@ function testOpenAndCloseDoNotTouchTheViewer() {
     delete globalThis.prksProjectPdfAnnotationDrawerItem;
 }
 
+function testTheDrawerListsTheDisplayedListOnly() {
+    const runtime = createWorkPdfRuntime({ workId: 'work-a' });
+    runtime.annotationCache = { items: [{ id: 'ann-a' }], docId: 'DB', workId: 'work-a' };
+    runtime.annotationList = { items: [], published: true };
+    assert('open', runtime.openAnnotationDrawer());
+    const read = runtime.readAnnotationDrawer();
+    assertEq('a pending delete hides the acknowledged row', read.items.length, 0);
+    assertEq('status counts the displayed list', read.status, '0 annotations');
+    assertEq('acknowledged row kept', runtime.annotationCache.items[0].id, 'ann-a');
+    runtime.destroy();
+}
+
 function testStaleEpochAndReplacedViewer() {
     const runtime = createWorkPdfRuntime({ workId: 'work-a' });
     const viewer = viewerStub('v1');
     runtime.viewer = viewer;
     runtime.viewerSetupToken = 2;
-    runtime.annotationCache = {
+    runtime.annotationList = {
         items: [{ id: 'ann-a' }],
-        listPublished: true,
+        published: true,
     };
     assertEq('unpublished fallback id', runtime.readAnnotationDrawer().items.length, 0);
     runtime.openAnnotationDrawer();
@@ -173,8 +185,8 @@ function testMainAndSecondarySessionsStayApart() {
     sidePdf.viewer = viewerStub('side');
     mainPdf.viewerSetupToken = 1;
     sidePdf.viewerSetupToken = 1;
-    mainPdf.annotationCache = { items: [{ id: 'A' }], listPublished: true };
-    sidePdf.annotationCache = { items: [{ id: 'B' }], listPublished: true };
+    mainPdf.annotationList = { items: [{ id: 'A' }], published: true };
+    sidePdf.annotationList = { items: [{ id: 'B' }], published: true };
     main.registerResource(main.resourceTicket(), { kind: 'pdf', value: mainPdf, suspendable: true, dispose: function () { mainPdf.destroy(); } });
     side.registerResource(side.resourceTicket(), { kind: 'pdf', value: sidePdf, suspendable: true, dispose: function () { sidePdf.destroy(); } });
     mainPdf.openAnnotationDrawer();
@@ -256,7 +268,7 @@ function testPinResizePreservesViewerIdentity() {
     runtime.viewer = viewer;
     runtime.viewerSetupToken = 7;
     runtime.pageSession.pageNumber = 4;
-    runtime.annotationCache = { items: [{ id: 'ann-a' }], listPublished: true };
+    runtime.annotationList = { items: [{ id: 'ann-a' }], published: true };
     runtime.syncState = { pendingChanges: true, inFlight: false, lastError: '' };
     runtime.annotationMutationDurable = true;
     runtime.openAnnotationDrawer();
@@ -294,7 +306,7 @@ function testPinResizePreservesViewerIdentity() {
     assertEq('token held', runtime.viewerSetupToken, 7);
     assertEq('page held', runtime.pageSession.pageNumber, 4);
     assertEq('selection held', runtime.readAnnotationDrawer().selectedId, 'ann-a');
-    assertEq('annotation kept', runtime.annotationCache.items[0].id, 'ann-a');
+    assertEq('annotation kept', runtime.annotationList.items[0].id, 'ann-a');
     assertEq('durable flag held', runtime.annotationMutationDurable, true);
     assertEq('pending sync held', runtime.syncState.pendingChanges, true);
     assertEq('no fit width', viewer.fitWidthCalls, 0);
@@ -414,6 +426,7 @@ function testPanesStayIsolatedAcrossParkAndRouteReplacement() {
 }
 
 testOpenAndCloseDoNotTouchTheViewer();
+testTheDrawerListsTheDisplayedListOnly();
 testStaleEpochAndReplacedViewer();
 testMainAndSecondarySessionsStayApart();
 testPinResizePreservesViewerIdentity();
