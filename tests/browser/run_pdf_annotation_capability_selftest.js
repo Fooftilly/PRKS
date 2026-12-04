@@ -27,7 +27,10 @@ function installGlobals(opts) {
     globalThis.prksSync = {
         store: {
             isAvailable: async () => opts.durable !== false,
-            savePdfAnnotation: async () => ({ op_id: 'x' }),
+            savePdfAnnotation: async () => {
+                if (opts.opsAfterSave) opts.ops = opts.opsAfterSave;
+                return 'saveResult' in opts ? opts.saveResult : { op_id: 'x' };
+            },
             listOperations: async () => opts.ops || [],
         },
         changed() { opts.changedCalls = (opts.changedCalls || 0) + 1; },
@@ -190,6 +193,29 @@ async function saveWakesSyncViaChanged() {
     assert.equal(opts.changedCalls, 1);
 }
 
+async function aSaveThatChangesNothingNotifiesNobody() {
+    const pending = { op_id: 'o1', operation: 'SET_PDF_ANNOTATION', entity_type: 'work', entity_id: 'W1' };
+    const opts = { state: 'online', durable: true, changedCalls: 0, saveResult: null, ops: [pending] };
+    installGlobals(opts);
+    await globalThis.prksSavePdfAnnotationDurably(
+        'W1',
+        { annotation_id: 'a1', annotation: { id: 'a1', type: 9 } },
+        { annotation_id: 'a1', present: true, revision: 1, annotation: { id: 'a1', type: 9 } }
+    );
+    assert.equal(opts.changedCalls, 0, 'a commit echo starts no catch-up');
+
+    const cancelled = { state: 'online', durable: true, changedCalls: 0, saveResult: null,
+        ops: [Object.assign({}, pending, { op_id: 'o2', operation: 'CREATE_PDF_ANNOTATION' })],
+        opsAfterSave: [] };
+    installGlobals(cancelled);
+    await globalThis.prksSavePdfAnnotationDurably(
+        'W1',
+        { annotation_id: 'a1', present: false },
+        { annotation_id: 'a1', present: false, revision: 0, annotation: null }
+    );
+    assert.equal(cancelled.changedCalls, 1, 'a cancelled never-sent create still notifies');
+}
+
 async function unresolvedOpsHelper() {
     installGlobals({
         state: 'online',
@@ -211,6 +237,7 @@ async function unresolvedOpsHelper() {
     await offlineNeedsPdfAndBase();
     await pendingDeleteBlocks();
     await saveWakesSyncViaChanged();
+    await aSaveThatChangesNothingNotifiesNobody();
     await unresolvedOpsHelper();
     console.log(checks + ' checks passed');
 })().catch((err) => {
