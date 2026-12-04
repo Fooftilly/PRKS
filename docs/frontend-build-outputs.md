@@ -25,7 +25,8 @@ Node and npm are build tools only. A PRKS runtime, including the Docker image, n
 | `frontend/js/workspace-model.js`, `work-route-projection.js`, `search-query-codec.js`, `tab-leave.js`, `owner-resource.js`, `editor-recovery.js`, `route-model.js`, `sync-reconcile.js` | the same `frontend-app` build (`scripts/build-*.mjs`) | TypeScript entries under `frontend-app/src/` |
 | `frontend/vendor/dompurify/`, `easymde/`, `codemirror/`, `lucide/`, `citeproc/`, `swagger-ui/` | `npm run build --prefix tools/frontend-vendor` | `tools/frontend-vendor/package-lock.json` |
 | `frontend/vendor/cytoscape/` | `npm run build --prefix tools/research-graph` | `tools/research-graph/package-lock.json` |
-| `frontend/vendor/prks-pdf-viewer/` | `npm run build --prefix tools/pdf-viewer`, then `npm run guard` | `tools/pdf-viewer/package-lock.json`, `tools/pdf-viewer/src/**`, `tools/pdf-viewer/patches/**` |
+| `frontend/vendor/prks-pdf-viewer/` | `npm run build --prefix tools/pdf-viewer`, then `npm run guard --prefix tools/pdf-viewer` | `tools/pdf-viewer/package-lock.json`, `tools/pdf-viewer/src/**`, `tools/pdf-viewer/patches/**` |
+| `frontend-app/src/api/generated/openapi.ts` | `npm run openapi:types --prefix frontend-app` | `docs/api/openapi.json`, the `openapi-typescript` pin in `frontend-app/package-lock.json` |
 | `frontend/vendor/DEPENDENCY-MANIFEST.json`, the `DEPENDENCY_REVISION` line of `frontend/sw.js` | every build above, through `scripts/dependency_gate.py` | all files under `frontend/vendor/` and `frontend/vue/`, and the eight `frontend/js/` bridge files in the second row |
 
 `bash scripts/refresh_dependency_artifacts.sh <island>` runs `npm ci`, the build and the dependency gate for one island.
@@ -43,8 +44,9 @@ Node and npm are build tools only. A PRKS runtime, including the Docker image, n
 ## Checks
 
 - **Pull requests:** `Vue typecheck, test, and build` (required) runs the `frontend-app` build and fails when a committed output differs.
+- **OpenAPI types:** `Vue typecheck, test, and build` (required) also runs `npm run openapi:check --prefix frontend-app` and fails when `openapi.ts` differs.
 - **Every unit run:** `scripts/dependency_gate.py --repo` checks the vendor versions against the lockfiles, the hashes in `DEPENDENCY-MANIFEST.json` and the service worker revision.
-- **No CI job rebuilds `tools/frontend-vendor`, `tools/research-graph` or `tools/pdf-viewer`.** The dependency gate checks their recorded versions and hashes, not a rebuild. On 2026-12-03 all three islands and `frontend-app` rebuilt from their lockfiles with no change to any committed file (Node 22.23).
+- **No CI job rebuilds `tools/frontend-vendor`, `tools/research-graph` or `tools/pdf-viewer`.** The dependency gate checks their recorded versions and hashes, not a rebuild. On 2026-12-03 all three islands and `frontend-app` rebuilt from their lockfiles with no change to any committed file with Node 22.23. That Node is outside the `frontend-app` `engines` range (`>=24.15.0 <25`), so it is not evidence for the supported toolchain.
 
 ## Release-only outputs
 
