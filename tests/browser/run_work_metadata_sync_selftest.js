@@ -1089,6 +1089,49 @@ async function abstractAcknowledgement() {
     delete globalThis.prksSync;
 }
 
+/* A metadata state cached in an older shape (revision-only entries for the
+ * byte-limited fields) must not hold the queue: the ACK drops it and the
+ * operations behind it still drain. */
+async function anOldStateShapeDoesNotBlockTheQueue() {
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:old-shape', indexedDB: factory, uuid });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:old-shape', indexedDB: factory }));
+    globalThis.prksSync = { store };
+    const old = base();
+    globalThis.PRKS_BYTE_LIMITED_WORK_FIELDS.forEach(field => { old[field] = { revision: 0 }; });
+    await cache.putEntity('work-metadata-state', 'W-O', { work_id: 'W-O', fields: old });
+    assert.equal(globalThis.prksIsWorkMetadataStateShape(
+        (await cache.getEntity('work-metadata-state', 'W-O')).value, 'W-O'), false,
+        'the older shape no longer validates');
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+
+    const ops = (await store.saveWorkMetadataFields('W-O', { doi: '10.1/x' }, resolved(base())))
+        .concat(await store.saveWorkMetadataFields('W-O', { abstract: 'Text' }, resolved(base())));
+    let revision = 0;
+    const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true,
+        request: async (_url, init) => {
+            const body = JSON.parse(init.body);
+            return { ok: true, status: 200, json: async () => ({
+                code: 'ACKNOWLEDGED', work_id: 'W-O', field: body.payload.field,
+                ...(globalThis.PRKS_BYTE_LIMITED_WORK_FIELDS.has(body.payload.field)
+                    ? { value_omitted: true } : { value: body.payload.value }),
+                server_revision: ++revision, changed: true }) };
+        },
+        handlers: { SET_WORK_METADATA_FIELD: Object.assign({}, globalThis.prksWorkMetadataSyncHandler, {
+            reconcile: (data, op) => offline.reconcileWorkField(
+                globalThis.prksEffectiveMetadataAck(data, op), opNow()),
+        }) } });
+    await runtime.wake(); await settle(); runtime.stop();
+
+    for (const op of ops) {
+        assert.equal(await store.getOperation(op.op_id), null, 'each operation retires');
+    }
+    assert.equal(await cache.getEntity('work-metadata-state', 'W-O'), null,
+        'the older-shape state is dropped, not kept');
+    delete globalThis.prksSync;
+}
+
 /* ---- PHASE L/M/N: acknowledgement reaches the projection too ---- */
 async function projectionReconciliation() {
     const factory = createFakeIndexedDBFactory();
@@ -2636,6 +2679,7 @@ async function main() {
     await hydration();
     await abstracts();
     await abstractAcknowledgement();
+    await anOldStateShapeDoesNotBlockTheQueue();
     await highFanOut();
     statusMembership();
     authorTextComposition();

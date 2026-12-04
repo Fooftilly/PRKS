@@ -1847,7 +1847,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A Work's synchronized field revisions */
+        /** A Work's small synchronized fields */
         get: operations["getWorkMetadataState"];
         put?: never;
         post?: never;
@@ -6840,7 +6840,7 @@ export interface components {
             volume: components["schemas"]["MetadataFieldValue"];
             year: components["schemas"]["MetadataFieldValue"];
         };
-        /** @description ``GET /api/works/:id/metadata-state``: each synchronized field's revision. */
+        /** @description ``GET /api/works/:id/metadata-state``: each small synchronized field's value and revision. */
         WorkMetadataState: {
             fields: components["schemas"]["WorkMetadataFields"];
             /** Work Id */
@@ -13780,7 +13780,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Each synchronized field's revision, with the value of the small ones. */
+            /** @description Each synchronized field's value and revision, except the byte-limited ones: the Work detail carries those. */
             200: {
                 headers: {
                     /** @description Opaque representation token for conditional GETs. */

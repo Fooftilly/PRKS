@@ -86,7 +86,11 @@
     function detailFromOp(op) {
         const row = catalogRowFromOp(op);
         if (!row) return null;
-        return Object.assign({}, row, { works: [], groups: row.groups || [] });
+        const revisions = typeof root.prksNewPersonFieldRevisions === 'function'
+            ? root.prksNewPersonFieldRevisions() : null;
+        return Object.assign({}, row, {
+            works: [], groups: row.groups || [], field_revisions: revisions,
+        });
     }
 
     async function createPersonDurably(fields) {

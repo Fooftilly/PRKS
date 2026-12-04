@@ -451,6 +451,9 @@ async function aPendingCreationIsTheBaseForItsOwnEdits() {
     assert.equal(base.last_name.revision, 0, 'at revision 0 -- known, not assumed');
 
     const shown = globalThis.prksPendingPersonDetail(created);
+    const revisions = globalThis.prksPersonFieldRevisions(shown);
+    assert.ok(revisions, 'a pending detail carries the revisions a Person detail needs');
+    assert.ok(Object.values(revisions).every(r => r === 0), 'all at revision 0');
     assert.deepEqual(await saveEditor(store, personId, shown, shown), {},
         'the creation form and the editor agree, so reopening changes nothing');
 

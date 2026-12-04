@@ -790,11 +790,16 @@
             });
             const snapshots = await Promise.all(kinds.map(kind => store.getEntity(kind, id)));
             const work = snapshots[0] && snapshots[0].value;
-            const state = snapshots[1] && snapshots[1].value;
+            let state = snapshots[1] && snapshots[1].value;
             const onDetail = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(result.field);
+            /* A state the validator rejects (an older cached shape) can never
+             * take this ACK; keeping it would block the queue forever. */
+            if (state && typeof root.prksIsWorkMetadataStateShape === 'function' &&
+                !root.prksIsWorkMetadataStateShape(state, id)) {
+                if (!await dropStaleEntity('work-metadata-state', id)) return false;
+                state = null;
+            }
             if (state) {
-                if (typeof root.prksIsWorkMetadataStateShape === 'function' &&
-                    !root.prksIsWorkMetadataStateShape(state, id)) return false;
                 if (!onDetail) {
                     const entry = state.fields[result.field];
                     if (!entry) return false;

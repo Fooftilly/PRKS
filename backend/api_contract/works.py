@@ -273,7 +273,7 @@ class WorkMetadataFields(BaseModel):
 
 
 class WorkMetadataState(BaseModel):
-    """``GET /api/works/:id/metadata-state``: each synchronized field's revision."""
+    """``GET /api/works/:id/metadata-state``: each small synchronized field's value and revision."""
 
     model_config = _FORBID
 

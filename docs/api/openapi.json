@@ -11399,7 +11399,7 @@
       ],
       "get": {
         "operationId": "getWorkMetadataState",
-        "summary": "A Work's synchronized field revisions",
+        "summary": "A Work's small synchronized fields",
         "tags": [
           "works"
         ],
@@ -11416,7 +11416,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Each synchronized field's revision, with the value of the small ones.",
+            "description": "Each synchronized field's value and revision, except the byte-limited ones: the Work detail carries those.",
             "headers": {
               "ETag": {
                 "description": "Opaque representation token for conditional GETs.",
@@ -25564,7 +25564,7 @@
       },
       "WorkMetadataState": {
         "additionalProperties": false,
-        "description": "``GET /api/works/:id/metadata-state``: each synchronized field's revision.",
+        "description": "``GET /api/works/:id/metadata-state``: each small synchronized field's value and revision.",
         "properties": {
           "work_id": {
             "title": "Work Id",

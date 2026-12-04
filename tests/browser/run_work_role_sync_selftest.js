@@ -557,8 +557,8 @@ async function reconciliation() {
         role_type: 'Reviewer', present: true, credit_name: '', server_revision: 3 }, opNow()), false);
 }
 
-/* ---- credit promotion never splits the Person's aliases pair (#1640) ---- */
-async function aliasesPairSurvivesPromotion() {
+/* ---- credit promotion drops the cached Person (#1640) ---- */
+async function promotionDropsTheCachedPerson() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
     await cache.putEntity('person', JANE, { id: JANE, first_name: 'Jane', last_name: 'Doe', aliases: '',
         works: [], groups: [], field_revisions: globalThis.prksNewPersonFieldRevisions() });
@@ -570,11 +570,9 @@ async function aliasesPairSurvivesPromotion() {
         work_id: 'W-1', person_id: JANE, role_type: 'Author', present: true,
         credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane', last_name: 'Doe',
     }, opNow()), true);
-    const held = await cache.getEntity('person', JANE);
-    if (held) {
-        assert.deepEqual([held.value.aliases, held.value.field_revisions.aliases], ['', 0],
-            'the cached aliases keep the revision they were read at');
-    }
+    await new Promise(resolve => setTimeout(resolve, 1));
+    assert.equal(await cache.getEntity('person', JANE), null,
+        'a promotion may change the aliases, so the Person is dropped for a reread');
 }
 
 /* ---- a GET that began before the acknowledgement must lose ---- */
@@ -713,7 +711,7 @@ async function main() {
     await creationDependency();
     handlerContract();
     await reconciliation();
-    await aliasesPairSurvivesPromotion();
+    await promotionDropsTheCachedPerson();
     graphOverlay();
     await graphReconciliation();
     await staleRead();
