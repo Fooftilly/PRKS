@@ -54,6 +54,8 @@
     const SCOPE_CLIENTS_STORE = 'clients';
     const SCOPE_POINTER_KEY = 'current';
     const SCOPE_BIND_MESSAGE = 'prks-scope-bind';
+    // Sent by app.js while an updated worker stays waiting.
+    const SKIP_WAITING_MESSAGE = 'prks-skip-waiting';
     const SESSION_PATH = '/api/session';
     // How long a page's PDF request waits for that page's own binding.
     const BIND_WAIT_MS = 3000;
@@ -1193,6 +1195,14 @@
         scope.addEventListener('message', function (event) {
             const sourceId = event.source && typeof event.source.id === 'string' ? event.source.id : '';
             const data = event.data;
+            if (data && data.type === SKIP_WAITING_MESSAGE) {
+                // Chromium can keep this worker waiting after the install-time
+                // skipWaiting(): a page request that restarts the old worker
+                // during the hand-over stops it. A new request starts it again.
+                const skipped = typeof scope.skipWaiting === 'function' ? scope.skipWaiting() : null;
+                if (skipped && typeof event.waitUntil === 'function') event.waitUntil(skipped);
+                return;
+            }
             if (data && data.type === SCOPE_BIND_MESSAGE) {
                 const retired = data.retired === true;
                 const bind = liveClientIds('all').then(function (live) {
@@ -1266,6 +1276,7 @@
         olderEpochPdfCaches: olderEpochPdfCaches,
         dropOlderEpochPdfCaches: dropOlderEpochPdfCaches,
         PRKS_SW_SCOPE_BIND_MESSAGE: SCOPE_BIND_MESSAGE,
+        PRKS_SW_SKIP_WAITING_MESSAGE: SKIP_WAITING_MESSAGE,
         PRKS_SW_SCOPE_CLIENTS_STORE: SCOPE_CLIENTS_STORE,
         PRKS_SW_SCOPE_POINTER_DB_VERSION: SCOPE_POINTER_DB_VERSION,
         PRKS_SW_SHELL_STAGING_CACHE: SHELL_STAGING_CACHE,

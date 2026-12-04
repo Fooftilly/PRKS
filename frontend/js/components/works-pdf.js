@@ -1923,7 +1923,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             runtime.materializedPdfAnnotationRevision =
                 snapBody.materialized_pdf_annotation_revision;
         }
-        renderAnnotationFallbackList(saved, docId || 'DB', workId, ctx);
+        // The snapshot lacks this page's pending changes. Painting it alone
+        // would show a pending delete's row again, or drop a pending create.
+        const effective = typeof window.prksEffectiveWorkAnnotations === 'function'
+            ? window.prksEffectiveWorkAnnotations(saved, String(workId))
+            : saved;
+        renderAnnotationFallbackList(effective, docId || 'DB', workId, ctx);
         return true;
     }
 
@@ -2533,6 +2538,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return true;
     }
 
+    function materializationClaimSuperseded(claimed) {
+        return [runtime._annotationAckSetRevision, runtime._annotationSnapshotSetRevision].some(
+            function (known) { return Number.isSafeInteger(known) && known > claimed; }
+        );
+    }
+
     async function exportAndPersistPdfCopy(materializeRevision) {
         if (!stillLive()) return;
         const activeViewer = liveAnnotationViewer();
@@ -2544,6 +2555,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         if (!stillLive()) return;
         const body = { file_b64: b64 };
         if (Number.isSafeInteger(materializeRevision) && materializeRevision >= 0) {
+            // The server takes only the current revision. An ACK or snapshot
+            // that arrived during saveCopy can already prove the claim stale.
+            if (materializationClaimSuperseded(materializeRevision)) {
+                throw new Error('ANNOTATION_MATERIALIZATION_STALE');
+            }
             body.materialized_annotation_set_revision = materializeRevision;
         }
         const pdfRes = await prksRequest(`/api/works/${workId}/pdf`, {
@@ -3072,6 +3088,13 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         return queueDrainPromise;
     }
 
+    // Catch-ups still to come: a sync notice that can start one, or one that
+    // waits for the gate. Each locks the markup tools when it starts, so
+    // settle checks read this count. It stays above zero up to the gate.
+    function noteCatchUpWaiting(delta) {
+        runtime._annotationCatchUpsWaiting = (Number(runtime._annotationCatchUpsWaiting) || 0) + delta;
+    }
+
     /**
      * Materialization catch-up that survives closed tabs/reloads.
      *
@@ -3099,9 +3122,15 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             window.prksOfflineRuntimeState() === 'online';
         if (!online) return;
         // Wait out any in-flight materialization/projection gate first.
-        await prksWaitOutAnnotationMaterialization(runtime);
-        if (!stillLive()) return;
-        const startedGate = prksBeginAnnotationMaterializationGate(runtime);
+        let startedGate = false;
+        noteCatchUpWaiting(1);
+        try {
+            await prksWaitOutAnnotationMaterialization(runtime);
+            if (!stillLive()) return;
+            startedGate = prksBeginAnnotationMaterializationGate(runtime);
+        } finally {
+            noteCatchUpWaiting(-1);
+        }
         if (!startedGate) return;
         let userInputLocked = false;
         let acceptedSnapshot = false;
@@ -3832,29 +3861,34 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             if (window.prksSync && typeof window.prksSync.subscribe === 'function') {
                 stopSyncSubscribe = window.prksSync.subscribe(function (event) {
                     if (!stillLive()) return;
+                    noteCatchUpWaiting(1);
                     void (async function () {
-                        await refreshPendingPdfAnnotationsBestEffort();
-                        if (!stillLive()) return;
-                        const ack = pdfAnnotationAckForWork(event);
-                        if (ack) {
-                            applyLivePdfAnnotationAck(ack, event.op);
-                            const dirty = await unresolvedPdfAnnotationOps();
+                        try {
+                            await refreshPendingPdfAnnotationsBestEffort();
                             if (!stillLive()) return;
-                            // Every materialization — including the normal
-                            // ACK-drained path — goes through a fresh coherent
-                            // /annotations-snapshot. Never claim
-                            // pendingMaterializationRevision from an
-                            // incremental ACK alone (cache may only have
-                            // patched one annotation while the set gen jumped).
-                            if (!dirty) {
+                            const ack = pdfAnnotationAckForWork(event);
+                            if (ack) {
+                                applyLivePdfAnnotationAck(ack, event.op);
+                                const dirty = await unresolvedPdfAnnotationOps();
+                                if (!stillLive()) return;
+                                // Every materialization — including the normal
+                                // ACK-drained path — goes through a fresh coherent
+                                // /annotations-snapshot. Never claim
+                                // pendingMaterializationRevision from an
+                                // incremental ACK alone (cache may only have
+                                // patched one annotation while the set gen jumped).
+                                if (!dirty) {
+                                    void maybeCatchUpMaterialization();
+                                }
+                                renderEffectiveAnnotationFallback();
+                            } else {
+                                // Non-PDF ACK may have cleared a dependency; retry catch-up.
                                 void maybeCatchUpMaterialization();
                             }
-                            renderEffectiveAnnotationFallback();
-                        } else {
-                            // Non-PDF ACK may have cleared a dependency; retry catch-up.
-                            void maybeCatchUpMaterialization();
+                            renderSyncIndicator();
+                        } finally {
+                            noteCatchUpWaiting(-1);
                         }
-                        renderSyncIndicator();
                     })();
                 });
             }
