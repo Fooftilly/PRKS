@@ -386,22 +386,29 @@ function initPrksRefusedRenameRepaint() {
 const prksPersonChipRepaintStarted = new WeakMap();
 const prksPersonChipRepaintPainted = new WeakMap();
 
+function prksPersonChipSequences(store, ctx) {
+    if (!store.has(ctx)) store.set(ctx, new Map());
+    return store.get(ctx);
+}
+
 /* Only the chip: a route render would close an open editor and drop its leave
- * guard while it reads. */
+ * guard while it reads. Ordered per Group, since a repaint touches one chip. */
 async function prksRepaintPersonGroupChip(ctx, groupId) {
-    const sequence = (prksPersonChipRepaintStarted.get(ctx) || 0) + 1;
-    prksPersonChipRepaintStarted.set(ctx, sequence);
+    const id = String(groupId);
+    const started = prksPersonChipSequences(prksPersonChipRepaintStarted, ctx);
+    const painted = prksPersonChipSequences(prksPersonChipRepaintPainted, ctx);
+    const sequence = (started.get(id) || 0) + 1;
+    started.set(id, sequence);
     const catalogue = await prksEffectivePersonGroupCatalogue(await prksDurableOperationsOrNone());
-    if (ctx.destroyed || sequence <= (prksPersonChipRepaintPainted.get(ctx) || 0)) return;
+    if (ctx.destroyed || sequence <= (painted.get(id) || 0)) return;
     const route = ctx.lastResolvedRoute;
     const person = ctx.getEntity && ctx.getEntity('person');
     if (!route || route.name !== 'person' || !person || !Array.isArray(person.groups)) return;
-    const id = String(groupId);
     const row = catalogue.find(group => String(group && group.id) === id);
     if (!row) return;
     const name = String(row.name || '');
     if (!person.groups.some(group => String(group && group.id) === id && String(group.name || '') !== name)) return;
-    prksPersonChipRepaintPainted.set(ctx, sequence);
+    painted.set(id, sequence);
     renderPersonDetails(ctx, Object.assign({}, person, {
         groups: person.groups.map(group => String(group && group.id) === id ? Object.assign({}, group, { name: name }) : group),
     }), ctx.root);

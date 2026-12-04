@@ -230,6 +230,21 @@ async function check(operations, catalogueExpected, options = {}) {
     await older;
     assert.deepEqual(calls, ['chips Newer,Other'], 'the older read gives way');
 
+    // Another Group's newer repaint does not drop this Group's older one.
+    let releaseFirst;
+    const groupReads = [
+        new Promise(resolve => { releaseFirst = () => resolve([{ id: 'G-1', name: 'Kept' }]); }),
+        Promise.resolve([{ id: 'G-2', name: 'Kept Other' }]),
+    ];
+    refusedSandbox.prksEffectivePersonGroupCatalogue = () => groupReads.shift();
+    calls.length = 0;
+    const first = refusedSandbox.prksRepaintPersonGroupChip(person, 'G-1');
+    await refusedSandbox.prksRepaintPersonGroupChip(person, 'G-2');
+    releaseFirst();
+    await first;
+    assert.deepEqual(calls, ['chips Taken,Kept Other', 'chips Kept,Other'],
+        'each Group orders its own repaints');
+
     // Overlapping reloads: one that gives up does not stop an older one, and
     // an older read never paints over a newer one that painted.
     const reloadStart = source.indexOf('/* A reload whose reads began earlier');
