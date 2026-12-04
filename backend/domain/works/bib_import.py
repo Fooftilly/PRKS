@@ -4,8 +4,10 @@
 whose DOI or ISBN a Work of this Library already has, or an earlier entry of
 the file already has, as a duplicate. :func:`commit` reads the same file
 again and creates the chosen entries through
-``work_commands.create_without_files``: one transaction, after the duplicate
-check runs again inside it, so a refusal creates nothing.
+``work_commands.insert_without_files``: one SERIALIZABLE transaction, after
+the duplicate check runs again inside it, so a refusal creates nothing. The
+same transaction records the client's import key (``prks.work_imports``), so
+a retry after a lost answer creates nothing twice.
 
 Both need ``EDIT_LIBRARY``, as a manual edit does, and see only the acting
 Library's Works. A DOI matches case-insensitively in any spelling
@@ -16,12 +18,17 @@ or a paper shares its book's ISBN.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import uuid
 from typing import Any, LiteralString, Optional, cast
 
-from backend.db.database import Database
+from psycopg.types.json import Jsonb
+
+from backend.db.database import Database, Isolation
 from backend.domain.identity.authorization import Capability
-from backend.domain.identity.library_scope import LibraryScope, library_query
+from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.works import bib_import_parse as parse
 from backend.domain.works.identifiers import doi_key, isbn_keys
@@ -167,34 +174,78 @@ def _chosen(data: dict[str, Any], result: parse.ParseResult) -> list[parse.Parse
     return [by_number[number] for number in sorted(numbers)]
 
 
+_RECORDED: LiteralString = """
+SELECT request_sha256, created FROM prks.work_imports
+WHERE library_id = %(library_id)s AND user_id = %(user_id)s AND import_key = %(import_key)s
+"""
+_RECORD: LiteralString = """
+INSERT INTO prks.work_imports (library_id, user_id, import_key, request_sha256, created)
+VALUES (%(library_id)s, %(user_id)s, %(import_key)s, %(request_sha256)s, %(created)s)
+"""
+
+
+def _import_key(data: dict[str, Any]) -> str:
+    value = data.get("import_key")
+    try:
+        return str(uuid.UUID(value)) if isinstance(value, str) else ""
+    except ValueError:
+        return ""
+
+
+def _request_sha256(fmt: str, text: str, chosen: list[parse.ParsedEntry]) -> str:
+    request = {"format": fmt, "text": text, "entries": [entry.number for entry in chosen]}
+    return hashlib.sha256(json.dumps(request, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def commit(db: Database, ctx: RequestContext, data: Any) -> dict[str, Any]:
     """``POST /api/works/import``: create the chosen entries as Works, all or none.
 
     ``data`` is the preview's ``format`` and ``text`` with ``entries``, the
-    chosen entry numbers. An entry that failed to parse, or that matches a
-    Work of this Library or another chosen entry, refuses the whole import.
+    chosen entry numbers, and ``import_key``, a UUID the client makes for this
+    import. An entry that failed to parse, or that matches a Work of this
+    Library or another chosen entry, refuses the whole import. A request that
+    repeats an import key of this user and Library answers the first import's
+    Works and creates nothing.
     """
     from backend.domain.works import work_commands
 
     fmt, text = _request(data)
-    chosen = _chosen(data, _parsed(fmt, text))
+    body = cast(dict[str, Any], data)
+    import_key = _import_key(body)
+    if not import_key:
+        raise ImportRefused("import_key must be a UUID.", "invalid_request")
+    if ctx.user_id is None:
+        raise ImportRefused("An import needs a signed-in user.", "invalid_request")
+    chosen = _chosen(body, _parsed(fmt, text))
     in_file = {number: found["entry"] for number, found in _duplicates(chosen, {}).items()}
     if in_file:
         number = min(in_file)
         raise ImportRefused(f"Entry {number} has the same identifier as entry {in_file[number]}.",
                             "IMPORT_DUPLICATE", 409,
                             {"duplicates": [{"number": n, "entry": e} for n, e in sorted(in_file.items())]})
+    request_sha256 = _request_sha256(fmt, text, chosen)
+    key = {"user_id": ctx.user_id, "import_key": import_key}
+    works = work_commands.prepare_without_files(
+        [work_commands.new_work_fields(source_kind="pdf", **entry.fields) for entry in chosen])
 
-    def check(scope: LibraryScope) -> None:
+    def run(scope: LibraryScope) -> tuple[list[dict[str, Any]], bool]:
+        recorded = scope.execute(_RECORDED, key).fetchone()
+        if recorded is not None:
+            if recorded["request_sha256"] != request_sha256:
+                raise ImportRefused("This import key was used for another import.", "IMPORT_KEY_REUSED", 409,
+                                    {"duplicates": []})
+            return list(recorded["created"]), False
         found = _duplicates(chosen, _library_identifiers(scope))
         if found:
             raise ImportRefused(
                 "An entry matches a Work already in this Library.", "IMPORT_DUPLICATE", 409,
                 {"duplicates": [{"number": number, "work_id": hit["work"]["work_id"]}
                                 for number, hit in sorted(found.items())]})
+        ids = work_commands.insert_without_files(scope, works)
+        created = [{"number": entry.number, "work_id": work_id} for entry, work_id in zip(chosen, ids)]
+        scope.execute(_RECORD, {**key, "request_sha256": request_sha256, "created": Jsonb(created)})
+        return created, True
 
-    works = [work_commands.new_work_fields(source_kind="pdf", **entry.fields) for entry in chosen]
-    created = work_commands.create_without_files(db, ctx, works, check)
-    LOGGER.info("works_import format=%s created=%s", fmt, len(created))
-    return {"created": [{"number": entry.number, "work_id": work_id}
-                        for entry, work_id in zip(chosen, created)]}
+    created, new = library_command(db, ctx, Capability.EDIT_LIBRARY, run, isolation=Isolation.SERIALIZABLE)
+    LOGGER.info("works_import format=%s created=%s replayed=%s", fmt, len(created), not new)
+    return {"created": created}

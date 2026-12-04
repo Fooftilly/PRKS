@@ -289,3 +289,18 @@ CREATE TABLE prks.duplicate_decisions (
       ELSE low_id ~ '^AS-[0-9A-F]{32}$' AND high_id ~ '^AS-[0-9A-F]{32}$'
     END)
 );
+
+-- One citation import (BibTeX or RIS), by the client's import key. A request
+-- that repeats the key answers `created` again and creates nothing, so a
+-- client that lost the answer can retry. `request_sha256` refuses the key for
+-- a different file or choice. Work ids are not foreign keys: the answer stays
+-- the same after a Work is merged or deleted.
+CREATE TABLE prks.work_imports (
+  library_id     text NOT NULL REFERENCES prks.libraries,
+  user_id        text NOT NULL REFERENCES prks.users,
+  import_key     uuid NOT NULL,
+  request_sha256 text NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
+  created        jsonb NOT NULL CHECK (jsonb_typeof(created) = 'array'),
+  imported_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (library_id, user_id, import_key)
+);

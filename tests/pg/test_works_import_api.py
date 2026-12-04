@@ -8,6 +8,7 @@ and see only the acting Library.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from tests import acting_context as facade_context
@@ -35,8 +36,9 @@ class ImportRouteTests(ServerApiTestCase):
     def preview(self, text: str = _BIB, fmt: str = "bibtex") -> dict[str, Any]:
         return self.ok(self.send("POST", "/api/works/import-preview", {"format": fmt, "text": text}))
 
-    def commit(self, entries: list[int], text: str = _BIB, fmt: str = "bibtex") -> Any:
-        return self.send("POST", "/api/works/import", {"format": fmt, "text": text, "entries": entries})
+    def commit(self, entries: list[int], text: str = _BIB, fmt: str = "bibtex", key: str = "") -> Any:
+        return self.send("POST", "/api/works/import", {"format": fmt, "text": text, "entries": entries,
+                                                       "import_key": key or str(uuid.uuid4())})
 
     def work_count(self) -> int:
         return int(self.sql("SELECT count(*) AS n FROM prks.works")[0]["n"])
@@ -138,6 +140,61 @@ class ImportRouteTests(ServerApiTestCase):
         self.assertEqual(res.status, 500)
         self.assertEqual(self.work_count(), 0)
 
+    def test_a_retry_with_the_same_key_answers_the_first_import_and_creates_nothing(self) -> None:
+        """The first request committed and its answer was lost; the client retries with its key."""
+        key = str(uuid.uuid4())
+        text = "@misc{a, title = {No identifier}}\n@misc{b, title = {None either}}\n"
+        first = self.ok(self.commit([1, 2], text, key=key))["created"]
+        self.assertEqual(self.work_count(), 2)
+        self.assertEqual(self.ok(self.commit([2, 1], text, key=key.upper()))["created"], first)
+        self.assertEqual(self.work_count(), 2)
+        # The answer stays the first import's after its Works are gone.
+        self.ok(self.send("DELETE", f"/api/works/{first[0]['work_id']}"))
+        self.assertEqual(self.ok(self.commit([1, 2], text, key=key))["created"], first)
+        self.assertEqual(self.work_count(), 1)
+        # A new key is a new import.
+        self.assertEqual(len(self.ok(self.commit([1, 2], text))["created"]), 2)
+        self.assertEqual(self.work_count(), 3)
+
+    def test_a_key_used_for_another_file_or_choice_is_refused(self) -> None:
+        key = str(uuid.uuid4())
+        text = "@misc{a, title = {One}}\n@misc{b, title = {Two}}\n"
+        self.ok(self.commit([1], text, key=key))
+        for entries, other in (([1, 2], text), ([1], text + "@misc{c, title = {Three}}\n")):
+            with self.subTest(entries=entries, other=other):
+                self.assertEqual(self.refused(self.commit(entries, other, key=key), 409),
+                                 {"error": "This import key was used for another import.",
+                                  "code": "IMPORT_KEY_REUSED", "duplicates": []})
+        self.assertEqual(self.work_count(), 1)
+
+    def test_an_import_key_belongs_to_its_user(self) -> None:
+        key = str(uuid.uuid4())
+        text = "@misc{a, title = {One}}\n"
+        self.ok(self.commit([1], text, key=key))
+        self.user("Editor", library=self.lib, role="editor")
+        res = self.call("POST", "/api/works/import",
+                        body={"format": "bibtex", "text": text, "entries": [1], "import_key": key},
+                        cookies=self.session_cookie("Editor"), epoch=self.library_epoch())
+        self.assertEqual(len(self.ok(res)["created"]), 1)
+        self.assertEqual(self.work_count(), 2)
+        rows = self.sql("SELECT count(DISTINCT user_id) AS n FROM prks.work_imports")
+        self.assertEqual(rows[0]["n"], 2)
+
+    def test_an_import_needs_a_uuid_key(self) -> None:
+        for key in (None, "", "not-a-uuid", 7):
+            with self.subTest(key=key):
+                body = {"format": "bibtex", "text": _BIB, "entries": [1], "import_key": key}
+                self.assertEqual(self.refused(self.send("POST", "/api/works/import", body), 400),
+                                 {"error": "import_key must be a UUID.", "code": "invalid_request"})
+        self.assertEqual(self.work_count(), 0)
+
+    def test_a_refused_import_records_no_key(self) -> None:
+        self.create_work("Mine", doi="10.1000/abc")
+        key = str(uuid.uuid4())
+        self.refused(self.commit([1], key=key), 409)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.work_imports")[0]["n"], 0)
+        self.assertEqual(len(self.ok(self.commit([2], key=key))["created"]), 1)
+
     def test_bad_requests(self) -> None:
         for body, status, code in (({"format": "csv", "text": ""}, 400, "IMPORT_FORMAT"),
                                    ({"format": "ris"}, 400, "invalid_request"),
@@ -153,7 +210,8 @@ class ImportRouteTests(ServerApiTestCase):
         self.user("Reader", library=self.lib, role="reader")
         reader = self.session_cookie("Reader")
         for path, body in (("/api/works/import-preview", {"format": "bibtex", "text": _BIB}),
-                           ("/api/works/import", {"format": "bibtex", "text": _BIB, "entries": [1]})):
+                           ("/api/works/import", {"format": "bibtex", "text": _BIB, "entries": [1],
+                                                  "import_key": str(uuid.uuid4())})):
             with self.subTest(path=path):
                 res = self.call("POST", path, body=body, cookies=reader, epoch=self.library_epoch())
                 self.assertEqual(res.status, 403, res.raw)
@@ -166,7 +224,7 @@ class ImportIsolationTests(WorksFacadeTestCase):
         from backend.domain.works import bib_import
 
         mine = works_fixtures.add_work(self.db, self.ctx, self.storage, "Mine", doi="10.1000/abc")
-        request = {"format": "bibtex", "text": _BIB, "entries": [1]}
+        request = {"format": "bibtex", "text": _BIB, "entries": [1], "import_key": str(uuid.uuid4())}
         self.assertEqual(bib_import.preview(self.db, self.ctx, request)["entries"][0]["duplicate"],
                          {"work_id": mine, "title": "Mine", "identifier": "doi"})
         other = self.other_actor()
@@ -179,3 +237,37 @@ class ImportIsolationTests(WorksFacadeTestCase):
         with self.assertRaises(bib_import.ImportRefused) as caught:
             bib_import.commit(self.db, self.ctx, request)
         self.assertEqual(caught.exception.detail, {"duplicates": [{"number": 1, "work_id": mine}]})
+
+    def test_two_concurrent_requests_with_one_key_create_once(self) -> None:
+        import threading
+        from unittest import mock
+
+        from backend.domain.works import bib_import, work_commands
+
+        request = {"format": "bibtex", "text": "@misc{a, title = {One}}\n", "entries": [1],
+                   "import_key": str(uuid.uuid4())}
+        both_read = threading.Barrier(2, timeout=10)
+        real = work_commands.insert_without_files
+        calls = {"n": 0}
+
+        def insert_after_both_read(*args: Any, **kwargs: Any) -> Any:
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                both_read.wait()
+            return real(*args, **kwargs)
+
+        answers: list[Any] = []
+        ctx = self.ctx
+
+        def run() -> None:
+            answers.append(bib_import.commit(self.db, ctx, request))
+
+        with mock.patch.object(work_commands, "insert_without_files", insert_after_both_read):
+            threads = [threading.Thread(target=run) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+        self.assertEqual(len(answers), 2)
+        self.assertEqual(answers[0], answers[1])
+        self.assertEqual(len(self.sql("SELECT id FROM prks.works")), 1)

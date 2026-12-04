@@ -4831,6 +4831,68 @@
         "users_pkey": "CREATE UNIQUE INDEX users_pkey ON prks.users USING btree (id)"
       }
     },
+    "prks.work_imports": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "import_key",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "request_sha256",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "created",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "default": "now()",
+          "name": "imported_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "work_imports_created_check": "CHECK (jsonb_typeof(created) = 'array'::text)",
+        "work_imports_created_not_null": "NOT NULL created",
+        "work_imports_import_key_not_null": "NOT NULL import_key",
+        "work_imports_imported_at_not_null": "NOT NULL imported_at",
+        "work_imports_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "work_imports_library_id_not_null": "NOT NULL library_id",
+        "work_imports_pkey": "PRIMARY KEY (library_id, user_id, import_key)",
+        "work_imports_request_sha256_check": "CHECK (request_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "work_imports_request_sha256_not_null": "NOT NULL request_sha256",
+        "work_imports_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "work_imports_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "work_imports_pkey": "CREATE UNIQUE INDEX work_imports_pkey ON prks.work_imports USING btree (library_id, user_id, import_key)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "prks.work_notes": {
       "columns": [
         {
