@@ -85,6 +85,9 @@ The advisory "Dependency impact summary" job lists each changed direct pin
 `# vX.Y.Z` note) with its update type (major, minor, patch) and names every
 major as migration work, not routine maintenance. A Python base image that
 changes its major or minor series is a runtime migration, also not routine.
+A downgrade needs a compatibility review. The routine verdict covers only the
+direct pins: the job lists changed lockfiles, but does not classify their
+transitive versions.
 Only a leading version counts: a digest, Git ref or alias carries none. A pin
 without a readable version is "unknown"; the job then MUST NOT call the batch
 routine.

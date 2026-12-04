@@ -137,6 +137,10 @@ def is_workflow(path: str) -> bool:
     return re.fullmatch(r"\.github/(workflows/[^/]+|actions/.+/action)\.ya?ml", path) is not None
 
 
+def is_lockfile(path: str) -> bool:
+    return path == "requirements-lock.txt" or path == "package-lock.json" or path.endswith("/package-lock.json")
+
+
 def is_manifest(path: str) -> bool:
     return (path == "Dockerfile" or path.endswith("package.json") or is_workflow(path)
             or re.fullmatch(r"requirements(-dev)?\.txt", path) is not None)
@@ -238,21 +242,29 @@ def render(paths: set[str], changes: Sequence[tuple[str, str, str, str, str]] = 
             "Run the corresponding build and compare outputs; some dev-only "
             "updates legitimately generate identical bytes.",
         ])
+    locks = sorted(path for path in paths if is_lockfile(path))
+    if locks:
+        rows.extend(["", "**Lockfile changes (transitive versions not classified, inspect by hand):** "
+                     + ", ".join(locks) + "."])
     if changes:
         rows.extend(["", "| Manifest | Dependency | From | To | Update |", "| --- | --- | --- | --- | --- |"])
         rows.extend("| " + " | ".join(_cell(cell) for cell in change) + " |" for change in changes)
         majors = sorted({name for _, name, _, _, kind in changes if kind == "major"})
         unknown = sorted({name for _, name, _, _, kind in changes if kind == "unknown"})
+        downgrades = sorted({name for _, name, _, _, kind in changes if kind == "downgrade"})
         runtime = sorted({name for manifest, name, old, new, _ in changes if runtime_migration(manifest, name, old, new)})
         rows.append("")
         if majors:
             rows.append("**Major updates (migration work, not routine):** " + ", ".join(majors) + ".")
         if runtime:
             rows.append("**Python runtime migration (not routine):** " + ", ".join(runtime) + ".")
+        if downgrades:
+            rows.append("**Downgrades (compatibility review, not routine):** " + ", ".join(downgrades) + ".")
         if unknown:
             rows.append("**Unclassified updates (partial summary, inspect by hand):** " + ", ".join(unknown) + ".")
-        if not majors and not unknown and not runtime:
-            rows.append("No major update: routine maintenance.")
+        if not (majors or runtime or downgrades or unknown):
+            rows.append("No major update among the direct pins: routine maintenance."
+                        + (" The lockfile changes above are not covered." if locks else ""))
     rows.extend([
         "",
         f"Changed files: {len(paths)}. Required checks, review findings and "

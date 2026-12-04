@@ -183,7 +183,7 @@ class UpdateTypeTests(unittest.TestCase):
         self.assertIn("| frontend-app/package.json | vue | 3.5.0 | 4.0.0 | major |", output)
         self.assertIn("**Major updates (migration work, not routine):** vue.", output)
         routine = render({"requirements.txt"}, [("requirements.txt", "Pillow", "12.3.0", "12.3.1", "patch")])
-        self.assertIn("No major update: routine maintenance.", routine)
+        self.assertIn("No major update among the direct pins: routine maintenance.", routine)
 
     def test_unclassified_action_update_withholds_routine_verdict(self) -> None:
         old_flow = "    uses: owner/tool@0123456789abcdef0123456789abcdef01234567\n"
@@ -239,6 +239,28 @@ class UpdateTypeTests(unittest.TestCase):
                 self.assertIn(("frontend-app/package.json", "(unreadable manifest)", "?", "?", "unknown"), changes)
                 self.assertIn("**Unclassified updates", render({"frontend-app/package.json"}, changes))
 
+    def test_downgrade_of_a_current_frontend_pin_withholds_routine_verdict(self) -> None:
+        package = (ROOT / "frontend-app/package.json").read_text(encoding="utf-8")
+        current = json.loads(package)["dependencies"]["@vueuse/core"]
+        older = f"{int(current.split('.')[0]) - 1}.0.0"
+        changes = [("frontend-app/package.json", *change)
+                   for change in version_changes(pins("package.json", package),
+                                                 pins("package.json", package.replace(f'"{current}"', f'"{older}"')))]
+        self.assertEqual(changes, [("frontend-app/package.json", "@vueuse/core", current, older, "downgrade")])
+        output = render({"frontend-app/package.json"}, changes)
+        self.assertIn("**Downgrades (compatibility review, not routine):** @vueuse/core.", output)
+        self.assertNotIn("routine maintenance", output)
+
+    def test_lockfile_change_limits_routine_verdict_to_direct_pins(self) -> None:
+        direct = [("requirements.txt", "Pillow", "12.3.0", "12.3.1", "patch")]
+        paths = {"requirements.txt", "requirements-lock.txt", "tools/pdf-viewer/package-lock.json"}
+        output = render(paths, direct)
+        self.assertIn("**Lockfile changes (transitive versions not classified, inspect by hand):** "
+                      "requirements-lock.txt, tools/pdf-viewer/package-lock.json.", output)
+        self.assertIn("No major update among the direct pins: routine maintenance. "
+                      "The lockfile changes above are not covered.", output)
+        self.assertIn("**Lockfile changes", render({"frontend-app/package-lock.json"}, []))
+
     def test_python_series_change_in_the_dockerfile_is_a_runtime_migration(self) -> None:
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("FROM python:3.14-slim@sha256:", dockerfile)
@@ -253,7 +275,7 @@ class UpdateTypeTests(unittest.TestCase):
         refreshed = dockerfile.replace("python:3.14-slim@sha256:", "python:3.14-slim@sha256:0")
         digest_only = [("Dockerfile", *change)
                        for change in version_changes(pins("Dockerfile", dockerfile), pins("Dockerfile", refreshed))]
-        self.assertIn("No major update: routine maintenance.", render({"Dockerfile"}, digest_only))
+        self.assertIn("No major update among the direct pins: routine maintenance.", render({"Dockerfile"}, digest_only))
 
 
 if __name__ == "__main__":
