@@ -12742,10 +12742,12 @@ class WorkspaceDragDropTests(_BrowserE2E):
 
         # Keep holding at the edge until autoscroll has actually brought the last tab into
         # view (a handful of RAF frames is not enough by itself for a strip this long).
+        # Short of the end, the last tab still overhangs the strip, and a drop at its
+        # right edge lands on the toolbar button next to the strip.
         page.wait_for_function(
             """() => {
                 const l = document.getElementById('prks-workspace-tabs');
-                return l.scrollLeft >= l.scrollWidth - l.clientWidth - 5;
+                return l.scrollLeft >= l.scrollWidth - l.clientWidth - 1;
             }""",
             timeout=15000,
         )

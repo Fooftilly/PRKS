@@ -594,8 +594,9 @@ export function bindWorkspaceDnd(options: BindWorkspaceDndOptions): WorkspaceDnd
         if (cancelled || !isSourceData(src.data)) return
         const dragSource = src.data.source
         const snap = options.getSnapshot()
-        if (!snap) {
-          applyIntent(null, null)
+        // onDrop cancels without drop targets, so hover must not offer a target there.
+        if (!snap || location.current.dropTargets.length === 0) {
+          applyIntent(null, snap)
           return
         }
         const next = resolveIntentAtPoint(

@@ -250,6 +250,37 @@ describe('workspace-dnd adapter Pragmatic monitor lifecycle', () => {
     expect(session?.active).toBe(false)
   })
 
+  it('onDrag without dropTargets offers no target, so hover matches the cancelling drop', async () => {
+    const monitor = monitorCapture.args!
+    const src = sourcePayload('B')
+    monitor.onDragStart?.({
+      source: src as ElementDragType['payload'],
+      location: locationAt(150, 20),
+    } as never)
+    monitor.onDrag?.({
+      source: src as ElementDragType['payload'],
+      location: locationAt(20, 20),
+    } as never)
+    expect(document.getElementById('prks-drag-insertion-marker')).toBeTruthy()
+
+    const outside = locationAt(20, 20)
+    outside.current.dropTargets = []
+    monitor.onDrag?.({
+      source: src as ElementDragType['payload'],
+      location: outside,
+    } as never)
+    expect(session?.intent).toBeNull()
+    expect(document.getElementById('prks-drag-insertion-marker')).toBeNull()
+
+    monitor.onDrop?.({
+      source: src as ElementDragType['payload'],
+      location: outside,
+    } as never)
+    await Promise.resolve()
+    expect(onSessionEnd).toHaveBeenCalledWith('cancel')
+    expect(reorderTab).not.toHaveBeenCalled()
+  })
+
   it('onDrop cancels when the original drag element left even if a same-id replacement exists', async () => {
     const splitLeaf = vi.fn(() => true)
     session!.destroy()
