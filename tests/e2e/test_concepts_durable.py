@@ -312,6 +312,62 @@ class DurableConceptTests(unittest.TestCase):
             timeout=30000, message='the taken name was never refused')
         page.wait_for_function(row, arg=[child, CONCEPT_CHILD_NAME], timeout=30000)
 
+    def test_a_refused_rename_leaves_another_concepts_page_on_the_kept_name(self):
+        server, page, context = self.start()
+        child = server.ids['concept_child']
+        unvisited = server.ids['concept_unvisited']
+        self.prepare(page, child)
+        self.prepare(page, unvisited)
+        self.offline(page, context)
+        page.evaluate("async ([id, name]) => updateConcept(id, { name: name },"
+                      " { identityEdit: await prksBeginConceptAliasesEdit(id) })",
+                      [unvisited, CONCEPT_PARENT_NAME])
+        self.wait_for_family(page, 'SET_CONCEPT_IDENTITY')
+        page.evaluate("([cid, pid]) => putConceptParents(cid, [pid])", [child, unvisited])
+        self.wait_for_family(page, 'SET_CONCEPT_PARENTS')
+        self.detail(page, child)
+        link = """([id, name]) => {
+            const link = window.prksGetFocusedTabContext().root
+                .querySelector('a[href="#/concepts/' + id + '"]');
+            return !!link && link.textContent.indexOf(name) !== -1;
+        }"""
+        page.wait_for_function(link, arg=[unvisited, CONCEPT_PARENT_NAME], timeout=30000)
+
+        # Hold the push until the reconnect refresh has painted, so only the
+        # refusal itself can bring back the kept name.
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            const render = window.prksRenderTabRoute;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeld = 0;
+            window.__prksRendered = 0;
+            window.__prksRelease = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                window.__prksHeld += 1;
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+            window.prksRenderTabRoute = function () {
+                const task = render.apply(this, arguments);
+                Promise.resolve(task).finally(() => { window.__prksRendered += 1; });
+                return task;
+            };
+        }""")
+        self.reconnect(page, context)
+        page.wait_for_function('() => window.__prksHeld > 0 && window.__prksRendered > 0',
+                               timeout=30000)
+        page.wait_for_function(link, arg=[unvisited, CONCEPT_PARENT_NAME], timeout=30000)
+        page.evaluate('() => window.__prksRelease()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'CONCEPT_EXISTS'))",
+            timeout=30000, message='the taken name was never refused')
+        page.wait_for_function(link, arg=[unvisited, server.ids['concept_unvisited_name']],
+                               timeout=30000)
+
     def test_a_refused_rename_leaves_an_open_graph_on_the_kept_name(self):
         server, page, context = self.start()
         child = server.ids['concept_child']

@@ -423,8 +423,8 @@ async function prksRepaintRefusedRename(op) {
             const graph = typeof ctx.getResource === 'function' ? ctx.getResource('researchGraph') : null;
             if (graph && typeof graph.reload === 'function') void graph.reload();
         } else if (concept) {
-            if (route.name === 'concept-detail' && route.params &&
-                route.params.conceptId === op.entity_id) void prksReloadConceptDetail(ctx);
+            /* Any Concept detail can name the refused Concept as parent or child. */
+            if (route.name === 'concept-detail') void prksReloadConceptDetail(ctx);
         } else if (route.name === 'person') {
             void prksRepaintPersonGroupChip(ctx, op.entity_id);
         } else if (typeof prksRerenderPersonGroupDetail === 'function') {

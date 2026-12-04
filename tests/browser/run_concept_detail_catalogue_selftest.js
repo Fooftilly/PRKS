@@ -176,6 +176,7 @@ async function check(operations, catalogueExpected, options = {}) {
             getResource: kind => (kind === 'researchGraph'
                 ? { reload: async () => { calls.push('graph'); return true; } } : null) },
         { route: { name: 'concepts', canonicalHash: '#/concepts' } },
+        { route: { name: 'concept-detail', params: { conceptId: 'C-other' } } },
         { route: { name: 'people-groups', canonicalHash: '#/people/groups' } },
         { route: { name: 'person', canonicalHash: '#/people/P-1' },
             lastResolvedRoute: { name: 'person', canonicalHash: '#/people/P-1' },
@@ -205,8 +206,8 @@ async function check(operations, catalogueExpected, options = {}) {
     refusedSandbox.initPrksRefusedRenameRepaint();
     listener({ refused: { operation: 'SET_CONCEPT_IDENTITY', entity_id: 'C-child' } });
     for (let i = 0; i < 5; i++) await Promise.resolve();
-    assert.deepEqual(calls, ['names', 'graph', 'render #/concepts'],
-        'the overlay drops the refused name before the Graph and the index repaint');
+    assert.deepEqual(calls, ['names', 'graph', 'render #/concepts', 'detail'],
+        'the overlay drops the refused name before the Graph, the index and every Concept detail repaint');
     calls.length = 0;
     listener({ refused: { operation: 'SET_PERSON_GROUP', entity_id: 'G-1' } });
     for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -215,7 +216,7 @@ async function check(operations, catalogueExpected, options = {}) {
         'a refused Group rename reprojects People indexes, repaints only the chip on a Person, and leaves Concepts and the Graph alone');
 
     // A Person chip repaint whose read began earlier never paints over a newer one.
-    const person = mounted[3];
+    const person = mounted.find(ctx => ctx.route.name === 'person');
     let releaseOlder;
     const reads = [
         new Promise(resolve => { releaseOlder = () => resolve([{ id: 'G-1', name: 'Older' }]); }),
