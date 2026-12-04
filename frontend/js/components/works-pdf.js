@@ -1781,22 +1781,30 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                                 known_absent: knownAbsent,
                             });
                         }
-                        if (typeof window.prksReconcileViewerAnnotations === 'function' && viewer) {
-                            const effective =
-                                typeof window.prksEffectiveWorkAnnotations === 'function'
-                                    ? window.prksEffectiveWorkAnnotations(nextList, String(workId))
-                                    : nextList;
-                            await window.prksReconcileViewerAnnotations(viewer, effective, {
-                                isManaged: prksIsUserMarkupAnnotation,
-                                knownAbsent: prksKnownAbsentAnnotationSeed(runtime),
-                            });
-                        }
-                        renderAnnotationFallbackList(nextList, publishedDocId, workId, ctx);
                     }
                     await window.prksSync.store.resolveConflict(op.op_id, apply);
                     if (window.prksSync && typeof window.prksSync.changed === 'function') {
                         window.prksSync.changed();
                     }
+                    // Project only after the resolved operation leaves the
+                    // pending set, so other pending changes stay displayed.
+                    try {
+                        if (typeof window.prksRefreshPendingPdfAnnotations === 'function') {
+                            await window.prksRefreshPendingPdfAnnotations();
+                        }
+                        if (!await restoreEffectiveViewerAnnotations() && stillLive()) {
+                            const ackItems =
+                                (runtime.annotationCache && runtime.annotationCache.items) || [];
+                            renderAnnotationFallbackList(
+                                typeof window.prksEffectiveWorkAnnotations === 'function'
+                                    ? window.prksEffectiveWorkAnnotations(ackItems, String(workId))
+                                    : ackItems,
+                                runtime.annotationCache && runtime.annotationCache.docId,
+                                workId,
+                                ctx
+                            );
+                        }
+                    } catch (_eProject) { /* the decision is recorded; projection is best-effort */ }
                     // Keep-server / discard may leave server materialization lagging
                     // the live canonical set — refresh gens from the server, never
                     // trust cached runtime integers alone.
