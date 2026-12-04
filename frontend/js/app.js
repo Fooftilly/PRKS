@@ -2853,6 +2853,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         baseline: ctx.ui.workMetaBaseline,
         session: ctx.ui.workMetaEditSession,
         workId: ctx.ui.workMetaDraftWorkId,
+        detailBase: ctx.ui.workMetaDetailBase,
     } : null;
     /* Concepts→Concepts (index or detail) in the same mounted TabContext keeps
      * the Vue host mounted so local search/filter state survives an accepted

@@ -375,8 +375,8 @@
             ? detailRevision(ctx, ack) : (entry ? entry.revision : null);
         if (applyFieldAck(ctx, ack, op, held) === 'superseded') return;
         if (entry) {
-            state.observed.fields[ack.field] =
-                root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value);
+            setObservedField(ctx, state, ack.field,
+                root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value));
         }
         /* The entity write above is scoped to THIS ctx, but the panel is
          * shared: a global lookup would find whichever Work's editor is on
@@ -458,7 +458,7 @@
         if (clean && state.observed && state.observed.fields[field] && entry &&
             Number.isSafeInteger(entry.revision)) {
             state.readVersion = (state.readVersion || 0) + 1;
-            state.observed.fields[field] = entry;
+            setObservedField(ctx, state, field, entry);
         }
         void safePaint(ctx, state);
     }
@@ -505,14 +505,39 @@
         applyFieldAck(ctx, ack, op, detailRevision(ctx, ack));
     }
 
+    /* The byte-limited pairs of this edit session. They live with the
+     * session, not the panel: a remount or same-route refresh keeps the draft,
+     * so it keeps the base the draft was opened on. */
+    function sessionPin(ctx, workId) {
+        const ui = ctx.ui;
+        const pin = ui && ui.workMetaDetailBase;
+        return pin && pin.workId === workId && pin.session === ui.workMetaEditSession ? pin : null;
+    }
+
+    function openPin(ctx, workId) {
+        const opened = ctx.getEntity('work');
+        const work = opened && opened.id === workId ? opened : null;
+        const pin = { workId, session: ctx.ui ? ctx.ui.workMetaEditSession : null,
+            fields: root.prksPinWorkDetailBase({ fields: {} }, work).fields };
+        if (work && ctx.ui) ctx.ui.workMetaDetailBase = pin;
+        return pin;
+    }
+
+    function setObservedField(ctx, state, field, entry) {
+        state.observed.fields[field] = entry;
+        const pin = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field) ? sessionPin(ctx, state.workId) : null;
+        if (pin) pin.fields[field] = entry;
+    }
+
     async function prepare(ctx, state) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
-        const opened = ctx.getEntity('work');
-        const work = opened && opened.id === state.workId ? opened : null;
+        const pin = sessionPin(ctx, state.workId) || openPin(ctx, state.workId);
         try {
             const result = await root.prksReadWorkMetadataState(state.workId);
             if (!live(ctx, state) || readVersion !== state.readVersion) return;
-            state.observed = root.prksPinWorkDetailBase(result.value, work);
+            state.observed = result.value && result.value.fields
+                ? Object.assign({}, result.value, { fields: Object.assign({}, result.value.fields, pin.fields) })
+                : result.value;
         } catch (_) {
             /* A rejected read is the same generation of work as a successful
              * one. Closing and reopening Edit metadata reuses this state and

@@ -850,6 +850,35 @@ describe('work metadata ACK corrections (#1425)', () => {
     ackWindow.prksMetadataStateAckPatch = (_field, revision, value) => ({ value, revision })
   }
 
+  it("keeps a draft's byte-limited base across a remount and a same-route refresh", async () => {
+    const ctx = mount()
+    installEditorRuntime()
+    installReads()
+    const at = (title: string, revision: number) => ({ ...work(), title,
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: revision } }) as unknown as WorkRecord
+    type Base = { fields: Fields }
+    const observedTitle = () => (ctx.getResource('workMetadataEditor')?.observed as Base).fields.title
+    ctx.setEntity('work', at('Old', 1))
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    ctx.ui.workMetaDraft!.title = 'Mine'
+    ctx.setEntity('work', at('Other device', 3))
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect(observedTitle()).toEqual({ value: 'Old', revision: 1 })
+
+    const ui = ctx.ui as MetaUi & { workMetaDetailBase?: unknown }
+    const saved = { draft: ui.workMetaDraft, baseline: ui.workMetaBaseline, session: ui.workMetaEditSession,
+      workId: ui.workMetaDraftWorkId, detailBase: ui.workMetaDetailBase }
+    ctx.beginRoute({ name: 'work', params: { workId: 'work-a' } })
+    panelWindow.prksRetainWorkMetaEditAcrossRefresh(ctx, true, saved as RetainSaved)
+    ctx.setEntity('work', at('Other device', 3))
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect(ctx.ui.workMetaDraft?.title).toBe('Mine')
+    expect(observedTitle()).toEqual({ value: 'Old', revision: 1 })
+  })
+
   it('a correction displaced by a later field ACK still lands', async () => {
     const ctx = mount()
     installEditorRuntime()

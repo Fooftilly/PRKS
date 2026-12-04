@@ -563,8 +563,8 @@ supported field except the byte-limited ones, cached as entity kind
 revision is there too: `GET /api/works/:id` carries `field_revisions`, read in the
 same snapshot as the values. A value and a revision from two reads can pair an
 old value with a newer revision, and a save measured against that pair replaces
-another device's save (#1640). The editor pins each byte-limited pair when
-editing opens. A later Work read does not move it under a draft: only this
+another device's save (#1640). The editor pins each byte-limited pair once
+per edit session; a panel remount or same-route refresh keeps it. A later Work read does not move it under a draft: only this
 device's own acknowledgement, or a correction the form adopts, does. The metadata-state ETag hashes the
 representation, so a value change, a same-length replacement and a
 revision-only change all move it.

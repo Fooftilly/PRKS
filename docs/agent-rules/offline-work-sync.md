@@ -45,8 +45,8 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   `work-metadata-state`, for the small fields. A byte-limited field's revision
   is on the Work detail (`field_revisions`), beside its value. Never pair a value
   and a revision from two reads, and patch both in one write (#1640). The
-  editor pins each byte-limited pair when editing opens; only an own ACK or an
-  adopted correction moves it.
+  editor pins each byte-limited pair once per edit session, so a remount or a
+  same-route refresh keeps it; only an own ACK or an adopted correction moves it.
 - One group is one IndexedDB transaction across its changed fields. "Changed"
   is measured against what the form was SHOWING (pending value, else server
   value), not against the server base -- otherwise editing back to the server
