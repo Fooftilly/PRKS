@@ -21,7 +21,7 @@ import subprocess  # nosec B404 - runs this module's own reader, no shell
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 Rule = tuple[int, str, str, int]
 PDF_STYLES = frozenset({"D", "R", "r", "A", "a"})
@@ -30,6 +30,7 @@ PDF_STYLES = frozenset({"D", "R", "r", "A", "a"})
 TIMEOUT_SECONDS = 30.0
 
 _PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
+_RULES_NAME = "rules.json"
 _RESULT_NAME = "result.json"
 
 
@@ -101,13 +102,16 @@ def _write(source: str, target: str, rules: Sequence[Rule]) -> None:
         doc.close()
 
 
-def _run_child(args: list[str], timeout: float) -> dict[str, Any]:
+def _run_child(args: list[str], timeout: float, rules: Optional[Sequence[Rule]] = None) -> dict[str, Any]:
     """Run ``python -m backend.pdf.pdf_page_labels *args`` and return its JSON result.
 
-    The result goes through a file in a fresh scratch directory, not
-    stdout, because MuPDF writes its own messages to stdout.
+    ``rules`` and the result go through files in a fresh scratch directory,
+    the child's working directory: MuPDF writes its own messages to stdout.
     """
     with tempfile.TemporaryDirectory(prefix="prks-page-labels-") as scratch:
+        if rules is not None:
+            with open(os.path.join(scratch, _RULES_NAME), "w", encoding="utf-8") as handle:
+                json.dump([list(rule) for rule in rules], handle)
         env = dict(os.environ)
         env["PYTHONPATH"] = os.pathsep.join(p for p in (_PACKAGE_ROOT, env.get("PYTHONPATH")) if p)
         try:
@@ -149,29 +153,25 @@ def write(source: str, target: str, rules: Sequence[Rule], timeout: float = TIME
     No rules removes ``/PageLabels``. ``source`` is not modified. Raises as
     :func:`read` does; a failed write leaves no usable ``target``.
     """
-    with tempfile.TemporaryDirectory(prefix="prks-page-labels-rules-") as scratch:
-        rules_path = os.path.join(scratch, "rules.json")
-        with open(rules_path, "w", encoding="utf-8") as handle:
-            json.dump([list(rule) for rule in rules], handle)
+    try:
+        _run_child(["write", os.path.abspath(source), os.path.abspath(target)], timeout, rules)
+    except PageLabelsUnreadable:
         try:
-            _run_child(["write", os.path.abspath(source), os.path.abspath(target), rules_path], timeout)
-        except PageLabelsUnreadable:
-            try:
-                os.unlink(target)
-            except OSError:
-                pass
-            raise
+            os.unlink(target)
+        except OSError:
+            pass
+        raise
 
 
 def _child_main(argv: list[str]) -> int:
-    """``... read PDF`` or ``... write SOURCE TARGET RULES_JSON``; the result is ``_RESULT_NAME`` in the cwd."""
+    """``... read PDF`` or ``... write SOURCE TARGET``; ``_RULES_NAME`` and ``_RESULT_NAME`` are in the cwd."""
     result: dict[str, Any]
     try:
         if argv[0] == "read":
             page_count, rules = _read(argv[1])
             result = {"page_count": page_count, "rules": [list(rule) for rule in rules]}
         else:
-            with open(argv[3], encoding="utf-8") as handle:
+            with open(_RULES_NAME, encoding="utf-8") as handle:
                 rules = [(int(i), str(style), str(prefix), int(first))
                          for i, style, prefix, first in json.load(handle)]
             _write(argv[1], argv[2], rules)
