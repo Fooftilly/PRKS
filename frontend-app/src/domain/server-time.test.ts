@@ -15,7 +15,7 @@ describe('parseServerInstant', () => {
   })
 
   it('answers null for no value or an invalid one', () => {
-    for (const value of [null, undefined, '', 'not a date', '2026-13-45 99:99:99']) {
+    for (const value of [null, undefined, '', 'not a date', '2026-13-45 99:99:99', '2026-02-30 10:00:00', '2026-10-15 24:00:00']) {
       expect(parseServerInstant(value)).toBeNull()
     }
   })

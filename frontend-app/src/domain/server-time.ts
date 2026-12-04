@@ -13,7 +13,14 @@ export function parseServerInstant(value: unknown): Date | null {
   } else {
     const text = String(value).trim()
     const zoneless = ZONELESS.exec(text)
-    date = new Date(zoneless ? `${zoneless[1]}T${zoneless[2]}Z` : text)
+    if (zoneless) {
+      date = new Date(`${zoneless[1]}T${zoneless[2]}Z`)
+      // `Date` rolls an impossible day such as 02-30 into the next month.
+      const minute = `${zoneless[1]}T${zoneless[2].slice(0, 5)}`
+      if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 16) !== minute) return null
+      return date
+    }
+    date = new Date(text)
   }
   return Number.isNaN(date.getTime()) ? null : date
 }

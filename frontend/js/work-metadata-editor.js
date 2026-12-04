@@ -752,7 +752,12 @@
                 state.observed = null;
             }
             if (!still() || !live(ctx, state)) return;
-            await root.prksSync.store.resolveConflict(op.op_id, apply);
+            try {
+                await root.prksSync.store.resolveConflict(op.op_id, apply);
+            } catch (error) {
+                // Another tab resolved it first.
+                if (!error || error.prksLocalStoreCode !== 'not_conflict') throw error;
+            }
             root.prksSync.changed();
             if (!still()) return;
             if (!live(ctx, state)) return;

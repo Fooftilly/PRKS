@@ -375,6 +375,33 @@ describe('work metadata editor lifecycle', () => {
     expect(state.errors?.identity ?? null).toBeNull()
   })
 
+  it('treats a conflict another tab already resolved as resolved', async () => {
+    const ctx = mount()
+    const state = editorState(ctx, 'workMetadataEditor')
+    state.operations = [{
+      op_id: 'op-1',
+      payload: { field: 'title', value: 'Mine' },
+      server_result: { code: 'REVISION_CONFLICT', current_value: 'Server title', current_revision: 2 },
+      status: 'conflict',
+    }]
+    let changed = 0
+    panelWindow.prksSync = {
+      changed: () => {
+        changed += 1
+      },
+      store: {
+        saveWorkMetadataFields: () => Promise.resolve(),
+        saveWorkSource: () => Promise.resolve(),
+        resolveConflict: () => Promise.reject(Object.assign(new Error('Conflict no longer available.'), {
+          prksLocalStoreCode: 'not_conflict',
+        })),
+      },
+    }
+    await panelWindow.prksResolveWorkMetadataFieldConflict('op-1', true, 'identity')
+    expect(changed).toBe(1)
+    expect(state.errors?.identity ?? null).toBeNull()
+  })
+
   it('resolves a source conflict once when its decision is clicked twice', async () => {
     const ctx = mount()
     const state = editorState(ctx, 'workSourceEditor')

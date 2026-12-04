@@ -26,12 +26,12 @@ async function clearCache(): Promise<void> {
   try {
     const cleared = await window.prksOfflineClearCache?.()
     clearStatus.value = cleared === true ? 'Offline cache cleared.' : 'Could not clear offline cache.'
-    await window.prksLoadOfflineCacheStatus?.()
   } catch {
     clearStatus.value = 'Could not clear offline cache.'
   } finally {
     clearing.value = false
   }
+  await refreshCache().catch(() => {})
 }
 </script>
 
