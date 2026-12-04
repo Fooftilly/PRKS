@@ -31,6 +31,7 @@ from backend.domain.identity.library_scope import LibraryScope, library_command,
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import portraits
 from backend.domain.people import lifecycle, merge, persons, queries
+from backend.domain.people.errors import PersonNotFoundError
 from backend.domain.entity_ids import generate, is_distributed
 from backend.media.person_image import PortraitImage, identify_cached_portrait_subtype
 from backend.storage.objects import StorageBackend, StorageObjectError
@@ -93,12 +94,15 @@ def create(db: Database, ctx: RequestContext, fields: dict[str, Any],
 
 def update_profile(db: Database, ctx: RequestContext, person_id: str, fields: dict[str, Any],
                    group_ids: Any = None) -> None:
-    """Profile fields and, when ``group_ids`` is a list, the exact group set, atomically."""
+    """Profile fields and, when ``group_ids`` is a list, the exact group set, atomically.
+
+    Raises :class:`PersonNotFoundError` when the Person does not exist.
+    """
     updates = {name: persons.canonical_field(name, value)
                for name, value in (fields or {}).items() if name in PROFILE_FIELDS}
     if group_ids is None:
-        if updates:
-            _command(db, ctx, lambda scope: persons.update_profile(scope, person_id, updates, None))
+        if not _command(db, ctx, lambda scope: persons.update_profile(scope, person_id, updates, None)):
+            raise PersonNotFoundError(person_id)
         return
     if not isinstance(group_ids, list):
         raise ValueError("group_ids must be a JSON array")
@@ -110,7 +114,7 @@ def update_profile(db: Database, ctx: RequestContext, person_id: str, fields: di
 
     def run(scope: LibraryScope) -> None:
         if not persons.update_profile(scope, person_id, updates, clean):
-            raise ValueError("Person not found.")
+            raise PersonNotFoundError(person_id)
 
     _command(db, ctx, run, serializable=True)
 

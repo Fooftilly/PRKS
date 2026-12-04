@@ -623,7 +623,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "PATCH /api/persons/{person_id}": {
         "body.group_ids": (400, "Unknown group id: PG-<id>"),
-        "path.person_id": (200, "updated"),
+        "path.person_id": (404, "Person not found."),
     },
     "PATCH /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found.")},
     "PATCH /api/positions/{position_id}": {"path.position_id": (404, "not_found")},

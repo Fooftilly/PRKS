@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { recentlyAddedDateLabel, recentlyAddedMatchesQuery } from './recently-added'
 import type { FolderRow, RecentlyAddedWork } from './types'
 
@@ -30,5 +30,18 @@ describe('recently added helpers', () => {
     expect(recentlyAddedDateLabel('')).toBe('')
     expect(recentlyAddedDateLabel('not a date')).toBe('')
     expect(recentlyAddedDateLabel('2026-09-05T10:00:00Z')).toMatch(/2026/)
+  })
+
+  it('dates a zoneless server time by its UTC instant in a non-UTC zone', () => {
+    vi.stubEnv('TZ', 'Pacific/Kiritimati')
+    try {
+      const options = { month: 'short', day: 'numeric', year: 'numeric' } as const
+      expect(recentlyAddedDateLabel('2026-09-05 23:30:00')).toBe(
+        new Date(Date.UTC(2026, 8, 5, 23, 30)).toLocaleDateString(undefined, options),
+      )
+      expect(recentlyAddedDateLabel('2026-09-05 23:30:00')).toMatch(/Sep 6, 2026/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

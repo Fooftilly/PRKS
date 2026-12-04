@@ -106,6 +106,7 @@ type LifecycleWindow = {
   prksWorkSourceOf: (work: unknown) => { source_url: string }
   prksAcknowledgedWorkSource: (data: Record<string, unknown>) => Record<string, unknown>
   prksWorkSourceIdentity: (source: { provider_id?: string; source_url?: string }) => string
+  prksWorkSourceConflictIdentity: (result: unknown) => string
   prksOfflineReadEntity: (type: string, id: string) => Promise<{ source: string; value: WorkRecord & { revision?: number; work_id?: string } }>
   prksRefreshPendingWorkSources: () => Promise<unknown[]>
   prksWorkSourceOperations: () => unknown[]
@@ -339,6 +340,209 @@ describe('work metadata editor lifecycle', () => {
     expect(ctx.getEntity('work')?.title).toBe('Alpha')
     expect(ctx.ui.workMetaDraft.title).toBe('Fresh')
     expect(state.errors.identity).toBe('new-session-error')
+  })
+
+  it('resolves a field conflict once when its decision is clicked twice', async () => {
+    const ctx = mount()
+    const state = editorState(ctx, 'workMetadataEditor')
+    state.operations = [{
+      op_id: 'op-1',
+      payload: { field: 'title', value: 'Mine' },
+      server_result: { code: 'REVISION_CONFLICT', current_value: 'Server title', current_revision: 2 },
+      status: 'conflict',
+    }]
+    let release: () => void = () => {}
+    const resolving = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let resolved = 0
+    panelWindow.prksSync = {
+      changed: () => {},
+      store: {
+        saveWorkMetadataFields: () => Promise.resolve(),
+        saveWorkSource: () => Promise.resolve(),
+        resolveConflict: () => {
+          resolved += 1
+          return resolved === 1 ? resolving : Promise.reject(new Error('already resolved'))
+        },
+      },
+    }
+    const first = panelWindow.prksResolveWorkMetadataFieldConflict('op-1', true, 'identity')
+    const second = panelWindow.prksResolveWorkMetadataFieldConflict('op-1', true, 'identity')
+    release()
+    await Promise.all([first, second])
+    expect(resolved).toBe(1)
+    expect(state.errors?.identity ?? null).toBeNull()
+  })
+
+  it('treats a conflict another tab already resolved as resolved', async () => {
+    const ctx = mount()
+    const state = editorState(ctx, 'workMetadataEditor')
+    state.operations = [{
+      op_id: 'op-1',
+      payload: { field: 'title', value: 'Mine' },
+      server_result: { code: 'REVISION_CONFLICT', current_value: 'Server title', current_revision: 2 },
+      status: 'conflict',
+    }]
+    let changed = 0
+    panelWindow.prksSync = {
+      changed: () => {
+        changed += 1
+      },
+      store: {
+        saveWorkMetadataFields: () => Promise.resolve(),
+        saveWorkSource: () => Promise.resolve(),
+        resolveConflict: () => Promise.reject(Object.assign(new Error('Conflict no longer available.'), {
+          prksLocalStoreCode: 'not_conflict',
+        })),
+      },
+    }
+    await panelWindow.prksResolveWorkMetadataFieldConflict('op-1', true, 'identity')
+    expect(changed).toBe(1)
+    expect(state.errors?.identity ?? null).toBeNull()
+  })
+
+  it('keeps a newer source base when another tab already resolved the conflict', async () => {
+    const ctx = mount()
+    const state = editorState(ctx, 'workSourceEditor') as EditorState & { acknowledged?: unknown }
+    const observed = { revision: 5, identity: 'newer' }
+    const acknowledged = { source_url: 'https://youtu.be/newer' }
+    state.observed = observed
+    state.acknowledged = acknowledged
+    state.operations = [{
+      op_id: 'src-1',
+      payload: { source: { url: 'https://youtu.be/mine' } },
+      server_result: { code: 'SOURCE_REVISION_CONFLICT', current_revision: 4, current_preview: 'https://youtu.be/old' },
+      status: 'conflict',
+    }]
+    let reads = 0
+    panelWindow.prksWorkSourceConflictIdentity = () => 'old'
+    panelWindow.prksOfflineReadEntity = async () => {
+      reads += 1
+      return { source: 'unavailable', value: null as unknown as WorkRecord }
+    }
+    panelWindow.prksRefreshPendingWorkSources = () => Promise.resolve([])
+    panelWindow.prksWorkSourceOperations = () => []
+    panelWindow.prksSync = {
+      changed: () => {},
+      store: {
+        saveWorkMetadataFields: () => Promise.resolve(),
+        saveWorkSource: () => Promise.resolve(),
+        resolveConflict: () => Promise.reject(Object.assign(new Error('Conflict no longer available.'), {
+          prksLocalStoreCode: 'not_conflict',
+        })),
+      },
+    }
+    await panelWindow.prksResolveWorkSourceConflict('src-1', true)
+    expect(reads).toBe(1)
+    expect(state.observed).toBe(observed)
+    expect(state.acknowledged).toBe(acknowledged)
+    expect(state.error).toBeNull()
+  })
+
+  it('keeps the held source base when another tab already used the server source', async () => {
+    const ctx = mount()
+    const state = editorState(ctx, 'workSourceEditor')
+    const observed = { revision: 5, identity: 'newer' }
+    state.observed = observed
+    state.operations = [{
+      op_id: 'src-1',
+      payload: { source: { url: 'https://youtu.be/mine' } },
+      server_result: { code: 'SOURCE_REVISION_CONFLICT', current_revision: 4, current_preview: 'https://youtu.be/old' },
+      status: 'conflict',
+    }]
+    panelWindow.prksOfflineMarkEntityChanged = () => {}
+    panelWindow.prksOfflineReadEntity = async () => ({ source: 'unavailable', value: null as unknown as WorkRecord })
+    panelWindow.prksRefreshPendingWorkSources = () => Promise.resolve([])
+    panelWindow.prksWorkSourceOperations = () => []
+    panelWindow.prksSync = {
+      changed: () => {},
+      store: {
+        saveWorkMetadataFields: () => Promise.resolve(),
+        saveWorkSource: () => Promise.resolve(),
+        resolveConflict: () => Promise.reject(Object.assign(new Error('Conflict no longer available.'), {
+          prksLocalStoreCode: 'not_conflict',
+        })),
+      },
+    }
+    await panelWindow.prksResolveWorkSourceConflict('src-1', false)
+    expect(state.observed).toBe(observed)
+    expect(state.error).toBeNull()
+  })
+
+  it('keeps an unsaved source draft and its base when another tab already resolved the conflict', async () => {
+    const ctx = mount()
+    if (!ctx.ui.workMetaDraft) throw new Error('draft missing')
+    ctx.ui.workMetaDraft.source_url = 'https://youtu.be/draft'
+    const state = editorState(ctx, 'workSourceEditor')
+    state.observed = { revision: 5, identity: 'newer' }
+    state.operations = [{
+      op_id: 'src-1',
+      payload: { source: { url: 'https://youtu.be/mine' } },
+      server_result: { code: 'SOURCE_REVISION_CONFLICT', current_revision: 4, current_preview: 'https://youtu.be/old' },
+      status: 'conflict',
+    }]
+    const server = {
+      work_id: 'work-a', revision: 6, source_kind: 'video', provider: 'youtube',
+      provider_id: 'server1', source_url: 'https://youtu.be/server1',
+    }
+    panelWindow.prksOfflineReadEntity = async (type: string) => (type === 'work-source-state'
+      ? { source: 'server', value: server as unknown as WorkRecord }
+      : { source: 'server', value: work() })
+    panelWindow.prksAcknowledgedWorkSource = (data) => ({ source_url: data.source_url })
+    panelWindow.prksWorkSourceOf = (value) => ({ source_url: String((value as { source_url?: string }).source_url ?? '') })
+    panelWindow.prksWorkSourceIdentity = (source) => source.source_url || ''
+    panelWindow.prksEffectiveWorkSource = (item) => item
+    panelWindow.prksRefreshPendingWorkSources = () => Promise.resolve([])
+    panelWindow.prksWorkSourceOperations = () => []
+    panelWindow.prksSync = {
+      changed: () => {},
+      store: {
+        saveWorkMetadataFields: () => Promise.resolve(),
+        saveWorkSource: () => Promise.resolve(),
+        resolveConflict: () => Promise.reject(Object.assign(new Error('Conflict no longer available.'), {
+          prksLocalStoreCode: 'not_conflict',
+        })),
+      },
+    }
+    await panelWindow.prksResolveWorkSourceConflict('src-1', true)
+    expect(ctx.ui.workMetaDraft.source_url).toBe('https://youtu.be/draft')
+    expect(state.observed).toEqual({ revision: 5, identity: 'https://youtu.be/server1' })
+    expect(state.error).toBeNull()
+  })
+
+  it('resolves a source conflict once when its decision is clicked twice', async () => {
+    const ctx = mount()
+    const state = editorState(ctx, 'workSourceEditor')
+    state.operations = [{
+      op_id: 'src-1',
+      payload: { source: { url: 'https://youtu.be/old' } },
+      server_result: { code: 'SOURCE_REVISION_CONFLICT', current_revision: 4, current_preview: 'https://youtu.be/new' },
+      status: 'conflict',
+    }]
+    let release: () => void = () => {}
+    const resolving = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let resolved = 0
+    panelWindow.prksWorkSourceConflictIdentity = () => 'server'
+    panelWindow.prksSync = {
+      changed: () => {},
+      store: {
+        saveWorkMetadataFields: () => Promise.resolve(),
+        saveWorkSource: () => Promise.resolve(),
+        resolveConflict: () => {
+          resolved += 1
+          return resolved === 1 ? resolving : Promise.reject(new Error('already resolved'))
+        },
+      },
+    }
+    const first = panelWindow.prksResolveWorkSourceConflict('src-1', true)
+    const second = panelWindow.prksResolveWorkSourceConflict('src-1', true)
+    release()
+    await Promise.all([first, second])
+    expect(resolved).toBe(1)
+    expect(state.error).toBeNull()
   })
 
   it('does not let a stale source discard adopt a re-read into the next session', async () => {

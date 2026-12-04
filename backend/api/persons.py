@@ -142,6 +142,7 @@ def profile_image(req: Request) -> Response:
 
 def update(req: Request) -> Response:
     from backend.domain.people import person_commands
+    from backend.domain.people.errors import PersonNotFoundError
 
     p_id = unquote(req.params["person_id"])
     data = dict(req.data)
@@ -159,6 +160,8 @@ def update(req: Request) -> Response:
     # mutation keeps its cache" sound.
     try:
         person_commands.update_profile(*req.actor, p_id, data, group_ids)
+    except PersonNotFoundError:
+        return json_response(req, 404, {"error": "Person not found."})
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
     return json_response(req, 200, {"status": "updated"})
@@ -275,7 +278,8 @@ ROUTES = (
     route("PATCH", "/api/persons/{person_id}", update, contract=Operation(
         "updatePerson", "Change a Person's profile and, with group_ids, its groups, together", _TAG,
         {200: ok(Done, "Updated."),
-         400: error("A bad image_url or group_ids, an unknown group, a refused value, or no such Person.")},
+         400: error("A bad image_url or group_ids, an unknown group, or a refused value."),
+         404: error("No Person with that id.")},
         request=body(PersonPatch, "Left out: nothing changes.", required=False))),
     route("DELETE", "/api/persons/{person_id}", delete, contract=Operation(
         "deletePerson", "Delete a Person no role names", _TAG,
