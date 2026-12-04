@@ -945,6 +945,37 @@ describe('work metadata ACK corrections (#1425)', () => {
     expect(ctx.getEntity('work')?.title).toBe('Theirs')
   })
 
+  it('disables a field without a revision and recovers it from a fresh Work', async () => {
+    const { ctx, state } = await openEditor()
+    type Base = { fields: Fields }
+    const title = () => (ctx.getResource('workMetadataEditor')?.observed as Base).fields.title
+    const input = () => document.querySelector<HTMLInputElement>('[data-prks-work-field="title"]')
+    expect(title()).toEqual({ value: 'Alpha', revision: null })
+    await settle()
+    expect(input()?.disabled).toBe(true)
+    expect(state).toBe(ctx.getResource('workMetadataEditor'))
+    ctx.setEntity('work', { ...work(), title: 'Alpha',
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 4 } } as unknown as WorkRecord)
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    await settle()
+    expect(title()).toEqual({ value: 'Alpha', revision: 4 })
+    expect(input()?.disabled).toBe(false)
+  })
+
+  it('keeps an unknown base for a dirty draft', async () => {
+    const { ctx } = await openEditor()
+    type Base = { fields: Fields }
+    ctx.ui.workMetaDraft!.title = 'Typed'
+    ctx.setEntity('work', { ...work(), title: 'Theirs',
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 4 } } as unknown as WorkRecord)
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Alpha', revision: null })
+    expect(ctx.ui.workMetaDraft?.title).toBe('Typed')
+  })
+
   it('a correction displaced by a later field ACK still lands', async () => {
     const ctx = mount()
     installEditorRuntime()

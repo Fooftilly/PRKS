@@ -15,6 +15,7 @@
      * work. Falling back to a direct PATCH is equally out: online and offline
      * keep the same durable-first contract, always. */
     const unreadable = 'Local changes could not be read from browser storage. Bibliographic editing is temporarily unavailable.';
+    const unbasedText = 'This field is waiting for a fresh copy of this Work. Reconnect, then reopen Edit metadata.';
 
     /* Looked up at use: tests may load the core after this file. */
     function reconcileCore() {
@@ -81,6 +82,12 @@
         if (ops.length) return root.prksOfflineRuntimeState() === 'online' ? 'Waiting to sync' : 'Offline · saved locally';
         return 'All changes synced';
     }
+    /* A byte-limited field whose session pin has no revision has no base to save against. */
+    function unbased(state, field) {
+        const entry = state.observed && state.observed.fields && state.observed.fields[field];
+        return root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field) && !!entry && !Number.isSafeInteger(entry.revision);
+    }
+
     function busy(state, field) {
         return state.operations.some(o => o.payload.field === field &&
             (o.status !== 'pending' || o.attempt_count > 0));
@@ -176,11 +183,13 @@
                 const ops = state.operations.filter(op => fields.indexOf(op.payload.field) !== -1);
                 const fieldChrome = {};
                 fields.forEach(field => {
-                    const blocked = !editable || busy(state, field);
+                    const noBase = editable && unbased(state, field);
+                    const blocked = !editable || busy(state, field) || noBase;
                     fieldChrome[field] = {
                         disabled: blocked,
                         title: blocked
-                            ? (!readable ? unreadable : (state.observed ? 'This field is syncing or needs resolution.' : unavailable))
+                            ? (!readable ? unreadable : (noBase ? unbasedText
+                                : (state.observed ? 'This field is syncing or needs resolution.' : unavailable)))
                             : '',
                     };
                 });
@@ -201,10 +210,12 @@
             const section = groupSection(group);
             if (!section) continue;
             groupInputs(section).forEach(input => {
-                const blocked = !editable || busy(state, input.dataset.prksWorkField);
+                const noBase = editable && unbased(state, input.dataset.prksWorkField);
+                const blocked = !editable || busy(state, input.dataset.prksWorkField) || noBase;
                 input.disabled = blocked;
                 input.title = blocked
-                    ? (!readable ? unreadable : (state.observed ? 'This field is syncing or needs resolution.' : unavailable))
+                    ? (!readable ? unreadable : (noBase ? unbasedText
+                        : (state.observed ? 'This field is syncing or needs resolution.' : unavailable)))
                     : '';
                 /* A segmented control's field value lives on a HIDDEN input,
                  * so disabling that alone leaves the buttons the user actually
@@ -532,6 +543,30 @@
         return pin;
     }
 
+    /* A pinned field without a revision is disabled, so its draft is clean:
+     * it takes the live Work's pair, and the form shows that value. */
+    function adoptKnownBases(ctx, workId, pin) {
+        const live = ctx.getEntity('work');
+        if (!live || live.id !== workId) return;
+        const ui = ctx.ui;
+        const draft = ui && ui.workMetaDraftWorkId === workId ? ui.workMetaDraft : null;
+        const baseline = draft ? ui.workMetaBaseline : null;
+        root.PRKS_BYTE_LIMITED_WORK_FIELDS.forEach(field => {
+            const pinned = pin.fields[field];
+            const revision = root.prksWorkDetailFieldRevision(live, field);
+            if (!pinned || Number.isSafeInteger(pinned.revision) || revision === null) return;
+            if (draft && Object.prototype.hasOwnProperty.call(draft, field) &&
+                (!baseline || shownText(draft[field]) !== shownText(baseline[field]))) return;
+            const value = root.prksCanonicalWorkField(live[field]);
+            const shown = !draft || !Object.prototype.hasOwnProperty.call(draft, field) ||
+                shownText(draft[field]) === value ||
+                (typeof root.prksVueAcceptWorkMetadataField === 'function' &&
+                    root.prksVueAcceptWorkMetadataField(ctx, field, value) &&
+                    shownText(draft[field]) === value);
+            if (shown) pin.fields[field] = { revision, value };
+        });
+    }
+
     function setObservedField(ctx, state, field, entry) {
         state.observed.fields[field] = entry;
         const pin = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field) ? sessionPin(ctx, state.workId) : null;
@@ -541,6 +576,7 @@
     async function prepare(ctx, state) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
         const pin = sessionPin(ctx, state.workId) || openPin(ctx, state.workId);
+        adoptKnownBases(ctx, state.workId, pin);
         state.reading = true;
         try {
             const result = await root.prksReadWorkMetadataState(state.workId);
