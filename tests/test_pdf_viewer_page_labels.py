@@ -34,8 +34,10 @@ class PdfViewerPageLabelTests(unittest.TestCase):
 
     def test_page_box_keeps_the_pdf_position_beside_the_label(self):
         toolbar = (SRC / "toolbar.tsx").read_text(encoding="utf-8")
-        field = toolbar[toolbar.index("function PageField(") : toolbar.index("function PageLabelsButton(")]
-        self.assertIn("PDF {page} / {total || '—'}", field)
+        field = toolbar[toolbar.index("function PageField(") : toolbar.index("function PagePosition(")]
+        for part in ('<span className="prks-pdf-toolbar__page-wide">PDF </span>', "{page}",
+                     """<span className="prks-pdf-toolbar__page-wide"> / {total || '—'}</span>"""):
+            self.assertIn(part, field)
         self.assertIn("aria-label={labels ? 'Page label' : 'Page number'}", field)
         self.assertIn("resolvePageQuery(raw, labels, total)", field)
         # A duplicate label asks; an unknown one says so. Neither navigates.
@@ -45,8 +47,16 @@ class PdfViewerPageLabelTests(unittest.TestCase):
 
     def test_numbering_control_is_for_work_mode_only(self):
         toolbar = (SRC / "toolbar.tsx").read_text(encoding="utf-8")
-        self.assertIn("{work && onPageLabelsRequest ? (", toolbar)
-        self.assertIn('aria-label="Page numbering"', toolbar)
+        self.assertIn("work && onPageLabelsRequest", toolbar)
+        position = toolbar[toolbar.index("function PagePosition(") : toolbar.index("export function Toolbar(")]
+        self.assertIn('if (!onNumbering) return <span className="prks-pdf-toolbar__page-position">', position)
+        self.assertIn("aria-label={`Page numbering, ${position}`}", position)
+
+    def test_a_reader_narrower_than_the_full_position_shows_the_short_one(self):
+        styles = (SRC / "styles.css").read_text(encoding="utf-8")
+        short = styles[styles.index("@container (max-width: 860px) {") : styles.index("@container (max-width: 720px) {")]
+        self.assertIn(".prks-pdf-toolbar__page-wide {\n        display: none;", short)
+        self.assertIn(".prks-pdf-toolbar__page-total--label::before {\n        content: '#';", short)
 
     def test_handle_takes_labels_and_never_reads_them_from_the_pdf(self):
         types = (SRC / "types.ts").read_text(encoding="utf-8")

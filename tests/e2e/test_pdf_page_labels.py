@@ -39,6 +39,7 @@ def tearDownModule():
 _VIEWER = '[data-prks-role="pdf-viewer"]'
 _INPUT = ".prks-pdf-toolbar__page-input"
 _POSITION = ".prks-pdf-toolbar__page-total"
+_OPENER = "button.prks-pdf-toolbar__page-position"
 _MENU = ".prks-pdf-toolbar__page-menu"
 _DIALOG = "#page-labels-modal"
 
@@ -89,6 +90,7 @@ class PdfPageLabelTests(unittest.TestCase):
         box = viewer.locator(_INPUT)
         self._wait_box(viewer, "i", "PDF 1 / 5")
         self.assertEqual(box.get_attribute("aria-label"), "Page label")
+        self.assertEqual(viewer.locator(_POSITION).inner_text(), "PDF 1 / 5")
 
         self._type(viewer, "2")
         self._wait_box(viewer, "2", "PDF 4 / 5")
@@ -122,6 +124,36 @@ class PdfPageLabelTests(unittest.TestCase):
         self.assertEqual(pages.all_inner_texts(), [PAGE_LABELS[0], PAGE_LABELS[4]])
         self.assertEqual(pages.first.get_attribute("aria-label"), "page i, PDF page 1")
 
+    def test_a_reader_beside_the_notes_fits_its_toolbar_and_opens_page_numbering(self):
+        server, page = self._start()
+        page.set_viewport_size({"width": 1400, "height": 900})
+        for work, title in (("work_a", WORK_A_TITLE), ("work_b", WORK_B_TITLE)):
+            with self.subTest(work=work):
+                viewer = self._open_work(page, server.ids[work], title)
+                page.wait_for_function(
+                    "(root) => { const box = root.querySelector('.prks-pdf-viewer');"
+                    " return !!box && box.clientWidth > 520 && box.clientWidth <= 640; }",
+                    arg=viewer.element_handle(),
+                )
+                if work == "work_a":
+                    viewer.locator(".prks-pdf-toolbar__title").wait_for()
+                else:
+                    self._wait_box(viewer, "i", "PDF 1 / 5")
+                    viewer.locator(".prks-pdf-toolbar__page-wide").first.wait_for(state="hidden")
+                    self.assertEqual(viewer.evaluate(
+                        "(root) => getComputedStyle(root.querySelector('%s'), '::before').content" % _POSITION
+                    ), '"#"')
+                self.assertTrue(viewer.evaluate(
+                    "(root) => { const bar = root.querySelector('.prks-pdf-toolbar');"
+                    " return bar.scrollWidth <= bar.clientWidth; }"
+                ))
+                opener = viewer.locator(_OPENER)
+                opener.click()
+                page.wait_for_selector(_DIALOG + '[data-prks-dialog-ready="true"]')
+                page.keyboard.press("Escape")
+                page.locator(_DIALOG).wait_for(state="hidden")
+                page.wait_for_function("(el) => document.activeElement === el", arg=opener.element_handle())
+
     def test_editor_numbers_from_the_current_page_and_writes_the_pdf(self):
         server, page = self._start()
         work_id = server.ids["work_a"]
@@ -132,7 +164,7 @@ class PdfPageLabelTests(unittest.TestCase):
 
         self._type(viewer, "2")
         self._wait_box(viewer, "2", "2")
-        opener = viewer.locator('.prks-pdf-toolbar [aria-label="Page numbering"]')
+        opener = viewer.locator(_OPENER)
         opener.click()
         dialog = page.locator(_DIALOG)
         page.wait_for_selector(_DIALOG + '[data-prks-dialog-ready="true"]')

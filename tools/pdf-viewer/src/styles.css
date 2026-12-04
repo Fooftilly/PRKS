@@ -179,6 +179,21 @@
     text-align: left;
 }
 
+.prks-pdf-toolbar__page-position {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: inherit;
+}
+
+/* The control takes the width of its text, so a Work toolbar is as wide as a read-only one. */
+.prks-pdf-toolbar button.prks-pdf-toolbar__page-position {
+    min-width: 0;
+    padding: 0 2px;
+    margin: 0 -3px;
+    font-variant-numeric: tabular-nums;
+}
+
 .prks-pdf-toolbar__page-input[aria-invalid='true'] {
     border-color: var(--text-danger, #b91c1c);
 }
@@ -260,6 +275,21 @@
     justify-content: flex-start;
     width: 100%;
     min-height: 32px;
+}
+
+/* The full position of a labelled page needs a reader this wide beside the other controls. */
+@container (max-width: 860px) {
+    .prks-pdf-toolbar__page-wide {
+        display: none;
+    }
+
+    .prks-pdf-toolbar__page-total--label::before {
+        content: '#';
+    }
+
+    .prks-pdf-toolbar__page-input--label {
+        max-width: 4.8ch;
+    }
 }
 
 @container (max-width: 720px) {

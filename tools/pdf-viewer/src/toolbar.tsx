@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
 import { useDocumentState } from '@embedpdf/core/react';
 import { ZoomMode, useZoom } from '@embedpdf/plugin-zoom/react';
 import { useScroll } from '@embedpdf/plugin-scroll/react';
@@ -93,10 +93,12 @@ function PageField({
     page,
     total,
     onGo,
+    onNumbering,
 }: {
     page: number;
     total: number;
     onGo: (n: number) => void;
+    onNumbering?: () => void;
 }) {
     const labels = usePageLabels();
     const shown = labels ? pageLabel(labels, page).trim() : String(page);
@@ -170,7 +172,7 @@ function PageField({
         >
             <input
                 ref={inputRef}
-                className="prks-pdf-toolbar__page-input"
+                className={'prks-pdf-toolbar__page-input' + (labels ? ' prks-pdf-toolbar__page-input--label' : '')}
                 type="text"
                 inputMode={labels ? 'text' : 'numeric'}
                 autoComplete="off"
@@ -179,7 +181,11 @@ function PageField({
                 aria-label={labels ? 'Page label' : 'Page number'}
                 aria-invalid={missing ? true : undefined}
                 aria-describedby={popup ? hintId : undefined}
-                title={labels ? 'Page label. Type a label, or # and a number for a PDF page.' : 'Page number'}
+                title={
+                    labels
+                        ? `Page label${shown ? ` ${shown}` : ''}. Type a label, or # and a number for a PDF page.`
+                        : 'Page number'
+                }
                 placeholder={labels ? '–' : undefined}
                 value={editing ? draft : shown}
                 style={{ width: `${width + 0.8}ch` }}
@@ -217,20 +223,34 @@ function PageField({
                 }}
                 onKeyUp={isolate}
             />
-            {labels ? (
-                <span className="prks-pdf-toolbar__page-total" title="Position in the PDF file">
-                    PDF {page} / {total || '—'}
-                </span>
-            ) : (
-                <>
-                    <span className="prks-pdf-toolbar__page-sep" aria-hidden="true">
-                        /
+            <PagePosition
+                page={page}
+                total={total}
+                onNumbering={
+                    onNumbering &&
+                    (() => {
+                        close();
+                        onNumbering();
+                    })
+                }
+            >
+                {labels ? (
+                    <span className="prks-pdf-toolbar__page-total prks-pdf-toolbar__page-total--label">
+                        <span className="prks-pdf-toolbar__page-wide">PDF </span>
+                        {page}
+                        <span className="prks-pdf-toolbar__page-wide"> / {total || '—'}</span>
                     </span>
-                    <span className="prks-pdf-toolbar__page-total" style={{ minWidth: `${digits}ch` }}>
-                        {total || '—'}
-                    </span>
-                </>
-            )}
+                ) : (
+                    <>
+                        <span className="prks-pdf-toolbar__page-sep" aria-hidden="true">
+                            /
+                        </span>
+                        <span className="prks-pdf-toolbar__page-total" style={{ minWidth: `${digits}ch` }}>
+                            {total || '—'}
+                        </span>
+                    </>
+                )}
+            </PagePosition>
             {choices.length ? (
                 <div
                     className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu"
@@ -276,26 +296,31 @@ function PageField({
     );
 }
 
-function PageLabelsButton({
+/** The position beside the page box. In a Work it is the control that opens Page numbering. */
+function PagePosition({
     page,
     total,
-    onRequest,
+    onNumbering,
+    children,
 }: {
     page: number;
     total: number;
-    onRequest: (info: { pageNumber: number; pageCount: number }) => void;
+    onNumbering?: () => void;
+    children: ReactNode;
 }) {
+    if (!onNumbering) return <span className="prks-pdf-toolbar__page-position">{children}</span>;
+    const position = `PDF page ${page} of ${total}`;
     return (
         <button
             type="button"
-            className="prks-pdf-toolbar__page-labels"
-            title="Page numbering"
-            aria-label="Page numbering"
+            className="prks-pdf-toolbar__page-position"
+            title={`Page numbering (${position})`}
+            aria-label={`Page numbering, ${position}`}
             aria-haspopup="dialog"
             disabled={!total}
-            onClick={() => onRequest({ pageNumber: page, pageCount: total })}
+            onClick={onNumbering}
         >
-            <Icon d={ICONS.pageLabels} />
+            {children}
         </button>
     );
 }
@@ -506,7 +531,16 @@ export function Toolbar({
                 >
                     <Icon d={ICONS.prev} />
                 </button>
-                <PageField page={page} total={total} onGo={go} />
+                <PageField
+                    page={page}
+                    total={total}
+                    onGo={go}
+                    onNumbering={
+                        work && onPageLabelsRequest
+                            ? () => onPageLabelsRequest({ pageNumber: page, pageCount: total })
+                            : undefined
+                    }
+                />
                 <button
                     type="button"
                     title="Next page"
@@ -516,9 +550,6 @@ export function Toolbar({
                 >
                     <Icon d={ICONS.next} />
                 </button>
-                {work && onPageLabelsRequest ? (
-                    <PageLabelsButton page={page} total={total} onRequest={onPageLabelsRequest} />
-                ) : null}
             </div>
             <span className="prks-pdf-toolbar__sep" />
             <div className="prks-pdf-toolbar__group">

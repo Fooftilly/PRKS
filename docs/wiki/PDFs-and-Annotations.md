@@ -45,16 +45,16 @@ The Outline control in the PDF toolbar shows the PDF's bookmarks as a tree. Choo
 
 Many PDFs have a cover, a preface with Roman numbers, and a body that starts at 1. The position of a page in the file is then not the number printed on it. PRKS shows both.
 
-- The page box in the PDF toolbar shows the label of the page. The position in the file is beside it, for example `PDF 6 / 240`.
+- The page box in the PDF toolbar shows the label of the page. The position in the file is beside it, for example `PDF 6 / 240`. A narrow reader shows it as `#6`.
 - Type a label and press Enter to go to that page. Type `#` and a number to go to a position, for example `#6`.
 - If more than one page has the label, PRKS lists those pages. Choose one.
 - If no page has the label, PRKS says so and stays on the page.
 - The outline and the annotation list show the label. A copied annotation link uses the label as its page number.
 
-PRKS reads the page labels that a PDF already has. To change them, select the **Page numbering** control (`#`) after the page box.
+PRKS reads the page labels that a PDF already has. To change them, select the page position beside the page box (`/ 240`, `PDF 6 / 240` or `#6`). Its tooltip is **Page numbering**.
 
 1. Go to the page that has the printed number 1.
-2. Select **Page numbering**, then **Number from this page**.
+2. Select the page position, then **Number from this page**.
 3. Select **Save page numbering**.
 
 For other cases, add ranges. Each range starts on a PDF page and numbers each page up to the next range.
