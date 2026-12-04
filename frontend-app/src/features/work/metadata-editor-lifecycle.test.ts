@@ -917,6 +917,34 @@ describe('work metadata ACK corrections (#1425)', () => {
       .toEqual({ value: 'Mine', revision: 2 })
   })
 
+  it('lets the first read finish when a superseded ACK lands during it', async () => {
+    const ctx = mount()
+    installEditorRuntime()
+    installReads()
+    let listener: ((event: unknown) => void) | null = null
+    panelWindow.prksSync.subscribe = ((fn: (event: unknown) => void) => {
+      listener = fn
+      return () => {}
+    }) as never
+    type StateRead = { source: string; value: { work_id: string; fields: Fields } }
+    const reads: ReturnType<typeof deferred<StateRead>>[] = []
+    panelWindow.prksReadWorkMetadataState = (() => {
+      const read = deferred<StateRead>()
+      reads.push(read)
+      return read.promise
+    }) as unknown as LifecycleWindow['prksReadWorkMetadataState']
+    ctx.setEntity('work', { ...work(), title: 'Theirs',
+      field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 3 } } as unknown as WorkRecord)
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    listener!({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    expect(reads.length).toBe(1)
+    reads[0]!.resolve({ source: 'server', value: { work_id: 'work-a', fields: {} } })
+    await settle()
+    const state = ctx.getResource('workMetadataEditor')
+    expect((state?.observed as { fields: Fields }).fields.title).toEqual({ value: 'Theirs', revision: 3 })
+    expect(ctx.getEntity('work')?.title).toBe('Theirs')
+  })
+
   it('a correction displaced by a later field ACK still lands', async () => {
     const ctx = mount()
     installEditorRuntime()

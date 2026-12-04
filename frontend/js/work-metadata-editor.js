@@ -369,11 +369,12 @@
      * "Use server": it discards an unsaved edit. */
     function acceptAck(ctx, state, ack, op, replace) {
         if (!live(ctx, state) || ack.work_id !== state.workId) return;
-        state.readVersion = (state.readVersion || 0) + 1;
         const entry = state.observed && state.observed.fields[ack.field];
         const held = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field)
             ? detailRevision(ctx, ack) : (entry ? entry.revision : null);
+        /* A superseded ACK changes nothing, so a read in flight stays valid. */
         if (applyFieldAck(ctx, ack, op, held) === 'superseded') return;
+        state.readVersion = (state.readVersion || 0) + 1;
         const acknowledged = root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value);
         if (entry) {
             setObservedField(ctx, state, ack.field, acknowledged);
