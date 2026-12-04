@@ -756,6 +756,30 @@ function makeCtx(tabId) {
     assertEq(rows, 'stale reload after leave returns false', leaveResult, false);
     assertEq(rows, 'stale reload does not replace left page', leaveHost.innerHTML, 'WORKS PAGE');
 
+    for (const toggle of [true, false]) {
+        const refusalHost = makeGraphHost();
+        fetchImpl = async function () {
+            return fixture;
+        };
+        await g.renderResearchGraph(refusalHost, {});
+        if (!toggle) await g.reloadGraph(true);
+        const held = [];
+        fetchImpl = function (opts) {
+            return new Promise(function (resolve) {
+                held.push({ opts: opts || {}, resolve: resolve });
+            });
+        };
+        const userPending = g.reloadGraph(toggle);
+        const refreshPending = g.reloadGraph();
+        assertEq(rows, 'refresh during people ' + toggle + ' keeps the requested filter', held[1].opts.people, toggle);
+        held[0].resolve(fixture);
+        held[1].resolve(fixture);
+        assertEq(rows, 'people ' + toggle + ' reload gives way to the refresh', await userPending, false);
+        assertEq(rows, 'refresh during people ' + toggle + ' paints', await refreshPending, true);
+        assertEq(rows, 'checkbox keeps people ' + toggle + ' after the refresh', refusalHost._peopleBox.checked, toggle);
+        g.destroyResearchGraph(refusalHost);
+    }
+
     const raceHost = makeGraphHost();
     fetchImpl = async function () {
         return fixture;

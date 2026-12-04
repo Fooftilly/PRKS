@@ -742,6 +742,8 @@
         let pendingFocus = '';
         let boundKeyHandler = null;
         let reloadGeneration = 0;
+        /* A reload without a People choice keeps the one still in flight. */
+        let requestedPeople = null;
         let graphRouteSignal = options.signal || null;
         let destroyed = false;
         let resizeFrame = 0;
@@ -1528,7 +1530,9 @@
 
         async function reloadGraph(nextPeople) {
             if (destroyed || !liveDom) return false;
-            const wantPeople = nextPeople === undefined ? includePeople : !!nextPeople;
+            const wantPeople = nextPeople !== undefined ? !!nextPeople
+                : requestedPeople !== null ? requestedPeople : includePeople;
+            requestedPeople = wantPeople;
             const prevPeople = includePeople;
             const keep = selectedId;
             const originDom = liveDom;
@@ -1538,6 +1542,7 @@
                 const result = await loadSnapshot(wantPeople, graphRouteSignal);
                 const data = result.snapshot;
                 if (graphReloadIsStale(gen, originDom)) return false;
+                requestedPeople = null;
                 if (!ownerStillMounts()) {
                     destroy();
                     return false;
@@ -1563,6 +1568,7 @@
                 return true;
             } catch (e) {
                 if (graphReloadIsStale(gen, originDom)) return false;
+                requestedPeople = null;
                 if (typeof root.prksIsAbortError === 'function' && root.prksIsAbortError(e)) return false;
                 includePeople = prevPeople;
                 filters.people = prevPeople;
@@ -1600,6 +1606,7 @@
                 return;
             }
             const gen = (reloadGeneration += 1);
+            requestedPeople = null;
             const originHost = container;
             bindShell(container);
             syncPeopleCheckbox();
