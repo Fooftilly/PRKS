@@ -188,7 +188,7 @@ class LedgerTests(PeopleSyncTestCase):
                          [{"group_id": group_id, "revision": 1, "present": True}])
         self.assertEqual(require(role_commands.work_state(self.db, self.ctx, work_id))["scopes"],
                          [{"person_id": person_id, "role_type": "Author", "revision": 1, "present": True}])
-        self.assertEqual(require(person_commands.metadata_state(self.db, self.ctx, person_id))["fields"]["aliases"]["revision"], 1)
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, person_id))["field_revisions"]["aliases"], 1)
 
     def test_a_membership_acknowledgement_states_the_group_name(self) -> None:
         """The chip a client patches comes from the ACK, not from a cache it may lack."""
@@ -583,8 +583,8 @@ class CreateWorkRoleFilingTests(PeopleSyncTestCase):
                          {"person_id": bo, "role_type": "Editor", "credit_name": "dup"}]
         status, result = self.send(self.envelope("CREATE_WORK", work_id, create_payload(roles=roles_payload)))
         self.assertEqual(status, 200)
-        self.assertEqual((result["changed"], result["role_count"], result["aliases_revisions"]),
-                         (True, 2, {ann: 1}))
+        self.assertEqual((result["changed"], result["role_count"], "aliases_revisions" in result), (True, 2, False))
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, ann))["field_revisions"]["aliases"], 1)
         self.assertEqual([(row["id"], row["role_type"], row["order_index"])
                           for row in library_query(self.db, self.ctx, lambda scope: roles.work_roles(scope, work_id))],
                          [(bo, "Editor", 0), (ann, "Author", 1)])
@@ -665,7 +665,7 @@ class WorkRoleSyncTests(PeopleSyncTestCase):
         return next(work for work in work_commands.catalog(self.db, self.ctx) if work["id"] == self.work)
 
     def aliases_revision(self, person: Optional[str] = None) -> int:
-        return require(person_commands.metadata_state(self.db, self.ctx, person or self.jane))["fields"]["aliases"]["revision"]
+        return require(person_commands.detail(self.db, self.ctx, person or self.jane))["field_revisions"]["aliases"]
 
     def test_the_revision_outlives_the_relationship(self) -> None:
         self.link(True)
@@ -744,8 +744,8 @@ class WorkRoleSyncTests(PeopleSyncTestCase):
 
     def test_a_credit_override_is_the_links_state_and_its_alias(self) -> None:
         status, result = self.link(True, credit="Mark Twain")
-        self.assertEqual((status, result["credit_name"], result["aliases_revision"], result["server_revision"]),
-                         (200, "Mark Twain", 1, 1))
+        self.assertEqual((status, result["credit_name"], result["server_revision"]), (200, "Mark Twain", 1))
+        self.assertEqual(self.aliases_revision(), 1)
         self.assertEqual((require(person_commands.detail(self.db, self.ctx, self.jane))["aliases"], self.row()["linked_authors"]),
                          ("Mark Twain", "Mark Twain"))
         link = self.row()["linked_people"][0]
@@ -756,7 +756,7 @@ class WorkRoleSyncTests(PeopleSyncTestCase):
                          (409, {"present": True, "credit_name": "Mark Twain"},
                           {"present": True, "credit_name": "S. Clemens"}))
         status, result = self.link(True, 0, credit="Mark Twain")
-        self.assertEqual((status, result["changed"], "aliases_revision" in result), (200, False, False))
+        self.assertEqual((status, result["changed"], self.aliases_revision()), (200, False, 1))
         # The credit-derived alias makes a stale offline alias edit conflict.
         status, result = self.send(self.person_field(self.jane, "aliases", "Samuel Clemens", 0))
         self.assertEqual((status, result["code"], result["current_revision"], result["current_value"]),
@@ -770,14 +770,15 @@ class WorkRoleSyncTests(PeopleSyncTestCase):
     def test_which_credits_become_aliases(self) -> None:
         person_commands.update_profile(self.db, self.ctx, self.jane, {"aliases": "Samuel Clemens, Mark Twain"})
         self.assertEqual(self.aliases_revision(), 1)
-        self.assertNotIn("aliases_revision", self.link(True, credit="Mark Twain")[1])  # already known
+        self.link(True, credit="Mark Twain")  # already known
         self.assertEqual(self.aliases_revision(), 1)
-        self.assertEqual(self.credit("S. L. Clemens", 1)[1]["aliases_revision"], 2)
+        self.credit("S. L. Clemens", 1)
+        self.assertEqual(self.aliases_revision(), 2)
         self.assertEqual(role_rules.parse_person_aliases(require(person_commands.detail(self.db, self.ctx, self.jane))["aliases"]),
                          ["Samuel Clemens", "Mark Twain", "S. L. Clemens"])
         # A comma-bearing credit stays on the role on every path.
         status, result = self.link(True, person=self.ed, credit="Smith, John")
-        self.assertEqual((status, "aliases_revision" in result), (200, False))
+        self.assertEqual((status, self.aliases_revision(self.ed)), (200, 0))
         role_commands.add(self.db, self.ctx, self.ed, self.work, "Editor")
         self.assertTrue(role_commands.update_credit(self.db, self.ctx, self.work, self.ed, "Editor", "Smith, John"))
         born = works_fixtures.add_work(self.db, self.ctx, self.storage, "Born inverted")
@@ -992,7 +993,7 @@ class AnswerTests(PeopleSyncTestCase):
         for operation, base, credit, answer in (
                 ("SET_WORK_PERSON_ROLE_CREDIT", 0, "x", (409, {**role, "code": "ROLE_NOT_PRESENT",
                                                                "current_revision": 0})),
-                ("ADD_WORK_PERSON_ROLE", 0, "A. Lee", (200, {**ack, "aliases_revision": 1, "changed": True,
+                ("ADD_WORK_PERSON_ROLE", 0, "A. Lee", (200, {**ack, "changed": True,
                                                              "credit_name": "A. Lee", "present": True,
                                                              "server_revision": 1})),
                 ("ADD_WORK_PERSON_ROLE", 1, "A. Lee", (200, {**ack, "changed": False, "credit_name": "A. Lee",

@@ -66,10 +66,8 @@ async function settle() { for (let i = 0; i < 5; i++) await tick(); }
 function base(overrides) {
     const fields = {};
     globalThis.PRKS_SYNCED_WORK_FIELDS.forEach(field => {
-        // A byte-limited field contributes its revision only; its value lives
-        // on the Work record rather than in this projection.
-        fields[field] = globalThis.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field)
-            ? { revision: 0 } : { value: '', revision: 0 };
+        // A byte-limited field is on the Work detail, not in this projection.
+        if (!globalThis.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field)) fields[field] = { value: '', revision: 0 };
     });
     Object.assign(fields, overrides || {});
     return fields;
@@ -77,6 +75,7 @@ function base(overrides) {
 /** The store needs a value for every field; the projection omits some. */
 function resolved(fields) {
     const out = {};
+    globalThis.PRKS_SYNCED_WORK_FIELDS.forEach(field => { out[field] = { revision: 0, value: '' }; });
     Object.entries(fields).forEach(([field, entry]) => {
         out[field] = { revision: entry.revision, value: entry.value == null ? '' : entry.value };
     });
@@ -1051,7 +1050,8 @@ async function abstractAcknowledgement() {
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     globalThis.prksSync = { store };
-    await cache.putEntity('work', 'W-X', { id: 'W-X', title: 'Paper', abstract: 'old' });
+    await cache.putEntity('work', 'W-X', { id: 'W-X', title: 'Paper', abstract: 'old',
+        field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 0 } });
     await cache.putEntity('work-metadata-state', 'W-X', { work_id: 'W-X', fields: base() });
     await cache.putList('works-browse:index', [{ id: 'W-X', title: 'Paper', abstract_excerpt: 'old' }], '');
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
@@ -1075,17 +1075,93 @@ async function abstractAcknowledgement() {
     await runtime.wake(); await settle(); runtime.stop();
 
     assert.equal(await store.getOperation(op[0].op_id), null, 'the operation retires');
-    assert.equal((await cache.getEntity('work', 'W-X')).value.abstract, big,
+    const work = (await cache.getEntity('work', 'W-X')).value;
+    assert.equal(work.abstract, big,
         'the cached Work holds the full Abstract, reconstructed from the operation');
+    assert.equal(work.field_revisions.abstract, 1, 'with the acknowledged revision beside it');
     const fields = (await cache.getEntity('work-metadata-state', 'W-X')).value.fields;
-    assert.deepEqual(fields.abstract, { revision: 1 });
-    assert.equal(Object.prototype.hasOwnProperty.call(fields.abstract, 'value'), false,
-        'the projection never acquires a value key');
+    assert.equal(fields.abstract, undefined, 'the projection never acquires the field');
     assert.equal(globalThis.prksIsWorkMetadataStateShape(
         (await cache.getEntity('work-metadata-state', 'W-X')).value, 'W-X'), true,
         'and the projection still validates after reconciliation');
     assert.equal((await cache.getList('works-browse:index')).value[0].abstract_excerpt,
         globalThis.prksAbstractExcerpt(big), 'the derived excerpt was reconciled too');
+    delete globalThis.prksSync;
+}
+
+/* An ACK older than the pair the cached detail holds leaves the detail
+ * alone, and a list read before the operation takes the detail's newer
+ * value, not the older ACK. */
+async function aSupersededAckGivesListsTheNewerPair() {
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:superseded', indexedDB: factory, uuid });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:superseded', indexedDB: factory }));
+    globalThis.prksSync = { store };
+    await cache.putEntity('work', 'W-S', { id: 'W-S', title: 'Other', abstract: '',
+        field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 3 } });
+    await cache.putList('works-browse:index', [{ id: 'W-S', title: 'Paper' }], '');
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    const op = await store.saveWorkMetadataFields('W-S', { title: 'Mine' }, resolved(base()));
+    const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true,
+        request: async () => ({ ok: true, status: 200, json: async () => ({
+            code: 'ACKNOWLEDGED', work_id: 'W-S', field: 'title',
+            server_revision: 2, changed: true, value_omitted: true }) }),
+        handlers: { SET_WORK_METADATA_FIELD: Object.assign({}, globalThis.prksWorkMetadataSyncHandler, {
+            reconcile: (data, op) => offline.reconcileWorkField(
+                globalThis.prksEffectiveMetadataAck(data, op), opNow()),
+        }) } });
+    await runtime.wake(); await settle(); runtime.stop();
+
+    assert.equal(await store.getOperation(op[0].op_id), null, 'the operation retires');
+    const work = (await cache.getEntity('work', 'W-S')).value;
+    assert.equal(work.title, 'Other', 'the detail keeps its newer value');
+    assert.equal(work.field_revisions.title, 3, 'and its newer revision');
+    assert.equal((await cache.getList('works-browse:index')).value[0].title, 'Other',
+        'the browse row takes the newer pair, not the older ACK');
+    delete globalThis.prksSync;
+}
+
+/* A metadata state cached in an older shape (revision-only entries for the
+ * byte-limited fields) must not hold the queue: the ACK drops it and the
+ * operations behind it still drain. */
+async function anOldStateShapeDoesNotBlockTheQueue() {
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:old-shape', indexedDB: factory, uuid });
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:old-shape', indexedDB: factory }));
+    globalThis.prksSync = { store };
+    const old = base();
+    globalThis.PRKS_BYTE_LIMITED_WORK_FIELDS.forEach(field => { old[field] = { revision: 0 }; });
+    await cache.putEntity('work-metadata-state', 'W-O', { work_id: 'W-O', fields: old });
+    assert.equal(globalThis.prksIsWorkMetadataStateShape(
+        (await cache.getEntity('work-metadata-state', 'W-O')).value, 'W-O'), false,
+        'the older shape no longer validates');
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+
+    const ops = (await store.saveWorkMetadataFields('W-O', { doi: '10.1/x' }, resolved(base())))
+        .concat(await store.saveWorkMetadataFields('W-O', { abstract: 'Text' }, resolved(base())));
+    let revision = 0;
+    const runtime = globalThis.createPrksSyncRuntime({ store, online: () => true,
+        request: async (_url, init) => {
+            const body = JSON.parse(init.body);
+            return { ok: true, status: 200, json: async () => ({
+                code: 'ACKNOWLEDGED', work_id: 'W-O', field: body.payload.field,
+                ...(globalThis.PRKS_BYTE_LIMITED_WORK_FIELDS.has(body.payload.field)
+                    ? { value_omitted: true } : { value: body.payload.value }),
+                server_revision: ++revision, changed: true }) };
+        },
+        handlers: { SET_WORK_METADATA_FIELD: Object.assign({}, globalThis.prksWorkMetadataSyncHandler, {
+            reconcile: (data, op) => offline.reconcileWorkField(
+                globalThis.prksEffectiveMetadataAck(data, op), opNow()),
+        }) } });
+    await runtime.wake(); await settle(); runtime.stop();
+
+    for (const op of ops) {
+        assert.equal(await store.getOperation(op.op_id), null, 'each operation retires');
+    }
+    assert.equal(await cache.getEntity('work-metadata-state', 'W-O'), null,
+        'the older-shape state is dropped, not kept');
     delete globalThis.prksSync;
 }
 
@@ -1153,8 +1229,8 @@ function provenanceSourceUrl() {
     assert.equal(globalThis.prksWorkMetadataSyncHandler.isResult(
         { code: 'ACKNOWLEDGED', work_id: 'W-P', field: 'source_url', server_revision: 1,
           changed: true, value_omitted: true }, op), true);
-    assert.deepEqual(globalThis.prksMetadataStateAckPatch('source_url', 3, 'https://x'),
-        { revision: 3 });
+    assert.equal(globalThis.prksWorkDetailFieldRevision(
+        { id: 'W-P', field_revisions: { source_url: 3 } }, 'source_url'), 3);
 
     // And it overlays the ordinary Work-shaped surfaces.
     globalThis.prksSetPendingWorkMetadata([{ operation: 'SET_WORK_METADATA_FIELD',
@@ -2318,11 +2394,16 @@ async function abstracts() {
     assert.equal(isResultOf({ code: 'REVISION_CONFLICT', work_id: 'W-A', field: 'doi',
         current_revision: 4 }), false);
 
-    /* ---- the metadata-state projection keeps its shape ---- */
-    assert.deepEqual(globalThis.prksMetadataStateAckPatch('abstract', 7, pendingText),
-        { revision: 7 }, 'a byte-limited field carries its revision only');
+    /* ---- the metadata-state projection holds the small fields only ---- */
     assert.deepEqual(globalThis.prksMetadataStateAckPatch('doi', 7, '10.1/x'),
         { value: '10.1/x', revision: 7 });
+    assert.equal(globalThis.prksIsWorkMetadataStateShape(
+        { work_id: 'W-A', fields: base({ abstract: { revision: 7 } }) }, 'W-A'), false,
+        'a byte-limited revision is never read apart from its value');
+    assert.deepEqual(globalThis.prksWorkFieldPatch(
+        { id: 'W-A', abstract: 'old', field_revisions: { abstract: 3, title: 1 } }, 'abstract', pendingText, 7),
+        { id: 'W-A', abstract: pendingText, field_revisions: { abstract: 7, title: 1 } },
+        'the Work detail takes the value and its revision together');
 
     /* ---- author_text rides exactly the same machinery ----
      *
@@ -2343,17 +2424,33 @@ async function abstracts() {
     assert.equal(globalThis.prksWorkMetadataSyncHandler.isResult(
         Object.assign({ value: bigAuthor }, authorAck), authorOp), false,
         'a byte-limited ACK must not carry the value either way');
-    assert.deepEqual(globalThis.prksMetadataStateAckPatch('author_text', 7, bigAuthor),
-        { revision: 7 }, 'the projection carries the revision only');
 
-    /* The observed base after a reload: the projection has no value for this
-     * field, so it is read from the cached WORK record instead. Getting this
-     * wrong would measure the next save against an empty string and enqueue a
-     * change the user never made. */
-    const state = { work_id: 'W-A', fields: base({ author_text: { revision: 3 } }) };
-    const observedFields = globalThis.prksObservedWorkFields(
-        state, { id: 'W-A', author_text: bigAuthor, doi: '10.1/x' });
+    /* The observed base after a reload: value and revision both come from
+     * the cached Work detail. A value with no revision beside it is no base:
+     * the store refuses it rather than guess one (#1640). */
+    const state = { work_id: 'W-A', fields: base() };
+    const observedFields = globalThis.prksObservedWorkFields(state, { id: 'W-A', author_text: bigAuthor,
+        doi: '10.1/x', field_revisions: { abstract: 0, author_text: 3, source_url: 0, title: 0 } });
     assert.deepEqual(observedFields.author_text, { value: bigAuthor, revision: 3 });
+    const unpaired = globalThis.prksObservedWorkFields(state, { id: 'W-A', author_text: bigAuthor });
+    assert.deepEqual(unpaired.author_text, { value: bigAuthor, revision: null });
+    await assert.rejects(() => createPrksLocalStore({ dbName: 'prks-local-v2:test',
+        indexedDB: createFakeIndexedDBFactory(), uuid }).saveWorkMetadataFields(
+        'W-A', { author_text: 'Jane' }, unpaired), e => e.prksLocalStoreCode === 'invalid_base');
+    /* #1640: another device saved the Abstract at revision 4 after this
+     * device cached the detail at revision 3. A fresh metadata-state read
+     * holds no Abstract revision, so the save is measured at 3 and the
+     * server refuses it instead of replacing the other device's text. */
+    const staleDetail = { id: 'W-A', abstract: 'Old',
+        field_revisions: { abstract: 3, author_text: 0, source_url: 0, title: 0 } };
+    const freshState = { work_id: 'W-A', fields: base({ doi: { value: '10.1/new', revision: 9 } }) };
+    const staleObserved = { fields: globalThis.prksObservedWorkFields(freshState, staleDetail) };
+    const staleChanges = globalThis.prksDirtyWorkMetadataFields({ abstract: 'Mine' }, staleObserved);
+    const [staleOp] = await createPrksLocalStore({ dbName: 'prks-local-v2:test',
+        indexedDB: createFakeIndexedDBFactory(), uuid }).saveWorkMetadataFields(
+        'W-A', staleChanges, staleObserved.fields);
+    assert.deepEqual([staleOp.payload.value, staleOp.base_revision], ['Mine', 3],
+        'the stale value is paired with its own revision');
     assert.deepEqual(globalThis.prksDirtyWorkMetadataFields(
         { author_text: bigAuthor }, { fields: observedFields }), {},
         'an untouched large Author is not dirty after a reload');
@@ -2376,6 +2473,32 @@ async function abstracts() {
         false, 'a multibyte value over the byte limit is refused');
 
     delete globalThis.prksSync;
+}
+
+/* #1640: a corrective read that replaces the Work under a dirty draft does
+ * not rebase it. The save is measured at the pair pinned when editing
+ * opened, so the server refuses it rather than replace a value the form
+ * never showed. */
+async function aDirtyDraftKeepsItsPinnedBase() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:pinned', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const revisions = { abstract: 0, author_text: 0, source_url: 0, title: 1 };
+    const pinned = globalThis.prksPinWorkDetailBase({ work_id: 'W-P', fields: base() },
+        { id: 'W-P', title: 'Old', field_revisions: revisions });
+    assert.deepEqual(pinned.fields.title, { value: 'Old', revision: 1 });
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-P', fields: { title: 'Old' },
+        observed: pinned.fields, store });
+    try {
+        Object.assign(globalThis.prksGetFocusedTabContext().getEntity('work'),
+            { title: 'Other device', field_revisions: Object.assign({}, revisions, { title: 3 }) });
+        harness.inputs.title.value = 'My next edit';
+        await harness.saveBib();
+        const [op] = (await store.listOperations()).filter(r => r.payload.field === 'title');
+        assert.deepEqual([op.payload.value, op.base_revision], ['My next edit', 1],
+            'the draft keeps the revision it was opened at');
+    } finally {
+        harness.teardown();
+        delete globalThis.prksSync;
+    }
 }
 
 /* ---- year + published_date: one field, many cached surfaces ---- */
@@ -2559,11 +2682,34 @@ async function delayedAcknowledgement() {
         const offline = createPrksOfflineRuntime({ store: cache, window: null,
             prksRequest: async () => { throw new Error('no reads in this scenario'); } });
         const op = opNow();
-        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Theirs' });
-        await cache.putEntity('work-metadata-state', 'W-D', { work_id: 'W-D', fields: base({ title: { revision: 3 } }) });
+        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Theirs', field_revisions: { title: 3 } });
         assert.equal(await offline.reconcileWorkField(ack2, op), true);
-        assert.equal((await cache.getEntity('work', 'W-D')).value.title, 'Theirs', 'a newer revision keeps the newer Work');
-        assert.deepEqual((await cache.getEntity('work-metadata-state', 'W-D')).value.fields.title, { revision: 3 });
+        const work = (await cache.getEntity('work', 'W-D')).value;
+        assert.deepEqual([work.title, work.field_revisions.title], ['Theirs', 3],
+            'a newer revision keeps the newer Work');
+    }
+    /* #1640: a detail read after the operation, at an older revision, takes
+     * the ACK value and revision together. */
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+        const op = opNow();
+        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Old', field_revisions: { title: 1 } });
+        assert.equal(await offline.reconcileWorkField(ack2, op), true);
+        const work = (await cache.getEntity('work', 'W-D')).value;
+        assert.deepEqual([work.title, work.field_revisions.title], ['Mine', 2]);
+    }
+    /* An equal value at an older revision still takes the ACK revision. */
+    {
+        const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+        const offline = createPrksOfflineRuntime({ store: cache, window: null,
+            prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+        const op = opNow();
+        await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Mine', field_revisions: { title: 1 } });
+        assert.equal(await offline.reconcileWorkField(ack2, op), true);
+        const work = (await cache.getEntity('work', 'W-D')).value;
+        assert.deepEqual([work.title, work.field_revisions.title], ['Mine', 2]);
     }
     {
         const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
@@ -2573,7 +2719,8 @@ async function delayedAcknowledgement() {
         await cache.putEntity('work', 'W-D', { id: 'W-D', title: 'Mine' });
         await cache.putList('works-browse:index', [{ id: 'W-D', title: 'Mine' }], '');
         assert.equal(await offline.reconcileWorkField(ack2, op), true);
-        assert.equal((await cache.getEntity('work', 'W-D')).value.title, 'Mine', 'a Work that shows the ACK is kept');
+        assert.equal(await cache.getEntity('work', 'W-D'), null,
+            'a Work that shows the ACK value without its revision is dropped for a reread');
         assert.equal((await cache.getList('works-browse:index')).value[0].title, 'Mine');
     }
 }
@@ -2603,6 +2750,9 @@ async function main() {
     await hydration();
     await abstracts();
     await abstractAcknowledgement();
+    await anOldStateShapeDoesNotBlockTheQueue();
+    await aSupersededAckGivesListsTheNewerPair();
+    await aDirtyDraftKeepsItsPinnedBase();
     await highFanOut();
     statusMembership();
     authorTextComposition();

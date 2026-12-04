@@ -317,7 +317,7 @@
          * first, because the whole People read model carries every profile
          * field. Listed anyway so the registry stays the readable answer to
          * "what does discarding this stale?" for every durable family. */
-        SET_PERSON_METADATA_FIELD: 'person-metadata-state',
+        SET_PERSON_METADATA_FIELD: 'person',
         /* Reached only through the `person-group` branch of `invalidate()`,
          * for the same reason the Person entry above is. Listed so the
          * registry stays the readable answer to "what does discarding this
@@ -337,12 +337,6 @@
             } else {
                 root.prksOfflineMarkEntityChanged('person', op.entity_id);
             }
-            /* The revision this edit was measured against is cached
-             * separately from the profile itself, so the People domain does
-             * not reach it. A discarded edit leaves the base it observed
-             * stale, and the next edit would be enqueued against a revision
-             * the server has already moved past. */
-            root.prksOfflineMarkEntityChanged('person-metadata-state', op.entity_id);
             return;
         }
         if (op.entity_type === 'folder') {

@@ -444,7 +444,7 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         runtime = (FRONTEND / 'offline-runtime.js').read_text()
         # The two sites that write an acknowledged value into entity-shaped rows.
         self.assertIn('const entityValue = root.prksWorkFieldToEntity(result.field, result.value);', runtime)
-        self.assertIn('work[result.field] = entityValue;', runtime)
+        self.assertIn('root.prksWorkFieldPatch(work, result.field, entityValue, result.server_revision)', runtime)
         self.assertIn('const value = root.prksWorkFieldToEntity(result.field, result.value);', runtime)
         self.assertNotIn('work[result.field] = result.value;', runtime)
         # Projection rows convert through the transform, not by assignment.

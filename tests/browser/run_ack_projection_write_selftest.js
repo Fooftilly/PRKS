@@ -469,8 +469,7 @@ const CASES = [
     /* ---- People and Person Groups ---- */
     {
         name: 'reconcileDeletedPerson',
-        targets: [['person', 'R', 'drop'], ['person-metadata-state', 'R', 'drop'],
-            ['person-group-memberships', 'R', 'drop']],
+        targets: [['person', 'R', 'drop'], ['person-group-memberships', 'R', 'drop']],
         async seed(cache) {
             for (const [kind, id] of this.targets) await cache.putEntity(kind, id, { id });
         },
@@ -867,7 +866,7 @@ async function mergedPersonDropsWorks() {
         prksRequest: async () => { throw new Error('no network in this test'); } });
     await cache.putEntity('work', 'W', { id: 'W', title: 'Credited' });
     await cache.putEntity('work-people-state', 'W', { work_id: 'W', scopes: [] });
-    await cache.putEntity('person-metadata-state', 'T', { person_id: 'T', fields: {} });
+    await cache.putEntity('person', 'T', { id: 'T', first_name: 'Kept' });
     // Group G's state from before the merge: S a member, T not.
     await cache.putEntity('person-group-state', 'G', { group_id: 'G', fields: {},
         members: [{ person_id: 'S', present: true, revision: 1 }] });
@@ -878,7 +877,7 @@ async function mergedPersonDropsWorks() {
         'a failed sweep keeps the refusal queued');
     cache.deleteEntitiesByKind = sweep;
     assert.equal(await runtime().reconcileMergedPerson({ person_id: 'S', target_person_id: 'T' }), true);
-    for (const [kind, id] of [['work', 'W'], ['work-people-state', 'W'], ['person-metadata-state', 'T'],
+    for (const [kind, id] of [['work', 'W'], ['work-people-state', 'W'], ['person', 'T'],
         ['person-group-state', 'G']]) {
         assert.equal(await value(cache, kind, id), null, kind + ' ' + id + ' is dropped');
     }

@@ -48,7 +48,11 @@ class MetadataSyncTestCase(SyncTestCase):
         return self.send(self.op(field, value, base, work))
 
     def state(self, work: Optional[str] = None) -> dict[str, Any]:
-        return require(work_commands.metadata_state(self.db, self.ctx, work or self.work))["fields"]
+        """Every field's base: the projection's, and each byte-limited revision from the Work detail."""
+        fields = dict(require(work_commands.metadata_state(self.db, self.ctx, work or self.work))["fields"])
+        detail = require(work_commands.detail(self.db, self.ctx, work or self.work))
+        fields.update({field: {"revision": revision} for field, revision in detail["field_revisions"].items()})
+        return fields
 
     def value(self, field: str, work: Optional[str] = None) -> Any:
         """The Work record's value: typed for ``thumb_page``, as stored for every other field."""
@@ -560,7 +564,10 @@ class ProjectionTests(MetadataSyncTestCase):
     def test_projection_lists_every_field_of_its_own_work_only(self) -> None:
         state = work_commands.metadata_state(self.db, self.ctx, self.work)
         assert state is not None
-        self.assertEqual((state["work_id"], sorted(state["fields"])), (self.work, sorted(rules.SYNCED_FIELDS)))
+        small = sorted(set(rules.SYNCED_FIELDS) - rules.BYTE_LIMITED_FIELDS)
+        self.assertEqual((state["work_id"], sorted(state["fields"])), (self.work, small))
+        self.assertEqual(sorted(require(work_commands.detail(self.db, self.ctx, self.work))["field_revisions"]),
+                         sorted(rules.BYTE_LIMITED_FIELDS))
         self.assertIsNone(work_commands.metadata_state(self.db, self.ctx, _MISSING))
         noisy = [works_fixtures.add_work(self.db, self.ctx, self.storage, "Noise %d" % i) for i in range(5)]
         for work in noisy:
@@ -572,7 +579,7 @@ class ProjectionTests(MetadataSyncTestCase):
                                                           {"value": "", "revision": 0}))
         self.assertEqual(read.call_count, 1, "one query, not one per field")
         scope_ids = read.call_args.args[2]
-        self.assertEqual(sorted(scope_ids), sorted(metadata.scope_id(self.work, f) for f in rules.SYNCED_FIELDS))
+        self.assertEqual(sorted(scope_ids), sorted(metadata.scope_id(self.work, f) for f in small))
         for work in noisy:
             self.assertEqual(self.state(work)["isbn"]["revision"], 1)
 

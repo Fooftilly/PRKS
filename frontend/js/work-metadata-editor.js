@@ -15,6 +15,7 @@
      * work. Falling back to a direct PATCH is equally out: online and offline
      * keep the same durable-first contract, always. */
     const unreadable = 'Local changes could not be read from browser storage. Bibliographic editing is temporarily unavailable.';
+    const unbasedText = 'This field is waiting for a fresh copy of this Work. Reconnect, then reopen Edit metadata.';
 
     /* Looked up at use: tests may load the core after this file. */
     function reconcileCore() {
@@ -81,6 +82,12 @@
         if (ops.length) return root.prksOfflineRuntimeState() === 'online' ? 'Waiting to sync' : 'Offline · saved locally';
         return 'All changes synced';
     }
+    /* A byte-limited field whose session pin has no revision has no base to save against. */
+    function unbased(state, field) {
+        const entry = state.observed && state.observed.fields && state.observed.fields[field];
+        return root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field) && !!entry && !Number.isSafeInteger(entry.revision);
+    }
+
     function busy(state, field) {
         return state.operations.some(o => o.payload.field === field &&
             (o.status !== 'pending' || o.attempt_count > 0));
@@ -176,11 +183,13 @@
                 const ops = state.operations.filter(op => fields.indexOf(op.payload.field) !== -1);
                 const fieldChrome = {};
                 fields.forEach(field => {
-                    const blocked = !editable || busy(state, field);
+                    const noBase = editable && unbased(state, field);
+                    const blocked = !editable || busy(state, field) || noBase;
                     fieldChrome[field] = {
                         disabled: blocked,
                         title: blocked
-                            ? (!readable ? unreadable : (state.observed ? 'This field is syncing or needs resolution.' : unavailable))
+                            ? (!readable ? unreadable : (noBase ? unbasedText
+                                : (state.observed ? 'This field is syncing or needs resolution.' : unavailable)))
                             : '',
                     };
                 });
@@ -201,10 +210,12 @@
             const section = groupSection(group);
             if (!section) continue;
             groupInputs(section).forEach(input => {
-                const blocked = !editable || busy(state, input.dataset.prksWorkField);
+                const noBase = editable && unbased(state, input.dataset.prksWorkField);
+                const blocked = !editable || busy(state, input.dataset.prksWorkField) || noBase;
                 input.disabled = blocked;
                 input.title = blocked
-                    ? (!readable ? unreadable : (state.observed ? 'This field is syncing or needs resolution.' : unavailable))
+                    ? (!readable ? unreadable : (noBase ? unbasedText
+                        : (state.observed ? 'This field is syncing or needs resolution.' : unavailable)))
                     : '';
                 /* A segmented control's field value lives on a HIDDEN input,
                  * so disabling that alone leaves the buttons the user actually
@@ -369,15 +380,20 @@
      * "Use server": it discards an unsaved edit. */
     function acceptAck(ctx, state, ack, op, replace) {
         if (!live(ctx, state) || ack.work_id !== state.workId) return;
-        state.readVersion = (state.readVersion || 0) + 1;
         const entry = state.observed && state.observed.fields[ack.field];
-        if (applyFieldAck(ctx, ack, op, entry ? entry.revision : null) === 'superseded') return;
-        // Same helper as the cached reconciliation, so the live editor and the
-        // cached projection cannot disagree about this field's shape.
+        const held = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field)
+            ? detailRevision(ctx, ack) : (entry ? entry.revision : null);
+        /* A superseded ACK changes nothing, so a read in flight stays valid. */
+        if (applyFieldAck(ctx, ack, op, held) === 'superseded') return;
+        state.readVersion = (state.readVersion || 0) + 1;
+        const acknowledged = root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value);
         if (entry) {
-            state.observed.fields[ack.field] =
-                root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value);
+            setObservedField(ctx, state, ack.field, acknowledged);
+        } else {
+            /* The session pin outlives a read this ACK just discarded. */
+            raisePin(ctx, state, ack.field, acknowledged);
         }
+        if (!state.observed && state.reading) state.preparing = prepare(ctx, state);
         /* The entity write above is scoped to THIS ctx, but the panel is
          * shared: a global lookup would find whichever Work's editor is on
          * screen right now, which is not necessarily this one. An unfocused
@@ -430,17 +446,18 @@
         const state = ctx.getResource('workMetadataEditor');
         if (!state || !live(ctx, state) || state.workId !== workId) return;
         const revisions = readRevisions.get(own) || null;
-        const vue = typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
-            root.prksVueWorkMetadataEditorOwns(ctx) && ctx.ui.workMetaDraftWorkId === workId;
-        const draft = vue ? ctx.ui.workMetaDraft : null;
+        /* A retained draft outlives the panel: an unfocused session still
+         * holds the base its draft was typed on. */
+        const draft = ctx.ui && ctx.ui.workMetaDraftWorkId === workId ? ctx.ui.workMetaDraft : null;
         const baseline = draft ? ctx.ui.workMetaBaseline : null;
         const panel = owns(ctx, state) ? panelOf() : null;
         const text = shownText(fresh[field]);
         let clean = true;
         if (draft && Object.prototype.hasOwnProperty.call(draft, field)) {
             clean = shownText(draft[field]) === painted && !!baseline && shownText(baseline[field]) === painted;
-            if (clean && typeof root.prksVueAcceptWorkMetadataField === 'function') {
-                root.prksVueAcceptWorkMetadataField(ctx, field, text);
+            if (clean && !(typeof root.prksVueAcceptWorkMetadataField === 'function' &&
+                root.prksVueAcceptWorkMetadataField(ctx, field, text))) {
+                draft[field] = baseline[field] = text;
             }
             /* A focused field refuses the correction. */
             clean = clean && shownText(draft[field]) === text;
@@ -451,13 +468,25 @@
                 if (clean) input.value = text;
             }
         }
-        const entry = revisions && revisions[field];
-        if (clean && state.observed && state.observed.fields[field] && entry &&
-            Number.isSafeInteger(entry.revision)) {
-            state.readVersion = (state.readVersion || 0) + 1;
-            state.observed.fields[field] = entry;
+        const entry = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field)
+            ? { revision: root.prksWorkDetailFieldRevision(fresh, field),
+                value: root.prksCanonicalWorkField(fresh[field]) }
+            : revisions && revisions[field];
+        if (clean && entry && Number.isSafeInteger(entry.revision)) {
+            if (state.observed && state.observed.fields[field]) {
+                state.readVersion = (state.readVersion || 0) + 1;
+                setObservedField(ctx, state, field, entry);
+            } else {
+                raisePin(ctx, state, field, entry);
+            }
         }
         void safePaint(ctx, state);
+    }
+
+    /* A byte-limited field's revision, held on this owner's Work beside its value. */
+    function detailRevision(ctx, ack) {
+        const work = ctx.getEntity('work');
+        return work && work.id === ack.work_id ? root.prksWorkDetailFieldRevision(work, ack.field) : null;
     }
 
     /* One field ACK into this owner's Work under `applyOwnerAck`. An
@@ -466,6 +495,7 @@
     function applyFieldAck(ctx, ack, op, heldRevision) {
         const entity = toEntity(ack.field, ack.value);
         const painted = shownText(ack.value);
+        const pairedOnWork = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field);
         return reconcileCore().applyOwnerAck({
             ackRevision: ack.server_revision,
             heldRevision,
@@ -476,10 +506,14 @@
                 return work && work.id === ack.work_id ? work : null;
             },
             set: value => ctx.setEntity('work', value),
-            agrees: work => work[ack.field] === entity,
-            patch: work => Object.assign({}, work, { [ack.field]: entity }),
+            /* A byte-limited value agrees only with its revision: an equal
+             * value at an older or missing revision still takes the ACK's. */
+            agrees: work => work[ack.field] === entity && (!pairedOnWork ||
+                root.prksWorkDetailFieldRevision(work, ack.field) === ack.server_revision),
+            patch: work => root.prksWorkFieldPatch(work, ack.field, entity, ack.server_revision),
             read: () => correctiveRead(ack.work_id),
-            merge: (held, fresh) => Object.assign({}, held, { [ack.field]: fresh[ack.field] }),
+            merge: (held, fresh) => root.prksWorkFieldPatch(held, ack.field, fresh[ack.field],
+                root.prksWorkDetailFieldRevision(fresh, ack.field)),
             adopted: (_value, fresh, own) => adoptCorrection(ctx, ack.work_id, ack.field, painted, fresh, own),
             correction: { scope: ctx, entity: ack.work_id, family: 'work-metadata', part: 'metadata:' + ack.field },
         });
@@ -488,21 +522,89 @@
     /** Entity-only field acknowledgement for a parked owner. No observed base, no paint. */
     function applyWorkMetadataEntityAck(ctx, ack, op) {
         if (!ctx || !ack || !ack.field || !Number.isSafeInteger(ack.server_revision)) return;
-        applyFieldAck(ctx, ack, op, null);
+        applyFieldAck(ctx, ack, op, detailRevision(ctx, ack));
+    }
+
+    /* The byte-limited pairs of this edit session. They live with the
+     * session, not the panel: a remount or same-route refresh keeps the draft,
+     * so it keeps the base the draft was opened on. */
+    function sessionPin(ctx, workId) {
+        const ui = ctx.ui;
+        const pin = ui && ui.workMetaDetailBase;
+        return pin && pin.workId === workId && pin.session === ui.workMetaEditSession ? pin : null;
+    }
+
+    function openPin(ctx, workId) {
+        const opened = ctx.getEntity('work');
+        const work = opened && opened.id === workId ? opened : null;
+        const pin = { workId, session: ctx.ui ? ctx.ui.workMetaEditSession : null,
+            fields: root.prksPinWorkDetailBase({ fields: {} }, work).fields };
+        if (work && ctx.ui) ctx.ui.workMetaDetailBase = pin;
+        return pin;
+    }
+
+    /* A pinned field without a revision is disabled, so its draft is clean:
+     * it takes the live Work's pair, and the form shows that value. */
+    function adoptKnownBases(ctx, workId, pin) {
+        const live = ctx.getEntity('work');
+        if (!live || live.id !== workId) return;
+        const ui = ctx.ui;
+        const draft = ui && ui.workMetaDraftWorkId === workId ? ui.workMetaDraft : null;
+        const baseline = draft ? ui.workMetaBaseline : null;
+        root.PRKS_BYTE_LIMITED_WORK_FIELDS.forEach(field => {
+            const pinned = pin.fields[field];
+            const revision = root.prksWorkDetailFieldRevision(live, field);
+            if (!pinned || Number.isSafeInteger(pinned.revision) || revision === null) return;
+            if (draft && Object.prototype.hasOwnProperty.call(draft, field) &&
+                (!baseline || shownText(draft[field]) !== shownText(baseline[field]))) return;
+            const value = root.prksCanonicalWorkField(live[field]);
+            /* The form shows the effective value: a pending edit stays on
+             * screen, and only the acknowledged pair under it is recovered. */
+            const effective = typeof root.prksEffectiveWorkSync === 'function'
+                ? root.prksCanonicalWorkField(root.prksEffectiveWorkSync(live)[field]) : value;
+            const shown = !draft || !Object.prototype.hasOwnProperty.call(draft, field) ||
+                shownText(draft[field]) === effective ||
+                (effective === value && typeof root.prksVueAcceptWorkMetadataField === 'function' &&
+                    root.prksVueAcceptWorkMetadataField(ctx, field, value) &&
+                    shownText(draft[field]) === value);
+            if (shown) pin.fields[field] = { revision, value };
+        });
+    }
+
+    /* Without an observed base the pin alone carries the field; it never moves back. */
+    function raisePin(ctx, state, field, entry) {
+        const pin = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field) ? sessionPin(ctx, state.workId) : null;
+        const pinned = pin && pin.fields[field];
+        if (pin && !(pinned && Number.isSafeInteger(pinned.revision) && pinned.revision >= entry.revision)) {
+            pin.fields[field] = entry;
+        }
+    }
+
+    function setObservedField(ctx, state, field, entry) {
+        state.observed.fields[field] = entry;
+        const pin = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field) ? sessionPin(ctx, state.workId) : null;
+        if (pin) pin.fields[field] = entry;
     }
 
     async function prepare(ctx, state) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
+        const pin = sessionPin(ctx, state.workId) || openPin(ctx, state.workId);
+        adoptKnownBases(ctx, state.workId, pin);
+        state.reading = true;
         try {
             const result = await root.prksReadWorkMetadataState(state.workId);
+            if (readVersion === state.readVersion) state.reading = false;
             if (!live(ctx, state) || readVersion !== state.readVersion) return;
-            state.observed = result.value;
+            state.observed = result.value && result.value.fields
+                ? Object.assign({}, result.value, { fields: Object.assign({}, result.value.fields, pin.fields) })
+                : result.value;
         } catch (_) {
             /* A rejected read is the same generation of work as a successful
              * one. Closing and reopening Edit metadata reuses this state and
              * starts a newer read; the older rejection must not clear the
              * base that newer read installed, or repaint from the failure. */
             if (!live(ctx, state) || readVersion !== state.readVersion) return;
+            state.reading = false;
             state.observed = null;
         }
         await safePaint(ctx, state);

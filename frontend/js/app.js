@@ -1698,6 +1698,7 @@ function prksIsPersonShape(value, personId) {
     if (String(value.id) !== String(personId)) return false;
     if (!prksIsPersonScalarShape(value)) return false;
     if (!Array.isArray(value.works) || !value.works.every(prksIsPersonWorkRowShape)) return false;
+    if (typeof prksPersonFieldRevisions === 'function' && !prksPersonFieldRevisions(value)) return false;
     return Array.isArray(value.groups) && value.groups.every(prksIsPersonGroupRowShape);
 }
 
@@ -2852,6 +2853,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         baseline: ctx.ui.workMetaBaseline,
         session: ctx.ui.workMetaEditSession,
         workId: ctx.ui.workMetaDraftWorkId,
+        detailBase: ctx.ui.workMetaDetailBase,
     } : null;
     /* Concepts→Concepts (index or detail) in the same mounted TabContext keeps
      * the Vue host mounted so local search/filter state survives an accepted

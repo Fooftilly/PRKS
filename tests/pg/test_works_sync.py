@@ -117,7 +117,7 @@ class LedgerTests(SyncTestCase):
         self.assertTrue(all(result == results[0] for result in results), results)
         self.assertEqual(results[0][1]["server_revision"], 1)
         self.assertEqual(len(self.ledger()), 1)
-        self.assertEqual(require(work_commands.metadata_state(self.db, self.ctx, work_id))["fields"]["title"]["revision"], 1)
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["field_revisions"]["title"], 1)
 
     def test_a_create_sent_concurrently_applies_once(self) -> None:
         data = self.envelope("CREATE_WORK", "W-" + uuid.uuid4().hex.upper(), create_payload())
@@ -874,6 +874,7 @@ class SourceSyncTests(SyncTestCase):
         # The source is its own scope: no metadata field moved.
         fields = require(work_commands.metadata_state(self.db, self.ctx, self.work))["fields"]
         self.assertEqual({entry["revision"] for entry in fields.values()}, {0})
+        self.assertEqual(set(require(work_commands.detail(self.db, self.ctx, self.work))["field_revisions"].values()), {0})
         self.assertEqual(self.send(self.source_op(_WATCH % ("B" * source_rules.MAX_PROVIDER_ID_CHARS), 1))[0],
                          200)
 

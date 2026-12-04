@@ -207,14 +207,11 @@ def role_count(scope: LibraryScope, person_id: str) -> int:
     return 0 if row is None else int(row["n"])
 
 
-def field_state(scope: LibraryScope, person_id: str) -> Optional[dict[str, Any]]:
-    """``get_person_metadata_state``: every field's revision, or None when gone."""
-    if person(scope, person_id) is None:
-        return None
+def field_revisions(scope: LibraryScope, person_id: str) -> dict[str, int]:
+    """Every synchronized field's revision, read in the caller's snapshot."""
     fields = sorted(rules.SYNCED_FIELDS)
     by_scope = revisions.read(scope, SCOPE_TYPE, [scope_id(person_id, field) for field in fields])
-    return {"person_id": person_id,
-            "fields": {field: {"revision": by_scope[scope_id(person_id, field)]} for field in fields}}
+    return {field: by_scope[scope_id(person_id, field)] for field in fields}
 
 
 # -- commands -------------------------------------------------------------------
