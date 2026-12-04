@@ -101,7 +101,10 @@ export function commitWorkMetaBaseline(
   }
 }
 
-/** An acknowledgement may rewrite an unfocused field. A focused field stays. */
+/**
+ * An acknowledgement moves an unfocused field's baseline. It rewrites the draft
+ * only where the draft had no unsaved edit, so an edit typed past it stays.
+ */
 export function acceptWorkMetaField(
   draft: WorkMetaDraft,
   baseline: WorkMetaDraft,
@@ -113,7 +116,7 @@ export function acceptWorkMetaField(
   if (focusedField === field) return
   const key = field as WorkMetaField
   const next = value == null ? '' : String(value)
-  draft[key] = next
+  if (String(draft[key] ?? '') === String(baseline[key] ?? '')) draft[key] = next
   baseline[key] = next
 }
 

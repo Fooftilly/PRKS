@@ -57,6 +57,18 @@ describe('work metadata draft', () => {
     expect(baseline.title).toBe('Alpha')
   })
 
+  it('keeps an unsaved edit when an acknowledgement moves its baseline', () => {
+    const baseline = draft()
+    baseline.year = '2000'
+    const current = cloneWorkMetaDraft(baseline)
+    current.year = '2001'
+    acceptWorkMetaField(current, baseline, 'year', '2000', '')
+    expect(current.year).toBe('2001')
+    expect(baseline.year).toBe('2000')
+    commitWorkMetaBaseline(baseline, { year: '2001' }, ['year'])
+    expect(workMetaDraftIsDirty(current, baseline)).toBe(false)
+  })
+
   it('refuses a save once the panel or the session has moved on', () => {
     const open = {
       mode: 'metadata',

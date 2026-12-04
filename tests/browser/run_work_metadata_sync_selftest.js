@@ -441,6 +441,70 @@ async function aRevertDuringTheBatchStaysUnsaved() {
     harness.teardown();
 }
 
+/* ---- an ACK of a dirty later-group field during the batch manufactures no reversal ---- */
+async function anAckDuringTheBatchKeepsTheNewerEdit() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const observed = resolved(base({
+        year: { value: '1999', revision: 4 },
+        status: { value: 'Not Started', revision: 2 },
+    }));
+    const [unsent] = await store.saveWorkMetadataFields('W-M', { year: '2000' },
+        Object.fromEntries(Object.entries(observed).map(([f, e]) => [f, { value: e.value, revision: e.revision }])));
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-M', fields: { year: '2000' }, observed, store });
+    const work = Object.assign({ id: 'W-M' }, Object.fromEntries(Object.keys(observed).map(f => [f, observed[f].value])));
+    const state = Object.assign({}, harness.editorState, {
+        observed: { fields: observed }, errors: {}, operations: await store.listOperations(),
+    });
+    const draft = { status: 'Planned', year: '2001' };
+    const ui = {
+        workDetailsMode: 'metadata', workMetaDraftWorkId: 'W-M', workMetaEditSession: 1,
+        workMetaDraft: draft, workMetaBaseline: { status: 'Not Started', year: '2000' },
+    };
+    const pane = {
+        destroyed: false, generation: 1, ui,
+        lastResolvedRoute: { name: 'work', params: { workId: 'W-M' } },
+        getResource: (name) => (name === 'workMetadataEditor' ? state : null),
+        getEntity: (name) => (name === 'work' ? work : null),
+        setResource() {},
+    };
+    globalThis.prksGetFocusedTabContext = () => pane;
+    globalThis.prksWorkMetadataGroupFields = (name) => ({ identity: [], status: ['status'], bib: ['year'] })[name] || [];
+    globalThis.prksCommitWorkMetaBaseline = globalThis.prksCommitDurableWorkMetaBaseline;
+    const realSave = store.saveWorkMetadataFields.bind(store);
+    let writes = 0;
+    store.saveWorkMetadataFields = async (...args) => {
+        writes += 1;
+        const out = await realSave(...args);
+        if (writes === 1) {
+            await store.updateOperationSyncState(unsent.op_id, { status: 'acknowledged', server_revision: 5 });
+            await store.deleteAcknowledgedOperation(unsent.op_id);
+            observed.year = { value: '2000', revision: 5 };
+            work.year = '2000';
+            state.operations = await store.listOperations();
+            /* The editor's ACK moves the baseline. The newer edit stays in the draft. */
+            ui.workMetaBaseline.year = '2000';
+        }
+        return out;
+    };
+
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    let rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value, r.base_revision]).sort(),
+        [['status', 'Planned', 2], ['year', '2001', 5]], 'the newer Year is measured from the acknowledged revision');
+    assert.equal(draft.year, '2001');
+    assert.equal(ui.workMetaBaseline.year, '2001');
+
+    state.operations = rows;
+    await globalThis.prksSaveWorkMetadataEdits('W-M');
+    rows = await store.listOperations();
+    assert.deepEqual(rows.map(r => [r.payload.field, r.payload.value]).sort(),
+        [['status', 'Planned'], ['year', '2001']], 'a second Save cancels nothing');
+
+    delete globalThis.prksWorkMetadataGroupFields;
+    delete globalThis.prksCommitWorkMetaBaseline;
+    harness.teardown();
+}
+
 /* ---- a later group that fails keeps its draft; an earlier one stays stored ---- */
 async function aFailedLaterGroupKeepsItsDraft() {
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
@@ -2523,6 +2587,7 @@ async function main() {
     await aRevertDuringTheBatchStaysUnsaved();
     await aCleanFieldKeepsItsAckDuringTheBatch();
     await aFailedLaterGroupKeepsItsDraft();
+    await anAckDuringTheBatchKeepsTheNewerEdit();
     await independence();
     await atomicity();
     await overlay();
