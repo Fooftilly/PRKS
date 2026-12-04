@@ -85,6 +85,12 @@ class UpdateTypeTests(unittest.TestCase):
             ("v7.0.1 @3d3c42e5aac5", "v8.0.0 @9000827ccba6"): "major",
             ("v7.0.1 @1aaaaaaaaaaa", "v7.0.1 @2bbbbbbbbbbb"): "other",
             ("@1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "@2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"): "unknown",
+            ("latest@sha256:abc", "latest@sha256:def"): "unknown",
+            ("3.14-slim@sha256:abc", "3.14-slim@sha256:def"): "other",
+            ("github:org/tool#branch-1", "github:org/tool#branch-2"): "unknown",
+            ("npm:vue@3.5.0", "npm:vue@4.0.0"): "unknown",
+            (">=1.2.0 <2", ">=1.3.0 <2"): "minor",
+            ("2.0.0rc1", "2.0.0"): "other",
         }
         for (old, new), want in cases.items():
             with self.subTest(old=old, new=new):
@@ -216,12 +222,38 @@ class UpdateTypeTests(unittest.TestCase):
 
     @patch("scripts.dependency_pr_report._merge_parents", return_value=["h", "b", "p"])
     def test_unreadable_manifest_is_unknown_not_a_crash(self, _parents) -> None:
-        bodies = {"a/package.json": "{,}", "b/package.json": '{"dependencies": []}'}
+        bodies = {"a/package.json": "{,}", "b/package.json": '{"dependencies": []}', "c/package.json": "[]"}
         with patch("scripts.dependency_pr_report._show", side_effect=lambda _root, _rev, path: bodies[path]):
             self.assertEqual(manifest_changes(set(bodies)), [
-                ("a/package.json", "(unreadable manifest)", "?", "?", "unknown"),
-                ("b/package.json", "(unreadable manifest)", "?", "?", "unknown"),
+                (path, "(unreadable manifest)", "?", "?", "unknown") for path in sorted(bodies)
             ])
+
+    @patch("scripts.dependency_pr_report._merge_parents", return_value=["m", "base", "head"])
+    def test_changed_non_string_pin_is_unknown_not_a_crash(self, _parents) -> None:
+        for value in (None, 3):
+            with self.subTest(value=value):
+                revisions = {"base": json.dumps({"dependencies": {"vue": "3.5.46"}}),
+                             "HEAD": json.dumps({"dependencies": {"vue": value}})}
+                with patch("scripts.dependency_pr_report._show", side_effect=lambda _root, rev, _path, bodies=revisions: bodies[rev]):
+                    changes = manifest_changes({"frontend-app/package.json", "requirements.txt"})
+                self.assertIn(("frontend-app/package.json", "(unreadable manifest)", "?", "?", "unknown"), changes)
+                self.assertIn("**Unclassified updates", render({"frontend-app/package.json"}, changes))
+
+    def test_python_series_change_in_the_dockerfile_is_a_runtime_migration(self) -> None:
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("FROM python:3.14-slim@sha256:", dockerfile)
+        migrated = dockerfile.replace("python:3.14-slim@", "python:3.15-slim@")
+        changes = [("Dockerfile", *change)
+                   for change in version_changes(pins("Dockerfile", dockerfile), pins("Dockerfile", migrated))]
+        self.assertTrue(changes)
+        self.assertTrue(all(name.startswith("python (") and kind == "minor" for _, name, _, _, kind in changes))
+        output = render({"Dockerfile"}, changes)
+        self.assertIn("**Python runtime migration (not routine):** " + ", ".join(sorted(c[1] for c in changes)), output)
+        self.assertNotIn("routine maintenance", output)
+        refreshed = dockerfile.replace("python:3.14-slim@sha256:", "python:3.14-slim@sha256:0")
+        digest_only = [("Dockerfile", *change)
+                       for change in version_changes(pins("Dockerfile", dockerfile), pins("Dockerfile", refreshed))]
+        self.assertIn("No major update: routine maintenance.", render({"Dockerfile"}, digest_only))
 
 
 if __name__ == "__main__":

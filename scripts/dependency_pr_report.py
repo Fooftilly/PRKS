@@ -65,7 +65,9 @@ def classify(paths: set[str]) -> list[tuple[str, str, str, bool]]:
 _PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.\-]*)\s*==\s*([^\s;#]+)", re.MULTILINE)
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*([^\s@:]+):(\S+)(?:\s+AS\s+(\S+))?", re.MULTILINE | re.IGNORECASE)
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s@'\"]+)@([^\s'\"#]+)['\"]?(?:[ \t]+#[ \t]*(\S+))?", re.MULTILINE)
-_NUMBERS = re.compile(r"\d+(?:\.\d+)*")
+# Only a leading version counts (after an optional npm range operator), so
+# "sha256" in a digest and "1" in "github:org/tool#branch-1" carry none.
+_LEADING_VERSION = re.compile(r"(?:[\^~]|[<>]=?|=)?\s*v?(\d+(?:\.\d+)*)")
 _ACTION_VERSION = re.compile(r"v?\d+(?:\.\d+)*")
 
 
@@ -75,10 +77,20 @@ def pins(path: str, text: str) -> dict[str, str]:
         return {}
     if path.endswith("package.json"):
         data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("package.json is not an object")
         sections = {"dependencies": "", "devDependencies": " (dev)", "peerDependencies": " (peer)",
                     "optionalDependencies": " (optional)"}
-        return {name + suffix: version for section, suffix in sections.items()
-                for name, version in data.get(section, {}).items()}
+        found = {}
+        for section, suffix in sections.items():
+            entries = data.get(section, {})
+            if not isinstance(entries, dict):
+                raise ValueError(f"{section} is not an object")
+            for name, version in entries.items():
+                if not isinstance(version, str):
+                    raise ValueError(f"{section}.{name} is not a string")
+                found[name + suffix] = version
+        return found
     if path == "Dockerfile":
         stages = _FROM.findall(text)
         # Key by stage: several stages MAY share one image with different pins.
@@ -100,20 +112,19 @@ def _is_action_version(text: str) -> bool:
     return _ACTION_VERSION.fullmatch(text) is not None and re.fullmatch(r"[0-9a-fA-F]{40}", text) is None
 
 
-def _version(value: str) -> re.Match[str] | None:
-    """Leading version of a pin; an Action commit SHA is never version evidence."""
+def _version(value: str) -> list[int] | None:
+    """Leading version of a pin, without its digest or ref; None when the pin names none."""
     if value.startswith("@") or " + " in value:
         return None
-    return _NUMBERS.search(value.split(" @", 1)[0])
+    match = _LEADING_VERSION.match(value.split("@", 1)[0].strip())
+    return [int(part) for part in match.group(1).split(".")] if match else None
 
 
 def update_type(old: str, new: str) -> str:
     """Semver step between two pins; "unknown" when either has no readable version."""
-    before, after = _version(old), _version(new)
-    if not before or not after:
+    a, b = _version(old), _version(new)
+    if a is None or b is None:
         return "unknown"
-    a = [int(part) for part in before.group().split(".")]
-    b = [int(part) for part in after.group().split(".")]
     for index, label in enumerate(("major", "minor", "patch")):
         left = a[index] if index < len(a) else 0
         right = b[index] if index < len(b) else 0
@@ -135,7 +146,7 @@ def version_changes(old: dict[str, str], new: dict[str, str]) -> list[tuple[str,
     return [
         (name, old.get(name, "(new)"), new.get(name, "(removed)"),
          update_type(old[name], new[name]) if name in old and name in new
-         else "removed" if name in old else "added" if _version(new[name]) else "unknown")
+         else "removed" if name in old else "added" if _version(new[name]) is not None else "unknown")
         for name in sorted(old.keys() | new.keys())
         if old.get(name) != new.get(name)
     ]
@@ -155,10 +166,11 @@ def manifest_changes(paths: set[str], root: Path = ROOT) -> list[tuple[str, str,
         try:
             old = pins(path, _show(root, base, path))
             new = pins(path, _show(root, "HEAD", path))
+            changes = version_changes(old, new)
         except (ValueError, AttributeError, TypeError):
             rows.append((path, "(unreadable manifest)", "?", "?", "unknown"))
             continue
-        rows += [(path, *change) for change in version_changes(old, new)]
+        rows += [(path, *change) for change in changes]
     return rows
 
 
@@ -188,6 +200,14 @@ def changed_paths(root: Path = ROOT) -> set[str]:
         cwd=root, capture_output=True, check=True,
     )
     return {part.decode("utf-8") for part in result.stdout.split(b"\0") if part}
+
+
+def runtime_migration(manifest: str, name: str, old: str, new: str) -> bool:
+    """A Python base image that changes its major or minor series."""
+    if manifest != "Dockerfile" or name.split(" (", 1)[0].rsplit("/", 1)[-1] != "python":
+        return False
+    before, after = _version(old), _version(new)
+    return before is not None and after is not None and before[:2] != after[:2]
 
 
 def _cell(text: str) -> str:
@@ -223,12 +243,15 @@ def render(paths: set[str], changes: Sequence[tuple[str, str, str, str, str]] = 
         rows.extend("| " + " | ".join(_cell(cell) for cell in change) + " |" for change in changes)
         majors = sorted({name for _, name, _, _, kind in changes if kind == "major"})
         unknown = sorted({name for _, name, _, _, kind in changes if kind == "unknown"})
+        runtime = sorted({name for manifest, name, old, new, _ in changes if runtime_migration(manifest, name, old, new)})
         rows.append("")
         if majors:
             rows.append("**Major updates (migration work, not routine):** " + ", ".join(majors) + ".")
+        if runtime:
+            rows.append("**Python runtime migration (not routine):** " + ", ".join(runtime) + ".")
         if unknown:
             rows.append("**Unclassified updates (partial summary, inspect by hand):** " + ", ".join(unknown) + ".")
-        if not majors and not unknown:
+        if not majors and not unknown and not runtime:
             rows.append("No major update: routine maintenance.")
     rows.extend([
         "",
