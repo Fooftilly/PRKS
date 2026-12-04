@@ -443,7 +443,11 @@ function prksRepaintPersonGroupLocally(ctx, groupId) {
         if (ctx.ui && ctx.ui.personGroupLocalRead === read) ctx.ui.personGroupLocalRead = null;
         if (shown && ctx.ui && ctx.ui.personGroupLocalRefresh === id) {
             ctx.ui.personGroupLocalRefresh = null;
-            ctx.ui.personGroupEditNotice = null;
+            if (ctx.ui.personGroupEditNotice) {
+                ctx.ui.personGroupEditNotice = null;
+                prksRefreshPersonGroupMain(ctx);
+                if (typeof updatePanelContent === 'function') updatePanelContent('details');
+            }
         }
         return shown;
     });

@@ -389,6 +389,8 @@ const reads = [
 ];
 async function prksPersonGroupRecordFor() { return reads.shift(); }
 function prksRefreshPersonGroupMain() {}
+const panels = [];
+function updatePanelContent(tab) { panels.push(ctx.ui.personGroupEditNotice ? 'notice' : 'clear'); }
 const ctx = {
   generation: 3,
   ui: { personGroupLocalRefresh: 'g1', personGroupEditNotice: { kind: 'conflict' } },
@@ -405,6 +407,7 @@ const ctx = {
   if (ctx.ui.personGroupLocalRefresh !== null || ctx.ui.personGroupEditNotice !== null) {
     throw new Error('notice stayed: ' + JSON.stringify(ctx.ui));
   }
+  if (panels[panels.length - 1] !== 'clear') throw new Error('the panel still shows the notice: ' + JSON.stringify(panels));
   process.stdout.write('ok');
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
