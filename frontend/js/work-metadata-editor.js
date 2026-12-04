@@ -391,11 +391,7 @@
             setObservedField(ctx, state, ack.field, acknowledged);
         } else {
             /* The session pin outlives a read this ACK just discarded. */
-            const pin = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field) ? sessionPin(ctx, state.workId) : null;
-            const pinned = pin && pin.fields[ack.field];
-            if (pin && !(pinned && Number.isSafeInteger(pinned.revision) && pinned.revision >= ack.server_revision)) {
-                pin.fields[ack.field] = acknowledged;
-            }
+            raisePin(ctx, state, ack.field, acknowledged);
         }
         if (!state.observed && state.reading) state.preparing = prepare(ctx, state);
         /* The entity write above is scoped to THIS ctx, but the panel is
@@ -476,10 +472,13 @@
             ? { revision: root.prksWorkDetailFieldRevision(fresh, field),
                 value: root.prksCanonicalWorkField(fresh[field]) }
             : revisions && revisions[field];
-        if (clean && state.observed && state.observed.fields[field] && entry &&
-            Number.isSafeInteger(entry.revision)) {
-            state.readVersion = (state.readVersion || 0) + 1;
-            setObservedField(ctx, state, field, entry);
+        if (clean && entry && Number.isSafeInteger(entry.revision)) {
+            if (state.observed && state.observed.fields[field]) {
+                state.readVersion = (state.readVersion || 0) + 1;
+                setObservedField(ctx, state, field, entry);
+            } else {
+                raisePin(ctx, state, field, entry);
+            }
         }
         void safePaint(ctx, state);
     }
@@ -570,6 +569,15 @@
                     shownText(draft[field]) === value);
             if (shown) pin.fields[field] = { revision, value };
         });
+    }
+
+    /* Without an observed base the pin alone carries the field; it never moves back. */
+    function raisePin(ctx, state, field, entry) {
+        const pin = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field) ? sessionPin(ctx, state.workId) : null;
+        const pinned = pin && pin.fields[field];
+        if (pin && !(pinned && Number.isSafeInteger(pinned.revision) && pinned.revision >= entry.revision)) {
+            pin.fields[field] = entry;
+        }
     }
 
     function setObservedField(ctx, state, field, entry) {

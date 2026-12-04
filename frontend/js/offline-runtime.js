@@ -828,7 +828,14 @@
                         observedOrder: readOrderOf(snapshots[0]),
                         operationOrder: operationOrderOf(op),
                     });
-                if (plan === 'superseded') return true;
+                if (plan === 'superseded' && heldRevision !== null) {
+                    /* Copies that predate the operation take the newer pair
+                     * the detail holds, never the older ACK value. */
+                    const newer = Object.assign({}, result,
+                        { value: work[result.field], server_revision: heldRevision });
+                    return await reconcileFieldProjections(newer, op) &&
+                        await reconcileEmbeddedSummaries(newer, op) && reconcileWorkReferences(newer, op);
+                }
                 if (plan === 'unproven') {
                     if (!await dropUnprovenEntity('work', id)) return false;
                     held = null;

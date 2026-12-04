@@ -1148,6 +1148,28 @@ describe('work metadata ACK corrections (#1425)', () => {
       .toEqual({ value: 'Theirs', revision: 3 })
   })
 
+  it('moves the session pin with a clean correction when no observed base exists', async () => {
+    const { ctx, deliver } = await openEditor()
+    type Base = { fields: Fields }
+    const reader = panelWindow.prksReadWorkMetadataState
+    panelWindow.prksReadWorkMetadataState = (() => Promise.reject(new Error('offline'))) as
+      unknown as LifecycleWindow['prksReadWorkMetadataState']
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect(ctx.getResource('workMetadataEditor')?.observed).toBeNull()
+    deliver({ acknowledged: ack('title', 'Mine', 2), operation: 'SET_WORK_METADATA_FIELD', op: null })
+    await settle()
+    workReads[0]!.resolve({ source: 'server', value: { ...work(), title: 'Theirs', ...theirsAt3 } })
+    await settle()
+    expect(ctx.ui.workMetaDraft?.title).toBe('Theirs')
+    panelWindow.prksReadWorkMetadataState = reader
+    serverFields = {}
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    await ctx.getResource('workMetadataEditor')?.preparing
+    expect((ctx.getResource('workMetadataEditor')?.observed as Base).fields.title)
+      .toEqual({ value: 'Theirs', revision: 3 })
+  })
+
   it('pairs a correction only with the revisions read before its own answer', async () => {
     const { ctx, state, deliver } = await openEditor()
     type StateRead = { source: string; value: { work_id: string; fields: Fields } }
