@@ -241,7 +241,10 @@ async function personCreates() {
         await later();
         assert(await offline.reconcileCreatedPerson(personAck('P-A', 'Alpha'), createdNow()));
         assert.deepEqual((await cache.getList(PEOPLE)).value.map(row => row.id).sort(), ['P-A', 'P-B']);
-        assert.equal((await cache.getEntity('person', 'P-A')).value.name, 'Alpha', 'a missing detail is seeded');
+        const seeded = await cache.getEntity('person', 'P-A');
+        assert.equal(seeded.value.name, 'Alpha', 'a missing detail is seeded');
+        assert.deepEqual(seeded.readOrder, readOrder.watermark(),
+            'with the order of the ACK, so a later queued ACK can patch it');
     }
     /* The detail and row were read after the create and an edit elsewhere. */
     {

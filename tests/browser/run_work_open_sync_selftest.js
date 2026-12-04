@@ -185,6 +185,31 @@ async function acknowledgement() {
     assert.equal(await cache.getList('recent:index'), null);
 }
 
+/* ---- two opens queued offline both land in the warmed list ---- */
+async function twoQueuedOpens() {
+    const factory = createFakeIndexedDBFactory();
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
+    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    readOrder.useQueue(store);
+    await store.getOrCreateDeviceId();
+    await cache.putList('recent:index', [row('W-OLD', '2026-09-11 09:00:00.000')], '',
+        await store.readWatermark());
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    await store.recordWorkOpened('W-A', '2026-09-11T10:00:00.000Z', null);
+    await store.recordWorkOpened('W-B', '2026-09-11T11:00:00.000Z', null);
+    const runtime = openRuntime(store, async (_path, init) => {
+        const body = JSON.parse(init.body);
+        const at = body.entity_id === 'W-A' ? '2026-09-11 10:00:00.000' : '2026-09-11 11:00:00.000';
+        return { ok: true, status: 200, json: async () => ack(body.entity_id, at) };
+    }, (result, sentOp) => offline.reconcileRecentOpen(result, sentOp));
+    await runtime.wake(); await settle(); runtime.stop();
+    assert.deepEqual(await store.listOperations(), [], 'both opens retire');
+    const cached = await cache.getList('recent:index');
+    assert(cached, 'the warmed list stays available offline');
+    assert.deepEqual(cached.value.map(r => r.id), ['W-B', 'W-A', 'W-OLD']);
+}
+
 /* ---- a GET that began before the ACK cannot publish over it ---- */
 async function staleRecentRead() {
     const factory = createFakeIndexedDBFactory();
@@ -345,6 +370,7 @@ async function main() {
     await overlay();
     await reload();
     await acknowledgement();
+    await twoQueuedOpens();
     await staleRecentRead();
     await terminal();
     await isolation();

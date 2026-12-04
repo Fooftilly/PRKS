@@ -668,10 +668,10 @@
         }
 
         /** Merge into a cached entity in one store transaction (`store.updateEntity`). */
-        function mergeEntityIfCurrent(kind, id, merge, coherenceToken) {
+        function mergeEntityIfCurrent(kind, id, merge, coherenceToken, readOrder) {
             if (!store || typeof store.updateEntity !== 'function') return Promise.resolve(false);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
-            return Promise.resolve(store.updateEntity(kind, id, merge)).then(function (ok) {
+            return Promise.resolve(store.updateEntity(kind, id, merge, readOrder)).then(function (ok) {
                 return !!ok && coherenceToken === currentEntityGeneration(kind, id);
             }, function () {
                 return false;
@@ -1672,8 +1672,9 @@
             }
             const entityToken = currentEntityGeneration('person', result.person_id) + 1;
             entityCoherence.set(entityKey('person', result.person_id), entityToken);
+            const order = await readWatermark();
             return mergeEntityIfCurrent('person', result.person_id,
-                held => (held ? null : detail), entityToken);
+                held => (held ? null : detail), entityToken, order);
         }
 
         /**
