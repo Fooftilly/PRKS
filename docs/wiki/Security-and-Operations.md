@@ -33,7 +33,7 @@ These controls reduce accidental/cross-origin access and DNS-rebinding risk; the
 
 Research notes (`works.text_content`) are stored as raw Markdown, including literal `[[concept:Name]]` and `[[argument:A-ID|Label]]` markup. A preprocessor turns recognized references into internal hash links, then EasyMDE/Marked renders Markdown, then a pinned local DOMPurify allowlist sanitizes the preview (`frontend/vendor/dompurify`, `frontend/js/markdown-sanitize.js`). Markup inside code spans/fences or escaped as `\[[` is not a semantic reference. Arbitrary or active HTML is not a supported contract: unsafe tags, attributes, and URL schemes are stripped from the preview only. Sanitization never rewrites saved Markdown.
 
-Frontend libraries (Inter, EasyMDE, CodeMirror, Lucide, DOMPurify, Cytoscape, the PDF viewer) are local files under `frontend/vendor/`. Node is not a runtime dependency. Docker does not run npm.
+Frontend libraries (Inter, EasyMDE, CodeMirror, Lucide, DOMPurify, Cytoscape, the PDF viewer) are local files under `frontend/vendor/`. Node is not a runtime dependency. The Docker builder stage builds these files from their lockfiles. The runtime image has no Node or npm.
 
 ## Remote person images
 

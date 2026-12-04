@@ -1,9 +1,21 @@
-# Produce an offline-ready frontend distribution in the builder stage.
-# Runtime images still require only Python; no Node/npm is installed.
+# Node and npm exist only in the builder stage. The runtime stage copies the
+# built frontend and runs Python alone.
+FROM node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS node-toolchain
+
 FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS frontend-builder
 WORKDIR /build
+COPY --from=node-toolchain /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-toolchain /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && node --version && npm --version
 COPY frontend ./frontend
-COPY scripts/classic_script_bundle.py scripts/build_classic_distribution.py ./scripts/
+COPY frontend-app ./frontend-app
+COPY tools ./tools
+COPY backend/runtime/__init__.py backend/runtime/dependency_check.py ./backend/runtime/
+COPY scripts/dependency_gate.py scripts/build_frontend.py scripts/classic_script_bundle.py scripts/build_classic_distribution.py ./scripts/
+# Every committed frontend output is rebuilt from its lockfile here and must
+# match Git byte for byte.
+RUN python scripts/build_frontend.py
 ARG PRKS_CLASSIC_BUNDLES=1
 RUN mkdir -p dist \
     && if [ "$PRKS_CLASSIC_BUNDLES" = "1" ]; then \

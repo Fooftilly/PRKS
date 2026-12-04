@@ -155,7 +155,6 @@ _SW_REV_ANY_RE = re.compile(
 _INVENTORY_STRUCTURAL_NAMES = frozenset(
     {
         "inter",
-        "idb",
         "csl",
         "python",
     }
@@ -165,6 +164,12 @@ _INVENTORY_STRUCTURAL_NAMES = frozenset(
 _DOCKER_FROM_PYTHON_RE = re.compile(
     r"(?im)^\s*FROM\s+(?:--\S+\s+)*python:(\d+)\.(\d+)(?:[^\s]*)?"
 )
+# `FROM node:X.Y.Z…` builder image tag.
+_DOCKER_FROM_NODE_RE = re.compile(
+    r"(?im)^\s*FROM\s+(?:--\S+\s+)*node:(\d+)\.(\d+)\.(\d+)(?:[^\s]*)?"
+)
+_DOCKER_FROM_NODE_ANY_RE = re.compile(r"(?im)^\s*FROM\s+(?:--\S+\s+)*node[:@]")
+_NODE_ENGINES_RE = re.compile(r"\A>=(\d+)\.(\d+)\.(\d+) <(\d+)\Z")
 # Every `FROM <image> [AS <stage>]` line; group 1 is the image reference.
 _DOCKER_FROM_RE = re.compile(r"(?im)^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?")
 _DOCKER_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}\Z")
@@ -463,6 +468,7 @@ def validate_frontend_vendor_island(repo_root: Path | None = None) -> GateResult
         ("codemirror", "codemirror", ["codemirror.js", "show-hint.js", "show-hint.css"], None),
         ("lucide", "lucide", ["lucide.min.js"], "sha256"),
         ("citeproc", "citeproc", ["citeproc.js"], "sha256"),
+        ("idb", "idb", ["idb.min.js"], "sha256"),
         (
             "swagger-ui-dist",
             "swagger-ui",
@@ -590,44 +596,6 @@ def validate_inter_vendor(repo_root: Path | None = None) -> GateResult:
     return result
 
 
-def validate_idb_vendor(repo_root: Path | None = None) -> GateResult:
-    """Raw-vendor pin for jakearchibald/idb (disposable offline-store plumbing)."""
-    root = Path(repo_root) if repo_root is not None else REPO_ROOT
-    result = GateResult(ok=True)
-    version_path = root / "frontend" / "vendor" / "idb" / "VERSION"
-    js_path = root / "frontend" / "vendor" / "idb" / "idb.min.js"
-    if not version_path.is_file():
-        result.fail("missing_version", "idb VERSION missing", str(version_path))
-        return result
-    text = version_path.read_text(encoding="utf-8")
-    if "fetched:" in text.lower():
-        result.fail("nondeterministic_fetched", "idb VERSION must not contain fetched:", str(version_path))
-    meta = parse_version_file(text)
-    if not meta.get("version"):
-        result.fail("idb_missing_version", "idb VERSION missing version", str(version_path))
-    if meta.get("npm") and meta["npm"] != f"idb@{meta.get('version')}":
-        # Soft consistency: npm: idb@X should match the bare version line.
-        if not str(meta.get("npm", "")).endswith("@" + str(meta.get("version", ""))):
-            result.fail(
-                "idb_version_mismatch",
-                f"idb VERSION npm={meta.get('npm')} version={meta.get('version')}",
-                str(version_path),
-            )
-    if not js_path.is_file():
-        result.fail("missing_asset", "idb.min.js missing", str(js_path))
-        return result
-    recorded = meta.get("sha256")
-    actual = sha256_file(js_path)
-    if recorded and recorded != actual:
-        result.fail("idb_sha_mismatch", f"idb.min.js sha256 {actual} != VERSION {recorded}", str(js_path))
-    elif not recorded:
-        result.fail("idb_missing_sha", "idb VERSION missing sha256", str(version_path))
-    for marker in ("cdn.jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com"):
-        if marker in text.lower():
-            result.fail("cdn_in_version", f"idb VERSION contains {marker}", str(version_path))
-    return result
-
-
 # ---------------------------------------------------------------------------
 # DEPENDENCY-MANIFEST + SW revision
 # ---------------------------------------------------------------------------
@@ -678,6 +646,7 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
     )
     add("lucide", fv["lucide"], ["lucide/lucide.min.js"], "npm:tools/frontend-vendor")
     add("citeproc", fv["citeproc"], ["citeproc/citeproc.js"], "npm:tools/frontend-vendor")
+    add("idb", fv["idb"], ["idb/idb.min.js"], "npm:tools/frontend-vendor")
     add(
         "swagger-ui",
         fv["swagger-ui-dist"],
@@ -698,15 +667,6 @@ def build_dependency_manifest(repo_root: Path | None = None) -> dict[str, Any]:
         "raw-vendor",
     )
 
-    idb_meta = parse_version_file(
-        (root / "frontend" / "vendor" / "idb" / "VERSION").read_text(encoding="utf-8")
-    )
-    add(
-        "idb",
-        idb_meta.get("version", ""),
-        ["idb/idb.min.js"],
-        "raw-vendor",
-    )
 
     csl_meta = parse_version_file(
         (root / "frontend" / "vendor" / "csl" / "VERSION").read_text(encoding="utf-8")
@@ -906,7 +866,7 @@ def write_dependency_manifest(repo_root: Path | None = None) -> Path:
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     manifest = build_dependency_manifest(root)
     path = root / "frontend" / "vendor" / "DEPENDENCY-MANIFEST.json"
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     return path
 
 
@@ -930,7 +890,7 @@ def write_sw_dependency_revision(repo_root: Path | None = None) -> str:
     revision = dependency_manifest_revision(repo_root=root)
     path = root / "frontend" / "sw.js"
     text = path.read_text(encoding="utf-8")
-    path.write_text(apply_sw_dependency_revision(text, revision), encoding="utf-8")
+    path.write_text(apply_sw_dependency_revision(text, revision), encoding="utf-8", newline="\n")
     return revision
 
 
@@ -1197,8 +1157,36 @@ def derived_dockerfile_inventory_names(repo_root: Path | None = None) -> set[str
     names: set[str] = set()
     if dockerfile_python_base_version(text) is not None:
         names.add("python-base-image")
+    if _DOCKER_FROM_NODE_ANY_RE.search(text):
+        names.add("node-build-image")
     names.update(dockerfile_apt_packages(text))
     return names
+
+
+def validate_dockerfile_node(root: Path, text: str) -> GateResult:
+    """Every ``FROM node:`` tag is an exact version inside frontend-app's engines range."""
+    result = GateResult(ok=True)
+    path = str(root / "Dockerfile")
+    if not _DOCKER_FROM_NODE_ANY_RE.search(text):
+        return result
+    engines = (load_json(root / "frontend-app" / "package.json").get("engines") or {}).get("node", "")
+    bounds = _NODE_ENGINES_RE.match(engines)
+    if not bounds:
+        result.fail("node_engines_format", f"frontend-app engines.node {engines!r} is not '>=X.Y.Z <M'", path)
+        return result
+    low = tuple(int(part) for part in bounds.groups()[:3])
+    high = int(bounds.group(4))
+    tags = [tuple(int(part) for part in m.groups()) for m in _DOCKER_FROM_NODE_RE.finditer(text)]
+    if len(tags) != len(_DOCKER_FROM_NODE_ANY_RE.findall(text)):
+        result.fail("dockerfile_node_tag", "Dockerfile FROM node: must name an exact X.Y.Z version", path)
+    for tag in tags:
+        if not (low <= tag and tag[0] < high):
+            result.fail(
+                "dockerfile_node_version",
+                f"Dockerfile FROM node:{'.'.join(map(str, tag))} is outside frontend-app engines {engines}",
+                path,
+            )
+    return result
 
 
 def validate_dockerfile(repo_root: Path | None = None) -> GateResult:
@@ -1250,6 +1238,8 @@ def validate_dockerfile(repo_root: Path | None = None) -> GateResult:
             f"Dockerfile FROM {image} has no @sha256: digest pin",
             str(path),
         )
+
+    result.extend(validate_dockerfile_node(root, text))
 
     if not inv_path.is_file():
         return result
@@ -1518,6 +1508,9 @@ def validate_inventory(repo_root: Path | None = None) -> GateResult:
                     "inventory_bad_manifest",
                     f"{dep.get('name')}: manifest {manifest} missing",
                 )
+        lockfile = dep.get("lockfile")
+        if lockfile and not (root / lockfile).is_file():
+            result.fail("inventory_bad_lockfile", f"{dep.get('name')}: lockfile {lockfile} missing")
     return result
 
 
@@ -1707,7 +1700,6 @@ def run_repo_gate(repo_root: Path | None = None) -> GateResult:
     result.extend(validate_pdf_viewer_vendor(root))
     result.extend(validate_frontend_vendor_island(root))
     result.extend(validate_inter_vendor(root))
-    result.extend(validate_idb_vendor(root))
     result.extend(validate_runtime_lock(root))
     result.extend(validate_csl_vendor(root))
     result.extend(validate_dependency_manifest(root))
