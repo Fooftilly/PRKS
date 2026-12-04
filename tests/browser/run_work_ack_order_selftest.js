@@ -451,7 +451,7 @@ async function cacheEdges() {
         globalThis.prksMergeRecentOpen = (rows, result) => [{ id: result.work_id }, ...rows];
         await cache.putList('recent:index', [{ id: 'OLD' }], '', readAt);
         const open = createdNow();
-        assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
+        assert(await offline.reconcileRecentOpen({ work_id: 'W', recent_item: { id: 'W' } }, open));
         const after = await cache.getList('recent:index');
         assert.deepEqual(after.value.map(row => row.id), ['W', 'OLD'], 'Recent is patched');
         assert.equal(after.readOrder.sequence, open.sequence,
@@ -460,7 +460,7 @@ async function cacheEdges() {
         globalThis.prksMergeRecentOpen = (rows, result) => [{ id: result.work_id, ...video('BBB') }, ...rows];
         const op = createdNow();
         await later();
-        assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
+        assert(await offline.reconcileRecentOpen({ work_id: 'W', recent_item: { id: 'W' } }, op));
         assert(await offline.reconcileWorkSource(sourceAck(1, 'AAA'), op));
         assert.equal(await cache.getList('recent:index'), null, 'the fresh row is dropped, not rewritten');
     }
@@ -469,7 +469,7 @@ async function cacheEdges() {
         const readAt = readOrder.watermark();
         globalThis.prksMergeRecentOpen = rows => rows.slice();
         await cache.putList('recent:index', [{ id: 'OLD' }], '', readAt);
-        assert(await offline.reconcileRecentOpen({ work_id: 'W' }));
+        assert(await offline.reconcileRecentOpen({ work_id: 'W', recent_item: { id: 'W' } }, createdNow()));
         assert.deepEqual((await cache.getList('recent:index')).readOrder, readAt,
             'a merge that trimmed the opened row keeps the order of the read');
     }

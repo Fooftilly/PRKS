@@ -473,7 +473,7 @@ exactly one open-event path, because two would let online and offline opens
 diverge.
 
 The ACK carries `code`, `work_id`, `changed`, `effective_opened_at` and the
-compact `/api/recent` row (`db.recent_item_on_conn`), so reconciliation needs no
+compact `/api/recent` row (`recent_item` in `backend/sync/handlers/work_open.py`), so reconciliation needs no
 second request and the client never rebuilds server-derived author or file
 fields itself. `ENTITY_NOT_FOUND` is the only terminal outcome, and it is
 consumed rather than parked: "apply my open event to a Work that no longer
@@ -500,6 +500,11 @@ On acknowledgement the cached list is reconciled **in place** rather than
 dropped, so an open no longer costs Recent its offline availability. The
 `recent` domain generation is bumped before the read, so a `GET /api/recent`
 that began earlier cannot publish its pre-acknowledgement body over it.
+The ACK carries no revision, so it follows the shared ordering rule ("ACK
+ordering: one shared core"): a list whose row already shows this open or a
+later one is kept as it is; the row is written only into a list read before
+the operation; any other list is dropped for the next read, because it may
+hold a newer title or no row for a deleted Work.
 
 Only never-sent open events coalesce, per Work, keeping the latest instant. A
 SENT event is left alone: it may already be ledgered, and it does not need
@@ -1292,6 +1297,13 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   ACK patches the value); a value cached without one proves nothing. Live
   owners' values carry it in memory through patches.
 - A value that already shows the ACK needs no proof.
+- An ACK with no revision that places a row (a create, a Recent open) writes
+  it only into a list read before the operation. A list that already holds
+  the row keeps it as read; its read was later. A later list that lacks the
+  row may have seen the record deleted, so it is dropped. Tags, Person
+  catalogue rows, Folders, Positions, Concepts, Playlists, Person Groups and
+  Recent follow this rule (`placeCreatedRow`, `reconcileRecentOpen`). A
+  created Person's detail is written only where none is held.
 - Anything else is **unproven**: the disposable cache drops the value so the
   next read refetches it, and a live owner applies the ACK (the user's own
   change must not vanish) and re-reads, adopting the server's answer only if

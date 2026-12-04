@@ -20,6 +20,8 @@ globalThis.prksIsRecentIndexShape = rows => Array.isArray(rows) && rows.every(gl
 require('../../frontend/js/work-tag-state.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/sync-runtime.js');
+globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+const readOrder = require('./lib/read_order.js');
 
 let sequence = 0;
 const uuid = () => '00000000-0000-4000-8000-' + (++sequence).toString(16).padStart(12, '0');
@@ -151,8 +153,10 @@ async function acknowledgement() {
     const factory = createFakeIndexedDBFactory();
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: factory, uuid });
     const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    readOrder.useQueue(store);
+    await store.getOrCreateDeviceId();
     await cache.putList('recent:index', [row('W-A', '2026-09-11 12:00:00.000'),
-        row('W-B', '2026-09-11 11:00:00.000')], '');
+        row('W-B', '2026-09-11 11:00:00.000')], '', await store.readWatermark());
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('no reads in this scenario'); } });
 
@@ -165,7 +169,7 @@ async function acknowledgement() {
         assert.deepEqual(body.payload, {});
         assert.equal(body.base_revision, null);
         return { ok: true, status: 200, json: async () => ack('W-B', '2026-09-11 13:00:00.000') };
-    }, result => offline.reconcileRecentOpen(result));
+    }, (result, sentOp) => offline.reconcileRecentOpen(result, sentOp));
     await runtime.wake(); await settle(); runtime.stop();
 
     assert.deepEqual(sent, [op.op_id]);
@@ -184,8 +188,10 @@ async function acknowledgement() {
 /* ---- a GET that began before the ACK cannot publish over it ---- */
 async function staleRecentRead() {
     const factory = createFakeIndexedDBFactory();
-    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory });
+    readOrder.install();
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: factory }));
     await cache.putList('recent:index', [row('W-A', '2026-09-11 12:00:00.000')], '');
+    const op = readOrder.operation();
     let release = null;
     const inFlight = new Promise(resolve => { release = resolve; });
     const offline = createPrksOfflineRuntime({ store: cache, window: null, prksRequest: async () => {
@@ -196,7 +202,7 @@ async function staleRecentRead() {
     const reading = offline.readThroughList('recent:index', '/api/recent',
         { domain: 'recent', validate: globalThis.prksIsRecentIndexShape });
     await settle();
-    assert.equal(await offline.reconcileRecentOpen(ack('W-A', '2026-09-11 16:00:00.000')), true);
+    assert.equal(await offline.reconcileRecentOpen(ack('W-A', '2026-09-11 16:00:00.000'), op), true);
     release();
     await reading;
     await settle();
