@@ -204,6 +204,9 @@ def _from_pdf(found: Sequence[PdfRule], page_count: int) -> tuple[Ranges, bool]:
     for page_index in sorted(by_page):
         if not (out and _continues(out[-1], by_page[page_index])):
             out.append(by_page[page_index])
+    # pdf_form adds a blank first rule to a mapping that starts late: it is no range of that mapping.
+    if out and out[0].blank:
+        del out[0]
     if len(out) > MAX_RANGES:
         return (), False
     return tuple(out), exact
@@ -215,7 +218,8 @@ def from_pdf_rules(found: Sequence[PdfRule], page_count: int) -> Ranges:
     A file is not refused for its labels: a rule past the last page is
     dropped, a prefix is cut to what a row holds and a start number is
     brought into range. A rule that only continues the rule before it is
-    not a range of its own. A file that still has more than ``MAX_RANGES``
+    not a range of its own, and neither is a first rule that labels
+    nothing. A file that still has more than ``MAX_RANGES``
     ranges has no labels here: a part of them would label its later pages
     wrongly.
     """

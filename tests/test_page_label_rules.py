@@ -139,6 +139,19 @@ class NativeRuleTests(unittest.TestCase):
         self.assertEqual(rules.from_pdf_rules(found, pages), (Range(0, "decimal"),))
         self.assertEqual(rules.held_in_pdf(found, pages), (Range(0, "decimal"),))
 
+    def test_a_blank_first_rule_is_not_a_range(self) -> None:
+        self.assertEqual(rules.from_pdf_rules([(0, "", "", 1), (2, "D", "", 1)], 5), (Range(2, "decimal"),))
+        self.assertEqual(rules.from_pdf_rules([(0, "", "", 1)], 5), ())
+
+    def test_the_most_ranges_a_row_holds_read_back_from_the_pdf(self) -> None:
+        pages = rules.MAX_RANGES + 1
+        for first in (0, 1):
+            with self.subTest(first=first):
+                wanted = tuple(Range(index, "decimal") for index in range(first, first + rules.MAX_RANGES))
+                found = rules.to_pdf_rules(rules.pdf_form(wanted))
+                self.assertEqual(rules.from_pdf_rules(found, pages), wanted)
+                self.assertEqual(rules.held_in_pdf(found, pages), rules.pdf_form(wanted))
+
     def test_a_file_with_more_ranges_than_a_row_holds_has_no_labels(self) -> None:
         many = [(index, "D", "", 1) for index in range(rules.MAX_RANGES + 1)]
         self.assertEqual(rules.from_pdf_rules(many, rules.MAX_RANGES + 1), ())
