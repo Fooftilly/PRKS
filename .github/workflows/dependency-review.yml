@@ -9,6 +9,8 @@ on:
     # https://docs.github.com/en/code-security/reference/supply-chain-security/dependency-graph-supported-package-ecosystems
     paths:
       - ".github/workflows/**"
+      - ".github/actions/**/action.yml"
+      - ".github/actions/**/action.yaml"
       - ".github/dependabot.yml"
       - "**/package.json"
       - "**/package-lock.json"
