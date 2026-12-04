@@ -447,6 +447,63 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.assertIn(person, page.evaluate('() => decodeURIComponent(location.hash)'),
                       'the kept chip arrives without navigating again')
 
+    def test_a_refusal_during_the_person_projection_reaches_its_chip(self):
+        server, page, context = self.start()
+        group = server.ids['person_group']
+        person = server.ids['person']
+        self.offline(page, context)
+        self.create_group(page, 'Taken Group')
+        self.reconnect(page, context)
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message='the other group was never created')
+        self.prepare_group(page, group)
+        o._open_person(page, person)
+        o._wait_content_contains(page, PERSON_DISPLAY)
+
+        page.evaluate("""() => {
+            const request = window.prksRequest;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksReleasePush = release;
+            window.prksRequest = function (path) {
+                if (String(path).indexOf('/api/sync/operations') === -1) return request.apply(this, arguments);
+                const args = arguments;
+                return gate.then(() => request.apply(this, args));
+            };
+        }""")
+        self.detail(page, group)
+        self.open_editor(page)
+        page.locator('#gd-name').fill('Taken Group')
+        self.save_editor(page)
+        self.wait_for_family(page, 'SET_PERSON_GROUP_FIELD')
+
+        # The Person route reads its operations, then waits on the Group
+        # catalogue while the refusal lands.
+        page.evaluate("""() => {
+            const read = window.prksEffectivePersonGroupCatalogue;
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            window.__prksHeldReads = 0;
+            window.__prksReleaseRead = release;
+            window.prksEffectivePersonGroupCatalogue = function () {
+                const args = arguments;
+                window.__prksHeldReads += 1;
+                return gate.then(() => read.apply(this, args));
+            };
+        }""")
+        o._open_person(page, person)
+        page.wait_for_function('() => window.__prksHeldReads > 0', timeout=30000)
+        page.evaluate('() => window.__prksReleasePush()')
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.status === 'conflict' && o.server_result.code === 'NAME_TAKEN'))",
+            timeout=30000, message='the taken name was never refused')
+        page.evaluate('() => window.__prksReleaseRead()')
+        self.wait_for_chips(page, [PERSON_GROUP_NAME])
+
     def test_a_refusal_leaves_an_open_person_editor_and_its_leave_guard(self):
         server, page, context = self.start()
         group = server.ids['person_group']

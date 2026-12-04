@@ -453,6 +453,27 @@ async function prksRepaintPersonGroupChip(ctx, groupId) {
     }), ctx.root);
 }
 
+/* A Person route still reading may already hold the operations from before
+ * the refusal, so its chip repaints once that route has painted. */
+function prksRepaintPersonGroupChipWhenSettled(ctx, groupId) {
+    if (ctx.lastResolvedRoute) {
+        void prksRepaintPersonGroupChip(ctx, groupId);
+        return;
+    }
+    const deferred = ctx.__prksDeferredPersonChips;
+    if (!deferred || deferred.generation !== ctx.generation) {
+        ctx.__prksDeferredPersonChips = { generation: ctx.generation, ids: new Set() };
+    }
+    ctx.__prksDeferredPersonChips.ids.add(String(groupId));
+}
+
+function prksFlushDeferredPersonChips(ctx, generation) {
+    const deferred = ctx.__prksDeferredPersonChips;
+    ctx.__prksDeferredPersonChips = null;
+    if (!deferred || deferred.generation !== generation) return;
+    deferred.ids.forEach(id => { void prksRepaintPersonGroupChip(ctx, id); });
+}
+
 async function prksRepaintRefusedRename(op) {
     const concept = op.operation === 'SET_CONCEPT_IDENTITY';
     if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
@@ -472,7 +493,7 @@ async function prksRepaintRefusedRename(op) {
             /* Any Concept detail can name the refused Concept as parent or child. */
             if (route.name === 'concept-detail') void prksReloadConceptDetail(ctx);
         } else if (route.name === 'person') {
-            void prksRepaintPersonGroupChip(ctx, op.entity_id);
+            prksRepaintPersonGroupChipWhenSettled(ctx, op.entity_id);
         } else if (route.name === 'person-group-detail' && typeof prksRerenderPersonGroupDetail === 'function') {
             /* Any Group detail can name the refused Group as its parent. */
             const group = ctx.getEntity && ctx.getEntity('personGroup');
@@ -4877,6 +4898,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         }
         prksPlayPageEnterAnimation(contentDiv);
     }
+    if (route.name === 'person') prksFlushDeferredPersonChips(ctx, generation);
 }
 
 window.prksRenderTabRoute = prksRenderTabRoute;

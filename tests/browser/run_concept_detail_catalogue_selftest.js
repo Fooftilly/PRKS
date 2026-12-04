@@ -265,6 +265,22 @@ async function check(operations, catalogueExpected, options = {}) {
         assert.deepEqual(calls, [], 'a replaced route keeps its own chips');
     }
 
+    // A refusal during a Person route's reads repaints once that route paints.
+    refusedSandbox.prksEffectivePersonGroupCatalogue = async () => [{ id: 'G-1', name: 'Kept' }];
+    for (const [paintedGeneration, expected] of [[1, ['chips Kept,Other']], [2, []]]) {
+        const loading = Object.assign({}, person, { generation: 1, lastResolvedRoute: null });
+        calls.length = 0;
+        refusedSandbox.prksRepaintPersonGroupChipWhenSettled(loading, 'G-1');
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        assert.deepEqual(calls, [], 'nothing paints into a route still reading');
+        loading.lastResolvedRoute = person.lastResolvedRoute;
+        loading.generation = paintedGeneration;
+        refusedSandbox.prksFlushDeferredPersonChips(loading, paintedGeneration);
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        assert.deepEqual(calls, expected, 'the painted route of the same generation repaints its chip');
+    }
+    assert.match(source, /if \(route\.name === 'person'\) prksFlushDeferredPersonChips\(ctx, generation\);/);
+
     // Overlapping reloads: one that gives up does not stop an older one, and
     // an older read never paints over a newer one that painted.
     const reloadStart = source.indexOf('/* A reload whose reads began earlier');
