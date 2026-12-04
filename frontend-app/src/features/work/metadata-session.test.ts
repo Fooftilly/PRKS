@@ -132,6 +132,24 @@ describe('work metadata editor session', () => {
     expect(main.ui.workMetaDraft.doc_type).toBe('book')
   })
 
+  it('replaces an unsaved source draft only on an explicit server choice', async () => {
+    document.body.innerHTML = `
+      <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">
+        <div data-prks-role="work-metadata-editor-anchor"></div>
+      </div>`
+    const main = owner('main', 'A', 'Alpha')
+    expect(presentWorkMetadataEditor(main, 'video')).toBe(true)
+    await nextTick()
+    main.ui.workMetaDraft.source_url = 'https://video/C'
+    registerWorkMetadataEditorBridge(window)
+    const accept = window.prksVueAcceptWorkMetadataField!
+    expect(accept(main, 'source_url', 'https://video/B')).toBe(true)
+    expect(main.ui.workMetaDraft.source_url).toBe('https://video/C')
+    expect(accept(main, 'source_url', 'https://video/D', true)).toBe(true)
+    expect(main.ui.workMetaDraft.source_url).toBe('https://video/D')
+    expect(window.prksVueWorkMetaDraftIsDirty!(main.ui.workMetaDraft, main.ui.workMetaBaseline)).toBe(false)
+  })
+
   it('writes a typed field onto the owning draft', async () => {
     document.body.innerHTML = `
       <div id="panel-content" data-prks-owner-tab-id="main" data-prks-owner-generation="1">

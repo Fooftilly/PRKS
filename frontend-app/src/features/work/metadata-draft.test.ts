@@ -69,6 +69,16 @@ describe('work metadata draft', () => {
     expect(workMetaDraftIsDirty(current, baseline)).toBe(false)
   })
 
+  it('replaces an unsaved edit when the user chooses the server value', () => {
+    const baseline = draft()
+    baseline.source_url = 'https://video/B'
+    const current = cloneWorkMetaDraft(baseline)
+    current.source_url = 'https://video/C'
+    acceptWorkMetaField(current, baseline, 'source_url', 'https://video/D', '', true)
+    expect(current.source_url).toBe('https://video/D')
+    expect(workMetaDraftIsDirty(current, baseline)).toBe(false)
+  })
+
   it('refuses a save once the panel or the session has moved on', () => {
     const open = {
       mode: 'metadata',

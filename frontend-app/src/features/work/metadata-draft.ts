@@ -104,6 +104,7 @@ export function commitWorkMetaBaseline(
 /**
  * An acknowledgement moves an unfocused field's baseline. It rewrites the draft
  * only where the draft had no unsaved edit, so an edit typed past it stays.
+ * `replace` is the user's explicit choice of the server value: it discards that edit.
  */
 export function acceptWorkMetaField(
   draft: WorkMetaDraft,
@@ -111,12 +112,13 @@ export function acceptWorkMetaField(
   field: string,
   value: unknown,
   focusedField: string,
+  replace = false,
 ): void {
   if (!(WORK_META_FIELDS as readonly string[]).includes(field)) return
   if (focusedField === field) return
   const key = field as WorkMetaField
   const next = value == null ? '' : String(value)
-  if (String(draft[key] ?? '') === String(baseline[key] ?? '')) draft[key] = next
+  if (replace || String(draft[key] ?? '') === String(baseline[key] ?? '')) draft[key] = next
   baseline[key] = next
 }
 
