@@ -5072,93 +5072,6 @@
         ]
       }
     },
-    "/api/persons/{person_id}/metadata-state": {
-      "parameters": [
-        {
-          "name": "person_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "get": {
-        "operationId": "getPersonMetadataState",
-        "summary": "A Person's field revisions",
-        "tags": [
-          "persons"
-        ],
-        "parameters": [
-          {
-            "name": "If-None-Match",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The revisions only.",
-            "headers": {
-              "ETag": {
-                "description": "Opaque representation token for conditional GETs.",
-                "schema": {
-                  "type": "string"
-                },
-                "required": true
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PersonMetadataState"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
-            "headers": {
-              "ETag": {
-                "description": "Opaque representation token for conditional GETs.",
-                "schema": {
-                  "type": "string"
-                },
-                "required": true
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/NotAuthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "description": "No Person with that id.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorEnvelope"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
     "/api/persons/{person_id}/profile-image": {
       "parameters": [
         {
@@ -17317,20 +17230,6 @@
         ],
         "type": "object"
       },
-      "MetadataFieldRevision": {
-        "additionalProperties": false,
-        "description": "A field measured in bytes: its revision alone, never its value.",
-        "properties": {
-          "revision": {
-            "title": "Revision",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "revision"
-        ],
-        "type": "object"
-      },
       "MetadataFieldValue": {
         "additionalProperties": false,
         "description": "A small field: its revision and its current value.",
@@ -18317,6 +18216,10 @@
             "title": "Groups",
             "type": "array"
           },
+          "field_revisions": {
+            "$ref": "#/components/schemas/PersonFieldRevisions",
+            "description": "Each profile field's revision, read with the values."
+          },
           "merged_from": {
             "description": "The id asked for, when it was merged into this Person; left out otherwise.",
             "title": "Merged From",
@@ -18339,7 +18242,8 @@
           "created_at",
           "updated_at",
           "works",
-          "groups"
+          "groups",
+          "field_revisions"
         ],
         "type": "object"
       },
@@ -18347,37 +18251,48 @@
         "additionalProperties": false,
         "properties": {
           "first_name": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "First Name",
+            "type": "integer"
           },
           "last_name": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Last Name",
+            "type": "integer"
           },
           "aliases": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Aliases",
+            "type": "integer"
           },
           "about": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "About",
+            "type": "integer"
           },
           "image_url": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Image Url",
+            "type": "integer"
           },
           "link_wikipedia": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Link Wikipedia",
+            "type": "integer"
           },
           "link_stanford_encyclopedia": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Link Stanford Encyclopedia",
+            "type": "integer"
           },
           "link_iep": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Link Iep",
+            "type": "integer"
           },
           "links_other": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Links Other",
+            "type": "integer"
           },
           "birth_date": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Birth Date",
+            "type": "integer"
           },
           "death_date": {
-            "$ref": "#/components/schemas/Revision"
+            "title": "Death Date",
+            "type": "integer"
           }
         },
         "required": [
@@ -18936,24 +18851,6 @@
           "person_id",
           "target_person_id",
           "credits_moved"
-        ],
-        "type": "object"
-      },
-      "PersonMetadataState": {
-        "additionalProperties": false,
-        "description": "``GET /api/persons/{id}/metadata-state``: field revisions only.",
-        "properties": {
-          "person_id": {
-            "title": "Person Id",
-            "type": "string"
-          },
-          "fields": {
-            "$ref": "#/components/schemas/PersonFieldRevisions"
-          }
-        },
-        "required": [
-          "person_id",
-          "fields"
         ],
         "type": "object"
       },
@@ -24638,6 +24535,35 @@
         ],
         "type": "object"
       },
+      "WorkByteLimitedRevisions": {
+        "additionalProperties": false,
+        "description": "The revisions of the fields whose values only the Work detail carries.",
+        "properties": {
+          "abstract": {
+            "title": "Abstract",
+            "type": "integer"
+          },
+          "author_text": {
+            "title": "Author Text",
+            "type": "integer"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "abstract",
+          "author_text",
+          "source_url",
+          "title"
+        ],
+        "type": "object"
+      },
       "WorkCreateRequest": {
         "description": "``POST /api/works``: an upload, an existing managed PDF, a video URL or no file.\n\nEvery field may be left out; an empty title or author of a YouTube video is\nfilled from its oEmbed answer.",
         "properties": {
@@ -25276,6 +25202,10 @@
           "research_refs": {
             "$ref": "#/components/schemas/ResearchRefs"
           },
+          "field_revisions": {
+            "$ref": "#/components/schemas/WorkByteLimitedRevisions",
+            "description": "Each byte-limited field's revision, read with the values above."
+          },
           "merged_from": {
             "description": "The id asked for, when it was merged into this Work; left out otherwise.",
             "title": "Merged From",
@@ -25331,7 +25261,8 @@
           "tags",
           "annotations",
           "arguments",
-          "research_refs"
+          "research_refs",
+          "field_revisions"
         ],
         "type": "object"
       },
@@ -25564,14 +25495,8 @@
       },
       "WorkMetadataFields": {
         "additionalProperties": false,
-        "description": "Every synchronized field (``metadata_rules.SYNCED_FIELDS``), each one present.",
+        "description": "Every synchronized field but the byte-limited ones, which the Work detail carries.",
         "properties": {
-          "abstract": {
-            "$ref": "#/components/schemas/MetadataFieldRevision"
-          },
-          "author_text": {
-            "$ref": "#/components/schemas/MetadataFieldRevision"
-          },
           "citation_style": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
@@ -25605,17 +25530,11 @@
           "publisher": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
-          "source_url": {
-            "$ref": "#/components/schemas/MetadataFieldRevision"
-          },
           "status": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
           "thumb_page": {
             "$ref": "#/components/schemas/MetadataFieldValue"
-          },
-          "title": {
-            "$ref": "#/components/schemas/MetadataFieldRevision"
           },
           "volume": {
             "$ref": "#/components/schemas/MetadataFieldValue"
@@ -25625,8 +25544,6 @@
           }
         },
         "required": [
-          "abstract",
-          "author_text",
           "citation_style",
           "doc_type",
           "doi",
@@ -25638,10 +25555,8 @@
           "pages",
           "published_date",
           "publisher",
-          "source_url",
           "status",
           "thumb_page",
-          "title",
           "volume",
           "year"
         ],

@@ -761,8 +761,8 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             # The save's in-flight window is the revision base it measures
             # against, pinned when Edit opens.
             req = route.request
-            if (hold_active["on"]
-                    and urlparse(req.url).path == "/api/persons/%s/metadata-state" % person_a):
+            if (hold_active["on"] and req.method == "GET"
+                    and urlparse(req.url).path == "/api/persons/%s" % person_a):
                 held.append(route)
                 return
             route.fallback()
@@ -7683,7 +7683,7 @@ class WorkspaceTilingTests(_BrowserE2E):
         _open_details_drawer_if_tiled(page)
         with page.expect_response(
             lambda r: (
-                urlparse(r.url).path == "/api/persons/%s/metadata-state" % person_id
+                urlparse(r.url).path == "/api/persons/%s" % person_id
                 and r.ok
             ),
             timeout=15000,
@@ -7877,7 +7877,7 @@ class WorkspaceTilingTests(_BrowserE2E):
         _open_details_drawer_if_tiled(page)
         with page.expect_response(
             lambda r: (
-                urlparse(r.url).path == "/api/persons/%s/metadata-state" % person_id
+                urlparse(r.url).path == "/api/persons/%s" % person_id
                 and r.ok
             ),
             timeout=15000,

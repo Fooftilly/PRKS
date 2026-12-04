@@ -112,100 +112,56 @@
         return Array.from(new Set(pendingFieldOps(operations, null).map(op => op.entity_id)));
     }
 
+    /** A Person detail's `field_revisions`, every field present, or null. */
+    function fieldRevisionsOf(person) {
+        const revisions = person && person.field_revisions;
+        if (!revisions || typeof revisions !== 'object') return null;
+        for (let i = 0; i < FIELDS.length; i += 1) {
+            const revision = revisions[FIELDS[i]];
+            if (!Number.isSafeInteger(revision) || revision < 0) return null;
+        }
+        return revisions;
+    }
+
     /**
-     * The base an edit is measured against: the acknowledged value and the
-     * revision it carried.
-     *
-     * The two come from different places on purpose. Values live on the Person
-     * record, which the client already caches; revisions live in the
-     * `person-metadata-state` projection, which carries revisions ALONE so it
-     * does not become a second copy of every biography. A Person that exists
-     * only as a pending creation has no state projection at all and every
-     * field is at revision 0 -- which is true, and is what lets an edit be
-     * made before the creation has reached the server.
+     * The base an edit is measured against: each field's acknowledged value
+     * and its revision, both from ONE Person detail. A value and a revision
+     * from two reads can pair an old value with a newer revision, and a save
+     * measured against that pair replaces another device's save.
      */
-    function observedPersonFields(person, state) {
-        const fields = state && state.fields && typeof state.fields === 'object'
-            ? state.fields : {};
+    function observedPersonFields(person) {
+        const revisions = fieldRevisionsOf(person);
+        if (!revisions) return null;
         const base = {};
         FIELDS.forEach(function (name) {
-            const entry = fields[name];
-            const revision = entry && Number.isSafeInteger(entry.revision) && entry.revision >= 0
-                ? entry.revision : 0;
-            const value = person && person[name] != null ? String(person[name]) : '';
-            base[name] = { value: value, revision: revision };
+            const value = person[name] != null ? String(person[name]) : '';
+            base[name] = { value: value, revision: revisions[name] };
         });
         return base;
     }
 
-    function isPersonMetadataStateShape(value, personId) {
-        if (!value || typeof value !== 'object') return false;
-        if (personId != null && value.person_id !== personId) return false;
-        const fields = value.fields;
-        if (!fields || typeof fields !== 'object') return false;
-        for (let i = 0; i < FIELDS.length; i += 1) {
-            const entry = fields[FIELDS[i]];
-            if (!entry || typeof entry !== 'object') return false;
-            if (!Number.isSafeInteger(entry.revision) || entry.revision < 0) return false;
-        }
-        return true;
-    }
-
-    /**
-     * The cached `person-metadata-state` projection for one Person.
-     *
-     * Unknown is not empty. A Person whose revisions this device has never
-     * read cannot be edited safely -- guessing revision 0 would overwrite
-     * whatever another device wrote, which is exactly what a base revision
-     * exists to prevent. The caller distinguishes that from the one case where
-     * revision 0 is KNOWN rather than assumed: a Person who exists only as a
-     * pending creation, whom the server has never heard of.
-     */
-    async function readPersonMetadataState(personId, options) {
-        const opts = options || {};
-        const result = await root.prksOfflineReadEntity('person-metadata-state', personId,
-            '/api/persons/' + encodeURIComponent(personId) + '/metadata-state',
-            Object.assign({}, opts, { validate: v => isPersonMetadataStateShape(v, personId) }));
-        if (result.value !== null && !isPersonMetadataStateShape(result.value, personId)) {
-            await root.prksOfflineInvalidateEntity('person-metadata-state', personId);
-            return { value: null, source: 'unavailable', cachedAt: null };
-        }
-        return result;
-    }
-
     /** Every field at revision 0, for a Person the server has never seen. */
-    function newPersonMetadataState(personId) {
-        const fields = {};
-        FIELDS.forEach(function (name) { fields[name] = { revision: 0 }; });
-        return { person_id: personId, fields: fields };
+    function newPersonFieldRevisions() {
+        const revisions = {};
+        FIELDS.forEach(function (name) { revisions[name] = 0; });
+        return revisions;
     }
 
     /**
      * The ACKNOWLEDGED base an edit is measured against.
      *
-     * Three concepts, deliberately kept apart. The record the user is looking
-     * at is the EFFECTIVE one -- acknowledged plus this device's own
-     * unsynchronized intent -- and the draft is a third thing again: what is
-     * currently typed. Handing the effective record in as the base would make
-     * every pending value indistinguishable from the server's own, so an edit
-     * back to what the server actually holds would look like a change and
-     * leave a pending operation behind asking for a value nobody changed.
+     * The record the user is looking at is the EFFECTIVE one: acknowledged
+     * plus this device's unsynchronized intent. The draft is what is typed.
+     * Neither is a base: a pending value taken as the server's would make an
+     * edit back to the server value look like a change.
      *
-     * Values come from the acknowledged Person record; revisions from the
-     * `person-metadata-state` projection, which carries revisions ALONE so it
-     * does not become a second copy of every biography.
+     * A Person who exists only because of an unsynchronized `CREATE_PERSON`
+     * has its CONSTRUCTION payload as base, every field at revision 0: known,
+     * because the server has never heard of them. The edit stays a separate
+     * operation, ordered behind the creation.
      *
-     * A Person who exists only because of an unsynchronized `CREATE_PERSON` has
-     * neither. Their base is that CONSTRUCTION payload at revision 0 -- known
-     * rather than assumed, because the server has never heard of them. The
-     * edit is still ordered behind the creation by the generic dependency
-     * mechanism; it is never folded into the creation's payload, because two
-     * decisions the user made separately stay two decisions.
-     *
-     * Returns null when the base is not knowable. Unknown is never empty:
-     * guessing revision 0 for a Person whose revisions this device has never
-     * read would silently overwrite whatever another device wrote, which is
-     * the one thing a base revision exists to prevent.
+     * Null when the base is not knowable. Guessing revision 0 for a Person
+     * this device has never read would overwrite another device's edit.
      */
     async function acknowledgedPersonBase(personId, operations) {
         if (typeof personId !== 'string' || !personId) return null;
@@ -217,15 +173,10 @@
             const constructed = typeof root.prksPersonCatalogRowFromOp === 'function'
                 ? root.prksPersonCatalogRowFromOp(creating) : null;
             return constructed
-                ? observedPersonFields(constructed, newPersonMetadataState(personId))
+                ? observedPersonFields(Object.assign({}, constructed,
+                    { field_revisions: newPersonFieldRevisions() }))
                 : null;
         }
-        let state = null;
-        try {
-            const result = await readPersonMetadataState(personId);
-            state = result && result.value;
-        } catch (_e) { state = null; }
-        if (!state) return null;
         let person = null;
         try {
             /* The acknowledged record, read through the ordinary cache -- NOT
@@ -237,7 +188,7 @@
                 });
             person = result && result.value;
         } catch (_e) { person = null; }
-        return person ? observedPersonFields(person, state) : null;
+        return person && person.id === personId ? observedPersonFields(person) : null;
     }
 
     /* This device's unsent edit per field: the value the form shows and the
@@ -420,9 +371,8 @@
         prksPendingPersonFieldValues: pendingFieldValues,
         prksAcknowledgedPersonBase: acknowledgedPersonBase,
         prksPinPersonProfileEditBase: pinPersonProfileEditBase,
-        prksIsPersonMetadataStateShape: isPersonMetadataStateShape,
-        prksReadPersonMetadataState: readPersonMetadataState,
-        prksNewPersonMetadataState: newPersonMetadataState,
+        prksPersonFieldRevisions: fieldRevisionsOf,
+        prksNewPersonFieldRevisions: newPersonFieldRevisions,
         prksApplyPendingPersonNames: applyPendingPersonNames,
         prksSetPendingPersonNames: setPendingPersonNames,
         prksRefreshPendingPersonNames: refreshPendingPersonNames,

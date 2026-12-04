@@ -371,9 +371,9 @@
         if (!live(ctx, state) || ack.work_id !== state.workId) return;
         state.readVersion = (state.readVersion || 0) + 1;
         const entry = state.observed && state.observed.fields[ack.field];
-        if (applyFieldAck(ctx, ack, op, entry ? entry.revision : null) === 'superseded') return;
-        // Same helper as the cached reconciliation, so the live editor and the
-        // cached projection cannot disagree about this field's shape.
+        const held = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(ack.field)
+            ? detailRevision(ctx, ack) : (entry ? entry.revision : null);
+        if (applyFieldAck(ctx, ack, op, held) === 'superseded') return;
         if (entry) {
             state.observed.fields[ack.field] =
                 root.prksMetadataStateAckPatch(ack.field, ack.server_revision, ack.value);
@@ -460,6 +460,12 @@
         void safePaint(ctx, state);
     }
 
+    /* A byte-limited field's revision, held on this owner's Work beside its value. */
+    function detailRevision(ctx, ack) {
+        const work = ctx.getEntity('work');
+        return work && work.id === ack.work_id ? root.prksWorkDetailFieldRevision(work, ack.field) : null;
+    }
+
     /* One field ACK into this owner's Work under `applyOwnerAck`. An
      * unproven Work takes its corrected field from a fresh read, so another
      * family's newer value on the held Work survives. */
@@ -477,9 +483,10 @@
             },
             set: value => ctx.setEntity('work', value),
             agrees: work => work[ack.field] === entity,
-            patch: work => Object.assign({}, work, { [ack.field]: entity }),
+            patch: work => root.prksWorkFieldPatch(work, ack.field, entity, ack.server_revision),
             read: () => correctiveRead(ack.work_id),
-            merge: (held, fresh) => Object.assign({}, held, { [ack.field]: fresh[ack.field] }),
+            merge: (held, fresh) => root.prksWorkFieldPatch(held, ack.field, fresh[ack.field],
+                root.prksWorkDetailFieldRevision(fresh, ack.field)),
             adopted: (_value, fresh, own) => adoptCorrection(ctx, ack.work_id, ack.field, painted, fresh, own),
             correction: { scope: ctx, entity: ack.work_id, family: 'work-metadata', part: 'metadata:' + ack.field },
         });
@@ -488,7 +495,7 @@
     /** Entity-only field acknowledgement for a parked owner. No observed base, no paint. */
     function applyWorkMetadataEntityAck(ctx, ack, op) {
         if (!ctx || !ack || !ack.field || !Number.isSafeInteger(ack.server_revision)) return;
-        applyFieldAck(ctx, ack, op, null);
+        applyFieldAck(ctx, ack, op, detailRevision(ctx, ack));
     }
 
     async function prepare(ctx, state) {

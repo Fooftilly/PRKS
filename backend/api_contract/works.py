@@ -170,6 +170,17 @@ class ResearchRefs(BaseModel):
                               "left out when the index could not be read.")
 
 
+class WorkByteLimitedRevisions(BaseModel):
+    """The revisions of the fields whose values only the Work detail carries."""
+
+    model_config = _FORBID
+
+    abstract: int
+    author_text: int
+    source_url: int
+    title: int
+
+
 class WorkDetail(BaseModel):
     """``GET /api/works/:id``: the Work with its notes, credits, Tags and annotations."""
 
@@ -225,15 +236,9 @@ class WorkDetail(BaseModel):
     annotations: str = Field(description="The Work's annotations as a JSON array, in text.")
     arguments: list[Any] = Field(description="Always empty: the linked Arguments are in research_refs.")
     research_refs: ResearchRefs
+    field_revisions: WorkByteLimitedRevisions = Field(
+        description="Each byte-limited field's revision, read with the values above.")
     merged_from: str = omittable("The id asked for, when it was merged into this Work; left out otherwise.")
-
-
-class MetadataFieldRevision(BaseModel):
-    """A field measured in bytes: its revision alone, never its value."""
-
-    model_config = _FORBID
-
-    revision: int
 
 
 class MetadataFieldValue(BaseModel):
@@ -246,12 +251,10 @@ class MetadataFieldValue(BaseModel):
 
 
 class WorkMetadataFields(BaseModel):
-    """Every synchronized field (``metadata_rules.SYNCED_FIELDS``), each one present."""
+    """Every synchronized field but the byte-limited ones, which the Work detail carries."""
 
     model_config = _FORBID
 
-    abstract: MetadataFieldRevision
-    author_text: MetadataFieldRevision
     citation_style: MetadataFieldValue
     doc_type: MetadataFieldValue
     doi: MetadataFieldValue
@@ -263,10 +266,8 @@ class WorkMetadataFields(BaseModel):
     pages: MetadataFieldValue
     published_date: MetadataFieldValue
     publisher: MetadataFieldValue
-    source_url: MetadataFieldRevision
     status: MetadataFieldValue
     thumb_page: MetadataFieldValue
-    title: MetadataFieldRevision
     volume: MetadataFieldValue
     year: MetadataFieldValue
 

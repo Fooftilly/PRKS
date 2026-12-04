@@ -4,6 +4,7 @@ import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
 import metadataEditorSource from '../../../../frontend/js/work-metadata-editor.js?raw'
+import metadataStateSource from '../../../../frontend/js/work-metadata-state.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import sourceEditorSource from '../../../../frontend/js/work-source-editor.js?raw'
 import { registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
@@ -154,6 +155,7 @@ beforeAll(() => {
   panelWindow.eval(tabContextSource)
   panelWindow.eval(uiSource)
   panelWindow.eval(syncReconcileSource)
+  panelWindow.eval(metadataStateSource)
   panelWindow.eval(metadataEditorSource)
   panelWindow.eval(sourceEditorSource)
   registerWorkMetadataEditorBridge(window)

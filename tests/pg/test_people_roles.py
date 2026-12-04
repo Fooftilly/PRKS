@@ -181,9 +181,10 @@ class RevisionTests(RoleTestCase):
     def test_the_decision_table(self) -> None:
         role = roles.Role(self.work, self.ann, "Author")
         status, result = self.operation(role, "ADD_WORK_PERSON_ROLE", 0, "A. Lee")
-        self.assertEqual((status, result["code"], result["server_revision"], result["aliases_revision"],
+        self.assertEqual((status, result["code"], result["server_revision"],
                           result["first_name"], result["last_name"]),
-                         (200, "ACKNOWLEDGED", 1, 1, "Ann", "Lee"))
+                         (200, "ACKNOWLEDGED", 1, "Ann", "Lee"))
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, self.ann))["field_revisions"]["aliases"], 1)
         status, result = self.operation(role, "ADD_WORK_PERSON_ROLE", 3, "A. Lee")
         self.assertEqual((status, result["code"], result["current_revision"]), (400, "FUTURE_REVISION", 1))
         status, result = self.operation(role, "SET_WORK_PERSON_ROLE_CREDIT", 0, "Ann")
@@ -193,7 +194,6 @@ class RevisionTests(RoleTestCase):
         status, result = self.operation(role, "ADD_WORK_PERSON_ROLE", 0, "A. Lee")  # stale but converged
         self.assertEqual((status, result["code"], result["changed"], result["server_revision"]),
                          (200, "ACKNOWLEDGED", False, 1))
-        self.assertNotIn("aliases_revision", result)
         status, result = self.operation(role, "REMOVE_WORK_PERSON_ROLE", 1)
         self.assertEqual((status, result["changed"], result["present"]), (200, True, False))
         status, result = self.operation(role, "SET_WORK_PERSON_ROLE_CREDIT", 2, "x")
@@ -414,8 +414,7 @@ class AnswerTests(AnswerAssertions, RoleTestCase):
         self.assertFalse(role_commands.update_credit(self.db, self.ctx, self.work, self.ann, "Producer", "x"))
         # A credit that is not the name becomes an alias of the Person.
         self.assertEqual(require(person_commands.detail(self.db, self.ctx, self.ann))["aliases"], "Ann L.")
-        state = require(person_commands.metadata_state(self.db, self.ctx, self.ann))
-        self.assertEqual(state["fields"]["aliases"]["revision"], 1)
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, self.ann))["field_revisions"]["aliases"], 1)
         # Clearing the override keeps the alias; the link shows the Person's name again.
         self.assertTrue(role_commands.update_credit(self.db, self.ctx, self.work, self.ann, "Author", ""))
         self.assertEqual(work_commands.catalog(self.db, self.ctx)[0]["linked_authors"], "Ann Lee")
@@ -429,8 +428,7 @@ class AnswerTests(AnswerAssertions, RoleTestCase):
                              ("Translator", "A. Lee")):
             role_commands.add(self.db, self.ctx, self.ann, self.work, role, credit)
         self.assertEqual(require(person_commands.detail(self.db, self.ctx, self.ann))["aliases"], "A. Lee")
-        self.assertEqual(require(person_commands.metadata_state(self.db, self.ctx, self.ann))["fields"]["aliases"],
-                         {"revision": 1})
+        self.assertEqual(require(person_commands.detail(self.db, self.ctx, self.ann))["field_revisions"]["aliases"], 1)
 
     def test_construction_keeps_the_given_order_and_skips_what_it_cannot_insert(self) -> None:
         wanted: list[Any] = [

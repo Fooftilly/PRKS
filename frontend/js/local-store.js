@@ -2846,8 +2846,7 @@
          * profile-wide unit would tell them they had. So a scope that is busy
          * blocks only its own field and the rest of the form stays editable.
          *
-         * `base[field]` is `{value, revision}` -- the value from the cached
-         * Person, the revision from the person-metadata-state projection.
+         * `base[field]` is `{value, revision}`, both from one Person detail.
          * Editing back to the observed value leaves NO intent at all: A -> B
          * -> A is not two changes, it is none.
          *

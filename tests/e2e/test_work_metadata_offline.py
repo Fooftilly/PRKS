@@ -171,14 +171,15 @@ class OfflineWorkMetadataTests(unittest.TestCase):
             postgres="SELECT abstract FROM prks.works WHERE id = %s", params=(work_id,))[0]['abstract']
 
     def server_fields(self, server, work_id):
+        """Every field's base: the projection's, and each byte-limited revision from the Work detail."""
         from backend.domain.works import work_commands
-        return require(self.db_for(server).run(work_commands.metadata_state, work_id))['fields']
+        fields = dict(require(self.db_for(server).run(work_commands.metadata_state, work_id))['fields'])
+        revisions = require(self.db_for(server).run(work_commands.detail, work_id))['field_revisions']
+        fields.update({field: {'revision': revision} for field, revision in revisions.items()})
+        return fields
 
     def server_value(self, server, work_id, field):
-        """The canonical column. A BYTE-LIMITED field's metadata-state entry
-        carries its revision alone -- the Work record already has the value,
-        and duplicating it into a second projection would double what every
-        read costs -- so the projection is the wrong place to ask."""
+        """The canonical column. The projection leaves the byte-limited fields out."""
         from backend.domain.works import work_commands
         return require(self.db_for(server).run(work_commands.detail, work_id))[field]
 

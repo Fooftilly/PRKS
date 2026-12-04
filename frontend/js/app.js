@@ -1586,6 +1586,7 @@ function prksIsPersonShape(value, personId) {
     if (String(value.id) !== String(personId)) return false;
     if (!prksIsPersonScalarShape(value)) return false;
     if (!Array.isArray(value.works) || !value.works.every(prksIsPersonWorkRowShape)) return false;
+    if (typeof prksPersonFieldRevisions === 'function' && !prksPersonFieldRevisions(value)) return false;
     return Array.isArray(value.groups) && value.groups.every(prksIsPersonGroupRowShape);
 }
 

@@ -20,8 +20,8 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
 - **`abstract` is the large one.** `MAX_ABSTRACT_UTF8_BYTES` is 1 MiB, enforced
   identically on PATCH, the sync handler, the durable store and the editor --
   in UTF-8 BYTES, never `len()`. Over-limit is refused visibly; nothing is ever
-  truncated. It is in `BYTE_LIMITED_FIELDS`, so `metadata-state` carries its
-  revision only (the Work record has the value) and a conflict reports bounded
+  truncated. It is in `BYTE_LIMITED_FIELDS`, so `metadata-state` leaves it out
+  (the Work detail carries its value and `field_revisions`) and a conflict reports bounded
   previews plus sizes rather than two megabyte values the 2 KB structured-result
   bound could not store. The eleven small scalars keep code-point limits.
 - `prksAbstractExcerpt()` is the canonical excerpt rule: first 100 Unicode CODE
@@ -42,7 +42,9 @@ This leaf contains current Work metadata/source/open/tag durable-operation rules
   history, not sync-endpoint history: a value stored without its revision is
   exactly what makes every other device's staleness check lie.
 - `GET /api/works/:id/metadata-state` is its own projection, cached as
-  `work-metadata-state`. Do not move revisions onto the Work detail.
+  `work-metadata-state`, for the small fields. A byte-limited field's revision
+  is on the Work detail (`field_revisions`), beside its value. Never pair a value
+  and a revision from two reads, and patch both in one write (#1640).
 - One group is one IndexedDB transaction across its changed fields. "Changed"
   is measured against what the form was SHOWING (pending value, else server
   value), not against the server base -- otherwise editing back to the server

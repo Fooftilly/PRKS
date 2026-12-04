@@ -121,7 +121,7 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         Person the server has never heard of, where revision 0 is known."""
         body = self.base_helper()
         self.assertIn('prksPendingPersonCreates(', body)
-        self.assertIn('if (!state) return null', body)
+        self.assertIn('observedPersonFields(person)', body)
         save = self.save_body()
         self.assertIn('if (!pinned) {', save)
 
@@ -163,7 +163,7 @@ class PersonMetadataSyncFrontendTests(unittest.TestCase):
         and the values are the ones the creation will construct."""
         body = self.base_helper()
         self.assertIn('prksPersonCatalogRowFromOp(', body)
-        self.assertIn('newPersonMetadataState(personId)', body)
+        self.assertIn('newPersonFieldRevisions()', body)
 
     def test_only_the_fields_this_session_changed_are_saved(self):
         """Sending all eleven fields on every save would let ONE syncing or

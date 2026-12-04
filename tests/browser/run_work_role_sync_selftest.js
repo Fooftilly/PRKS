@@ -474,9 +474,6 @@ function handlerContract() {
         present: true, credit_name: 'Mark Twain',
         first_name: 'Jane', last_name: 'Doe' };
     assert.equal(handler.isResult(ack, operation), true);
-    assert.equal(handler.isResult(Object.assign({}, ack, { aliases_revision: 1 }), operation), true,
-        'optional aliases_revision from credit promotion');
-    assert.equal(handler.isResult(Object.assign({}, ack, { aliases_revision: -1 }), operation), false);
     for (const wrong of [{ work_id: 'W-2' }, { person_id: 'P-X' }, { role_type: 'Editor' },
         { present: 'yes' }, { credit_name: null }, { server_revision: -1 },
         { first_name: null }, { last_name: 7 }]) {
@@ -560,55 +557,24 @@ async function reconciliation() {
         role_type: 'Reviewer', present: true, credit_name: '', server_revision: 3 }, opNow()), false);
 }
 
-/* ---- credit promotion patches person-metadata-state aliases revision ---- */
-async function aliasesRevisionReconciliation() {
+/* ---- credit promotion never splits the Person's aliases pair (#1640) ---- */
+async function aliasesPairSurvivesPromotion() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
-    const fields = {};
-    for (const name of globalThis.PRKS_PERSON_METADATA_FIELDS) {
-        fields[name] = { revision: 0 };
-    }
-    await cache.putEntity('person-metadata-state', JANE,
-        { person_id: JANE, fields: JSON.parse(JSON.stringify(fields)) });
+    await cache.putEntity('person', JANE, { id: JANE, first_name: 'Jane', last_name: 'Doe', aliases: '',
+        works: [], groups: [], field_revisions: globalThis.prksNewPersonFieldRevisions() });
     await cache.putEntity('work', 'W-1', { id: 'W-1', linked_people: [] });
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         prksRequest: async () => { throw new Error('no reads'); } });
 
     assert.equal(await offline.reconcileWorkRole({
         work_id: 'W-1', person_id: JANE, role_type: 'Author', present: true,
-        credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane',
-        last_name: 'Doe', aliases_revision: 1,
+        credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane', last_name: 'Doe',
     }, opNow()), true);
-    const state = (await cache.getEntity('person-metadata-state', JANE)).value;
-    assert.equal(state.fields.aliases.revision, 1,
-        'ACK aliases_revision must become the offline aliases base');
-    assert.equal(state.fields.first_name.revision, 0, 'other fields untouched');
-
-    // Absent aliases_revision leaves the projection alone (no promotion).
-    assert.equal(await offline.reconcileWorkRole({
-        work_id: 'W-1', person_id: JANE, role_type: 'Author', present: true,
-        credit_name: 'Mark Twain', server_revision: 1, first_name: 'Jane',
-        last_name: 'Doe',
-    }, opNow()), true);
-    assert.equal((await cache.getEntity('person-metadata-state', JANE))
-        .value.fields.aliases.revision, 1);
-
-    // CREATE_WORK construction with a promoted credit patches the same way.
-    assert.equal(await offline.reconcileCreatedWork({
-        work_id: 'W-2', changed: true, folder_id: 'F1', playlist_id: '',
-        role_count: 1, aliases_revisions: { [ED]: 2 },
-    }), true);
-    // No ED metadata-state cached -- missing is fine.
-    assert.equal(await cache.getEntity('person-metadata-state', ED), null);
-
-    fields.aliases = { revision: 0 };
-    await cache.putEntity('person-metadata-state', ED,
-        { person_id: ED, fields: JSON.parse(JSON.stringify(fields)) });
-    assert.equal(await offline.reconcileCreatedWork({
-        work_id: 'W-3', changed: true, folder_id: 'F1', playlist_id: '',
-        role_count: 1, aliases_revisions: { [ED]: 2 },
-    }), true);
-    assert.equal((await cache.getEntity('person-metadata-state', ED))
-        .value.fields.aliases.revision, 2);
+    const held = await cache.getEntity('person', JANE);
+    if (held) {
+        assert.deepEqual([held.value.aliases, held.value.field_revisions.aliases], ['', 0],
+            'the cached aliases keep the revision they were read at');
+    }
 }
 
 /* ---- a GET that began before the acknowledgement must lose ---- */
@@ -747,7 +713,7 @@ async function main() {
     await creationDependency();
     handlerContract();
     await reconciliation();
-    await aliasesRevisionReconciliation();
+    await aliasesPairSurvivesPromotion();
     graphOverlay();
     await graphReconciliation();
     await staleRead();

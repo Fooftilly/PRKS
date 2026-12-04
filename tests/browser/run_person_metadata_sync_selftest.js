@@ -260,23 +260,19 @@ async function renamesApplyWithNoPendingLinks() {
 
 /* ---- the observed base, and what makes one unknowable ---- */
 async function observedBaseIsValueAndRevision() {
-    const person = { id: 'P-1', about: 'Server biography', last_name: 'Lovelace' };
-    const state = { person_id: 'P-1', fields: { about: { revision: 7 } } };
-    const base = globalThis.prksObservedPersonFields(person, state);
-    assert.equal(base.about.value, 'Server biography', 'the value comes from the record');
-    assert.equal(base.about.revision, 7, 'the revision from the state projection');
+    const person = { id: 'P-1', about: 'Server biography', last_name: 'Lovelace',
+        field_revisions: Object.assign(globalThis.prksNewPersonFieldRevisions(), { about: 7 }) };
+    const base = globalThis.prksObservedPersonFields(person);
+    assert.equal(base.about.value, 'Server biography');
+    assert.equal(base.about.revision, 7, 'value and revision come from the same detail');
     assert.equal(base.last_name.value, 'Lovelace');
-    assert.equal(base.last_name.revision, 0, 'a field never changed is at revision 0');
+    assert.equal(base.last_name.revision, 0);
     assert.equal(base.birth_date.value, '', 'and an absent value is empty, not undefined');
 
-    /* The state projection is revisions ONLY. The Person record already
-     * carries all eleven values and none of them is bounded, so echoing them
-     * would make a second copy of the whole profile. */
-    assert.equal(globalThis.prksIsPersonMetadataStateShape(
-        globalThis.prksNewPersonMetadataState('P-1'), 'P-1'), true);
-    assert.equal(globalThis.prksIsPersonMetadataStateShape(
-        { person_id: 'P-1', fields: { about: { revision: 0 } } }, 'P-1'), false,
-        'a projection missing a field is not a usable base');
+    assert.equal(globalThis.prksObservedPersonFields({ id: 'P-1', about: 'x' }), null,
+        'a detail without revisions is not a usable base');
+    assert.equal(globalThis.prksObservedPersonFields(Object.assign({}, person,
+        { field_revisions: { about: 7 } })), null, 'nor is one missing a field');
 }
 
 /* ---- the editor: acknowledged base, effective display, typed draft ---- */
@@ -286,21 +282,13 @@ async function observedBaseIsValueAndRevision() {
  * drive the real helper instead of a second copy of its rules. */
 let stubbedPerson = null;
 function stubCaches(person, revisions) {
-    stubbedPerson = person;
+    const detail = person ? Object.assign({}, person, { field_revisions: Object.assign(
+        globalThis.prksNewPersonFieldRevisions(), revisions || {}) }) : null;
+    stubbedPerson = detail;
     globalThis.prksOfflineReadEntity = async function (kind, id) {
         if (kind === 'person') {
-            return { value: person && person.id === id ? person : null,
-                source: person ? 'cache' : 'unavailable', cachedAt: null };
-        }
-        if (kind === 'person-metadata-state') {
-            if (!person || person.id !== id) {
-                return { value: null, source: 'unavailable', cachedAt: null };
-            }
-            const state = globalThis.prksNewPersonMetadataState(id);
-            Object.keys(revisions || {}).forEach(function (name) {
-                state.fields[name] = { revision: revisions[name] };
-            });
-            return { value: state, source: 'cache', cachedAt: null };
+            return { value: detail && detail.id === id ? detail : null,
+                source: detail ? 'cache' : 'unavailable', cachedAt: null };
         }
         return { value: null, source: 'unavailable', cachedAt: null };
     };
@@ -500,6 +488,26 @@ async function aLaterSaveKeepsTheBaseItOpenedOn() {
     const fromB = (await fieldRows(store, 'P-1', 'about')).find(r => r.status !== 'acknowledged');
     assert.equal(fromB.base_revision, 3,
         'B is measured against the revision it opened on, so the server refuses it as a conflict');
+}
+
+/* #1640: another device saved `about` at revision 4. This device's cached
+ * detail still holds the value at revision 3. The pin pairs the old value
+ * with ITS revision, so the save is refused as a conflict, never accepted
+ * over the other device's text. */
+async function aStaleDetailPinsItsOwnRevision() {
+    const store = newStore();
+    const stale = { id: 'P-1', first_name: 'Ada', last_name: 'Lovelace', about: 'Old' };
+    stubCaches(stale, { about: 3 });
+    const editor = await openEditor(store, 'P-1', stale);
+    assert.deepEqual(editor.pinned.about, { value: 'Old', revision: 3 });
+    await saveOpened(store, editor, { about: 'Mine' });
+    const [row] = await fieldRows(store, 'P-1', 'about');
+    assert.equal(row.base_revision, 3, 'the save is measured at the stale value\'s revision');
+
+    stubCaches(stale, null);
+    stubbedPerson.field_revisions = undefined;
+    const unknown = await openEditor(newStore(), 'P-1', stale);
+    assert.equal(unknown.pinned, null, 'a detail without revisions pins nothing');
 }
 
 /* The editor stays open after a partial save (a group change failed). Its
@@ -794,6 +802,7 @@ async function main() {
     await oneBusyFieldNeverRefusesTheForm();
     await aPendingCreationIsTheBaseForItsOwnEdits();
     await aLaterSaveKeepsTheBaseItOpenedOn();
+    await aStaleDetailPinsItsOwnRevision();
     await anOpenEditorReplacesItsOwnEarlierSave();
     await anEditorKeepsItsAcknowledgementAfterTheRowRetires();
     await aRetirementAfterSettlementStillMeasuresFromItsAck();

@@ -200,8 +200,8 @@ class ContractCheckTests(unittest.TestCase):
 
     def test_a_metadata_state_value_is_its_wire_text(self) -> None:
         def state(value: Any) -> Response:
-            fields: dict[str, Any] = {field: {"revision": 0} if field in rules.BYTE_LIMITED_FIELDS
-                                      else {"revision": 0, "value": ""} for field in rules.SYNCED_FIELDS}
+            fields: dict[str, Any] = {field: {"revision": 0, "value": ""} for field in rules.SYNCED_FIELDS
+                                      if field not in rules.BYTE_LIMITED_FIELDS}
             fields["thumb_page"]["value"] = value
             answer = _json(200, {"work_id": "W1", "fields": fields})
             answer.headers.append(("ETag", '"e"'))
