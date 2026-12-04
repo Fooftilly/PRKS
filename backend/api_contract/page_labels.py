@@ -39,6 +39,9 @@ class PageLabels(BaseModel):
     asset_id: str
     page_count: Optional[int] = Field(description="Pages in the file; null when it cannot be read as a PDF.")
     revision: int = Field(description="Send it back as ``base_revision``.")
+    document_version: str = Field(
+        pattern="^[0-9a-f]{16}$",
+        description="Names the uploaded file. Send it back as ``base_document_version``.")
     source: Literal["custom", "pdf", "none"] = Field(
         description="``custom``: the user's mapping. ``pdf``: the labels of the uploaded file. "
                     "``none``: the file has none.")
@@ -52,6 +55,7 @@ class PageLabelsSaveRequest(BaseModel):
     model_config = _IGNORE
 
     base_revision: int = Field(ge=0, description="The ``revision`` the mapping was read at.")
+    base_document_version: str = Field(description="The ``document_version`` the mapping was read for.")
     ranges: Optional[list[PageLabelRange]] = Field(
         description="The user's mapping; ``[]`` shows no labels, null goes back to the file's own.")
     write_to_pdf: bool = omittable("Write the mapping into the stored PDF. Left out: as it was (true at first).")

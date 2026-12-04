@@ -19,10 +19,11 @@ on SQLite's ``POST /pdf``). The server never rewrites an object in place:
    from bytes it loaded earlier, so the Asset's page labels are checked
    against the new bytes afterwards (``page_labels.materialize``).
 
-``source_locator`` (the pristine upload) is never touched, and a key another
-Asset names is never claimed, so neither is cleaned up early. The raw key of
-a linearized write is an intermediate: it is claimed in the same
-transaction.
+The pristine upload is never claimed: it stays as ``source_locator``, and
+an upload that was itself the working object becomes ``source_locator``
+when its first rewrite replaces it. A key another Asset names is never
+claimed either. The raw key of a linearized write is an intermediate: it is
+claimed in the same transaction.
 
 **Refusals.** A claim the canonical revision has moved past (an annotation
 edited or deleted while the viewer rendered), or a Work that is gone or has

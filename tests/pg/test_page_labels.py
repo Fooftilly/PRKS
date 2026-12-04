@@ -96,10 +96,10 @@ class PageLabelTestCase(MaterializeTestCase):
 
     def save(self, work_id: str, ranges: Any, base: Optional[int] = None, ctx: Any = None,
              **more: Any) -> dict[str, Any]:
-        if base is None:
-            base = self.read_labels(work_id)["revision"]
+        seen = self.read_labels(work_id)
         return commands.save(self.db, ctx or self.ctx, self.objects, work_id,
-                             {"base_revision": base, "ranges": ranges, **more})
+                             {"base_revision": seen["revision"] if base is None else base,
+                              "base_document_version": seen["document_version"], "ranges": ranges, **more})
 
     def command(self, fn: Callable[[Any], Any]) -> Any:
         return library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, fn)
@@ -129,8 +129,10 @@ class ReadTests(PageLabelTestCase):
     def test_roman_front_matter_and_an_arabic_body_are_read_from_the_file(self) -> None:
         work_id = self.add(pdf(7, native((0, "r", "", 1), (3, "D", "", 1))))
         answer = self.read_labels(work_id)
+        (uploaded,) = self.sql("SELECT ingest_sha256 FROM prks.assets WHERE work_id = %s", (work_id,))
         self.assertEqual(answer, {
             "work_id": work_id, "asset_id": self.asset(work_id)["id"], "page_count": 7, "revision": 0,
+            "document_version": uploaded["ingest_sha256"][:16],
             "source": "pdf", "ranges": [ROMAN, BODY], "native_ranges": [ROMAN, BODY],
             "write_to_pdf": True, "pdf_current": True})
         self.assertEqual(rules.labels(rules.parse(answer["ranges"]), 7), ["i", "ii", "iii", "1", "2", "3", "4"])
@@ -147,6 +149,27 @@ class ReadTests(PageLabelTestCase):
         with self.assertRaises(PageLabelsRefused) as caught:
             self.save(work_id, [rule(0)])
         self.assertEqual(caught.exception.code, commands.UNREADABLE)
+
+    def test_a_file_that_does_not_parse_in_time_reads_without_a_page_count(self) -> None:
+        from backend.pdf.pdf_page_labels import PageLabelsTimeout
+
+        work_id = self.add(pdf(3))
+        with mock.patch.object(materialize, "read_native", side_effect=PageLabelsTimeout()):
+            self.assertIsNone(self.read_labels(work_id)["page_count"])
+
+    def test_a_store_failure_is_not_reported_as_a_file_without_labels(self) -> None:
+        from backend.storage.objects import StorageObjectError
+
+        work_id = self.add(pdf(3, native((0, "r", "", 1))))
+        real = materialize.read_native
+        with mock.patch.object(materialize, "read_native", side_effect=StorageObjectError()) as failing:
+            with self.assertRaises(StorageObjectError):
+                self.read_labels(work_id)
+            self.assertEqual(failing.call_count, 2)
+        # One failure is the object of a document replaced meanwhile: the Asset is read again.
+        with mock.patch.object(materialize, "read_native", side_effect=[StorageObjectError(), real(
+                self.objects, self.command(lambda scope: store.work_asset(scope, work_id)))]):
+            self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, "roman_lower")])
 
     def test_a_missing_work_and_a_work_without_a_pdf(self) -> None:
         with self.assertRaises(commands.NotFound) as caught:
@@ -219,6 +242,7 @@ class SaveTests(PageLabelTestCase):
 
     def test_malformed_requests_are_refused_before_anything_is_stored(self) -> None:
         work_id = self.add(pdf(5))
+        document = {"base_document_version": self.read_labels(work_id)["document_version"]}
         bodies: list[dict[str, Any]] = [
             {"ranges": []},
             {"base_revision": "0", "ranges": []},
@@ -227,10 +251,15 @@ class SaveTests(PageLabelTestCase):
             {"base_revision": 0, "ranges": [rule(5)]},
             {"base_revision": 0, "ranges": [rule(0), rule(0, "roman_lower")]},
             {"base_revision": 0, "ranges": [], "write_to_pdf": "yes"},
+            {"base_revision": 0, "ranges": [], "write_to_pdf": None},
         ]
         for body in bodies:
             with self.subTest(body=body), self.assertRaises(PageLabelsRefused):
-                commands.save(self.db, self.ctx, self.objects, work_id, body)
+                commands.save(self.db, self.ctx, self.objects, work_id, {**document, **body})
+        for missing in ({"base_revision": 0, "ranges": []}, {"base_revision": 0, "ranges": [],
+                                                              "base_document_version": 7}):
+            with self.subTest(body=missing), self.assertRaises(PageLabelsRefused):
+                commands.save(self.db, self.ctx, self.objects, work_id, missing)
         self.assertIsNone(self.row(work_id))
         self.assertEqual(self.queued(), [])
 
@@ -278,6 +307,35 @@ class WriteTests(PageLabelTestCase):
         self.assertEqual((last["source_locator"], self.read(last["source_locator"])), (before["storage_locator"], data))
         self.assertIn(after["storage_locator"], self.claims())
         self.assertEqual(held(self.working(work_id)), ["", "", "1", "2"])
+
+    def test_an_annotation_materialization_keeps_the_upload_and_its_labels(self) -> None:
+        data = pdf(5, native((0, "r", "", 1), (3, "D", "", 1)))
+        work_id = self.add(data)
+        before = self.asset(work_id)
+        self.assertIsNone(before["source_locator"])
+        self.materialize(work_id, self.edited(work_id), pdf(5, text="rendered", highlight=True))
+        after = self.asset(work_id)
+        self.assertEqual((after["source_locator"], self.read(after["source_locator"])),
+                         (before["storage_locator"], data))
+        self.settle_all()
+        self.assertEqual(self.read(after["source_locator"]), data)
+        # The viewer's bytes hold no labels; the upload's are still the Asset's own.
+        answer = self.read_labels(work_id)
+        self.assertEqual((answer["source"], answer["ranges"]), ("pdf", [ROMAN, BODY]))
+        saved = self.save(work_id, None)
+        self.assertEqual((saved["native_ranges"], saved["source"]), ([ROMAN, BODY], "pdf"))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "1", "2"])
+
+    def test_labels_a_row_cannot_hold_are_rewritten_not_taken_as_current(self) -> None:
+        long = "x" * (rules.MAX_PREFIX_CHARS + 6)
+        work_id = self.add(pdf(3, native((0, "D", long, 1))))
+        kept = long[:rules.MAX_PREFIX_CHARS]
+        saved = self.save(work_id, None)
+        self.assertEqual(saved["ranges"], [rule(0, "decimal", kept)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id)), [kept + "1", kept + "2", kept + "3"])
+        self.assertEqual(self.write_labels(work_id), "current")
 
     def test_restarts_and_one_page_labels_round_trip_through_the_bytes(self) -> None:
         mapping = [rule(0, "none", "Cover"), rule(1, "roman_upper", "", 9), rule(3),
@@ -375,6 +433,29 @@ class ConcurrencyTests(PageLabelTestCase):
         # The copy the first pass wrote was never adopted: it is claimed, and settles.
         self.settle_all()
         self.assertEqual(self.names(), {after["storage_locator"], after["source_locator"]} - {None})
+
+    def test_a_save_gets_its_own_job_while_an_older_job_finishes_on_committed_state(self) -> None:
+        work_id = self.add(pdf(5))
+        self.save(work_id, [rule(1)])
+        self.forget_jobs()
+        self.save(work_id, [rule(2)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        older = self.sql("SELECT id FROM prks.jobs WHERE kind = %s AND state = 'queued'", (materialize.KIND,))
+        self.assertEqual(len(older), 1)
+        real = materialize.enqueue
+
+        def enqueue_then_the_older_job_runs(scope: Any, asset_id: str) -> None:
+            real(scope, asset_id)
+            # The worker claims the older job now: this save is not committed,
+            # so the job sees current bytes, takes no lock, and is done.
+            self.assertEqual(self.write_labels(work_id), "current")
+            self.sql("DELETE FROM prks.jobs WHERE id = %s", (older[0]["id"],))
+
+        with mock.patch.object(materialize, "enqueue", enqueue_then_the_older_job_runs):
+            self.save(work_id, [rule(3, "roman_lower")])
+        self.assertEqual(self.queued(), [self.asset(work_id)["id"]])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id)), ["", "", "", "i", "ii"])
 
     def test_a_mapping_saved_during_the_write_is_the_one_written(self) -> None:
         work_id = self.add(pdf(5))
@@ -476,6 +557,20 @@ class ReplacementTests(PageLabelTestCase):
         with mock.patch.object(materialize, "read_native", replaced_meanwhile), self.assertRaises(commands.Stale):
             self.save(work_id, [rule(4)], 0)
         self.assertIsNone(self.row(work_id))
+
+    def test_a_mapping_read_from_the_replaced_document_is_stale_at_the_same_revision(self) -> None:
+        work_id = self.add(pdf(6))
+        before = self.read_labels(work_id)
+        self.replace(work_id, pdf(6, text="second edition"))
+        after = self.read_labels(work_id)
+        self.assertEqual((before["revision"], after["revision"]), (0, 0))
+        self.assertNotEqual(before["document_version"], after["document_version"])
+        with self.assertRaises(commands.Stale):
+            commands.save(self.db, self.ctx, self.objects, work_id,
+                          {"base_revision": 0, "base_document_version": before["document_version"],
+                           "ranges": [rule(4)]})
+        self.assertIsNone(self.row(work_id))
+        self.assertEqual(self.save(work_id, [rule(4)])["ranges"], [rule(4)])
 
     def test_a_kept_mapping_loses_the_ranges_the_new_document_has_no_page_for(self) -> None:
         work_id = self.add(pdf(6))

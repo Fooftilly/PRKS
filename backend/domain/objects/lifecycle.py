@@ -384,11 +384,13 @@ def replace_object(scope: LibraryScope, storage: StorageBackend, asset_id: str,
     Library has no such managed-file Asset. Checking the annotation revision
     the bytes were made from is the caller's (materialization).
 
+    The object it replaces is kept as ``source_locator`` when those are
+    still the bytes as uploaded, so a rewrite never drops the pristine
+    source.
+
     ``made_from`` is for a server-side rewrite that read the working object
     and wrote ``obj`` from it: it raises :class:`WorkingObjectMoved`, before
-    anything is written, when the Asset names another object by now, and it
-    keeps the object it replaces as ``source_locator`` when those are still
-    the bytes as uploaded, so a rewrite never drops the pristine source.
+    anything is written, when the Asset names another object by now.
     """
     if obj.key.namespace != NAMESPACE_ASSET_OBJECTS:
         raise ValueError("an Asset's bytes live in the asset-objects namespace")
@@ -398,10 +400,9 @@ def replace_object(scope: LibraryScope, storage: StorageBackend, asset_id: str,
     if row is None:
         return None
     old = str(row["storage_locator"])
-    if made_from is not None:
-        if old != made_from:
-            raise WorkingObjectMoved()
-        scope.execute(_KEEP_PRISTINE, {"asset_id": asset_id})
+    if made_from is not None and old != made_from:
+        raise WorkingObjectMoved()
+    scope.execute(_KEEP_PRISTINE, {"asset_id": asset_id})
     adopt(scope, storage, obj)
     scope.execute(_SWITCH_ASSET_OBJECT, {"asset_id": asset_id, "name": obj.key.name,
                                          "sha256": obj.sha256, "size": obj.size})

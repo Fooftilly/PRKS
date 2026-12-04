@@ -10,14 +10,17 @@ from unittest import mock
 
 from backend.domain.annotations import annotation_commands
 from backend.domain.organization import folder_commands, playlist_commands, playlists, tag_commands
+from backend.domain.page_labels import commands as page_label_commands
 from backend.domain.people import role_commands
 from backend.domain.research import argument_commands
 from backend.domain.works import merge, metadata, note_rules, work_commands
 from backend.domain.identity.library_scope import LibraryScope
+from backend.storage.objects import LocalFilesystemStorage
 from tests import people_fixtures, works_fixtures
 from tests.narrowing import require
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_objects_ingest import writer
+from tests.pg.test_page_labels import pdf
 from tests.pg.test_work_merge_foundations import MergeTestCase
 from tests.route_calls import call_route
 
@@ -78,10 +81,18 @@ class WorkMergeTestCase(MergeTestCase):
 
 class MergeWritesTests(WorkMergeTestCase):
     def test_everything_the_source_owns_belongs_to_the_target_and_nothing_cascades_away(self) -> None:
-        source = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "s.pdf", writer(_PDF),
+        source = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "s.pdf", writer(pdf(2)),
                                                   title="Source")
         target = self.work("Target")
         annotation_commands.save(self.db, self.ctx, source, json.dumps([HIGHLIGHT]), base_set_revision=0)
+        objects = LocalFilesystemStorage.for_config(self.storage)
+        seen = page_label_commands.read(self.db, self.ctx, objects, source)
+        page_label_commands.save(self.db, self.ctx, objects, source, {
+            "base_revision": seen["revision"], "base_document_version": seen["document_version"],
+            "ranges": [{"page_index": 0, "style": "roman_lower", "prefix": "", "first_number": 1}],
+            "write_to_pdf": False})
+        labels = self.sql("SELECT * FROM prks.asset_page_labels")
+        self.assertEqual(len(labels), 1)
         work_level = argument_commands.create(self.db, self.ctx, name="Cites", kind="argument",
                                               sources=[{"work_id": source, "pages": "4"}])["id"]
         extra = self.add_manifestation(source)
@@ -128,6 +139,9 @@ class MergeWritesTests(WorkMergeTestCase):
                 self.assertEqual(len(self.sql(f"SELECT 1 FROM prks.{table}")), count)
         self.assertEqual(len(self.rows("manifestations", "work_id", target)), 3)
         self.assertEqual(len(self.rows("annotations", "work_id", target)), 1)
+        # The mapping, the file's own labels and the write-back state follow the Asset.
+        self.assertEqual(self.sql("SELECT * FROM prks.asset_page_labels"), labels)
+        self.assertEqual(self.rows("assets", "work_id", target)[0]["id"], labels[0]["asset_id"])
         self.assertEqual({row["tag_id"] for row in self.rows("work_tags", "work_id", target)}, {shared, only})
         self.assertEqual({(row["person_id"], row["role_type"]) for row in self.rows("roles", "work_id", target)},
                          {(moved, "Editor"), (same, "Author")})

@@ -4188,6 +4188,11 @@ export interface components {
             /** Asset Id */
             asset_id: string;
             /**
+             * Document Version
+             * @description Names the uploaded file. Send it back as ``base_document_version``.
+             */
+            document_version: string;
+            /**
              * Native Ranges
              * @description The labels of the uploaded file.
              */
@@ -4236,6 +4241,11 @@ export interface components {
             error: string;
         };
         PageLabelsSaveRequest: {
+            /**
+             * Base Document Version
+             * @description The ``document_version`` the mapping was read for.
+             */
+            base_document_version: string;
             /**
              * Base Revision
              * @description The ``revision`` the mapping was read at.
@@ -14240,7 +14250,7 @@ export interface operations {
                     "application/json": components["schemas"]["PdfReplaced"] | components["schemas"]["PdfMaterialized"];
                 };
             };
-            /** @description No or invalid file_b64, or an invalid materialization revision. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description No or invalid file_b64, an invalid materialization revision, or a keep_page_labels that is not a boolean. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

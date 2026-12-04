@@ -23,7 +23,10 @@ class PageLabelHttpTests(ServerApiTestCase):
         return self.ok(self.get(f"/api/works/{work_id}/page-labels"))
 
     def put(self, work_id: str, body: dict[str, Any]):
-        return self.send("PUT", f"/api/works/{work_id}/page-labels", body)
+        """``PUT`` ``body`` for the document the Work holds now."""
+        read = self.get(f"/api/works/{work_id}/page-labels")
+        document = self.ok(read)["document_version"] if read.status == 200 else "0" * 16
+        return self.send("PUT", f"/api/works/{work_id}/page-labels", {"base_document_version": document, **body})
 
     def test_the_files_labels_are_read_and_a_mapping_is_saved_at_its_revision(self) -> None:
         work_id = self.pdf_work(pdf(7, native((0, "r", "", 1), (3, "D", "", 1))))
@@ -49,6 +52,11 @@ class PageLabelHttpTests(ServerApiTestCase):
             with self.subTest(body=body):
                 self.assertEqual(self.refused(self.put(work_id, body), 400).get("code"), "PAGE_LABELS_INVALID")
         self.assertEqual(self.labels(work_id)["ranges"], [rule(1)])
+        other = self.refused(self.put(work_id, {"base_revision": 1, "ranges": [],
+                                                "base_document_version": "f" * 16}), 409)
+        self.assertEqual(other.get("code"), "PAGE_LABELS_STALE")
+        self.assertEqual(self.refused(self.put(work_id, {"base_revision": 1, "ranges": [], "write_to_pdf": None}),
+                                      400).get("code"), "PAGE_LABELS_INVALID")
 
     def test_a_missing_work_and_a_work_without_a_pdf_are_404(self) -> None:
         plain = self.create_work("No file", status="Planned")["id"]
@@ -69,6 +77,11 @@ class PageLabelHttpTests(ServerApiTestCase):
         self.ok(self.send("POST", f"/api/works/{work_id}/pdf", {"file_b64": other, "keep_page_labels": True}))
         self.assertEqual(self.sql("SELECT custom_ranges FROM prks.asset_page_labels")[0]["custom_ranges"],
                          [rule(2)])
+        for flag in ("yes", 1, None):
+            with self.subTest(keep_page_labels=flag):
+                self.refused(self.send("POST", f"/api/works/{work_id}/pdf",
+                                       {"file_b64": other, "keep_page_labels": flag}), 400)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.asset_page_labels")[0]["n"], 1)
         self.ok(self.send("POST", f"/api/works/{work_id}/pdf", {"file_b64": other}))
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.asset_page_labels")[0]["n"], 0)
         self.assertEqual(self.labels(work_id)["source"], "none")

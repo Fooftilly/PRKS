@@ -331,7 +331,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         _link("PATCH", "/api/works/@work2", {"folder_id": "@folder"}))),
     **_work_routes("/thumbnail", "/page-labels", ref="@pdfwork"),
     "PUT /api/works/{work_id}/page-labels": Case(path={"work_id": "@pdfwork"},
-                                                 body={"base_revision": 0, "ranges": []}),
+                                                 body={"base_revision": 0, "ranges": [],
+                                                       "base_document_version": "@pdfwork.document"}),
     "GET /api/bibtex/{work_id}": Case(path={"work_id": "@work"}),
     "DELETE /api/works/{work_id}": Case(path={"work_id": "@work"}),
     "POST /api/works/{work_id}/opened": Case(path={"work_id": "@work"}, body={}),
@@ -873,6 +874,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                           "custom": {"prksComment": f"{name} comment"}}
             self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
                 "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
+            made["document"] = self.ok(side, "GET", f"/api/works/{made['id']}/page-labels")["document_version"]
 
     def _make_video(self, side: str, made: dict[str, Any]) -> None:
         made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"
