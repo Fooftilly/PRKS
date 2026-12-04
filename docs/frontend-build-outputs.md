@@ -38,7 +38,7 @@ A change to an island source or lockfile MUST commit the rebuilt outputs in the 
 | `frontend/vendor/cytoscape/` | `npm run build --prefix tools/research-graph` | `tools/research-graph/package-lock.json` |
 | `frontend/vendor/prks-pdf-viewer/` | `npm run build --prefix tools/pdf-viewer`, then `npm run guard --prefix tools/pdf-viewer` | `tools/pdf-viewer/package-lock.json`, `tools/pdf-viewer/src/**`, `tools/pdf-viewer/patches/**` |
 | `frontend-app/src/api/generated/openapi.ts` | `npm run openapi:types --prefix frontend-app` | `docs/api/openapi.json`, the `openapi-typescript` pin in `frontend-app/package-lock.json` |
-| `frontend/vendor/DEPENDENCY-MANIFEST.json`, the `DEPENDENCY_REVISION` line of `frontend/sw.js` | every build above, through `scripts/dependency_gate.py` | all files under `frontend/vendor/` and `frontend/vue/`, and the eight `frontend/js/` bridge files in the second row |
+| `frontend/vendor/DEPENDENCY-MANIFEST.json`, the `DEPENDENCY_REVISION` line of `frontend/sw.js` | the four npm island builds, through `scripts/dependency_gate.py` | all files under `frontend/vendor/` and `frontend/vue/`, and the eight `frontend/js/` bridge files in the second row |
 
 After a manifest or lockfile change, `python scripts/build_frontend.py --write --island <island>` runs `npm ci` and the build, keeps the new outputs and runs the dependency gate. It fails when the build changed a file outside that island's declared outputs. `bash scripts/refresh_dependency_artifacts.sh <island>` runs the same command.
 
