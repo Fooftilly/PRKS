@@ -2442,6 +2442,32 @@ async function abstracts() {
     delete globalThis.prksSync;
 }
 
+/* #1640: a corrective read that replaces the Work under a dirty draft does
+ * not rebase it. The save is measured at the pair pinned when editing
+ * opened, so the server refuses it rather than replace a value the form
+ * never showed. */
+async function aDirtyDraftKeepsItsPinnedBase() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:pinned', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const revisions = { abstract: 0, author_text: 0, source_url: 0, title: 1 };
+    const pinned = globalThis.prksPinWorkDetailBase({ work_id: 'W-P', fields: base() },
+        { id: 'W-P', title: 'Old', field_revisions: revisions });
+    assert.deepEqual(pinned.fields.title, { value: 'Old', revision: 1 });
+    const harness = installWorkMetadataEditorHarness({ workId: 'W-P', fields: { title: 'Old' },
+        observed: pinned.fields, store });
+    try {
+        Object.assign(globalThis.prksGetFocusedTabContext().getEntity('work'),
+            { title: 'Other device', field_revisions: Object.assign({}, revisions, { title: 3 }) });
+        harness.inputs.title.value = 'My next edit';
+        await harness.saveBib();
+        const [op] = (await store.listOperations()).filter(r => r.payload.field === 'title');
+        assert.deepEqual([op.payload.value, op.base_revision], ['My next edit', 1],
+            'the draft keeps the revision it was opened at');
+    } finally {
+        harness.teardown();
+        delete globalThis.prksSync;
+    }
+}
+
 /* ---- year + published_date: one field, many cached surfaces ---- */
 async function highFanOut() {
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
@@ -2691,6 +2717,7 @@ async function main() {
     await abstracts();
     await abstractAcknowledgement();
     await anOldStateShapeDoesNotBlockTheQueue();
+    await aDirtyDraftKeepsItsPinnedBase();
     await highFanOut();
     statusMembership();
     authorTextComposition();

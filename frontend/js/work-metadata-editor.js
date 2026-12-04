@@ -451,7 +451,10 @@
                 if (clean) input.value = text;
             }
         }
-        const entry = revisions && revisions[field];
+        const entry = root.PRKS_BYTE_LIMITED_WORK_FIELDS.has(field)
+            ? { revision: root.prksWorkDetailFieldRevision(fresh, field),
+                value: root.prksCanonicalWorkField(fresh[field]) }
+            : revisions && revisions[field];
         if (clean && state.observed && state.observed.fields[field] && entry &&
             Number.isSafeInteger(entry.revision)) {
             state.readVersion = (state.readVersion || 0) + 1;
@@ -504,10 +507,12 @@
 
     async function prepare(ctx, state) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
+        const opened = ctx.getEntity('work');
+        const work = opened && opened.id === state.workId ? opened : null;
         try {
             const result = await root.prksReadWorkMetadataState(state.workId);
             if (!live(ctx, state) || readVersion !== state.readVersion) return;
-            state.observed = result.value;
+            state.observed = root.prksPinWorkDetailBase(result.value, work);
         } catch (_) {
             /* A rejected read is the same generation of work as a successful
              * one. Closing and reopening Edit metadata reuses this state and

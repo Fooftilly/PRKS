@@ -707,8 +707,8 @@ describe('work metadata editor lifecycle', () => {
 
   it('keeps the newer observed base when an older metadata read rejects', async () => {
     const ctx = mount()
-    const older = deferred<{ value: { fields: { title: string } } }>()
-    const newer = deferred<{ value: { fields: { title: string } } }>()
+    const older = deferred<{ value: { fields: { doi: string } } }>()
+    const newer = deferred<{ value: { fields: { doi: string } } }>()
     let calls = 0
     let paints = 0
     installEditorRuntime()
@@ -726,13 +726,13 @@ describe('work metadata editor lifecycle', () => {
     panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
     const secondPrepare = state?.preparing
     if (!state || !firstPrepare || !secondPrepare) throw new Error('metadata read missing')
-    newer.resolve({ value: { fields: { title: 'Newer title' } } })
+    newer.resolve({ value: { fields: { doi: 'Newer doi' } } })
     await secondPrepare
-    expect(state.observed).toEqual({ fields: { title: 'Newer title' } })
+    expect(state.observed).toMatchObject({ fields: { doi: 'Newer doi' } })
     const paintsAfterNewer = paints
     older.reject(new Error('stale metadata read'))
     await firstPrepare
-    expect(state.observed).toEqual({ fields: { title: 'Newer title' } })
+    expect(state.observed).toMatchObject({ fields: { doi: 'Newer doi' } })
     expect(paints).toBe(paintsAfterNewer)
   })
 
@@ -911,6 +911,9 @@ describe('work metadata ACK corrections (#1425)', () => {
     return { ctx, state: state!, deliver, paints: () => paints }
   }
 
+  /* Title is byte-limited: a correction pairs it with the revision on the fresh Work. */
+  const theirsAt3 = { field_revisions: { abstract: 0, author_text: 0, source_url: 0, title: 3 } }
+
   it('repaints a clean form with the corrected field and moves its base with it', async () => {
     const { ctx, state, deliver, paints } = await openEditor()
     serverFields = { title: { value: 'Theirs', revision: 3 } }
@@ -918,7 +921,7 @@ describe('work metadata ACK corrections (#1425)', () => {
     expect(ctx.ui.workMetaDraft?.title).toBe('Mine')
     await settle()
     const before = paints()
-    workReads[0]!.resolve({ source: 'server', value: { ...work(), title: 'Theirs' } })
+    workReads[0]!.resolve({ source: 'server', value: { ...work(), title: 'Theirs', ...theirsAt3 } })
     await settle()
     expect(ctx.getEntity('work')?.title).toBe('Theirs')
     expect(ctx.ui.workMetaDraft?.title).toBe('Theirs')
@@ -975,7 +978,7 @@ describe('work metadata ACK corrections (#1425)', () => {
     await settle()
     states[0]!.resolve(answer('Later', 4))
     await settle()
-    workReads.forEach((read) => read.resolve({ source: 'server', value: { ...work(), title: 'Theirs' } }))
+    workReads.forEach((read) => read.resolve({ source: 'server', value: { ...work(), title: 'Theirs', ...theirsAt3 } }))
     await settle()
     expect(ctx.ui.workMetaDraft?.title).toBe('Theirs')
     expect((state.observed as { fields: Fields }).fields.title).toEqual({ value: 'Theirs', revision: 3 })

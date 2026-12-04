@@ -397,16 +397,28 @@
      * value and revision from the same read. A detail without the revision
      * gives a null one, which the durable store refuses as a base.
      */
+    /* An editor's base: the metadata state plus each byte-limited pair the
+     * Work held when editing opened. Pinned so a later Work read cannot
+     * rebase a draft the form never adopted. */
+    function pinDetailBase(state, work) {
+        if (!state || !state.fields) return state;
+        const fields = Object.assign({}, state.fields);
+        BYTE_LIMITED_FIELDS.forEach(field => {
+            fields[field] = { revision: detailRevision(work, field), value: canonical(work && work[field]) };
+        });
+        return Object.assign({}, state, { fields });
+    }
+
     function observedFields(state, work) {
         const out = {};
         if (!state || !state.fields) return out;
         FIELDS.forEach(field => {
-            if (BYTE_LIMITED_FIELDS.has(field)) {
-                out[field] = { revision: detailRevision(work, field), value: canonical(work && work[field]) };
-                return;
-            }
             const entry = state.fields[field];
-            if (entry) out[field] = { revision: entry.revision, value: entry.value };
+            if (entry) {
+                out[field] = { revision: entry.revision, value: entry.value };
+            } else if (BYTE_LIMITED_FIELDS.has(field)) {
+                out[field] = { revision: detailRevision(work, field), value: canonical(work && work[field]) };
+            }
         });
         return out;
     }
@@ -943,6 +955,7 @@
         prksWorkFieldUtf8Bytes: utf8Bytes,
         prksWorkFieldLimitError: fieldLimitError,
         prksObservedWorkFields: observedFields,
+        prksPinWorkDetailBase: pinDetailBase,
         prksWorkDetailFieldRevision: detailRevision,
         prksWorkFieldPatch: workFieldPatch,
         prksMetadataStateAckPatch: metadataStateAckPatch,
