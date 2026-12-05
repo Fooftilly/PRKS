@@ -1398,7 +1398,45 @@ var prksI18nRuntime = (function() {
 				"removeFromGroup": "Remove from group",
 				"noMembers": "No members in this group yet.",
 				"couldNotSave": "Could not save this group.",
-				"couldNotDelete": "Could not delete this group."
+				"couldNotDelete": "Could not delete this group.",
+				"parentNoMatch": "No matching groups — type a new name to create the parent when you save."
+			},
+			save: {
+				"scopeBusy": "Part of this group is syncing or needs a decision. Try again shortly.",
+				"dependencyFailed": "A change this one depends on could not be saved.",
+				"entityDeleted": "This group is being deleted, so it cannot be changed.",
+				"pendingElsewhere": "Another tab on this device has an unsent change here. Finish or cancel that edit first, then edit again.",
+				"invalid": "That is not a valid group.",
+				"createParentFailed": "Could not create that parent group locally. Please retry.",
+				"membershipFailed": "Could not change this membership locally. Please retry.",
+				"saveFailed": "Could not save this group locally. Please retry.",
+				"deleteFailed": "Could not delete this group locally. Please retry.",
+				"createFailed": "Could not create this group locally. Please retry.",
+				"nameRequired": "Name is required.",
+				"deletedElsewhere": "This group was deleted in another tab or on another device. Your changes were not saved.",
+				"notPrepared": "This group cannot be edited offline yet. Open it once while connected to PRKS so its synchronization state is prepared.",
+				"changedElsewhere": "This group changed in another tab or on another device after you started editing. Cancel and edit it again to see the current version."
+			},
+			"delete": {
+				"title": "Delete group “{{name}}”?",
+				"titleUnnamed": "Delete this group?",
+				"message": "Members stay in the database; subgroups become children of this group’s parent (or top-level)."
+			},
+			removeMember: {
+				"title": "Remove {{name}} from group?",
+				"titleUnnamed": "Remove this person from group?",
+				"message": "They will be removed from “{{group}}” only. Their person profile is not deleted.",
+				"messageUnnamed": "They will be removed from this group only. Their person profile is not deleted.",
+				"failed": "Could not remove member."
+			},
+			addMember: {
+				"choose": "Choose a person from the search list.",
+				"failed": "Could not add member."
+			},
+			chips: {
+				"empty": "No groups yet.",
+				"remove": "Remove {{name}}",
+				"pickOrType": "Search and pick a group, or type a new group name to create."
 			}
 		},
 		"./locales/en/personMerge.json": {

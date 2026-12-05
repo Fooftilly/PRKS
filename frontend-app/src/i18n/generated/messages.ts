@@ -1068,6 +1068,14 @@ export interface MessageParams {
   'performance.thumbs': { hits: string | number; misses: string | number; rate: string | number }
   'performance.thumbsNone': never
   'performance.wasReset': never
+  'personGroups.addMember.choose': never
+  'personGroups.addMember.failed': never
+  'personGroups.chips.empty': never
+  'personGroups.chips.pickOrType': never
+  'personGroups.chips.remove': { name: string | number }
+  'personGroups.delete.message': never
+  'personGroups.delete.title': { name: string | number }
+  'personGroups.delete.titleUnnamed': never
   'personGroups.detail.addPerson': never
   'personGroups.detail.addToGroup': never
   'personGroups.detail.advanced': never
@@ -1092,6 +1100,7 @@ export interface MessageParams {
   'personGroups.detail.parentGroup': never
   'personGroups.detail.parentHelp': never
   'personGroups.detail.parentHint': never
+  'personGroups.detail.parentNoMatch': never
   'personGroups.detail.parentSearch': never
   'personGroups.detail.parentSearchLabel': never
   'personGroups.detail.removeFromGroup': never
@@ -1115,6 +1124,25 @@ export interface MessageParams {
   'personGroups.index.subgroups': { count: number }
   'personGroups.index.title': never
   'personGroups.index.unavailable': never
+  'personGroups.removeMember.failed': never
+  'personGroups.removeMember.message': { group: string | number }
+  'personGroups.removeMember.messageUnnamed': never
+  'personGroups.removeMember.title': { name: string | number }
+  'personGroups.removeMember.titleUnnamed': never
+  'personGroups.save.changedElsewhere': never
+  'personGroups.save.createFailed': never
+  'personGroups.save.createParentFailed': never
+  'personGroups.save.deleteFailed': never
+  'personGroups.save.deletedElsewhere': never
+  'personGroups.save.dependencyFailed': never
+  'personGroups.save.entityDeleted': never
+  'personGroups.save.invalid': never
+  'personGroups.save.membershipFailed': never
+  'personGroups.save.nameRequired': never
+  'personGroups.save.notPrepared': never
+  'personGroups.save.pendingElsewhere': never
+  'personGroups.save.saveFailed': never
+  'personGroups.save.scopeBusy': never
   'personMerge.aliases': { aliases: string | number }
   'personMerge.field.about': never
   'personMerge.field.birthDate': never
