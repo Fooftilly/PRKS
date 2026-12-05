@@ -1,5 +1,14 @@
 var prksSearchQueryCodec = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+	function i18nRuntime() {
+		const runtime = globalThis.prksI18n;
+		if (!runtime) throw new Error("PRKS i18n: /js/i18n.js did not load before this module");
+		return runtime;
+	}
+	/** The message for `key` in the active locale, English when that locale lacks it. */
+	function t(key, ...args) {
+		return i18nRuntime().t(key, args[0]);
+	}
 	// src/features/search/codec.ts
 	/**
 	* Canonical Search / Saved View query codec.
@@ -142,17 +151,12 @@ var prksSearchQueryCodec = (function(exports) {
 	function summaryText(definition) {
 		const d = recordOf(definition);
 		const parts = [];
-		if (d.mode === "all") return "All: " + String(d.q || "");
-		if (d.mode === "tag") {
-			parts.push("Tag: " + String(d.tag || ""));
-			if (d.author) parts.push("Author: " + d.author);
-			if (d.publisher) parts.push("Publisher: " + d.publisher);
-			return parts.join(" · ");
-		}
-		if (d.q) parts.push("Keywords: " + d.q);
-		if (d.author) parts.push("Author: " + d.author);
-		if (d.publisher) parts.push("Publisher: " + d.publisher);
-		return parts.join(" · ");
+		if (d.mode === "all") return t("search.summary.all", { q: String(d.q || "") });
+		if (d.mode === "tag") parts.push(t("search.summary.tag", { tag: String(d.tag || "") }));
+		else if (d.q) parts.push(t("search.summary.keywords", { q: String(d.q) }));
+		if (d.author) parts.push(t("search.summary.author", { author: String(d.author) }));
+		if (d.publisher) parts.push(t("search.summary.publisher", { publisher: String(d.publisher) }));
+		return parts.join(t("search.summary.separator"));
 	}
 	exports.definitionFromRoute = definitionFromRoute;
 	exports.hashFromDefinition = hashFromDefinition;

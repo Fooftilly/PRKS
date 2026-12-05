@@ -1131,6 +1131,37 @@ export interface MessageParams {
   'routes.unknown.title': never
   'routes.work.loading': never
   'routes.work.title': never
+  'search.all': never
+  'search.allLabel': never
+  'search.allPlaceholder': never
+  'search.author': never
+  'search.authorLabel': never
+  'search.authorPlaceholder': never
+  'search.keywords': never
+  'search.keywordsLabel': never
+  'search.keywordsPlaceholder': never
+  'search.noResults': never
+  'search.noTaggedFiles': never
+  'search.publisher': never
+  'search.publisherLabel': never
+  'search.publisherPlaceholder': never
+  'search.result': { count: number }
+  'search.saveView': never
+  'search.search': never
+  'search.summary.all': { q: string | number }
+  'search.summary.author': { author: string | number }
+  'search.summary.keywords': { q: string | number }
+  'search.summary.publisher': { publisher: string | number }
+  'search.summary.separator': never
+  'search.summary.tag': { tag: string | number }
+  'search.title.author': { author: string | number }
+  'search.title.authorPublisher': { author: string | number; publisher: string | number }
+  'search.title.publisher': { publisher: string | number }
+  'search.title.query': { q: string | number }
+  'search.title.queryAuthor': { author: string | number; q: string | number }
+  'search.title.queryAuthorPublisher': { author: string | number; publisher: string | number; q: string | number }
+  'search.title.queryPublisher': { publisher: string | number; q: string | number }
+  'search.title.tag': { tag: string | number }
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
   'settings.backup.createHeading': never

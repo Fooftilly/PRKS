@@ -58,7 +58,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
         self.assertIn("'saved-views'", model)
         self.assertIn("'saved-view-detail'", model)
         self.assertIn("#/views", model)
-        search = _read(_SEARCH)
+        search = with_english(_read(_SEARCH))
         self.assertIn("prks-save-view-btn", search)
         self.assertIn("Save View", search)
         api = _read(_API)
@@ -96,7 +96,7 @@ class FrontendSavedViewsTests(unittest.TestCase):
             self.assertNotIn(name, src)
         self.assertNotIn("prksDeleteSavedViewFromDetail", src)
         detail = _read(_SV_DETAIL)
-        search = _read(_SEARCH)
+        search = with_english(_read(_SEARCH))
         for vue in (detail, search):
             self.assertIn("SearchResultsCollection", vue)
         self.assertNotIn("prksDeleteSavedViewFromDetail", _read(_SV_INTENTS))

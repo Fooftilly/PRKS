@@ -87,7 +87,7 @@ export function buildSavedViewDetailProjection(input: {
     searchHash: hash.startsWith('#/search') ? hash : '#/search',
     results: buildSearchResultsProjection({
       rows: availability === 'ready' ? input.rows : [],
-      emptyMessage: SEARCH_NO_RESULTS,
+      emptyMessage: SEARCH_NO_RESULTS(),
       generation: input.generation,
     }),
     generation: input.generation,

@@ -1,7 +1,8 @@
+import { t } from '../../i18n'
 import type { SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
 
-export const SEARCH_NO_RESULTS = 'No results found matching your query.'
-export const SEARCH_NO_TAGGED_FILES = 'No files have this tag yet.'
+export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
+export const SEARCH_NO_TAGGED_FILES = (): string => t('search.noTaggedFiles')
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim()
@@ -26,20 +27,18 @@ export function acceptSearchRequest(params: unknown): SearchRequest {
 
 export function searchTitle(request: SearchRequest): string {
   const { q, tag, author, publisher } = request
-  if (tag) return `Files tagged “${tag}”`
-  if (author && q && publisher) {
-    return `Search: “${q}” · author “${author}” · publisher “${publisher}”`
-  }
-  if (author && publisher && !q) return `Author “${author}” · publisher “${publisher}”`
-  if (publisher && q && !author) return `Search: “${q}” · publisher “${publisher}”`
-  if (publisher && !q && !author) return `Files with publisher matching “${publisher}”`
-  if (author && q) return `Search: “${q}” · author “${author}”`
-  if (author) return `Files with author matching “${author}”`
-  return `Search results for “${q}”`
+  if (tag) return t('search.title.tag', { tag })
+  if (author && q && publisher) return t('search.title.queryAuthorPublisher', { q, author, publisher })
+  if (author && publisher && !q) return t('search.title.authorPublisher', { author, publisher })
+  if (publisher && q && !author) return t('search.title.queryPublisher', { q, publisher })
+  if (publisher && !q && !author) return t('search.title.publisher', { publisher })
+  if (author && q) return t('search.title.queryAuthor', { q, author })
+  if (author) return t('search.title.author', { author })
+  return t('search.title.query', { q })
 }
 
 export function searchEmptyMessage(request: SearchRequest): string {
-  return request.tag ? SEARCH_NO_TAGGED_FILES : SEARCH_NO_RESULTS
+  return request.tag ? SEARCH_NO_TAGGED_FILES() : SEARCH_NO_RESULTS()
 }
 
 /** Save View is offered for any non-empty request. The modal reports unsavable mixes. */
@@ -64,7 +63,7 @@ export function buildSearchResultsProjection(input: {
 }): SearchResultsProjection {
   return {
     rows: acceptSearchRows(input.rows),
-    emptyMessage: input.emptyMessage || SEARCH_NO_RESULTS,
+    emptyMessage: input.emptyMessage || SEARCH_NO_RESULTS(),
     generation: input.generation,
   }
 }
