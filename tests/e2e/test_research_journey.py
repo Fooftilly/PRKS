@@ -15,6 +15,7 @@ exactly what the page shows.
 from __future__ import annotations
 
 import os
+import time
 import unittest
 
 from backend.storage.config import StorageConfig
@@ -530,9 +531,8 @@ class ResearchJourneyFailureTests(_JourneyPage):
         self.mark(page, "in-flight note")
         self.write_note(page, note)
         page.locator(NOTE_STATUS, has_text="Saving...").wait_for()
-        for _ in range(200):  # each round trip lets Playwright run the pending route handler
-            if reached:
-                break
+        deadline = time.monotonic() + 30
+        while not reached and time.monotonic() < deadline:  # each round trip lets Playwright run the pending route handler
             page.evaluate("() => 0")
         self.assertEqual(reached, [200], "the in-flight save never reached the server")
         self.assertEqual(self.server_note(server, work_id), note)

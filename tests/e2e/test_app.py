@@ -3363,6 +3363,27 @@ def _close_annotation_popup(page):
     )
 
 
+_ANNOTATION_POPUP_STATE_JS = """() => {
+    const ctx = window.prksGetFocusedTabContext && window.prksGetFocusedTabContext();
+    const pdf = ctx && ctx.getResource ? ctx.getResource('pdf') : null;
+    const viewer = pdf && pdf.viewer ? pdf.viewer : null;
+    const session = pdf && typeof pdf.readAnnotationPopup === 'function' ? pdf.readAnnotationPopup() : null;
+    const shown = (role) => Array.from(document.querySelectorAll('[data-prks-role="' + role + '"]')).map((el) => {
+        const box = el.getBoundingClientRect();
+        return { id: el.getAttribute('data-prks-annotation-id'), width: Math.round(box.width), height: Math.round(box.height) };
+    });
+    return {
+        annotations: viewer ? (viewer.getAnnotations() || []).map((a) => String(a.id)) : null,
+        session: session && { open: session.open, annId: session.annId, epoch: session.epoch },
+        gate: pdf && { materializing: !!pdf._annotationMaterializing, handoff: !!pdf._annotationMaterializationHandoff,
+                       mutationAllowed: pdf.annotationMutationAllowed, durable: pdf.annotationMutationDurable,
+                       mode: pdf.mode },
+        popups: shown('pdf-annotation-popup'),
+        anchors: shown('pdf-annotation-anchor'),
+    };
+}"""
+
+
 def _open_annotation_popup(page, ann_id):
     _close_annotation_popup(page)
     page.evaluate(
@@ -3372,7 +3393,13 @@ def _open_annotation_popup(page, ann_id):
     popup = page.locator(
         '[data-prks-role="pdf-annotation-popup"][data-prks-annotation-id="%s"]' % ann_id
     )
-    popup.wait_for(state="visible", timeout=15000)
+    try:
+        popup.wait_for(state="visible", timeout=15000)
+    except Exception as exc:
+        raise AssertionError(
+            "the comment popup of annotation %s did not open: %r"
+            % (ann_id, page.evaluate(_ANNOTATION_POPUP_STATE_JS))
+        ) from exc
     return popup
 
 

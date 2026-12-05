@@ -71,6 +71,7 @@
     "120_organization.sql",
     "130_research.sql",
     "140_annotations.sql",
+    "145_page_labels.sql",
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
@@ -780,6 +781,105 @@
       "indexes": {
         "arguments_library_id_id_key": "CREATE UNIQUE INDEX arguments_library_id_id_key ON prks.arguments USING btree (library_id, id)",
         "arguments_pkey": "CREATE UNIQUE INDEX arguments_pkey ON prks.arguments USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.asset_page_labels": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "native_sha256",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "page_count",
+          "not_null": false,
+          "type": "integer"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "native_ranges",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "custom_ranges",
+          "not_null": false,
+          "type": "jsonb"
+        },
+        {
+          "default": "0",
+          "name": "revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "default": "0",
+          "name": "materialized_revision",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "name": "materialized_sha256",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "updated_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "asset_page_labels_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "asset_page_labels_asset_id_not_null": "NOT NULL asset_id",
+        "asset_page_labels_created_at_not_null": "NOT NULL created_at",
+        "asset_page_labels_custom_ranges_check": "CHECK (jsonb_typeof(custom_ranges) = 'array'::text)",
+        "asset_page_labels_library_id_not_null": "NOT NULL library_id",
+        "asset_page_labels_materialized_check": "CHECK (materialized_revision <= revision)",
+        "asset_page_labels_materialized_revision_check": "CHECK (materialized_revision >= 0)",
+        "asset_page_labels_materialized_revision_not_null": "NOT NULL materialized_revision",
+        "asset_page_labels_materialized_sha256_check": "CHECK (materialized_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "asset_page_labels_native_check": "CHECK ((native_sha256 IS NULL) = (page_count IS NULL))",
+        "asset_page_labels_native_ranges_check": "CHECK (jsonb_typeof(native_ranges) = 'array'::text)",
+        "asset_page_labels_native_ranges_not_null": "NOT NULL native_ranges",
+        "asset_page_labels_native_sha256_check": "CHECK (native_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "asset_page_labels_page_count_check": "CHECK (page_count > 0)",
+        "asset_page_labels_pkey": "PRIMARY KEY (asset_id)",
+        "asset_page_labels_revision_check": "CHECK (revision >= 0)",
+        "asset_page_labels_revision_not_null": "NOT NULL revision",
+        "asset_page_labels_updated_at_not_null": "NOT NULL updated_at"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "asset_page_labels_library": "CREATE INDEX asset_page_labels_library ON prks.asset_page_labels USING btree (library_id, asset_id)",
+        "asset_page_labels_pkey": "CREATE UNIQUE INDEX asset_page_labels_pkey ON prks.asset_page_labels USING btree (asset_id)"
       },
       "policies": {
         "library_isolation": [

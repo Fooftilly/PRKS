@@ -257,7 +257,7 @@ class LinearizedTests(LinearizingTestCase):
 
     def test_a_linearized_materialization_through_the_facade(self) -> None:
         # The facade hands ingest's two keys to the commit: the working key is
-        # adopted, the raw intermediate claimed, and only the working key survives.
+        # adopted, the raw intermediate claimed, and the upload stays as the source.
         work_id = self.add_pdf_work()
         canonical = self.edited(work_id)
         old = self.full_asset(work_id)["storage_locator"]
@@ -269,10 +269,10 @@ class LinearizedTests(LinearizingTestCase):
         (raw,) = written - {after["storage_locator"]}
         self.assertEqual((self.read(raw), self.read(after["storage_locator"])), (RENDERED, LINEARIZED))
         self.assertEqual((after["content_sha256"], done["content_sha256"], after["source_locator"]),
-                         (sha(LINEARIZED), sha(LINEARIZED), None))
-        self.assertEqual(self.claims(), {old, raw})
-        self.assertEqual(self.settle_all(), {Settled.REMOVED: 2})
-        self.assertEqual(self.names(), {after["storage_locator"]})
+                         (sha(LINEARIZED), sha(LINEARIZED), old))
+        self.assertEqual(self.claims(), {raw})
+        self.assertEqual(self.settle_all(), {Settled.REMOVED: 1})
+        self.assertEqual(self.names(), {after["storage_locator"], old})
 
 
 class SharedReferenceTests(LinearizingTestCase):

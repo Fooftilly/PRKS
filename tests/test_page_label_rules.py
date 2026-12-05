@@ -1,0 +1,200 @@
+"""The page-label range model (#446): ``backend/domain/page_labels/rules.py``.
+
+The shared vectors hold the Python and the browser formatter to one answer:
+the labels ISO 32000-2 §12.4.2 gives (letters repeat past ``z``: ``aa``,
+``bb``). A PDF written from the same ranges reads back as the same ranges.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from backend.domain.page_labels import rules
+from backend.domain.page_labels.rules import PageLabelsRefused, Range
+from backend.pdf import pdf_page_labels
+
+VECTORS = Path(__file__).resolve().parent / "fixtures" / "page_label_vectors.json"
+
+
+def load_vectors() -> list[dict[str, Any]]:
+    return json.loads(VECTORS.read_text(encoding="utf-8"))["vectors"]
+
+
+def blank_pdf(path: str, pages: int) -> None:
+    import pymupdf
+
+    doc = pymupdf.open()
+    for _ in range(pages):
+        doc.new_page()
+    doc.save(path)
+    doc.close()
+
+
+class LabelTests(unittest.TestCase):
+    def test_every_vector(self) -> None:
+        for vector in load_vectors():
+            with self.subTest(vector["name"]):
+                ranges = rules.parse(vector["ranges"])
+                self.assertEqual(rules.labels(ranges, vector["page_count"]), vector["labels"])
+
+    def test_a_pdf_written_from_the_ranges_reads_back_as_the_same_ranges(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            for number, vector in enumerate(load_vectors()):
+                with self.subTest(vector["name"]):
+                    count = vector["page_count"]
+                    ranges = rules.within(rules.parse(vector["ranges"]), count)
+                    plain, labeled = (os.path.join(scratch, f"{number}-{name}.pdf") for name in ("a", "b"))
+                    blank_pdf(plain, count)
+                    pdf_page_labels.write(plain, labeled, rules.to_pdf_rules(rules.pdf_form(ranges)))
+                    pages, found = pdf_page_labels.read(labeled)
+                    self.assertEqual(pages, count)
+                    self.assertEqual(rules.pdf_form(rules.from_pdf_rules(found, count)), rules.pdf_form(ranges))
+
+
+class ParseTests(unittest.TestCase):
+    def one(self, **fields: Any) -> dict[str, Any]:
+        return {"page_index": 0, "style": "decimal", "prefix": "", "first_number": 1, **fields}
+
+    def test_ranges_come_back_in_page_order(self) -> None:
+        parsed = rules.parse([self.one(page_index=4), self.one(page_index=1, style="roman_lower")])
+        self.assertEqual([r.page_index for r in parsed], [1, 4])
+
+    def test_style_none_has_no_number(self) -> None:
+        self.assertEqual(rules.parse([self.one(style="none", prefix="Cover", first_number=9)]),
+                         (Range(0, "none", "Cover", 1),))
+
+    def test_refusals(self) -> None:
+        cases = {
+            "not a list": {"ranges": 1},
+            "not an object": [3],
+            "unknown key": [self.one(label="x")],
+            "unknown style": [self.one(style="greek")],
+            "negative page": [self.one(page_index=-1)],
+            "fractional page": [self.one(page_index=1.5)],
+            "boolean page": [self.one(page_index=True)],
+            "page past the end": [self.one(page_index=10)],
+            "zero start": [self.one(first_number=0)],
+            "huge start": [self.one(first_number=rules.MAX_FIRST_NUMBER + 1)],
+            "long prefix": [self.one(prefix="x" * (rules.MAX_PREFIX_CHARS + 1))],
+            "control character": [self.one(prefix="a\nb")],
+            "NUL": [self.one(prefix="a\x00")],
+            "lone surrogate": [self.one(prefix="\ud800")],
+            "prefix not text": [self.one(prefix=4)],
+            "two ranges on one page": [self.one(), self.one(style="roman_lower")],
+            "too many": [self.one(page_index=n) for n in range(rules.MAX_RANGES + 1)],
+        }
+        for name, value in cases.items():
+            with self.subTest(name), self.assertRaises(PageLabelsRefused) as caught:
+                rules.parse(value, 10 if name != "too many" else None)
+            self.assertEqual(caught.exception.code, rules.INVALID)
+
+
+class PdfFormTests(unittest.TestCase):
+    def test_a_mapping_that_starts_late_gets_a_blank_first_range(self) -> None:
+        self.assertEqual(rules.pdf_form((Range(3, "decimal"),)), (Range(0, "none"), Range(3, "decimal")))
+
+    def test_a_mapping_without_labels_is_no_page_labels(self) -> None:
+        self.assertEqual(rules.pdf_form(()), ())
+        self.assertEqual(rules.pdf_form((Range(0, "none"), Range(2, "none"))), ())
+
+    def test_a_blank_range_after_a_blank_range_is_dropped(self) -> None:
+        self.assertEqual(rules.pdf_form((Range(2, "none"), Range(4, "decimal"))),
+                         (Range(0, "none"), Range(4, "decimal")))
+
+    def test_a_range_that_continues_the_range_before_it_is_dropped(self) -> None:
+        self.assertEqual(rules.pdf_form((Range(0, "decimal"), Range(3, "decimal", "", 4), Range(5, "decimal", "", 1),
+                                         Range(6, "none", "Plate"), Range(7, "none", "Plate"))),
+                         (Range(0, "decimal"), Range(5, "decimal"), Range(6, "none", "Plate")))
+
+
+class NativeRuleTests(unittest.TestCase):
+    def test_a_files_rules_are_brought_into_what_a_row_holds(self) -> None:
+        found = [(0, "Z", "ok", 1), (1, "D", "a\x00b" + "x" * 80, 0), (2, "r", "", 10**9), (9, "D", "", 1)]
+        self.assertEqual(rules.from_pdf_rules(found, 5), (
+            Range(0, "none", "ok", 1),
+            Range(1, "decimal", ("ab" + "x" * 80)[:rules.MAX_PREFIX_CHARS], 1),
+            Range(2, "roman_lower", "", rules.MAX_FIRST_NUMBER),
+        ))
+
+
+    def test_rules_a_row_cannot_hold_never_equal_a_mapping(self) -> None:
+        exact = [(0, "r", "", 1), (2, "", "Plate", 7), (3, "D", "A-", 4)]
+        self.assertEqual(rules.held_in_pdf(exact, 5),
+                         (Range(0, "roman_lower"), Range(2, "none", "Plate"), Range(3, "decimal", "A-", 4)))
+        self.assertEqual(rules.held_in_pdf([], 5), ())
+        for lossy in ([(0, "D", "x" * 65, 1)], [(0, "D", "", 0)], [(0, "D", "", 1), (9, "D", "", 1)],
+                      [(0, "D", "a\x00", 1)], [(0, "Z", "", 1)]):
+            with self.subTest(found=lossy):
+                self.assertIsNone(rules.held_in_pdf(lossy, 5))
+        self.assertIsNone(rules.held_in_pdf([(2, "D", "", 1), (0, "r", "", 1)], 5), "rules out of page order")
+
+    def test_one_rule_per_page_of_one_sequence_is_one_range(self) -> None:
+        pages = rules.MAX_RANGES + 500
+        found = [(index, "D", "", index + 1) for index in range(pages)]
+        self.assertEqual(rules.from_pdf_rules(found, pages), (Range(0, "decimal"),))
+        self.assertEqual(rules.held_in_pdf(found, pages), (Range(0, "decimal"),))
+
+    def test_a_blank_first_rule_is_not_a_range(self) -> None:
+        self.assertEqual(rules.from_pdf_rules([(0, "", "", 1), (2, "D", "", 1)], 5), (Range(2, "decimal"),))
+        self.assertEqual(rules.from_pdf_rules([(0, "", "", 1)], 5), ())
+
+    def test_the_most_ranges_a_row_holds_read_back_from_the_pdf(self) -> None:
+        pages = rules.MAX_RANGES + 1
+        for first in (0, 1):
+            with self.subTest(first=first):
+                wanted = tuple(Range(index, "decimal") for index in range(first, first + rules.MAX_RANGES))
+                found = rules.to_pdf_rules(rules.pdf_form(wanted))
+                self.assertEqual(rules.from_pdf_rules(found, pages), wanted)
+                self.assertEqual(rules.held_in_pdf(found, pages), rules.pdf_form(wanted))
+
+    def test_a_file_with_more_ranges_than_a_row_holds_has_no_labels(self) -> None:
+        many = [(index, "D", "", 1) for index in range(rules.MAX_RANGES + 1)]
+        self.assertEqual(rules.from_pdf_rules(many, rules.MAX_RANGES + 1), ())
+        self.assertIsNone(rules.held_in_pdf(many, rules.MAX_RANGES + 1))
+
+    def test_a_files_own_rules_in_force_have_no_limit_of_a_row(self) -> None:
+        long = "x" * (rules.MAX_PREFIX_CHARS + 1)
+        many = [(index, "D", long, rules.MAX_FIRST_NUMBER + 1) for index in range(rules.MAX_RANGES + 1)]
+        self.assertEqual(rules.in_force(many, len(many)), many)
+        self.assertEqual(rules.in_force([(0, "", "Cover", 7), (1, "r", "", 0), (2, "D", "", 3), (5, "D", "", 1)], 5),
+                         [(0, "", "Cover", 1), (1, "r", "", 1), (2, "D", "", 3)])
+
+
+class PdfFileTests(unittest.TestCase):
+    def test_a_read_that_does_not_finish_in_time_is_a_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            path = os.path.join(scratch, "a.pdf")
+            blank_pdf(path, 3)
+            with self.assertRaises(pdf_page_labels.PageLabelsTimeout):
+                pdf_page_labels.read(path, timeout=0.001)
+            target = os.path.join(scratch, "b.pdf")
+            with self.assertRaises(pdf_page_labels.PageLabelsTimeout):
+                pdf_page_labels.write(path, target, [(0, "r", "", 1)], timeout=0.001)
+            self.assertFalse(os.path.exists(target))
+            self.assertEqual(pdf_page_labels.read(path), (3, []))
+
+    def test_a_file_that_is_not_a_pdf_is_unreadable(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            path = os.path.join(scratch, "x.pdf")
+            Path(path).write_bytes(b"not a pdf")
+            with self.assertRaises(pdf_page_labels.PageLabelsUnreadable):
+                pdf_page_labels.read(path)
+
+    def test_writing_no_rules_removes_the_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            a, b, c = (os.path.join(scratch, name) for name in ("a.pdf", "b.pdf", "c.pdf"))
+            blank_pdf(a, 3)
+            pdf_page_labels.write(a, b, [(0, "r", "", 1)])
+            self.assertEqual(pdf_page_labels.read(b), (3, [(0, "r", "", 1)]))
+            pdf_page_labels.write(b, c, [])
+            self.assertEqual(pdf_page_labels.read(c), (3, []))
+            self.assertEqual(pdf_page_labels.read(a), (3, []))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -329,7 +329,10 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/works/{work_id}/related_folders": Case(path={"work_id": "@work"}, shows="@folder", setup=_steps(
         _LINK_ROLE, _link("POST", "/api/roles", {**_ROLE, "work_id": "@work2"}),
         _link("PATCH", "/api/works/@work2", {"folder_id": "@folder"}))),
-    **_work_routes("/thumbnail", ref="@pdfwork"),
+    **_work_routes("/thumbnail", "/page-labels", ref="@pdfwork"),
+    "PUT /api/works/{work_id}/page-labels": Case(path={"work_id": "@pdfwork"},
+                                                 body={"base_revision": 0, "ranges": [],
+                                                       "base_document_version": "@pdfwork.document"}),
     "GET /api/bibtex/{work_id}": Case(path={"work_id": "@work"}),
     "DELETE /api/works/{work_id}": Case(path={"work_id": "@work"}),
     "POST /api/works/{work_id}/opened": Case(path={"work_id": "@work"}, body={}),
@@ -602,6 +605,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}/folder-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/metadata-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/notes-state": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/page-labels": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/pdf-materialization": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/people-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/playlist-state": {"path.work_id": (404, "Work not found")},
@@ -714,6 +718,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.argument_id": (404, "not_found"),
     },
     "PUT /api/concepts/{concept_id}/aliases": {"path.concept_id": (404, "not_found")},
+    "PUT /api/works/{work_id}/page-labels": {"path.work_id": (404, "Work not found")},
     "PUT /api/concepts/{concept_id}/parents": {
         "body.parent_ids": (404, "parent_not_found"),
         "path.concept_id": (404, "not_found"),
@@ -868,6 +873,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
                           "custom": {"prksComment": f"{name} comment"}}
             self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
                 "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
+            made["document"] = self.ok(side, "GET", f"/api/works/{made['id']}/page-labels")["document_version"]
 
     def _make_video(self, side: str, made: dict[str, Any]) -> None:
         made["thumb"] = f"https://thumbs.invalid/{uuid.uuid4().hex}.jpg"

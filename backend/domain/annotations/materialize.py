@@ -15,12 +15,15 @@ on SQLite's ``POST /pdf``). The server never rewrites an object in place:
    the size and version the write reported), switches ``storage_locator``,
    ``content_sha256`` and ``byte_size``, records the cleanup claim for the
    old key when nothing else in the Library names it, and sets
-   ``materialized_pdf_annotation_revision`` to the claim.
+   ``materialized_pdf_annotation_revision`` to the claim. The viewer rendered
+   from bytes it loaded earlier, so the Asset's page labels are checked
+   against the new bytes afterwards (``page_labels.materialize``).
 
-``source_locator`` (the pristine upload) is never touched, and a key another
-Asset names is never claimed, so neither is cleaned up early. The raw key of
-a linearized write is an intermediate: it is claimed in the same
-transaction.
+The pristine upload is never claimed: it stays as ``source_locator``, and
+an upload that was itself the working object becomes ``source_locator``
+when its first rewrite replaces it. A key another Asset names is never
+claimed either. The raw key of a linearized write is an intermediate: it is
+claimed in the same transaction.
 
 **Refusals.** A claim the canonical revision has moved past (an annotation
 edited or deleted while the viewer rendered), or a Work that is gone or has
@@ -46,6 +49,7 @@ from backend.domain.annotations import store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.objects.ingest import IngestedPdf
+from backend.domain.page_labels import materialize as page_labels
 from backend.pdf.pdf_materialization import STALE_CODE
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, StorageObjectError
 
@@ -120,6 +124,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
         lifecycle.release(scope, written.source.key)
     scope.execute(_MARK, decided.params(revision=decided.canonical))
     scope.execute(_TOUCH_WORK, decided.params())
+    page_labels.bytes_rewritten(scope, asset_id)
     return Materialized(work_id, asset_id, decided.canonical, written.working.key.name,
                         written.working.sha256, written.working.size, old)
 
