@@ -68,5 +68,6 @@
       "reorder": "Could not reorder this playlist locally. Please retry.",
       "delete": "Could not delete this playlist locally. Please retry."
     }
-  }
+  },
+  "offlineRequired": "This change requires a connection to PRKS."
 }

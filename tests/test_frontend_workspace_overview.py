@@ -30,8 +30,9 @@ def _run_overview(body: str) -> None:
         "const overviewSrc = "
         + json.dumps(_read(_OVERVIEW))
         + ";\n"
+        "require(" + json.dumps(os.path.join(_ROOT, "frontend", "js", "i18n.js")) + ");\n"
         "const module = { exports: {} };\n"
-        "const context = { console: console, module: module, exports: module.exports };\n"
+        "const context = { console: console, module: module, exports: module.exports, prksI18n: globalThis.prksI18n };\n"
         "vm.createContext(context);\n"
         "vm.runInContext(modelSrc, context);\n"
         "vm.runInContext(treeSrc, context);\n"

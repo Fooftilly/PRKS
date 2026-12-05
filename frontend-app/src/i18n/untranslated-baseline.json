@@ -1,23 +1,5 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 62,
-  "files": {
-    "frontend/js/components/arguments.js": 3,
-    "frontend/js/components/concepts.js": 4,
-    "frontend/js/components/types.js": 1,
-    "frontend/js/components/work-cards.js": 1,
-    "frontend/js/components/works-pdf.js": 14,
-    "frontend/js/icons.js": 1,
-    "frontend/js/local-store.js": 2,
-    "frontend/js/navigation.js": 8,
-    "frontend/js/offline-runtime.js": 2,
-    "frontend/js/pdf-annotation-state.js": 1,
-    "frontend/js/pdf-work-runtime.js": 2,
-    "frontend/js/request-coordinator.js": 1,
-    "frontend/js/sign-in.js": 7,
-    "frontend/js/work-lifecycle-state.js": 1,
-    "frontend/js/workspace-overview.js": 5,
-    "frontend/js/workspace-split.js": 5,
-    "frontend/js/workspace-tabs.js": 4
-  }
+  "total": 0,
+  "files": {}
 }

@@ -225,5 +225,6 @@
     "unavailable": "Linked people are not available offline for this file yet. Connect once and open this file to prepare them.",
     "conflict": "Some links need your decision.",
     "link": "Link a person to this file"
-  }
+  },
+  "annotationNoBase": "This annotation has no synchronized base on this device yet."
 }

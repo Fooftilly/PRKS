@@ -159,7 +159,7 @@
       "runtime_files": [
         {
           "path": "/js/i18n.js",
-          "sha256": "995b17a373299f42797fbef4c291d22081c5e6833add43d5b20559ebba047e36"
+          "sha256": "4724cec5235debb564fd2c216adc403d6abcf9c9fa4f42a9b6447e7db4d75004"
         }
       ],
       "source_category": "frontend-app:i18n",

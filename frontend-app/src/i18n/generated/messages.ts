@@ -31,6 +31,7 @@ export interface MessageParams {
   'arguments.dialog.cannotDelete': never
   'arguments.dialog.couldNotCreate.argument': never
   'arguments.dialog.couldNotCreate.stance': never
+  'arguments.dialog.couldNotCreateAny': never
   'arguments.dialog.couldNotCreateFallback.argument': never
   'arguments.dialog.couldNotCreateFallback.stance': never
   'arguments.dialog.couldNotCreateResponse': never
@@ -151,6 +152,7 @@ export interface MessageParams {
   'common.action.remove': never
   'common.action.rename': never
   'common.action.restore': never
+  'common.action.retry': never
   'common.action.save': never
   'common.action.update': never
   'common.action.viewGraph': never
@@ -280,6 +282,8 @@ export interface MessageParams {
   'concepts.dialog.renameTitle': never
   'concepts.dialog.stillReferenced': never
   'concepts.index.autoHint': { syntax: string | number }
+  'concepts.index.couldNotCreate': never
+  'concepts.index.couldNotCreateFallback': never
   'concepts.index.empty': never
   'concepts.index.new': never
   'concepts.index.noMatch': { query: string | number }
@@ -1008,6 +1012,7 @@ export interface MessageParams {
   'localSave.folder.failed.save': never
   'localSave.folder.invalid': never
   'localSave.folder.scopeBusy': never
+  'localSave.offlineRequired': never
   'localSave.playlist.deleted': never
   'localSave.playlist.failed.delete': never
   'localSave.playlist.failed.membership': never
@@ -1648,8 +1653,10 @@ export interface MessageParams {
   'routes.unknown.back': never
   'routes.unknown.goToFolders': never
   'routes.unknown.loadFailed': never
+  'routes.unknown.loadFailedTitle': never
   'routes.unknown.loading': never
   'routes.unknown.noPage': { hash: string | number }
+  'routes.unknown.notFound': never
   'routes.unknown.partialData': never
   'routes.unknown.title': never
   'routes.work.loading': never
@@ -2194,6 +2201,18 @@ export interface MessageParams {
   'sidebar.types.lede': never
   'sidebar.types.title': never
   'sidebar.types.typeCount': { count: number }
+  'signIn.busy': never
+  'signIn.failed': never
+  'signIn.invalidCredentials': never
+  'signIn.login': never
+  'signIn.missing': never
+  'signIn.password': never
+  'signIn.submit': never
+  'signIn.throttled': never
+  'signIn.throttledWait': { count: number }
+  'signIn.title': never
+  'signIn.unreachable': never
+  'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never
   'sync.count.sources': { count: number }
@@ -2441,8 +2460,11 @@ export interface MessageParams {
   'types.files': never
   'types.intro': never
   'types.title': never
+  'work.annotations.applyMine': never
   'work.annotations.comment': never
   'work.annotations.commentPlaceholder': never
+  'work.annotations.conflictAny': never
+  'work.annotations.conflictOne': { id: string | number }
   'work.annotations.copyLink': never
   'work.annotations.copyLinkTitle': never
   'work.annotations.defaultAuthor': never
@@ -2455,16 +2477,26 @@ export interface MessageParams {
   'work.annotations.editComment': never
   'work.annotations.empty': never
   'work.annotations.heading': never
+  'work.annotations.keepServer': never
   'work.annotations.pin': never
   'work.annotations.pinNarrow': never
   'work.annotations.pinTitle': never
   'work.annotations.popup': never
   'work.annotations.saveComment': never
+  'work.annotations.type.comment': never
+  'work.annotations.type.highlight': never
+  'work.annotations.type.ink': never
+  'work.annotations.type.squiggly': never
+  'work.annotations.type.strike': never
+  'work.annotations.type.underline': never
   'work.annotations.unpin': never
   'work.annotations.unpinTitle': never
   'work.bibtex.copied': never
   'work.bibtex.empty': never
   'work.bibtex.profileUnsaved': never
+  'work.browse.cards': never
+  'work.browse.layout': never
+  'work.browse.list': never
   'work.delete.confirm': never
   'work.delete.failed': never
   'work.delete.message': never
@@ -2617,6 +2649,9 @@ export interface MessageParams {
   'work.panel.titleHeading': never
   'work.panel.year': never
   'work.panel.yearLabel': never
+  'work.pdfSearch.none': never
+  'work.pdfSearch.position': { current: string | number; total: string | number }
+  'work.pdfSearch.searching': never
   'work.surface.aboutReminders': never
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
@@ -2712,6 +2747,20 @@ export interface MessageParams {
   'workspaces.open': { name: string | number }
   'workspaces.openNow': never
   'workspaces.opened': { name: string | number }
+  'workspaces.overview.capReached': never
+  'workspaces.overview.close': never
+  'workspaces.overview.notReady': never
+  'workspaces.overview.open': never
+  'workspaces.overview.parked': { count: string | number }
+  'workspaces.overview.remaining': { max: string | number; remaining: string | number }
+  'workspaces.overview.role.main': never
+  'workspaces.overview.role.parked': never
+  'workspaces.overview.role.split': never
+  'workspaces.overview.split': never
+  'workspaces.overview.stacked': never
+  'workspaces.overview.tabs': { count: number }
+  'workspaces.overview.title': never
+  'workspaces.overview.visible': { count: number }
   'workspaces.renameLabel': { name: string | number }
   'workspaces.renameTitle': never
   'workspaces.restoreLabel': { name: string | number }
@@ -2721,6 +2770,19 @@ export interface MessageParams {
   'workspaces.savedAt': { date: string | number; tabs: string | number }
   'workspaces.savedOpen': { name: string | number }
   'workspaces.skipped': { count: number; opened: string | number; tabs: string | number }
+  'workspaces.split.ambiguous': never
+  'workspaces.split.annotationWidth': never
+  'workspaces.split.cap': never
+  'workspaces.split.hidden': { label: string | number }
+  'workspaces.split.narrow': never
+  'workspaces.split.opened': { label: string | number }
+  'workspaces.split.openedTab': { label: string | number }
+  'workspaces.split.page': never
+  'workspaces.split.promoted': never
+  'workspaces.split.ratio': { main: string | number; secondary: string | number }
+  'workspaces.split.reset': never
+  'workspaces.split.resizePane': never
+  'workspaces.split.resizeView': never
   'workspaces.tabMenu.close': never
   'workspaces.tabMenu.closeNamed': { title: string | number }
   'workspaces.tabMenu.closeOthers': never
@@ -2743,6 +2805,9 @@ export interface MessageParams {
   'workspaces.tabMenu.splitRight': never
   'workspaces.tabMenu.tab': never
   'workspaces.tabMenu.tabActions': never
+  'workspaces.tabStatus.drafting': never
+  'workspaces.tabStatus.error': never
+  'workspaces.tabStatus.saving': never
   'workspaces.tabs': { count: number }
   'workspaces.title': never
   'workspaces.untitledTab': never

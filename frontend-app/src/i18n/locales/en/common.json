@@ -31,7 +31,8 @@
     "archive": "Archive",
     "restore": "Restore",
     "duplicate": "Duplicate",
-    "update": "Update"
+    "update": "Update",
+    "retry": "Retry"
   },
   "status": {
     "loading": "Loading…",

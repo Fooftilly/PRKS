@@ -8,6 +8,7 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
 
     function esc(s) {
         if (typeof root.prksEscapeHtml === 'function') return root.prksEscapeHtml(s);
@@ -20,7 +21,7 @@
 
     function md(text) {
         const raw = String(text || '');
-        if (!raw.trim()) return '<p class="meta-row">No definition yet.</p>';
+        if (!raw.trim()) return '<p class="meta-row">' + esc(T('concepts.detail.noDefinition')) + '</p>';
         if (typeof EasyMDE === 'function' && typeof root.prksSanitizeMarkdownPreviewHtml === 'function') {
             try {
                 // An EasyMDE instance would mount a visible editor beside <body>.
@@ -47,9 +48,9 @@
          * mints, so it is real the moment it is written. Also reachable from
          * the Work Research Notes markup flow. */
         const name = await promptText({
-            title: 'New Concept',
+            title: T('concepts.index.new'),
             defaultValue: initialName || '',
-            okLabel: 'Create',
+            okLabel: T('shell.ribbon.create'),
         });
         if (name == null || !String(name).trim()) return null;
         if (typeof root.createConcept !== 'function') return null;
@@ -83,8 +84,8 @@
                 (typeof gen === 'number' && opts.isCurrent(gen));
             if (stillCurrent && typeof root.prksAlertDialog === 'function') {
                 await root.prksAlertDialog({
-                    title: 'Could not create Concept',
-                    message: (err && err.message) || 'Could not create Concept.',
+                    title: T('concepts.index.couldNotCreate'),
+                    message: (err && err.message) || T('concepts.index.couldNotCreateFallback'),
                 });
             }
             return null;

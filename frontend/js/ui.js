@@ -5673,6 +5673,7 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
     const compact = !!opts.compact;
     const withRoleIcons = !!opts.withRoleIcons && variant === 'roles';
     const icons = !variant && opts.icons && typeof opts.icons === 'object' ? opts.icons : null;
+    const shown = typeof opts.labelOf === 'function' ? opts.labelOf : (l) => l;
     const segMod =
         (variant === 'status'
             ? ' prks-segmented--status prks-segmented--single-row'
@@ -5706,9 +5707,9 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                 return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
             }
             if (icons && icons[l] && typeof prksIcon === 'function') {
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}" title="${prksEscapeAttr(l)}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span></button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span></button>`;
             }
-            return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio"${titleAttr}>${escapeHtml(l)}</button>`;
+            return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio"${titleAttr}>${escapeHtml(shown(l))}</button>`;
         })
         .join('');
     let wrapMod = variant === 'status' ? ' prks-segmented-wrap--status-row' : '';

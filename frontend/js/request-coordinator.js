@@ -280,7 +280,7 @@
     }
 
     function methodOf(fetchOptions) {
-        const raw = fetchOptions && fetchOptions.method != null ? String(fetchOptions.method) : 'GET';
+        const raw = fetchOptions && fetchOptions.method != null ? String(fetchOptions.method) : 'GET'; // i18n-exempt: HTTP method
         return raw.toUpperCase() || 'GET';
     }
 

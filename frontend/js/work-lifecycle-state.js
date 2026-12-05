@@ -167,7 +167,7 @@
         const playlistId = (p.playlist_id || '').trim() || null;
         return {
             id: op.entity_id,
-            title: (p.title || '').trim() || 'Untitled',
+            title: (p.title || '').trim() || 'Untitled', // i18n-exempt: the stored default title
             status: p.status || 'Not Started',
             doc_type: 'online',
             abstract: p.abstract || '',

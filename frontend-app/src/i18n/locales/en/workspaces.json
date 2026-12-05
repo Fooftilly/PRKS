@@ -68,5 +68,45 @@
     "openPageInSplit": "Open page in split view",
     "closeNamed": "Close {{title}}",
     "closeTab": "Close tab"
+  },
+  "overview": {
+    "title": "Workspace overview",
+    "close": "Close overview",
+    "notReady": "Workspace not ready.",
+    "split": "Split view",
+    "stacked": "Stacked",
+    "open": "Open",
+    "parked": "Parked · {{count}}",
+    "role": {
+      "main": "Main",
+      "split": "Split",
+      "parked": "Parked"
+    },
+    "visible_one": "{{count}} visible pane",
+    "visible_other": "{{count}} visible panes",
+    "remaining": "{{remaining}} of {{max}} remaining",
+    "capReached": "pane cap reached",
+    "tabs_one": "{{count}} tab",
+    "tabs_other": "{{count}} tabs"
+  },
+  "split": {
+    "ratio": "Main {{main}}%, secondary {{secondary}}%",
+    "reset": "Split size reset.",
+    "resizeView": "Resize split view",
+    "resizePane": "Resize split pane",
+    "annotationWidth": "Annotation list width",
+    "narrow": "Split view needs a wider workspace. The tab remains open.",
+    "promoted": "Opened as main because this view is not available in split view yet.",
+    "cap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+    "ambiguous": "Focus a split pane, then use Split right or Split down.",
+    "hidden": "Hid {{label}} from split view. It remains open as a tab.",
+    "opened": "Opened {{label}} in split view",
+    "openedTab": "Opened {{label}} in a new PRKS tab",
+    "page": "page"
+  },
+  "tabStatus": {
+    "error": "Save error",
+    "saving": "Saving",
+    "drafting": "Drafting"
   }
 }

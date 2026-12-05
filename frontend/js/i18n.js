@@ -120,7 +120,8 @@ var prksI18nRuntime = (function() {
 				"cannotDelete": "Cannot delete",
 				"couldNotDelete": "Could not delete Argument.",
 				"pickTarget": "Responds to",
-				"pickSource": "Source work"
+				"pickSource": "Source work",
+				"couldNotCreateAny": "Could not create"
 			}
 		},
 		"./locales/en/bulk.json": {
@@ -236,7 +237,8 @@ var prksI18nRuntime = (function() {
 				"archive": "Archive",
 				"restore": "Restore",
 				"duplicate": "Duplicate",
-				"update": "Update"
+				"update": "Update",
+				"retry": "Retry"
 			},
 			status: {
 				"loading": "Loading…",
@@ -359,7 +361,9 @@ var prksI18nRuntime = (function() {
 				"search": "Search concepts…",
 				"empty": "No Concepts yet.",
 				"autoHint": "Concepts are also created automatically when you type {{syntax}} in research notes.",
-				"noMatch": "No Concepts match “{{query}}”."
+				"noMatch": "No Concepts match “{{query}}”.",
+				"couldNotCreate": "Could not create Concept",
+				"couldNotCreateFallback": "Could not create Concept."
 			},
 			row: {
 				"parent": "Parent: {{names}}",
@@ -1317,7 +1321,8 @@ var prksI18nRuntime = (function() {
 					"reorder": "Could not reorder this playlist locally. Please retry.",
 					"delete": "Could not delete this playlist locally. Please retry."
 				}
-			}
+			},
+			offlineRequired: "This change requires a connection to PRKS."
 		},
 		"./locales/en/notes.json": { reminders: {
 			"saved": "Saved",
@@ -2097,7 +2102,9 @@ var prksI18nRuntime = (function() {
 				"goToFolders": "Go to Folders",
 				"noPage": "PRKS has no page at {{hash}}. Check the link, or go back.",
 				"loadFailed": "Could not load this view.",
-				"partialData": "Some data could not be loaded."
+				"partialData": "Some data could not be loaded.",
+				"notFound": "Not found",
+				"loadFailedTitle": "Could not load this view"
 			},
 			loadingView: "Loading view..."
 		},
@@ -2803,6 +2810,20 @@ var prksI18nRuntime = (function() {
 			},
 			home: { "lede": "Personal Research Knowledge System — library, people, and progress in one place." }
 		},
+		"./locales/en/signIn.json": {
+			title: "Sign in to PRKS",
+			login: "Login",
+			password: "Password",
+			submit: "Sign in",
+			busy: "Signing in…",
+			throttledWait_one: "Too many sign-in attempts. Try again in {{count}} second.",
+			throttledWait_other: "Too many sign-in attempts. Try again in {{count}} seconds.",
+			throttled: "Too many sign-in attempts. Try again later.",
+			invalidCredentials: "The login or password is not right.",
+			unreachable: "PRKS did not answer. Check that it is running, then try again.",
+			missing: "Enter a login and a password.",
+			failed: "PRKS could not sign you in. Try again."
+		},
 		"./locales/en/sync.json": {
 			sizeKb: "{{size}} KB",
 			status: {
@@ -3028,7 +3049,8 @@ var prksI18nRuntime = (function() {
 				"unavailable": "Linked people are not available offline for this file yet. Connect once and open this file to prepare them.",
 				"conflict": "Some links need your decision.",
 				"link": "Link a person to this file"
-			}
+			},
+			annotationNoBase: "This annotation has no synchronized base on this device yet."
 		},
 		"./locales/en/tags.json": {
 			title: "All tags",
@@ -3263,7 +3285,19 @@ var prksI18nRuntime = (function() {
 				"saveComment": "Save comment",
 				"discardTitle": "Discard comment?",
 				"discardBody": "Your unsaved annotation comment will be discarded.",
-				"defaultAuthor": "You"
+				"defaultAuthor": "You",
+				"type": {
+					"highlight": "Text Highlight",
+					"underline": "Underline",
+					"strike": "Strikethrough",
+					"squiggly": "Squiggly underline",
+					"comment": "Comment",
+					"ink": "Ink drawing"
+				},
+				"conflictOne": "Annotation {{id}}… needs a decision. ",
+				"conflictAny": "This annotation needs a decision. ",
+				"keepServer": "Keep server",
+				"applyMine": "Apply mine"
 			},
 			notes: {
 				"drafting": "Drafting...",
@@ -3309,6 +3343,16 @@ var prksI18nRuntime = (function() {
 				"copied": "BibTeX copied!",
 				"empty": "No BibTeX available — refresh",
 				"profileUnsaved": "Export settings not saved"
+			},
+			browse: {
+				"layout": "Work browse layout",
+				"cards": "Cards",
+				"list": "List"
+			},
+			pdfSearch: {
+				"searching": "Searching",
+				"none": "No matches",
+				"position": "{{current}} of {{total}}"
 			}
 		},
 		"./locales/en/workMerge.json": {
@@ -3451,6 +3495,46 @@ var prksI18nRuntime = (function() {
 				"openPageInSplit": "Open page in split view",
 				"closeNamed": "Close {{title}}",
 				"closeTab": "Close tab"
+			},
+			overview: {
+				"title": "Workspace overview",
+				"close": "Close overview",
+				"notReady": "Workspace not ready.",
+				"split": "Split view",
+				"stacked": "Stacked",
+				"open": "Open",
+				"parked": "Parked · {{count}}",
+				"role": {
+					"main": "Main",
+					"split": "Split",
+					"parked": "Parked"
+				},
+				"visible_one": "{{count}} visible pane",
+				"visible_other": "{{count}} visible panes",
+				"remaining": "{{remaining}} of {{max}} remaining",
+				"capReached": "pane cap reached",
+				"tabs_one": "{{count}} tab",
+				"tabs_other": "{{count}} tabs"
+			},
+			split: {
+				"ratio": "Main {{main}}%, secondary {{secondary}}%",
+				"reset": "Split size reset.",
+				"resizeView": "Resize split view",
+				"resizePane": "Resize split pane",
+				"annotationWidth": "Annotation list width",
+				"narrow": "Split view needs a wider workspace. The tab remains open.",
+				"promoted": "Opened as main because this view is not available in split view yet.",
+				"cap": "Maximum of 4 visible panes. Close or hide a pane to split again.",
+				"ambiguous": "Focus a split pane, then use Split right or Split down.",
+				"hidden": "Hid {{label}} from split view. It remains open as a tab.",
+				"opened": "Opened {{label}} in split view",
+				"openedTab": "Opened {{label}} in a new PRKS tab",
+				"page": "page"
+			},
+			tabStatus: {
+				"error": "Save error",
+				"saving": "Saving",
+				"drafting": "Drafting"
 			}
 		}
 	});

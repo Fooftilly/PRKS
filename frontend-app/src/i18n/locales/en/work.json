@@ -161,7 +161,19 @@
     "saveComment": "Save comment",
     "discardTitle": "Discard comment?",
     "discardBody": "Your unsaved annotation comment will be discarded.",
-    "defaultAuthor": "You"
+    "defaultAuthor": "You",
+    "type": {
+      "highlight": "Text Highlight",
+      "underline": "Underline",
+      "strike": "Strikethrough",
+      "squiggly": "Squiggly underline",
+      "comment": "Comment",
+      "ink": "Ink drawing"
+    },
+    "conflictOne": "Annotation {{id}}… needs a decision. ",
+    "conflictAny": "This annotation needs a decision. ",
+    "keepServer": "Keep server",
+    "applyMine": "Apply mine"
   },
   "notes": {
     "drafting": "Drafting...",
@@ -207,5 +219,15 @@
     "copied": "BibTeX copied!",
     "empty": "No BibTeX available — refresh",
     "profileUnsaved": "Export settings not saved"
+  },
+  "browse": {
+    "layout": "Work browse layout",
+    "cards": "Cards",
+    "list": "List"
+  },
+  "pdfSearch": {
+    "searching": "Searching",
+    "none": "No matches",
+    "position": "{{current}} of {{total}}"
   }
 }
