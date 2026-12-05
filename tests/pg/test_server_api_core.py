@@ -23,6 +23,7 @@ import psycopg
 from backend.api import folders as folders_api
 from backend.api import playlists as playlists_api
 from backend.api import work_roles as work_roles_api
+from backend.domain.maintenance import consistency
 from backend.domain.works import work_commands
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from backend.domain.organization import folder_commands
@@ -110,6 +111,17 @@ class WorkRouteTests(ServerApiTestCase):
         self.assertEqual(self.ok(self.get(f"/api/works/{work['id']}"))["citation_style"], "ieee")
         self.ok(self.send("PATCH", f"/api/works/{work['id']}", {"citation_style": ""}))
         self.assertEqual(self.ok(self.get(f"/api/works/{work['id']}"))["citation_style"], "")
+
+    def test_the_delete_route_leaves_no_row_of_the_work_and_a_consistent_library(self) -> None:
+        work = self.create_work("Route Delete", **self.upload_fields("Route delete text.", "route.pdf"))
+        self.run_jobs()
+        self.assertEqual(self.ok(self.send("DELETE", f"/api/works/{work['id']}")), {"status": "deleted"})
+        self.assertEqual(consistency.check(self.db, self.lib).confirmed, ())
+        self.run_jobs()
+        self.assertEqual(consistency.check(self.db, self.lib), consistency.Report(()))
+        self.assertEqual(self.sql("SELECT 1 FROM prks.works WHERE id = %s", (work["id"],)), [])
+        for table in ("prks.manifestations", "derived.work_search"):
+            self.assertEqual(self.sql(f"SELECT 1 FROM {table} WHERE work_id = %s", (work["id"],)), [], table)
 
     def test_deleting_a_missing_work_is_a_clean_no_op(self) -> None:
         self.assertEqual(self.ok(self.send("DELETE", "/api/works/W-DOESNOTEXIST")), {"status": "deleted"})

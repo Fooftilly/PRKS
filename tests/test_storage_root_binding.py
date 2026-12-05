@@ -986,6 +986,18 @@ class TestFileLock(RootTestCase):
             self.assertTrue(again.held)
         self.assertFalse(again.held)
 
+    def test_a_lock_that_must_exist_is_refused_and_creates_nothing(self):
+        with self.assertRaises(LockUnavailable) as raised:
+            SharedFileLock.acquire(self.path("x.lock"), create=False)
+        self.assertEqual(raised.exception.reason, "lock_file_missing")
+        with self.assertRaises(StorageRootRefused) as refused:
+            root_binding.acquire_shared_root_lease(self.tmp, create=False)
+        self.assertEqual(refused.exception.reason, "lock_file_missing")
+        self.assertEqual(os.listdir(self.tmp), [])
+        root_binding.acquire_shared_root_lease(self.tmp).release()
+        with root_binding.acquire_shared_root_lease(self.tmp, create=False) as lease:
+            self.assertTrue(lease.held)
+
     def test_timeout_waits_then_reports_busy(self):
         path = self.path("x.lock")
         lock = ExclusiveFileLock.acquire(path)

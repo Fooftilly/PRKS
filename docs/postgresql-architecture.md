@@ -1163,6 +1163,38 @@ a full verification; a cheap consistency count (`works` without
 `work_search` rows, or `work_search` rows without a Work) schedules a
 repair job (`search.repair`), which uses the same refresh path.
 
+**Consistency check.** `prks admin check-consistency [--library L]` reads one
+`REPEATABLE READ READ ONLY` snapshot per Library
+(`backend/domain/maintenance/consistency.py`) and, without `--library`, the
+presence of the stored files of every Library. It repairs and deletes
+nothing. It does not bump the start generation and writes no file in the
+data root: when the last start did not finish its marker write, it refuses
+(`start_not_finished`), and when the root has no lock file, it refuses
+(`lock_file_missing`). It prints counts by invariant, never Library content.
+A finding is *confirmed*, or *pending* when a job of the Library's current
+epoch that can still run corrects it: `research.reindex_work` for that Work,
+a `search.repair` that has not ended that step (its payload names the
+steps that ended), a `derived.rebuild` that has not ended that scope and whose
+cursor has not passed the row, or a rebuild of the search and text scopes
+whose next start walks each of its scopes again: a queued one, or one whose
+lease ended, that kept another folding. A job with no attempt left and no
+live lease corrects nothing, and a folding that is due with no such rebuild
+makes nothing pending. The invariants:
+
+- the Works rules of `backend/domain/works/integrity.py`;
+- `merged_work_id_live`: a Work id recorded as merged away is a live Work;
+- `search_row_missing`, `search_row_orphaned`, and `search_row_stale` (a
+  `work_search` row that differs from what `refresh_work_search` writes
+  now; the check and the refresh read the same source query);
+- `asset_text_orphaned`;
+- `research_index_orphaned` and `research_index_stale` (the note fence of
+  §8.4).
+
+The command exits 1 when a finding is confirmed, a stored file is missing or
+a part could not be read, and 0 otherwise. `rebuild-derived` corrects the
+derived findings. The cross-feature tests assert the same report after
+every operation (`tests/pg/library_invariants.py`).
+
 **Folding check.** `doc` vectors, `asset_text.doc` and the `*_norm` columns
 all fold through the same `unaccent` rules and the server's Unicode tables,
 and either can change without touching the stored values. PRKS can point
@@ -2524,7 +2556,7 @@ One entry point, several roles:
 | `prks serve` | HTTP; with `PRKS_EMBEDDED_WORKER=1` (default for a personal install) also runs one worker thread |
 | `prks worker` | Job worker only (Compose) |
 | `prks migrate` | Apply schema files, then exit |
-| `prks admin bootstrap \| unlock-login \| rebuild-derived \| check \| backup \| restore` | Maintenance, using the same commands as the API |
+| `prks admin bootstrap \| unlock-login \| rebuild-derived \| check-consistency \| check \| backup \| restore` | Maintenance, using the same commands as the API |
 
 `python prks_app.py --testing` keeps working for agents and developers: it
 uses `PRKS_DATABASE_URL` (or the default local test URL), refuses a
