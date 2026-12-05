@@ -129,10 +129,9 @@ export function validateCatalogs(catalogs) {
           if (!categories.has(category)) problems.push(`${locale}: ${key}_${category}: ${locale} has no "${category}" plural category`)
         }
         if (!entry.forms.has('other')) problems.push(`${locale}: ${key}: plural forms need "_other"`)
-        if (locale === SOURCE_LOCALE) {
-          for (const category of categories) {
-            if (!entry.forms.has(category)) problems.push(`${locale}: ${key}: missing plural form "_${category}"`)
-          }
+        // A partial group would pick a wrong form; leaving the whole group out falls back to English.
+        for (const category of categories) {
+          if (!entry.forms.has(category)) problems.push(`${locale}: ${key}: missing plural form "_${category}"`)
         }
       }
       if (locale === SOURCE_LOCALE) continue
@@ -189,12 +188,16 @@ function walk(dir, accept, out = []) {
   return out
 }
 
+export function posixPath(path) {
+  return path.split('\\').join('/')
+}
+
 /** Files that may name message keys, relative to the repository root. */
 export function keyUsageFiles(root = repoRoot) {
-  const app = walk(join(root, 'frontend-app/src'), (p) => /\.(ts|vue)$/.test(p) && !p.includes('/src/i18n/'))
-  const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !p.endsWith('/js/i18n.js'))
+  const app = walk(join(root, 'frontend-app/src'), (p) => /\.(ts|vue)$/.test(p) && !posixPath(p).includes('/src/i18n/'))
+  const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !posixPath(p).endsWith('/js/i18n.js'))
   const pages = ['frontend/index.html', 'frontend/setup.html'].map((p) => join(root, p)).filter(existsSync)
-  return [...app, ...classic, ...pages].map((p) => relative(root, p).split('\\').join('/'))
+  return [...app, ...classic, ...pages].map((p) => posixPath(relative(root, p)))
 }
 
 const CALL_KEY = /\b(?:t|prksT|\$t)\(\s*(['"`])([^'"`$]+)\1/g

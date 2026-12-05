@@ -88,7 +88,7 @@ A Saved View is not a snapshot of matching work IDs. If files, tags, authors, pu
 
 ## Language
 
-Settings > General > Language sets the interface language on this device. **System default** follows the browser's languages. Dates and numbers follow the browser's region. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
+Settings > General > Language sets the interface language on this device. **System default** follows the browser's languages. Dates and numbers use the browser's region for the chosen language. When PRKS has no translation for the browser's languages, the text is English and dates and numbers follow the browser's first language. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
 
 ## Command palette reference
 

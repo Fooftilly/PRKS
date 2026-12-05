@@ -86,9 +86,11 @@ export function resolveLocale(
       if (messages) break
     }
   }
-  messages ??= SOURCE_LOCALE
-  const regional = systemLanguages
-    .map(canonical)
-    .find((tag): tag is string => tag !== null && language(tag) === language(messages))
+  const tags = systemLanguages.map(canonical).filter((tag): tag is string => tag !== null)
+  if (!messages) {
+    // No catalog for the browser's languages: English text, but the browser's own formats.
+    return { messages: SOURCE_LOCALE, formatting: tags[0] ?? SOURCE_LOCALE, dir: dirOf(SOURCE_LOCALE, supported) }
+  }
+  const regional = tags.find((tag) => language(tag) === language(messages))
   return { messages, formatting: regional ?? messages, dir: dirOf(messages, supported) }
 }
