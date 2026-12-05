@@ -63,6 +63,7 @@ el.textContent = 'none';
 el.placeholder = 'e.g. 2026';
 function label(kind) { return kind === 'pdf' ? 'Document' : 'video'; }
 function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card</p>\`; }
+function link(id, label) { return '<a href="#/works/' + id + '" class="internal" title="Open">' + label + '</a>'; }
 `
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Saved',
@@ -74,6 +75,7 @@ function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card
       'Light',
       'Document',
       'Empty card',
+      'Open',
     ])
   })
 

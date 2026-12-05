@@ -160,12 +160,24 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
     }
   }
+  /* A concatenation that builds markup is one HTML string: a tag may open in one literal and close in the next. */
+  function reportGroup(pieces, html) {
+    if (!pieces.length) return
+    if (!html && !pieces.some((piece) => MARKUP.test(piece.text))) {
+      for (const piece of pieces) report(piece.node, piece.text, false)
+      return
+    }
+    for (const text of htmlTextPieces(pieces.map((piece) => piece.text).join('\0'))) {
+      const at = pieces.find((piece) => piece.text.includes(text.split('\0')[0])) ?? pieces[0]
+      report(at.node, text, true)
+    }
+  }
   function visit(node) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
       const name = node.left.name.text
       if (USER_PROPERTIES.has(name)) {
         const html = name === 'innerHTML' || name === 'outerHTML'
-        for (const piece of literalPieces(node.right)) report(piece.node, piece.text, html)
+        reportGroup(literalPieces(node.right), html)
       }
     } else if (ts.isCallExpression(node)) {
       const name = calleeName(node.expression)
@@ -173,14 +185,14 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       if (name === 'setAttribute' && first && ts.isStringLiteral(first) && USER_ATTRIBUTES.has(first.text)) {
         for (const piece of literalPieces(second)) report(piece.node, piece.text, false)
       } else if (name === 'insertAdjacentHTML') {
-        for (const piece of literalPieces(second)) report(piece.node, piece.text, true)
+        reportGroup(literalPieces(second), true)
       } else if (name === 'createTextNode' || DIALOG_CALL.test(name)) {
         for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
       }
     } else if (ts.isReturnStatement(node) && node.expression) {
-      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, false)
+      reportGroup(literalPieces(node.expression), false)
     } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
-      for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, false)
+      reportGroup(literalPieces(node.initializer), false)
     }
     ts.forEachChild(node, visit)
   }
