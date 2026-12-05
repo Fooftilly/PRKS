@@ -13,7 +13,7 @@ const menuIndex = ref(0)
 const chevron = ref<HTMLButtonElement | null>(null)
 const split = ref<HTMLElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
-const shortcutHint = paletteShortcutHint()
+const shortcutHint = computed(paletteShortcutHint)
 
 const online = computed(() => {
   const state = chrome.value.connectivity
