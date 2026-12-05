@@ -80,5 +80,72 @@
     "deletePersonUnnamed": "Delete a person",
     "deleteGroup": "Delete group \"{{name}}\"",
     "deleteGroupUnnamed": "Delete a group"
+  },
+  "refusal": {
+    "nameTaken": "Something else already has that name.",
+    "tagMerged": "That tag was merged into another one.",
+    "workMerged": "That file was merged into another one. Open it to make the change there.",
+    "personMerged": "That person was merged into another one. Open them to make the change there.",
+    "titleTaken": "Something here already has that name.",
+    "folderNotFound": "That folder no longer exists on the server.",
+    "folderNotEmpty": "It still holds files, so it cannot be deleted.",
+    "folderHasSubfolders": "It still has subfolders, so it cannot be deleted.",
+    "tagDeleted": "That tag was deleted on the server.",
+    "parentNotFound": "The group it would go inside no longer exists.",
+    "parentCycle": "That would put the group inside one of its own subgroups.",
+    "personNotFound": "That person no longer exists on the server.",
+    "personHasLinks": "They are still credited on a file, so they cannot be deleted.",
+    "playlistNotFound": "That playlist no longer exists on the server.",
+    "positionInUse": "An argument or stance still targets it, so it cannot be deleted.",
+    "workNotFound": "A source Work no longer exists on the server.",
+    "positionNotFound": "A target Position no longer exists on the server.",
+    "targetNotFound": "A target Argument no longer exists on the server.",
+    "invalidVerdict": "A selected verdict is not available on the server.",
+    "argumentCycle": "Those targets would create a response cycle.",
+    "argumentInUse": "It is still referenced in research notes, so it cannot be deleted.",
+    "argumentTargeted": "Another Argument still targets it, so it cannot be deleted.",
+    "conceptExists": "Another concept already has that name or alias.",
+    "ambiguousConcept": "More than one concept matches that name.",
+    "aliasConflict": "That search key already belongs to another concept.",
+    "conceptCycle": "That would put the concept inside one of its own subconcepts.",
+    "conceptInUse": "It is still referenced in research notes, so it cannot be deleted.",
+    "entityNotFound": "It no longer exists on the server.",
+    "invalidEnvelope": "The server does not accept one of its values. A name or text may be too long.",
+    "concept": {
+      "parentNotFound": "A concept it would go under no longer exists."
+    },
+    "folder": {
+      "parentNotFound": "The folder it would go inside no longer exists.",
+      "parentCycle": "That would put the folder inside one of its own subfolders."
+    },
+    "dependencyFailed": "It was waiting on another change that could not be saved.",
+    "playlistReordered": "This playlist was reordered somewhere else, so there are two orders and only one can stand.",
+    "conceptReparented": "This concept was reparented somewhere else, so there are two hierarchies and only one can stand.",
+    "sourcesChanged": "Its ordered source list changed somewhere else; server revision is {{revision}}.",
+    "targetsChanged": "Its ordered Position-and-Argument target list changed somewhere else; server revision is {{revision}}.",
+    "researchNotesChanged": "Research notes changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
+    "remindersChanged": "Reminders changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
+    "relationshipPresent": "The server already has this relationship.",
+    "relationshipAbsent": "The server does not have this relationship.",
+    "serverPreview": "Server currently has \"{{value}}\" ({{size}} KB).",
+    "serverValue": "Server currently has \"{{value}}\"."
+  },
+  "copyText": "Copy text",
+  "copyRetry": "Could not copy; retry",
+  "discardTitle": "Discard this change?",
+  "discardConfirm": "Discard change",
+  "discardRetry": "Could not discard; retry",
+  "discardLocal": "Discard local change",
+  "restored": {
+    "heading_one": "Unsent changes from before this library was restored ({{count}}). They will not be sent. Copy what you want to keep, then discard them.",
+    "heading_other": "Unsent changes from before this library was restored ({{count}}). They will not be sent. Copy what you want to keep, then discard them.",
+    "discard": "Discard",
+    "discardMessage": "It was made before this library was restored and was never sent. Discarding removes it from this browser for good. Copy its text first if you want to keep it."
+  },
+  "merged": {
+    "openFile": "Open the file it was merged into",
+    "openPerson": "Open the person it was merged into",
+    "discardFileMessage": "Its file was merged into another one, so the change was not saved. Discarding removes it from this browser for good. Copy its text first if you want to make the change on the file that was kept.",
+    "discardPersonMessage": "Its person was merged into another one, so the change was not saved. Discarding removes it from this browser for good. Copy its text first if you want to make the change on the person that was kept."
   }
 }

@@ -1792,11 +1792,21 @@ export interface MessageParams {
   'sidebar.types.lede': never
   'sidebar.types.title': never
   'sidebar.types.typeCount': { count: number }
+  'sync.copyRetry': never
+  'sync.copyText': never
   'sync.count.sources': { count: number }
   'sync.count.targets': { count: number }
+  'sync.discardConfirm': never
+  'sync.discardLocal': never
+  'sync.discardRetry': never
+  'sync.discardTitle': never
   'sync.field.reminders': never
   'sync.field.researchNotes': never
   'sync.field.videoSource': never
+  'sync.merged.discardFileMessage': never
+  'sync.merged.discardPersonMessage': never
+  'sync.merged.openFile': never
+  'sync.merged.openPerson': never
   'sync.op.addTag': { tag: string | number }
   'sync.op.addToGroup': { who: string | number }
   'sync.op.addToPlaylist': { where: string | number }
@@ -1853,6 +1863,52 @@ export interface MessageParams {
   'sync.op.replaceTargets': { count: number }
   'sync.op.tagFallback': never
   'sync.op.unlink': { role: string | number; who: string | number }
+  'sync.refusal.aliasConflict': never
+  'sync.refusal.ambiguousConcept': never
+  'sync.refusal.argumentCycle': never
+  'sync.refusal.argumentInUse': never
+  'sync.refusal.argumentTargeted': never
+  'sync.refusal.concept.parentNotFound': never
+  'sync.refusal.conceptCycle': never
+  'sync.refusal.conceptExists': never
+  'sync.refusal.conceptInUse': never
+  'sync.refusal.conceptReparented': never
+  'sync.refusal.dependencyFailed': never
+  'sync.refusal.entityNotFound': never
+  'sync.refusal.folder.parentCycle': never
+  'sync.refusal.folder.parentNotFound': never
+  'sync.refusal.folderHasSubfolders': never
+  'sync.refusal.folderNotEmpty': never
+  'sync.refusal.folderNotFound': never
+  'sync.refusal.invalidEnvelope': never
+  'sync.refusal.invalidVerdict': never
+  'sync.refusal.nameTaken': never
+  'sync.refusal.parentCycle': never
+  'sync.refusal.parentNotFound': never
+  'sync.refusal.personHasLinks': never
+  'sync.refusal.personMerged': never
+  'sync.refusal.personNotFound': never
+  'sync.refusal.playlistNotFound': never
+  'sync.refusal.playlistReordered': never
+  'sync.refusal.positionInUse': never
+  'sync.refusal.positionNotFound': never
+  'sync.refusal.relationshipAbsent': never
+  'sync.refusal.relationshipPresent': never
+  'sync.refusal.remindersChanged': { bytes: string | number; revision: string | number }
+  'sync.refusal.researchNotesChanged': { bytes: string | number; revision: string | number }
+  'sync.refusal.serverPreview': { size: string | number; value: string | number }
+  'sync.refusal.serverValue': { value: string | number }
+  'sync.refusal.sourcesChanged': { revision: string | number }
+  'sync.refusal.tagDeleted': never
+  'sync.refusal.tagMerged': never
+  'sync.refusal.targetNotFound': never
+  'sync.refusal.targetsChanged': { revision: string | number }
+  'sync.refusal.titleTaken': never
+  'sync.refusal.workMerged': never
+  'sync.refusal.workNotFound': never
+  'sync.restored.discard': never
+  'sync.restored.discardMessage': never
+  'sync.restored.heading': { count: number }
   'sync.sizeKb': { size: string | number }
   'sync.status.conflict': never
   'sync.status.failed': never
