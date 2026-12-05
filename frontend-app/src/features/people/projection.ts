@@ -13,7 +13,6 @@ export interface PeopleIndexProjection {
   readonly availability: PeopleIndexAvailability
   readonly people: readonly PersonIndexItem[]
   readonly roleFilter: string
-  readonly roleLabel: string
   readonly generation: number
 }
 
@@ -265,7 +264,6 @@ export function buildPeopleIndexProjection(input: {
     availability,
     people,
     roleFilter,
-    roleLabel: roleLabel(roleFilter),
     generation: typeof input.generation === 'number' ? input.generation : 0,
   }
 }

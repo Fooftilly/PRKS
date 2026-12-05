@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow } from './projection'
+import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, roleLabel } from './projection'
 
 const ada = {
   id: 'P1',
@@ -43,7 +43,7 @@ describe('People projections', () => {
     expect(projection.availability).toBe('ready')
     expect(projection.people.map((person) => person.id)).toEqual(['P1', 'P2'])
     expect(projection.roleFilter).toBe('Author')
-    expect(projection.roleLabel).toBe('Authors')
+    expect(roleLabel('Author')).toBe('Authors')
     expect(projection.generation).toBe(3)
   })
 

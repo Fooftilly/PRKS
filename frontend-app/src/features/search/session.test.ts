@@ -99,6 +99,23 @@ describe('Search route bridge', () => {
     expect(navigate).toHaveBeenCalledWith('#/search?any=1&q=critical', { tabId: 'main' })
   })
 
+  it('repaints the shown title and empty state after a language change', async () => {
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    presentSearch({ owner: pane, host: el, request: { q: 'kant' }, rows: [], generation: 1 })
+    await nextTick()
+    const shown = () => [el.querySelector('.prks-page-title')?.textContent, el.querySelector('.prks-inline-message')?.textContent?.trim()]
+    const english = shown()
+    expect(english[0]).toContain('kant')
+    window.prksI18n!.setPreference('en-XA')
+    await nextTick()
+    expect(shown().every((text) => text?.includes('⟦'))).toBe(true)
+    window.prksI18n!.setPreference('en')
+    await nextTick()
+    expect(shown()).toEqual(english)
+  })
+
   it('ignores a stale generation and a stale submit', async () => {
     cards()
     const navigate = vi.fn()
