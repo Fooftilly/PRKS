@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
-import { ref } from 'vue'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import EditorRecoveryDiagnostics from '../editor-recovery/EditorRecoveryDiagnostics.vue'
 import PerformanceDiagnostics from '../performance-diagnostics/PerformanceDiagnostics.vue'
 
 const clearing = ref(false)
-const clearStatus = ref('')
+const clearStatus = shallowRef<LiveText>(NO_TEXT)
 
 async function refreshCache(): Promise<void> {
   await window.prksLoadOfflineCacheStatus?.()
@@ -25,9 +25,9 @@ async function clearCache(): Promise<void> {
   clearing.value = true
   try {
     const cleared = await window.prksOfflineClearCache?.()
-    clearStatus.value = t(cleared === true ? 'settings.diagnostics.offline.cleared' : 'settings.diagnostics.offline.clearFailed')
+    clearStatus.value = () => t(cleared === true ? 'settings.diagnostics.offline.cleared' : 'settings.diagnostics.offline.clearFailed')
   } catch {
-    clearStatus.value = t('settings.diagnostics.offline.clearFailed')
+    clearStatus.value = () => t('settings.diagnostics.offline.clearFailed')
   } finally {
     clearing.value = false
   }
@@ -59,7 +59,7 @@ async function clearCache(): Promise<void> {
         {{ t('settings.diagnostics.offline.clear') }}
       </PrksButton>
     </div>
-    <p id="prks-offline-cache-status" class="prks-settings-hint" aria-live="polite">{{ clearStatus }}</p>
+    <p id="prks-offline-cache-status" class="prks-settings-hint" aria-live="polite">{{ clearStatus() }}</p>
   </section>
   <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-recovery-heading">
     <PrksSectionHeader id="prks-settings-recovery-heading">
