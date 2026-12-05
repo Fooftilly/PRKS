@@ -8,6 +8,8 @@
  * confirms. The merge carries the preview's plan token, so a plan that
  * changed since is refused and previewed again.
  */
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -158,7 +160,7 @@ async function onMerge(): Promise<void> {
   if (!await (runtime().prksOfflineBeginMerge?.(attempt) ?? Promise.resolve(true)).catch(() => false)) {
     if (mine === opening) {
       busy.value = false
-      error.value = 'This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.'
+      error.value = t('personMerge.offlineCopy')
     }
     return
   }
@@ -285,11 +287,10 @@ defineExpose({ openFor, prepare, loadPreview })
 
 <template>
   <div class="form-pane prks-work-merge">
-    <p class="modal-helper">
-      Merge <strong>{{ source?.name || preview?.source.name || 'this person' }}</strong> into another person. Their
-      credits, groups and names move there, and this person goes away. Links to them open the person you keep.
-    </p>
-    <label for="person-merge-target-search">Person to keep</label>
+    <I18nText tag="p" class="modal-helper" keypath="personMerge.intro">
+      <template #person><strong>{{ source?.name || preview?.source.name || t('personMerge.thisPerson') }}</strong></template>
+    </I18nText>
+    <label for="person-merge-target-search">{{ t('personMerge.keep') }}</label>
     <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
@@ -297,7 +298,7 @@ defineExpose({ openFor, prepare, loadPreview })
           id="person-merge-target-search"
           type="text"
           class="tag-add-shell__input"
-          placeholder="Search people…"
+          :placeholder="t('personMerge.search')"
           autocomplete="off"
           :readonly="busy"
           @focus="renderTargets"
@@ -310,8 +311,8 @@ defineExpose({ openFor, prepare, loadPreview })
         class="combobox-results combobox-results--tag-panel"
         :class="{ hidden: targets.hidden.value, 'is-open': targets.open.value }"
       >
-        <div v-if="peopleFailed" class="result-item no-results">The list of people could not be loaded.</div>
-        <div v-else-if="targetRows.length === 0" class="result-item no-results">No results found</div>
+        <div v-if="peopleFailed" class="result-item no-results">{{ t('personMerge.listFailed') }}</div>
+        <div v-else-if="targetRows.length === 0" class="result-item no-results">{{ t('common.noResults') }}</div>
         <div
           v-for="row in targetRows"
           :key="row.key"
@@ -326,23 +327,23 @@ defineExpose({ openFor, prepare, loadPreview })
     </div>
 
     <PrksInlineMessage v-if="peopleFailed" tone="error" data-prks-role="person-merge-people-error">
-      Could not load the list of people.
-      <PrksButton variant="secondary" size="sm" @click="loadPeople">Try again</PrksButton>
+      {{ t('personMerge.loadFailed') }}
+      <PrksButton variant="secondary" size="sm" @click="loadPeople">{{ t('personMerge.tryAgain') }}</PrksButton>
     </PrksInlineMessage>
-    <PrksInlineMessage v-if="loading">Reading what the merge would change…</PrksInlineMessage>
+    <PrksInlineMessage v-if="loading">{{ t('personMerge.reading') }}</PrksInlineMessage>
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 
     <template v-if="preview">
       <dl class="prks-work-merge__pair" data-prks-role="person-merge-pair">
-        <dt>Goes away</dt>
+        <dt>{{ t('personMerge.goesAway') }}</dt>
         <dd data-merge-side="source">
           <span class="prks-work-merge__label">{{ preview.source.name || preview.source.id }}</span>
-          <span v-if="preview.source.aliases" class="prks-work-merge__detail">Aliases: {{ preview.source.aliases }}</span>
+          <span v-if="preview.source.aliases" class="prks-work-merge__detail">{{ t('personMerge.aliases', { aliases: preview.source.aliases }) }}</span>
         </dd>
-        <dt>Kept</dt>
+        <dt>{{ t('personMerge.kept') }}</dt>
         <dd data-merge-side="target">
           <span class="prks-work-merge__label">{{ preview.target.name || preview.target.id }}</span>
-          <span v-if="preview.target.aliases" class="prks-work-merge__detail">Aliases: {{ preview.target.aliases }}</span>
+          <span v-if="preview.target.aliases" class="prks-work-merge__detail">{{ t('personMerge.aliases', { aliases: preview.target.aliases }) }}</span>
         </dd>
       </dl>
       <ul class="prks-work-merge__summary" data-prks-role="person-merge-summary">
@@ -360,9 +361,9 @@ defineExpose({ openFor, prepare, loadPreview })
       id="person-merge-confirm-btn"
       variant="danger"
       :busy="busy"
-      busy-label="Merging…"
+      :busy-label="t('personMerge.merging')"
       :disabled="!preview"
       @click="onMerge"
-    >Merge</PrksButton>
+    >{{ t('personMerge.merge') }}</PrksButton>
   </div>
 </template>

@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -47,7 +49,7 @@ class FrontendWorkSelectionTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(_SEL))
 
     def test_supported_routes_are_explicit(self):
-        src = _read(_SEL)
+        src = with_english(_read(_SEL))
         self.assertIn("'folder-detail'", src)
         self.assertIn("'recent'", src)
         self.assertIn("'type-detail'", src)

@@ -252,28 +252,27 @@ function prksBindPlaylistOfflineState(ctx, container) {
  *
  */
 
+/* `action` is the message key for any other failure. */
 function prksPlaylistSaveMessage(error, action) {
     switch (error && error.prksLocalStoreCode) {
         case 'scope_busy':
-            return 'Part of this playlist is syncing or needs a decision. Try again shortly.';
+            return prksI18n.t('localSave.playlist.scopeBusy');
         case 'entity_deleted':
-            return 'This playlist is being deleted, so it cannot be changed.';
+            return prksI18n.t('localSave.playlist.deleted');
         case 'pending_elsewhere':
-            return 'Another tab on this device has an unsent change here. Finish or cancel that edit first, then edit again.';
+            return prksI18n.t('personGroups.save.pendingElsewhere');
         case 'dependency_failed':
-            return String(error.message || 'A change this one depends on could not be saved.');
+            return String(error.message || prksI18n.t('localSave.dependencyFailed'));
         case 'invalid_envelope':
         case 'invalid_base':
-            return String(error.message || 'That is not a valid playlist change.');
+            return String(error.message || prksI18n.t('localSave.playlist.invalid'));
         default:
-            return 'Could not ' + action + ' locally. Please retry.';
+            return prksI18n.t(action);
     }
 }
 
-function prksPlaylistBaseUnavailable(what) {
-    const err = new Error(
-        'This ' + what + ' cannot be changed offline yet. Open it once while connected to '
-        + 'PRKS so its synchronization state is prepared.');
+function prksPlaylistBaseUnavailable() {
+    const err = new Error(prksI18n.t('localSave.playlist.notPrepared'));
     err.prksPlaylistUnavailable = true;
     return err;
 }
@@ -287,7 +286,7 @@ function prksPlaylistBaseUnavailable(what) {
  */
 async function createPlaylist(title, description) {
     const op = await prksCreatePlaylistDurably({
-        title: (title || '').trim() || 'Untitled playlist',
+        title: (title || '').trim() || 'Untitled playlist', // i18n-exempt: the stored default title
         description: (description || '').trim(),
         original_url: '',
     });
@@ -332,7 +331,7 @@ async function prksPinPlaylistEdit(playlistId, shown) {
  */
 async function updatePlaylist(playlistId, fields, options) {
     const base = options && options.base;
-    if (!base) throw prksPlaylistBaseUnavailable('playlist');
+    if (!base) throw prksPlaylistBaseUnavailable();
     const changes = {};
     (PRKS_PLAYLIST_FIELDS || []).forEach(function (field) {
         if (!fields || !Object.prototype.hasOwnProperty.call(fields, field)) return;
@@ -353,7 +352,7 @@ async function updatePlaylist(playlistId, fields, options) {
     try {
         await prksSavePlaylistFieldsDurably(playlistId, changes, settled, still);
     } catch (error) {
-        const refused = new Error(prksPlaylistSaveMessage(error, 'save this playlist'));
+        const refused = new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.save'));
         refused.prksLocalStoreCode = error && error.prksLocalStoreCode;
         throw refused;
     }
@@ -378,16 +377,15 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
         /* Unknown is not empty: without the revision this membership was
          * measured against, it would have to guess 0 and could silently
          * overwrite wherever another device had put it. */
-        const err = prksPlaylistBaseUnavailable('video');
-        err.message = 'This video cannot be added to a playlist offline yet. Open it once '
-            + 'while connected to PRKS so its synchronization state is prepared.';
+        const err = prksPlaylistBaseUnavailable();
+        err.message = prksI18n.t('localSave.playlist.videoNotPrepared');
         throw err;
     }
     try {
         await prksSetWorkPlaylistDurably(
             workId, playlistIdOrNull == null ? '' : String(playlistIdOrNull), observed);
     } catch (error) {
-        throw new Error(prksPlaylistSaveMessage(error, 'change this video’s playlist'));
+        throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.membership'));
     }
     return null;
 }
@@ -438,11 +436,11 @@ async function reorderPlaylist(playlistId, workIds) {
     const ops = typeof prksDurableOperationsOrNone === 'function'
         ? await prksDurableOperationsOrNone() : [];
     const observed = await prksAcknowledgedPlaylistOrder(playlistId, ops);
-    if (!observed) throw prksPlaylistBaseUnavailable('playlist');
+    if (!observed) throw prksPlaylistBaseUnavailable();
     try {
         await prksReorderPlaylistItemsDurably(playlistId, workIds, observed);
     } catch (error) {
-        throw new Error(prksPlaylistSaveMessage(error, 'reorder this playlist'));
+        throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.reorder'));
     }
 }
 
@@ -451,7 +449,7 @@ async function deletePlaylistCanonical(playlistId, label) {
     try {
         await prksDeletePlaylistDurably(playlistId, label);
     } catch (error) {
-        throw new Error(prksPlaylistSaveMessage(error, 'delete this playlist'));
+        throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.delete'));
     }
     return { status: 'deleted' };
 }
@@ -475,19 +473,17 @@ async function deletePlaylistFromDetail(ctx, pl, generation) {
         }
         return typeof ctx.isCurrent === 'function' && ctx.isCurrent(ownedGeneration);
     }
-    const title = (pl && pl.title) ? String(pl.title) : 'this playlist';
+    const title = (pl && pl.title) ? String(pl.title) : prksI18n.t('playlists.delete.thisPlaylist');
     const itemCount = Array.isArray(pl && pl.items) ? pl.items.length : 0;
     const message = itemCount
-        ? ('Delete “' + title + '”? The ' + itemCount + ' video'
-            + (itemCount === 1 ? '' : 's')
-            + ' in it will stay in your library; only the playlist is removed.')
-        : ('Delete “' + title + '”? This removes the playlist from your library.');
+        ? prksI18n.t('playlists.delete.withItems', { title: title, count: itemCount })
+        : prksI18n.t('playlists.delete.empty', { title: title });
     const confirmed =
         typeof prksConfirmDestructive === 'function'
             ? await prksConfirmDestructive({
-                  title: 'Delete playlist?',
+                  title: prksI18n.t('playlists.delete.title'),
                   message: message,
-                  confirmLabel: 'Delete playlist',
+                  confirmLabel: prksI18n.t('playlists.delete.confirm'),
               })
             : true;
     if (!confirmed || !stillOwnsPlaylist()) return;
@@ -501,8 +497,8 @@ async function deletePlaylistFromDetail(ctx, pl, generation) {
     } catch (e) {
         if (typeof prksAlertMessage === 'function') {
             await prksAlertMessage(
-                String((e && e.message) || 'Could not delete this playlist.'),
-                'Error'
+                String((e && e.message) || prksI18n.t('playlists.delete.failed')),
+                prksI18n.t('common.dialogTitle.error')
             );
         }
     }
@@ -601,7 +597,7 @@ async function prksReloadPlaylistDetail(ctx, playlistId) {
     if (!owns() || !fresh || String(fresh.id) !== id) return null;
     if (typeof ctx.setEntity === 'function') ctx.setEntity('playlist', fresh);
     ctx.routeSidebar = {
-        playlistTitle: fresh.title || 'Playlist',
+        playlistTitle: fresh.title || prksI18n.t('playlists.index.fallbackTitle'),
         itemCount: Array.isArray(fresh.items) ? fresh.items.length : 0,
     };
     if (ctx.root) renderPlaylistDetail(ctx, fresh, ctx.root);
@@ -657,15 +653,15 @@ function renderPlaylistAttachControlsHtml(work, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const editing = !!(ctx && ctx.ui && ctx.ui.workPlaylistEditing);
     const currentLine = current
-        ? `Current: <strong>${prksPlEsc(currentTitle || current)}</strong>`
-        : 'Not in a playlist.';
+        ? prksTHtml('playlists.attach.current', { title: `<strong>${prksPlEsc(currentTitle || current)}</strong>` })
+        : prksPlEsc(prksI18n.t('playlists.attach.none'));
     return `
         <div class="doc-meta-card">
             <div class="prks-panel-heading-row">
-                <h3>Playlist</h3>
-                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-edit-btn">${editing ? 'Done' : 'Edit'}</button>
+                <h3>${prksPlEsc(prksI18n.t('playlists.index.fallbackTitle'))}</h3>
+                <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-edit-btn">${prksPlEsc(prksI18n.t(editing ? 'common.action.done' : 'common.action.edit'))}</button>
             </div>
-            <p class="meta-row">Group this video into a course playlist.</p>
+            <p class="meta-row">${prksPlEsc(prksI18n.t('playlists.attach.hint'))}</p>
             <p class="meta-row meta-row--follow" data-prks-role="work-playlist-read">${currentLine}</p>
             <div id="prks-work-playlist-nav" class="prks-playlist-nav"></div>
             ${
@@ -674,15 +670,15 @@ function renderPlaylistAttachControlsHtml(work, ownerCtx) {
                 <div class="tag-add-shell combobox-container prks-playlist-combobox">
                     <div class="tag-add-shell__field">
                         ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : ''}
-                        <input type="text" id="prks-work-playlist-search" class="tag-add-shell__input" placeholder="Search playlists…" maxlength="300" autocomplete="off" aria-label="Search playlists">
+                        <input type="text" id="prks-work-playlist-search" class="tag-add-shell__input" placeholder="${prksPlEsc(prksI18n.t('playlists.attach.searchPlaceholder'))}" maxlength="300" autocomplete="off" aria-label="${prksPlEsc(prksI18n.t('playlists.attach.search'))}">
                         <input type="hidden" id="prks-work-playlist-id" value="${prksPlEsc(current)}">
                     </div>
                     <div id="prks-work-playlist-results" class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
                 <div class="prks-playlist-actions">
-                    <button type="button" class="prks-btn prks-btn--primary" id="prks-work-playlist-set-btn">Set playlist</button>
-                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-clear-btn">Clear</button>
-                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-new-btn">New…</button>
+                    <button type="button" class="prks-btn prks-btn--primary" id="prks-work-playlist-set-btn">${prksPlEsc(prksI18n.t('playlists.attach.set'))}</button>
+                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-clear-btn">${prksPlEsc(prksI18n.t('bulk.clear'))}</button>
+                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-playlist-new-btn">${prksPlEsc(prksI18n.t('playlists.attach.new'))}</button>
                 </div>
             `
                     : ''
@@ -752,7 +748,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
                 const prev = idx > 0 ? items[idx - 1] : null;
                 const next = idx >= 0 && idx < items.length - 1 ? items[idx + 1] : null;
                 const posLabel =
-                    idx >= 0 && items.length ? `<span class="meta-row prks-playlist-pos">Item ${idx + 1} of ${items.length}</span>` : '';
+                    idx >= 0 && items.length ? `<span class="meta-row prks-playlist-pos">${prksPlEsc(prksI18n.t('playlists.attach.position', { index: idx + 1, total: items.length }))}</span>` : '';
                 const prevDisabled = !prev ? 'disabled' : '';
                 const nextDisabled = !next ? 'disabled' : '';
                 navHost.innerHTML = `
@@ -760,10 +756,10 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
                         <div class="prks-cluster">
                             <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-playlist-prev-btn" ${prevDisabled}>
                                 <span class="ribbon-btn__icon">${typeof prksIcon === 'function' ? prksIcon('chevronLeft', { size: 'ribbon' }) : ''}</span>
-                                <span class="ribbon-btn__label">Prev</span>
+                                <span class="ribbon-btn__label">${prksPlEsc(prksI18n.t('playlists.attach.prev'))}</span>
                             </button>
                             <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-playlist-next-btn" ${nextDisabled}>
-                                <span class="ribbon-btn__label">Next</span>
+                                <span class="ribbon-btn__label">${prksPlEsc(prksI18n.t('playlists.attach.next'))}</span>
                                 <span class="ribbon-btn__icon">${typeof prksIcon === 'function' ? prksIcon('chevronRight', { size: 'ribbon' }) : ''}</span>
                             </button>
                         </div>
@@ -841,12 +837,12 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             : rows.filter((p) => String(p.title || '').toLowerCase().includes(q)).slice(0, 40);
         results.innerHTML = '';
         if (filtered.length === 0) {
-            results.innerHTML = `<div class="result-item no-results">No playlists found</div>`;
+            results.innerHTML = `<div class="result-item no-results">${prksPlEsc(prksI18n.t('playlists.attach.noResults'))}</div>`;
         } else {
             for (const p of filtered) {
                 const div = document.createElement('div');
                 div.className = 'result-item';
-                div.textContent = p.title || 'Playlist';
+                div.textContent = p.title || prksI18n.t('playlists.index.fallbackTitle');
                 div.onmousedown = (ev) => {
                     ev.preventDefault();
                     input.value = p.title || '';
@@ -877,7 +873,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             if (!playlistStill()) return;
             const coherenceToken = await addWorkToPlaylist(pid, wid, playlistStill);
             if (!ownsPanel(status)) return;
-            if (status) status.textContent = 'Playlist set.';
+            if (status) status.textContent = prksI18n.t('playlists.attach.setDone');
             // Refresh current work so the UI shows the selected playlist title consistently.
             if (typeof fetchWorkDetails === 'function') {
                 const _pw = await fetchWorkDetails(wid, {
@@ -895,7 +891,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             }
         } catch (_e) {
             if (status && ownsPanel(status)) {
-                status.textContent = String((_e && _e.message) || 'Could not set playlist.');
+                status.textContent = String((_e && _e.message) || prksI18n.t('playlists.attach.setFailed'));
             }
         }
     };
@@ -914,7 +910,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             if (!ownsPanel(panel)) return;
             input.value = '';
             hidden.value = '';
-            if (status) status.textContent = 'Removed from playlist.';
+            if (status) status.textContent = prksI18n.t('playlists.attach.removed');
             if (typeof fetchWorkDetails === 'function') {
                 const _rmw = await fetchWorkDetails(wid, {
                     signal: ctx && ctx.abortController && ctx.abortController.signal,
@@ -931,7 +927,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             }
         } catch (_e) {
             if (status && ownsPanel(status)) {
-                status.textContent = String((_e && _e.message) || 'Could not remove.');
+                status.textContent = String((_e && _e.message) || prksI18n.t('playlists.attach.removeFailed'));
             }
         }
     };

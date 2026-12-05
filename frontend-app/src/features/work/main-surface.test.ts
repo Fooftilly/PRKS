@@ -105,7 +105,7 @@ describe('work main surface', () => {
     const frame = ctx.root.querySelector('iframe')
     expect(frame?.getAttribute('src')).toBe('https://www.youtube.com/embed/abcdefghijk')
     expect(frame?.getAttribute('allow')).toBe(VIDEO_IFRAME_ALLOW)
-    expect(frame?.getAttribute('title')).toBe(VIDEO_IFRAME_TITLE)
+    expect(frame?.getAttribute('title')).toBe(VIDEO_IFRAME_TITLE())
     expect(frame?.hasAttribute('allowfullscreen')).toBe(true)
     expect(frame?.hasAttribute('srcdoc')).toBe(false)
     expect(frame?.closest('.work-pdf-pane')).toBeTruthy()

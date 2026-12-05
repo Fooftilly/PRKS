@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -44,7 +46,8 @@ _GRAPH_SESSION = os.path.join(
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text)
 
 
 class FrontendResearchGraphTests(unittest.TestCase):
@@ -79,14 +82,14 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertLess(cy, graph)
         self.assertLess(graph, app)
         self.assertNotIn("cdn.jsdelivr.net/npm/cytoscape", html)
-        catalog = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts"))
+        catalog = with_english(_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts")))
         sidebar = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "SidebarNav.vue"))
         self.assertIn("href: '#/graph'", catalog)
-        self.assertIn("label: 'Graph'", catalog)
+        self.assertIn("labelKey: 'Graph'", catalog)
         self.assertIn("RESEARCH_LINKS", sidebar)
 
     def test_no_cdn_cytoscape_in_graph_module(self):
-        src = _read(_GRAPH)
+        src = with_english(_read(_GRAPH))
         self.assertNotIn("cdn.jsdelivr.net", src)
         self.assertNotIn("unpkg.com", src)
         self.assertNotIn("https://cdn", src)
@@ -133,7 +136,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn("prksGraphFocusHash", _read(_CONCEPTS_VUE_INTENTS))
         self.assertIn("prksGraphFocusHash('person'", _read(_PEOPLE))
         self.assertIn("navigate-research-graph", _read(_PALETTE))
-        self.assertIn("View this record in graph", _read(_PALETTE))
+        self.assertIn("View this record in graph", with_english(_read(_PALETTE)))
         self.assertIn("fetchResearchGraph", _read(_API))
         self.assertIn("/api/research-graph", _read(_API))
 
@@ -240,7 +243,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         self.assertIn(".research-graph__legend[hidden]", css)
 
     def test_selection_driven_inspector_contract(self):
-        graph = _read(_GRAPH)
+        graph = with_english(_read(_GRAPH))
         # No empty "Select a node or edge" placeholder card any more.
         self.assertNotIn("Select a node or edge", graph)
         self.assertIn("hasSelection", graph)

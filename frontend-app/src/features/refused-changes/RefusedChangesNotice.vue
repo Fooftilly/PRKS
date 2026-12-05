@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { t } from '../../i18n'
 import { refusedForRoute, type RefusedOperation } from './select'
 
 const props = defineProps<{
@@ -67,15 +68,15 @@ onBeforeUnmount(() => {
     <template v-if="lines.length">
       <PrksInlineMessage v-for="line in lines" :key="line.id" tone="error" data-prks-role="refused-change">
         <span class="prks-status prks-status--danger">
-          <span class="prks-status__dot" aria-hidden="true"></span>Not saved
+          <span class="prks-status__dot" aria-hidden="true"></span>{{ t('components.refusedChanges.notSaved') }}
         </span>
         {{ line.text }}
       </PrksInlineMessage>
       <PrksInlineMessage v-if="more" tone="error">
-        {{ more }} more {{ more === 1 ? 'change was' : 'changes were' }} not saved.
+        {{ t('components.refusedChanges.more', { count: more }) }}
       </PrksInlineMessage>
       <PrksButton size="sm" data-prks-role="refused-changes-review" @click="openDiagnostics">
-        Review in Diagnostics
+        {{ t('components.refusedChanges.review') }}
       </PrksButton>
     </template>
   </div>

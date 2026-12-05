@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { onMounted } from 'vue'
 import { SETTINGS_CATEGORIES } from './categories'
 import {
@@ -48,7 +49,7 @@ onMounted(() => {
       class="prks-settings-nav"
       role="tablist"
       :aria-orientation="settingsNavOrientation"
-      aria-label="Settings categories"
+      :aria-label="t('settings.categories')"
       @keydown="onNavKeydown"
     >
       <button
@@ -65,7 +66,7 @@ onMounted(() => {
         :data-prks-settings-category="category.id"
         @click="activateSettingsCategory(category.id)"
       >
-        {{ category.label }}
+        {{ t(category.labelKey) }}
       </button>
     </nav>
     <div id="prks-settings-content" class="prks-settings-content">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { t } from '../../i18n'
 import { typeFileCountLabel, typeDetailHref, type TypesIndexProjection, type TypesIndexRow } from './projection'
 
 const props = defineProps<{
@@ -21,6 +22,7 @@ function escapeHtml(value: string): string {
 function badgeMarkup(row: TypesIndexRow): string {
   const fn = window.prksDocTypeBadgeHtml
   if (typeof fn === 'function') return fn(row.value)
+  // i18n-exempt: badge markup around a translated label
   return `<span class="status-badge Planned">${escapeHtml(row.label)}</span>`
 }
 
@@ -53,11 +55,11 @@ watch(rows, () => {
 <template>
   <div ref="rootEl" class="types-page" data-prks-types-index>
     <div class="prks-page-header page-header tags-page__header">
-      <h2 class="prks-page-title">File types</h2>
-      <p class="tags-page__sub types-page__sub">Browse files by BibTeX document type. Click row to open matching files.</p>
+      <h2 class="prks-page-title">{{ t('types.title') }}</h2>
+      <p class="tags-page__sub types-page__sub">{{ t('types.intro') }}</p>
     </div>
     <div class="list-view types-page__list">
-      <p v-if="!rows.length" class="tags-page__empty types-page__empty">No files in library yet. Add file to start grouping by BibTeX type.</p>
+      <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t('types.empty') }}</p>
       <div
         v-for="row in rows"
         :key="row.value"

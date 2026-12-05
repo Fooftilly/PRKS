@@ -12,6 +12,7 @@
  * is taken again when a write overtakes it, so it never paints over a newer
  * answer (read-after-write).
  */
+import { t } from '../../i18n'
 import { reactive } from 'vue'
 import {
   deleteProcessingItem,
@@ -96,11 +97,11 @@ export interface ProcessingQueueState {
   imported: ProcessingImported[]
 }
 
-const LOAD_FAILURE = 'Could not load the Processing queue.'
-const UPLOAD_FAILURE = 'Upload failed.'
-const SAVE_FAILURE = 'Save failed.'
-const IMPORT_FAILURE = 'Import failed.'
-const REMOVE_FAILURE = 'Could not remove the item.'
+const LOAD_FAILURE = (): string => t('processing.queue.loadFailed')
+const UPLOAD_FAILURE = (): string => t('processing.queue.uploadFailed')
+const SAVE_FAILURE = (): string => t('processing.queue.saveFailed')
+const IMPORT_FAILURE = (): string => t('processing.queue.importFailed')
+const REMOVE_FAILURE = (): string => t('processing.queue.removeFailed')
 /** The server's per-request import limit (`MAX_BATCH` in backend/api/processing.py). */
 export const PROCESSING_IMPORT_BATCH_LIMIT = 500
 /** Reads a write overtook before the queue keeps its own painted state. */
@@ -252,7 +253,7 @@ export class ProcessingQueue {
       this.count()
     } catch (error) {
       noteFinalPrksTransportFailure(error)
-      this.state.loadError = processingErrorMessage(error, LOAD_FAILURE)
+      this.state.loadError = processingErrorMessage(error, LOAD_FAILURE())
     } finally {
       this.state.loading = false
     }
@@ -273,7 +274,7 @@ export class ProcessingQueue {
       const own = this.state.uploads[this.state.uploads.length - 1]
       const note = () => own
       if (!isPdfFile(file)) {
-        Object.assign(note(), { state: 'failed', message: 'Only PDF files can be uploaded.' })
+        Object.assign(note(), { state: 'failed', message: t('processing.queue.onlyPdf') })
         continue
       }
       this.state.uploading += 1
@@ -287,13 +288,13 @@ export class ProcessingQueue {
         Object.assign(note(), {
           state: 'done',
           percent: 100,
-          message: uploaded.created ? 'Added to the queue.' : 'Already in the queue.',
+          message: uploaded.created ? t('processing.queue.added') : t('processing.queue.alreadyQueued'),
           itemId: uploaded.item.id,
           duplicates: hasDup ? dup : null,
         })
       } catch (error) {
         noteFinalPrksTransportFailure(error)
-        Object.assign(note(), { state: 'failed', message: processingErrorMessage(error, UPLOAD_FAILURE) })
+        Object.assign(note(), { state: 'failed', message: processingErrorMessage(error, UPLOAD_FAILURE()) })
       } finally {
         this.state.uploading -= 1
       }
@@ -323,14 +324,14 @@ export class ProcessingQueue {
   async save(id: string, edit: ProcessingItemEdit): Promise<boolean> {
     const item = this.state.items.find((one) => one.id === id)
     if (!item) return false
-    const updated = await this.act(id, SAVE_FAILURE, () => this.api.update(id, item.revision, edit))
+    const updated = await this.act(id, SAVE_FAILURE(), () => this.api.update(id, item.revision, edit))
     if (!updated) return false
     this.place(updated)
     return true
   }
 
   async remove(id: string): Promise<void> {
-    const marker = await this.act(id, REMOVE_FAILURE, () => this.api.remove(id))
+    const marker = await this.act(id, REMOVE_FAILURE(), () => this.api.remove(id))
     if (!marker) return
     this.drop(id)
     this.count()
@@ -342,7 +343,7 @@ export class ProcessingQueue {
     if (this.state.dirty.has(id)) return
     // The server imports the saved draft and the card leaves on success, so
     // the draft is locked from the moment the import is sent.
-    const done = await this.act(id, IMPORT_FAILURE, () => {
+    const done = await this.act(id, IMPORT_FAILURE(), () => {
       this.state.importing.add(id)
       return this.api.importOne(id).finally(() => {
         this.state.importing.delete(id)
@@ -392,7 +393,7 @@ export class ProcessingQueue {
       }
     } catch (error) {
       noteFinalPrksTransportFailure(error)
-      const message = processingErrorMessage(error, IMPORT_FAILURE)
+      const message = processingErrorMessage(error, IMPORT_FAILURE())
       // The failed request and every one not sent yet.
       for (const id of ids.slice(at)) if (this.state.items.some((one) => one.id === id)) this.state.errors[id] = message
     } finally {
@@ -414,7 +415,7 @@ export class ProcessingQueue {
       }
       if (result.item) this.place(result.item)
       if (this.state.items.some((one) => one.id === result.item_id)) {
-        this.state.errors[result.item_id] = result.message || IMPORT_FAILURE
+        this.state.errors[result.item_id] = result.message || IMPORT_FAILURE()
       }
     }
   }

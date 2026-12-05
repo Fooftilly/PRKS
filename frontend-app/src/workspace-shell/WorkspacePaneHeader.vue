@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
+import { t } from '../i18n'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import { workspaceIntentsKey } from './intents'
@@ -17,7 +18,7 @@ const isMain = computed(() => projectionRef?.value?.state.mainTabId === props.ta
 const visualTiled = computed(() => !!projectionRef?.value?.visualTiled)
 const title = computed(() => tab.value?.title || 'Page')
 const icon = computed(() => tab.value?.icon || 'file-text')
-const mainLabel = computed(() => 'Main pane: ' + title.value)
+const mainLabel = computed(() => t('components.workspace.mainPane', { title: title.value }))
 
 function onMenu(event: MouseEvent): void {
   event.preventDefault()
@@ -46,7 +47,7 @@ function onClose(event: MouseEvent): void {
         class="prks-tile-header__grip"
         tabindex="-1"
         aria-hidden="true"
-        title="Drag to move or park this pane"
+        :title="t('components.workspace.dragPane')"
       >
         <WorkspaceIcon name="grip-vertical" svg-class="prks-tile-header__icon-svg" />
       </button>
@@ -56,8 +57,8 @@ function onClose(event: MouseEvent): void {
         <PrksIconButton
           variant="ghost"
           class="prks-tile-header__menu"
-          label="Pane actions"
-          title="Pane actions"
+          :label="t('components.workspace.paneActions')"
+          :title="t('components.workspace.paneActions')"
           aria-haspopup="menu"
           aria-expanded="false"
           @click="onMenu"
@@ -67,8 +68,8 @@ function onClose(event: MouseEvent): void {
         <PrksIconButton
           variant="ghost"
           class="prks-tile-header__close"
-          label="Close"
-          title="Close"
+          :label="t('components.workspace.close')"
+          :title="t('components.workspace.close')"
           @click="onClose"
         >
           <WorkspaceIcon name="x" svg-class="prks-tile-header__icon-svg" />

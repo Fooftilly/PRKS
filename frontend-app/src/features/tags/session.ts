@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { createVNode } from 'vue'
 import {
   presentRouteSurface,
@@ -69,7 +70,7 @@ function refreshSinkFor(owner: object): TagsRefreshSink {
 /** Keep the painted list and show the refresh failure on that owner. */
 export function reportTagsRefreshFailure(owner: object | null | undefined, message: string): void {
   if (!owner) return
-  const text = String(message || '').trim() || 'Could not refresh tags.'
+  const text = String(message || '').trim() || t('tags.error.refresh')
   refreshSinks.get(owner)?.set?.(text)
 }
 

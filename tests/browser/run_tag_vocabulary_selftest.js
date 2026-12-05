@@ -17,6 +17,7 @@ const assert = new Proxy(function (...args) { checks += 1; return strict(...args
     { get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); } });
 const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
+require("../../frontend/js/i18n.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/work-tag-state.js");
 require("../../frontend/js/tag-vocabulary-state.js");
@@ -248,6 +249,7 @@ async function rapidTagCreateUsesOneDurableIdentity() {
     const input = { dataset: {}, disabled: false,
         setAttribute: () => {}, removeAttribute: () => {} };
     const ctx = {
+        prksI18n: globalThis.prksI18n,
         JSON,
         fetchTags: async () => reading,
         prksCreateTagDurably: async () => {
@@ -340,6 +342,7 @@ async function actualFolderTagEditorReportsQueueFailure() {
     const env = {
         window: null,
         prksSync: runtime,
+        prksI18n: globalThis.prksI18n,
         prksFolderTagBase: () => ({ present: false, revision: 0 }),
         prksRightPanelOwnedBy: () => false,
         prksOwnerTabIsFocused: () => false,

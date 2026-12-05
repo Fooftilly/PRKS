@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { bindFloatingPosition } from '../../floating/bind-floating-position'
@@ -207,7 +208,7 @@ onBeforeUnmount(() => {
     ref="floatingRef"
     class="pdf-annotation-popup"
     role="dialog"
-    aria-label="Annotation comment"
+    :aria-label="t('work.annotations.popup')"
     data-prks-role="pdf-annotation-popup"
     data-no-interaction=""
     :data-prks-owner-tab-id="tabId"
@@ -217,19 +218,19 @@ onBeforeUnmount(() => {
   >
     <div class="pdf-annotation-popup__meta">{{ state.meta }}</div>
     <label class="pdf-annotation-popup__label">
-      Comment
+      {{ t('work.annotations.comment') }}
       <textarea
         ref="textRef"
         v-model="draft"
         class="textarea-md pdf-annotation-popup__text"
         data-prks-role="pdf-annotation-popup-text"
-        placeholder="Add a note/comment for this annotation…"
+        :placeholder="t('work.annotations.commentPlaceholder')"
       ></textarea>
     </label>
     <div class="pdf-annotation-popup__actions">
-      <PrksButton @click="onClose(ticket())">Cancel</PrksButton>
-      <PrksButton v-if="state.deletable" variant="danger" @click="onDelete(ticket())">Delete annotation</PrksButton>
-      <PrksButton variant="primary" @click="onSave(draft, ticket())">Save comment</PrksButton>
+      <PrksButton @click="onClose(ticket())">{{ t('common.action.cancel') }}</PrksButton>
+      <PrksButton v-if="state.deletable" variant="danger" @click="onDelete(ticket())">{{ t('work.annotations.deleteAnnotation') }}</PrksButton>
+      <PrksButton variant="primary" @click="onSave(draft, ticket())">{{ t('work.annotations.saveComment') }}</PrksButton>
     </div>
   </div>
 </template>

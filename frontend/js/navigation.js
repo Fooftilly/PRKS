@@ -5,6 +5,7 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
 
     // The hash parser, route registry, and route-owned value lists live in the
     // typed route model (frontend-app/src/routing/route-model.ts), built
@@ -70,7 +71,7 @@
     }
 
     function prksBackLabelForRoute(route, ctx) {
-        if (!route) return 'Folders';
+        if (!route) return T('routes.unknown.back');
         if (route.name === 'progress' && route.params && route.params.status) {
             return String(route.params.status);
         }
@@ -118,7 +119,7 @@
                 if (t) return t;
             }
         }
-        return prksMeta(route).backLabel || 'Folders';
+        return prksMeta(route).backLabel || T('routes.unknown.back');
     }
 
     function prksEmptyStore() {
@@ -202,8 +203,6 @@
         people: {
             listId: 'prks-nav-people-children',
             prefKey: PRKS_NAV_PEOPLE_EXPANDED_KEY,
-            show: 'Show People shortcuts',
-            hide: 'Hide People shortcuts',
         },
         progress: {
             listId: 'prks-nav-progress-children',
@@ -504,13 +503,13 @@
     function prksResolvedRouteTitle(route, options) {
         const opts = options || {};
         if (opts.notFound) {
-            return String(opts.notFoundTitle || 'Not found');
+            return String(opts.notFoundTitle || T('routes.unknown.notFound'));
         }
         if (route && route.name === 'unknown') {
-            return 'Page not found';
+            return T('routes.unknown.title');
         }
         if (route && route.name === 'search') {
-            return 'Search';
+            return T('routes.search.title');
         }
         const entity = opts.entityTitle != null ? String(opts.entityTitle).trim() : '';
         if (entity) return entity;
@@ -524,17 +523,27 @@
         return base + PRKS_TITLE_SUFFIX;
     }
 
+    let prksMainTitleArgs = null;
+
     function prksSetResolvedDocumentTitle(ctx, route, options) {
         const isMain =
             typeof root.prksIsMainTabContext === 'function' ? root.prksIsMainTabContext(ctx) : !!ctx;
         if (!isMain) return;
         if (typeof document === 'undefined') return;
+        prksMainTitleArgs = [route, options];
         document.title = prksDocumentTitleText(route, options);
+    }
+
+    // A language change repaints `<title>` from its catalog key, so the Main route title is set again after it.
+    if (root.prksI18n && typeof document !== 'undefined') {
+        root.prksI18n.subscribe(function () {
+            if (prksMainTitleArgs) document.title = prksDocumentTitleText(prksMainTitleArgs[0], prksMainTitleArgs[1]);
+        });
     }
 
     function prksRouteLoadingTitle(hash) {
         const route = prksParseRoute(hash);
-        return prksMeta(route).loadingTitle || 'Loading';
+        return prksMeta(route).loadingTitle || T('routes.unknown.loading');
     }
 
     function prksRouteTabIcon(hash) {
@@ -628,9 +637,11 @@
     function prksRenderRouteError(contentDiv, ctx, failedHash, generation) {
         if (!contentDiv) return;
         contentDiv.innerHTML =
-            '<div class="prks-page-header page-header"><h2 class="prks-page-title">Could not load this view</h2></div>' +
-            '<p class="prks-inline-message">Could not load this view.</p>' +
-            '<p><button type="button" class="prks-btn prks-btn--primary" id="prks-route-retry">Retry</button></p>';
+            '<div class="prks-page-header page-header"><h2 class="prks-page-title">' +
+            prksEscapeNavText(T('routes.unknown.loadFailedTitle')) + '</h2></div>' +
+            '<p class="prks-inline-message">' + prksEscapeNavText(T('routes.unknown.loadFailed')) + '</p>' +
+            '<p><button type="button" class="prks-btn prks-btn--primary" id="prks-route-retry">' +
+            prksEscapeNavText(T('common.action.retry')) + '</button></p>';
         contentDiv.removeAttribute('aria-busy');
         const btn = contentDiv.querySelector('#prks-route-retry');
         if (btn) {
@@ -696,6 +707,8 @@
         PRKS_ROUTE_STATES_KEY: PRKS_ROUTE_STATES_KEY,
         PRKS_PROGRESS_STATUS_VALUES: PRKS_PROGRESS_STATUS_VALUES,
         PRKS_PEOPLE_ROLES: PRKS_PEOPLE_ROLES,
+        prksRoleLabel: prksRouteModel.roleLabel,
+        prksWorkStatusLabel: prksRouteModel.workStatusLabel,
         prksParseRoute: prksParseRoute,
         prksGraphFocusHash: prksGraphFocusHash,
         prksParseGraphFocus: prksParseGraphFocus,

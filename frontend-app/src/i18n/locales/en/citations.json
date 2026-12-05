@@ -1,0 +1,15 @@
+{
+  "heading": "Citation",
+  "failed": "The citation could not be shown. It needs a connection to PRKS.",
+  "formatting": "Formatting…",
+  "importedStyle": "Imported style",
+  "style": {
+    "apa": "APA (7th edition)",
+    "chicagoAuthorDate": "Chicago author-date (18th edition)",
+    "chicagoNotes": "Chicago notes and bibliography (18th edition)",
+    "mla": "MLA (9th edition)",
+    "harvard": "Harvard (Cite Them Right, 12th edition)",
+    "ieee": "IEEE",
+    "vancouver": "Vancouver (NLM)"
+  }
+}

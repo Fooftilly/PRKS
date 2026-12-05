@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -58,42 +59,42 @@ function onCreate(): void {
     v-if="tree.empty && variant === 'library'"
     class="prks-folder-tree__empty-state"
   >
-    <PrksInlineMessage class="prks-folder-tree__empty">No folders yet.</PrksInlineMessage>
+    <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
     <PrksButton
       variant="primary"
       class="prks-folder-tree__create-btn"
       data-prks-create-folder-query=""
       @click="onCreate"
     >
-      New folder
+      {{ t('folders.tree.new') }}
     </PrksButton>
   </div>
   <div v-else-if="tree.empty" class="prks-folder-tree__empty-state">
-    <PrksInlineMessage class="prks-folder-tree__empty">No folders yet.</PrksInlineMessage>
+    <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
   </div>
   <div
     v-else-if="tree.emptySearch && variant === 'library'"
     class="prks-folder-tree__empty-state"
   >
-    <PrksInlineMessage class="prks-folder-tree__empty">No folders match your search.</PrksInlineMessage>
+    <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.noMatch') }}</PrksInlineMessage>
     <PrksButton
       variant="primary"
       class="prks-folder-tree__create-btn"
       :data-prks-create-folder-query="createQuery"
       @click="onCreate"
     >
-      Create folder "{{ createQuery }}"
+      {{ t('folders.tree.create', { name: createQuery }) }}
     </PrksButton>
   </div>
   <PrksInlineMessage v-else-if="tree.emptySearch" class="prks-folder-tree__empty">
-    No folders match your search.
+    {{ t('folders.tree.noMatch') }}
   </PrksInlineMessage>
   <div
     v-else
     class="prks-folder-tree"
     :class="{ 'prks-folder-tree--detail-nav': variant === 'detail' }"
     role="tree"
-    :aria-label="variant === 'detail' ? 'Folder hierarchy' : undefined"
+    :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : undefined"
   >
     <FolderTreeNode
       v-for="node in tree.nodes"

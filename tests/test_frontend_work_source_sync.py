@@ -220,7 +220,7 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
         and left the stale source projection in place.
         """
         source = (FRONTEND / 'sync-diagnostics.js').read_text()
-        self.assertIn("'Video source = \"'", source, 'a source operation names itself')
+        self.assertIn("t('sync.field.videoSource')", source, 'a source operation names itself')
         self.assertIn('SET_WORK_SOURCE: \'work-source-state\'', source,
                       'and discarding it invalidates its own projection')
 

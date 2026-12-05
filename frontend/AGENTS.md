@@ -7,6 +7,7 @@ This file governs the shipped `frontend/` runtime. It applies on top of the root
 ### Build and ownership
 
 - Interface text comes from `prksI18n.t(key, params)` and dates and numbers from `prksI18n.format` (`frontend/js/i18n.js`, loaded first). Static shell text uses `data-i18n` / `data-i18n-attr`. Rules: `docs/i18n.md`.
+- Read a message when it is shown (a function or getter), never into a load-time constant. Markup in a message goes through `prksTHtml`. Stored default values stay English with an `i18n-exempt` comment. Node harnesses and `vm` contexts that load a migrated script need `frontend/js/i18n.js` first.
 
 - `frontend-app/` is the Vue 3 + TypeScript source (Vite, `vue-tsc`, Vitest; Node `>=24.15.0 <25` for maintainers only). The Python runtime serves the committed bundle `frontend/vue/prks-vue.js` and never runs Vite. Component CSS is inlined into that bundle.
 - `frontend/js/` keeps the classic runtime owners: route coordinator, durable/offline operations, the Settings and Create New Entity modal shells, the shared backdrop (`openModal` / `closeModals`), folder tree, PDF, graph and workspace effects. Do not rewrite them only because they are classic JavaScript. Migrated UI goes in `frontend-app/src/` and must not add a second workspace or application state model.

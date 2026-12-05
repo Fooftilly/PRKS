@@ -12,6 +12,20 @@ function prksEscapeHtml(s) {
 
 window.prksEscapeHtml = prksEscapeHtml;
 
+/**
+ * Message `key` as escaped HTML. Each `html` value is markup the caller built
+ * and escaped; it fills its placeholder unchanged. Plain `params` are text.
+ */
+function prksTHtml(key, html, params) {
+    const marks = {};
+    for (const name of Object.keys(html || {})) marks[name] = `\u0001${name}\u0001`;
+    let out = prksEscapeHtml(window.prksI18n.t(key, Object.assign({}, params, marks)));
+    for (const name of Object.keys(marks)) out = out.split(marks[name]).join(html[name]);
+    return out;
+}
+
+window.prksTHtml = prksTHtml;
+
 const PRKS_API_ERROR_SOURCES = {
     works: 'works.fetch',
     folders: 'folders.fetch',
@@ -503,7 +517,7 @@ function prksSetCitationStyleCache(style) {
 /** Display name for new PDF annotations; empty → "You". Synced on the server for all devices. */
 function getPrksAnnotationAuthor() {
     const v = (typeof window.__prksAnnotationAuthor === 'string' ? window.__prksAnnotationAuthor : '').trim();
-    return v || 'You';
+    return v || 'You'; // i18n-exempt: stored annotation author
 }
 
 function prksLoadAppSettings() {
@@ -657,20 +671,23 @@ function prksOfflineWasGuardRefusal(err) {
     return !!(err && err.prksOfflineRefused === true);
 }
 
-/** One message per refusal the Folder families can produce. */
+/**
+ * One message per refusal the Folder families can produce.
+ * `action` is the message key for any other failure.
+ */
 function prksFolderSaveMessage(error, action) {
     switch (error && error.prksLocalStoreCode) {
         case 'scope_busy':
-            return 'Part of this folder is syncing or needs a decision. Try again shortly.';
+            return prksI18n.t('localSave.folder.scopeBusy');
         case 'entity_deleted':
-            return 'This folder is being deleted, so it cannot be changed.';
+            return prksI18n.t('localSave.folder.deleted');
         case 'dependency_failed':
-            return String(error.message || 'A change this one depends on could not be saved.');
+            return String(error.message || prksI18n.t('localSave.dependencyFailed'));
         case 'invalid_envelope':
         case 'invalid_base':
-            return String(error.message || 'That is not a valid folder change.');
+            return String(error.message || prksI18n.t('localSave.folder.invalid'));
         default:
-            return 'Could not ' + action + ' locally. Please retry.';
+            return prksI18n.t(action);
     }
 }
 
@@ -702,7 +719,7 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still) {
         await prksSetWorkFolderDurably(
             workId, folderIdOrNull == null ? '' : String(folderIdOrNull), observed);
     } catch (error) {
-        throw new Error(prksFolderSaveMessage(error, 'move this file'));
+        throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.moveFile'));
     }
 }
 
@@ -729,14 +746,14 @@ async function createFolder(title, description = '', options = {}) {
     const parentId = parentIdRaw == null ? '' : String(parentIdRaw).trim();
     try {
         const created = await prksCreateFolderDurably({
-            title: (title || '').trim() || 'Untitled Folder',
+            title: (title || '').trim() || 'Untitled Folder', // i18n-exempt: the stored default title
             description: (description || '').trim(),
             parent_id: parentId,
             private_notes: '',
         });
         return created.entity_id;
     } catch (error) {
-        throw new Error(prksFolderSaveMessage(error, 'create this folder'));
+        throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.create'));
     }
 }
 
@@ -772,7 +789,7 @@ async function patchFolder(folderId, updates) {
     try {
         await prksSaveFolderFieldsDurably(folderId, changes, base);
     } catch (error) {
-        throw new Error(prksFolderSaveMessage(error, 'save this folder'));
+        throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.save'));
     }
 }
 
@@ -811,7 +828,7 @@ async function mergeTags(sourceTagId, targetTagId) {
         await prksMergeTagDurably(sourceTagId, targetTagId);
     } catch (error) {
         if (typeof prksTagVocabularyMessage === 'function') {
-            throw new Error(prksTagVocabularyMessage(error, 'merge these tags'));
+            throw new Error(prksTagVocabularyMessage(error, 'merge'));
         }
         throw error;
     }
@@ -826,7 +843,7 @@ async function deleteFolderCanonical(folderId, label) {
     try {
         await prksDeleteFolderDurably(folderId, label);
     } catch (error) {
-        throw new Error(prksFolderSaveMessage(error, 'delete this folder'));
+        throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.delete'));
     }
     return { status: 'deleted' };
 }
@@ -1195,16 +1212,16 @@ function prksMarkWorkAuthorDisplayChanged(workId, roleType) {
 function prksConceptSaveMessage(error, action) {
     switch (error && error.prksLocalStoreCode) {
         case 'scope_busy':
-            return 'Part of this concept is syncing or needs a decision. Try again shortly.';
+            return prksI18n.t('localSave.concept.scopeBusy');
         case 'entity_deleted':
-            return 'This concept is being deleted, so it cannot be changed.';
+            return prksI18n.t('localSave.concept.deleted');
         case 'dependency_failed':
-            return String(error.message || 'A change this one depends on could not be saved.');
+            return String(error.message || prksI18n.t('localSave.dependencyFailed'));
         case 'invalid_envelope':
         case 'invalid_base':
-            return String(error.message || 'That is not a valid concept change.');
+            return String(error.message || prksI18n.t('localSave.concept.invalid'));
         default:
-            return 'Could not ' + action + ' locally. Please retry.';
+            return prksI18n.t(action);
     }
 }
 
@@ -1233,7 +1250,7 @@ async function createConcept(payload) {
             description: src.description == null ? '' : String(src.description),
         });
     } catch (error) {
-        throw new Error(prksConceptSaveMessage(error, 'create this concept'));
+        throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.create'));
     }
     return op ? { id: op.entity_id, name: op.payload.name,
                   description: op.payload.description, aliases: [],
@@ -1288,7 +1305,7 @@ async function updateConcept(id, payload, options) {
                 /* Another tab's unsettled row holds the definition: replacing
                  * it would drop text this editor never showed. */
                 if (session && error && error.prksBusyForeign) throw prksConceptChangedElsewhere();
-                throw new Error(prksConceptSaveMessage(error, 'save this concept'));
+                throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.save'));
             }
         }
     }
@@ -1304,7 +1321,7 @@ async function updateConcept(id, payload, options) {
                 observed, prksConceptSaveExpected(id, identityEdit, ops).identity);
         } catch (error) {
             if (error && error.prksBusyForeign) throw prksConceptChangedElsewhere();
-            throw new Error(prksConceptSaveMessage(error, 'rename this concept'));
+            throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.rename'));
         }
     }
     return { id: id };
@@ -1315,7 +1332,7 @@ async function deleteConcept(id, label) {
     try {
         await prksDeleteConceptDurably(id, label);
     } catch (error) {
-        throw new Error(prksConceptSaveMessage(error, 'delete this concept'));
+        throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.delete'));
     }
     return { status: 'deleted' };
 }
@@ -1329,7 +1346,7 @@ async function putConceptParents(id, parentIds) {
     try {
         await prksSetConceptParentsDurably(id, parentIds || [], observed);
     } catch (error) {
-        throw new Error(prksConceptSaveMessage(error, 'reparent this concept'));
+        throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.reparent'));
     }
     return { id: id };
 }
@@ -1375,7 +1392,7 @@ async function putConceptAliases(id, aliases, options) {
             desired, observed, prksConceptSaveExpected(id, session, ops).identity);
     } catch (error) {
         if (error && error.prksBusyForeign) throw prksConceptChangedElsewhere();
-        throw new Error(prksConceptSaveMessage(error, 'save these aliases'));
+        throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.aliases'));
     }
     return { id: id };
 }
@@ -1400,16 +1417,16 @@ async function fetchPositions() {
 function prksPositionSaveMessage(error, action) {
     switch (error && error.prksLocalStoreCode) {
         case 'scope_busy':
-            return 'Part of this position is syncing or needs a decision. Try again shortly.';
+            return prksI18n.t('localSave.position.scopeBusy');
         case 'entity_deleted':
-            return 'This position is being deleted, so it cannot be changed.';
+            return prksI18n.t('localSave.position.deleted');
         case 'dependency_failed':
-            return String(error.message || 'A change this one depends on could not be saved.');
+            return String(error.message || prksI18n.t('localSave.dependencyFailed'));
         case 'invalid_envelope':
         case 'invalid_base':
-            return String(error.message || 'That is not a valid position change.');
+            return String(error.message || prksI18n.t('localSave.position.invalid'));
         default:
-            return 'Could not ' + action + ' locally. Please retry.';
+            return prksI18n.t(action);
     }
 }
 
@@ -1444,7 +1461,7 @@ async function createPosition(payload) {
             description: src.description == null ? '' : String(src.description),
         });
     } catch (error) {
-        throw new Error(prksPositionSaveMessage(error, 'create this position'));
+        throw new Error(prksPositionSaveMessage(error, 'localSave.position.failed.create'));
     }
     return op ? { id: op.entity_id, name: op.payload.name,
                   description: op.payload.description } : null;
@@ -1478,7 +1495,7 @@ async function updatePosition(id, payload) {
     try {
         await prksSavePositionFieldsDurably(id, changes, base);
     } catch (error) {
-        throw new Error(prksPositionSaveMessage(error, 'save this position'));
+        throw new Error(prksPositionSaveMessage(error, 'localSave.position.failed.save'));
     }
     return { id: id };
 }
@@ -1488,7 +1505,7 @@ async function deletePosition(id, label) {
     try {
         await prksDeletePositionDurably(id, label);
     } catch (error) {
-        throw new Error(prksPositionSaveMessage(error, 'delete this position'));
+        throw new Error(prksPositionSaveMessage(error, 'localSave.position.failed.delete'));
     }
     return { status: 'deleted' };
 }
@@ -1514,26 +1531,26 @@ function prksArgumentSaveMessage(error, action) {
     const code = error && (error.prksLocalStoreCode || error.code);
     switch (code) {
         case 'scope_busy':
-            return 'That part of this Argument is syncing or needs a decision. Try again shortly.';
+            return prksI18n.t('localSave.argument.scopeBusy');
         case 'entity_deleted':
-            return 'This Argument is being deleted, so it cannot be changed.';
+            return prksI18n.t('localSave.argument.deleted');
         case 'dependency_failed':
         case 'DEPENDENCY_FAILED':
-            return String(error.message || 'A change this one depends on could not be saved.');
+            return String(error.message || prksI18n.t('localSave.dependencyFailed'));
         case 'invalid_envelope':
         case 'invalid_base':
-            return String(error.message || 'That is not a valid Argument change.');
-        case 'WORK_NOT_FOUND': return 'One source Work no longer exists on PRKS.';
-        case 'POSITION_NOT_FOUND': return 'One target Position no longer exists on PRKS.';
-        case 'TARGET_NOT_FOUND': return 'One target Argument no longer exists on PRKS.';
-        case 'INVALID_VERDICT': return 'One selected verdict is no longer available.';
-        case 'ARGUMENT_CYCLE': return 'Those targets would create an Argument response cycle.';
-        case 'ARGUMENT_IN_USE': return 'Research notes still mention this Argument.';
-        case 'ARGUMENT_TARGETED': return 'Another Argument still targets this Argument.';
-        case 'ENTITY_NOT_FOUND': return 'This Argument no longer exists on PRKS.';
-        case 'REVISION_CONFLICT': return 'This part changed on another device and needs a decision.';
-        case 'FUTURE_REVISION': return 'This device has a newer revision than PRKS can accept.';
-        default: return 'Could not ' + action + ' locally. Please retry.';
+            return String(error.message || prksI18n.t('localSave.argument.invalid'));
+        case 'WORK_NOT_FOUND': return prksI18n.t('localSave.argument.workNotFound');
+        case 'POSITION_NOT_FOUND': return prksI18n.t('localSave.argument.positionNotFound');
+        case 'TARGET_NOT_FOUND': return prksI18n.t('localSave.argument.targetNotFound');
+        case 'INVALID_VERDICT': return prksI18n.t('localSave.argument.invalidVerdict');
+        case 'ARGUMENT_CYCLE': return prksI18n.t('localSave.argument.cycle');
+        case 'ARGUMENT_IN_USE': return prksI18n.t('localSave.argument.inUse');
+        case 'ARGUMENT_TARGETED': return prksI18n.t('localSave.argument.targeted');
+        case 'ENTITY_NOT_FOUND': return prksI18n.t('localSave.argument.notFound');
+        case 'REVISION_CONFLICT': return prksI18n.t('localSave.argument.revisionConflict');
+        case 'FUTURE_REVISION': return prksI18n.t('localSave.argument.futureRevision');
+        default: return prksI18n.t(action);
     }
 }
 
@@ -1559,7 +1576,7 @@ async function createArgument(payload) {
             main_text: op.payload.main_text, sources: op.payload.sources,
             targets: op.payload.targets } : null;
     } catch (error) {
-        throw new Error(prksArgumentSaveMessage(error, 'create this Argument'));
+        throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.create'));
     }
 }
 
@@ -1586,14 +1603,14 @@ async function updateArgument(id, payload, options) {
                 { [field]: changes[field] }, { [field]: fieldBase[field] });
         }
     } catch (error) {
-        throw new Error(prksArgumentSaveMessage(error, 'save this Argument'));
+        throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.save'));
     }
     return { id: id };
 }
 
 async function deleteArgument(id, label) {
     try { await prksDeleteArgumentDurably(id, label); }
-    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'delete this Argument')); }
+    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.delete')); }
     return { status: 'deleted' };
 }
 
@@ -1606,7 +1623,7 @@ async function putArgumentSources(id, sources, options) {
     if (typeof prksDirtyArgumentSources === 'function' &&
         !prksDirtyArgumentSources(id, sources || [], base.sources, ops)) return { id: id };
     try { await prksSetArgumentSourcesDurably(id, sources || [], base.sources); }
-    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'save these sources')); }
+    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.sources')); }
     return { id: id };
 }
 
@@ -1619,7 +1636,7 @@ async function putArgumentTargets(id, targets, options) {
     if (typeof prksDirtyArgumentTargets === 'function' &&
         !prksDirtyArgumentTargets(id, targets || [], base.targets, ops)) return { id: id };
     try { await prksSetArgumentTargetsDurably(id, targets || [], base.targets); }
-    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'save these targets')); }
+    catch (error) { throw new Error(prksArgumentSaveMessage(error, 'localSave.argument.failed.targets')); }
     return { id: id };
 }
 

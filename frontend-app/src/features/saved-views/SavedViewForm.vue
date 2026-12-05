@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import PrksField from '../../components/PrksField.vue'
+import { t } from '../../i18n'
 import type { SavedViewMode } from '../../api/saved-views'
 import { focusField } from '../create-forms/keyboard'
 import {
@@ -25,10 +26,10 @@ import {
 import { savedViewRecords } from './records'
 
 const MODAL_ID = 'saved-view-modal'
-const MODES: ReadonlyArray<{ value: SavedViewMode; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'advanced', label: 'Advanced' },
-  { value: 'tag', label: 'Tag' },
+const MODES: ReadonlyArray<{ value: SavedViewMode; label: () => string }> = [
+  { value: 'all', label: () => t('savedViews.form.modeAll') },
+  { value: 'advanced', label: () => t('savedViews.form.modeAdvanced') },
+  { value: 'tag', label: () => t('savedViews.form.modeTag') },
 ]
 
 const viewId = ref('')
@@ -41,12 +42,10 @@ const saving = ref(false)
 let opening = 0
 
 const editing = computed(() => !!viewId.value)
-const title = computed(() => (editing.value ? 'Edit Saved View' : 'Save View'))
-const helper = computed(() =>
-  editing.value ? 'Rename this view or change the saved search.' : 'Name this search to open it later from Saved Views.',
-)
-const saveLabel = computed(() => (editing.value ? 'Save changes' : 'Save View'))
-const queryLabel = computed(() => (draft.mode === 'all' ? 'All fields' : 'Keywords'))
+const title = computed(() => (editing.value ? t('savedViews.form.editTitle') : t('savedViews.form.createTitle')))
+const helper = computed(() => (editing.value ? t('savedViews.form.editHelper') : t('savedViews.form.createHelper')))
+const saveLabel = computed(() => (editing.value ? t('savedViews.form.saveChanges') : t('savedViews.form.save')))
+const queryLabel = computed(() => (draft.mode === 'all' ? t('savedViews.form.allFields') : t('savedViews.form.keywords')))
 
 interface MainTabContext {
   getEntity?: (type: string) => unknown
@@ -62,7 +61,7 @@ function modalShown(): boolean {
 }
 
 function openWith(next?: SavedViewOpening): void {
-  if (window.prksOfflineGuardMutation?.(SAVED_VIEW_OFFLINE_MESSAGE) === true) return
+  if (window.prksOfflineGuardMutation?.(SAVED_VIEW_OFFLINE_MESSAGE()) === true) return
   const state = stateFromOpening(next)
   opening += 1
   viewId.value = state.viewId
@@ -79,7 +78,7 @@ function openFromSearch(searchHash?: string): void {
   const hash = typeof searchHash === 'string' && searchHash ? searchHash : window.location.hash
   const result = openingFromSearchHash(hash)
   if (!result.ok) {
-    void window.prksAlertDialog?.({ title: 'Cannot save view', message: result.message })
+    void window.prksAlertDialog?.({ title: t('savedViews.form.cannotSave'), message: result.message })
     return
   }
   openWith(result.opening)
@@ -104,7 +103,7 @@ async function onSave(): Promise<void> {
   const still = () => mine === opening && modalShown()
   saveError.value = ''
   if (!draft.name.trim()) {
-    nameError.value = SAVED_VIEW_NAME_REQUIRED
+    nameError.value = SAVED_VIEW_NAME_REQUIRED()
     focusField('saved-view-name')
     return
   }
@@ -133,7 +132,7 @@ async function onSave(): Promise<void> {
     return
   }
   if (outcome.status === 'name-required') {
-    nameError.value = SAVED_VIEW_NAME_REQUIRED
+    nameError.value = SAVED_VIEW_NAME_REQUIRED()
     return
   }
   closeDialog()
@@ -189,7 +188,7 @@ defineExpose({ title })
     >{{ saveError }}</p>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Name"
+      :label="t('savedViews.form.name')"
       for-id="saved-view-name"
       :error="nameError || null"
     >
@@ -197,7 +196,7 @@ defineExpose({ title })
         id="saved-view-name"
         v-model="draft.name"
         type="text"
-        placeholder="e.g. Adorno — culture industry"
+        :placeholder="t('savedViews.form.namePlaceholder')"
         maxlength="80"
         autocomplete="off"
         :aria-labelledby="labelledBy"
@@ -207,10 +206,10 @@ defineExpose({ title })
       >
     </PrksField>
     <fieldset class="saved-view-modal__mode">
-      <legend>Search mode</legend>
+      <legend>{{ t('savedViews.form.mode') }}</legend>
       <label v-for="option in MODES" :key="option.value" class="saved-view-modal__mode-opt">
         <input v-model="draft.mode" type="radio" name="saved-view-mode" :value="option.value">
-        {{ option.label }}
+        {{ option.label() }}
       </label>
     </fieldset>
     <div v-show="draft.mode !== 'tag'" id="saved-view-field-q-wrap">
@@ -227,7 +226,7 @@ defineExpose({ title })
       </PrksField>
     </div>
     <div v-show="draft.mode === 'tag'" id="saved-view-field-tag-wrap">
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Tag" for-id="saved-view-tag">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('savedViews.form.tag')" for-id="saved-view-tag">
         <input
           id="saved-view-tag"
           v-model="draft.tag"
@@ -240,7 +239,7 @@ defineExpose({ title })
       </PrksField>
     </div>
     <div v-show="draft.mode !== 'all'" id="saved-view-field-author-wrap">
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Author" for-id="saved-view-author">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('savedViews.form.author')" for-id="saved-view-author">
         <input
           id="saved-view-author"
           v-model="draft.author"
@@ -253,7 +252,7 @@ defineExpose({ title })
       </PrksField>
     </div>
     <div v-show="draft.mode !== 'all'" id="saved-view-field-publisher-wrap">
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Publisher" for-id="saved-view-publisher">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('savedViews.form.publisher')" for-id="saved-view-publisher">
         <input
           id="saved-view-publisher"
           v-model="draft.publisher"
@@ -269,7 +268,7 @@ defineExpose({ title })
       id="save-saved-view-btn"
       variant="primary"
       :busy="saving"
-      busy-label="Saving…"
+      :busy-label="t('common.status.saving')"
       @click="onSave"
     >{{ saveLabel }}</PrksButton>
   </div>

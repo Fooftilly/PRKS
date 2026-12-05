@@ -6,5 +6,231 @@
   "queuedChanges_other": "{{count}} changes waiting to sync",
   "queuedChangesAndUnsaved_one": "{{count}} change waiting to sync; this editor also has unsaved changes",
   "queuedChangesAndUnsaved_other": "{{count}} changes waiting to sync; this editor also has unsaved changes",
-  "previewTruncated": "Showing the first {{limit}} characters. Copy or Download carries the whole text."
+  "previewTruncated": "Showing the first {{limit}} characters. Copy or Download carries the whole text.",
+  "notice": {
+    "researchNotes": {
+      "one": "Unsaved Research Notes from an earlier session are available.",
+      "oneIncomplete": "Incomplete unsaved Research Notes from an earlier session are available.",
+      "many_one": "{{count}} unsaved Research Notes draft from earlier sessions is available.",
+      "many_other": "{{count}} unsaved Research Notes drafts from earlier sessions are available."
+    },
+    "reminders": {
+      "one": "Unsaved Reminders from an earlier session are available.",
+      "oneIncomplete": "Incomplete unsaved Reminders from an earlier session are available.",
+      "many_one": "{{count}} unsaved Reminders draft from earlier sessions is available.",
+      "many_other": "{{count}} unsaved Reminders drafts from earlier sessions are available."
+    },
+    "someIncomplete_one": "{{count}} of them is incomplete.",
+    "someIncomplete_other": "{{count}} of them are incomplete.",
+    "allIncomplete": "All are incomplete.",
+    "otherQueued": "Other changes to this note are waiting to sync.",
+    "queueUnknown": "Changes waiting to sync could not be checked.",
+    "unprotected": {
+      "quota": "Not protected if the browser closes: recovery storage on this device is full. Keep this tab open until the note saves.",
+      "unavailable": "Not protected if the browser closes: recovery storage on this device is unavailable. Keep this tab open until the note saves.",
+      "writeFailed": "Not protected if the browser closes: the recovery copy could not be written. Keep this tab open until the note saves."
+    },
+    "review": "Review",
+    "hide": "Hide"
+  },
+  "origin": {
+    "samePane": "This pane, before the page reloaded",
+    "otherPane": "Another pane in this browser tab",
+    "closedTab": "A browser tab that was closed",
+    "live": "Open in another tab or pane",
+    "unknown": "Another tab that may still be open"
+  },
+  "completeness": {
+    "tailMissing": "Incomplete: the newest changes were not captured",
+    "beingEdited": "Being edited",
+    "unreadable": "Unreadable",
+    "complete": "Complete"
+  },
+  "reason": {
+    "multipleDrafts": "More than one unsaved draft exists, so none was restored automatically.",
+    "baseAdvancedAt": "The note changed after this text was typed on revision {{revision}}.",
+    "baseAdvanced": "The note changed after this text was typed.",
+    "foreignQueue": "Other changes to this note are waiting to sync.",
+    "baseUnverified": "The current note could not be checked with the server.",
+    "libraryRestored": "It was typed before this library was restored, so it is kept for review only. Copy what is needed before discarding it.",
+    "queueUnknown": "Changes waiting to sync could not be read, so nothing can be restored now.",
+    "ownershipUnknown": "It may still be open in another tab. Close that tab, then review again.",
+    "liveElsewhere": "It is open in another tab or pane. Continue there.",
+    "otherDraftLive": "Another tab or pane is still editing this note, so nothing was restored automatically.",
+    "tailMissing": "Only earlier text was captured. Copy what is needed before discarding it.",
+    "bodyMissing": "Its text could not be read.",
+    "dirtySessionWork": "This Work has unsaved changes in another pane. Finish there first.",
+    "dirtySessionFolder": "This Folder has unsaved changes in another pane. Finish there first.",
+    "editorDirty": "The editor already shows other text. Compare before choosing.",
+    "saved": "This text is already the saved note.",
+    "queued": "This text is already waiting to sync.",
+    "restorable": "It can be restored as it is."
+  },
+  "pipeline": {
+    "queued": "Was waiting to sync",
+    "blocked": "Was waiting behind an earlier save",
+    "saving": "Was being saved",
+    "error": "Its save had failed",
+    "conflict": "Its save was in conflict",
+    "none": "Not saved"
+  },
+  "current": {
+    "serverRevision": "revision {{revision}}, checked with the server",
+    "cachedRevision": "revision {{revision}}, cached copy, not checked with the server",
+    "serverNotLoaded": "not loaded, checked with the server",
+    "cachedNotLoaded": "not loaded, cached copy, not checked with the server"
+  },
+  "queue": {
+    "unknown": "Changes waiting to sync could not be read",
+    "unsaved": "This editor has unsaved changes",
+    "none": "Nothing waiting to sync"
+  },
+  "failure": {
+    "changed": "This draft changed in another tab or pane. The list was refreshed.",
+    "currentChanged": "The current note changed while you compared. Compare again.",
+    "stale": "The editor this review was opened for has changed. Nothing was changed.",
+    "other": "That did not work. Nothing was changed."
+  },
+  "review": {
+    "titleResearchNotes": "Unsaved Research Notes",
+    "titleReminders": "Unsaved Reminders",
+    "thisWork": "This Work",
+    "thisFolder": "This Folder",
+    "currentNote": "Current note: {{state}}",
+    "leftover": "Your edited text to keep was not applied and is not saved anywhere.",
+    "copyEdited": "Copy edited text",
+    "unavailable": "This review is no longer connected to an open editor. Close it and open Review from the note again.",
+    "empty": "No unsaved drafts are left for this note.",
+    "drafts": "Drafts on this device ({{count}})",
+    "lastTyped": "Last typed",
+    "from": "From",
+    "completeness": "Completeness",
+    "length": "Length",
+    "whenLeft": "When left",
+    "whenLeftAt": "{{state}}, typed on revision {{revision}}",
+    "why": "Why it is here",
+    "currentNoteColumn": "Current note",
+    "keepColumn": "Text to keep (recovered; edit to combine)",
+    "recoveredText": "Recovered text",
+    "replace": "Replace note with this text",
+    "replacing": "Replacing…",
+    "copyCurrent": "Copy current note",
+    "keepCurrent": "Keep current note, discard draft",
+    "restore": "Restore for editing",
+    "restoring": "Restoring…",
+    "compare": "Compare with current note",
+    "copyText": "Copy text",
+    "discard": "Discard draft",
+    "discarding": "Discarding…",
+    "dropTitle": "Discard the combined text?",
+    "dropBody": "Your edits to the text to keep are not saved anywhere. The draft and the current note stay as they are.",
+    "dropConfirm": "Discard text",
+    "dropCancel": "Keep editing",
+    "replaceTitleResearchNotes": "Replace Research Notes?",
+    "replaceTitleReminders": "Replace Reminders?",
+    "replaceBody": "The text in the right column replaces the current note and saves like an edit you typed. Copy the current note first if you still need it.",
+    "replaceBodyAt": "The text in the right column replaces the current note (revision {{revision}}) and saves like an edit you typed. Copy the current note first if you still need it.",
+    "replaceConfirm": "Replace note",
+    "discardTitle": "Discard this draft?",
+    "discardUnknown": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}). If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it.",
+    "discardUnknownEdited": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}). If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it. Your edited text to keep is discarded with it.",
+    "discardKnown": "Its {{length}} are removed from this device. The current note does not change.",
+    "discardKnownEdited": "Its {{length}} are removed from this device, and so is your edited text to keep. The current note does not change."
+  },
+  "diagnostics": {
+    "kind": {
+      "researchNotes": "Research Notes",
+      "workReminders": "Work Reminders",
+      "folderReminders": "Folder Reminders",
+      "folderDraft": "Folder draft",
+      "editorDraft": "Editor draft"
+    },
+    "entity": {
+      "work": "Work {{id}}",
+      "folder": "Folder {{id}}",
+      "item": "Item {{id}}",
+      "workUnknown": "Work unknown",
+      "folderUnknown": "Folder unknown",
+      "itemUnknown": "Item unknown"
+    },
+    "item": "{{kind}} · {{entity}}",
+    "origin": {
+      "live": "Open in an editor now",
+      "closedEditor": "This browser tab, from an editor that is closed",
+      "closedTab": "A browser tab that was closed",
+      "unknown": "Another tab that may still be open"
+    },
+    "state": {
+      "beingEdited": "Being edited",
+      "tailMissing": "Incomplete: the newest changes were not captured",
+      "complete": "Complete"
+    },
+    "flag": {
+      "earlierLibrary": "Typed before this library was restored",
+      "superseded": "A newer version is already on the server",
+      "deletedHere": "Its Work was deleted from this browser",
+      "fromEmergency": "Captured as the tab closed",
+      "old": "Not changed for over 30 days"
+    },
+    "unreadable": {
+      "newerVersion": "Written by a newer version of PRKS. It is kept unchanged for that version.",
+      "damaged": "The recovery record is damaged. It is kept unchanged; its text may still be readable.",
+      "readFailed": "This browser refused to read it just now. It is kept for a later try.",
+      "damagedEmergency": "It is damaged and cannot be read as drafts. Its raw data can still be copied."
+    },
+    "emergency": {
+      "textMissing": "Only a note that newer text existed was captured; the text itself is missing.",
+      "held": "Held for a tab that is still open.",
+      "captured": "Captured as a tab was hidden or closed, not yet moved into recovery storage."
+    },
+    "storage": {
+      "unavailable": "Recovery storage is unavailable in this browser, so stored drafts cannot be listed right now. Copies held for closing tabs are still shown.",
+      "failed": "Recovery storage could not be read. Nothing was changed. Refresh to try again.",
+      "emergencyUnavailable": "Copies held for closing tabs could not be checked: this browser refused access to local storage."
+    },
+    "summary": {
+      "none": "No editor drafts are kept in this browser.",
+      "about_one": "{{count}} editor draft kept in this browser, about {{size}} ({{length}}).",
+      "about_other": "{{count}} editor drafts kept in this browser, about {{size}} ({{length}}).",
+      "atLeast_one": "{{count}} editor draft kept in this browser, at least about {{size}} ({{length}}).",
+      "atLeast_other": "{{count}} editor drafts kept in this browser, at least about {{size}} ({{length}})."
+    },
+    "budget": "Recovery copies take more than 256 MB in this browser. Copy what you need and discard drafts you no longer want; nothing is removed automatically.",
+    "textFailure": {
+      "live": "It is open in an editor now. Continue there.",
+      "changed": "This draft changed since the list was read.",
+      "changedRefreshed": "This draft changed since the list was read. The list was refreshed.",
+      "missing": "Its text could not be read.",
+      "failed": "Reading it failed. Nothing was changed."
+    },
+    "discardFailure": {
+      "live": "It is open in an editor now, so it was not discarded.",
+      "unknownOwner": "Another tab may still be editing it now. Review it again before discarding.",
+      "changed": "This draft changed since the list was read, so it was not discarded.",
+      "changedRefreshed": "This draft changed since the list was read, so it was not discarded. The list was refreshed.",
+      "failed": "Discarding failed. Nothing was changed."
+    },
+    "listFailed": "Editor drafts could not be listed in this browser.",
+    "loading": "Loading editor drafts…",
+    "idle": "Editor drafts are listed when Diagnostics opens.",
+    "lastTyped": "Last typed {{time}}",
+    "captured": "Captured {{time}}",
+    "atRevision": "{{state}}, typed on revision {{revision}}",
+    "emergencyCopy": "Emergency copy",
+    "live": "It is open in an editor now. Continue there.",
+    "viewText": "View text",
+    "viewRaw": "View raw data",
+    "hideText": "Hide text",
+    "copyText": "Copy text",
+    "copyRaw": "Copy raw data",
+    "download": "Download",
+    "copied": "Copied.",
+    "copyFailed": "Copy failed. Use Download instead.",
+    "downloadFailed": "Download failed. Nothing was changed.",
+    "discarded": "Draft discarded.",
+    "refresh": "Refresh drafts",
+    "refreshing": "Refreshing…",
+    "discardUnknown": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}) of {{item}}. If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it.",
+    "discardKnown": "This permanently removes the recovery copy ({{length}}) of {{item}} from this browser. It does not change anything on the server. Copy or download the text first if you may need it."
+  }
 }

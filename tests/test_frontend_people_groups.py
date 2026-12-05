@@ -3,10 +3,12 @@ import json
 import os
 import subprocess
 import unittest
+from tests.english_messages import with_english
 
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GROUPS = os.path.join(_ROOT, "frontend", "js", "components", "people-groups.js")
+_I18N = os.path.join(_ROOT, "frontend", "js", "i18n.js")
 _RECONCILE = os.path.join(_ROOT, "frontend", "js", "sync-reconcile.js")
 _APP = os.path.join(_ROOT, "frontend", "js", "app.js")
 _TAB_CONTEXT = os.path.join(_ROOT, "frontend", "js", "tab-context.js")
@@ -18,7 +20,8 @@ _VUE_INTENTS = os.path.join(_ROOT, "frontend-app", "src", "features", "person-gr
 
 def _read(path):
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in str(path) else text
 
 
 def _extract_function(src, name):
@@ -51,6 +54,7 @@ def _extract_function(src, name):
 
 
 def _run_node(script):
+    script = "require(%s);\n" % json.dumps(_I18N) + script
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
     if proc.returncode != 0:
         raise AssertionError(proc.stderr or proc.stdout)
@@ -495,6 +499,7 @@ savePersonGroupEditor(ctx, 'g1', {
             _extract_function(src, "prksPersonGroupEditNoticeHtml"),
             r"""
 function prksEscapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+const escapeHtmlGroup = prksEscapeHtml;
 const g = { id: 'g1', members: [], children: [] };
 const conflict = renderPersonGroupSummarySidebarHtml(g, { groupId: 'g1', kind: 'conflict', message: 'Held <b>' });
 if (!conflict.includes('data-prks-edit-status="conflict"') || !conflict.includes('>Conflict</span>'))

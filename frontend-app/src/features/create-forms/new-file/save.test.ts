@@ -164,10 +164,10 @@ describe('validateDraft', () => {
       rules,
     )
     expect(errors).toEqual([
-      ['file', CHOOSE_PDF],
-      ['folder', FOLDER_NOT_PICKED],
-      ['people', PERSON_NOT_PICKED],
-      ['date', BAD_DATE],
+      ['file', CHOOSE_PDF()],
+      ['folder', FOLDER_NOT_PICKED()],
+      ['people', PERSON_NOT_PICKED()],
+      ['date', BAD_DATE()],
     ])
   })
 
@@ -181,8 +181,8 @@ describe('validateDraft', () => {
       rules,
     )
     expect(errors).toEqual([
-      ['videoUrl', BAD_YOUTUBE_URL],
-      ['videoDate', BAD_DATE],
+      ['videoUrl', BAD_YOUTUBE_URL()],
+      ['videoDate', BAD_DATE()],
     ])
   })
 })
@@ -299,15 +299,15 @@ describe('saveNewFile', () => {
     expect(r.busy).toEqual([true])
     finish(false)
     await run
-    expect(r.peopleErrors).toEqual([PERSON_NOT_ADDED])
-    expect(r.status).toEqual([NOTHING_SAVED])
+    expect(r.peopleErrors).toEqual([PERSON_NOT_ADDED()])
+    expect(r.status).toEqual([NOTHING_SAVED()])
     expect(r.requests).toHaveLength(0)
   })
 
   it('refuses when a tag or playlist quick-create failed', async () => {
     const r = recorder({ pendingQuickCreates: () => [Promise.resolve(true), Promise.resolve(false)] })
     await saveNewFile(r.deps)
-    expect(r.status).toEqual([ENRICHMENT_NOT_ADDED])
+    expect(r.status).toEqual([ENRICHMENT_NOT_ADDED()])
     expect(r.requests).toHaveLength(0)
   })
 
@@ -379,16 +379,16 @@ describe('saveNewFile', () => {
   it('says whether a Work may exist after a failure', async () => {
     const dropped = recorder(over(() => Promise.reject(new Error('offline'))))
     await saveNewFile(dropped.deps)
-    expect(dropped.status.at(-1)).toBe(UNCONFIRMED_SAVE)
+    expect(dropped.status.at(-1)).toBe(UNCONFIRMED_SAVE())
 
     const crashed = recorder(over(async () => json(500, { error: 'boom' })))
     await saveNewFile(crashed.deps)
-    expect(crashed.status.at(-1)).toBe(SERVER_FAILED)
+    expect(crashed.status.at(-1)).toBe(SERVER_FAILED())
 
     const gone = recorder(over(async () => json(404, { error: 'Folder not found', code: 'FOLDER_NOT_FOUND' })))
     await saveNewFile(gone.deps)
     expect(gone.status.at(-1)).toBe('Folder not found Nothing was saved.')
-    expect(gone.errors).toEqual([['folder', FOLDER_GONE]])
+    expect(gone.errors).toEqual([['folder', FOLDER_GONE()]])
     expect(gone.focused).toEqual(['folder'])
 
     const bare = recorder(over(async () => new Response('', { status: 400 })))
@@ -399,7 +399,7 @@ describe('saveNewFile', () => {
       over(async () => json(409, { error: 'A person on this file has not finished saving yet.', code: 'PERSON_NOT_FOUND' })),
     )
     await saveNewFile(unsaved.deps)
-    expect(unsaved.peopleErrors).toEqual([PERSON_NOT_ON_SERVER])
+    expect(unsaved.peopleErrors).toEqual([PERSON_NOT_ON_SERVER()])
     expect(unsaved.opened).toEqual([])
   })
 
@@ -407,7 +407,7 @@ describe('saveNewFile', () => {
     let marked = 0
     const r = recorder({ ...over(async () => json(200, { ok: true })), markCreated: () => (marked += 1) })
     await saveNewFile(r.deps)
-    expect(r.status.at(-1)).toBe(UNCONFIRMED_SAVE)
+    expect(r.status.at(-1)).toBe(UNCONFIRMED_SAVE())
     // The Work may exist, so the lists it would join are refreshed, but
     // nothing is opened and no retry is invited.
     expect(marked).toBe(1)
@@ -417,7 +417,7 @@ describe('saveNewFile', () => {
   it('reports an unreadable PDF on the drop zone', async () => {
     const r = recorder({ readPdfBase64: () => Promise.reject(new Error('read')) })
     await saveNewFile(r.deps)
-    expect(r.errors).toEqual([['file', BAD_PDF_READ]])
+    expect(r.errors).toEqual([['file', BAD_PDF_READ()]])
     expect(r.requests).toHaveLength(0)
   })
 
@@ -436,9 +436,9 @@ describe('saveNewFile', () => {
 
 describe('pdfFileProblem', () => {
   it('refuses an empty file and one without a PDF header, as the server does (#772)', async () => {
-    expect(await pdfFileProblem(new Blob([]))).toBe(EMPTY_PDF)
-    expect(await pdfFileProblem(new Blob(['This is not a PDF at all']))).toBe(NOT_A_PDF)
-    expect(await pdfFileProblem(new Blob([' %PDF-1.7']))).toBe(NOT_A_PDF)
+    expect(await pdfFileProblem(new Blob([]))).toBe(EMPTY_PDF())
+    expect(await pdfFileProblem(new Blob(['This is not a PDF at all']))).toBe(NOT_A_PDF())
+    expect(await pdfFileProblem(new Blob([' %PDF-1.7']))).toBe(NOT_A_PDF())
     expect(await pdfFileProblem(new Blob(['%PDF-1.7\n%…']))).toBe('')
   })
 })

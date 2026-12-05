@@ -30,8 +30,12 @@
     }
 
     const LABELS = Object.freeze({
-        name: 'Group name', description: 'Description', parent_id: 'Parent group',
+        name: 'fieldLabel.personGroup.name', description: 'fieldLabel.personGroup.description',
+        parent_id: 'fieldLabel.personGroup.parentId',
     });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     const MEMBER_OPERATIONS = Object.freeze([
         'ADD_PERSON_GROUP_MEMBER', 'REMOVE_PERSON_GROUP_MEMBER',
@@ -865,7 +869,7 @@
 
     Object.assign(root, {
         PRKS_PERSON_GROUP_FIELDS: FIELDS,
-        PRKS_PERSON_GROUP_FIELD_LABELS: LABELS,
+        PRKS_PERSON_GROUP_FIELD_LABELS: LABEL_TEXT,
         prksIsSupportedPersonGroupField: isSupportedField,
         prksCanonicalPersonGroupFieldValue: canonicalFieldValue,
         prksPersonGroupRowFromOp: catalogRowFromOp,

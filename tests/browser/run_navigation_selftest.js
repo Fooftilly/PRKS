@@ -183,6 +183,7 @@ global.localStorage = new MemoryStorage();
 global.location = { hash: '' };
 installDom();
 
+require(path.join(__dirname, '..', '..', 'frontend', 'js', 'i18n.js'));
 require(path.join(__dirname, '..', '..', 'frontend', 'js', 'navigation.js'));
 require(path.join(__dirname, 'navigation_selftest.js'));
 

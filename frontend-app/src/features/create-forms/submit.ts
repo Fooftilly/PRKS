@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 export interface PersonPayload {
   first_name: string
   last_name: string
@@ -30,7 +31,7 @@ function personWindow(): PersonWindow {
 export async function createPersonDurably(payload: PersonPayload): Promise<CreatedEntity | null> {
   const w = personWindow()
   if (typeof w.prksCreatePersonDurably !== 'function') {
-    throw new Error('Could not save this person locally. Please retry.')
+    throw new Error(t('createForms.person.saveFailed'))
   }
   return w.prksCreatePersonDurably(payload)
 }
@@ -82,9 +83,9 @@ function groupWindow(): GroupWindow {
 export function groupCreateFailureMessage(error: unknown): string {
   const w = groupWindow()
   if (typeof w.prksPersonGroupSaveMessage === 'function') {
-    return w.prksPersonGroupSaveMessage(error, 'create this group')
+    return w.prksPersonGroupSaveMessage(error, 'create')
   }
-  return 'Could not create group.'
+  return t('createForms.group.createFailed')
 }
 
 export async function resolveGroupParent(
@@ -94,7 +95,7 @@ export async function resolveGroupParent(
 ): Promise<string | undefined> {
   const w = groupWindow()
   if (typeof w.prksResolvePersonGroupParent !== 'function') {
-    throw new Error('Could not create group.')
+    throw new Error(t('createForms.group.createFailed'))
   }
   return w.prksResolvePersonGroupParent(parentId, parentQuery, null, stillOwns)
 }
@@ -106,7 +107,7 @@ export async function createGroupDurably(body: {
 }): Promise<CreatedEntity | null> {
   const w = groupWindow()
   if (typeof w.prksCreatePersonGroupDurably !== 'function') {
-    throw new Error('Could not create group.')
+    throw new Error(t('createForms.group.createFailed'))
   }
   return w.prksCreatePersonGroupDurably(body)
 }

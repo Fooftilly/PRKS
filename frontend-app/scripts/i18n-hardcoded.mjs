@@ -28,6 +28,8 @@ export const BASELINE_PATH = join(appRoot, 'src/i18n/untranslated-baseline.json'
 
 const LETTER = /\p{L}/u
 const TOKEN = /^[a-z0-9_.:/#?=&%@+*[\]-]+$/
+const KEY_PATH = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/
+const CLASS_LIST = /^[a-z0-9]+[-_][a-z0-9_-]*( [a-z0-9]+[-_][a-z0-9_-]*)+$/
 const EXEMPT_TEXT = new Set(['PRKS'])
 const SKIP_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style', 'svg', 'math'])
 
@@ -55,6 +57,9 @@ const USER_ATTRIBUTES = new Set([
   'legend',
   'summary',
   'tooltip',
+  'busy-label',
+  'sub',
+  'action-label',
 ])
 const USER_PROPERTIES = new Set([
   'textContent',
@@ -87,8 +92,11 @@ const USER_OBJECT_KEYS = new Set([
   'legend',
   'summary',
   'detail',
+  'busyLabel',
+  'actionLabel',
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
+const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
 const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*"([^"]*)"/g
 
 function kebab(name) {
@@ -98,7 +106,7 @@ function kebab(name) {
 function isUserText(text, { prose }) {
   const value = text.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim()
   if (!value || !LETTER.test(value) || EXEMPT_TEXT.has(value)) return false
-  if (!prose && TOKEN.test(value)) return false
+  if (!prose && (TOKEN.test(value) || KEY_PATH.test(value) || CLASS_LIST.test(value))) return false
   if (/^&[a-z]+;$/.test(value)) return false
   return true
 }
@@ -147,9 +155,22 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
   function report(node, pieceText, html) {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
     if (exemptAt(fullText, line)) return
-    const pieces = html ? htmlTextPieces(pieceText) : pieceText.split('\0')
+    const markup = html || MARKUP.test(pieceText)
+    const pieces = markup ? htmlTextPieces(pieceText) : pieceText.split('\0')
     for (const piece of pieces) {
-      if (isUserText(piece, { prose: html })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+      if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+    }
+  }
+  /* A concatenation that builds markup is one HTML string: a tag may open in one literal and close in the next. */
+  function reportGroup(pieces, html) {
+    if (!pieces.length) return
+    if (!html && !pieces.some((piece) => MARKUP.test(piece.text))) {
+      for (const piece of pieces) report(piece.node, piece.text, false)
+      return
+    }
+    for (const text of htmlTextPieces(pieces.map((piece) => piece.text).join('\0'))) {
+      const at = pieces.find((piece) => piece.text.includes(text.split('\0')[0])) ?? pieces[0]
+      report(at.node, text, true)
     }
   }
   function visit(node) {
@@ -157,7 +178,7 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       const name = node.left.name.text
       if (USER_PROPERTIES.has(name)) {
         const html = name === 'innerHTML' || name === 'outerHTML'
-        for (const piece of literalPieces(node.right)) report(piece.node, piece.text, html)
+        reportGroup(literalPieces(node.right), html)
       }
     } else if (ts.isCallExpression(node)) {
       const name = calleeName(node.expression)
@@ -165,14 +186,14 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       if (name === 'setAttribute' && first && ts.isStringLiteral(first) && USER_ATTRIBUTES.has(first.text)) {
         for (const piece of literalPieces(second)) report(piece.node, piece.text, false)
       } else if (name === 'insertAdjacentHTML') {
-        for (const piece of literalPieces(second)) report(piece.node, piece.text, true)
+        reportGroup(literalPieces(second), true)
       } else if (name === 'createTextNode' || DIALOG_CALL.test(name)) {
         for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
       }
     } else if (ts.isReturnStatement(node) && node.expression) {
-      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, false)
+      reportGroup(literalPieces(node.expression), false)
     } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
-      for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, false)
+      reportGroup(literalPieces(node.initializer), false)
     }
     ts.forEachChild(node, visit)
   }
@@ -212,15 +233,23 @@ function scanTemplateAst(root, fullText, lineOffset = 0) {
         skipped ||
         SKIP_TAGS.has(node.tag) ||
         node.props.some((p) => p.type === 6 && p.name === 'translate' && p.value?.content === 'no')
+      // `data-i18n` hosts keep their English text as the pre-script fallback; the runtime replaces it.
+      const translatedText = node.props.some((p) => p.type === 6 && p.name === 'data-i18n')
+      const translatedAttrs = new Set(
+        (node.props.find((p) => p.type === 6 && p.name === 'data-i18n-attr')?.value?.content ?? '')
+          .split(';')
+          .map((entry) => entry.split(':')[0].trim()),
+      )
       if (!skip) {
         for (const prop of node.props) {
+          if (prop.type === 6 && translatedAttrs.has(prop.name)) continue
           if (prop.type === 6 && USER_ATTRIBUTES.has(kebab(prop.name)) && prop.value) add(prop.loc, prop.value.content, true)
           if (prop.type === 7 && prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.isStatic && USER_ATTRIBUTES.has(kebab(prop.arg.content)) && prop.exp?.type === 4) {
             for (const text of expressionLiterals(prop.exp.content)) add(prop.loc, text, false)
           }
         }
       }
-      for (const child of node.children) visit(child, skip)
+      for (const child of node.children) visit(child, skip || (translatedText && child.type === 2))
     } else if (node.type === 2) {
       if (!skipped) add(node.loc, node.content, true)
     } else if (node.type === 5) {
@@ -296,7 +325,7 @@ export function scannedFiles(root = repoRoot) {
     const r = rel(p)
     return (
       /\.(ts|vue)$/.test(r) &&
-      !/\.(test|stories|d)\.ts$/.test(r) &&
+      !/\.(test|stories|fixtures|d)\.ts$/.test(r) &&
       !r.includes('/test-support/') &&
       !r.startsWith('frontend-app/src/i18n/') &&
       !r.startsWith('frontend-app/src/api/generated/')

@@ -5,6 +5,7 @@
  */
 (function (root) {
     'use strict';
+    const T = (key, params) => root.prksI18n.t(key, params);
 
     function loadWorkspaceModel() {
         /* Require only when it is a real function. A VM that injects `module`
@@ -105,7 +106,7 @@
         const routeLoadingTitle =
             deps.routeLoadingTitle ||
             function () {
-                return 'Loading';
+                return T('routes.unknown.loading');
             };
         const routeTabIcon =
             deps.routeTabIcon ||
@@ -2423,7 +2424,7 @@
      * double-announced. Repeated identical calls only refresh the dismiss timer. */
     const WORKSPACE_STATUS_MS = 5000;
     const WORKSPACE_NOTICE_MS = 12000;
-    const NARROW_SPLIT_MESSAGE = 'Split view needs a wider workspace. The tab remains open.';
+    const narrowSplitMessage = () => T('workspaces.split.narrow');
     let workspaceStatusTimer = null;
     let workspaceLiveRestoreTimer = null;
 
@@ -2482,49 +2483,50 @@
         const visual =
             typeof production.visualTiled === 'function' ? production.visualTiled() : snap.mode === MODE_TILED;
         const labelEl = btn.querySelector('.prks-workspace-split-btn__label');
+        const t = window.prksI18n.t;
         const narrowBlocked = hasTree && snap.mode === MODE_TILED && !visual;
         btn.classList.toggle('is-active', visual);
         btn.setAttribute('aria-pressed', visual ? 'true' : 'false');
         if (narrowBlocked) {
-            if (labelEl) labelEl.textContent = 'Show split';
-            btn.setAttribute('aria-label', 'Split unavailable at this width');
-            btn.setAttribute('title', NARROW_SPLIT_MESSAGE);
+            if (labelEl) labelEl.textContent = t('shell.tabs.showSplit');
+            btn.setAttribute('aria-label', t('shell.tabs.splitUnavailable'));
+            btn.setAttribute('title', narrowSplitMessage());
             return;
         }
         if (visual) {
-            if (labelEl) labelEl.textContent = 'Hide split';
-            btn.setAttribute('aria-label', 'Hide split view');
-            btn.setAttribute('title', 'Hide split view');
+            if (labelEl) labelEl.textContent = t('shell.tabs.hideSplit');
+            btn.setAttribute('aria-label', t('shell.tabs.hideSplitView'));
+            btn.setAttribute('title', t('shell.tabs.hideSplitView'));
             return;
         }
         if (hasTree) {
-            if (labelEl) labelEl.textContent = 'Show split';
-            btn.setAttribute('aria-label', 'Show split view');
-            btn.setAttribute('title', 'Show split view');
+            if (labelEl) labelEl.textContent = t('shell.tabs.showSplit');
+            btn.setAttribute('aria-label', t('shell.tabs.showSplitView'));
+            btn.setAttribute('title', t('shell.tabs.showSplitView'));
             return;
         }
-        if (labelEl) labelEl.textContent = 'Split';
-        btn.setAttribute('aria-label', 'Open split view');
-        btn.setAttribute('title', 'Open a page beside the Main tab');
+        if (labelEl) labelEl.textContent = t('shell.tabs.split');
+        btn.setAttribute('aria-label', t('shell.tabs.openSplit'));
+        btn.setAttribute('title', t('shell.tabs.openSplitTitle'));
     }
 
     function announce(title, kind) {
-        const label = String(title || 'page');
+        const label = String(title || T('workspaces.split.page'));
         let text = '';
         if (kind === 'promote') {
-            text = 'Opened as main because this view is not available in split view yet.';
+            text = T('workspaces.split.promoted');
         } else if (kind === 'narrow') {
-            text = NARROW_SPLIT_MESSAGE;
+            text = narrowSplitMessage();
         } else if (kind === 'cap') {
-            text = 'Maximum of 4 visible panes. Close or hide a pane to split again.';
+            text = T('workspaces.split.cap');
         } else if (kind === 'ambiguous') {
-            text = 'Focus a split pane, then use Split right or Split down.';
+            text = T('workspaces.split.ambiguous');
         } else if (kind === 'hide-pane') {
-            text = 'Hid ' + label + ' from split view. It remains open as a tab.';
+            text = T('workspaces.split.hidden', { label: label });
         } else if (kind === 'split' || kind === 'tile') {
-            text = 'Opened ' + label + ' in split view';
+            text = T('workspaces.split.opened', { label: label });
         } else {
-            text = 'Opened ' + label + ' in a new PRKS tab';
+            text = T('workspaces.split.openedTab', { label: label });
         }
         announceText(text);
         /* Visible feedback only for the narrow refusal: other announce kinds already have a
@@ -2559,9 +2561,9 @@
     }
 
     function statusLabel(kind) {
-        if (kind === 'error') return 'Save error';
-        if (kind === 'saving') return 'Saving';
-        if (kind === 'drafting') return 'Drafting';
+        if (kind === 'error') return T('workspaces.tabStatus.error');
+        if (kind === 'saving') return T('workspaces.tabStatus.saving');
+        if (kind === 'drafting') return T('workspaces.tabStatus.drafting');
         return '';
     }
 
@@ -2676,6 +2678,8 @@
         const list = document.getElementById('prks-workspace-tabs');
         if (!list || list.getAttribute('data-workspace-overflow-bound') === '1') return;
         list.setAttribute('data-workspace-overflow-bound', '1');
+        // The Split label depends on workspace state, so it repaints after a language change.
+        window.prksI18n.subscribe(paintSplitControl);
         list.addEventListener(
             'wheel',
             function (e) {
@@ -3407,7 +3411,9 @@
         /* Test seam for the production announce/status path (Node selftests stub document). */
         prksWorkspaceAnnounceForTest: announce,
         prksWorkspaceShowStatusForTest: showWorkspaceStatus,
-        prksWorkspaceNarrowSplitMessageForTest: NARROW_SPLIT_MESSAGE,
+        get prksWorkspaceNarrowSplitMessageForTest() {
+            return narrowSplitMessage();
+        },
     };
 
     Object.keys(api).forEach(function (k) {

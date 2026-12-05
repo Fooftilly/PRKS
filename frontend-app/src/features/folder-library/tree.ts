@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { FolderRow } from './types'
 
 /** One visible folder-tree row. Children are indexed once per build. */
@@ -42,8 +43,8 @@ function compareTitle(a: FolderRow, b: FolderRow): number {
 
 export function folderTreeMetaLabel(workCount: number, childCount: number): string {
   const bits: string[] = []
-  if (workCount) bits.push(`${workCount} file${workCount === 1 ? '' : 's'}`)
-  if (childCount) bits.push(`${childCount} subfolder${childCount === 1 ? '' : 's'}`)
+  if (workCount) bits.push(t('folders.tree.files', { count: workCount }))
+  if (childCount) bits.push(t('folders.tree.subfolders', { count: childCount }))
   return bits.join(' · ')
 }
 
@@ -135,7 +136,7 @@ export function buildFolderTree(
     const collapsed = filtering ? false : hasChildren && !expandedIds.has(node.id)
     return {
       id: node.id,
-      title: node.title || 'Folder',
+      title: node.title || t('folders.tree.fallbackTitle'),
       depth,
       meta: folderTreeMetaLabel(workCount, childCount),
       match: filtering && matchIds.has(node.id),
@@ -189,7 +190,7 @@ export function folderSubfolderNodes(children: readonly unknown[]): FolderTreeNo
       const childCount = Number(record.child_count) || 0
       return {
         id,
-        title: record.title == null || String(record.title).trim() === '' ? 'Folder' : String(record.title),
+        title: record.title == null || String(record.title).trim() === '' ? t('folders.tree.fallbackTitle') : String(record.title),
         workCount,
         childCount,
       }

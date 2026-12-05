@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -32,7 +33,7 @@ const {
   clearSearch,
 } = useResearchIndexList({
   icon: 'flag',
-  scopeLabel: 'Positions',
+  scopeLabel: computed(() => t('positions.index.title')),
   filter: filterPositionIndexItems,
   normalizeQuery: normalizePositionSearchQuery,
   items: computed(() => props.projection.items),
@@ -52,10 +53,10 @@ function onCreate(): void {
   <div ref="rootEl" data-prks-positions-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Positions not available offline</h2>
+        <h2 class="prks-page-title">{{ t('positions.index.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This list has not been cached on this device.
+        {{ t('common.offline.listNotCached') }}
       </PrksInlineMessage>
     </template>
     <template v-else>
@@ -63,11 +64,11 @@ function onCreate(): void {
         <div class="page-header__title-row">
           <h2 class="prks-page-title">
             <span ref="titleIconHost" aria-hidden="true"></span>
-            Positions
+            {{ t('positions.index.title') }}
           </h2>
           <div class="page-header__actions">
             <PrksButton id="prks-position-new" :data-prks-role="MUTATION_ROLE" @click="onCreate">
-              New Position
+              {{ t('positions.index.new') }}
             </PrksButton>
           </div>
         </div>
@@ -81,8 +82,8 @@ function onCreate(): void {
           type="search"
           class="prks-input"
           autocomplete="off"
-          placeholder="Search positions…"
-          aria-label="Search positions…"
+          :placeholder="t('positions.index.search')"
+          :aria-label="t('positions.index.search')"
         >
       </div>
       <div id="prks-position-rows" class="list-view prks-research-index">
@@ -95,18 +96,18 @@ function onCreate(): void {
           />
         </template>
         <div v-else-if="showEmptyData" class="prks-research-index__empty">
-          <p class="meta-row">No Positions yet.</p>
+          <p class="meta-row">{{ t('positions.index.empty') }}</p>
           <p>
             <PrksButton id="prks-position-new-empty" :data-prks-role="MUTATION_ROLE" @click="onCreate">
-              New Position
+              {{ t('positions.index.new') }}
             </PrksButton>
           </p>
         </div>
         <div v-else-if="showSearchEmpty" class="prks-research-index__empty">
-          <p class="meta-row">No Positions match “{{ normalizedQuery }}”.</p>
+          <p class="meta-row">{{ t('positions.index.noMatch', { query: normalizedQuery }) }}</p>
           <p>
             <PrksButton variant="ghost" size="sm" data-research-search-clear @click="clearSearch">
-              Clear search
+              {{ t('common.clearSearch') }}
             </PrksButton>
           </p>
         </div>

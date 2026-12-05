@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -83,7 +85,7 @@ class FrontendNavigationTests(unittest.TestCase):
         self.assertNotIn("PRKS_PEOPLE_LIBRARY_FILTER_KEY", _read(_NAV))
 
     def test_sidebar_removes_duplicate_disclosure_headings(self):
-        html = _read(_SIDEBAR)
+        html = with_english(_read(_SIDEBAR))
         shell = _read(_INDEX)
         self.assertIn('id="sidebar"', shell)
         self.assertNotIn('<li class="nav-section">People</li>', html)

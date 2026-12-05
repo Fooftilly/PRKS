@@ -9,6 +9,8 @@
  */
 import { h, render, shallowRef, type ShallowRef } from 'vue'
 import EditorRecoveryReview from './EditorRecoveryReview.vue'
+import { t } from '../../i18n'
+import type { RecoveryEntity, RecoverySubject } from './labels'
 import type {
   RecoveryActionResult,
   RecoveryCandidateView,
@@ -48,17 +50,14 @@ interface PageHelpers {
 }
 
 export interface RecoveryPresenterConfig {
-  /** What the drafts are, e.g. "Research Notes" or "Reminders". */
-  subject: string
+  subject: RecoverySubject
   adapter: () => ClassicRecoveryAdapter
-  /** The pane entity the editor belongs to: 'work' (the default) or 'folder'. */
-  entityType?: string
-  /** That entity in words, e.g. "Work" (the default) or "Folder". */
-  entityLabel?: string
+  /** The pane entity the editor belongs to; 'work' when absent. */
+  entityType?: RecoveryEntity
 }
 
 export interface RecoveryPresenter {
-  subject: string
+  subject: RecoverySubject
   /** The pane's reactive notice view, filled from the editor adapter now. */
   view(ctx: RecoveryOwner): ShallowRef<RecoveryNoticeView | null>
   /** The adapter's state changed: repaint this pane's notice. */
@@ -148,7 +147,6 @@ export function requestRecoveryReviewClose(modal?: Element | null): boolean {
 export function createRecoveryPresenter(config: RecoveryPresenterConfig): RecoveryPresenter {
   const views = new Map<string, ShallowRef<RecoveryNoticeView | null>>()
   const entityType = config.entityType || 'work'
-  const entityLabel = config.entityLabel || 'Work'
   const liveId = (ctx: RecoveryOwner) => liveEntityId(ctx, entityType)
 
   function readView(ctx: RecoveryOwner): RecoveryNoticeView | null {
@@ -229,7 +227,7 @@ export function createRecoveryPresenter(config: RecoveryPresenterConfig): Recove
       }
       closeRecoveryReview()
       const live = ctx.getEntity ? ctx.getEntity(entityType) : null
-      const title = live && typeof live.title === 'string' && live.title ? live.title : `This ${entityLabel}`
+      const title = live && typeof live.title === 'string' && live.title ? live.title : (entityType === 'folder' ? t('editorRecovery.review.thisFolder') : t('editorRecovery.review.thisWork'))
       const host = document.createElement('div')
       host.setAttribute('data-prks-role', 'editor-recovery-review-host')
       document.body.appendChild(host)
@@ -254,7 +252,7 @@ export function createRecoveryPresenter(config: RecoveryPresenterConfig): Recove
         h(EditorRecoveryReview, {
           subject: config.subject,
           entityTitle: title,
-          entityLabel,
+          entity: entityType,
           actions: actionsFor(ctx, workId, review),
           bindClose: (request: () => void) => {
             review.requestClose = request

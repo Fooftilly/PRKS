@@ -18,6 +18,7 @@ require('../../frontend/js/tag-vocabulary-state.js');
 require('../../frontend/js/concept-state.js');
 require('../../frontend/js/position-state.js');
 require('../../frontend/js/argument-state.js');
+require('../../frontend/js/i18n.js');
 require('../../frontend/js/sync-diagnostics.js');
 
 let sequence = 0;

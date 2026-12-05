@@ -5,6 +5,7 @@
  * changes only on the host, so there is no write here. Runtime parsing still
  * checks the response shape.
  */
+import { t } from '../i18n'
 import { PrksApiError, prksApiRequest } from './http'
 import type {
   StorageDatabase,
@@ -17,14 +18,14 @@ import type {
 
 export type { StorageDatabase, StorageFilesystem, StorageIdentity, StorageObjects, StorageRoot, StorageStatus }
 
-const LOAD_ERROR = 'Could not load the storage status.'
+const LOAD_ERROR = (): string => t('settings.storage.loadFailed')
 
 const ROOT_SOURCES = ['cli', 'env', 'config_file', 'platform_default', 'development_default'] as const
 const NETWORK = ['local', 'network', 'uncertain', 'unknown'] as const
 const NORMALIZATION = ['preserved', 'insensitive', 'normalized'] as const
 
 function invalid(): PrksApiError {
-  return new PrksApiError(LOAD_ERROR, 200, 'invalid_response')
+  return new PrksApiError(LOAD_ERROR(), 200, 'invalid_response')
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -146,7 +147,7 @@ export async function getStorageStatus(signal?: AbortSignal): Promise<StorageSta
 
 export function storageStatusErrorMessage(error: unknown): string {
   if (error instanceof PrksApiError && error.status === 403) {
-    return 'Only the Library owner can see where the Library is stored.'
+    return t('settings.storage.ownerOnly')
   }
-  return LOAD_ERROR
+  return LOAD_ERROR()
 }

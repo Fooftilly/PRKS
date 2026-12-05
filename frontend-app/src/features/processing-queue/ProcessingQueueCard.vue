@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import { fileSizeText } from '../../domain/labels'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -63,7 +65,7 @@ async function togglePreview(): Promise<void> {
   const mount = (globalThis as { prksMountPdfPreview?: MountPreview }).prksMountPdfPreview
   const host = previewHost.value
   if (typeof mount !== 'function' || !host) {
-    previewError.value = 'The PDF viewer is not available.'
+    previewError.value = t('processing.card.viewerMissing')
     return
   }
   try {
@@ -74,7 +76,7 @@ async function togglePreview(): Promise<void> {
     }
     preview = viewer
   } catch {
-    if (run === previewRun) previewError.value = 'The preview could not be opened.'
+    if (run === previewRun) previewError.value = t('processing.card.previewFailed')
   }
 }
 
@@ -120,15 +122,15 @@ onBeforeUnmount(() => emit('dirty', false))
 
 const size = computed(() => {
   const bytes = props.item.byte_size
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024) return fileSizeText(bytes, 'B')
+  if (bytes < 1024 * 1024) return fileSizeText(bytes / 1024, 'KB', { maximumFractionDigits: 0 })
+  return fileSizeText(bytes / (1024 * 1024), 'MB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 })
 
 const folderChoices = computed(() => {
   const id = draft.target_folder_id
   if (!id || props.folders.some((one) => one.value === id)) return props.folders
-  return [...props.folders, { value: id, label: '(Unknown folder)' }]
+  return [...props.folders, { value: id, label: t('processing.card.unknownFolder') }]
 })
 
 const docTypeChoices = computed(() => {
@@ -167,63 +169,63 @@ watch(draft, () => {
           :checked="selected"
           :disabled="busy"
           data-processing-select
-          :aria-label="`Select ${item.original_filename} for import`"
+          :aria-label="t('processing.card.select', { file: item.original_filename })"
           @change="emit('select', ($event.target as HTMLInputElement).checked)"
         >
       </label>
       <div class="card-title prks-processing-card__title">{{ item.original_filename }}</div>
-      <p class="meta-row prks-processing-card__meta">{{ size }} · uploaded {{ item.created_at.slice(0, 10) }}</p>
+      <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: item.created_at.slice(0, 10) }) }}</p>
     </header>
     <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save">
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Title" :for-id="`${domId}-title`">
-        <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="importing" data-field="title" placeholder="Library title" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`">
+        <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="importing" data-field="title" :placeholder="t('processing.card.titlePlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Author" :for-id="`${domId}-author`">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.author')" :for-id="`${domId}-author`">
         <input :id="`${domId}-author`" v-model="draft.author_text" type="text" :disabled="importing" data-field="author_text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Year" :for-id="`${domId}-year`">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.year')" :for-id="`${domId}-year`">
         <input :id="`${domId}-year`" v-model="draft.year" type="text" inputmode="numeric" :disabled="importing" data-field="year" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Type" :for-id="`${domId}-type`">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.type')" :for-id="`${domId}-type`">
         <select :id="`${domId}-type`" v-model="draft.doc_type" :disabled="importing" data-field="doc_type" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
-          <option value="">Not set</option>
+          <option value="">{{ t('processing.card.notSet') }}</option>
           <option v-for="option in docTypeChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" label="DOI" :for-id="`${domId}-doi`">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" :for-id="`${domId}-doi`">
         <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="importing" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <MetadataLookup kind="doi" :value="draft.doi" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
-      <PrksField v-slot="{ labelledBy, describedBy }" label="ISBN" :for-id="`${domId}-isbn`">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" :for-id="`${domId}-isbn`">
         <input :id="`${domId}-isbn`" v-model="draft.isbn" type="text" autocomplete="off" :disabled="importing" data-field="isbn" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Folder" :for-id="`${domId}-folder`">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.folder')" :for-id="`${domId}-folder`">
         <select :id="`${domId}-folder`" v-model="draft.target_folder_id" :disabled="importing" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
-          <option value="">No folder</option>
+          <option value="">{{ t('processing.card.noFolder') }}</option>
           <option v-for="option in folderChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </PrksField>
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
-        <PrksButton type="submit" variant="secondary" :disabled="!dirty" :busy="busy" busy-label="Working..." data-processing-save>Save draft</PrksButton>
-        <PrksButton variant="primary" :disabled="dirty" :busy="busy" busy-label="Working..." data-processing-import @click="emit('import')">Import</PrksButton>
+        <PrksButton type="submit" variant="secondary" :disabled="!dirty" :busy="busy" :busy-label="t('common.status.working')" data-processing-save>{{ t('processing.card.saveDraft') }}</PrksButton>
+        <PrksButton variant="primary" :disabled="dirty" :busy="busy" :busy-label="t('common.status.working')" data-processing-import @click="emit('import')">{{ t('common.action.import') }}</PrksButton>
         <PrksButton variant="secondary" :aria-expanded="previewing" data-processing-preview @click="togglePreview">
-          {{ previewing ? 'Hide preview' : 'Preview' }}
+          {{ previewing ? t('processing.card.hidePreview') : t('processing.card.preview') }}
         </PrksButton>
-        <PrksButton variant="quiet-danger" :busy="busy" busy-label="Working..." data-processing-remove @click="emit('remove')">Remove</PrksButton>
+        <PrksButton variant="quiet-danger" :busy="busy" :busy-label="t('common.status.working')" data-processing-remove @click="emit('remove')">{{ t('common.action.remove') }}</PrksButton>
       </div>
       <p class="meta-row" role="status" data-processing-save-status>
-        <template v-if="saveStatus === 'saving'">Saving…</template>
-        <template v-else-if="dirty">Unsaved changes. Save the draft before importing.</template>
-        <template v-else-if="saveStatus === 'saved'">Draft saved.</template>
+        <template v-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
+        <template v-else-if="dirty">{{ t('processing.card.unsaved') }}</template>
+        <template v-else-if="saveStatus === 'saved'">{{ t('processing.card.saved') }}</template>
       </p>
     </form>
     <div
       v-if="previewing"
       ref="previewHost"
       class="prks-processing-card__preview"
-      :aria-label="`Preview of ${item.original_filename}`"
+      :aria-label="t('processing.card.previewOf', { file: item.original_filename })"
       data-processing-preview-host
     ></div>
     <PrksInlineMessage v-if="previewing && previewError" tone="error" status data-processing-preview-error>{{ previewError }}</PrksInlineMessage>

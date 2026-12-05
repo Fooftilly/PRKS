@@ -1,0 +1,27 @@
+{
+  "title": "File types",
+  "intro": "Browse files by BibTeX document type. Click row to open matching files.",
+  "empty": "No files in library yet. Add file to start grouping by BibTeX type.",
+  "files": "Files",
+  "emptyType": "No files in this type yet.",
+  "fileCount_one": "{{count}} file",
+  "fileCount_other": "{{count}} files",
+  "docType": {
+    "article": "Article",
+    "book": "Book",
+    "booklet": "Booklet",
+    "inbook": "Inbook (chapter)",
+    "incollection": "Incollection",
+    "inproceedings": "In proceedings",
+    "proceedings": "Proceedings",
+    "online": "Online",
+    "manual": "Manual",
+    "mastersthesis": "Master's thesis",
+    "phdthesis": "PhD thesis",
+    "techreport": "Technical report",
+    "unpublished": "Unpublished",
+    "misc": "Misc"
+  },
+  "bibtexType": "BibTeX type: @{{type}}",
+  "docTypeMenu": "BibLaTeX document type"
+}

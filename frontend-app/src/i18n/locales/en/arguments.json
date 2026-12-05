@@ -1,0 +1,88 @@
+{
+  "kind": {
+    "argument": "Argument",
+    "stance": "Stance",
+    "position": "Position"
+  },
+  "index": {
+    "title": "Arguments & Stances",
+    "unavailable": "Arguments & Stances not available offline",
+    "newArgument": "New Argument",
+    "newStance": "New Stance",
+    "kindTabs": "Argument kind",
+    "tabArguments": "Arguments",
+    "tabStances": "Stances",
+    "search": "Search arguments and stances…",
+    "scope": {
+      "all": "Arguments or Stances",
+      "argument": "Arguments",
+      "stance": "Stances"
+    },
+    "empty": {
+      "all": "No Arguments or Stances yet.",
+      "argument": "No Arguments yet.",
+      "stance": "No Stances yet."
+    },
+    "noMatch": {
+      "all": "No Arguments or Stances match “{{query}}”.",
+      "argument": "No Arguments match “{{query}}”.",
+      "stance": "No Stances match “{{query}}”."
+    }
+  },
+  "detail": {
+    "unavailable": "Argument or Stance not available offline",
+    "notFound": "Argument not found.",
+    "back": "Back to Arguments & Stances",
+    "newResponse": "New response",
+    "mainText": "Main text",
+    "noMainText": "No main text yet.",
+    "respondsTo": "Responds to",
+    "noTargets": "No targets.",
+    "sources": "Sources",
+    "sourcesHelp": "Works where this was made or taken.",
+    "noSources": "No sources.",
+    "responses": "Responses",
+    "noResponses": "No responses.",
+    "mentions": "Mentioned in notes",
+    "noMentions": "Not mentioned in research notes.",
+    "pagesShort": "pp. {{pages}}"
+  },
+  "form": {
+    "kind": "Kind",
+    "choose": "Choose…",
+    "verdict": "Verdict",
+    "addTarget": "Add target",
+    "chooseWork": "Choose a work…",
+    "pagesPlaceholder": "pages",
+    "pages": "Pages",
+    "addSource": "Add source"
+  },
+  "dialog": {
+    "create": "Create",
+    "newResponse": "New response argument",
+    "deleteTitle": {
+      "argument": "Delete Argument?",
+      "stance": "Delete Stance?"
+    },
+    "deleteConfirm": {
+      "argument": "Delete Argument",
+      "stance": "Delete Stance"
+    },
+    "deleteMessage": "Remove note references and incoming responses first if deletion is blocked.",
+    "couldNotCreate": {
+      "argument": "Could not create Argument",
+      "stance": "Could not create Stance"
+    },
+    "couldNotCreateFallback": {
+      "argument": "Could not create this Argument.",
+      "stance": "Could not create this Stance."
+    },
+    "couldNotCreateResponse": "Could not create response",
+    "couldNotCreateResponseFallback": "Could not create this response.",
+    "cannotDelete": "Cannot delete",
+    "couldNotDelete": "Could not delete Argument.",
+    "pickTarget": "Responds to",
+    "pickSource": "Source work",
+    "couldNotCreateAny": "Could not create"
+  }
+}

@@ -25,9 +25,12 @@
         Object.freeze(['title', 'description', 'original_url']);
 
     const LABELS = Object.freeze({
-        title: 'Playlist name', description: 'Description',
-        original_url: 'Original URL',
+        title: 'fieldLabel.playlist.title', description: 'fieldLabel.playlist.description',
+        original_url: 'fieldLabel.playlist.originalUrl',
     });
+    /* Field names in the reader's language, read when shown. */
+    const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
+        field => [field, { enumerable: true, get: () => root.prksI18n.t(LABELS[field]) }]))));
 
     const DEFAULT_TITLE = 'Untitled playlist';
 
@@ -871,7 +874,7 @@
 
     Object.assign(root, {
         PRKS_PLAYLIST_FIELDS: FIELDS,
-        PRKS_PLAYLIST_FIELD_LABELS: LABELS,
+        PRKS_PLAYLIST_FIELD_LABELS: LABEL_TEXT,
         prksIsSupportedPlaylistField: isSupportedField,
         prksCanonicalPlaylistFieldValue: canonicalFieldValue,
         prksPlaylistRowFromOp: catalogRowFromOp,

@@ -10,6 +10,7 @@
  * the URL: an identifier that is not well-formed does not fall through to a
  * different video, and it is never copied into an iframe src.
  */
+import { t } from '../../i18n'
 
 export const YOUTUBE_HOSTS: readonly string[] = [
   'youtube.com',
@@ -28,7 +29,7 @@ const HOSTS = new Set(YOUTUBE_HOSTS)
 export const VIDEO_IFRAME_ALLOW =
   'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
 
-export const VIDEO_IFRAME_TITLE = 'Video player'
+export const VIDEO_IFRAME_TITLE = (): string => t('work.surface.videoPlayer')
 
 /**
  * PRKS sends `Referrer-Policy: no-referrer` (#1305), but YouTube's embedded

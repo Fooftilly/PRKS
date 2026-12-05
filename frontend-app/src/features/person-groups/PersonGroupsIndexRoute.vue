@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -53,20 +54,20 @@ function onToggleAll(): void {
   <div data-prks-person-groups-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Person Groups not available offline</h2>
+        <h2 class="prks-page-title">{{ t('personGroups.index.unavailable') }}</h2>
       </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">This item is not available offline.</PrksInlineMessage>
+      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
     </template>
     <div v-else class="prks-group-library">
       <div class="prks-page-header page-header prks-group-library__header page-header--split">
-        <h2 class="prks-page-title">People groups</h2>
+        <h2 class="prks-page-title">{{ t('personGroups.index.title') }}</h2>
         <PrksButton data-prks-role="group-mutation-control" @click="onCreate">
           <span v-html="icon('plus')"></span>
-          New group
+          {{ t('personGroups.index.new') }}
         </PrksButton>
       </div>
       <p class="meta-row prks-group-library__intro">
-        Organize people into hierarchical groups. A person can belong to multiple groups.
+        {{ t('personGroups.index.intro') }}
       </p>
       <div v-if="groups.length" class="prks-group-library__toolbar">
         <div class="tag-add-shell tag-add-shell--flush prks-group-library__search">
@@ -76,17 +77,17 @@ function onToggleAll(): void {
               v-model="query"
               type="text"
               class="tag-add-shell__input"
-              placeholder="Search groups…"
+              :placeholder="t('personGroups.index.search')"
               maxlength="300"
               autocomplete="off"
-              aria-label="Filter groups"
+              :aria-label="t('personGroups.index.filter')"
             />
             <button
               id="prks-group-library-search-clear"
               type="button"
               class="tag-add-shell__clear"
-              aria-label="Clear search"
-              title="Clear search"
+              :aria-label="t('common.clearSearch')"
+              :title="t('common.clearSearch')"
               :hidden="!query.trim()"
               @click="query = ''"
             >
@@ -100,8 +101,8 @@ function onToggleAll(): void {
             type="button"
             class="prks-btn prks-btn--secondary prks-group-library__toolbar-btn"
             :class="{ 'is-collapse-all': !tree.allCollapsed }"
-            :aria-label="tree.allCollapsed ? 'Expand all' : 'Collapse all'"
-            :title="tree.allCollapsed ? 'Expand all' : 'Collapse all'"
+            :aria-label="tree.allCollapsed ? t('personGroups.index.expandAll') : t('personGroups.index.collapseAll')"
+            :title="tree.allCollapsed ? t('personGroups.index.expandAll') : t('personGroups.index.collapseAll')"
             :hidden="filtering"
             :disabled="filtering"
             @click="onToggleAll"
@@ -111,13 +112,13 @@ function onToggleAll(): void {
         </div>
       </div>
       <div v-if="!groups.length" class="prks-group-library__empty-state">
-        <PrksInlineMessage class="prks-group-library__empty">No Person Groups yet.</PrksInlineMessage>
+        <PrksInlineMessage class="prks-group-library__empty">{{ t('personGroups.index.empty') }}</PrksInlineMessage>
         <PrksButton variant="primary" data-prks-role="group-mutation-control" @click="onCreate">
-          New Group
+          {{ t('personGroups.index.newEmpty') }}
         </PrksButton>
       </div>
       <div v-else class="prks-group-library__scroll" data-prks-group-tree-host>
-        <PrksInlineMessage v-if="tree.emptySearch" class="prks-group-tree__empty">No groups match your search.</PrksInlineMessage>
+        <PrksInlineMessage v-if="tree.emptySearch" class="prks-group-tree__empty">{{ t('personGroups.index.noMatch') }}</PrksInlineMessage>
         <div v-else class="prks-group-tree" role="tree">
           <PersonGroupTreeNode
             v-for="node in tree.nodes"

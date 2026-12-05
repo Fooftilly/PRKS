@@ -1,6 +1,7 @@
 """Tags vocabulary page: the coordinator loads used tags and Vue paints them."""
 import os
 import unittest
+from tests.english_messages import with_english
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _APP = os.path.join(_PROJECT_DIR, "frontend", "js", "app.js")
@@ -9,7 +10,8 @@ _TAGS = os.path.join(_PROJECT_DIR, "frontend", "js", "components", "tags.js")
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in str(path) else text
 
 
 class FrontendTagsPageTests(unittest.TestCase):

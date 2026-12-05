@@ -38,13 +38,14 @@ describe('hard-coded user-facing strings', () => {
     <h2>Saved views</h2>
     <button aria-label="Close dialog" :title="busy ? 'Saving' : t('a.b')">{{ t('a.c') }}</button>
     <PrksState heading="Nothing here" :kind="'empty'" />
+    <PrksButton busy-label="Saving…" @click="save">{{ t('a.e') }}</PrksButton>
     <span>{{ count }} · {{ 42 }}</span>
     <code>prks.locale</code>
     <span translate="no">ISBN</span>
     <p>{{ status === 'Open' ? t('a.d') : 'Closed' }}</p>
   </div>
 </template>`
-    expect(texts(scanner.scanVue(sfc))).toEqual(['Saved views', 'Close dialog', 'Saving', 'Nothing here', 'Closed'])
+    expect(texts(scanner.scanVue(sfc))).toEqual(['Saved views', 'Close dialog', 'Saving', 'Nothing here', 'Saving…', 'Closed'])
   })
 
   it('find text in classic sinks, not in identifiers or keys', () => {
@@ -61,6 +62,9 @@ el.textContent = 'none';
 // i18n-exempt: sample input
 el.placeholder = 'e.g. 2026';
 function label(kind) { return kind === 'pdf' ? 'Document' : 'video'; }
+function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card</p>\`; }
+function edgeClass() { return 'graph-edge graph-edge--source'; }
+function link(id, label) { return '<a href="#/works/' + id + '" class="internal" title="Open">' + label + '</a>'; }
 `
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Saved',
@@ -71,6 +75,8 @@ function label(kind) { return kind === 'pdf' ? 'Document' : 'video'; }
       'Could not save.',
       'Light',
       'Document',
+      'Empty card',
+      'Open',
     ])
   })
 

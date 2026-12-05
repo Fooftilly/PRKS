@@ -13,7 +13,8 @@ export function pseudoLocalize(message: string): string {
     PLACEHOLDER.test(part) ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch),
   )
   const letters = message.replace(/\{\{[^}]+\}\}/g, '').replace(/[^A-Za-z]/g, '').length
-  const padding = '~'.repeat(Math.ceil(letters * 0.4))
+  // Padding comes in word-sized runs: one long run cannot wrap and would test nothing real.
+  const padding = ('~'.repeat(Math.ceil(letters * 0.4)).match(/~{1,8}/g) ?? []).join(' ')
   return `⟦${parts.join('')}${padding ? ` ${padding}` : ''}⟧`
 }
 

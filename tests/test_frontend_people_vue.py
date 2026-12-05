@@ -5,9 +5,14 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from tests.english_messages import with_english
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
+
+
+def _with_i18n(script):
+    return "require(%s);\n" % json.dumps(str(FRONTEND / "i18n.js")) + script
 FEATURE = ROOT / "frontend-app" / "src" / "features" / "people"
 
 
@@ -60,7 +65,7 @@ class PeopleVueContracts(unittest.TestCase):
         self.assertIn("ctx.ui.personDetailEditing", refresh)
 
     def test_vue_calls_public_wrappers_and_not_the_durable_store(self):
-        combined = "\n".join(path.read_text() for path in FEATURE.rglob("*") if path.suffix != ".md")
+        combined = "\n".join(with_english(path.read_text()) for path in FEATURE.rglob("*") if path.suffix != ".md")
         for banned in (
             "listOperations",
             "prksDurable",
@@ -73,7 +78,7 @@ class PeopleVueContracts(unittest.TestCase):
             "crypto.randomUUID",
         ):
             self.assertNotIn(banned, combined, banned)
-        intents = (FEATURE / "intents.ts").read_text()
+        intents = with_english((FEATURE / "intents.ts").read_text())
         for wrapper in (
             "savePersonProfileDraft",
             "deletePerson",
@@ -85,14 +90,14 @@ class PeopleVueContracts(unittest.TestCase):
             self.assertIn(wrapper, intents, wrapper)
         self.assertNotIn("prksSavePersonFieldsDurably", intents)
         self.assertNotIn("prksDeletePersonDurably", intents)
-        index = (FEATURE / "PeopleIndexRoute.vue").read_text()
+        index = with_english((FEATURE / "PeopleIndexRoute.vue").read_text())
         self.assertIn('id="prks-people-header-new"', index)
         self.assertIn('id="prks-people-empty-new"', index)
         self.assertIn("No people yet.", index)
         self.assertIn('data-prks-role="offline-unavailable"', index)
         self.assertIn('role="link"', index)
         self.assertIn("@keydown.enter.prevent", index)
-        detail = (FEATURE / "PersonDetailRoute.vue").read_text()
+        detail = with_english((FEATURE / "PersonDetailRoute.vue").read_text())
         self.assertIn('id="pd-first-name"', detail)
         self.assertIn('id="pd-save-btn"', detail)
         self.assertIn('busy-label="Saving…"', detail)
@@ -100,10 +105,10 @@ class PeopleVueContracts(unittest.TestCase):
         self.assertNotIn('busy-label="Deleting…"', detail)
         self.assertNotIn('v-else class="document-view document-view--person"', detail)
         self.assertLess(detail.index('v-if="showForm"'), detail.index("person-profile__works"))
-        self.assertIn("Remove link to ${work.title} (${work.roleType})", detail)
+        self.assertIn("t('Remove link to {{title}} ({{role}})', { title: work.title, role: roleLabel(work.roleType) })", detail)
         people = (FRONTEND / "components" / "people.js").read_text()
         people_delete = people[people.index("async function deletePerson(") : people.index("function prksTogglePersonWorksEdit(")]
-        self.assertIn("busyLabel: 'Deleting…'", people_delete)
+        self.assertIn("busyLabel: prksI18n.t('common.status.deleting')", people_delete)
         self.assertIn("prksConfirmDestructive", people_delete)
         self.assertIn("prksUniquePersonWorks(p).length", people_delete)
         self.assertIn("data-prks-person-cancel", detail)
@@ -118,7 +123,8 @@ class PeopleVueContracts(unittest.TestCase):
         ).read_text()
         self.assertIn("new Event('input'", template)
         self.assertNotIn("PERSON_STANDARD_TEMPLATE_FIELDS", people)
-        sidebar = people[people.index("function renderPersonProfileDetailsSidebarHtml") : people.index("const PRKS_PERSON_PROFILE_FIELDS")]
+        english = with_english(people)
+        sidebar = english[english.index("function renderPersonProfileDetailsSidebarHtml") : english.index("const PRKS_PERSON_PROFILE_FIELDS")]
         self.assertIn("Edit profile", sidebar)
         self.assertIn("Done", sidebar)
         self.assertIn('id="prks-person-view-graph"', sidebar)
@@ -192,7 +198,7 @@ globalThis.prksNavigate = (hash, opts) => { navigated = { hash, tabId: opts && o
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["calls"], 1)
 
@@ -242,7 +248,7 @@ const ctx = {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["writes"], 0)
 
@@ -307,7 +313,7 @@ function moved() {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["writes"], 0)
@@ -346,7 +352,7 @@ const ctx = {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["base"], {"value": "First", "revision": 4})
@@ -400,7 +406,7 @@ const ctx = {
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["writes"], 1)
 
@@ -440,7 +446,7 @@ process.stdout.write(JSON.stringify({ editing: editing.works.map(w => w.subtitle
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertEqual(payload["editing"], ["Author", "Editor"])
@@ -484,7 +490,7 @@ process.stdout.write(JSON.stringify({ painted: painted.length }));
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["painted"], 1)
 
@@ -531,7 +537,7 @@ process.stdout.write(JSON.stringify({ ok: true }));
 """,
             )
         )
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False, timeout=15)
+        proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertTrue(json.loads(proc.stdout)["ok"])
 

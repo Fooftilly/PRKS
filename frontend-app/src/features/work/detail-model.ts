@@ -2,6 +2,7 @@
  * Pure Work-detail presentation facts.
  * HTML helpers and viewer modules stay with the classic runtime.
  */
+import { t } from '../../i18n'
 export type WorkDetailKind = 'pdf' | 'video' | 'empty'
 
 export interface WorkDetailDescription {
@@ -54,7 +55,7 @@ export function describeWorkDetail(
     hasFile,
     pdfViewerActive,
     showHeader: !pdfViewerActive,
-    title: String(work.title || '').trim() || 'Document',
+    title: String(work.title || '').trim() || t('work.surface.untitled'),
     folderTitle,
     folderId,
     peopleCount: peopleCountForWork(rolesForRel, work),

@@ -51,6 +51,7 @@ global.prksPendingPersonDetail = function () { return null; };
 global.prksAlertMessage = async function () {};
 
 require(path.join(rootDir, 'frontend/js/research-links.js'));
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 (0, eval)(fs.readFileSync(path.join(rootDir, 'frontend/js/ui.js'), 'utf8'));
 
 const ask = global.prksConfirmCreateAnotherPerson;

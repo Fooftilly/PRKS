@@ -10,12 +10,14 @@
  * style. The links point to where styles come from. The list is read each
  * time the Export category is shown.
  */
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { MAX_CSL_BYTES, deleteImportedStyle, importStyle } from '../../api/citation-styles'
 import { PrksApiError } from '../../api/http'
 import { importedStyles, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory } from './navigation'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 
 const emit = defineEmits<{
   /** An import or a delete finished, so the style picker may need to read the settings again. */
@@ -25,23 +27,21 @@ const emit = defineEmits<{
 const fileInput = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
 const deleting = ref('')
-const status = ref('')
-const error = ref('')
-const listError = ref('')
-
-const UNREACHABLE = 'PRKS could not be reached. Try again when it is.'
+const status = shallowRef<LiveText>(NO_TEXT)
+const error = shallowRef<LiveText>(NO_TEXT)
+const listError = shallowRef<LiveText>(NO_TEXT)
 
 function messageOf(caught: unknown): string {
   if (caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500) return caught.message
-  return UNREACHABLE
+  return t('settings.export.imported.unreachable')
 }
 
 async function refresh(): Promise<void> {
   try {
     await loadImportedStyles(true)
-    listError.value = ''
+    listError.value = NO_TEXT
   } catch {
-    listError.value = 'The imported styles could not be listed. Try again when PRKS is reachable.'
+    listError.value = () => t('settings.export.imported.listFailed')
   }
 }
 
@@ -63,25 +63,25 @@ async function onFile(event: Event): Promise<void> {
   const file = input?.files?.[0]
   if (input) input.value = ''
   if (!file) return
-  status.value = ''
-  error.value = ''
+  status.value = NO_TEXT
+  error.value = NO_TEXT
   if (file.size > MAX_CSL_BYTES) {
-    error.value = 'The style file is larger than 1 MB.'
+    error.value = () => t('settings.export.imported.tooLarge')
     return
   }
   busy.value = true
   try {
     const text = await utf8Text(file)
     if (text === null) {
-      error.value = 'The style file is not UTF-8 text. Save it as UTF-8 and import it again.'
+      error.value = () => t('settings.export.imported.notUtf8')
       return
     }
     const imported = await importStyle(text)
-    status.value = `Imported “${imported.title}”. Choose it above to use it.`
+    status.value = () => t('settings.export.imported.done', { title: imported.title })
     await refresh()
     emit('changed', null)
   } catch (caught) {
-    error.value = messageOf(caught)
+    error.value = () => messageOf(caught)
   } finally {
     busy.value = false
   }
@@ -91,23 +91,23 @@ async function confirmDelete(title: string): Promise<boolean> {
   const confirm = window.prksConfirmDestructive
   if (typeof confirm !== 'function') return false
   return confirm({
-    title: 'Delete citation style?',
-    message: `“${title}” is removed from this library. Files that use it, and the library default if it is this style, are cited in the default style instead.`,
-    confirmLabel: 'Delete style',
+    title: t('settings.export.imported.confirmTitle'),
+    message: t('settings.export.imported.confirmMessage', { title }),
+    confirmLabel: t('settings.export.imported.confirmLabel'),
   })
 }
 
 async function remove(id: string, title: string): Promise<void> {
   if (deleting.value || !(await confirmDelete(title))) return
-  status.value = ''
-  error.value = ''
+  status.value = NO_TEXT
+  error.value = NO_TEXT
   deleting.value = id
   try {
     await deleteImportedStyle(id)
   } catch (caught) {
     // Already gone is what the delete wanted.
     if (!(caught instanceof PrksApiError && caught.status === 404)) {
-      error.value = messageOf(caught)
+      error.value = () => messageOf(caught)
       deleting.value = ''
       return
     }
@@ -125,14 +125,15 @@ watch(settingsActiveCategory, (category) => {
 
 <template>
   <div class="prks-imported-styles" data-prks-role="imported-citation-styles">
-    <p class="prks-settings-hint">
-      Add a style PRKS does not ship from its .csl file. Find one in the
-      <a href="https://www.zotero.org/styles" target="_blank" rel="noopener noreferrer">Zotero Style Repository</a>,
-      or make or adjust one in the
-      <a href="https://editor.citationstyles.org/visualEditor/" target="_blank" rel="noopener noreferrer">CSL visual editor</a>.
-      Dependent styles, which only point to another style, cannot be imported: import the style they name.
-    </p>
-    <div v-if="importedStyles.length" class="prks-imported-styles__list" role="list" aria-label="Imported citation styles">
+    <I18nText tag="p" class="prks-settings-hint" keypath="settings.export.imported.hint">
+      <template #repository>
+        <a href="https://www.zotero.org/styles" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.repository') }}</a>
+      </template>
+      <template #editor>
+        <a href="https://editor.citationstyles.org/visualEditor/" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.editor') }}</a>
+      </template>
+    </I18nText>
+    <div v-if="importedStyles.length" class="prks-imported-styles__list" role="list" :aria-label="t('settings.export.imported.list')">
       <div v-for="style in importedStyles" :key="style.id" class="prks-setting-row" role="listitem" :data-prks-style-id="style.id">
         <div class="prks-setting-row__text">
           <span class="prks-setting-row__label">{{ style.label }}</span>
@@ -142,12 +143,12 @@ watch(settingsActiveCategory, (category) => {
           variant="quiet-danger"
           :disabled="deleting !== ''"
           :aria-busy="deleting === style.id ? 'true' : undefined"
-          :aria-label="`Delete ${style.label}`"
+          :aria-label="t('settings.export.imported.deleteNamed', { name: style.label })"
           @click="remove(style.id, style.label)"
-        >{{ deleting === style.id ? 'Deleting…' : 'Delete' }}</PrksButton>
+        >{{ t(deleting === style.id ? 'settings.export.imported.deleting' : 'settings.export.imported.delete') }}</PrksButton>
       </div>
     </div>
-    <label for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">Citation style file</label>
+    <label for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">{{ t('settings.export.imported.fileLabel') }}</label>
     <input
       id="prks-import-citation-style-file"
       ref="fileInput"
@@ -164,9 +165,9 @@ watch(settingsActiveCategory, (category) => {
       :disabled="busy"
       :aria-busy="busy ? 'true' : undefined"
       @click="choose"
-    >{{ busy ? 'Importing…' : 'Import .csl style…' }}</PrksButton>
-    <p v-if="status" class="prks-settings-hint" role="status">{{ status }}</p>
-    <p v-if="error" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error }}</p>
-    <p v-if="listError" class="prks-settings-hint prks-inline-message--error" role="alert">{{ listError }}</p>
+    >{{ t(busy ? 'settings.export.imported.importing' : 'settings.export.imported.import') }}</PrksButton>
+    <p v-if="status()" class="prks-settings-hint" role="status">{{ status() }}</p>
+    <p v-if="error()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error() }}</p>
+    <p v-if="listError()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ listError() }}</p>
   </div>
 </template>

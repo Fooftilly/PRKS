@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
+import { roleLabel } from '../../domain/labels'
 import { computed, inject, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -164,7 +167,7 @@ async function onSave(): Promise<void> {
   const identity = viewIdentity()
   if (!current || !identity || !intents) return
   if (!draft.value.last_name.trim()) {
-    status.value = 'Last name is required.'
+    status.value = t('people.detail.lastNameRequired')
     return
   }
   const draftSnapshot = { ...draft.value }
@@ -239,13 +242,13 @@ useWorkCardCollection(worksHost, {
   <div ref="rootEl" data-prks-person-detail-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Person not available offline</h2>
+        <h2 class="prks-page-title">{{ t('people.detail.unavailable') }}</h2>
       </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">This item is not available offline.</PrksInlineMessage>
+      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
     </template>
     <template v-else-if="notFound">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Person not found</h2>
+        <h2 class="prks-page-title">{{ t('people.detail.notFound') }}</h2>
       </div>
     </template>
     <template v-else-if="person">
@@ -254,94 +257,94 @@ useWorkCardCollection(worksHost, {
       </div>
       <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id">
         <div class="card-heading-row card-heading-row--wrap">
-          <h3>Edit profile</h3>
+          <h3>{{ t('people.detail.editProfile') }}</h3>
         </div>
         <div class="form-pane person-edit-form">
           <section class="person-edit-section" aria-labelledby="person-edit-identity-heading">
-            <h4 id="person-edit-identity-heading">Identity</h4>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="First name" for-id="pd-first-name">
+            <h4 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h4>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.firstName')" for-id="pd-first-name">
               <input id="pd-first-name" v-model="draft.first_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="Last name" for-id="pd-last-name">
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.lastName')" for-id="pd-last-name">
               <input id="pd-last-name" v-model="draft.last_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="Aliases" for-id="pd-aliases">
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.aliases')" for-id="pd-aliases">
               <input id="pd-aliases" v-model="draft.aliases" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-biography-heading">
-            <h4 id="person-edit-biography-heading">Biography</h4>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="About / expertise" for-id="pd-about">
+            <h4 id="person-edit-biography-heading">{{ t('people.detail.biography') }}</h4>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.about')" for-id="pd-about">
               <textarea id="pd-about" v-model="draft.about" class="textarea-sm" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-dates-heading">
-            <h4 id="person-edit-dates-heading">Dates</h4>
+            <h4 id="person-edit-dates-heading">{{ t('people.detail.dates') }}</h4>
             <div class="form-grid-2 form-grid-2--compact">
-              <PrksField v-slot="{ labelledBy, describedBy }" label="Birth date" for-id="pd-birth-date">
-                <input id="pd-birth-date" v-model="draft.birth_date" type="text" placeholder="dd/mm/yyyy or yyyy" autocomplete="off"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.birthDate')" for-id="pd-birth-date">
+                <input id="pd-birth-date" v-model="draft.birth_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
               </PrksField>
-              <PrksField v-slot="{ labelledBy, describedBy }" label="Date of death" for-id="pd-death-date">
-                <input id="pd-death-date" v-model="draft.death_date" type="text" placeholder="dd/mm/yyyy or yyyy" autocomplete="off"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.deathDate')" for-id="pd-death-date">
+                <input id="pd-death-date" v-model="draft.death_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
               </PrksField>
             </div>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-portrait-heading">
-            <h4 id="person-edit-portrait-heading">Portrait</h4>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="Portrait image URL" for-id="pd-image-url">
+            <h4 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h4>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
               <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-references-heading">
-            <h4 id="person-edit-references-heading">References</h4>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="Wikipedia" for-id="pd-link-wikipedia">
+            <h4 id="person-edit-references-heading">{{ t('people.detail.references') }}</h4>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.wikipedia')" for-id="pd-link-wikipedia">
               <input id="pd-link-wikipedia" v-model="draft.link_wikipedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="Stanford Encyclopedia of Philosophy" for-id="pd-link-stanford">
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.sep')" for-id="pd-link-stanford">
               <input id="pd-link-stanford" v-model="draft.link_stanford_encyclopedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="Internet Encyclopedia of Philosophy" for-id="pd-link-iep">
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.iep')" for-id="pd-link-iep">
               <input id="pd-link-iep" v-model="draft.link_iep" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" label="Other links" for-id="pd-links-other">
-              <textarea id="pd-links-other" v-model="draft.links_other" class="textarea-sm" placeholder="One URL per line, or [Title](https://...)" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.otherLinks')" for-id="pd-links-other">
+              <textarea id="pd-links-other" v-model="draft.links_other" class="textarea-sm" :placeholder="t('people.detail.otherLinksPlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-groups-heading">
-            <h4 id="person-edit-groups-heading">Groups</h4>
+            <h4 id="person-edit-groups-heading">{{ t('people.detail.groups') }}</h4>
             <fieldset class="person-groups-fieldset">
-              <legend class="sr-only">Groups</legend>
-              <p class="meta-row">
-                Search for a group, pick from the list, or type a new name and <strong>Add</strong> to create a
-                top-level group. Names are unique. <a href="#/people/groups">Browse groups</a>.
-              </p>
+              <legend class="sr-only">{{ t('people.detail.groups') }}</legend>
+              <I18nText tag="p" class="meta-row" keypath="people.detail.groupsHelp">
+                <template #add><strong>{{ t('people.detail.groupsAdd') }}</strong></template>
+                <template #browse><a href="#/people/groups">{{ t('people.detail.browseGroups') }}</a></template>
+              </I18nText>
               <div id="pd-group-chips" class="tag-cloud person-groups-fieldset__chips"></div>
-              <label for="pd-group-search">Add group</label>
+              <label for="pd-group-search">{{ t('people.detail.addGroup') }}</label>
               <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
                 <div class="tag-add-shell__field">
-                  <input id="pd-group-search" class="tag-add-shell__input" type="text" placeholder="Search or type new group name…" autocomplete="off" aria-label="Search group to add" />
+                  <input id="pd-group-search" class="tag-add-shell__input" type="text" :placeholder="t('people.detail.groupSearch')" autocomplete="off" :aria-label="t('people.detail.groupSearchLabel')" />
                 </div>
                 <input id="pd-group-pick-id" type="hidden" value="" />
                 <div id="pd-group-results" class="combobox-results combobox-results--tag-panel hidden"></div>
               </div>
               <PrksButton id="pd-group-add-btn" variant="primary" class="person-groups-fieldset__action">
-                Add group
+                {{ t('people.detail.addGroup') }}
               </PrksButton>
             </fieldset>
           </section>
         </div>
         <PrksInlineMessage v-if="status" tone="error" data-prks-role="person-save-status">{{ status }}</PrksInlineMessage>
         <div class="form-actions prks-form-actions--split person-edit-footer">
-          <PrksButton data-prks-person-cancel @click="onCancel">Cancel</PrksButton>
+          <PrksButton data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
           <PrksButton
             id="pd-save-btn"
             variant="primary"
             :busy="actionBusy('save')"
             :disabled="actionBlocked('save')"
-            busy-label="Saving…"
+            :busy-label="t('common.status.saving')"
             @click="onSave"
           >
-            Save profile
+            {{ t('people.detail.saveProfile') }}
           </PrksButton>
         </div>
       </div>
@@ -357,7 +360,7 @@ useWorkCardCollection(worksHost, {
               <div class="person-profile__summary">
                 <p v-if="person.lifespan" class="person-profile__lifespan">{{ person.lifespan }}</p>
                 <div v-if="person.aliases.length" class="person-profile__aliases">
-                  <span class="person-card-label">Also known as</span>
+                  <span class="person-card-label">{{ t('people.detail.alsoKnownAs') }}</span>
                   <span class="person-profile__alias-list">
                     <span v-for="alias in person.aliases" :key="alias" class="person-profile__alias-tag">{{ alias }}</span>
                   </span>
@@ -373,11 +376,11 @@ useWorkCardCollection(worksHost, {
                 </p>
               </div>
               <section v-if="person.about" class="person-profile__about" aria-labelledby="person-profile-about-heading">
-                <h3 id="person-profile-about-heading">About</h3>
+                <h3 id="person-profile-about-heading">{{ t('people.detail.aboutHeading') }}</h3>
                 <p class="person-profile__about-text">{{ person.about }}</p>
               </section>
               <div v-if="person.links.length" class="person-external-links">
-                <h4>References</h4>
+                <h4>{{ t('people.detail.references') }}</h4>
                 <ul class="person-link-list">
                   <li v-for="link in person.links" :key="link.href">
                     <a :href="link.href" target="_blank" rel="noopener noreferrer">
@@ -395,7 +398,7 @@ useWorkCardCollection(worksHost, {
             aria-labelledby="person-profile-works-heading"
           >
             <div class="person-profile__works-head">
-              <h2 id="person-profile-works-heading" class="person-profile__works-title">Linked files</h2>
+              <h2 id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
               <span class="person-profile__works-count">{{ person.works.length }}</span>
               <PrksButton
                 v-if="person.works.length || projection.worksEditing"
@@ -404,10 +407,10 @@ useWorkCardCollection(worksHost, {
                 :data-prks-role="projection.worksEditing ? undefined : 'person-mutation-control'"
                 @click="onToggleWorks"
               >
-                {{ projection.worksEditing ? 'Done' : 'Edit relationships' }}
+                {{ projection.worksEditing ? t('common.action.done') : t('people.detail.editRelationships') }}
               </PrksButton>
             </div>
-            <PrksInlineMessage v-if="!person.works.length">This person is not linked to any files.</PrksInlineMessage>
+            <PrksInlineMessage v-if="!person.works.length">{{ t('people.detail.noWorks') }}</PrksInlineMessage>
             <div
               v-if="person.works.length"
               ref="worksHost"
@@ -428,10 +431,10 @@ useWorkCardCollection(worksHost, {
                   size="sm"
                   class="person-profile__card-unlink"
                   data-prks-role="person-mutation-control"
-                  :aria-label="`Remove link to ${work.title} (${work.roleType})`"
+                  :aria-label="t('people.detail.unlink', { title: work.title, role: roleLabel(work.roleType) })"
                   :busy="actionBusy(`unlink:${work.id}:${work.roleType}`)"
                   :disabled="actionBlocked(`unlink:${work.id}:${work.roleType}`)"
-                  busy-label="Removing…"
+                  :busy-label="t('common.status.removing')"
                   @click="onUnlink(work.id, work.roleType, work.orderIndex, work.title)"
                 >
                   ×

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
 import { recentOpenedSubtitle, type RecentProjection } from './projection'
@@ -53,7 +54,7 @@ watch(
       <div class="page-header__title-row">
         <h2 class="prks-page-title">
           <span style="display: contents" v-html="headerIcon"></span>
-          Recently Opened
+          {{ t('recent.title') }}
         </h2>
         <div ref="modeHost" data-prks-recent-mode-host style="display: contents"></div>
       </div>
@@ -65,7 +66,7 @@ watch(
         :work="work"
         :options="workCardThumbOptions(offlineCached, { subtitle: recentOpenedSubtitle(work.last_opened_at) })"
       />
-      <p v-if="!rows.length" class="prks-inline-message">No recently opened documents found.</p>
+      <p v-if="!rows.length" class="prks-inline-message">{{ t('recent.empty') }}</p>
     </div>
   </div>
 </template>

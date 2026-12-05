@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 export interface GroupDraft {
   name: string
   parentId: string
@@ -61,7 +62,7 @@ export function createGroupSaveGate() {
         })
       } catch (error) {
         if (!isLiveOpening()) return
-        await deps.alert(deps.failureMessage(error), 'Could not save')
+        await deps.alert(deps.failureMessage(error), t('common.dialogTitle.couldNotSave'))
         return
       } finally {
         if (inFlight === saveToken) {

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { computed, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -41,7 +43,9 @@ const summary = computed(() => {
   if (!file) return ''
   const count = file.preview.entries.length
   const failed = file.preview.errors.length
-  return `${file.filename}: ${count} ${count === 1 ? 'entry' : 'entries'}${failed ? `, ${failed} not readable` : ''}.`
+  return failed
+    ? t('processing.citation.summaryFailed', { file: file.filename, count, failed })
+    : t('processing.citation.summary', { file: file.filename, count })
 })
 
 const importable = computed(() => loaded.value?.preview.entries.filter((entry) => !blocked(entry)) ?? [])
@@ -95,16 +99,16 @@ async function picked(event: Event): Promise<void> {
   try {
     const text = await readUtf8(file)
     if (text === null) {
-      error.value = `${file.name} is not UTF-8 text. Save it as UTF-8 and choose it again. Nothing was imported.`
+      error.value = t('processing.citation.notUtf8', { file: file.name })
       return
     }
     const format = importFormat(file.name)
     const preview = await previewImport(format, text)
     loaded.value = { filename: file.name, format, text, preview }
     chosen.value = new Set(preview.entries.filter((entry) => !blocked(entry)).map((entry) => entry.number))
-    if (!preview.entries.length && !preview.errors.length) error.value = `${file.name} holds no entries.`
+    if (!preview.entries.length && !preview.errors.length) error.value = t('processing.citation.noEntries', { file: file.name })
   } catch (caught) {
-    error.value = message(caught, 'Reading the file needs a connection to PRKS. Nothing was imported.')
+    error.value = message(caught, t('processing.citation.needsConnection'))
   } finally {
     busy.value = ''
   }
@@ -136,13 +140,13 @@ async function runImport(): Promise<void> {
     if (refused(caught)) {
       // A refused retry proves the first request failed only when the refusal came after the key lookup.
       if (attempt !== unconfirmed.value || caught.code === 'IMPORT_DUPLICATE') unconfirmed.value = null
-      error.value = caught.message || 'PRKS refused the import. Nothing was imported.'
+      error.value = caught.message || t('processing.citation.refused')
       if (caught.code === 'IMPORT_DUPLICATE' && Array.isArray(caught.detail)) {
         markConflicts(caught.detail as ImportConflict[])
       }
     } else {
       unconfirmed.value = attempt
-      error.value = 'PRKS did not confirm the import. Try again: PRKS imports these entries only once.'
+      error.value = t('processing.citation.unconfirmed')
     }
   } finally {
     busy.value = ''
@@ -158,6 +162,15 @@ function close(): void {
   unconfirmed.value = null
 }
 
+function failureText(failure: ImportPreview['errors'][number]): string {
+  const { message } = failure
+  const line = String(failure.line)
+  if (failure.number == null) return t('processing.citation.failureLine', { line, message })
+  const number = String(failure.number)
+  if (failure.key) return t('processing.citation.failureEntryKey', { number, key: failure.key, line, message })
+  return t('processing.citation.failureEntry', { number, line, message })
+}
+
 function byline(entry: ImportEntry): string {
   const fields = entry.fields
   return [fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher]
@@ -168,43 +181,43 @@ function byline(entry: ImportEntry): string {
 <template>
   <section class="prks-citation-import" aria-labelledby="prks-citation-import-heading" data-citation-import>
     <div class="prks-citation-import__head">
-      <h3 id="prks-citation-import-heading" class="prks-citation-import__title">Citation files</h3>
+      <h3 id="prks-citation-import-heading" class="prks-citation-import__title">{{ t('processing.citation.title') }}</h3>
       <PrksButton
         variant="secondary"
         :busy="busy === 'reading'"
-        busy-label="Reading…"
+        :busy-label="t('processing.citation.reading')"
         :disabled="busy === 'importing' || unconfirmed !== null"
         data-citation-import-choose
         @click="pick"
-      >Import .bib or .ris</PrksButton>
+      >{{ t('processing.citation.choose') }}</PrksButton>
       <input
         ref="picker"
         class="hidden"
         type="file"
         accept=".bib,.bibtex,.ris,text/plain,application/x-bibtex,application/x-research-info-systems"
         data-citation-import-picker
-        aria-label="Choose a BibTeX or RIS file to import"
+        :aria-label="t('processing.citation.pickerLabel')"
         @change="picked"
       >
     </div>
-    <p class="meta-row">Each entry becomes a Work with no PDF, in Uncategorized. You see every entry first and choose which to import.</p>
+    <p class="meta-row">{{ t('processing.citation.help') }}</p>
     <PrksInlineMessage v-if="error" tone="error" status data-citation-import-error>{{ error }}</PrksInlineMessage>
     <ul v-if="created.length" class="prks-citation-import__created" data-citation-import-created aria-live="polite">
-      <li v-for="work in created" :key="work.workId" class="meta-row">
-        Imported <a :href="`#/works/${encodeURIComponent(work.workId)}`">{{ work.title || 'a Work' }}</a>.
-      </li>
+      <I18nText v-for="work in created" :key="work.workId" tag="li" class="meta-row" keypath="processing.citation.imported">
+        <template #work><a :href="`#/works/${encodeURIComponent(work.workId)}`">{{ work.title || t('processing.citation.aWork') }}</a></template>
+      </I18nText>
     </ul>
     <div
       v-if="loaded"
       class="prks-citation-import__review"
       role="group"
-      :aria-label="`Entries in ${loaded.filename}`"
+      :aria-label="t('processing.citation.entriesIn', { file: loaded.filename })"
       data-citation-import-review
     >
       <p class="meta-row" data-citation-import-summary>{{ summary }}</p>
       <ul v-if="loaded.preview.errors.length" class="prks-citation-import__errors" data-citation-import-failures>
         <li v-for="failure in loaded.preview.errors" :key="`${failure.number}-${failure.line}`" class="meta-row meta-row--error">
-          <template v-if="failure.number != null">Entry {{ failure.number }}<template v-if="failure.key"> ({{ failure.key }})</template>, </template>line {{ failure.line }}: {{ failure.message }}
+          {{ failureText(failure) }}
         </li>
       </ul>
       <label v-if="importable.length > 1" class="meta-row">
@@ -215,7 +228,7 @@ function byline(entry: ImportEntry): string {
           data-citation-import-all
           @change="chooseAll(($event.target as HTMLInputElement).checked)"
         >
-        Choose all that can be imported
+        {{ t('processing.citation.chooseAll') }}
       </label>
       <ul class="prks-citation-import__entries">
         <li
@@ -234,22 +247,21 @@ function byline(entry: ImportEntry): string {
             <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
           </label>
           <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
-          <span v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate>
-            Already in this Library (same {{ entry.duplicate.identifier.toUpperCase() }}):
-            <a :href="`#/works/${encodeURIComponent(entry.duplicate.work_id)}`">{{ entry.duplicate.title || 'a Work' }}</a>
-          </span>
+          <I18nText v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate keypath="processing.citation.duplicate">
+            <template #identifier>{{ entry.duplicate.identifier.toUpperCase() }}</template>
+            <template #work><a :href="`#/works/${encodeURIComponent(entry.duplicate.work_id)}`">{{ entry.duplicate.title || t('processing.citation.aWork') }}</a></template>
+          </I18nText>
           <span v-else-if="entry.duplicate_of_entry != null" class="meta-row" data-citation-import-duplicate>
-            Same DOI or ISBN as entry {{ entry.duplicate_of_entry }}.
+            {{ t('processing.citation.sameAsEntry', { number: entry.duplicate_of_entry }) }}
           </span>
-          <span v-else-if="conflicts.get(entry.number)?.workId" class="meta-row" data-citation-import-duplicate>
-            Now in this Library:
-            <a :href="`#/works/${encodeURIComponent(conflicts.get(entry.number)?.workId ?? '')}`">a Work with the same DOI or ISBN</a>
-          </span>
+          <I18nText v-else-if="conflicts.get(entry.number)?.workId" class="meta-row" data-citation-import-duplicate keypath="processing.citation.nowInLibrary">
+            <template #work><a :href="`#/works/${encodeURIComponent(conflicts.get(entry.number)?.workId ?? '')}`">{{ t('processing.citation.sameIdentifierWork') }}</a></template>
+          </I18nText>
           <span v-else-if="conflicts.get(entry.number)?.entry != null" class="meta-row" data-citation-import-duplicate>
-            Same DOI or ISBN as entry {{ conflicts.get(entry.number)?.entry }}.
+            {{ t('processing.citation.sameAsEntry', { number: conflicts.get(entry.number)?.entry ?? '' }) }}
           </span>
           <span v-if="entry.skipped.length" class="meta-row prks-citation-import__skipped">
-            Not imported: {{ entry.skipped.join(', ') }}
+            {{ t('processing.citation.notImported', { fields: entry.skipped.join(', ') }) }}
           </span>
         </li>
       </ul>
@@ -258,14 +270,14 @@ function byline(entry: ImportEntry): string {
           variant="primary"
           :disabled="!chosen.size || busy === 'reading'"
           :busy="busy === 'importing'"
-          busy-label="Importing…"
+          :busy-label="t('processing.citation.importing')"
           data-citation-import-run
           @click="runImport"
         >
-          <template v-if="unconfirmed">Try the import again</template>
-          <template v-else>Import {{ chosen.size }} {{ chosen.size === 1 ? 'entry' : 'entries' }}</template>
+          <template v-if="unconfirmed">{{ t('processing.citation.retry') }}</template>
+          <template v-else>{{ t('processing.citation.import', { count: chosen.size }) }}</template>
         </PrksButton>
-        <PrksButton :disabled="busy === 'importing'" data-citation-import-discard @click="close">Discard</PrksButton>
+        <PrksButton :disabled="busy === 'importing'" data-citation-import-discard @click="close">{{ t('processing.citation.discard') }}</PrksButton>
       </div>
     </div>
   </section>

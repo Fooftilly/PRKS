@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -46,8 +47,6 @@ const {
   titleIconHost,
   searchInput,
 })
-
-const scopeLabel = computed(() => kindUi.value.plural)
 const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 
 /** Header keeps both creates. An empty state exposes one. */
@@ -106,10 +105,10 @@ function onCreate(kind: ArgumentKind): void {
   <div ref="rootEl" data-prks-arguments-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Arguments &amp; Stances not available offline</h2>
+        <h2 class="prks-page-title">{{ t('arguments.index.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This list has not been cached on this device.
+        {{ t('common.offline.listNotCached') }}
       </PrksInlineMessage>
     </template>
     <template v-else>
@@ -117,7 +116,7 @@ function onCreate(kind: ArgumentKind): void {
         <div class="page-header__title-row">
           <h2 class="prks-page-title">
             <span ref="titleIconHost" aria-hidden="true"></span>
-            Arguments &amp; Stances
+            {{ t('arguments.index.title') }}
           </h2>
           <div class="page-header__actions">
             <PrksButton
@@ -125,20 +124,20 @@ function onCreate(kind: ArgumentKind): void {
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('create:argument')"
               :disabled="actionBlocked('create:argument')"
-              busy-label="Creating…"
+              :busy-label="t('common.status.creating')"
               @click="onCreate('argument')"
             >
-              New Argument
+              {{ t('arguments.index.newArgument') }}
             </PrksButton>
             <PrksButton
               id="prks-stance-new"
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('create:stance')"
               :disabled="actionBlocked('create:stance')"
-              busy-label="Creating…"
+              :busy-label="t('common.status.creating')"
               @click="onCreate('stance')"
             >
-              New Stance
+              {{ t('arguments.index.newStance') }}
             </PrksButton>
           </div>
         </div>
@@ -148,7 +147,7 @@ function onCreate(kind: ArgumentKind): void {
         class="prks-tabs"
         role="tablist"
         aria-orientation="horizontal"
-        aria-label="Argument kind"
+        :aria-label="t('arguments.index.kindTabs')"
         @keydown="onTabKeydown"
       >
         <button
@@ -163,7 +162,7 @@ function onCreate(kind: ArgumentKind): void {
           data-arg-filter="all"
           @click="onFilter('all')"
         >
-          All
+          {{ t('common.filterAll') }}
         </button>
         <button
           :id="kindTabId('argument')"
@@ -177,7 +176,7 @@ function onCreate(kind: ArgumentKind): void {
           data-arg-filter="argument"
           @click="onFilter('argument')"
         >
-          Arguments
+          {{ t('arguments.index.tabArguments') }}
         </button>
         <button
           :id="kindTabId('stance')"
@@ -191,7 +190,7 @@ function onCreate(kind: ArgumentKind): void {
           data-arg-filter="stance"
           @click="onFilter('stance')"
         >
-          Stances
+          {{ t('arguments.index.tabStances') }}
         </button>
       </div>
       <div v-if="showToolbar" class="prks-toolbar prks-research-index__toolbar">
@@ -202,8 +201,8 @@ function onCreate(kind: ArgumentKind): void {
           type="search"
           class="prks-input"
           autocomplete="off"
-          placeholder="Search arguments and stances…"
-          aria-label="Search arguments and stances…"
+          :placeholder="t('arguments.index.search')"
+          :aria-label="t('arguments.index.search')"
         >
       </div>
       <div
@@ -230,10 +229,10 @@ function onCreate(kind: ArgumentKind): void {
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('create:argument')"
               :disabled="actionBlocked('create:argument')"
-              busy-label="Creating…"
+              :busy-label="t('common.status.creating')"
               @click="onCreate('argument')"
             >
-              New Argument
+              {{ t('arguments.index.newArgument') }}
             </PrksButton>
             <PrksButton
               v-else
@@ -241,18 +240,18 @@ function onCreate(kind: ArgumentKind): void {
               :data-prks-role="MUTATION_ROLE"
               :busy="actionBusy('create:stance')"
               :disabled="actionBlocked('create:stance')"
-              busy-label="Creating…"
+              :busy-label="t('common.status.creating')"
               @click="onCreate('stance')"
             >
-              New Stance
+              {{ t('arguments.index.newStance') }}
             </PrksButton>
           </p>
         </div>
         <div v-else-if="showSearchEmpty" class="prks-research-index__empty">
-          <p class="meta-row">No {{ scopeLabel }} match “{{ normalizedQuery }}”.</p>
+          <p class="meta-row">{{ kindUi.noMatch(normalizedQuery) }}</p>
           <p>
             <PrksButton variant="ghost" size="sm" data-research-search-clear @click="clearSearch">
-              Clear search
+              {{ t('common.clearSearch') }}
             </PrksButton>
           </p>
         </div>

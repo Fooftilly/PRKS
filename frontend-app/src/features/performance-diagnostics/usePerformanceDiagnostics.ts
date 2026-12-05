@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
@@ -10,8 +11,8 @@ import { prksQueryKeys } from '../../query/keys'
 import { performanceDiagnosticsEnabled } from './activation'
 import { readClientRequestSnapshot, resetClientRequestCoordinator, type ClientRequestSnapshot } from './client-snapshot'
 
-const LOAD_ERROR = 'Could not load performance diagnostics.'
-const RESET_ERROR = 'Could not reset measurements.'
+const LOAD_ERROR = (): string => t('performance.loadError')
+const RESET_ERROR = (): string => t('performance.resetError')
 
 /**
  * Server snapshot is TanStack Query state (stale until Refresh or Reset).
@@ -43,7 +44,7 @@ export function usePerformanceDiagnostics() {
 
   watch(query.error, (error) => {
     if (!error || isAbortError(error)) return
-    statusText.value = performanceDiagnosticsErrorMessage(error, LOAD_ERROR)
+    statusText.value = performanceDiagnosticsErrorMessage(error, LOAD_ERROR())
   })
 
   async function reloadFromServer(): Promise<void> {
@@ -71,12 +72,12 @@ export function usePerformanceDiagnostics() {
     try {
       await reloadFromServer()
     } catch (error) {
-      applyLoadError(error, LOAD_ERROR)
+      applyLoadError(error, LOAD_ERROR())
       return
     } finally {
       refreshLocked.value = false
     }
-    if (query.isError.value) applyLoadError(query.error.value, LOAD_ERROR)
+    if (query.isError.value) applyLoadError(query.error.value, LOAD_ERROR())
   }
 
   async function resetMeasurements(): Promise<void> {
@@ -86,16 +87,16 @@ export function usePerformanceDiagnostics() {
     try {
       await resetMutation.mutateAsync()
     } catch (error) {
-      applyLoadError(error, RESET_ERROR)
+      applyLoadError(error, RESET_ERROR())
       return
     } finally {
       resetLocked.value = false
     }
     if (query.isError.value) {
-      applyLoadError(query.error.value, RESET_ERROR)
+      applyLoadError(query.error.value, RESET_ERROR())
       return
     }
-    statusText.value = 'Measurements reset.'
+    statusText.value = t('performance.wasReset')
   }
 
   const isRefreshPending = computed(() => refreshLocked.value)

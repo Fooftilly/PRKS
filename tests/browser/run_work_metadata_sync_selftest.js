@@ -19,6 +19,7 @@ require('../../frontend/js/sync-runtime.js');
 /* The REAL credit helper, not a restatement of it: the shipped `PrksWorkCard`
  * module, loaded through Node's TypeScript stripping. Re-implementing the
  * precedence rule here would prove only that the test and the test agree. */
+require('./lib/app_modules.js');
 const { workCardCreditText: creditLine } = require('../../frontend-app/src/components/work-card.ts');
 
 /* The shipped thumbnail URL helper. `work-cards.js` is browser script code,
@@ -2217,7 +2218,7 @@ async function abstracts() {
     // (Abstract adds the Research Notes redirect; Author does not).
     assert.match(
         globalThis.prksWorkFieldLimitError('abstract', 'x'.repeat(limit + 1)),
-        /^Abstract is too long to save \(1025 KB of 1024 KB allowed\)\. Shorten it, or keep long material in Research Notes\.$/);
+        /^Abstract is too long to save \(1,025 KB of 1,024 KB allowed\)\. Shorten it, or keep long material in Research Notes\.$/);
     const multibyte = '\u65e5'.repeat(Math.floor(limit / 3) + 10);
     assert(multibyte.length < limit, 'under the limit by character count');
     assert(globalThis.prksWorkFieldUtf8Bytes(multibyte) > limit, '...but over it in bytes');
@@ -2245,7 +2246,7 @@ async function abstracts() {
         assert.deepEqual(await refuseStore.listOperations(), [],
             'nothing durable was enqueued');
         assert.match(harness.status.textContent,
-            /^Abstract is too long to save \(1025 KB of 1024 KB allowed\)\. Shorten it, or keep long material in Research Notes\.$/,
+            /^Abstract is too long to save \(1,025 KB of 1,024 KB allowed\)\. Shorten it, or keep long material in Research Notes\.$/,
             'the refusal is painted into the bib sync status');
         assert.equal(harness.inputs.abstract.value, oversize, 'the draft stays on screen');
         assert.equal(harness.inputs.abstract.value.length, limit + 1);

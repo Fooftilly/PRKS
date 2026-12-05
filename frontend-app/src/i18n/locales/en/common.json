@@ -1,0 +1,96 @@
+{
+  "workStatus": {
+    "notStarted": "Not Started",
+    "planned": "Planned",
+    "inProgress": "In Progress",
+    "completed": "Completed",
+    "paused": "Paused"
+  },
+  "fileSize": {
+    "bytes": "{{size}} B",
+    "kilobytes": "{{size}} KB",
+    "megabytes": "{{size}} MB",
+    "gigabytes": "{{size}} GB",
+    "terabytes": "{{size}} TB",
+    "petabytes": "{{size}} PB"
+  },
+  "action": {
+    "close": "Close",
+    "back": "Back",
+    "cancel": "Cancel",
+    "remove": "Remove",
+    "done": "Done",
+    "edit": "Edit",
+    "delete": "Delete",
+    "save": "Save",
+    "import": "Import",
+    "refresh": "Refresh",
+    "loadMore": "Load more",
+    "rename": "Rename",
+    "viewGraph": "View in graph",
+    "archive": "Archive",
+    "restore": "Restore",
+    "duplicate": "Duplicate",
+    "update": "Update",
+    "retry": "Retry"
+  },
+  "status": {
+    "loading": "Loading…",
+    "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "saving": "Saving…",
+    "editing": "Editing…",
+    "creating": "Creating…",
+    "deleting": "Deleting…",
+    "adding": "Adding…",
+    "choosing": "Choosing…",
+    "working": "Working…",
+    "uploading": "Uploading…",
+    "removing": "Removing…"
+  },
+  "dialogTitle": {
+    "error": "Error",
+    "couldNotSave": "Could not save",
+    "validation": "Validation",
+    "notice": "Notice"
+  },
+  "field": {
+    "title": "Title",
+    "name": "Name",
+    "description": "Description",
+    "optional": "Optional",
+    "optionalDescription": "Optional description…"
+  },
+  "role": {
+    "author": "Author",
+    "editor": "Editor",
+    "reviewer": "Reviewer",
+    "mentioned": "Mentioned",
+    "translator": "Translator",
+    "introduction": "Introduction",
+    "foreword": "Foreword",
+    "afterword": "Afterword",
+    "linked": "Linked"
+  },
+  "unnamed": "(Unnamed)",
+  "noResults": "No results found",
+  "countSet": "{{count}} set",
+  "required": "Required",
+  "unnamedPerson": "Unnamed person",
+  "offline": {
+    "itemUnavailable": "This item is not available offline.",
+    "listNotCached": "This list has not been cached on this device."
+  },
+  "clearSearch": "Clear search",
+  "noneYet": "None yet.",
+  "filterAll": "All",
+  "untitled": "Untitled",
+  "kind": {
+    "concept": "Concept",
+    "position": "Position"
+  },
+  "expandAll": "Expand all",
+  "collapseAll": "Collapse all",
+  "addTag": "Add a tag",
+  "noTags": "No tags yet."
+}

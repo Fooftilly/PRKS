@@ -7,6 +7,7 @@ import re
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
 from tests.narrowing import must_search
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,7 +74,8 @@ _AGENTS = os.path.join(_PROJECT_DIR, "AGENTS.md")
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in path else text
 
 
 def _extract_show_inline_combobox_results() -> str:

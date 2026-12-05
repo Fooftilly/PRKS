@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { TagsResume } from './projection'
 
 /** Owning TabContext fields Tag intents need. Not a second route model. */
@@ -35,10 +36,10 @@ export interface TagsIntents {
   merge(sourceId: string, targetId: string): Promise<TagsActionOutcome>
 }
 
-const ADD_FAILURE = 'Could not add alias.'
-const REMOVE_ALIAS_FAILURE = 'Could not remove alias.'
-const MERGE_FAILURE = 'Could not merge tags.'
-const DELETE_FAILURE = 'Could not delete tag.'
+const ADD_FAILURE = (): string => t('aliases.error.add')
+const REMOVE_ALIAS_FAILURE = (): string => t('aliases.error.remove')
+const MERGE_FAILURE = (): string => t('tags.error.merge')
+const DELETE_FAILURE = (): string => t('tags.error.delete')
 
 function quiet(): TagsActionOutcome {
   return { status: 'quiet' }
@@ -65,8 +66,8 @@ export function ownsTags(owner: TagsIntentOwner | null | undefined, generation: 
 
 function deleteMessage(err: unknown): string {
   const fn = window.prksTagVocabularyMessage
-  if (typeof fn === 'function') return fn(err, 'delete this tag')
-  return actionMessage(err, DELETE_FAILURE)
+  if (typeof fn === 'function') return fn(err, 'delete')
+  return actionMessage(err, DELETE_FAILURE())
 }
 
 function dialogResume(options: TagsIntentOptions | undefined, fallback: TagsResume | null): TagsResume | null {
@@ -124,7 +125,7 @@ export function browserTagsIntents(
         if (!outcome || !outcome.ok) return quiet()
       } catch (err) {
         if (!ownsTags(owner, generation)) return quiet()
-        return failure(actionMessage(err, ADD_FAILURE))
+        return failure(actionMessage(err, ADD_FAILURE()))
       }
       return reloadIfCurrent(owner, generation, dialogResume(options, { aliasTagId: tagId }))
     },
@@ -138,7 +139,7 @@ export function browserTagsIntents(
         if (!outcome || !outcome.ok) return quiet()
       } catch (err) {
         if (!ownsTags(owner, generation)) return quiet()
-        return failure(actionMessage(err, REMOVE_ALIAS_FAILURE))
+        return failure(actionMessage(err, REMOVE_ALIAS_FAILURE()))
       }
       return reloadIfCurrent(owner, generation, dialogResume(options, { aliasTagId: tagId }))
     },
@@ -149,10 +150,9 @@ export function browserTagsIntents(
       if (typeof confirm !== 'function') return quiet()
       const label = name || tagId
       const confirmed = await confirm({
-        title: `Delete tag “${label}”?`,
-        message:
-          'Files and folders will no longer have this tag. Alternate names (aliases) for this tag will be removed.',
-        confirmLabel: 'Delete tag',
+        title: t('tags.deleteConfirm.title', { name: label }),
+        message: t('tags.deleteConfirm.message'),
+        confirmLabel: t('tags.deleteTag'),
       })
       if (!confirmed || !ownsTags(owner, generation)) return quiet()
       const remove = window.prksTagsDelete
@@ -175,7 +175,7 @@ export function browserTagsIntents(
         await merge(sourceId, targetId)
       } catch (err) {
         if (!ownsTags(owner, generation)) return quiet()
-        return failure(actionMessage(err, MERGE_FAILURE))
+        return failure(actionMessage(err, MERGE_FAILURE()))
       }
       if (!ownsTags(owner, generation)) return quiet()
       /* A committed merge has superseded its own confirmation dialog.
