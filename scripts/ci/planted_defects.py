@@ -2,7 +2,9 @@
 
 mutmut and Stryker run without a database. Each defect here turns one check
 that only a PostgreSQL test can see into a no-op: authorization, the Library
-scope, Library isolation, the Asset lifecycle, backup and BibTeX export. A
+scope, Library isolation, the Asset lifecycle, backup, BibTeX export, the
+effects one feature's command has on another feature's rows, and the
+pending rule of the consistency check. A
 defect names one file, the exact text to replace (it MUST occur once), the
 replacement and the one test module that SHOULD fail on it (a ``tests.pg``
 module, or the database-free module that owns the rule).
@@ -44,6 +46,16 @@ _WORKS = "backend/domain/works/commands.py"
 _LIFE = "backend/domain/objects/lifecycle.py"
 _BACKUP = "backend/domain/maintenance/backup.py"
 _BIB = "backend/domain/works/bibtex_format.py"
+_NOTES = "backend/domain/works/notes.py"
+_METADATA = "backend/domain/works/metadata.py"
+_PERSONS = "backend/domain/people/persons.py"
+_ROLES = "backend/domain/people/roles.py"
+_PLAYLISTS = "backend/domain/organization/playlists.py"
+_DELETE_CONTRACT = "tests.pg.test_work_delete_contract"
+_INTERACTIONS = "tests.pg.test_work_interactions"
+_QUEUE = "backend/jobs/queue.py"
+_CONSISTENCY = "backend/domain/maintenance/consistency.py"
+_CONSISTENCY_TESTS = "tests.pg.test_library_consistency"
 _NEVER = "if False:"
 _GLOBAL_KEY = "equivalent: the global primary key is first locked by a Library-scoped query"
 _RLS = "equivalent: row-level security keeps the statement in the caller's Library (§9.4)"
@@ -178,6 +190,77 @@ DEFECTS: tuple[Defect, ...] = (
            "            if (ref.size is not None and size != ref.size) or (ref.sha256 is not None and sha256 != ref.sha256):\n",
            f"            {_NEVER}\n",
            "tests.pg.test_backup_export"),
+    # -- cross-feature effects of a Work delete (#1461) --------------------------
+    Defect("delete-search-row-kept", _WORKS,
+           "    search_refresh.drop_work(scope, work_id)\n", "",
+           _DELETE_CONTRACT, high_risk=True),
+    Defect("delete-asset-text-kept", _WORKS,
+           "    search_text.drop_assets(scope, asset_ids)\n", "",
+           _DELETE_CONTRACT),
+    Defect("delete-reindex-not-queued", _WORKS,
+           "    reindex.enqueue(scope, work_id)\n", "",
+           _DELETE_CONTRACT, high_risk=True),
+    Defect("delete-playlist-order-kept", _PLAYLISTS,
+           "    scope.execute(_REMOVE_ITEM_SQL, {\"work_id\": work_id})\n"
+           "    revisions.advance(scope, ORDER_SCOPE_TYPE, current)\n",
+           "    scope.execute(_REMOVE_ITEM_SQL, {\"work_id\": work_id})\n",
+           _DELETE_CONTRACT),
+    # -- derived rows that follow another feature's command (#391) ----------------
+    Defect("note-reindex-not-queued", _NOTES,
+           "        reindex.enqueue(scope, work_id)\n", "",
+           _INTERACTIONS, high_risk=True),
+    Defect("note-search-not-refreshed", _NOTES,
+           "        search_refresh.refresh_work_search(scope, [work_id])\n", "        pass\n",
+           _INTERACTIONS),
+    Defect("title-search-not-refreshed", _METADATA,
+           "            search_refresh.refresh_work_search(scope, [row[\"id\"]])\n", "            pass\n",
+           _INTERACTIONS),
+    Defect("person-rename-search-not-refreshed", _PERSONS,
+           "        search_refresh.refresh_person_works(scope, person_id)\n", "        pass\n",
+           _INTERACTIONS, high_risk=True),
+    Defect("credit-search-not-refreshed", _ROLES,
+           "    search_refresh.refresh_work_search(scope, [role.work_id])\n", "",
+           _INTERACTIONS),
+    # -- the consistency check: a job that corrects nothing makes nothing pending --
+    Defect("consistency-spent-job-pending", _QUEUE,
+           "((j.state = 'queued' AND j.attempts < j.max_attempts)", "((j.state = 'queued')",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-expired-attempt-pending", _QUEUE,
+           "(j.locked_until >= now() OR j.attempts < j.max_attempts)", "(true)",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-ended-scope-pending", _CONSISTENCY,
+           '''kept: LiteralString = "NOT " + _DONE + " ? '" + scope + "'"''', 'kept: LiteralString = "true"',
+           _CONSISTENCY_TESTS),
+    Defect("consistency-passed-cursor-pending", _CONSISTENCY,
+           """walked: LiteralString = "j.payload->>'cursor' IS NULL OR " + entity""",
+           """walked: LiteralString = "true OR " + entity""",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-unindexed-mentions-missed", _CONSISTENCY,
+           ' OR (s.work_id IS NULL AND """ + _MENTIONED + """)', "",
+           _CONSISTENCY_TESTS),
+    # -- reads: an operation's effect is visible ----------------------------------
+    Defect("read-folder-detail-no-works", "backend/domain/organization/folder_commands.py",
+           "for core in queries.works_in_folder(scope, folder_id)]", "for core in ()]",
+           _INTERACTIONS),
+    Defect("read-playlist-detail-no-items", "backend/domain/organization/playlist_commands.py",
+           "for core in queries.works_in_playlist(scope, playlist_id)]", "for core in ()]",
+           _INTERACTIONS),
+    Defect("read-recent-empty", "backend/domain/works/work_commands.py",
+           "cores = library_query(db, ctx, lambda scope: queries.works_by_opened(scope, limit))",
+           "cores = []",
+           _INTERACTIONS),
+    Defect("consistency-live-refold-run-pending", _CONSISTENCY,
+           """(j.state = 'queued' OR j.locked_until < now()) AND j.payload""", "j.payload",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-ended-repair-step-pending", _CONSISTENCY,
+           '''j.kind = %(repair)s AND NOT " + _DONE + " ? '" + step + "')"''', 'j.kind = %(repair)s)"',
+           _CONSISTENCY_TESTS),
+    Defect("repair-missing-step-not-stored", "backend/domain/search/rebuild.py",
+           'end(scope, "missing")', "pass",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-refold-reset-missed", _CONSISTENCY,
+           """' AND (" + _STARTS_AGAIN_REFOLDING + " OR (" + kept + ")))")""", """' AND (" + kept + "))")""",
+           _CONSISTENCY_TESTS),
     # -- BibTeX export -----------------------------------------------------------
     Defect("bib-verbatim-space", _BIB,
            '_VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\\\\s]")',

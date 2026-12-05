@@ -533,6 +533,7 @@ def start_process(
     lease: SharedFileLock,
     testing: bool,
     bump: bool,
+    reconcile: bool = True,
     lock_timeout_ms: int = DEFAULT_START_LOCK_TIMEOUT_MS,
     faults: Faults = _no_faults,
 ) -> StartResult:
@@ -541,13 +542,15 @@ def start_process(
     Runs before the process serves, schedules work or changes data. Raises
     :class:`RootPairingRefused` when the process must not run against this
     root; the start key is released and the dedicated connection closed on
-    every path.
+    every path. A caller that MUST write no file passes ``bump=False`` and
+    ``reconcile=False``: a marker that needs the reconcile is then refused.
     """
     _lease(root, lease)
     conn = _connect_for_start(db.config.conninfo, lock_timeout_ms)
     try:
         _take_start_key(conn)
-        return _check_and_bump(conn, root=root, lease=lease, testing=testing, bump=bump, faults=faults)
+        return _check_and_bump(conn, root=root, lease=lease, testing=testing, bump=bump,
+                               reconcile=reconcile, faults=faults)
     finally:
         _release(conn)
 
@@ -700,6 +703,7 @@ def _check_and_bump(
     lease: SharedFileLock,
     testing: bool,
     bump: bool,
+    reconcile: bool,
     faults: Faults,
 ) -> StartResult:
     row = _read_instance(conn)
@@ -710,6 +714,12 @@ def _check_and_bump(
     database = StartState(int(row["start_generation"]), row["start_token"])
     on_root = marker.start_state
     reconciled = _needs_reconcile(database, on_root, row["prev_start_token"])
+    if reconciled and not reconcile:
+        raise RootPairingRefused(
+            "start_not_finished",
+            "The last start of PRKS did not finish writing the storage root marker "
+            "prks-root.json; start PRKS once, then run this command again.",
+        )
     if reconciled:
         # A bump whose marker write never happened: finish it before anything.
         _marker_write(root, lease=lease, instance_id=instance_id, expected=on_root, to=database)

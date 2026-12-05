@@ -111,8 +111,11 @@ class _HeldFileLock:
         *,
         timeout: float = 0.0,
         poll_interval: float = 0.05,
+        create: bool = True,
     ) -> Self:
         """Take the lock, creating the file (owner-only) if it is absent.
+
+        With ``create=False`` an absent file is ``LockUnavailable("lock_file_missing")``.
 
         ``timeout`` 0 is a single non-blocking attempt. A positive timeout polls
         until the deadline; it bounds how long this *caller* waits and has
@@ -124,7 +127,7 @@ class _HeldFileLock:
         """
         deadline = time.monotonic() + max(0.0, float(timeout))
         for _ in range(_IDENTITY_RETRIES):
-            fd = _open_lock_file(path)
+            fd = _open_lock_file(path, create=create)
             try:
                 while True:
                     try:
@@ -228,10 +231,12 @@ _OPEN_FLAGS = (
 )
 
 
-def _open_lock_file(path: str) -> int:
+def _open_lock_file(path: str, *, create: bool = True) -> int:
     _refuse_non_regular_existing(path)
     try:
-        fd = os.open(path, _OPEN_FLAGS, 0o600)
+        fd = os.open(path, _OPEN_FLAGS if create else _OPEN_FLAGS & ~os.O_CREAT, 0o600)
+    except FileNotFoundError as exc:
+        raise LockUnavailable("lock_file_missing") from exc
     except OSError as exc:
         if exc.errno == getattr(errno, "ELOOP", None):
             raise LockUnavailable("lock_file_is_link") from exc
