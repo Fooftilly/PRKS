@@ -2377,9 +2377,9 @@ var prksI18nRuntime = (function() {
 		const dateTimeFormat = (options) => new Intl.DateTimeFormat(locale, options);
 		return {
 			locale,
-			date(value, style = "medium") {
+			date(value, dateStyle = "medium") {
 				const date = toInstant(value);
-				return date ? dateTimeFormat({ dateStyle: style }).format(date) : "";
+				return date ? dateTimeFormat({ dateStyle }).format(date) : "";
 			},
 			dateTime(value, options = {}) {
 				const date = toInstant(value);

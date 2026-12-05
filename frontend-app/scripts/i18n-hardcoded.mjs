@@ -304,7 +304,7 @@ export function scannedFiles(root = repoRoot) {
   })
   const classic = walk(join(root, 'frontend/js'), (p) => p.endsWith('.js') && !generated.has(rel(p)))
   const pages = ['frontend/index.html', 'frontend/setup.html'].map((p) => join(root, p)).filter(existsSync)
-  return [...app, ...classic, ...pages].map(rel).sort()
+  return [...app, ...classic, ...pages].map(rel).sort((a, b) => (a < b ? -1 : 1))
 }
 
 /** `{ file: count }` for every scanned file with findings. */
@@ -344,7 +344,7 @@ export function compareWithBaseline(counts, baseline) {
 export function renderBaseline(counts) {
   const files = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => (a < b ? -1 : 1)))
   const total = Object.values(files).reduce((a, b) => a + b, 0)
-  return JSON.stringify({ comment: 'Not yet internationalized. Counts only shrink; see docs/i18n.md.', total, files }, null, 2) + '\n'
+  return JSON.stringify({ comment: 'Not yet internationalized. Counts only shrink.', total, files }, null, 2) + '\n'
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

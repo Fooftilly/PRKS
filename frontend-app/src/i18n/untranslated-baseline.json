@@ -1,5 +1,5 @@
 {
-  "comment": "Not yet internationalized. Counts only shrink; see docs/i18n.md.",
+  "comment": "Not yet internationalized. Counts only shrink.",
   "total": 2851,
   "files": {
     "frontend-app/src/api/deployment-settings.ts": 1,

@@ -9,7 +9,7 @@ export type TimeStyle = 'short' | 'medium'
 
 export interface Formatters {
   readonly locale: string
-  date(value: unknown, style?: DateStyle): string
+  date(value: unknown, dateStyle?: DateStyle): string
   dateTime(value: unknown, options?: { date?: DateStyle; time?: TimeStyle }): string
   time(value: unknown, options?: { seconds?: boolean }): string
   number(value: number, options?: Intl.NumberFormatOptions): string
@@ -53,9 +53,9 @@ export function createFormatters(locale: string): Formatters {
 
   return {
     locale,
-    date(value, style = 'medium') {
+    date(value, dateStyle = 'medium') {
       const date = toInstant(value)
-      return date ? dateTimeFormat({ dateStyle: style }).format(date) : ''
+      return date ? dateTimeFormat({ dateStyle }).format(date) : ''
     },
     dateTime(value, options = {}) {
       const date = toInstant(value)

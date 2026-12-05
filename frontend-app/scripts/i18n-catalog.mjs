@@ -79,7 +79,7 @@ export function paramsOf(entry) {
   const texts = entry.forms.size ? [...entry.forms.values()] : [entry.plain]
   for (const text of texts) if (typeof text === 'string') for (const name of placeholders(text)) names.add(name.trim())
   if (entry.forms.size) names.add('count')
-  return [...names].sort()
+  return [...names].sort((a, b) => (a < b ? -1 : 1))
 }
 
 /** Every problem in the catalogs, as readable lines. Empty means valid. */
