@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { onMounted, ref } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { WorkPrivateNoteOwner } from './private-note-session'
@@ -23,12 +24,12 @@ onMounted(() => {
 <template>
   <div class="doc-meta-card prks-private-notes-card">
     <h3 class="prks-private-notes-card__head">
-      <span class="prks-private-notes-card__head-text">Reminders</span>
+      <span class="prks-private-notes-card__head-text">{{ t('work.surface.reminders') }}</span>
       <button
         type="button"
         class="prks-hint-btn prks-private-notes-card__hint-btn"
         data-prks-hint-type="notes-private-file"
-        aria-label="About reminders"
+        :aria-label="t('work.surface.aboutReminders')"
         aria-expanded="false"
         aria-controls="prks-hint-popover"
       >?</button>
@@ -47,7 +48,7 @@ onMounted(() => {
       spellcheck="true"
       data-prks-notes-entity="work"
       :data-prks-notes-id="workId"
-      placeholder="e.g. Need this for…"
+      :placeholder="t('work.surface.remindersPlaceholder')"
     ></textarea>
     <p
       :id="`prks-private-notes-status-work-${workId}`"

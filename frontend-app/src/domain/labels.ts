@@ -40,6 +40,7 @@ const ROLE_KEYS: Record<string, PlainMessageKey> = {
   Introduction: 'common.role.introduction',
   Foreword: 'common.role.foreword',
   Afterword: 'common.role.afterword',
+  Linked: 'common.role.linked',
 }
 
 /** The display label of a stored role type. An unknown stored value shows as stored. */

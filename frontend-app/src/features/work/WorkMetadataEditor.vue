@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import { workStatusLabel } from '../../domain/labels'
 import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -78,7 +80,7 @@ function statusLine(name: string): string {
   if (!spec) return ''
   if (!groupDirty(name)) return spec.status || ''
   const keep = spec.hasError || spec.conflicts.length > 0 || spec.saveDisabled
-  return keep && spec.status ? `${spec.status} · Unsaved changes` : 'Unsaved changes'
+  return keep && spec.status ? t('work.meta.statusUnsaved', { status: spec.status }) : t('work.meta.unsaved')
 }
 
 const editsSaveDisabled = computed(() => ['identity', 'status', 'bib'].every(saveDisabled))
@@ -211,13 +213,13 @@ watch(() => props.draft.doc_type, () => {
 <template>
   <div class="doc-meta-card form-pane doc-meta-card--editing work-meta-editor" @keydown="onKeydown">
     <div class="card-heading-row">
-      <h3 class="doc-meta-card__accent-title">Edit Metadata</h3>
-      <PrksIconButton variant="ghost" class="inline-action-btn inline-action-btn--close" label="Close metadata editor" @click="closeEditor"><span aria-hidden="true">&times;</span></PrksIconButton>
+      <h3 class="doc-meta-card__accent-title">{{ t('work.meta.heading') }}</h3>
+      <PrksIconButton variant="ghost" class="inline-action-btn inline-action-btn--close" :label="t('work.meta.close')" @click="closeEditor"><span aria-hidden="true">&times;</span></PrksIconButton>
     </div>
 
     <section class="work-meta-editor__section" data-prks-role="work-identity-editor">
-      <h4>Identity</h4>
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Title" for-id="meta-title" :error="errorText('title')">
+      <h4>{{ t('work.meta.identity') }}</h4>
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.title')" for-id="meta-title" :error="errorText('title')">
       <input
         id="meta-title"
         type="text"
@@ -234,7 +236,7 @@ watch(() => props.draft.doc_type, () => {
       >
       </PrksField>
 
-      <label for="meta-doc-type-trigger">Document type (BibLaTeX)</label>
+      <label for="meta-doc-type-trigger">{{ t('work.meta.docType') }}</label>
       <div class="prks-doc-type-menu combobox-container">
         <input id="meta-doc-type" type="hidden" name="meta-doc-type" data-prks-work-field="doc_type" :value="draft.doc_type">
         <button
@@ -244,10 +246,10 @@ watch(() => props.draft.doc_type, () => {
           aria-haspopup="listbox"
           aria-expanded="false"
           aria-controls="meta-doc-type-listbox"
-          aria-label="BibLaTeX document type"
+          :aria-label="t('work.meta.docTypeMenu')"
           :disabled="docTypeDisabled()"
         >
-          <span class="prks-doc-type-menu__label">Document type</span>
+          <span class="prks-doc-type-menu__label">{{ t('work.meta.docTypeDefault') }}</span>
           <span class="prks-doc-type-menu__caret"></span>
         </button>
         <div id="meta-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox"></div>
@@ -267,12 +269,12 @@ watch(() => props.draft.doc_type, () => {
     </section>
 
     <section class="work-meta-editor__section" data-prks-role="work-status-editor">
-      <h4>Progress</h4>
+      <h4>{{ t('work.meta.progress') }}</h4>
       <div class="prks-work-upload-status-field">
-        <label for="meta-status">Status</label>
+        <label for="meta-status">{{ t('work.meta.status') }}</label>
         <div class="prks-segmented-wrap prks-segmented-wrap--status-row">
           <input id="meta-status" type="hidden" data-prks-work-field="status" :value="draft.status">
-          <div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" aria-label="Status">
+          <div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" :aria-label="t('work.meta.status')">
             <button
               v-for="label in WORK_STATUSES"
               :key="label"
@@ -282,13 +284,13 @@ watch(() => props.draft.doc_type, () => {
               :data-value="label"
               role="radio"
               :aria-checked="draft.status === label ? 'true' : 'false'"
-              :aria-label="label"
-              :title="label"
+              :aria-label="workStatusLabel(label)"
+              :title="workStatusLabel(label)"
               :disabled="fieldOff('status')"
               @click="chooseStatus(label)"
             >
               <span class="prks-segmented__btn-icon" v-html="statusIcon(label)"></span>
-              <span class="prks-segmented__btn-label">{{ label }}</span>
+              <span class="prks-segmented__btn-label">{{ workStatusLabel(label) }}</span>
             </button>
           </div>
         </div>
@@ -308,18 +310,19 @@ watch(() => props.draft.doc_type, () => {
     </section>
 
     <section v-if="isVideo" class="work-meta-editor__section" data-prks-role="work-source-editor">
-      <h4>Video source</h4>
+      <h4>{{ t('work.meta.videoSource') }}</h4>
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        label="YouTube URL"
+        :label="t('work.meta.youtubeUrl')"
         for-id="meta-video-url"
         :error="errorText('source_url')"
-        help="Replaces which video this file is. Different links to the same video are the same source."
+        :help="t('work.meta.youtubeHelp')"
       >
       <input
         id="meta-video-url"
         type="url"
         placeholder="https://www.youtube.com/watch?v=…"
+        translate="no"
         autocomplete="off"
         :value="draft.source_url"
         @input="onInput('source_url', $event)"
@@ -333,7 +336,7 @@ watch(() => props.draft.doc_type, () => {
       >
       </PrksField>
       <div class="prks-form-actions form-actions">
-        <PrksButton id="save-work-source-btn" :disabled="saveDisabled('source')" @click="saveSource">Save video source</PrksButton>
+        <PrksButton id="save-work-source-btn" :disabled="saveDisabled('source')" @click="saveSource">{{ t('work.meta.saveSource') }}</PrksButton>
       </div>
       <div class="meta-row" data-prks-role="work-source-sync" aria-live="polite">
         <span>{{ statusLine('source') }}</span>
@@ -350,12 +353,12 @@ watch(() => props.draft.doc_type, () => {
     </section>
 
     <section class="work-meta-editor__section" data-prks-role="work-bib-editor">
-      <h4>{{ isVideo ? 'Channel' : 'Bibliographic details' }}</h4>
+      <h4>{{ isVideo ? t('work.meta.channel') : t('work.meta.bibliographic') }}</h4>
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        :label="isVideo ? 'Channel name' : 'Author (text)'"
+        :label="isVideo ? t('work.meta.channelName') : t('work.meta.authorText')"
         for-id="meta-author-text"
-        :help="isVideo ? undefined : 'Used for the credit line only when no Author is linked to this file. A linked Author always takes precedence; a linked Editor stands in when this is empty.'"
+        :help="isVideo ? undefined : t('work.meta.authorTextHelp')"
       >
       <input
         id="meta-author-text"
@@ -375,15 +378,15 @@ watch(() => props.draft.doc_type, () => {
       <template v-if="!isVideo">
 
       <div class="form-grid-2 form-grid-2--compact">
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Year" for-id="meta-year">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.year')" for-id="meta-year">
           <input id="meta-year" type="text" data-prks-work-field="year" :value="draft.year" @input="onInput('year', $event)" :disabled="fieldOff('year')" :title="fieldTitle('year')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('year')" @blur="onBlur('year')">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Published Date" for-id="meta-date" :error="errorText('published_date')">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.publishedDate')" for-id="meta-date" :error="errorText('published_date')">
           <input
             id="meta-date"
             type="text"
             data-prks-work-field="published_date"
-            placeholder="dd/mm/yyyy"
+            :placeholder="t('work.meta.datePlaceholder')"
             inputmode="numeric"
             autocomplete="off"
             :value="draft.published_date"
@@ -399,62 +402,63 @@ watch(() => props.draft.doc_type, () => {
         </PrksField>
       </div>
 
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Publisher" for-id="meta-publisher">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.publisher')" for-id="meta-publisher">
       <input id="meta-publisher" type="text" data-prks-work-field="publisher" :value="draft.publisher" @input="onInput('publisher', $event)" :disabled="fieldOff('publisher')" :title="fieldTitle('publisher')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('publisher')" @blur="onBlur('publisher')">
       </PrksField>
 
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        label="Location (place of publication)"
+        :label="t('work.meta.location')"
         for-id="meta-location"
-        help="Separate multiple places with semicolons; BibLaTeX export joins them with &quot; and &quot;."
+        :help="t('work.meta.locationHelp')"
       >
-      <input id="meta-location" type="text" data-prks-work-field="location" placeholder="e.g. Cambridge, UK or Paris; Berlin" autocomplete="off" :value="draft.location" @input="onInput('location', $event)" :disabled="fieldOff('location')" :title="fieldTitle('location')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('location')" @blur="onBlur('location')">
+      <input id="meta-location" type="text" data-prks-work-field="location" :placeholder="t('work.meta.locationPlaceholder')" autocomplete="off" :value="draft.location" @input="onInput('location', $event)" :disabled="fieldOff('location')" :title="fieldTitle('location')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('location')" @blur="onBlur('location')">
       </PrksField>
 
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Edition" for-id="meta-edition">
-      <input id="meta-edition" type="text" data-prks-work-field="edition" placeholder="e.g. 2 or revised" autocomplete="off" :value="draft.edition" @input="onInput('edition', $event)" :disabled="fieldOff('edition')" :title="fieldTitle('edition')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('edition')" @blur="onBlur('edition')">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.edition')" for-id="meta-edition">
+      <input id="meta-edition" type="text" data-prks-work-field="edition" :placeholder="t('work.meta.editionPlaceholder')" autocomplete="off" :value="draft.edition" @input="onInput('edition', $event)" :disabled="fieldOff('edition')" :title="fieldTitle('edition')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('edition')" @blur="onBlur('edition')">
       </PrksField>
 
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Journal" for-id="meta-journal">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.journal')" for-id="meta-journal">
       <input id="meta-journal" type="text" data-prks-work-field="journal" :value="draft.journal" @input="onInput('journal', $event)" :disabled="fieldOff('journal')" :title="fieldTitle('journal')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('journal')" @blur="onBlur('journal')">
       </PrksField>
 
       <div class="form-grid-2 form-grid-2--compact">
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Volume" for-id="meta-volume">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.volume')" for-id="meta-volume">
           <input id="meta-volume" type="text" data-prks-work-field="volume" :value="draft.volume" @input="onInput('volume', $event)" :disabled="fieldOff('volume')" :title="fieldTitle('volume')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('volume')" @blur="onBlur('volume')">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Issue" for-id="meta-issue">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.issue')" for-id="meta-issue">
           <input id="meta-issue" type="text" data-prks-work-field="issue" :value="draft.issue" @input="onInput('issue', $event)" :disabled="fieldOff('issue')" :title="fieldTitle('issue')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('issue')" @blur="onBlur('issue')">
         </PrksField>
       </div>
 
       <div class="form-grid-2 form-grid-2--compact">
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Pages" for-id="meta-pages">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.pages')" for-id="meta-pages">
           <input id="meta-pages" type="text" data-prks-work-field="pages" :value="draft.pages" @input="onInput('pages', $event)" :disabled="fieldOff('pages')" :title="fieldTitle('pages')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('pages')" @blur="onBlur('pages')">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="ISBN" for-id="meta-isbn">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" for-id="meta-isbn">
           <input id="meta-isbn" type="text" data-prks-work-field="isbn" :value="draft.isbn" @input="onInput('isbn', $event)" :disabled="fieldOff('isbn')" :title="fieldTitle('isbn')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('isbn')" @blur="onBlur('isbn')">
         </PrksField>
       </div>
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="lookupCurrent" :accepts="lookupAccepts" :disabled="fieldOff('isbn')" id-prefix="meta" @apply="applyLookup" />
 
-      <PrksField v-slot="{ labelledBy, describedBy }" label="DOI" for-id="meta-doi">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" for-id="meta-doi">
       <input id="meta-doi" type="text" data-prks-work-field="doi" :value="draft.doi" @input="onInput('doi', $event)" :disabled="fieldOff('doi')" :title="fieldTitle('doi')" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @focus="onFocus('doi')" @blur="onBlur('doi')">
       </PrksField>
       <MetadataLookup kind="doi" :value="draft.doi" :current="lookupCurrent" :accepts="lookupAccepts" :disabled="fieldOff('doi')" id-prefix="meta" @apply="applyLookup" />
 
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        label="Original URL (optional)"
+        :label="t('work.meta.sourceUrl')"
         for-id="meta-source-url"
-        help="Online location if this file was converted or downloaded from the web. This is provenance only: it does not change what kind of file PRKS treats this as."
+        :help="t('work.meta.sourceUrlHelp')"
       >
       <input
         id="meta-source-url"
         type="url"
         data-prks-work-field="source_url"
         placeholder="https://…"
+        translate="no"
         autocomplete="off"
         :value="draft.source_url"
         @input="onInput('source_url', $event)"
@@ -467,7 +471,7 @@ watch(() => props.draft.doc_type, () => {
       >
       </PrksField>
 
-      <PrksField v-slot="{ labelledBy, describedBy }" label="Abstract" for-id="meta-abstract">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.abstract')" for-id="meta-abstract">
       <textarea
         id="meta-abstract"
         class="textarea-md"
@@ -485,10 +489,10 @@ watch(() => props.draft.doc_type, () => {
 
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        label="Thumbnail page"
+        :label="t('work.meta.thumbPage')"
         for-id="meta-thumb-page"
         :error="errorText('thumb_page')"
-        help="Which page of the PDF to use as the card image. Leave empty for page 1."
+        :help="t('work.meta.thumbPageHelp')"
       >
       <input
         id="meta-thumb-page"
@@ -513,9 +517,9 @@ watch(() => props.draft.doc_type, () => {
 
       <PrksField
         v-slot="{ labelledBy, describedBy }"
-        label="Citation style"
+        :label="t('work.meta.citationStyle')"
         for-id="meta-citation-style"
-        help="How this file is cited when you copy a formatted citation. The library default is set in Settings."
+        :help="t('work.meta.citationStyleHelp')"
       >
       <select
         id="meta-citation-style"
@@ -529,12 +533,12 @@ watch(() => props.draft.doc_type, () => {
         @focus="onFocus('citation_style')"
         @blur="onBlur('citation_style')"
       >
-        <option value="">Library default ({{ libraryStyleLabel }})</option>
+        <option value="">{{ t('work.meta.libraryDefault', { style: libraryStyleLabel }) }}</option>
         <option v-for="style in CITATION_STYLES" :key="style.id" :value="style.id">{{ style.label }}</option>
-        <optgroup v-if="importedStyles.length" label="Imported">
+        <optgroup v-if="importedStyles.length" :label="t('work.meta.imported')">
           <option v-for="style in importedStyles" :key="style.id" :value="style.id">{{ style.label }}</option>
         </optgroup>
-        <option v-if="unlistedStyle" :value="unlistedStyle" disabled>An imported style that is not available (cited in the library default)</option>
+        <option v-if="unlistedStyle" :value="unlistedStyle" disabled>{{ t('work.meta.unlistedStyle') }}</option>
       </select>
       </PrksField>
 
@@ -553,8 +557,8 @@ watch(() => props.draft.doc_type, () => {
     </section>
 
     <div class="prks-form-actions prks-form-actions--split form-actions work-meta-editor__sticky-actions">
-      <PrksButton @click="closeEditor">Close</PrksButton>
-      <PrksButton id="save-work-metadata-btn" variant="primary" :disabled="editsSaveDisabled" @click="saveEdits">Save changes</PrksButton>
+      <PrksButton @click="closeEditor">{{ t('common.action.close') }}</PrksButton>
+      <PrksButton id="save-work-metadata-btn" variant="primary" :disabled="editsSaveDisabled" @click="saveEdits">{{ t('work.meta.save') }}</PrksButton>
     </div>
   </div>
 </template>

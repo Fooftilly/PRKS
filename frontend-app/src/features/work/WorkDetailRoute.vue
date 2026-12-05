@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import WorkMainSurface from './WorkMainSurface.vue'
 import type { WorkMainSurfaceModel } from './main-surface'
 
@@ -12,7 +13,7 @@ defineProps<{
   <p
     v-if="availability !== 'ready' || !surface"
     class="prks-inline-message prks-inline-message--error"
-  >File not found.</p>
+  >{{ t('work.surface.notFound') }}</p>
   <WorkMainSurface
     v-else
     :show-header="surface.showHeader"

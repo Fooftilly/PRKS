@@ -30,6 +30,7 @@ export interface MessageParams {
   'common.role.editor': never
   'common.role.foreword': never
   'common.role.introduction': never
+  'common.role.linked': never
   'common.role.mentioned': never
   'common.role.reviewer': never
   'common.role.translator': never
@@ -787,4 +788,132 @@ export interface MessageParams {
   'shell.tabs.showSplitView': never
   'shell.tabs.split': never
   'shell.tabs.splitUnavailable': never
+  'work.annotations.comment': never
+  'work.annotations.commentPlaceholder': never
+  'work.annotations.copyLink': never
+  'work.annotations.copyLinkTitle': never
+  'work.annotations.delete': never
+  'work.annotations.deleteAnnotation': never
+  'work.annotations.deleting': never
+  'work.annotations.discardBody': never
+  'work.annotations.discardTitle': never
+  'work.annotations.drawer': never
+  'work.annotations.editComment': never
+  'work.annotations.empty': never
+  'work.annotations.heading': never
+  'work.annotations.pin': never
+  'work.annotations.pinNarrow': never
+  'work.annotations.pinTitle': never
+  'work.annotations.popup': never
+  'work.annotations.saveComment': never
+  'work.annotations.unpin': never
+  'work.annotations.unpinTitle': never
+  'work.lookup.busy': never
+  'work.lookup.conflict': { date: string | number; year: string | number }
+  'work.lookup.copy': { count: number }
+  'work.lookup.discard': never
+  'work.lookup.empty': never
+  'work.lookup.field.abstract': never
+  'work.lookup.field.authorText': never
+  'work.lookup.field.docType': never
+  'work.lookup.field.doi': never
+  'work.lookup.field.edition': never
+  'work.lookup.field.isbn': never
+  'work.lookup.field.issue': never
+  'work.lookup.field.journal': never
+  'work.lookup.field.location': never
+  'work.lookup.field.pages': never
+  'work.lookup.field.publishedDate': never
+  'work.lookup.field.publisher': never
+  'work.lookup.field.title': never
+  'work.lookup.field.volume': never
+  'work.lookup.field.year': never
+  'work.lookup.intro': { service: string | number }
+  'work.lookup.note': { host: string | number; name: string | number }
+  'work.lookup.nothing': { service: string | number }
+  'work.lookup.now': { value: string | number }
+  'work.lookup.nowEmpty': never
+  'work.lookup.offline': never
+  'work.lookup.review': { kind: string | number; service: string | number }
+  'work.lookup.run': { kind: string | number }
+  'work.meta.abstract': never
+  'work.meta.authorText': never
+  'work.meta.authorTextHelp': never
+  'work.meta.bibliographic': never
+  'work.meta.channel': never
+  'work.meta.channelName': never
+  'work.meta.citationStyle': never
+  'work.meta.citationStyleHelp': never
+  'work.meta.close': never
+  'work.meta.datePlaceholder': never
+  'work.meta.docType': never
+  'work.meta.docTypeDefault': never
+  'work.meta.docTypeMenu': never
+  'work.meta.doi': never
+  'work.meta.edition': never
+  'work.meta.editionPlaceholder': never
+  'work.meta.heading': never
+  'work.meta.identity': never
+  'work.meta.imported': never
+  'work.meta.isbn': never
+  'work.meta.issue': never
+  'work.meta.journal': never
+  'work.meta.libraryDefault': { style: string | number }
+  'work.meta.location': never
+  'work.meta.locationHelp': never
+  'work.meta.locationPlaceholder': never
+  'work.meta.pages': never
+  'work.meta.progress': never
+  'work.meta.publishedDate': never
+  'work.meta.publisher': never
+  'work.meta.save': never
+  'work.meta.saveSource': never
+  'work.meta.sourceUrl': never
+  'work.meta.sourceUrlHelp': never
+  'work.meta.status': never
+  'work.meta.statusUnsaved': { status: string | number }
+  'work.meta.thumbPage': never
+  'work.meta.thumbPageHelp': never
+  'work.meta.title': never
+  'work.meta.unlistedStyle': never
+  'work.meta.unsaved': never
+  'work.meta.videoSource': never
+  'work.meta.volume': never
+  'work.meta.year': never
+  'work.meta.youtubeHelp': never
+  'work.meta.youtubeUrl': never
+  'work.panel.abstract': never
+  'work.panel.author': never
+  'work.panel.bibtexType': { type: string | number }
+  'work.panel.docType': never
+  'work.panel.fieldLabel': { label: string | number }
+  'work.panel.folder': never
+  'work.panel.noFolder': never
+  'work.panel.noMetadata': never
+  'work.panel.noPeople': never
+  'work.panel.noPlaylist': never
+  'work.panel.noTags': never
+  'work.panel.person': never
+  'work.panel.playlist': { title: string | number }
+  'work.panel.profile': { name: string | number }
+  'work.panel.published': never
+  'work.panel.sourceUrl': never
+  'work.panel.sourceUrlLabel': never
+  'work.panel.status': never
+  'work.panel.thumbPage': never
+  'work.panel.year': never
+  'work.surface.aboutReminders': never
+  'work.surface.collapse': never
+  'work.surface.collapseTitle': never
+  'work.surface.noEmbed': never
+  'work.surface.noFile': never
+  'work.surface.noPdf': never
+  'work.surface.notFound': never
+  'work.surface.openLink': never
+  'work.surface.reminders': never
+  'work.surface.remindersPlaceholder': never
+  'work.surface.researchNotes': never
+  'work.surface.resize': never
+  'work.surface.untitled': never
+  'work.surface.videoPlayer': never
 }

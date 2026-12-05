@@ -54,7 +54,7 @@ class SettingsCategoryStructureTests(unittest.TestCase):
         self.assertNotIn('id="prks-restore-confirm-input"', html)
         dialogs = _read(os.path.join(_SETTINGS, "SettingsDialogs.vue"))
         self.assertIn(
-            '<ModalDialog id="prks-restore-confirm-modal" :title="t(\'Replace library?\')">', with_english(dialogs)
+            '<ModalDialog id="prks-restore-confirm-modal" title="Replace library?">', with_english(dialogs)
         )
         confirm = _read(os.path.join(_SETTINGS, "RestoreConfirmForm.vue"))
         self.assertIn('id="prks-restore-confirm-input"', confirm)
