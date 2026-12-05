@@ -116,6 +116,7 @@ def post_pdf(req: Request) -> Response:
     replace the Work's PDF.
     """
     from backend.domain.annotations import annotation_commands
+    from backend.domain.page_labels.rules import PageLabelsRefused
     from backend.pdf.pdf_materialization import STALE_CODE
 
     data = req.data
@@ -155,6 +156,8 @@ def post_pdf(req: Request) -> Response:
         if annotation_commands.materialization(database, ctx, work_id) is None:
             return json_response(req, 404, {"error": "Work not found"})
         return json_response(req, 404, {"error": "Work has no managed PDF"})
+    except PageLabelsRefused as e:
+        return json_response(req, 400, {"error": str(e), "code": e.code})
     except ValueError as e:
         if str(e) == STALE_CODE:
             return json_response(req, 409, stale_materialization_body(
@@ -234,7 +237,9 @@ ROUTES = (
     route("POST", _WORK + "/pdf", post_pdf, contract=Operation(
         "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
-         400: error("No or invalid file_b64, an invalid materialization revision, or a keep_page_labels that is not a boolean."),
+         400: error("No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not "
+                    "a boolean, or a mapping to keep for a file that cannot be read as a PDF "
+                    "(PAGE_LABELS_UNREADABLE)."),
          404: error("No such Work, or it has no managed PDF."),
          409: ok(MaterializationStale, "The claimed set revision is not the current one.")},
         request=body(PdfWriteRequest))),

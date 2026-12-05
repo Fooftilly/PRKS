@@ -25,6 +25,7 @@ MAX_PREFIX_CHARS = 64
 MAX_FIRST_NUMBER = 100_000
 
 INVALID = "PAGE_LABELS_INVALID"
+UNREADABLE = "PAGE_LABELS_UNREADABLE"
 
 _FIELDS = frozenset({"page_index", "style", "prefix", "first_number"})
 # Controls, NUL, lone surrogates and the line and paragraph separators.
@@ -182,6 +183,17 @@ PdfRule = tuple[int, str, str, int]
 def to_pdf_rules(ranges: Sequence[Range]) -> list[PdfRule]:
     """The rules ``backend.pdf.pdf_page_labels.write`` takes."""
     return [(r.page_index, _PDF_STYLE[r.style], r.prefix, r.first_number) for r in ranges]
+
+
+def in_force(found: Sequence[PdfRule], page_count: int) -> list[PdfRule]:
+    """A PDF's own rules as they label its pages, with no limit of a row applied.
+
+    Two files hold the same labels when these are equal: a rule past the
+    last page labels nothing, and a start number counts only with a
+    numbering style and from 1 up.
+    """
+    return [(page_index, code, prefix, first if code and first > 1 else 1)
+            for page_index, code, prefix, first in found if page_index < page_count]
 
 
 def _from_pdf(found: Sequence[PdfRule], page_count: int) -> tuple[Ranges, bool]:

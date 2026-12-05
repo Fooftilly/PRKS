@@ -1741,7 +1741,10 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   `/PageLabels` ranges and is what readers see. The labels of the uploaded
   file are read from its pristine bytes and kept beside the user's mapping,
   so "the PDF's own labels" is always available. Every save queues the
-  write into the working bytes; there is no opt-out. The `pdf.page_labels` job
+  write into the working bytes; there is no opt-out. Without a mapping of the
+  user's, the working bytes hold the upload's own rules exactly: the limits
+  of a row (range count, prefix length) apply to the user's mapping and to
+  what readers see, never to a file's own labels. The `pdf.page_labels` job
   is a rewrite: it writes the mapping into a copy of the working bytes with
   PyMuPDF, stores it like an upload (hashed, linearized) and commits under
   the Work and Asset locks only when the Asset still names the object it
@@ -1755,8 +1758,11 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   labels and writes them when they do not. An Asset without a row gets one
   in that writer's transaction, with the upload's labels not yet read, so
   its new bytes are never taken to hold them unchecked. A replacement drops
-  the mapping unless the user chose to keep it; a kept mapping shows at once,
-  without the ranges the new document has no page for. A save names the
+  the row unless the user chose to keep a mapping. The replacement reads the
+  new document's page count and labels before its command, and the command
+  stores them and drops the ranges the new document has no page for, so no
+  later replacement brings them back. A mapping is not kept for a file that
+  cannot be read as a PDF (`PAGE_LABELS_UNREADABLE`). A save names the
   `document_version` it read with its revision, so a mapping read from the
   replaced file is refused. The row travels in a backup, and a
   restore enqueues the job for every restored Asset whose bytes lag.

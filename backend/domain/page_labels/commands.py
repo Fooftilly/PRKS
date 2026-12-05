@@ -23,17 +23,16 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import materialize, rules, store
-from backend.domain.page_labels.rules import PageLabelsRefused, Ranges
+from backend.domain.page_labels.materialize import Native
+from backend.domain.page_labels.rules import UNREADABLE, PageLabelsRefused
 from backend.pdf.pdf_page_labels import PageLabelsUnreadable
 from backend.storage.objects import StorageBackend, StorageObjectError
 
 STALE = "PAGE_LABELS_STALE"
-UNREADABLE = "PAGE_LABELS_UNREADABLE"
 NO_WORK = "work_not_found"
 NO_PDF = "work_pdf_not_found"
 
 Seen = tuple[Optional[store.Asset], Optional[store.Labels], bool]
-Native = tuple[int, Ranges]
 
 
 class NotFound(LookupError):
@@ -103,7 +102,7 @@ def _answer(asset: store.Asset, labels: Optional[store.Labels], native: Optional
     else:
         page_count, native_ranges = native if native is not None else (None, ())
         kept = None if labels is None else labels.custom
-        # A mapping kept across a replacement shows without the ranges the new document has no page for.
+        # A mapping whose row lags the document shows without the ranges the document has no page for.
         custom = None if kept is None or page_count is None else rules.within(kept, page_count)
     shown = native_ranges if custom is None else custom
     return {

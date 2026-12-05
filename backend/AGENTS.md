@@ -153,7 +153,10 @@ do not read labels for display from the working bytes. A command that gives
 an Asset new working bytes calls `page_labels.materialize.bytes_rewritten`
 in its own transaction; a replacement calls `document_replaced`. An Asset
 without a row MUST hold working bytes that came from ingest: `pdf_current`
-relies on it.
+relies on it. A row with a user mapping MUST hold the native labels of the
+Asset's current upload: a replacement that keeps the mapping stores both in
+its own command. Without a user mapping the job writes the upload's own
+rules (`rules.in_force`), never the row's bounded copy of them.
 
 ## Post-delete cleanup recovery
 

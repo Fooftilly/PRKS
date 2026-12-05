@@ -4336,7 +4336,7 @@ export interface components {
             file_b64: string;
             /**
              * Keep Page Labels
-             * @description On a replacement: keep the user's page-label mapping for the new document. Left out or false: the mapping is dropped and the new document shows its own labels.
+             * @description On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels.
              */
             keep_page_labels?: boolean;
             /**
@@ -14183,7 +14183,7 @@ export interface operations {
                     "application/json": components["schemas"]["PdfReplaced"] | components["schemas"]["PdfMaterialized"];
                 };
             };
-            /** @description No or invalid file_b64, an invalid materialization revision, or a keep_page_labels that is not a boolean. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not a boolean, or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

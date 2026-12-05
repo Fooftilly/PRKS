@@ -121,8 +121,9 @@ class PdfWriteRequest(BaseModel):
         "The set revision the bytes render: they are the viewer's annotated PDF. Left out or null: the "
         "bytes replace the Work's PDF.")
     keep_page_labels: bool = omittable(
-        "On a replacement: keep the user's page-label mapping for the new document. Left out or false: "
-        "the mapping is dropped and the new document shows its own labels.")
+        "On a replacement: keep the user's page-label mapping for the new document, without the ranges "
+        "it has no page for. Left out or false: the mapping is dropped and the new document shows its "
+        "own labels.")
 
 
 class _PdfWritten(BaseModel):
