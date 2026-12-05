@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 import unittest.mock
+from collections.abc import Mapping
 from pathlib import Path
 
 from scripts.ci import interaction_report as report
@@ -19,14 +20,16 @@ OWNED = "backend/domain/works/notes.py"
 PLANTED = (Defect("note-effect", OWNED, "a", "b", MODULE),)
 
 
-NOTE, TITLE = {"array": "pairs", "operation": "note"}, {"array": "pairs", "operation": "title"}
+Case = Mapping[str, object]
+NOTE: Case = {"array": "pairs", "operation": "note"}
+TITLE: Case = {"array": "pairs", "operation": "title"}
 
 
-def line(outcome: str = "passed", module: str = MODULE, **case: object) -> dict[str, object]:
-    return {"module": module, "case": case or NOTE, "outcome": outcome}
+def line(outcome: str = "passed", case: Case = NOTE, module: str = MODULE) -> dict[str, object]:
+    return {"module": module, "case": case, "outcome": outcome}
 
 
-def expected(*cases: dict[str, object], module: str = MODULE) -> list[dict[str, object]]:
+def expected(*cases: Case, module: str = MODULE) -> list[dict[str, object]]:
     return [{"module": module, "case": case, "outcome": "expected"} for case in cases or (NOTE,)]
 
 
@@ -36,7 +39,7 @@ def capability(result: dict, path: str = OWNED) -> dict:
 
 class StatusTests(unittest.TestCase):
     def test_an_owned_path_is_verified_when_every_expected_case_of_its_module_passed(self) -> None:
-        result = report.build([OWNED], [*expected(NOTE, TITLE), line(**NOTE), line(**TITLE)], PLANTED)
+        result = report.build([OWNED], [*expected(NOTE, TITLE), line(case=NOTE), line(case=TITLE)], PLANTED)
         self.assertEqual(capability(result)["status"], "verified")
         self.assertEqual(capability(result)["modules"], [MODULE])
         self.assertEqual(result["executed"][MODULE], {"passed": 2, "failed": 0, "missing": 0})
@@ -46,13 +49,13 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(capability(result)["status"], "unverified")
 
     def test_a_shard_that_stopped_before_an_expected_case_verifies_nothing(self) -> None:
-        result = report.build([OWNED], [*expected(NOTE, TITLE), line(**TITLE)], PLANTED)
+        result = report.build([OWNED], [*expected(NOTE, TITLE), line(case=TITLE)], PLANTED)
         self.assertEqual(capability(result)["status"], "unverified")
         self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0, "missing": 1})
         self.assertEqual(result["missing"], [{"module": MODULE, "case": NOTE}])
 
     def test_passed_cases_without_the_expected_list_verify_nothing(self) -> None:
-        result = report.build([OWNED], [line(**NOTE)], PLANTED)
+        result = report.build([OWNED], [line(case=NOTE)], PLANTED)
         self.assertEqual(capability(result)["status"], "unverified")
 
     def test_a_case_that_passed_in_another_shard_file_counts_once(self) -> None:
@@ -66,8 +69,8 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(capability(result)["status"], "unverified")
 
     def test_one_failed_case_fails_the_path_and_names_the_case(self) -> None:
-        seed = {"array": "sequences", "seed": 391_002}
-        result = report.build([OWNED], [*expected(NOTE, seed), line(), line("failed", **seed)], PLANTED)
+        seed: Case = {"array": "sequences", "seed": 391_002}
+        result = report.build([OWNED], [*expected(NOTE, seed), line(), line("failed", seed)], PLANTED)
         self.assertEqual(capability(result)["status"], "failed")
         self.assertEqual(result["failures"], [{"module": MODULE, "case": seed}])
 
@@ -89,8 +92,8 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(result["capabilities"], [])
 
     def test_an_unsupported_combination_is_listed_and_counts_as_neither_pass_nor_failure(self) -> None:
-        unsupported = {"operation": "merge", "target": "deleted"}
-        result = report.build([OWNED], [*expected(), line(), line("unsupported", **unsupported)], PLANTED)
+        unsupported: Case = {"operation": "merge", "target": "deleted"}
+        result = report.build([OWNED], [*expected(), line(), line("unsupported", unsupported)], PLANTED)
         self.assertEqual(result["unsupported"], [{"module": MODULE, "case": unsupported}])
         self.assertEqual(result["executed"][MODULE], {"passed": 1, "failed": 0, "missing": 0})
         self.assertEqual(capability(result)["status"], "verified")
@@ -140,8 +143,8 @@ class EvidenceFileTests(unittest.TestCase):
 
 class RenderTests(unittest.TestCase):
     def test_the_text_states_each_status_and_how_to_repeat_a_failure(self) -> None:
-        seed = {"array": "sequences", "seed": 391_002}
-        lines = [*expected(NOTE, TITLE, seed), line(), line("failed", **seed)]
+        seed: Case = {"array": "sequences", "seed": 391_002}
+        lines = [*expected(NOTE, TITLE, seed), line(), line("failed", seed)]
         text = report.render(report.build([OWNED, "backend/domain/people/merge.py"], lines, PLANTED))
         self.assertIn("| `tests.pg.test_work_interactions` | 1 | 1 | 1 |", text)
         self.assertIn("| `backend/domain/works/notes.py` | failed |", text)
