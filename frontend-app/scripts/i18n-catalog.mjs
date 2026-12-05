@@ -93,9 +93,19 @@ function flatten(tree, prefix = [], out = []) {
 const CODE_SPAN = /`[^`]*`/g
 
 /** Backtick spans are machine literals (JSON keys, date syntax, URLs): every translation keeps them unchanged. */
-function codeSpansOf(entry) {
-  const texts = entry.forms.size ? [...entry.forms.values()] : [entry.plain]
-  return texts.flatMap((text) => (typeof text === 'string' ? text.match(CODE_SPAN) ?? [] : [])).sort((a, b) => (a < b ? -1 : 1))
+function codeSpansOf(text) {
+  return typeof text === 'string' ? (text.match(CODE_SPAN) ?? []).sort((a, b) => (a < b ? -1 : 1)).join('\0') : ''
+}
+
+/**
+ * Forms whose code spans differ from the source form they translate. A plural
+ * category the source lacks translates the source's `_other`.
+ */
+function codeSpanMismatches(entry, sourceEntry) {
+  if (!entry.forms.size) return codeSpansOf(entry.plain) === codeSpansOf(sourceEntry.plain) ? [] : ['']
+  return [...entry.forms]
+    .filter(([category, text]) => codeSpansOf(text) !== codeSpansOf(sourceEntry.forms.get(category) ?? sourceEntry.forms.get('other')))
+    .map(([category]) => `_${category}`)
 }
 
 function placeholders(message) {
@@ -198,8 +208,10 @@ export function validateCatalogs(catalogs) {
       if (unknown.length) problems.push(`${locale}: ${key}: unknown placeholders ${unknown.join(', ')} (source has: ${expected || 'none'})`)
       const missing = paramsOf(sourceEntry).filter((name) => !actual.includes(name))
       if (missing.length) problems.push(`${locale}: ${key}: missing placeholders ${missing.join(', ')}`)
-      if (codeSpansOf(entry).join('\0') !== codeSpansOf(sourceEntry).join('\0')) {
-        problems.push(`${locale}: ${key}: code spans differ from ${SOURCE_LOCALE}; keep every \`literal\` unchanged`)
+      if (Boolean(sourceEntry.forms.size) === Boolean(entry.forms.size)) {
+        for (const form of codeSpanMismatches(entry, sourceEntry)) {
+          problems.push(`${locale}: ${key}${form}: code spans differ from ${SOURCE_LOCALE}; keep every \`literal\` unchanged`)
+        }
       }
     }
   }
