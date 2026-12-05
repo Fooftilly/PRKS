@@ -686,16 +686,18 @@
          *
          * With `basis` the envelope is derived from that cached envelope. It
          * is written only while `basis` is still the held write; otherwise
-         * nothing is written and the call resolves false.
+         * nothing is written and the call resolves false. A held envelope
+         * without a `writeId` (stored by an older page) cannot be told from
+         * its replacement: it is deleted, and the call resolves false.
          */
         function putCurrent(storeName, key, envelope, basis) {
             let refused = false;
             return inCurrentEpoch(storeName, function (store, epoch) {
                 return store.get(key).then(function (held) {
                     if (basis) {
-                        if (!current(held) || held.writeId !== basis.writeId) {
+                        if (!current(held) || !held.writeId || held.writeId !== basis.writeId) {
                             refused = true;
-                            return undefined;
+                            return held && !held.writeId ? store.delete(key) : undefined;
                         }
                     } else if (current(held) && reconcileCore.readBefore(envelope.readOrder, held.readOrder)) {
                         return undefined;

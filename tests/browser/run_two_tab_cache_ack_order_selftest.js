@@ -177,6 +177,34 @@ async function derivedWrites() {
     }
 }
 
+/* An envelope that an older page stored has no write id, so a tab cannot
+ * tell it from another one like it. A derived write drops it instead. */
+async function envelopeOfAnOlderPage() {
+    const indexedDB = createFakeIndexedDBFactory();
+    const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    await cache.putList(LIST, ['seed'], '', order(3));
+    const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prks-offline-v2:test');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    const held = await cache.getList(LIST);
+    const { writeId, ...older } = held;
+    assert.equal(typeof writeId, 'string');
+    await new Promise((resolve, reject) => {
+        const tx = db.transaction('lists', 'readwrite');
+        tx.objectStore('lists').put({ ...older, value: ['older page'] });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    const basis = await cache.getList(LIST);
+    assert.deepEqual(basis.value, ['older page']);
+    assert.equal(basis.writeId, undefined);
+    assert.equal(await cache.putList(LIST, ['patched'], '', order(3), basis), false);
+    assert.equal(await cache.getList(LIST), null, 'the envelope is dropped for the next read');
+}
+
 /* Tab one reads the People list for an ACK. Before its patch is written, tab
  * two stores a read that the server answered before the operation. The patch
  * of the first list is not written over that read, and the ACK is not
@@ -217,6 +245,7 @@ async function main() {
     await entities();
     await twoClaimedOpens();
     await derivedWrites();
+    await envelopeOfAnOlderPage();
     await delayedReadDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
 }
