@@ -1303,7 +1303,11 @@ which classic code reaches as `prksSyncReconcile` (#1425):
   of a server read compares its `readOrder` with the held one inside the
   write transaction. A value whose read provably predates the held value is
   not written. Two orders that do not compare prove nothing, and the write
-  goes through.
+  goes through. The read order is taken when the answer arrives, so it does
+  not prove which answer the server made later. A value with a server
+  `revision` (`work-source-state`, `work-folder-state`,
+  `work-playlist-state`, `playlist-order-base`) is ordered by that revision
+  first: the lower revision is not written.
 - A value derived from a cached envelope (an ACK patch) MUST name that
   envelope as the `basis` of its write. Each stored envelope has a `writeId`.
   The write is made only while the held envelope is still the `basis`.

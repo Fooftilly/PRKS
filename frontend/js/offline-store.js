@@ -675,14 +675,29 @@
             return writer + ':' + writes;
         }
 
+        function revisionOf(value) {
+            return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+                reconcileCore.isRevision(value.revision) ? value.revision : null;
+        }
+
+        /* A read order is taken when the answer arrives, so it orders two
+         * reads only when no server revision does. */
+        function olderRead(envelope, held) {
+            const offered = revisionOf(envelope.value);
+            const kept = revisionOf(held.value);
+            if (offered !== null && kept !== null && offered !== kept) return offered < kept;
+            return reconcileCore.readBefore(envelope.readOrder, held.readOrder);
+        }
+
         /**
          * Writes one envelope stamped with this page's epoch; refused (false)
          * on a page older than the cache.
          *
          * Without `basis` the envelope holds a server read. Another tab may
-         * have stored `key` from a later read: an envelope whose read provably
-         * predates the held one is not written, and the call still resolves
-         * true.
+         * have stored `key` from a later read: an envelope with a lower
+         * server `revision` than the held one, or else one whose read
+         * provably predates the held one, is not written, and the call still
+         * resolves true.
          *
          * With `basis` the envelope is derived from that cached envelope. It
          * is written only while `basis` is still the held write; otherwise
@@ -699,7 +714,7 @@
                             refused = true;
                             return held && !held.writeId ? store.delete(key) : undefined;
                         }
-                    } else if (current(held) && reconcileCore.readBefore(envelope.readOrder, held.readOrder)) {
+                    } else if (current(held) && olderRead(envelope, held)) {
                         return undefined;
                     }
                     envelope.libraryEpoch = epoch;

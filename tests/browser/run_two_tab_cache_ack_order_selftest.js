@@ -11,6 +11,9 @@ const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js')
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/person-metadata-state.js');
+require('../../frontend/js/work-source-state.js');
+require('../../frontend/js/work-notes-state.js');
+require('../../frontend/js/work-metadata-state.js');
 const readOrder = require('./lib/read_order.js');
 
 const LIST = 'recent:index';
@@ -240,6 +243,121 @@ async function delayedReadDuringAckPatch() {
     assert.deepEqual(held.readOrder, delayed);
 }
 
+/* A value with a server revision is ordered by it. The read order is taken
+ * when the answer arrives, so the answer with the older revision can have
+ * the later order. */
+async function revisions() {
+    const state = revision => ({ work_id: 'W', revision });
+    for (const [first, second, kept] of [
+        [[1, order(7)], [2, order(3)], 2],
+        [[2, order(3)], [1, order(7)], 2],
+        [[2, order(7)], [1, order(3)], 2],
+        [[1, order(3)], [2, order(7)], 2],
+        [[1, null], [2, null], 2],
+        [[2, null], [1, null], 2],
+    ]) {
+        const [a, b] = twoTabs();
+        assert.equal(await a.putEntity('work-source-state', 'W', state(first[0]), '', first[1]), true);
+        assert.equal(await b.putEntity('work-source-state', 'W', state(second[0]), '', second[1]), true);
+        assert.equal((await a.getEntity('work-source-state', 'W')).value.revision, kept,
+            JSON.stringify([first, second]));
+    }
+    /* One revision: the read orders decide, as for any value. */
+    {
+        const [a, b] = twoTabs();
+        await a.putEntity('work-source-state', 'W', { ...state(2), read: 'later' }, '', order(7));
+        await b.putEntity('work-source-state', 'W', { ...state(2), read: 'earlier' }, '', order(3));
+        assert.equal((await a.getEntity('work-source-state', 'W')).value.read, 'later');
+    }
+}
+
+function twoRuntimes(answers) {
+    const indexedDB = createFakeIndexedDBFactory();
+    return answers.map(answer => {
+        const cache = createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+        return { cache, offline: createPrksOfflineRuntime({ store: cache, window: null, prksRequest: answer }) };
+    });
+}
+const json = body => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+
+/* Two tabs read one Work source. The server answers revision 2 first. That
+ * tab is slow to write. An operation is claimed, then the revision-1 answer
+ * arrives in the other tab with the later read order and is written first. */
+async function overlappingReads() {
+    readOrder.install();
+    const [slow, fast] = twoRuntimes([
+        async () => json({ work_id: 'W', revision: 2, provider_id: 'BBB' }),
+        async () => json({ work_id: 'W', revision: 1, provider_id: 'AAA' }),
+    ]);
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const putEntity = slow.cache.putEntity.bind(slow.cache);
+    let written;
+    slow.cache.putEntity = (...args) => { written = held.then(() => putEntity(...args)); return written; };
+    const read = (tab) => tab.offline.readThroughEntity('work-source-state', 'W', '/api/works/W/source-state', {});
+    assert.equal((await read(slow)).value.revision, 2);
+    readOrder.operation();
+    assert.equal((await read(fast)).value.revision, 1);
+    for (let i = 0; i < 20 && !await fast.cache.getEntity('work-source-state', 'W'); i += 1) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    assert.equal((await fast.cache.getEntity('work-source-state', 'W')).value.revision, 1);
+    release();
+    assert.equal(await written, true);
+    const kept = (await fast.cache.getEntity('work-source-state', 'W')).value;
+    assert.deepEqual([kept.revision, kept.provider_id], [2, 'BBB'], 'the later revision is cached');
+}
+
+/* The revision projections of a Work are ACK patches too: another tab's
+ * newer projection, stored between the handler's read and its write, stays. */
+async function projectionsDuringAckPatch() {
+    readOrder.install();
+    const between = (cache, kind, value) => {
+        const getEntity = cache.getEntity.bind(cache);
+        let write = value;
+        cache.getEntity = async (wanted, id) => {
+            const held = await getEntity(wanted, id);
+            if (wanted === kind && write) {
+                const next = write;
+                write = null;
+                assert.equal(await other.putEntity(kind, id, next, '', readOrder.watermark()), true);
+            }
+            return held;
+        };
+    };
+    let other;
+    {
+        const [one, two] = twoRuntimes([null, null]);
+        other = two.cache;
+        await one.cache.putEntity('work-source-state', 'W', { work_id: 'W', revision: 2, provider_id: 'BBB' },
+            '', readOrder.watermark());
+        const op = readOrder.operation();
+        between(one.cache, 'work-source-state', { work_id: 'W', revision: 7, provider_id: 'GGG' });
+        const ack = { work_id: 'W', server_revision: 3, source: { provider_id: 'CCC' } };
+        assert.equal(await one.offline.reconcileWorkSource(ack, op), false, 'the operation stays queued');
+        assert.equal((await two.cache.getEntity('work-source-state', 'W')).value.revision, 7);
+        assert.equal(await one.offline.reconcileWorkSource(ack, op), true);
+        const kept = (await two.cache.getEntity('work-source-state', 'W')).value;
+        assert.deepEqual([kept.revision, kept.provider_id], [7, 'GGG'], 'the newer source stays');
+    }
+    {
+        const [one, two] = twoRuntimes([null, null]);
+        other = two.cache;
+        await one.cache.putEntity('work-notes-state', 'W',
+            { work_id: 'W', research_note_revision: 2, private_note_revision: 2 }, '', readOrder.watermark());
+        const op = { operation: 'SET_WORK_PRIVATE_NOTE', entity_id: 'W', payload: { text: 'mine' },
+            ...readOrder.operation() };
+        between(one.cache, 'work-notes-state', { work_id: 'W', research_note_revision: 7, private_note_revision: 2 });
+        const ack = { code: 'ACKNOWLEDGED', work_id: 'W', note_kind: 'work-private-note', changed: true,
+            server_revision: 3, value_omitted: true };
+        assert.equal(await one.offline.reconcilePrivateNote(ack, op), false, 'the operation stays queued');
+        assert.equal(await one.offline.reconcilePrivateNote(ack, op), true);
+        assert.deepEqual((await two.cache.getEntity('work-notes-state', 'W')).value,
+            { work_id: 'W', research_note_revision: 7, private_note_revision: 3 },
+            'the other note keeps its newer revision');
+    }
+}
+
 async function main() {
     await lists();
     await entities();
@@ -247,6 +365,9 @@ async function main() {
     await derivedWrites();
     await envelopeOfAnOlderPage();
     await delayedReadDuringAckPatch();
+    await revisions();
+    await overlappingReads();
+    await projectionsDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
 }
 
