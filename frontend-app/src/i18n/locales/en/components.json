@@ -1,0 +1,49 @@
+{
+  "editStatus": {
+    "conflict": "Conflict",
+    "error": "Error"
+  },
+  "sectionHead": {
+    "edit": "Edit"
+  },
+  "dialog": {
+    "close": "Close",
+    "unsavedTitle": "Close without saving?",
+    "unsavedBody": "Are you sure you want to close this window without saving the changes?",
+    "cancel": "Cancel",
+    "discard": "Close without saving"
+  },
+  "palette": {
+    "title": "Search or jump",
+    "placeholder": "Search or jump…"
+  },
+  "scopeLine": {
+    "matching": "{{shown}} of {{total}} matching",
+    "matchingOnly": "{{count}} matching",
+    "total": "{{count}} {{label}}",
+    "unavailable": "Not available offline"
+  },
+  "workCard": {
+    "untitled": "Untitled",
+    "previewOffline": "Preview not available offline",
+    "noVideoPreview": "No video preview",
+    "noPreview": "No preview",
+    "author": "Author: {{name}}",
+    "editor": "Editor: {{name}}"
+  },
+  "workspace": {
+    "tabs": "Workspace tabs",
+    "resizeSplitView": "Resize split view",
+    "resizeSplitPane": "Resize split pane",
+    "mainPane": "Main pane: {{title}}",
+    "dragPane": "Drag to move or park this pane",
+    "paneActions": "Pane actions",
+    "close": "Close",
+    "closeTab": "Close {{title}}",
+    "openInSplit": "Open in split view",
+    "openTabInSplit": "Open {{title}} in split view",
+    "saveError": "Save error",
+    "saving": "Saving",
+    "drafting": "Drafting"
+  }
+}

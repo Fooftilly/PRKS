@@ -341,7 +341,7 @@ function digestOf(text: string): string {
 function copySnapshotOf(row: unknown, body: unknown): string | null {
   const rowPart = snapshotOf(row)
   if (rowPart === null) return null
-  if (body === null || body === undefined) return rowPart + '|none'
+  if (body === null || body === undefined) return rowPart + '|none' // i18n-exempt: snapshot identity, never shown
   if (typeof body !== 'object') return null
   const { body: text, ...rest } = body as Record<string, unknown>
   const restPart = snapshotOf(rest)

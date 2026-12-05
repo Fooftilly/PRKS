@@ -19,6 +19,7 @@ require('../../frontend/js/sync-runtime.js');
 /* The REAL credit helper, not a restatement of it: the shipped `PrksWorkCard`
  * module, loaded through Node's TypeScript stripping. Re-implementing the
  * precedence rule here would prove only that the test and the test agree. */
+require('./lib/app_modules.js');
 const { workCardCreditText: creditLine } = require('../../frontend-app/src/components/work-card.ts');
 
 /* The shipped thumbnail URL helper. `work-cards.js` is browser script code,

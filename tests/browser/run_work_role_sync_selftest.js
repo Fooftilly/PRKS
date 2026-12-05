@@ -19,6 +19,7 @@ require('../../frontend/js/person-metadata-state.js');
  * here -- a test that reimplemented the rule could not catch the overlay
  * feeding it the wrong input. */
 globalThis.window = globalThis;
+require('./lib/app_modules.js');
 const { workCardCreditText: creditLine } = require('../../frontend-app/src/components/work-card.ts');
 strict.equal(typeof creditLine, 'function', 'the shipped credit helper must be loadable');
 

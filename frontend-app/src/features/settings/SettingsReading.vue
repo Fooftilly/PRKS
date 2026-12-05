@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { ref } from 'vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 
@@ -24,12 +26,12 @@ function toggleRememberPage(): void {
 </script>
 
 <template>
-  <h4 class="prks-settings-panel__title">Reading &amp; layout</h4>
-  <p class="prks-settings-hint">Stored on this device.</p>
+  <h4 class="prks-settings-panel__title">{{ t('settings.reading.title') }}</h4>
+  <p class="prks-settings-hint">{{ t('settings.reading.storedHere') }}</p>
   <div class="prks-setting-row">
     <div class="prks-setting-row__text">
-      <span id="prks-lbl-force-mobile" class="prks-setting-row__label">Force mobile layout</span>
-      <p id="prks-hint-force-mobile" class="prks-settings-hint prks-setting-row__hint">Drawer navigation and details overlay, even on wide screens.</p>
+      <span id="prks-lbl-force-mobile" class="prks-setting-row__label">{{ t('settings.reading.forceMobile') }}</span>
+      <p id="prks-hint-force-mobile" class="prks-settings-hint prks-setting-row__hint">{{ t('settings.reading.forceMobileHint') }}</p>
     </div>
     <SettingsSwitch
       id="prks-setting-force-mobile"
@@ -41,8 +43,10 @@ function toggleRememberPage(): void {
   </div>
   <div class="prks-setting-row">
     <div class="prks-setting-row__text">
-      <span id="prks-lbl-mobile-work-notes" class="prks-setting-row__label">Research notes beside PDF when narrow</span>
-      <p id="prks-hint-mobile-work-notes" class="prks-settings-hint prks-setting-row__hint">On narrow stacked containers, notes expand as a drawer by default. Enable this to keep a side-by-side sidecar instead (also applies with <strong>Force mobile layout</strong>). Split-view tiles always use a drawer.</p>
+      <span id="prks-lbl-mobile-work-notes" class="prks-setting-row__label">{{ t('settings.reading.notesBeside') }}</span>
+      <I18nText id="prks-hint-mobile-work-notes" tag="p" class="prks-settings-hint prks-setting-row__hint" keypath="settings.reading.notesBesideHint">
+        <template #setting><strong>{{ t('settings.reading.forceMobile') }}</strong></template>
+      </I18nText>
     </div>
     <SettingsSwitch
       id="prks-setting-mobile-work-notes-right"
@@ -54,8 +58,8 @@ function toggleRememberPage(): void {
   </div>
   <div class="prks-setting-row">
     <div class="prks-setting-row__text">
-      <span id="prks-lbl-pdf-remember" class="prks-setting-row__label">Remember PDF page per file</span>
-      <p id="prks-hint-pdf-remember-page" class="prks-settings-hint prks-setting-row__hint">Last viewed page per file is kept in this browser.</p>
+      <span id="prks-lbl-pdf-remember" class="prks-setting-row__label">{{ t('settings.reading.rememberPage') }}</span>
+      <p id="prks-hint-pdf-remember-page" class="prks-settings-hint prks-setting-row__hint">{{ t('settings.reading.rememberPageHint') }}</p>
     </div>
     <SettingsSwitch
       id="prks-setting-pdf-remember-page"

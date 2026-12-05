@@ -260,11 +260,7 @@ async function prksRefreshSyncQueueCue() {
         prksNoteShellChrome({ syncQueue: null });
         return;
     }
-    const queued = n - conflicts;
-    const labels = [];
-    if (queued) labels.push(queued + (queued === 1 ? ' change queued' : ' changes queued'));
-    if (conflicts) labels.push(conflicts + (conflicts === 1 ? ' change needs attention' : ' changes need attention'));
-    prksNoteShellChrome({ syncQueue: { count: n, ariaLabel: labels.join('; ') } });
+    prksNoteShellChrome({ syncQueue: { count: n, queued: n - conflicts, conflicts: conflicts } });
 }
 
 function initPrksNavAttentionBadges() {

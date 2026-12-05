@@ -3,6 +3,7 @@ import { computed, inject } from 'vue'
 import WorkspaceTab from './WorkspaceTab.vue'
 import { workspaceProjectionKey } from './projection'
 import { tabActivateDomId } from './walk'
+import { t } from '../i18n'
 
 const projectionRef = inject(workspaceProjectionKey)
 const tabs = computed(() => projectionRef?.value?.state.tabs || [])
@@ -18,7 +19,7 @@ const ownedTabIds = computed(() => tabs.value.map((tab) => tabActivateDomId(tab.
   <div
     class="prks-workspace-tabs__tablist"
     role="tablist"
-    aria-label="Workspace tabs"
+    :aria-label="t('components.workspace.tabs')"
     aria-orientation="horizontal"
     :aria-owns="ownedTabIds || undefined"
   ></div>

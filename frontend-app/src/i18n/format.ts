@@ -14,7 +14,7 @@ export interface Formatters {
   time(value: unknown, options?: { seconds?: boolean }): string
   number(value: number, options?: Intl.NumberFormatOptions): string
   relativeTime(value: unknown, now?: number): string
-  list(items: readonly string[], type?: 'conjunction' | 'disjunction'): string
+  list(items: readonly string[], type?: 'conjunction' | 'disjunction' | 'unit'): string
   languageName(code: string): string
 }
 

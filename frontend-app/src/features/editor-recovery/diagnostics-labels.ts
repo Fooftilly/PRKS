@@ -11,21 +11,28 @@ import type {
   RecoveryInventory,
   TextResult,
 } from '../../lifecycle/editor-recovery/diagnostics'
+import { fileSizeText } from '../../domain/labels'
+import { t } from '../../i18n'
 import { lengthText } from './labels'
 
 type Lineage = DiagnosticsDraft['lineage']
 
 export function kindText(kind: string | null, entityType: string | null): string {
-  if (kind === 'work-research-note') return 'Research Notes'
-  if (kind === 'work-private-note') return 'Work Reminders'
-  if (kind === 'folder-private-note') return 'Folder Reminders'
-  if (entityType === 'folder') return 'Folder draft'
-  return 'Editor draft'
+  if (kind === 'work-research-note') return t('editorRecovery.diagnostics.kind.researchNotes')
+  if (kind === 'work-private-note') return t('editorRecovery.diagnostics.kind.workReminders')
+  if (kind === 'folder-private-note') return t('editorRecovery.diagnostics.kind.folderReminders')
+  if (entityType === 'folder') return t('editorRecovery.diagnostics.kind.folderDraft')
+  return t('editorRecovery.diagnostics.kind.editorDraft')
 }
 
 export function entityText(entityType: string | null, entityId: string | null): string {
-  const label = entityType === 'folder' ? 'Folder' : entityType === 'work' ? 'Work' : 'Item'
-  return entityId ? `${label} ${entityId}` : `${label} unknown`
+  if (entityType === 'folder') {
+    return entityId ? t('editorRecovery.diagnostics.entity.folder', { id: entityId }) : t('editorRecovery.diagnostics.entity.folderUnknown')
+  }
+  if (entityType === 'work') {
+    return entityId ? t('editorRecovery.diagnostics.entity.work', { id: entityId }) : t('editorRecovery.diagnostics.entity.workUnknown')
+  }
+  return entityId ? t('editorRecovery.diagnostics.entity.item', { id: entityId }) : t('editorRecovery.diagnostics.entity.itemUnknown')
 }
 
 /** Same-app link to the entity the draft was typed for, or null when it cannot be named. */
@@ -40,52 +47,52 @@ export function diagnosticsOriginText(lineage: Lineage): string {
   switch (lineage) {
     case 'self-live':
     case 'other-live':
-      return 'Open in an editor now'
+      return t('editorRecovery.diagnostics.origin.live')
     case 'same-runtime-orphan':
-      return 'This browser tab, from an editor that is closed'
+      return t('editorRecovery.diagnostics.origin.closedEditor')
     case 'dead-runtime':
-      return 'A browser tab that was closed'
+      return t('editorRecovery.diagnostics.origin.closedTab')
     default:
-      return 'Another tab that may still be open'
+      return t('editorRecovery.diagnostics.origin.unknown')
   }
 }
 
 export function draftStateText(d: Pick<DiagnosticsDraft, 'status' | 'lineage'>): string {
-  if (d.lineage === 'self-live' || d.lineage === 'other-live') return 'Being edited'
-  return d.status === 'tail-missing' ? 'Incomplete: the newest changes were not captured' : 'Complete'
+  if (d.lineage === 'self-live' || d.lineage === 'other-live') return t('editorRecovery.diagnostics.state.beingEdited')
+  return d.status === 'tail-missing' ? t('editorRecovery.diagnostics.state.tailMissing') : t('editorRecovery.diagnostics.state.complete')
 }
 
 /** Flags worth a glance, never reasons anything was removed. */
 export function draftFlags(d: DiagnosticsDraft): string[] {
   const flags: string[] = []
-  if (d.earlierLibrary) flags.push('Typed before this library was restored')
-  if (d.superseded) flags.push('A newer version is already on the server')
-  if (d.deletedHere) flags.push('Its Work was deleted from this browser')
-  if (d.fromEmergency) flags.push('Captured as the tab closed')
-  if (d.old) flags.push('Not changed for over 30 days')
+  if (d.earlierLibrary) flags.push(t('editorRecovery.diagnostics.flag.earlierLibrary'))
+  if (d.superseded) flags.push(t('editorRecovery.diagnostics.flag.superseded'))
+  if (d.deletedHere) flags.push(t('editorRecovery.diagnostics.flag.deletedHere'))
+  if (d.fromEmergency) flags.push(t('editorRecovery.diagnostics.flag.fromEmergency'))
+  if (d.old) flags.push(t('editorRecovery.diagnostics.flag.old'))
   return flags
 }
 
 export function unreadableRecordText(u: Pick<DiagnosticsUnreadableRecord, 'reason'>): string {
   return u.reason === 'newer-version'
-    ? 'Written by a newer version of PRKS. It is kept unchanged for that version.'
-    : 'The recovery record is damaged. It is kept unchanged; its text may still be readable.'
+    ? t('editorRecovery.diagnostics.unreadable.newerVersion')
+    : t('editorRecovery.diagnostics.unreadable.damaged')
 }
 
 export function emergencyText(e: Pick<DiagnosticsEmergency, 'lineage' | 'bodyLength'>): string {
-  if (e.bodyLength === null) return 'Only a note that newer text existed was captured; the text itself is missing.'
-  if (e.lineage === 'self-live' || e.lineage === 'other-live') return 'Held for a tab that is still open.'
-  return 'Captured as a tab was hidden or closed, not yet moved into recovery storage.'
+  if (e.bodyLength === null) return t('editorRecovery.diagnostics.emergency.textMissing')
+  if (e.lineage === 'self-live' || e.lineage === 'other-live') return t('editorRecovery.diagnostics.emergency.held')
+  return t('editorRecovery.diagnostics.emergency.captured')
 }
 
 export function unreadableEmergencyText(u: Pick<DiagnosticsUnreadableEmergency, 'reason'>): string {
   switch (u.reason) {
     case 'read-failed':
-      return 'This browser refused to read it just now. It is kept for a later try.'
+      return t('editorRecovery.diagnostics.unreadable.readFailed')
     case 'newer-version':
-      return 'Written by a newer version of PRKS. It is kept unchanged for that version.'
+      return t('editorRecovery.diagnostics.unreadable.newerVersion')
     default:
-      return 'It is damaged and cannot be read as drafts. Its raw data can still be copied.'
+      return t('editorRecovery.diagnostics.unreadable.damagedEmergency')
   }
 }
 
@@ -93,63 +100,66 @@ export function storageText(inv: Pick<RecoveryInventory, 'storage'>): string | n
   switch (inv.storage) {
     case 'unavailable':
     case 'blocked':
-      return 'Recovery storage is unavailable in this browser, so stored drafts cannot be listed right now. Copies held for closing tabs are still shown.'
+      return t('editorRecovery.diagnostics.storage.unavailable')
     case 'failed':
-      return 'Recovery storage could not be read. Nothing was changed. Refresh to try again.'
+      return t('editorRecovery.diagnostics.storage.failed')
     default:
       return null
   }
 }
 
 function approxSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024) return fileSizeText(bytes, 'B')
+  if (bytes < 1024 * 1024) return fileSizeText(Math.round(bytes / 1024), 'KB')
+  return fileSizeText(bytes / (1024 * 1024), 'MB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 }
 
 export function summaryText(inv: RecoveryInventory): string {
   const count = inv.drafts.length + inv.emergency.length + inv.unreadable.length + inv.unreadableEmergency.length
-  if (!count) return 'No editor drafts are kept in this browser.'
-  const head = `${count} editor draft${count === 1 ? '' : 's'} kept in this browser`
-  const about = inv.sizeIncomplete ? 'at least about' : 'about'
-  return `${head}, ${about} ${approxSize(inv.approxBytes)} (${lengthText(inv.totalChars)}).`
+  if (!count) return t('editorRecovery.diagnostics.summary.none')
+  const params = { count, size: approxSize(inv.approxBytes), length: lengthText(inv.totalChars) }
+  return inv.sizeIncomplete ? t('editorRecovery.diagnostics.summary.atLeast', params) : t('editorRecovery.diagnostics.summary.about', params)
 }
 
 export function budgetText(inv: Pick<RecoveryInventory, 'overBudget'>): string | null {
-  return inv.overBudget
-    ? 'Recovery copies take more than 256 MB in this browser. Copy what you need and discard drafts you no longer want; nothing is removed automatically.'
-    : null
+  return inv.overBudget ? t('editorRecovery.diagnostics.budget') : null
 }
 
 export function textFailureText(code: Extract<TextResult, { ok: false }>['code'], refreshed = true): string {
   switch (code) {
     case 'live':
-      return 'It is open in an editor now. Continue there.'
+      return t('editorRecovery.diagnostics.textFailure.live')
     case 'changed':
-      return 'This draft changed since the list was read.' + (refreshed ? ' The list was refreshed.' : '')
+      return refreshed ? t('editorRecovery.diagnostics.textFailure.changedRefreshed') : t('editorRecovery.diagnostics.textFailure.changed')
     case 'missing':
-      return 'Its text could not be read.'
+      return t('editorRecovery.diagnostics.textFailure.missing')
     default:
-      return 'Reading it failed. Nothing was changed.'
+      return t('editorRecovery.diagnostics.textFailure.failed')
   }
 }
 
 export function discardFailureText(result: Exclude<DiscardResult, 'deleted'>, refreshed = true): string {
   switch (result) {
     case 'live':
-      return 'It is open in an editor now, so it was not discarded.'
+      return t('editorRecovery.diagnostics.discardFailure.live')
     case 'unknown-owner':
-      return 'Another tab may still be editing it now. Review it again before discarding.'
+      return t('editorRecovery.diagnostics.discardFailure.unknownOwner')
     case 'changed':
-      return 'This draft changed since the list was read, so it was not discarded.' + (refreshed ? ' The list was refreshed.' : '')
+      return refreshed ? t('editorRecovery.diagnostics.discardFailure.changedRefreshed') : t('editorRecovery.diagnostics.discardFailure.changed')
     default:
-      return 'Discarding failed. Nothing was changed.'
+      return t('editorRecovery.diagnostics.discardFailure.failed')
   }
+}
+
+const FILE_NAME_KIND: Record<string, string> = {
+  'work-research-note': 'research-notes',
+  'work-private-note': 'work-reminders',
+  'folder-private-note': 'folder-reminders',
 }
 
 /** A plain file name for a downloaded copy: no path separators or odd characters from ids. */
 export function downloadName(kind: string | null, entityId: string | null, at: number): string {
-  const what = (kindText(kind, null) || 'draft').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+  const what = (kind && FILE_NAME_KIND[kind]) || 'editor-draft'
   const id = (entityId || 'unknown').replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 64) || 'unknown'
   const date = new Date(at)
   const stamp = Number.isNaN(date.getTime()) ? 'undated' : date.toISOString().slice(0, 16).replace(/[-:T]/g, '')

@@ -202,8 +202,6 @@
         people: {
             listId: 'prks-nav-people-children',
             prefKey: PRKS_NAV_PEOPLE_EXPANDED_KEY,
-            show: 'Show People shortcuts',
-            hide: 'Hide People shortcuts',
         },
         progress: {
             listId: 'prks-nav-progress-children',
@@ -524,12 +522,22 @@
         return base + PRKS_TITLE_SUFFIX;
     }
 
+    let prksMainTitleArgs = null;
+
     function prksSetResolvedDocumentTitle(ctx, route, options) {
         const isMain =
             typeof root.prksIsMainTabContext === 'function' ? root.prksIsMainTabContext(ctx) : !!ctx;
         if (!isMain) return;
         if (typeof document === 'undefined') return;
+        prksMainTitleArgs = [route, options];
         document.title = prksDocumentTitleText(route, options);
+    }
+
+    // A language change repaints `<title>` from its catalog key, so the Main route title is set again after it.
+    if (root.prksI18n && typeof document !== 'undefined') {
+        root.prksI18n.subscribe(function () {
+            if (prksMainTitleArgs) document.title = prksDocumentTitleText(prksMainTitleArgs[0], prksMainTitleArgs[1]);
+        });
     }
 
     function prksRouteLoadingTitle(hash) {

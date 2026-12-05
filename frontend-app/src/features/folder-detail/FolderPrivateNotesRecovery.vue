@@ -15,7 +15,7 @@ const recoveryView = folderPrivateNotesRecoveryView(props.owner)
 <template>
   <EditorRecoveryNotice
     :view="recoveryView"
-    subject="Reminders"
+    subject="reminders"
     @review="(opener) => openFolderPrivateNotesRecoveryReview(owner, opener)"
   />
 </template>

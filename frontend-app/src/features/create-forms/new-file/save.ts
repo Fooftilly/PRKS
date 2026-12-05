@@ -1,3 +1,4 @@
+import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PRKS_API_FALLBACK_ERROR, PrksApiError } from '../../../api/http'
@@ -8,10 +9,10 @@ export type SourceKind = 'pdf' | 'video'
 /** Fields with an inline error under them. */
 export type NewFileField = 'file' | 'videoUrl' | 'folder' | 'people' | 'date' | 'videoDate'
 
-export const CHOOSE_PDF = 'Choose a PDF file.'
-export const BAD_PDF_READ = 'Could not read this PDF. Choose the file again.'
-export const EMPTY_PDF = 'This file is empty. Choose another PDF.'
-export const NOT_A_PDF = "This file doesn't look like a PDF. Choose another file."
+export const CHOOSE_PDF = (): string => t('createForms.newFile.error.choosePdf')
+export const BAD_PDF_READ = (): string => t('createForms.newFile.error.badPdfRead')
+export const EMPTY_PDF = (): string => t('createForms.newFile.error.emptyPdf')
+export const NOT_A_PDF = (): string => t('createForms.newFile.error.notPdf')
 
 /** The bytes every PDF starts with; PRKS refuses an upload without them (#772). */
 const PDF_MAGIC = '%PDF-'
@@ -22,29 +23,25 @@ const PDF_MAGIC = '%PDF-'
  * when the file is chosen so the dialog says so before Create File.
  */
 export async function pdfFileProblem(file: Blob): Promise<string> {
-  if (file.size === 0) return EMPTY_PDF
+  if (file.size === 0) return EMPTY_PDF()
   try {
     const head = new Uint8Array(await file.slice(0, PDF_MAGIC.length).arrayBuffer())
-    return String.fromCharCode(...head) === PDF_MAGIC ? '' : NOT_A_PDF
+    return String.fromCharCode(...head) === PDF_MAGIC ? '' : NOT_A_PDF()
   } catch {
-    return BAD_PDF_READ
+    return BAD_PDF_READ()
   }
 }
-export const BAD_YOUTUBE_URL = 'Enter a valid YouTube URL.'
-export const BAD_DATE = 'Use dd/mm/yyyy.'
-export const NOTHING_SAVED = 'Nothing was saved.'
-export const PERSON_NOT_PICKED = 'Pick this person from the list or quick-create them, or clear the field.'
-export const PERSON_NOT_ADDED =
-  'That person could not be added, so the file was not created. Try adding them again, then create.'
-export const ENRICHMENT_NOT_ADDED =
-  'A tag or playlist could not be created, so the file was not created. Nothing was saved.'
-export const PEOPLE_STILL_SAVING =
-  'A person on this file is still being saved. Nothing was saved; try again in a moment.'
-export const PERSON_NOT_ON_SERVER = 'A person on this file has not reached PRKS yet. Try again in a moment.'
-export const UNCONFIRMED_SAVE =
-  'Could not confirm whether the file was saved. Check your library before trying again.'
-export const SERVER_FAILED = 'PRKS could not finish creating the file. Check your library before trying again.'
-export const PDF_NEEDS_CONNECTION = 'Adding a PDF file requires a connection to PRKS.'
+export const BAD_YOUTUBE_URL = (): string => t('createForms.newFile.error.badYoutubeUrl')
+export const BAD_DATE = (): string => t('createForms.newFile.error.badDate')
+export const NOTHING_SAVED = (): string => t('createForms.newFile.error.nothingSaved')
+export const PERSON_NOT_PICKED = (): string => t('createForms.newFile.error.personNotPicked')
+export const PERSON_NOT_ADDED = (): string => t('createForms.newFile.error.personNotAdded')
+export const ENRICHMENT_NOT_ADDED = (): string => t('createForms.newFile.error.enrichmentNotAdded')
+export const PEOPLE_STILL_SAVING = (): string => t('createForms.newFile.error.peopleStillSaving')
+export const PERSON_NOT_ON_SERVER = (): string => t('createForms.newFile.error.personNotOnServer')
+export const UNCONFIRMED_SAVE = (): string => t('createForms.newFile.error.unconfirmedSave')
+export const SERVER_FAILED = (): string => t('createForms.newFile.error.serverFailed')
+export const PDF_NEEDS_CONNECTION = (): string => t('createForms.newFile.error.pdfNeedsConnection')
 
 export interface NewFileDraft {
   kind: SourceKind
@@ -130,20 +127,20 @@ export function validateDraft(
   deps: Pick<NewFileSaveDeps, 'isValidYoutubeUrl' | 'parseDate'>,
 ): Array<[NewFileField, string]> {
   const errors: Array<[NewFileField, string]> = []
-  if (draft.kind === 'pdf' && !draft.pdf) errors.push(['file', CHOOSE_PDF])
+  if (draft.kind === 'pdf' && !draft.pdf) errors.push(['file', CHOOSE_PDF()])
   if (draft.kind === 'video' && !deps.isValidYoutubeUrl(draft.videoUrl.trim())) {
-    errors.push(['videoUrl', BAD_YOUTUBE_URL])
+    errors.push(['videoUrl', BAD_YOUTUBE_URL()])
   }
-  if (!draft.folderCommitted) errors.push(['folder', FOLDER_NOT_PICKED])
+  if (!draft.folderCommitted) errors.push(['folder', FOLDER_NOT_PICKED()])
   // Like the Folder field: a typed person is a choice not yet made.
-  if (draft.personSearch.trim()) errors.push(['people', PERSON_NOT_PICKED])
+  if (draft.personSearch.trim()) errors.push(['people', PERSON_NOT_PICKED()])
   const videoPublished = draft.videoPublished.trim()
   if (draft.kind === 'video' && videoPublished && !deps.parseDate(videoPublished)) {
-    errors.push(['videoDate', BAD_DATE])
+    errors.push(['videoDate', BAD_DATE()])
   }
   const pdfPublished = draft.pdfPublished.trim()
   if (draft.kind === 'pdf' && pdfPublished && !deps.parseDate(pdfPublished)) {
-    errors.push(['date', BAD_DATE])
+    errors.push(['date', BAD_DATE()])
   }
   return errors
 }
@@ -203,8 +200,8 @@ export async function saveNewFile(deps: NewFileSaveDeps): Promise<void> {
     }
     if (!stillOpening()) return
     if (!added) {
-      deps.setPeopleError(PERSON_NOT_ADDED)
-      deps.setStatus(NOTHING_SAVED)
+      deps.setPeopleError(PERSON_NOT_ADDED())
+      deps.setStatus(NOTHING_SAVED())
       return
     }
   }
@@ -220,7 +217,7 @@ export async function saveNewFile(deps: NewFileSaveDeps): Promise<void> {
     }
     if (!stillOpening()) return
     if (!added) {
-      deps.setStatus(ENRICHMENT_NOT_ADDED)
+      deps.setStatus(ENRICHMENT_NOT_ADDED())
       return
     }
   }
@@ -253,7 +250,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       fileBase64 = await deps.readPdfBase64(draft.pdf)
     } catch {
       if (!stillOpening()) return
-      deps.setFieldError('file', BAD_PDF_READ)
+      deps.setFieldError('file', BAD_PDF_READ())
       deps.focusField('file')
       return
     }
@@ -306,10 +303,10 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     } catch (error) {
       // A failure for a form that is gone has no one to tell.
       if (!stillOpening()) return
-      const errText = (error instanceof Error && error.message) || 'Could not create the file.'
+      const errText = (error instanceof Error && error.message) || t('createForms.newFile.createFailed')
       deps.setStatus(deps.failureText(errText))
       if (/url|youtube/i.test(errText)) {
-        deps.setFieldError('videoUrl', BAD_YOUTUBE_URL)
+        deps.setFieldError('videoUrl', BAD_YOUTUBE_URL())
         deps.focusField('videoUrl')
       }
     }
@@ -317,11 +314,11 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   }
 
   // PDF binary ingestion stays on POST /api/works until a Blob design exists.
-  if (deps.offlineRefused(PDF_NEEDS_CONNECTION)) return
+  if (deps.offlineRefused(PDF_NEEDS_CONNECTION())) return
   const peopleReady = await deps.waitForPeople(roles.map((role) => role.person_id))
   if (!stillOpening()) return
   if (!peopleReady) {
-    deps.setStatus(PEOPLE_STILL_SAVING)
+    deps.setStatus(PEOPLE_STILL_SAVING())
     return
   }
 
@@ -366,7 +363,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       // A dropped response, or a 2xx we cannot read, does not prove the
       // create failed: the Work may be committed. Never invite a blind retry.
       if (isInvalidCreateAnswer(error)) deps.markCreated({ people: roles.length > 0 })
-      if (stillOpening()) deps.setStatus(UNCONFIRMED_SAVE)
+      if (stillOpening()) deps.setStatus(UNCONFIRMED_SAVE())
       return
     }
     // A refusal for a form that is gone has no one to tell.
@@ -374,15 +371,15 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     // Only a refusal (4xx) proves nothing was created; a server error may
     // come after the row was committed.
     // A refusal without a PRKS error envelope keeps the form's own wording.
-    const refusal = error.message === PRKS_API_FALLBACK_ERROR ? 'Could not create the file.' : error.message
-    deps.setStatus(error.status >= 500 ? SERVER_FAILED : deps.failureText(refusal))
+    const refusal = error.message === PRKS_API_FALLBACK_ERROR ? t('createForms.newFile.createFailed') : error.message
+    deps.setStatus(error.status >= 500 ? SERVER_FAILED() : deps.failureText(refusal))
     if (error.code === 'PERSON_NOT_FOUND') {
-      deps.setPeopleError(PERSON_NOT_ON_SERVER)
+      deps.setPeopleError(PERSON_NOT_ON_SERVER())
       return
     }
     if (error.code === 'FOLDER_NOT_FOUND') {
       // A stale destination (deleted elsewhere) is a Folder-field problem.
-      deps.setFieldError('folder', FOLDER_GONE)
+      deps.setFieldError('folder', FOLDER_GONE())
       deps.focusField('folder')
     }
     return
@@ -409,10 +406,6 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   // create a second one. A partial enrichment is said out loud.
   deps.closeAndOpen(newId)
   if (tagsFailed) {
-    const one = tagsFailed === 1
-    deps.alert(
-      `The file was created, but ${one ? 'one tag' : `${tagsFailed} tags`} could not be attached. Add ${one ? 'it' : 'them'} from the file's details.`,
-      'Tags not attached',
-    )
+    deps.alert(t('createForms.newFile.tagsFailed', { count: tagsFailed }), t('createForms.newFile.tagsNotAttached'))
   }
 }

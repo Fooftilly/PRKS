@@ -2,6 +2,8 @@
 import pathlib
 import unittest
 
+from tests.english_messages import with_english
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = ROOT / "frontend" / "index.html"
 UI = ROOT / "frontend" / "js" / "ui.js"
@@ -24,7 +26,7 @@ class CreateFormVueContractTests(unittest.TestCase):
     def test_modal_host_renders_the_dialog_shells(self):
         """No create-form shell or teleport mount is left in index.html (#1036)."""
         index = INDEX.read_text(encoding="utf-8")
-        host = (FORMS / "CreateFormsHost.vue").read_text(encoding="utf-8")
+        host = with_english((FORMS / "CreateFormsHost.vue").read_text(encoding="utf-8"))
         self.assertNotIn("<Teleport", host)
         for modal_id, title in self.DIALOGS:
             self.assertNotIn(f'id="{modal_id}"', index, modal_id)
@@ -63,15 +65,15 @@ class CreateFormVueContractTests(unittest.TestCase):
         self.assertNotIn('id="save-work-btn"', index)
 
     def test_vue_owns_the_fields_and_the_durable_writers(self):
-        folder = (FORMS / "FolderCreateForm.vue").read_text(encoding="utf-8")
-        person = (FORMS / "PersonCreateForm.vue").read_text(encoding="utf-8")
-        group = (FORMS / "GroupCreateForm.vue").read_text(encoding="utf-8")
-        playlist = (FORMS / "PlaylistCreateForm.vue").read_text(encoding="utf-8")
-        submit = (FORMS / "submit.ts").read_text(encoding="utf-8")
-        person_save = (FORMS / "person-save.ts").read_text(encoding="utf-8")
-        group_save = (FORMS / "group-save.ts").read_text(encoding="utf-8")
-        playlist_save = (FORMS / "playlist-save.ts").read_text(encoding="utf-8")
-        host = (FORMS / "CreateFormsHost.vue").read_text(encoding="utf-8")
+        folder = with_english((FORMS / "FolderCreateForm.vue").read_text(encoding="utf-8"))
+        person = with_english((FORMS / "PersonCreateForm.vue").read_text(encoding="utf-8"))
+        group = with_english((FORMS / "GroupCreateForm.vue").read_text(encoding="utf-8"))
+        playlist = with_english((FORMS / "PlaylistCreateForm.vue").read_text(encoding="utf-8"))
+        submit = with_english((FORMS / "submit.ts").read_text(encoding="utf-8"))
+        person_save = with_english((FORMS / "person-save.ts").read_text(encoding="utf-8"))
+        group_save = with_english((FORMS / "group-save.ts").read_text(encoding="utf-8"))
+        playlist_save = with_english((FORMS / "playlist-save.ts").read_text(encoding="utf-8"))
+        host = with_english((FORMS / "CreateFormsHost.vue").read_text(encoding="utf-8"))
         self.assertIn('id="folder-title"', folder)
         self.assertIn('id="save-folder-btn"', folder)
         self.assertIn("createFolder", folder)
@@ -161,9 +163,9 @@ class CreateFormVueContractTests(unittest.TestCase):
         app = APP.read_text(encoding="utf-8")
         self.assertIn("host.isDialogDirty(modalId)", ui)
         self.assertIn("host.captureDialogBaseline(modalId)", ui)
-        folder = (FORMS / "FolderCreateForm.vue").read_text(encoding="utf-8")
+        folder = with_english((FORMS / "FolderCreateForm.vue").read_text(encoding="utf-8"))
         self.assertIn("releaseSave()", folder.split("function opened(", 1)[1].split("\n}\n", 1)[0])
-        person = (FORMS / "PersonCreateForm.vue").read_text(encoding="utf-8")
+        person = with_english((FORMS / "PersonCreateForm.vue").read_text(encoding="utf-8"))
         self.assertIn("personBusy.value = false", person.split("function resetForOpening(", 1)[1].split("\n}\n", 1)[0])
         guard = "folderDialogHost.ownsDialog('folder-modal')"
         self.assertIn(guard, app)
@@ -178,15 +180,15 @@ class CreateFormVueContractTests(unittest.TestCase):
         # New File's Create is the Vue form's: no classic handler is left.
         self.assertNotIn("getElementById('save-work-btn')", app)
         self.assertNotIn("initUploadDragAndDrop", app)
-        self.assertIn('id="save-work-btn"', (FORMS / "NewFileForm.vue").read_text(encoding="utf-8"))
+        self.assertIn('id="save-work-btn"', with_english((FORMS / "NewFileForm.vue").read_text(encoding="utf-8")))
         # Create Link is the Vue role link form's; no classic save handler remains.
         self.assertNotIn("getElementById('save-role-btn')", app)
         self.assertNotIn("prepareRoleModal", ui)
         self.assertIn(
             "opened: (opening) => prepare(opening.isCurrent)",
-            (FORMS / "RoleLinkForm.vue").read_text(encoding="utf-8"),
+            with_english((FORMS / "RoleLinkForm.vue").read_text(encoding="utf-8")),
         )
-        self.assertIn('id="save-role-btn"', (FORMS / "RoleLinkForm.vue").read_text(encoding="utf-8"))
+        self.assertIn('id="save-role-btn"', with_english((FORMS / "RoleLinkForm.vue").read_text(encoding="utf-8")))
 
     def test_person_template_body_is_vue(self):
         """Edit Profile Using Template is the Vue form's (#1036)."""
@@ -210,12 +212,12 @@ class CreateFormVueContractTests(unittest.TestCase):
             self.assertNotIn(gone, people, gone)
         # The sidebar still opens it through the global the form installs.
         self.assertIn('data-prks-action="person-template"', people)
-        form = (FORMS / "PersonTemplateForm.vue").read_text(encoding="utf-8")
+        form = with_english((FORMS / "PersonTemplateForm.vue").read_text(encoding="utf-8"))
         self.assertIn("runtime().openPersonProfileTemplateModal = open", form)
         self.assertIn('id="person-template-feedback"', form)
         self.assertIn("fillProfileEditor(parsed.values)", form)
         # The editor's Save is the only write: no durable call from the dialog.
-        template = (FORMS / "person-template" / "template.ts").read_text(encoding="utf-8")
+        template = with_english((FORMS / "person-template" / "template.ts").read_text(encoding="utf-8"))
         for banned in (
             "prksSavePersonFieldsDurably",
             "savePersonProfileDraft",
@@ -227,7 +229,7 @@ class CreateFormVueContractTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, form, banned)
             self.assertNotIn(banned, template, banned)
-        host = (FORMS / "CreateFormsHost.vue").read_text(encoding="utf-8")
+        host = with_english((FORMS / "CreateFormsHost.vue").read_text(encoding="utf-8"))
         self.assertIn('<ModalDialog id="person-template-modal" title="Edit Profile Using Template">', host)
         ui = UI.read_text(encoding="utf-8")
         confirm = ui[ui.index("const PRKS_MODAL_UNSAVED_CONFIRM_IDS") : ui.index("]);", ui.index("const PRKS_MODAL_UNSAVED_CONFIRM_IDS"))]

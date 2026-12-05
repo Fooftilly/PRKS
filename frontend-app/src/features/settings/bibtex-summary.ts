@@ -1,4 +1,5 @@
 /** One count, taken from the same flags the export toggles render as aria-checked. */
+import { t } from '../../i18n'
 
 export function bibtexExportSummary(included: readonly boolean[]): string {
   const total = included.length
@@ -6,5 +7,5 @@ export function bibtexExportSummary(included: readonly boolean[]): string {
   for (const value of included) {
     if (value) on += 1
   }
-  return on + ' of ' + total + ' fields included'
+  return t('settings.export.bibtexSummary', { on, total })
 }

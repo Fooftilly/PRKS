@@ -4,6 +4,8 @@ import os
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _UI = os.path.join(_ROOT, "frontend", "js", "ui.js")
@@ -226,12 +228,12 @@ class AnnotationConfirmStructureTests(unittest.TestCase):
         self.assertNotIn("window.confirm(", app.split("async function prksRenderTabRoute", 1)[1].split("async function prksCommitTabRouteRender", 1)[0])
 
     def test_copy_link_uses_shared_flash_helper(self):
-        drawer = _read(
+        drawer = with_english(_read(
             os.path.join(_ROOT, "frontend-app", "src", "features", "work", "WorkPdfAnnotationDrawer.vue")
-        )
+        ))
         self.assertIn("prksFlashButtonLabel", drawer)
-        self.assertIn("errorLabel: 'Copy failed'", drawer)
-        self.assertIn("successLabel: 'Copied'", drawer)
+        self.assertIn("errorLabel: t('Copy failed')", drawer)
+        self.assertIn("successLabel: t('Copied')", drawer)
 
 
 if __name__ == "__main__":

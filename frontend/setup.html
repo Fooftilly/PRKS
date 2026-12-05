@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#6d6cf7">
-    <title>Set up PRKS</title>
+    <title data-i18n="shell.setupTitle">Set up PRKS</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/vendor/inter/inter.css">
     <link rel="stylesheet" href="/css/style.css">
@@ -17,6 +17,7 @@
          here (frontend-app/src/features/setup/). No service worker, no Library. -->
     <main id="prks-setup-root" class="prks-setup">
         <noscript>
+            <!-- i18n-exempt: shown only without JavaScript, so the runtime cannot translate it -->
             <p class="prks-inline-message">PRKS setup needs JavaScript. You can also set PRKS up from a terminal
                 with <code>python prks_app.py admin bootstrap</code>.</p>
         </noscript>

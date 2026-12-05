@@ -9,6 +9,8 @@
  * snapshot and the shared widgets (doc-type menu, status segments, credit
  * picker) read and write them in the DOM.
  */
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { fieldValue, setFieldValue } from './dom'
 import PrksButton from '../../components/PrksButton.vue'
@@ -38,7 +40,7 @@ const playlist = ref<InstanceType<typeof NewFilePlaylist> | null>(null)
 const DISCLOSURES = ['work-upload-biblio-details', 'work-upload-more-details'] as const
 
 const moreTitle = computed(() =>
-  state.kind.value === 'video' ? 'Playlist, tags, status & notes' : 'Tags, status & notes',
+  state.kind.value === 'video' ? t('createForms.newFile.moreVideo') : t('createForms.newFile.more'),
 )
 
 /** The dialog body shell: frozen while Create runs, so nothing can change what it sends. */
@@ -137,7 +139,7 @@ function onDateInput(field: 'date' | 'videoDate'): void {
 
 function onDateBlur(field: 'date' | 'videoDate'): void {
   const value = fieldValue(FIELD_CONTROL_IDS[field]).trim()
-  if (value && !parseDate(value)) state.errors[field] = BAD_DATE
+  if (value && !parseDate(value)) state.errors[field] = BAD_DATE()
 }
 
 function initDocTypeMenu(kind: SourceKind): void {
@@ -156,7 +158,7 @@ function initDocTypeMenu(kind: SourceKind): void {
 function onKindChanged(kind: SourceKind): void {
   initDocTypeMenu(kind)
   if (kind === 'video' && !fieldValue('work-video-urldate').trim()) {
-    setFieldValue('work-video-urldate', 'Today (date added)')
+    setFieldValue('work-video-urldate', t('createForms.newFile.today'))
   }
   void nextTick(refreshCounts)
 }
@@ -199,8 +201,8 @@ function readPdfBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
-    reader.onerror = () => reject(reader.error || new Error('File read error'))
-    reader.onabort = () => reject(new Error('File read aborted'))
+    reader.onerror = () => reject(reader.error || new Error(t('createForms.newFile.readError')))
+    reader.onabort = () => reject(new Error(t('createForms.newFile.readAborted')))
     reader.readAsDataURL(file)
   })
 }
@@ -237,7 +239,7 @@ async function onSave(): Promise<void> {
     videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
     today: () => new Date().toISOString().slice(0, 10),
     createVideoDurably: (fields, selectedTags) => {
-      if (typeof w.prksCreateWorkDurably !== 'function') return Promise.reject(new Error('Could not create the file.'))
+      if (typeof w.prksCreateWorkDurably !== 'function') return Promise.reject(new Error(t('createForms.newFile.createFailed')))
       return w.prksCreateWorkDurably(fields, { tags: selectedTags })
     },
     offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
@@ -378,11 +380,11 @@ useDialogLifecycle({
     <NewFileSource ref="source" :focus-control="focusControl" :on-kind-changed="onKindChanged" :on-autofilled="scheduleCounts" />
 
     <section class="prks-create-section" aria-labelledby="work-create-basic-heading">
-      <h4 id="work-create-basic-heading" class="prks-create-section__title">Basic information</h4>
+      <h4 id="work-create-basic-heading" class="prks-create-section__title">{{ t('createForms.newFile.basic') }}</h4>
 
       <div class="prks-field">
-        <label for="work-title">Title</label>
-        <input id="work-title" type="text" placeholder="e.g. Capital Volume 1" autocomplete="off" aria-describedby="work-title-error">
+        <label for="work-title">{{ t('createForms.newFile.title') }}</label>
+        <input id="work-title" type="text" :placeholder="t('createForms.newFile.titlePlaceholder')" autocomplete="off" aria-describedby="work-title-error">
         <p id="work-title-error" class="folder-field-error hidden" data-prks-field-error="work-title" role="alert"></p>
       </div>
 
@@ -390,18 +392,18 @@ useDialogLifecycle({
 
       <div class="form-grid-2 prks-create-grid">
         <div class="prks-field">
-          <label for="work-doc-type-trigger">Document type</label>
+          <label for="work-doc-type-trigger">{{ t('createForms.newFile.docType') }}</label>
           <div class="prks-doc-type-menu combobox-container">
             <input id="work-doc-type" type="hidden" value="article">
-            <button id="work-doc-type-trigger" type="button" class="prks-doc-type-menu__trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="work-doc-type-listbox" aria-label="Document type">
-              <span class="prks-doc-type-menu__label">Article</span>
+            <button id="work-doc-type-trigger" type="button" class="prks-doc-type-menu__trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="work-doc-type-listbox" :aria-label="t('createForms.newFile.docType')">
+              <span class="prks-doc-type-menu__label">{{ t('createForms.newFile.docTypeDefault') }}</span>
               <span class="prks-doc-type-menu__caret"><i data-lucide="chevron-down" class="prks-icon" aria-hidden="true"></i></span>
             </button>
             <div id="work-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox"></div>
           </div>
         </div>
         <div class="prks-field">
-          <label for="work-year">Year</label>
+          <label for="work-year">{{ t('createForms.newFile.year') }}</label>
           <input id="work-year" type="text" placeholder="1950" autocomplete="off">
         </div>
       </div>
@@ -414,10 +416,10 @@ useDialogLifecycle({
         <span class="work-upload-meta__summary-chevron" aria-hidden="true"></span>
         <span class="work-upload-meta__summary-text">
           <span class="work-upload-meta__summary-title-row">
-            <span class="work-upload-meta__summary-title">Publication details</span>
-            <span class="work-upload-meta__summary-optional">Optional</span>
-            <span class="work-upload-meta__summary-count" data-prks-count-for="work-upload-biblio-details" :hidden="!state.counts.biblio">{{ state.counts.biblio ? `${state.counts.biblio} set` : '' }}</span>
-            <button type="button" class="prks-hint-btn work-upload-meta__hint-btn" data-prks-hint-type="upload-biblio-details" aria-label="What is included in publication details" aria-expanded="false" aria-controls="prks-hint-popover">?</button>
+            <span class="work-upload-meta__summary-title">{{ t('createForms.newFile.publication') }}</span>
+            <span class="work-upload-meta__summary-optional">{{ t('createForms.newFile.optional') }}</span>
+            <span class="work-upload-meta__summary-count" data-prks-count-for="work-upload-biblio-details" :hidden="!state.counts.biblio">{{ state.counts.biblio ? t('common.countSet', { count: state.counts.biblio }) : '' }}</span>
+            <button type="button" class="prks-hint-btn work-upload-meta__hint-btn" data-prks-hint-type="upload-biblio-details" :aria-label="t('createForms.newFile.publicationHint')" aria-expanded="false" aria-controls="prks-hint-popover">?</button>
           </span>
         </span>
       </summary>
@@ -425,11 +427,11 @@ useDialogLifecycle({
         <div id="work-upload-pdf-only-meta" class="prks-create-details-grid" :class="{ hidden: state.kind.value !== 'pdf' }">
           <div class="form-grid-2 prks-create-grid">
             <div id="work-upload-published-date-col" class="prks-field">
-              <label for="work-date">Published date</label>
+              <label for="work-date">{{ t('createForms.newFile.publishedDate') }}</label>
               <input
                 id="work-date"
                 type="text"
-                placeholder="dd/mm/yyyy"
+                :placeholder="t('createForms.newFile.datePlaceholder')"
                 inputmode="numeric"
                 autocomplete="off"
                 data-prks-count
@@ -441,54 +443,54 @@ useDialogLifecycle({
               <p id="work-date-error" class="folder-field-error" :class="{ hidden: !state.errors.date }" data-prks-field-error="work-date" role="alert">{{ state.errors.date }}</p>
             </div>
             <div class="prks-field">
-              <label for="work-edition">Edition</label>
-              <input id="work-edition" type="text" placeholder="e.g. 2 or revised" autocomplete="off" data-prks-count>
+              <label for="work-edition">{{ t('createForms.newFile.edition') }}</label>
+              <input id="work-edition" type="text" :placeholder="t('createForms.newFile.editionPlaceholder')" autocomplete="off" data-prks-count>
             </div>
           </div>
           <div id="work-pdf-source-url-row" class="prks-field">
-            <label for="work-pdf-source-url">Original URL</label>
-            <input id="work-pdf-source-url" type="url" placeholder="https://… (article or source page)" autocomplete="off" data-prks-count aria-describedby="work-pdf-source-url-hint">
-            <p id="work-pdf-source-url-hint" class="meta-row meta-row--hint meta-row--compact">If this PDF was saved from the web, keep the link for reference and BibTeX.</p>
+            <label for="work-pdf-source-url">{{ t('createForms.newFile.sourceUrl') }}</label>
+            <input id="work-pdf-source-url" type="url" :placeholder="t('createForms.newFile.sourceUrlPlaceholder')" autocomplete="off" data-prks-count aria-describedby="work-pdf-source-url-hint">
+            <p id="work-pdf-source-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.newFile.sourceUrlHint') }}</p>
           </div>
           <div class="form-grid-2 prks-create-grid">
             <div class="prks-field">
-              <label for="work-publisher">Publisher</label>
+              <label for="work-publisher">{{ t('createForms.newFile.publisher') }}</label>
               <input id="work-publisher" type="text" autocomplete="off" data-prks-count>
             </div>
             <div class="prks-field">
-              <label for="work-location">Location (place of publication)</label>
-              <input id="work-location" type="text" autocomplete="off" placeholder="e.g. Cambridge, UK or Paris; Berlin" data-prks-count>
+              <label for="work-location">{{ t('createForms.newFile.location') }}</label>
+              <input id="work-location" type="text" autocomplete="off" :placeholder="t('createForms.newFile.locationPlaceholder')" data-prks-count>
             </div>
           </div>
           <div class="prks-field">
-            <label for="work-journal">Journal</label>
+            <label for="work-journal">{{ t('createForms.newFile.journal') }}</label>
             <input id="work-journal" type="text" autocomplete="off" data-prks-count>
           </div>
           <div class="form-grid-2 prks-create-grid">
-            <div class="prks-field"><label for="work-volume">Volume</label><input id="work-volume" type="text" autocomplete="off" data-prks-count></div>
-            <div class="prks-field"><label for="work-issue">Issue</label><input id="work-issue" type="text" autocomplete="off" data-prks-count></div>
+            <div class="prks-field"><label for="work-volume">{{ t('createForms.newFile.volume') }}</label><input id="work-volume" type="text" autocomplete="off" data-prks-count></div>
+            <div class="prks-field"><label for="work-issue">{{ t('createForms.newFile.issue') }}</label><input id="work-issue" type="text" autocomplete="off" data-prks-count></div>
           </div>
           <div class="form-grid-2 prks-create-grid">
-            <div class="prks-field"><label for="work-pages">Pages</label><input id="work-pages" type="text" autocomplete="off" data-prks-count></div>
-            <div class="prks-field"><label for="work-isbn">ISBN</label><input id="work-isbn" type="text" autocomplete="off" data-prks-count></div>
+            <div class="prks-field"><label for="work-pages">{{ t('createForms.newFile.pages') }}</label><input id="work-pages" type="text" autocomplete="off" data-prks-count></div>
+            <div class="prks-field"><label for="work-isbn">{{ t('createForms.newFile.isbn') }}</label><input id="work-isbn" type="text" autocomplete="off" data-prks-count></div>
           </div>
           <div class="form-grid-2 prks-create-grid">
-            <div class="prks-field"><label for="work-doi">DOI</label><input id="work-doi" type="text" autocomplete="off" data-prks-count></div>
-            <div class="prks-field"><label for="work-thumb-page">Thumbnail page (PDF)</label><input id="work-thumb-page" type="number" min="1" step="1" inputmode="numeric" placeholder="1" autocomplete="off" data-prks-count></div>
+            <div class="prks-field"><label for="work-doi">{{ t('createForms.newFile.doi') }}</label><input id="work-doi" type="text" autocomplete="off" data-prks-count></div>
+            <div class="prks-field"><label for="work-thumb-page">{{ t('createForms.newFile.thumbPage') }}</label><input id="work-thumb-page" type="number" min="1" step="1" inputmode="numeric" placeholder="1" autocomplete="off" data-prks-count></div>
           </div>
         </div>
         <div id="work-upload-video-only-meta" class="prks-create-details-grid" :class="{ hidden: state.kind.value !== 'video' }">
           <div class="form-grid-2 prks-create-grid">
             <div class="prks-field">
-              <label for="work-video-channel">Channel / author</label>
-              <input id="work-video-channel" type="text" placeholder="e.g. YaleCourses" autocomplete="off" data-prks-count>
+              <label for="work-video-channel">{{ t('createForms.newFile.channel') }}</label>
+              <input id="work-video-channel" type="text" :placeholder="t('createForms.newFile.channelPlaceholder')" autocomplete="off" data-prks-count>
             </div>
             <div class="prks-field">
-              <label for="work-video-published-date">Date published</label>
+              <label for="work-video-published-date">{{ t('createForms.newFile.videoDate') }}</label>
               <input
                 id="work-video-published-date"
                 type="text"
-                placeholder="dd/mm/yyyy"
+                :placeholder="t('createForms.newFile.datePlaceholder')"
                 inputmode="numeric"
                 autocomplete="off"
                 data-prks-count
@@ -501,9 +503,9 @@ useDialogLifecycle({
             </div>
           </div>
           <div class="prks-field">
-            <label for="work-video-urldate">Accessed date (urldate)</label>
-            <input id="work-video-urldate" type="text" placeholder="Today (date added)" disabled aria-describedby="work-video-urldate-hint">
-            <p id="work-video-urldate-hint" class="meta-row meta-row--hint meta-row--compact">BibLaTeX <code>@online</code> expects <code>url</code> + <code>urldate</code>.</p>
+            <label for="work-video-urldate">{{ t('createForms.newFile.urldate') }}</label>
+            <input id="work-video-urldate" type="text" :placeholder="t('createForms.newFile.today')" disabled aria-describedby="work-video-urldate-hint">
+            <I18nText id="work-video-urldate-hint" tag="p" class="meta-row meta-row--hint meta-row--compact" keypath="createForms.newFile.urldateHint"><template #online><code>@online</code></template><template #url><code>url</code></template><template #urldate><code>urldate</code></template></I18nText>
           </div>
         </div>
       </div>
@@ -515,8 +517,8 @@ useDialogLifecycle({
         <span class="work-upload-meta__summary-text">
           <span class="work-upload-meta__summary-title-row">
             <span id="work-upload-more-title" class="work-upload-meta__summary-title">{{ moreTitle }}</span>
-            <span class="work-upload-meta__summary-optional">Optional</span>
-            <span class="work-upload-meta__summary-count" data-prks-count-for="work-upload-more-details" :hidden="!state.counts.more">{{ state.counts.more ? `${state.counts.more} set` : '' }}</span>
+            <span class="work-upload-meta__summary-optional">{{ t('createForms.newFile.optional') }}</span>
+            <span class="work-upload-meta__summary-count" data-prks-count-for="work-upload-more-details" :hidden="!state.counts.more">{{ state.counts.more ? t('common.countSet', { count: state.counts.more }) : '' }}</span>
           </span>
         </span>
       </summary>
@@ -525,27 +527,27 @@ useDialogLifecycle({
         <NewFileTags ref="tags" />
 
         <div class="prks-work-upload-status-field">
-          <label for="work-status">Status</label>
+          <label for="work-status">{{ t('createForms.newFile.status') }}</label>
           <div class="prks-segmented-wrap prks-segmented-wrap--status-row">
             <input id="work-status" type="hidden" value="Not Started" data-prks-count data-prks-count-default="Not Started">
-            <div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" aria-label="File status">
-              <button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-value="Not Started" aria-checked="true" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="circle" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">Not Started</span></button>
-              <button type="button" class="prks-segmented__btn" data-value="Planned" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="clipboard-list" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">Planned</span></button>
-              <button type="button" class="prks-segmented__btn" data-value="In Progress" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="play" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">In Progress</span></button>
-              <button type="button" class="prks-segmented__btn" data-value="Completed" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="check" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">Completed</span></button>
-              <button type="button" class="prks-segmented__btn" data-value="Paused" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="pause" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">Paused</span></button>
+            <div class="prks-segmented prks-segmented--status prks-segmented--single-row" role="radiogroup" :aria-label="t('createForms.newFile.statusGroup')">
+              <button type="button" class="prks-segmented__btn prks-segmented__btn--active" data-value="Not Started" aria-checked="true" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="circle" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">{{ t('common.workStatus.notStarted') }}</span></button>
+              <button type="button" class="prks-segmented__btn" data-value="Planned" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="clipboard-list" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">{{ t('common.workStatus.planned') }}</span></button>
+              <button type="button" class="prks-segmented__btn" data-value="In Progress" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="play" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">{{ t('common.workStatus.inProgress') }}</span></button>
+              <button type="button" class="prks-segmented__btn" data-value="Completed" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="check" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">{{ t('common.workStatus.completed') }}</span></button>
+              <button type="button" class="prks-segmented__btn" data-value="Paused" aria-checked="false" role="radio"><span class="prks-segmented__btn-icon"><i data-lucide="pause" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span><span class="prks-segmented__btn-label">{{ t('common.workStatus.paused') }}</span></button>
             </div>
           </div>
         </div>
 
         <div class="prks-field">
-          <label for="work-private-notes">Private notes</label>
-          <textarea id="work-private-notes" class="textarea-sm" placeholder="Reminders for yourself; not shown in search index." data-prks-count></textarea>
+          <label for="work-private-notes">{{ t('createForms.newFile.privateNotes') }}</label>
+          <textarea id="work-private-notes" class="textarea-sm" :placeholder="t('createForms.newFile.privateNotesPlaceholder')" data-prks-count></textarea>
         </div>
 
         <div class="prks-field">
-          <label for="work-abstract">Abstract / Preface</label>
-          <textarea id="work-abstract" class="textarea-lg textarea-flex" placeholder="Briefly describe why this document is relevant, or use paper abstract..." data-prks-count></textarea>
+          <label for="work-abstract">{{ t('createForms.newFile.abstract') }}</label>
+          <textarea id="work-abstract" class="textarea-lg textarea-flex" :placeholder="t('createForms.newFile.abstractPlaceholder')" data-prks-count></textarea>
         </div>
       </div>
     </details>
@@ -553,7 +555,7 @@ useDialogLifecycle({
 
   <Teleport defer to="#work-modal-footer">
     <p id="upload-status-msg" class="upload-status" :class="{ hidden: !state.status.value }" role="status">{{ state.status.value }}</p>
-    <PrksButton id="work-modal-cancel" variant="secondary" @click="onCancel">Cancel</PrksButton>
+    <PrksButton id="work-modal-cancel" variant="secondary" @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
     <!--
       Native button on purpose, like New Folder Save. PrksButton ignores a
       click while its last rendered busy prop is still set, and a same-turn
@@ -563,12 +565,12 @@ useDialogLifecycle({
       id="save-work-btn"
       type="button"
       class="prks-btn prks-btn--primary"
-      title="Create File (Ctrl+Enter)"
+      :title="t('createForms.newFile.saveTitle')"
       aria-keyshortcuts="Control+Enter Meta+Enter"
       :disabled="state.busy.value"
       :aria-busy="state.busy.value ? 'true' : 'false'"
       @click="onSave"
       @keydown="onKeydown"
-    >{{ state.busy.value ? 'Creating…' : 'Create File' }}</button>
+    >{{ state.busy.value ? t('createForms.newFile.creating') : t('createForms.newFile.save') }}</button>
   </Teleport>
 </template>

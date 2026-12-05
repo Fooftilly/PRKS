@@ -335,7 +335,7 @@ describe('app chrome presentation', () => {
 
     const cue = document.getElementById('prks-sync-queue-cue')
     expect(cue?.hidden).toBe(true)
-    classicWindow.prksNoteShellChrome?.({ syncQueue: { count: 2, ariaLabel: '2 changes queued' } })
+    classicWindow.prksNoteShellChrome?.({ syncQueue: { count: 2, queued: 2, conflicts: 0 } })
     await nextTick()
     expect(cue?.hidden).toBe(false)
     expect(cue?.getAttribute('aria-label')).toBe('2 changes queued')

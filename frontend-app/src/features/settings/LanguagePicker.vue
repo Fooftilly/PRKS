@@ -31,7 +31,7 @@ function onChange(event: Event): void {
 <template>
   <section class="prks-settings-section" aria-labelledby="prks-settings-language-heading">
     <PrksSectionHeader id="prks-settings-language-heading">
-      {{ t('settings.language.legend') }} <span class="prks-settings-scope">{{ t('settings.language.scope') }}</span>
+      {{ t('settings.language.legend') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
     </PrksSectionHeader>
     <label for="prks-settings-language" class="prks-sr-only">{{ t('settings.language.label') }}</label>
     <select

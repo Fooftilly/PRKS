@@ -9,6 +9,7 @@ import PlaylistCreateForm from './PlaylistCreateForm.vue'
 import RoleLinkForm from './RoleLinkForm.vue'
 import SavedViewForm from '../saved-views/SavedViewForm.vue'
 import ModalDialog from '../../modal/ModalDialog.vue'
+import { t } from '../../i18n'
 
 const savedViewRef = ref<InstanceType<typeof SavedViewForm> | null>(null)
 
@@ -25,32 +26,32 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
   -->
   <ModalDialog
     id="work-modal"
-    title="New File"
+    :title="t('createForms.title.newFile')"
     dialog-class="modal-wide modal--create-file"
     body-class="modal-body--scroll"
     with-footer
   >
     <NewFileForm />
   </ModalDialog>
-  <ModalDialog id="folder-modal" title="Add New Folder">
+  <ModalDialog id="folder-modal" :title="t('createForms.title.newFolder')">
     <FolderCreateForm />
   </ModalDialog>
-  <ModalDialog id="playlist-modal" title="New playlist">
+  <ModalDialog id="playlist-modal" :title="t('createForms.title.newPlaylist')">
     <PlaylistCreateForm />
   </ModalDialog>
   <ModalDialog id="saved-view-modal" :title="savedViewTitle">
     <SavedViewForm ref="savedViewRef" />
   </ModalDialog>
-  <ModalDialog id="group-modal" title="New people group">
+  <ModalDialog id="group-modal" :title="t('createForms.title.newGroup')">
     <GroupCreateForm />
   </ModalDialog>
-  <ModalDialog id="person-modal" title="Add New Person">
+  <ModalDialog id="person-modal" :title="t('createForms.title.newPerson')">
     <PersonCreateForm />
   </ModalDialog>
-  <ModalDialog id="person-template-modal" title="Edit Profile Using Template">
+  <ModalDialog id="person-template-modal" :title="t('createForms.title.personTemplate')">
     <PersonTemplateForm />
   </ModalDialog>
-  <ModalDialog id="role-modal" title="Link Person to Work">
+  <ModalDialog id="role-modal" :title="t('createForms.title.roleLink')">
     <RoleLinkForm />
   </ModalDialog>
 </template>

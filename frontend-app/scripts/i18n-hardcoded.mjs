@@ -28,6 +28,7 @@ export const BASELINE_PATH = join(appRoot, 'src/i18n/untranslated-baseline.json'
 
 const LETTER = /\p{L}/u
 const TOKEN = /^[a-z0-9_.:/#?=&%@+*[\]-]+$/
+const KEY_PATH = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/
 const EXEMPT_TEXT = new Set(['PRKS'])
 const SKIP_TAGS = new Set(['code', 'kbd', 'samp', 'pre', 'script', 'style', 'svg', 'math'])
 
@@ -98,7 +99,7 @@ function kebab(name) {
 function isUserText(text, { prose }) {
   const value = text.replace(/\0/g, ' ').replace(/\s+/g, ' ').trim()
   if (!value || !LETTER.test(value) || EXEMPT_TEXT.has(value)) return false
-  if (!prose && TOKEN.test(value)) return false
+  if (!prose && (TOKEN.test(value) || KEY_PATH.test(value))) return false
   if (/^&[a-z]+;$/.test(value)) return false
   return true
 }
@@ -212,15 +213,23 @@ function scanTemplateAst(root, fullText, lineOffset = 0) {
         skipped ||
         SKIP_TAGS.has(node.tag) ||
         node.props.some((p) => p.type === 6 && p.name === 'translate' && p.value?.content === 'no')
+      // `data-i18n` hosts keep their English text as the pre-script fallback; the runtime replaces it.
+      const translatedText = node.props.some((p) => p.type === 6 && p.name === 'data-i18n')
+      const translatedAttrs = new Set(
+        (node.props.find((p) => p.type === 6 && p.name === 'data-i18n-attr')?.value?.content ?? '')
+          .split(';')
+          .map((entry) => entry.split(':')[0].trim()),
+      )
       if (!skip) {
         for (const prop of node.props) {
+          if (prop.type === 6 && translatedAttrs.has(prop.name)) continue
           if (prop.type === 6 && USER_ATTRIBUTES.has(kebab(prop.name)) && prop.value) add(prop.loc, prop.value.content, true)
           if (prop.type === 7 && prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.isStatic && USER_ATTRIBUTES.has(kebab(prop.arg.content)) && prop.exp?.type === 4) {
             for (const text of expressionLiterals(prop.exp.content)) add(prop.loc, text, false)
           }
         }
       }
-      for (const child of node.children) visit(child, skip)
+      for (const child of node.children) visit(child, skip || (translatedText && child.type === 2))
     } else if (node.type === 2) {
       if (!skipped) add(node.loc, node.content, true)
     } else if (node.type === 5) {

@@ -22,6 +22,367 @@ SOFTWARE. */
 var prksI18nRuntime = (function() {
 	// src/i18n/catalog.ts
 	var files = /* #__PURE__ */ Object.assign({
+		"./locales/en/common.json": {
+			workStatus: {
+				"notStarted": "Not Started",
+				"planned": "Planned",
+				"inProgress": "In Progress",
+				"completed": "Completed",
+				"paused": "Paused"
+			},
+			fileSize: {
+				"bytes": "{{size}} B",
+				"kilobytes": "{{size}} KB",
+				"megabytes": "{{size}} MB",
+				"gigabytes": "{{size}} GB",
+				"terabytes": "{{size}} TB",
+				"petabytes": "{{size}} PB"
+			},
+			action: {
+				"close": "Close",
+				"back": "Back",
+				"cancel": "Cancel",
+				"remove": "Remove",
+				"done": "Done"
+			},
+			status: {
+				"loading": "Loading…",
+				"copied": "Copied",
+				"copyFailed": "Copy failed"
+			},
+			dialogTitle: {
+				"error": "Error",
+				"couldNotSave": "Could not save",
+				"validation": "Validation",
+				"notice": "Notice"
+			},
+			field: {
+				"title": "Title",
+				"name": "Name",
+				"description": "Description",
+				"optional": "Optional",
+				"optionalDescription": "Optional description…"
+			},
+			role: {
+				"author": "Author",
+				"editor": "Editor",
+				"reviewer": "Reviewer",
+				"mentioned": "Mentioned",
+				"translator": "Translator",
+				"introduction": "Introduction",
+				"foreword": "Foreword",
+				"afterword": "Afterword",
+				"linked": "Linked"
+			},
+			unnamed: "(Unnamed)",
+			noResults: "No results found",
+			countSet: "{{count}} set",
+			required: "Required",
+			unnamedPerson: "Unnamed person"
+		},
+		"./locales/en/components.json": {
+			editStatus: {
+				"conflict": "Conflict",
+				"error": "Error"
+			},
+			sectionHead: { "edit": "Edit" },
+			dialog: {
+				"close": "Close",
+				"unsavedTitle": "Close without saving?",
+				"unsavedBody": "Are you sure you want to close this window without saving the changes?",
+				"cancel": "Cancel",
+				"discard": "Close without saving"
+			},
+			palette: {
+				"title": "Search or jump",
+				"placeholder": "Search or jump…"
+			},
+			scopeLine: {
+				"matching": "{{shown}} of {{total}} matching",
+				"matchingOnly": "{{count}} matching",
+				"total": "{{count}} {{label}}",
+				"unavailable": "Not available offline"
+			},
+			workCard: {
+				"untitled": "Untitled",
+				"previewOffline": "Preview not available offline",
+				"noVideoPreview": "No video preview",
+				"noPreview": "No preview",
+				"author": "Author: {{name}}",
+				"editor": "Editor: {{name}}"
+			},
+			workspace: {
+				"tabs": "Workspace tabs",
+				"resizeSplitView": "Resize split view",
+				"resizeSplitPane": "Resize split pane",
+				"mainPane": "Main pane: {{title}}",
+				"dragPane": "Drag to move or park this pane",
+				"paneActions": "Pane actions",
+				"close": "Close",
+				"closeTab": "Close {{title}}",
+				"openInSplit": "Open in split view",
+				"openTabInSplit": "Open {{title}} in split view",
+				"saveError": "Save error",
+				"saving": "Saving",
+				"drafting": "Drafting"
+			}
+		},
+		"./locales/en/createForms.json": {
+			title: {
+				"newFile": "New File",
+				"newFolder": "Add New Folder",
+				"newPlaylist": "New playlist",
+				"newGroup": "New people group",
+				"newPerson": "Add New Person",
+				"personTemplate": "Edit Profile Using Template",
+				"roleLink": "Link Person to Work"
+			},
+			folder: {
+				"intro": "Folders can nest. Pick a parent to create a subfolder, or leave blank for top-level.",
+				"titlePlaceholder": "Folder title",
+				"parent": "Parent folder (optional)",
+				"parentHelp": "Search and choose a parent folder to create this one as a subfolder.",
+				"parentPlaceholder": "Search parent folder…",
+				"parentSearch": "Search parent folder",
+				"noResults": "No folders found",
+				"save": "Save Folder",
+				"creating": "Creating…",
+				"parentNotPicked": "Pick a parent folder from the list, or clear this field.",
+				"fallbackName": "Folder",
+				"titleConflict": "A folder with this name already exists in this location.",
+				"createFailed": "Could not create folder",
+				"assignFailed": "Folder created but could not assign this file."
+			},
+			group: {
+				"intro": "Groups can nest (e.g. Philosophy → Frankfurt School). People can belong to multiple groups.",
+				"namePlaceholder": "e.g. Frankfurt School",
+				"parent": "Parent group (optional)",
+				"parentHelp": "Search for an existing group, or type a new name and choose Create group to make it a top-level group when you save.",
+				"parentPlaceholder": "Search or type new parent name…",
+				"parentSearch": "Search or type parent group",
+				"noResults": "No groups yet. Type a name to create the parent.",
+				"createRow": "Create group \"{{name}}\"",
+				"save": "Create group",
+				"creating": "Creating…",
+				"nameRequired": "Group name is required.",
+				"parentNotPicked": "Pick a parent group from the list, or clear this field.",
+				"createFailed": "Could not create group."
+			},
+			playlist: {
+				"intro": "Playlists group related videos (e.g. course lectures) and keep an ordered sequence.",
+				"titlePlaceholder": "e.g. Philosophy Lectures",
+				"save": "Create playlist",
+				"creating": "Creating…",
+				"titleRequired": "Playlist title is required.",
+				"createFailed": "Could not create playlist.",
+				"field": "Playlist",
+				"searchPlaceholder": "Search playlists…",
+				"createRow": "Create playlist \"{{title}}\"",
+				"noResults": "No playlists found",
+				"fallbackName": "Playlist",
+				"hint": "The video is added to this playlist when the file is created."
+			},
+			person: {
+				"saveFailed": "Could not save this person locally. Please retry.",
+				"birthInvalid": "Birth:\n{{help}}",
+				"deathInvalid": "Date of death:\n{{help}}",
+				"lastNameRequired": "Last name is required.",
+				"firstName": "First name",
+				"lastName": "Last name",
+				"required": "Required",
+				"aliases": "Aliases",
+				"aliasesPlaceholder": "Filled from names as you type; edit anytime",
+				"about": "About / expertise",
+				"optional": "Optional…",
+				"birthDate": "Birth date",
+				"deathDate": "Date of death",
+				"datePlaceholder": "dd/mm/yyyy, yyyy, or -428",
+				"portrait": "Portrait image URL",
+				"wikipedia": "Wikipedia",
+				"sep": "Stanford Encyclopedia of Philosophy",
+				"iep": "Internet Encyclopedia of Philosophy",
+				"otherLinks": "Other links",
+				"otherLinksPlaceholder": "One URL per line, or [Title](https://...)",
+				"save": "Save Person",
+				"saving": "Saving…"
+			},
+			template: {
+				"intro": "Template uses strict JSON. Keep exact keys, string values only. Paste edited template then apply to open profile edit form.",
+				"howTo": "How to fill template fields",
+				"guideIntro": "Fill this template according to the provided rules:",
+				"rule": {
+					"names": "`first_name`, `last_name`, `aliases`: plain text strings. Middle names should be placed in `first_name` field.",
+					"about": "`about`: MUST review and update when filling this template; DO NOT leave unchanged or empty if you are enriching other fields and reliable sources exist. Short encyclopedic biography for person cards and search (About / expertise). Include who they are, time period, field/domain, 2–4 main ideas/works/contributions, and why they are notable. DO NOT put birth year, death year, or lifespan dates in `about`; use `birth_date` and `death_date` only. Neutral third-person prose, complete sentences, plain text only (JSON string; optional blank line between paragraphs as `\\n\\n`). No Markdown, bullet lists, or URLs (use `link_*` and `links_other`). Target ~80–500 words (~400–2500 characters); avoid one-liners and essay-length dumps. Synthesize from Wikipedia, SEP, IEP, or provided links; do not invent facts. If existing text is present, improve or expand it rather than skipping this field.",
+					"dates": "`birth_date`, `death_date`: plain date strings only — never prose, never `BC`, `BCE`, or `AD` suffixes. Allowed: (1) AD year-only positive `yyyy`, e.g. `1903`. (2) BC year-only: leading minus + BC year digits, e.g. source says 428 BC → `-428` (same for 384 BC → `-384`). (3) Full date `dd/mm/yyyy`; BC uses negative year in last segment, e.g. 15 March 384 BC → `15/03/-384`; AD e.g. `20/02/2001`. Wrong: `384 BC`, `428 BCE`, `-384 BC`, `born 428 BC`. Use day and month only if source states them; else year-only. Unknown date → `\"\"`.",
+					"image": "`image_url`: direct public HTTP/HTTPS portrait URL only (`https://` preferred). Static JPEG/PNG/WebP/GIF raster only. The URL itself must return HTTP 200 with the image; PRKS does not follow redirects. Private/local network URLs are not accepted. MUST verify the link works before filling (use GET or HEAD, or open in browser). If 404, 403, login wall, HTML error page, redirect, or broken hotlink, set `image_url` to `\"\"`. Prefer current stable `upload.wikimedia.org` (or equivalent direct file) URLs from the person’s verified Wikimedia/Wikipedia file page — not guessed filenames, not old revision URLs, not search-result or temporary CDN/signed links. Do not invent URLs from memory. If no working portrait URL is confirmed, leave empty.",
+					"links": "`link_wikipedia`, `link_stanford_encyclopedia`, `link_iep`: bare URL string only (starts with `https://`). Wrong: `[Title](https://...)`, Markdown, or labels — `[Title](url)` format is ONLY for `links_other`. One direct entry URL per field; prefer `https://`; not homepage/search URL. Do not repeat in `links_other`. Example `link_wikipedia`: `https://en.wikipedia.org/wiki/Example_Name`.",
+					"linksOther": "`links_other`: one entry per line inside single JSON string. MUST USE `[Title](https://...)` Markdown link format per line (this is the only field that uses brackets). Only additional references not already in `link_wikipedia`, `link_stanford_encyclopedia`, or `link_iep`. DO NOT duplicate Wikipedia, Stanford Encyclopedia of Philosophy, or IEP links here. DO NOT add free-text notes, DOI links, paper links, or links by this person unless biographical.",
+					"empty": "empty fields should stay empty strings; do not fill placeholders such as N/A, unknown, none, -, or TBD.",
+					"aliases": "`aliases`: free text; comma-separated aliases recommended. Include Serbian Latin (not Cyrillic) variation if it exists. Include common spelling/transliteration variants and first+last version when middle name exists. Do not include titles/honorifics (Dr., Prof., Sir) as aliases.",
+					"keys": "Keep exact keys; do not add/remove keys.",
+					"strings": "Keep all values as JSON strings."
+				},
+				"field": "Profile template",
+				"placeholder": "Use \"Reload template from profile\" to fill JSON from the open person’s current fields.",
+				"reload": "Reload template from profile",
+				"apply": "Apply template",
+				"applying": "Applying…",
+				"loaded": "Template loaded from current profile values.",
+				"copyGuide": "Copy template field guide",
+				"copyBoth": "Copy template and field guide",
+				"guideCopied": "Template field guide copied.",
+				"guideCopyFailed": "Could not copy guide. Copy manually.",
+				"bothCopied": "Template + field guide copied.",
+				"bothCopyFailed": "Could not copy template + guide. Copy manually.",
+				"invalidJson": "Invalid JSON. Paste valid JSON object template.",
+				"notObject": "Template must be JSON object.",
+				"unknownFields": "Unknown field(s): {{fields}}",
+				"missingFields": "Missing field(s): {{fields}}",
+				"notString": "Field \"{{field}}\" must be string.",
+				"fieldMissing": "Could not find field \"{{field}}\" in edit form."
+			},
+			roleLink: {
+				"intro": "Search for someone already in your library, or type a name and choose {{quickCreate}} in the list. Then click Create Link.",
+				"quickCreateName": "Quick-create person",
+				"person": "Person",
+				"personPlaceholder": "Search person…",
+				"quickCreate": "Quick-create person \"{{name}}\"",
+				"file": "File",
+				"filePlaceholder": "Search file…",
+				"role": "Role",
+				"credit": "Name on this file",
+				"creditEnable": "Use a different name on this file",
+				"creditPlaceholder": "Uses profile name",
+				"creditInput": "Name shown on this file",
+				"aliases": "Known aliases",
+				"creditHint": "Check the box to override; pick an alias or type a name.",
+				"save": "Create Link",
+				"linking": "Linking…",
+				"failedTitle": "Could not link",
+				"needsBoth": "Choose a person and a file.",
+				"failure": {
+					"unavailable": "This file’s linked people cannot be changed right now. Open it once while connected to PRKS so its link state is prepared.",
+					"tooLong": "That name is too long for this file.",
+					"busy": "This link is syncing or needs a decision. Try again shortly.",
+					"dependencyFailed": "This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.",
+					"other": "Could not create link."
+				}
+			},
+			newFile: {
+				"moreVideo": "Playlist, tags, status & notes",
+				"more": "Tags, status & notes",
+				"today": "Today (date added)",
+				"readError": "File read error",
+				"readAborted": "File read aborted",
+				"createFailed": "Could not create the file.",
+				"basic": "Basic information",
+				"title": "Title",
+				"titlePlaceholder": "e.g. Capital Volume 1",
+				"docType": "Document type",
+				"docTypeDefault": "Article",
+				"year": "Year",
+				"publication": "Publication details",
+				"optional": "Optional",
+				"publicationHint": "What is included in publication details",
+				"publishedDate": "Published date",
+				"datePlaceholder": "dd/mm/yyyy",
+				"edition": "Edition",
+				"editionPlaceholder": "e.g. 2 or revised",
+				"sourceUrl": "Original URL",
+				"sourceUrlPlaceholder": "https://… (article or source page)",
+				"sourceUrlHint": "If this PDF was saved from the web, keep the link for reference and BibTeX.",
+				"publisher": "Publisher",
+				"location": "Location (place of publication)",
+				"locationPlaceholder": "e.g. Cambridge, UK or Paris; Berlin",
+				"journal": "Journal",
+				"volume": "Volume",
+				"issue": "Issue",
+				"pages": "Pages",
+				"isbn": "ISBN",
+				"doi": "DOI",
+				"thumbPage": "Thumbnail page (PDF)",
+				"channel": "Channel / author",
+				"channelPlaceholder": "e.g. YaleCourses",
+				"videoDate": "Date published",
+				"urldate": "Accessed date (urldate)",
+				"urldateHint": "BibLaTeX {{online}} expects {{url}} + {{urldate}}.",
+				"status": "Status",
+				"statusGroup": "File status",
+				"privateNotes": "Private notes",
+				"privateNotesPlaceholder": "Reminders for yourself; not shown in search index.",
+				"abstract": "Abstract / Preface",
+				"abstractPlaceholder": "Briefly describe why this document is relevant, or use paper abstract...",
+				"save": "Create File",
+				"saveTitle": "Create File (Ctrl+Enter)",
+				"creating": "Creating…",
+				"folder": "Folder",
+				"uncategorized": "Uncategorized",
+				"folderTitleFirst": "Please enter a folder title first",
+				"newFolder": "Create New Folder",
+				"folderNotPicked": "Choose a folder from the list, create this folder, or select Uncategorized.",
+				"folderGone": "This folder no longer exists. Choose another folder.",
+				"error": {
+					"choosePdf": "Choose a PDF file.",
+					"badPdfRead": "Could not read this PDF. Choose the file again.",
+					"emptyPdf": "This file is empty. Choose another PDF.",
+					"notPdf": "This file doesn't look like a PDF. Choose another file.",
+					"badYoutubeUrl": "Enter a valid YouTube URL.",
+					"badDate": "Use dd/mm/yyyy.",
+					"nothingSaved": "Nothing was saved.",
+					"personNotPicked": "Pick this person from the list or quick-create them, or clear the field.",
+					"personNotAdded": "That person could not be added, so the file was not created. Try adding them again, then create.",
+					"enrichmentNotAdded": "A tag or playlist could not be created, so the file was not created. Nothing was saved.",
+					"peopleStillSaving": "A person on this file is still being saved. Nothing was saved; try again in a moment.",
+					"personNotOnServer": "A person on this file has not reached PRKS yet. Try again in a moment.",
+					"unconfirmedSave": "Could not confirm whether the file was saved. Check your library before trying again.",
+					"serverFailed": "PRKS could not finish creating the file. Check your library before trying again.",
+					"pdfNeedsConnection": "Adding a PDF file requires a connection to PRKS."
+				},
+				"tagsNotAttached": "Tags not attached",
+				"tagsFailed_one": "The file was created, but one tag could not be attached. Add it from the file's details.",
+				"tagsFailed_other": "The file was created, but {{count}} tags could not be attached. Add them from the file's details."
+			},
+			people: {
+				"label": "People",
+				"placeholder": "Add a person…",
+				"pickPerson": "Choose a person from the list, or quick-create one.",
+				"allRoles": "{{name}} already holds every role on this file.",
+				"allRolesUnnamed": "This person already holds every role on this file.",
+				"alreadyAs": "{{name}} is already on this file as {{role}}.",
+				"alreadyAsUnnamed": "This person is already on this file as {{role}}.",
+				"list": "People on this file",
+				"creditAs": "as “{{name}}”",
+				"roleFor": "Role for {{name}}",
+				"creditFor": "Name on this file for {{name}}",
+				"nameOnFile": "Name on file",
+				"remove": "Remove {{name}} ({{role}})",
+				"help": "Choosing a person adds them as Author. Change the role on their row."
+			},
+			source: {
+				"heading": "Source",
+				"type": "Source type",
+				"pdf": "PDF",
+				"youtube": "YouTube",
+				"videoModeNotice": "In YouTube URL mode, paste the link in Source.",
+				"drop": "Drop a PDF here {{sub}}",
+				"dropSub": "or click to browse · PDF files only",
+				"change": "Change",
+				"changeTitle": "Choose a different PDF",
+				"file": "PDF file",
+				"youtubeUrl": "YouTube URL",
+				"youtubeHint": "Title and channel are filled in from YouTube when possible.",
+				"preview": "YouTube video preview"
+			},
+			tags: {
+				"createFailed": "Could not create this tag.",
+				"label": "Tags",
+				"placeholder": "Search or create tag…",
+				"search": "Add tag for new file",
+				"createRow": "Create tag \"{{name}}\"",
+				"none": "No tags selected",
+				"remove": "Remove tag {{name}}"
+			}
+		},
 		"./locales/en/editorRecovery.json": {
 			unknownTime: "Unknown time",
 			characters_one: "{{count}} character",
@@ -30,19 +391,777 @@ var prksI18nRuntime = (function() {
 			queuedChanges_other: "{{count}} changes waiting to sync",
 			queuedChangesAndUnsaved_one: "{{count}} change waiting to sync; this editor also has unsaved changes",
 			queuedChangesAndUnsaved_other: "{{count}} changes waiting to sync; this editor also has unsaved changes",
-			previewTruncated: "Showing the first {{limit}} characters. Copy or Download carries the whole text."
+			previewTruncated: "Showing the first {{limit}} characters. Copy or Download carries the whole text.",
+			notice: {
+				"researchNotes": {
+					"one": "Unsaved Research Notes from an earlier session are available.",
+					"oneIncomplete": "Incomplete unsaved Research Notes from an earlier session are available.",
+					"many_one": "{{count}} unsaved Research Notes draft from earlier sessions is available.",
+					"many_other": "{{count}} unsaved Research Notes drafts from earlier sessions are available."
+				},
+				"reminders": {
+					"one": "Unsaved Reminders from an earlier session are available.",
+					"oneIncomplete": "Incomplete unsaved Reminders from an earlier session are available.",
+					"many_one": "{{count}} unsaved Reminders draft from earlier sessions is available.",
+					"many_other": "{{count}} unsaved Reminders drafts from earlier sessions are available."
+				},
+				"someIncomplete_one": "{{count}} of them is incomplete.",
+				"someIncomplete_other": "{{count}} of them are incomplete.",
+				"allIncomplete": "All are incomplete.",
+				"otherQueued": "Other changes to this note are waiting to sync.",
+				"queueUnknown": "Changes waiting to sync could not be checked.",
+				"unprotected": {
+					"quota": "Not protected if the browser closes: recovery storage on this device is full. Keep this tab open until the note saves.",
+					"unavailable": "Not protected if the browser closes: recovery storage on this device is unavailable. Keep this tab open until the note saves.",
+					"writeFailed": "Not protected if the browser closes: the recovery copy could not be written. Keep this tab open until the note saves."
+				},
+				"review": "Review",
+				"hide": "Hide"
+			},
+			origin: {
+				"samePane": "This pane, before the page reloaded",
+				"otherPane": "Another pane in this browser tab",
+				"closedTab": "A browser tab that was closed",
+				"live": "Open in another tab or pane",
+				"unknown": "Another tab that may still be open"
+			},
+			completeness: {
+				"tailMissing": "Incomplete: the newest changes were not captured",
+				"beingEdited": "Being edited",
+				"unreadable": "Unreadable",
+				"complete": "Complete"
+			},
+			reason: {
+				"multipleDrafts": "More than one unsaved draft exists, so none was restored automatically.",
+				"baseAdvancedAt": "The note changed after this text was typed on revision {{revision}}.",
+				"baseAdvanced": "The note changed after this text was typed.",
+				"foreignQueue": "Other changes to this note are waiting to sync.",
+				"baseUnverified": "The current note could not be checked with the server.",
+				"libraryRestored": "It was typed before this library was restored, so it is kept for review only. Copy what is needed before discarding it.",
+				"queueUnknown": "Changes waiting to sync could not be read, so nothing can be restored now.",
+				"ownershipUnknown": "It may still be open in another tab. Close that tab, then review again.",
+				"liveElsewhere": "It is open in another tab or pane. Continue there.",
+				"otherDraftLive": "Another tab or pane is still editing this note, so nothing was restored automatically.",
+				"tailMissing": "Only earlier text was captured. Copy what is needed before discarding it.",
+				"bodyMissing": "Its text could not be read.",
+				"dirtySessionWork": "This Work has unsaved changes in another pane. Finish there first.",
+				"dirtySessionFolder": "This Folder has unsaved changes in another pane. Finish there first.",
+				"editorDirty": "The editor already shows other text. Compare before choosing.",
+				"saved": "This text is already the saved note.",
+				"queued": "This text is already waiting to sync.",
+				"restorable": "It can be restored as it is."
+			},
+			pipeline: {
+				"queued": "Was waiting to sync",
+				"blocked": "Was waiting behind an earlier save",
+				"saving": "Was being saved",
+				"error": "Its save had failed",
+				"conflict": "Its save was in conflict",
+				"none": "Not saved"
+			},
+			current: {
+				"serverRevision": "revision {{revision}}, checked with the server",
+				"cachedRevision": "revision {{revision}}, cached copy, not checked with the server",
+				"serverNotLoaded": "not loaded, checked with the server",
+				"cachedNotLoaded": "not loaded, cached copy, not checked with the server"
+			},
+			queue: {
+				"unknown": "Changes waiting to sync could not be read",
+				"unsaved": "This editor has unsaved changes",
+				"none": "Nothing waiting to sync"
+			},
+			failure: {
+				"changed": "This draft changed in another tab or pane. The list was refreshed.",
+				"currentChanged": "The current note changed while you compared. Compare again.",
+				"stale": "The editor this review was opened for has changed. Nothing was changed.",
+				"other": "That did not work. Nothing was changed."
+			},
+			review: {
+				"titleResearchNotes": "Unsaved Research Notes",
+				"titleReminders": "Unsaved Reminders",
+				"thisWork": "This Work",
+				"thisFolder": "This Folder",
+				"currentNote": "Current note: {{state}}",
+				"leftover": "Your edited text to keep was not applied and is not saved anywhere.",
+				"copyEdited": "Copy edited text",
+				"unavailable": "This review is no longer connected to an open editor. Close it and open Review from the note again.",
+				"empty": "No unsaved drafts are left for this note.",
+				"drafts": "Drafts on this device ({{count}})",
+				"lastTyped": "Last typed",
+				"from": "From",
+				"completeness": "Completeness",
+				"length": "Length",
+				"whenLeft": "When left",
+				"whenLeftAt": "{{state}}, typed on revision {{revision}}",
+				"why": "Why it is here",
+				"currentNoteColumn": "Current note",
+				"keepColumn": "Text to keep (recovered; edit to combine)",
+				"recoveredText": "Recovered text",
+				"replace": "Replace note with this text",
+				"replacing": "Replacing…",
+				"copyCurrent": "Copy current note",
+				"keepCurrent": "Keep current note, discard draft",
+				"restore": "Restore for editing",
+				"restoring": "Restoring…",
+				"compare": "Compare with current note",
+				"copyText": "Copy text",
+				"discard": "Discard draft",
+				"discarding": "Discarding…",
+				"dropTitle": "Discard the combined text?",
+				"dropBody": "Your edits to the text to keep are not saved anywhere. The draft and the current note stay as they are.",
+				"dropConfirm": "Discard text",
+				"dropCancel": "Keep editing",
+				"replaceTitleResearchNotes": "Replace Research Notes?",
+				"replaceTitleReminders": "Replace Reminders?",
+				"replaceBody": "The text in the right column replaces the current note and saves like an edit you typed. Copy the current note first if you still need it.",
+				"replaceBodyAt": "The text in the right column replaces the current note (revision {{revision}}) and saves like an edit you typed. Copy the current note first if you still need it.",
+				"replaceConfirm": "Replace note",
+				"discardTitle": "Discard this draft?",
+				"discardUnknown": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}). If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it.",
+				"discardUnknownEdited": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}). If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it. Your edited text to keep is discarded with it.",
+				"discardKnown": "Its {{length}} are removed from this device. The current note does not change.",
+				"discardKnownEdited": "Its {{length}} are removed from this device, and so is your edited text to keep. The current note does not change."
+			},
+			diagnostics: {
+				"kind": {
+					"researchNotes": "Research Notes",
+					"workReminders": "Work Reminders",
+					"folderReminders": "Folder Reminders",
+					"folderDraft": "Folder draft",
+					"editorDraft": "Editor draft"
+				},
+				"entity": {
+					"work": "Work {{id}}",
+					"folder": "Folder {{id}}",
+					"item": "Item {{id}}",
+					"workUnknown": "Work unknown",
+					"folderUnknown": "Folder unknown",
+					"itemUnknown": "Item unknown"
+				},
+				"item": "{{kind}} · {{entity}}",
+				"origin": {
+					"live": "Open in an editor now",
+					"closedEditor": "This browser tab, from an editor that is closed",
+					"closedTab": "A browser tab that was closed",
+					"unknown": "Another tab that may still be open"
+				},
+				"state": {
+					"beingEdited": "Being edited",
+					"tailMissing": "Incomplete: the newest changes were not captured",
+					"complete": "Complete"
+				},
+				"flag": {
+					"earlierLibrary": "Typed before this library was restored",
+					"superseded": "A newer version is already on the server",
+					"deletedHere": "Its Work was deleted from this browser",
+					"fromEmergency": "Captured as the tab closed",
+					"old": "Not changed for over 30 days"
+				},
+				"unreadable": {
+					"newerVersion": "Written by a newer version of PRKS. It is kept unchanged for that version.",
+					"damaged": "The recovery record is damaged. It is kept unchanged; its text may still be readable.",
+					"readFailed": "This browser refused to read it just now. It is kept for a later try.",
+					"damagedEmergency": "It is damaged and cannot be read as drafts. Its raw data can still be copied."
+				},
+				"emergency": {
+					"textMissing": "Only a note that newer text existed was captured; the text itself is missing.",
+					"held": "Held for a tab that is still open.",
+					"captured": "Captured as a tab was hidden or closed, not yet moved into recovery storage."
+				},
+				"storage": {
+					"unavailable": "Recovery storage is unavailable in this browser, so stored drafts cannot be listed right now. Copies held for closing tabs are still shown.",
+					"failed": "Recovery storage could not be read. Nothing was changed. Refresh to try again.",
+					"emergencyUnavailable": "Copies held for closing tabs could not be checked: this browser refused access to local storage."
+				},
+				"summary": {
+					"none": "No editor drafts are kept in this browser.",
+					"about_one": "{{count}} editor draft kept in this browser, about {{size}} ({{length}}).",
+					"about_other": "{{count}} editor drafts kept in this browser, about {{size}} ({{length}}).",
+					"atLeast_one": "{{count}} editor draft kept in this browser, at least about {{size}} ({{length}}).",
+					"atLeast_other": "{{count}} editor drafts kept in this browser, at least about {{size}} ({{length}})."
+				},
+				"budget": "Recovery copies take more than 256 MB in this browser. Copy what you need and discard drafts you no longer want; nothing is removed automatically.",
+				"textFailure": {
+					"live": "It is open in an editor now. Continue there.",
+					"changed": "This draft changed since the list was read.",
+					"changedRefreshed": "This draft changed since the list was read. The list was refreshed.",
+					"missing": "Its text could not be read.",
+					"failed": "Reading it failed. Nothing was changed."
+				},
+				"discardFailure": {
+					"live": "It is open in an editor now, so it was not discarded.",
+					"unknownOwner": "Another tab may still be editing it now. Review it again before discarding.",
+					"changed": "This draft changed since the list was read, so it was not discarded.",
+					"changedRefreshed": "This draft changed since the list was read, so it was not discarded. The list was refreshed.",
+					"failed": "Discarding failed. Nothing was changed."
+				},
+				"listFailed": "Editor drafts could not be listed in this browser.",
+				"loading": "Loading editor drafts…",
+				"idle": "Editor drafts are listed when Diagnostics opens.",
+				"lastTyped": "Last typed {{time}}",
+				"captured": "Captured {{time}}",
+				"atRevision": "{{state}}, typed on revision {{revision}}",
+				"emergencyCopy": "Emergency copy",
+				"live": "It is open in an editor now. Continue there.",
+				"viewText": "View text",
+				"viewRaw": "View raw data",
+				"hideText": "Hide text",
+				"copyText": "Copy text",
+				"copyRaw": "Copy raw data",
+				"download": "Download",
+				"copied": "Copied.",
+				"copyFailed": "Copy failed. Use Download instead.",
+				"downloadFailed": "Download failed. Nothing was changed.",
+				"discarded": "Draft discarded.",
+				"refresh": "Refresh drafts",
+				"refreshing": "Refreshing…",
+				"discardUnknown": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}) of {{item}}. If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it.",
+				"discardKnown": "This permanently removes the recovery copy ({{length}}) of {{item}} from this browser. It does not change anything on the server. Copy or download the text first if you may need it."
+			}
 		},
 		"./locales/en/recent.json": {
 			lastOpened: "Last opened: {{when}}",
 			lastOpenedUnknown: "Last opened: Unknown"
 		},
-		"./locales/en/settings.json": { language: {
-			"legend": "Language",
-			"scope": "This device",
-			"label": "Display language",
-			"systemDefault": "System default ({{language}})",
-			"help": "Dates and numbers follow the chosen language, in this browser's region for it. With System default and no translation for this browser's languages, they follow this browser's first language. Your library content is never translated."
-		} }
+		"./locales/en/settings.json": {
+			language: {
+				"legend": "Language",
+				"label": "Display language",
+				"systemDefault": "System default ({{language}})",
+				"help": "Dates and numbers follow the chosen language, in this browser's region for it. With System default and no translation for this browser's languages, they follow this browser's first language. Your library content is never translated."
+			},
+			backup: {
+				"phase": {
+					"snapshot": "Snapshotting database…",
+					"archiving": "Packing files…",
+					"archivingFiles": "Packing files… {{done}} of {{total}} files.",
+					"verifying": "Verifying backup…",
+					"verifyingFiles": "Verifying backup… {{done}} of {{total}} files.",
+					"ready": "Download starting…",
+					"cancelled": "Backup cancelled.",
+					"failed": "Backup could not be created.",
+					"preparing": "Preparing backup…"
+				},
+				"summary": {
+					"created": "Created",
+					"works": "Works",
+					"pdfs": "PDFs",
+					"persons": "Persons",
+					"annotations": "Annotations"
+				},
+				"title": "Backup",
+				"noFile": "No file selected",
+				"unavailable": "Backup API unavailable.",
+				"createHeading": "Create backup",
+				"createHint": "Create a verified backup of your PRKS library. Includes database, PDFs and managed person files. Search index and thumbnails are rebuilt automatically.",
+				"download": "Download backup",
+				"stop": "Stop backup",
+				"restoreHeading": "Restore backup",
+				"restoreHint": "Choose a PRKS backup and verify it before restoring. Before restoring, download a backup of the current library if you may want to return to it.",
+				"fileLabel": "PRKS backup file",
+				"choose": "Choose backup…",
+				"verify": "Verify backup",
+				"chooseFirst": "Choose a backup file first.",
+				"verifying": "Uploading backup… Verifying backup…",
+				"verified": "Backup verified",
+				"verifiedWithWarnings": "Backup verified. {{warnings}}",
+				"notVerified": "Backup could not be verified. Current PRKS data was not changed.",
+				"restoring": "Restoring library… Rebuilding search index…",
+				"restored": "Restore complete — reloading…",
+				"restoreFailed": "Restore failed. Current PRKS data was not changed.",
+				"summaryRow": "{{label}}: {{value}}"
+			},
+			maintenance: {
+				"textIndex": {
+					"done_one": "Done. {{count}} PDF checked.",
+					"done_other": "Done. {{count}} PDFs checked.",
+					"doneWithParts_one": "Done. {{count}} PDF checked: {{parts}}.",
+					"doneWithParts_other": "Done. {{count}} PDFs checked: {{parts}}.",
+					"rebuilt": "{{count}} rebuilt",
+					"current": "{{count}} already current",
+					"empty": "{{count}} contained no text",
+					"failed": "{{count}} failed",
+					"orphans_one": "{{count}} stale index entry was removed.",
+					"orphans_other": "{{count}} stale index entries were removed.",
+					"heading": "PDF text index",
+					"hint": "PDF text search is maintained automatically. Use a full rebuild if PDF search results seem incomplete or stale.",
+					"busy": "Rebuilding…",
+					"action": "Rebuild PDF text index",
+					"unavailable": "PDF rebuild API unavailable.",
+					"error": "Could not rebuild PDF text index."
+				},
+				"title": "Maintenance",
+				"intro": "These tools are normally unnecessary. Use them when troubleshooting search or optimizing existing PDFs.",
+				"linearize": {
+					"heading": "PDF linearization",
+					"hint": "Optimize existing library PDFs for progressive loading. Only non-linearized PDFs are processed.",
+					"busy": "Linearizing…",
+					"action": "Linearize existing PDFs",
+					"unavailable": "PDF linearization API unavailable.",
+					"error": "Could not linearize existing PDFs.",
+					"done": "Done. Processed {{processed}}, linearized {{changed}}, already linearized {{already}}, skipped {{skipped}}, failed {{failed}}."
+				}
+			},
+			"export": {
+				"bibtexSummary": "{{on}} of {{total}} fields included",
+				"title": "Export",
+				"style": {
+					"heading": "Citation style",
+					"label": "Default citation style",
+					"imported": "Imported",
+					"hint": "Used when you copy a formatted citation or bibliography. A file can use its own style instead (Edit metadata).",
+					"saveFailed": "The citation style could not be saved. Try again when PRKS is reachable."
+				},
+				"bibtex": {
+					"heading": "BibTeX / BibLaTeX export",
+					"hint": "When a toggle is on, that field is included when you copy BibTeX. Turn off to keep data in the app but omit it from export.",
+					"fields": "Fields to include in BibTeX export",
+					"saveFailed": "The BibTeX export settings could not be saved. Try again when PRKS is reachable.",
+					"readFailed": "The BibTeX export settings could not be read. Reopen Settings when PRKS is reachable.",
+					"reset": "Restore export defaults"
+				},
+				"lookup": {
+					"heading": "Metadata lookup",
+					"hint": "Look up DOI and Look up ISBN in the metadata editor and on a Processing card ask one public service, once per click. The request goes from the PRKS server, not your browser, and sends only the identifier. PRKS never looks anything up on its own.",
+					"doi": "DOI: {{name}} ({{host}})",
+					"isbn": "ISBN: {{name}} ({{host}})"
+				},
+				"imported": {
+					"hint": "Add a style PRKS does not ship from its .csl file. Find one in the {{repository}}, or make or adjust one in the {{editor}}. Dependent styles, which only point to another style, cannot be imported: import the style they name.",
+					"repository": "Zotero Style Repository",
+					"editor": "CSL visual editor",
+					"list": "Imported citation styles",
+					"delete": "Delete",
+					"deleteNamed": "Delete {{name}}",
+					"deleting": "Deleting…",
+					"fileLabel": "Citation style file",
+					"import": "Import .csl style…",
+					"importing": "Importing…",
+					"unreachable": "PRKS could not be reached. Try again when it is.",
+					"listFailed": "The imported styles could not be listed. Try again when PRKS is reachable.",
+					"tooLarge": "The style file is larger than 1 MB.",
+					"notUtf8": "The style file is not UTF-8 text. Save it as UTF-8 and import it again.",
+					"done": "Imported “{{title}}”. Choose it above to use it.",
+					"confirmTitle": "Delete citation style?",
+					"confirmMessage": "“{{title}}” is removed from this library. Files that use it, and the library default if it is this style, are cited in the default style instead.",
+					"confirmLabel": "Delete style"
+				}
+			},
+			storage: {
+				"source": {
+					"cli": "Set on the command line",
+					"env": "Set by the environment",
+					"configFile": "Set in the bootstrap file",
+					"default": "Default location",
+					"host": "Set on the host"
+				},
+				"network": {
+					"local": "Local disk",
+					"network": "Network filesystem",
+					"uncertain": "FUSE filesystem; PRKS cannot tell whether it is local",
+					"unknown": "Not known on this platform"
+				},
+				"normalization": {
+					"preserved": "Kept as written",
+					"insensitive": "Kept as written; either Unicode form finds a file",
+					"normalized": "Rewritten by the filesystem"
+				},
+				"notMeasured": "Not measured",
+				"databasePort": "port {{port}}",
+				"row": {
+					"referenced": "Files the Library names",
+					"missing": "Missing from the folder",
+					"pendingCleanup": "Waiting for cleanup",
+					"orphans": "Unused files waiting for cleanup",
+					"held": "Kept by a restore",
+					"fileCounts": "File counts",
+					"couldNotRead": "Could not be read",
+					"storageId": "Storage ID",
+					"markerUnreadable": "Marker unreadable",
+					"layoutVersion": "Layout version",
+					"unknown": "Unknown",
+					"storageMove": "Storage move",
+					"none": "None",
+					"filesystem": "Filesystem",
+					"disk": "Disk",
+					"caseNames": "Upper and lower case names",
+					"differentFiles": "Different files",
+					"sameFile": "Same file",
+					"unicodeNames": "Unicode names",
+					"directorySync": "Directory sync",
+					"supported": "Supported",
+					"notSupported": "Not supported"
+				},
+				"title": "Storage",
+				"heading": "Library storage",
+				"intro": "A Library has two halves: its files, in a folder on the computer that runs PRKS, and its database. The two are paired, so the folder cannot be changed in the browser or while PRKS runs.",
+				"loading": "Loading the storage status…",
+				"libraryFiles": "Library files",
+				"configuredAs": "Configured as {{path}}",
+				"libraryDatabase": "Library database",
+				"managedByDeployment": "Managed by your deployment",
+				"missingFiles_one": "{{count}} file the Library names is missing from the folder. Restore them from a backup.",
+				"missingFiles_other": "{{count}} files the Library names are missing from the folder. Restore them from a backup.",
+				"networkWarning": "This folder is on a network filesystem, where PRKS's file locks are not reliable. Move the Library to a local disk.",
+				"tryAgain": "Try again",
+				"checkAgain": "Check again",
+				"filesHeading": "Files",
+				"folderHeading": "Folder",
+				"moveHint": "To keep the Library in another folder, set up a new installation that uses it and restore a Library backup into it.",
+				"freeUnknown": "Free space unknown",
+				"free": "{{free}} free",
+				"freeOfTotal": "{{free}} free of {{total}}",
+				"database": "PostgreSQL",
+				"databaseAt": "PostgreSQL · {{where}}"
+			},
+			reading: {
+				"title": "Reading & layout",
+				"storedHere": "Stored on this device.",
+				"forceMobile": "Force mobile layout",
+				"forceMobileHint": "Drawer navigation and details overlay, even on wide screens.",
+				"notesBeside": "Research notes beside PDF when narrow",
+				"notesBesideHint": "On narrow stacked containers, notes expand as a drawer by default. Enable this to keep a side-by-side sidecar instead (also applies with {{setting}}). Split-view tiles always use a drawer.",
+				"rememberPage": "Remember PDF page per file",
+				"rememberPageHint": "Last viewed page per file is kept in this browser."
+			},
+			category: {
+				"general": "General",
+				"reading": "Reading & layout",
+				"export": "Export",
+				"backup": "Backup",
+				"storage": "Storage",
+				"maintenance": "Maintenance",
+				"diagnostics": "Diagnostics",
+				"deployment": "Deployment"
+			},
+			restore: {
+				"dialogTitle": "Replace library?",
+				"replaces": "Restoring will replace the current PRKS library with the contents of this backup.",
+				"backupFirst": "Before restoring, download a backup of the current library if you may want to return to it.",
+				"typeToConfirm": "Type {{word}} to confirm",
+				"submit": "Restore this backup"
+			},
+			scope: {
+				"thisDevice": "This device",
+				"libraryWide": "Library-wide",
+				"installation": "Whole installation"
+			},
+			general: {
+				"title": "General",
+				"appearance": "Appearance",
+				"chooseTheme": "Choose app theme",
+				"theme": {
+					"system": "System",
+					"systemTitle": "System default",
+					"systemAria": "System default theme",
+					"light": "Light",
+					"lightTitle": "Light theme",
+					"dark": "Dark",
+					"darkTitle": "Dark theme"
+				},
+				"author": {
+					"heading": "Annotation author",
+					"label": "Name shown on new PDF annotations",
+					"hint": "Leave empty to use “You”. Stored with your library so every device using this PRKS server sees the same name. Applies to viewers opened after you change this."
+				},
+				"help": {
+					"heading": "Help",
+					"hints": "Show help hints (? buttons)"
+				}
+			},
+			diagnostics: {
+				"title": "Diagnostics",
+				"offline": {
+					"confirmTitle": "Clear offline cache?",
+					"confirmMessage": "This removes pages and PDFs cached on this device for offline use. It never changes anything stored on the PRKS server.",
+					"clear": "Clear offline cache",
+					"confirmFallback": "Clear offline cache stored on this device?",
+					"cleared": "Offline cache cleared.",
+					"clearFailed": "Could not clear offline cache.",
+					"heading": "Offline cache",
+					"hint": "Read-only convenience copies of previously opened files and PDFs, kept on this device only. PRKS's own database and files are never affected by anything here.",
+					"loading": "Loading offline cache status…",
+					"refresh": "Refresh",
+					"clearing": "Clearing…"
+				},
+				"perf": {
+					"heading": "Performance diagnostics",
+					"hint": "Runtime-only measurements from this PRKS process. No research content, search terms or file names are recorded. Measurements reset when PRKS restarts."
+				},
+				"recovery": {
+					"heading": "Editor recovery drafts",
+					"hint": "Unsaved Research Notes and Reminders text this browser kept in case a tab closed or crashed. These are recovery copies, not changes waiting to sync, and nothing here changes the server. Clearing the offline cache keeps them; clearing this browser's site data removes them."
+				},
+				"about": {
+					"heading": "About PRKS",
+					"copyright": "Copyright © 2026 Nikola Perović and other PRKS contributors. Each author retains copyright in their contributions; third-party works retain their respective copyrights.",
+					"license": "PRKS-authored code and documentation are free software licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only). You may copy, modify, and redistribute that covered material under its terms. Third-party components retain their own licenses; no warranty is provided.",
+					"source": "Upstream source code",
+					"licenseText": "License text",
+					"thirdParty": "Third-party notices"
+				}
+			},
+			deployment: {
+				"title": "Deployment",
+				"heading": "How this PRKS runs",
+				"hint": "Whoever runs PRKS sets these on the computer or container that runs it: in its environment, the Compose {{envFile}} file or a secret file. PRKS reads them once at start, so a change needs a restart, and nothing here can be changed in the browser. Secrets and paths on that computer show only that they are set.",
+				"checkHint": "To check a change before restarting, run {{command}} there.",
+				"loading": "Loading deployment settings…",
+				"allDefault": "Every setting has its default.",
+				"someSet_one": "{{count}} of {{total}} settings is set; the rest have their defaults.",
+				"someSet_other": "{{count}} of {{total}} settings are set; the rest have their defaults.",
+				"source": {
+					"default": "Default",
+					"environment": "Set",
+					"other": "Set by {{source}}"
+				},
+				"tryAgain": "Try again",
+				"apiHeading": "API reference",
+				"apiHint": "Every PRKS HTTP route, with its parameters, request bodies and replies. Only the Library owner can open it.",
+				"apiLink": "Open the API reference"
+			}
+		},
+		"./locales/en/shell.json": {
+			documentTitle: "PRKS - Personal Research Knowledge System",
+			setupTitle: "Set up PRKS",
+			brand: {
+				"tagline": "Personal Research",
+				"taglineSecond": "Knowledge System",
+				"home": "Home, Folder Library"
+			},
+			nav: {
+				"library": "Library",
+				"organize": "Organize",
+				"folders": "Folders",
+				"recent": "Recent",
+				"savedViews": "Saved Views",
+				"fileTypes": "File Types",
+				"playlists": "Playlists",
+				"people": "People",
+				"groups": "Groups",
+				"research": "Research",
+				"concepts": "Concepts",
+				"positions": "Positions",
+				"arguments": "Arguments & Stances",
+				"graph": "Graph",
+				"tags": "Tags",
+				"publishers": "Publishers",
+				"progress": "Progress",
+				"processing": "Files for Processing",
+				"processingCount_one": "{{count}} file for processing",
+				"processingCount_other": "{{count}} files for processing",
+				"showPeople": "Show People shortcuts",
+				"hidePeople": "Hide People shortcuts",
+				"expand": "Expand navigation",
+				"collapse": "Collapse navigation",
+				"settings": "Settings",
+				"roleShortcut": {
+					"author": "Authors",
+					"editor": "Editors",
+					"reviewer": "Reviewers",
+					"translator": "Translators",
+					"introduction": "Introduction writers",
+					"foreword": "Foreword writers",
+					"afterword": "Afterword writers"
+				}
+			},
+			ribbon: {
+				"openNavigation": "Open navigation",
+				"menu": "Menu",
+				"quickActions": "Quick actions",
+				"searchOrJump": "Search or jump…",
+				"searchOrJumpTitle": "Search or jump",
+				"searchOrJumpLabel": "Search or jump {{shortcut}}",
+				"newFile": "New File",
+				"more": "More",
+				"moreCreate": "More create actions",
+				"create": "Create",
+				"offline": "Offline",
+				"reconnecting": "Reconnecting…",
+				"queuedChanges": "Queued changes",
+				"openDiagnostics": "Open Settings → Diagnostics",
+				"changesQueued_one": "{{count}} change queued",
+				"changesQueued_other": "{{count}} changes queued",
+				"changesNeedAttention_one": "{{count}} change needs attention",
+				"changesNeedAttention_other": "{{count}} changes need attention",
+				"openDetails": "Open details panel",
+				"details": "Details",
+				"paletteShortcutMac": "⌘ K",
+				"paletteShortcut": "Ctrl K"
+			},
+			create: {
+				"newFile": "New File",
+				"newFolder": "New Folder",
+				"newPerson": "New Person",
+				"newGroup": "New Group",
+				"newAuthor": "New Author",
+				"linkPersonToWork": "Link Person to Work",
+				"chooserTitle": "Create New Entity"
+			},
+			tabs: {
+				"savedWorkspaces": "Saved workspaces",
+				"overview": "Workspace overview",
+				"moreTabs": "More tabs",
+				"openSplit": "Open split view",
+				"openSplitTitle": "Open a page beside the Main tab",
+				"split": "Split",
+				"newTab": "Open a new tab",
+				"showSplit": "Show split",
+				"showSplitView": "Show split view",
+				"hideSplit": "Hide split",
+				"hideSplitView": "Hide split view",
+				"splitUnavailable": "Split unavailable at this width"
+			},
+			panel: {
+				"closeDetails": "Close details",
+				"details": "Details"
+			},
+			settingsTitle: "Settings",
+			close: "Close"
+		},
+		"./locales/en/work.json": {
+			meta: {
+				"unsaved": "Unsaved changes",
+				"statusUnsaved": "{{status}} · Unsaved changes",
+				"heading": "Edit Metadata",
+				"close": "Close metadata editor",
+				"identity": "Identity",
+				"title": "Title",
+				"docType": "Document type (BibLaTeX)",
+				"docTypeMenu": "BibLaTeX document type",
+				"docTypeDefault": "Document type",
+				"progress": "Progress",
+				"status": "Status",
+				"videoSource": "Video source",
+				"youtubeUrl": "YouTube URL",
+				"youtubeHelp": "Replaces which video this file is. Different links to the same video are the same source.",
+				"saveSource": "Save video source",
+				"channel": "Channel",
+				"bibliographic": "Bibliographic details",
+				"channelName": "Channel name",
+				"authorText": "Author (text)",
+				"authorTextHelp": "Used for the credit line only when no Author is linked to this file. A linked Author always takes precedence; a linked Editor stands in when this is empty.",
+				"year": "Year",
+				"publishedDate": "Published Date",
+				"datePlaceholder": "dd/mm/yyyy",
+				"publisher": "Publisher",
+				"location": "Location (place of publication)",
+				"locationHelp": "Separate multiple places with semicolons; BibLaTeX export joins them with \" and \".",
+				"locationPlaceholder": "e.g. Cambridge, UK or Paris; Berlin",
+				"edition": "Edition",
+				"editionPlaceholder": "e.g. 2 or revised",
+				"journal": "Journal",
+				"volume": "Volume",
+				"issue": "Issue",
+				"pages": "Pages",
+				"isbn": "ISBN",
+				"doi": "DOI",
+				"sourceUrl": "Original URL (optional)",
+				"sourceUrlHelp": "Online location if this file was converted or downloaded from the web. This is provenance only: it does not change what kind of file PRKS treats this as.",
+				"abstract": "Abstract",
+				"thumbPage": "Thumbnail page",
+				"thumbPageHelp": "Which page of the PDF to use as the card image. Leave empty for page 1.",
+				"citationStyle": "Citation style",
+				"citationStyleHelp": "How this file is cited when you copy a formatted citation. The library default is set in Settings.",
+				"libraryDefault": "Library default ({{style}})",
+				"imported": "Imported",
+				"unlistedStyle": "An imported style that is not available (cited in the library default)",
+				"save": "Save changes"
+			},
+			lookup: {
+				"field": {
+					"title": "Title",
+					"authorText": "Author (text)",
+					"docType": "Document type",
+					"year": "Year",
+					"publishedDate": "Published Date",
+					"journal": "Journal",
+					"publisher": "Publisher",
+					"location": "Location",
+					"edition": "Edition",
+					"volume": "Volume",
+					"issue": "Issue",
+					"pages": "Pages",
+					"isbn": "ISBN",
+					"doi": "DOI",
+					"abstract": "Abstract"
+				},
+				"nothing": "{{service}} found nothing that differs from this file.",
+				"offline": "The lookup needs a connection to PRKS. Nothing was changed.",
+				"busy": "Looking up…",
+				"run": "Look up {{kind}}",
+				"note": "Asks {{name}} ({{host}}) once, from PRKS.",
+				"review": "{{service}} record for this {{kind}}",
+				"intro": "{{service}} has this record. Choose the fields to copy into the form; nothing is saved until you save the form.",
+				"now": "Now: {{value}}",
+				"nowEmpty": "Now empty",
+				"conflict": "This choice leaves Year {{year}} and Published Date {{date}}, which disagree. Choose a matching pair to copy.",
+				"empty": "empty",
+				"copy_one": "Copy {{count}} field",
+				"copy_other": "Copy {{count}} fields",
+				"discard": "Discard"
+			},
+			panel: {
+				"person": "Person",
+				"thumbPage": "Thumbnail page",
+				"author": "Author",
+				"sourceUrl": "Original URL",
+				"status": "Status",
+				"docType": "Document type",
+				"bibtexType": "BibTeX type: @{{type}}",
+				"year": "Year:",
+				"published": "Published:",
+				"fieldLabel": "{{label}}:",
+				"sourceUrlLabel": "Original URL:",
+				"abstract": "Abstract:",
+				"noMetadata": "No metadata available.",
+				"noPeople": "No persons linked.",
+				"profile": "Profile: {{name}}",
+				"noTags": "No tags yet.",
+				"folder": "Folder:",
+				"noFolder": "Not in a folder",
+				"playlist": "Current: {{title}}",
+				"noPlaylist": "Not in a playlist."
+			},
+			surface: {
+				"notFound": "File not found.",
+				"noPdf": "No PDF file attached.",
+				"noFile": "No file attached.",
+				"resize": "Resize between document and research notes",
+				"researchNotes": "Research Notes",
+				"collapse": "Collapse research notes editor",
+				"collapseTitle": "Collapse notes",
+				"reminders": "Reminders",
+				"aboutReminders": "About reminders",
+				"remindersPlaceholder": "e.g. Need this for…",
+				"untitled": "Document",
+				"videoPlayer": "Video player",
+				"noEmbed": "No embeddable video URL.",
+				"openLink": "Open link"
+			},
+			annotations: {
+				"drawer": "PDF annotations",
+				"heading": "Annotations",
+				"unpinTitle": "Unpin annotations",
+				"pinTitle": "Pin annotations",
+				"pinNarrow": "Pin needs a wider pane",
+				"unpin": "Unpin",
+				"pin": "Pin",
+				"empty": "No annotations loaded yet.",
+				"copyLinkTitle": "Copy link to this PDF annotation for your notes",
+				"copyLink": "Copy link",
+				"editComment": "Edit/Add comment",
+				"delete": "Delete",
+				"deleting": "Deleting…",
+				"popup": "Annotation comment",
+				"comment": "Comment",
+				"commentPlaceholder": "Add a note/comment for this annotation…",
+				"deleteAnnotation": "Delete annotation",
+				"saveComment": "Save comment",
+				"discardTitle": "Discard comment?",
+				"discardBody": "Your unsaved annotation comment will be discarded."
+			}
+		}
 	});
 	/** Catalog trees by locale code; each tree's top-level keys are its surface file names. */
 	function bundledCatalogs() {
@@ -2352,12 +3471,14 @@ var prksI18nRuntime = (function() {
 		Y: "Ý",
 		Z: "Ž"
 	};
-	var PLACEHOLDER = /(\{\{[^}]+\}\})/;
+	var PROTECTED = /(\{\{[^}]+\}\}|`[^`]*`)/;
 	/** One pseudo-localized message: accents and padding outside placeholders, wrapped in ⟦ ⟧. */
 	function pseudoLocalize(message) {
-		const parts = message.split(PLACEHOLDER).map((part) => PLACEHOLDER.test(part) ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch));
-		const letters = message.replace(/\{\{[^}]+\}\}/g, "").replace(/[^A-Za-z]/g, "").length;
-		const padding = "~".repeat(Math.ceil(letters * .4));
+		const pieces = message.split(PROTECTED);
+		const text = pieces.filter((_, index) => index % 2 === 0);
+		const parts = pieces.map((part, index) => index % 2 ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch));
+		const letters = text.join("").replace(/[^A-Za-z]/g, "").length;
+		const padding = ("~".repeat(Math.ceil(letters * .4)).match(/~{1,8}/g) ?? []).join(" ");
 		return `⟦${parts.join("")}${padding ? ` ${padding}` : ""}⟧`;
 	}
 	/** A catalog tree with every message pseudo-localized. */

@@ -3,6 +3,8 @@ import os
 import re
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -36,12 +38,12 @@ def _read(path: str) -> str:
 class FrontendSavedViewsTests(unittest.TestCase):
     def test_module_and_chrome(self):
         html = _read(_INDEX)
-        catalog = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts"))
+        catalog = with_english(_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts")))
         sidebar = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "SidebarNav.vue"))
         self.assertNotIn('/js/saved-views.js', html)
         self.assertFalse(os.path.exists(os.path.join(_FRONTEND, "js", "saved-views.js")))
         self.assertIn("href: '#/views'", catalog)
-        self.assertIn("label: 'Saved Views'", catalog)
+        self.assertIn("labelKey: 'Saved Views'", catalog)
         self.assertIn("LIBRARY_LINKS", sidebar)
         self.assertLess(catalog.find("href: '#/recent'"), catalog.find("href: '#/views'"))
         self.assertEqual(catalog.count("href: '#/views'"), 1)

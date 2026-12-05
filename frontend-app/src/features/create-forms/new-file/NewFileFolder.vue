@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../i18n'
 import { ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import { useInlineCombobox } from './combobox'
@@ -32,8 +33,9 @@ function render(): void {
   // there are never two rows that read the same.
   if (!canonicalUncategorizedFolder(all)) {
     const q = raw.trim().toLowerCase()
-    if (!q || 'uncategorized'.includes(q)) {
-      next.push({ key: '__default', id: '', label: 'Uncategorized', isDefault: true })
+    const label = t('createForms.newFile.uncategorized')
+    if (!q || label.toLowerCase().includes(q)) {
+      next.push({ key: '__default', id: '', label, isDefault: true })
     }
   }
   all.forEach((folder) => {
@@ -88,7 +90,7 @@ function isCommitted(): boolean {
 /** Field-local check, the same rule and copy Create applies. */
 function validate(): void {
   if (isCommitted() || !fieldValue('work-folder-search').trim()) return
-  state.errors.folder = FOLDER_NOT_PICKED
+  state.errors.folder = FOLDER_NOT_PICKED()
 }
 
 const actionRow = ref<HTMLElement | null>(null)
@@ -115,7 +117,7 @@ const creating = ref(false)
 async function quickCreate(): Promise<void> {
   const title = fieldValue('work-folder-search').trim()
   if (!title) {
-    await alertMessage('Please enter a folder title first', 'Validation')
+    await alertMessage(t('createForms.newFile.folderTitleFirst'), t('common.dialogTitle.validation'))
     return
   }
   if (creating.value) return
@@ -130,11 +132,11 @@ async function quickCreate(): Promise<void> {
       // coherence hook, so this surface cannot reopen either gap.
       let newId: string
       try {
-        if (typeof w.createFolder !== 'function') throw new Error('Could not create folder')
-        newId = await w.createFolder(title, 'Quick created via upload')
+        if (typeof w.createFolder !== 'function') throw new Error(t('createForms.folder.createFailed'))
+        newId = await w.createFolder(title, 'Quick created via upload') // i18n-exempt: stored as the folder description
       } catch (error) {
         if (stillApplies() && w.prksOfflineWasGuardRefusal?.(error) !== true) {
-          await alertMessage((error instanceof Error && error.message) || 'Could not create folder', 'Could not save')
+          await alertMessage((error instanceof Error && error.message) || t('createForms.folder.createFailed'), t('common.dialogTitle.couldNotSave'))
         }
         return
       }
@@ -165,7 +167,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
 
 <template>
   <div class="prks-field">
-    <label for="work-folder-search">Folder <span class="prks-field__required" aria-hidden="true">Required</span></label>
+    <label for="work-folder-search">{{ t('createForms.newFile.folder') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
     <div ref="actionRow" class="prks-combobox-with-action">
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
@@ -174,7 +176,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
             id="work-folder-search"
             type="text"
             class="tag-add-shell__input"
-            placeholder="Uncategorized"
+            :placeholder="t('createForms.newFile.uncategorized')"
             autocomplete="off"
             aria-required="true"
             aria-describedby="work-folder-error"
@@ -191,7 +193,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: combobox.hidden.value, 'is-open': combobox.open.value }"
         >
-          <div v-if="rows.length === 0" class="result-item no-results">No results found</div>
+          <div v-if="rows.length === 0" class="result-item no-results">{{ t('common.noResults') }}</div>
           <div
             v-for="row in rows"
             :key="row.key"
@@ -203,8 +205,8 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
       <button
         type="button"
         class="prks-btn prks-btn--secondary prks-btn--sm"
-        title="Create New Folder"
-        aria-label="Create New Folder"
+        :title="t('createForms.newFile.newFolder')"
+        :aria-label="t('createForms.newFile.newFolder')"
         :disabled="creating"
         :aria-busy="creating ? 'true' : undefined"
         @click="quickCreate"

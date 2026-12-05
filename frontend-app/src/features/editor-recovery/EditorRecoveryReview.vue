@@ -16,6 +16,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import {
   completenessText,
   currentNoteText,
@@ -26,17 +28,18 @@ import {
   queueText,
   reasonText,
   typedAtText,
+  type RecoveryEntity,
+  type RecoverySubject,
 } from './labels'
 import type { RecoveryActionResult, RecoveryCandidateView, RecoveryDetails, ReviewActions } from './types'
 
 
 const props = defineProps<{
-  /** e.g. "Research Notes". */
-  subject: string
+  subject: RecoverySubject
   /** The Work's or Folder's title, for identity. */
   entityTitle: string
-  /** What the editor belongs to, e.g. "Work" (the default) or "Folder". */
-  entityLabel?: string
+  /** What the editor belongs to; 'work' when absent. */
+  entity?: RecoveryEntity
   actions: ReviewActions
   /** Receives this dialog's close request, for Escape. */
   bindClose?: (request: () => void) => void
@@ -160,10 +163,10 @@ function composedEdited(): boolean {
 async function mayDropComposed(): Promise<boolean> {
   if (!composedEdited()) return true
   return props.actions.confirm({
-    title: 'Discard the combined text?',
-    message: 'Your edits to the text to keep are not saved anywhere. The draft and the current note stay as they are.',
-    confirmLabel: 'Discard text',
-    cancelLabel: 'Keep editing',
+    title: t('editorRecovery.review.dropTitle'),
+    message: t('editorRecovery.review.dropBody'),
+    confirmLabel: t('editorRecovery.review.dropConfirm'),
+    cancelLabel: t('editorRecovery.review.dropCancel'),
     danger: true,
   })
 }
@@ -183,11 +186,11 @@ async function replace(): Promise<void> {
   const d = details.value
   const c = selected.value
   if (!d || !c || busy.value) return
-  const revision = d.current.revision === null ? 'the current note' : `the current note (revision ${d.current.revision})`
+  const revision = d.current.revision
   const ok = await props.actions.confirm({
-    title: `Replace ${props.subject}?`,
-    message: `The text in the right column replaces ${revision} and saves like an edit you typed. Copy the current note first if you still need it.`,
-    confirmLabel: 'Replace note',
+    title: props.subject === 'reminders' ? t('editorRecovery.review.replaceTitleReminders') : t('editorRecovery.review.replaceTitleResearchNotes'),
+    message: revision === null ? t('editorRecovery.review.replaceBody') : t('editorRecovery.review.replaceBodyAt', { revision }),
+    confirmLabel: t('editorRecovery.review.replaceConfirm'),
     danger: true,
   })
   if (!ok || disposed) return
@@ -200,15 +203,16 @@ async function discard(): Promise<void> {
   const d = details.value
   const c = selected.value
   if (!d || !c || busy.value) return
-  const alsoEdited = composedEdited() ? ' Your edited text to keep is discarded with it.' : ''
+  const withEdits = composedEdited()
+  const length = lengthText(c.length)
   // Its owner could not be proven gone: say exactly what may be lost. Cancel stays the safe default.
   const message = c.lineage === 'unknown'
-    ? `This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy (${lengthText(c.length)}). If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it.${alsoEdited}`
-    : `Its ${lengthText(c.length)} are removed from this device${composedEdited() ? ', and so is your edited text to keep' : ''}. The current note does not change.`
+    ? (withEdits ? t('editorRecovery.review.discardUnknownEdited', { length }) : t('editorRecovery.review.discardUnknown', { length }))
+    : (withEdits ? t('editorRecovery.review.discardKnownEdited', { length }) : t('editorRecovery.review.discardKnown', { length }))
   const ok = await props.actions.confirm({
-    title: 'Discard this draft?',
+    title: t('editorRecovery.review.discardTitle'),
     message,
-    confirmLabel: 'Discard draft',
+    confirmLabel: t('editorRecovery.review.discard'),
     danger: true,
   })
   if (!ok || disposed) return
@@ -223,11 +227,11 @@ async function discard(): Promise<void> {
 
 async function copy(key: string, text: string | null): Promise<void> {
   if (text === null) return
-  let label = 'Copied'
+  let label = t('common.status.copied')
   try {
     await props.actions.copy(text)
   } catch {
-    label = 'Copy failed'
+    label = t('common.status.copyFailed')
   }
   if (disposed) return
   copyLabel.value = { ...copyLabel.value, [key]: label }
@@ -291,8 +295,8 @@ onBeforeUnmount(() => {
       data-prks-role="editor-recovery-review"
     >
       <div class="modal-header">
-        <h3 :id="headingId">Unsaved {{ subject }}</h3>
-        <PrksIconButton class="close-btn" label="Close" data-prks-role="editor-recovery-close" @click="close()">
+        <h3 :id="headingId">{{ subject === 'reminders' ? t('editorRecovery.review.titleReminders') : t('editorRecovery.review.titleResearchNotes') }}</h3>
+        <PrksIconButton class="close-btn" :label="t('common.action.close')" data-prks-role="editor-recovery-close" @click="close()">
           ×
         </PrksIconButton>
       </div>
@@ -300,25 +304,25 @@ onBeforeUnmount(() => {
         <p class="modal-helper editor-recovery-review__identity">
           <strong data-prks-role="editor-recovery-entity">{{ entityTitle }}</strong>
           <template v-if="details">
-            · Current note: <span data-prks-role="editor-recovery-current">{{ currentNoteText(details.current) }}</span>
+            · <I18nText keypath="editorRecovery.review.currentNote"><template #state><span data-prks-role="editor-recovery-current">{{ currentNoteText(details.current) }}</span></template></I18nText>
             · <span data-prks-role="editor-recovery-queue">{{ queueText(details.current) }}</span>
           </template>
         </p>
         <PrksInlineMessage v-if="message" tone="error" status data-prks-role="editor-recovery-message">{{ message }}</PrksInlineMessage>
         <div v-if="leftover !== null" class="editor-recovery-review__leftover" data-prks-role="editor-recovery-leftover">
-          <PrksInlineMessage tone="warning">Your edited text to keep was not applied and is not saved anywhere.</PrksInlineMessage>
-          <PrksButton size="sm" data-prks-role="editor-recovery-copy-leftover" @click="copy('leftover', leftover)">{{ copyLabel.leftover || 'Copy edited text' }}</PrksButton>
+          <PrksInlineMessage tone="warning">{{ t('editorRecovery.review.leftover') }}</PrksInlineMessage>
+          <PrksButton size="sm" data-prks-role="editor-recovery-copy-leftover" @click="copy('leftover', leftover)">{{ copyLabel.leftover || t('editorRecovery.review.copyEdited') }}</PrksButton>
         </div>
-        <PrksInlineMessage v-if="loading && !details">Loading…</PrksInlineMessage>
+        <PrksInlineMessage v-if="loading && !details">{{ t('common.status.loading') }}</PrksInlineMessage>
         <PrksInlineMessage v-else-if="unavailable" tone="error" status>
-          This review is no longer connected to an open editor. Close it and open Review from the note again.
+          {{ t('editorRecovery.review.unavailable') }}
         </PrksInlineMessage>
         <PrksInlineMessage v-else-if="details && !details.candidates.length" status data-prks-role="editor-recovery-empty">
-          No unsaved drafts are left for this note.
+          {{ t('editorRecovery.review.empty') }}
         </PrksInlineMessage>
         <div v-else-if="details" class="editor-recovery-review__layout">
           <fieldset class="editor-recovery-review__list" :disabled="!!busy || comparing">
-            <legend class="editor-recovery-review__legend">Drafts on this device ({{ details.candidates.length }})</legend>
+            <legend class="editor-recovery-review__legend">{{ t('editorRecovery.review.drafts', { count: details.candidates.length }) }}</legend>
             <label
               v-for="c in details.candidates"
               :key="c.draftId"
@@ -336,31 +340,31 @@ onBeforeUnmount(() => {
           </fieldset>
           <section v-if="selected" class="editor-recovery-review__detail" data-prks-role="editor-recovery-detail">
             <dl class="editor-recovery-review__facts">
-              <dt>Last typed</dt>
+              <dt>{{ t('editorRecovery.review.lastTyped') }}</dt>
               <dd>{{ typedAtText(selected.updatedAt) }}</dd>
-              <dt>From</dt>
+              <dt>{{ t('editorRecovery.review.from') }}</dt>
               <dd data-prks-role="editor-recovery-origin">{{ originText(selected) }}</dd>
-              <dt>Completeness</dt>
+              <dt>{{ t('editorRecovery.review.completeness') }}</dt>
               <dd data-prks-role="editor-recovery-completeness">{{ completenessText(selected) }}</dd>
-              <dt>Length</dt>
+              <dt>{{ t('editorRecovery.review.length') }}</dt>
               <dd>{{ lengthText(selected.length) }}</dd>
-              <dt>When left</dt>
-              <dd>{{ pipelineText(selected.pipelineState) }}<template v-if="selected.typedOnRevision !== null">, typed on revision {{ selected.typedOnRevision }}</template></dd>
-              <dt>Why it is here</dt>
-              <dd data-prks-role="editor-recovery-reason">{{ reasonText(selected, entityLabel || 'Work') }}</dd>
+              <dt>{{ t('editorRecovery.review.whenLeft') }}</dt>
+              <dd>{{ selected.typedOnRevision === null ? pipelineText(selected.pipelineState) : t('editorRecovery.review.whenLeftAt', { state: pipelineText(selected.pipelineState), revision: selected.typedOnRevision }) }}</dd>
+              <dt>{{ t('editorRecovery.review.why') }}</dt>
+              <dd data-prks-role="editor-recovery-reason">{{ reasonText(selected, entity) }}</dd>
             </dl>
             <div v-if="comparing && details" class="editor-recovery-review__compare" data-prks-role="editor-recovery-compare">
               <label class="editor-recovery-review__column">
-                <span class="editor-recovery-review__column-label">Current note</span>
+                <span class="editor-recovery-review__column-label">{{ t('editorRecovery.review.currentNoteColumn') }}</span>
                 <textarea class="prks-input editor-recovery-review__text" readonly :value="details.current.text" data-prks-role="editor-recovery-current-text"></textarea>
               </label>
               <label class="editor-recovery-review__column">
-                <span class="editor-recovery-review__column-label">Text to keep (recovered; edit to combine)</span>
+                <span class="editor-recovery-review__column-label">{{ t('editorRecovery.review.keepColumn') }}</span>
                 <textarea v-model="chosenText" class="prks-input editor-recovery-review__text" data-prks-role="editor-recovery-chosen-text"></textarea>
               </label>
             </div>
             <label v-else-if="selected.body !== null" class="editor-recovery-review__column">
-              <span class="editor-recovery-review__column-label">Recovered text</span>
+              <span class="editor-recovery-review__column-label">{{ t('editorRecovery.review.recoveredText') }}</span>
               <textarea class="prks-input editor-recovery-review__text" readonly :value="selected.body" data-prks-role="editor-recovery-text"></textarea>
             </label>
           </section>
@@ -368,26 +372,26 @@ onBeforeUnmount(() => {
       </div>
       <div class="modal-footer editor-recovery-review__actions">
         <template v-if="selected && comparing">
-          <PrksButton variant="danger" :busy="busy === 'replace'" busy-label="Replacing…" :disabled="!!busy" data-prks-role="editor-recovery-replace" @click="replace">Replace note with this text</PrksButton>
-          <PrksButton :disabled="!!busy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details ? details.current.text : null)">{{ copyLabel.current || 'Copy current note' }}</PrksButton>
-          <PrksButton variant="quiet-danger" :disabled="!!busy" data-prks-role="editor-recovery-discard" @click="discard">Keep current note, discard draft</PrksButton>
-          <PrksButton variant="ghost" :disabled="!!busy" data-prks-role="editor-recovery-back" @click="back">Back</PrksButton>
+          <PrksButton variant="danger" :busy="busy === 'replace'" :busy-label="t('editorRecovery.review.replacing')" :disabled="!!busy" data-prks-role="editor-recovery-replace" @click="replace">{{ t('editorRecovery.review.replace') }}</PrksButton>
+          <PrksButton :disabled="!!busy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details ? details.current.text : null)">{{ copyLabel.current || t('editorRecovery.review.copyCurrent') }}</PrksButton>
+          <PrksButton variant="quiet-danger" :disabled="!!busy" data-prks-role="editor-recovery-discard" @click="discard">{{ t('editorRecovery.review.keepCurrent') }}</PrksButton>
+          <PrksButton variant="ghost" :disabled="!!busy" data-prks-role="editor-recovery-back" @click="back">{{ t('common.action.back') }}</PrksButton>
         </template>
         <template v-else-if="selected">
-          <PrksButton v-if="selected.action === 'restore'" variant="primary" :busy="busy === 'restore'" busy-label="Restoring…" :disabled="!!busy" data-prks-role="editor-recovery-restore" @click="restore">Restore for editing</PrksButton>
-          <PrksButton v-if="selected.action === 'reconcile'" variant="primary" :disabled="!!busy" data-prks-role="editor-recovery-compare-btn" @click="startCompare">Compare with current note</PrksButton>
-          <PrksButton :disabled="!!busy || selected.body === null" data-prks-role="editor-recovery-copy" @click="copy('draft', selected.body)">{{ copyLabel.draft || 'Copy text' }}</PrksButton>
+          <PrksButton v-if="selected.action === 'restore'" variant="primary" :busy="busy === 'restore'" :busy-label="t('editorRecovery.review.restoring')" :disabled="!!busy" data-prks-role="editor-recovery-restore" @click="restore">{{ t('editorRecovery.review.restore') }}</PrksButton>
+          <PrksButton v-if="selected.action === 'reconcile'" variant="primary" :disabled="!!busy" data-prks-role="editor-recovery-compare-btn" @click="startCompare">{{ t('editorRecovery.review.compare') }}</PrksButton>
+          <PrksButton :disabled="!!busy || selected.body === null" data-prks-role="editor-recovery-copy" @click="copy('draft', selected.body)">{{ copyLabel.draft || t('editorRecovery.review.copyText') }}</PrksButton>
           <PrksButton
             v-if="selected.lineage !== 'self-live' && selected.lineage !== 'other-live'"
             variant="quiet-danger"
             :busy="busy === 'discard'"
-            busy-label="Discarding…"
+            :busy-label="t('editorRecovery.review.discarding')"
             :disabled="!!busy"
             data-prks-role="editor-recovery-discard"
             @click="discard"
-          >Discard draft</PrksButton>
+          >{{ t('editorRecovery.review.discard') }}</PrksButton>
         </template>
-        <PrksButton variant="ghost" class="editor-recovery-review__close" :disabled="!!busy" data-prks-role="editor-recovery-cancel" @click="close()">Close</PrksButton>
+        <PrksButton variant="ghost" class="editor-recovery-review__close" :disabled="!!busy" data-prks-role="editor-recovery-cancel" @click="close()">{{ t('common.action.close') }}</PrksButton>
       </div>
     </div>
   </div>

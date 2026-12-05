@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { PlaylistPending } from './submit'
 
 export type { PlaylistPending }
@@ -53,7 +54,7 @@ export function createPlaylistSaveGate() {
       } catch (error) {
         if (!isLiveOpening()) return
         const message =
-          error instanceof Error && error.message ? error.message : 'Could not create playlist.'
+          error instanceof Error && error.message ? error.message : t('createForms.playlist.createFailed')
         await deps.onError(message)
         return
       } finally {
@@ -63,7 +64,7 @@ export function createPlaylistSaveGate() {
         }
       }
       if (!newId) {
-        if (isLiveOpening()) await deps.onError('Could not create playlist')
+        if (isLiveOpening()) await deps.onError(t('createForms.playlist.createFailed'))
         return
       }
       // Dismiss leaves the generation unchanged; require visibility so we do not

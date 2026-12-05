@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../../i18n'
 import { ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import { useInlineCombobox } from './combobox'
@@ -86,7 +87,7 @@ function create(): void {
         return true
       } catch {
         if (!stillApplies()) return false
-        await alertMessage('Could not create playlist.', 'Error')
+        await alertMessage(t('createForms.playlist.createFailed'), t('common.dialogTitle.error'))
         return false
       } finally {
         if (stillApplies()) creating.value = false
@@ -108,7 +109,7 @@ defineExpose({ reset, close: combobox.close })
 
 <template>
   <div id="work-video-playlist-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
-    <label for="work-video-playlist-search">Playlist</label>
+    <label for="work-video-playlist-search">{{ t('createForms.playlist.field') }}</label>
     <div class="tag-add-shell combobox-container tag-add-shell--flush">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="plus" class="prks-icon" aria-hidden="true"></i></span>
@@ -116,7 +117,7 @@ defineExpose({ reset, close: combobox.close })
           id="work-video-playlist-search"
           type="text"
           class="tag-add-shell__input"
-          placeholder="Search playlists…"
+          :placeholder="t('createForms.playlist.searchPlaceholder')"
           maxlength="300"
           autocomplete="off"
           aria-describedby="work-video-playlist-hint"
@@ -135,16 +136,16 @@ defineExpose({ reset, close: combobox.close })
           v-if="createTitle"
           class="result-item result-item--create"
           @mousedown.prevent="create"
-        >Create playlist "{{ createTitle }}"</div>
-        <div v-if="rows.length === 0 && !createTitle" class="result-item no-results">No playlists found</div>
+        >{{ t('createForms.playlist.createRow', { title: createTitle }) }}</div>
+        <div v-if="rows.length === 0 && !createTitle" class="result-item no-results">{{ t('createForms.playlist.noResults') }}</div>
         <div
           v-for="row in rows"
           :key="row.id"
           class="result-item"
           @mousedown.prevent="pick(row)"
-        >{{ row.title || 'Playlist' }}</div>
+        >{{ row.title || t('createForms.playlist.fallbackName') }}</div>
       </div>
     </div>
-    <p id="work-video-playlist-hint" class="meta-row meta-row--hint meta-row--compact">The video is added to this playlist when the file is created.</p>
+    <p id="work-video-playlist-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.playlist.hint') }}</p>
   </div>
 </template>

@@ -1,10 +1,14 @@
 import { PEOPLE_ROLES, type PeopleRole } from '../domain/people-roles'
-import { WORK_STATUSES, type WorkStatus } from '../domain/work-status'
+import { WORK_STATUSES, isWorkStatus, type WorkStatus } from '../domain/work-status'
+import { workStatusLabel } from '../domain/labels'
+import { t } from '../i18n'
 import { progressCanonicalHash } from '../routing/route-model'
+import type { PlainMessageKey } from '../i18n'
 import type { NavTarget } from './chrome'
 
 export interface NavLinkItem extends NavTarget {
-  label: string
+  /** A message key, or a Work status whose label `navLinkLabel` reads. */
+  labelKey: PlainMessageKey | null
   icon: string
   /** People role vocabulary. The icon registry owns the glyph. */
   role?: string
@@ -21,50 +25,50 @@ function sidebarProgressOrder(): readonly WorkStatus[] {
   return [...earlier, last, beforeLast]
 }
 
-const PEOPLE_SHORTCUT_LABEL: Record<PeopleRole, string> = {
-  Author: 'Authors',
-  Editor: 'Editors',
-  Reviewer: 'Reviewers',
-  Translator: 'Translators',
-  Introduction: 'Introduction writers',
-  Foreword: 'Foreword writers',
-  Afterword: 'Afterword writers',
+const PEOPLE_SHORTCUT_LABEL: Record<PeopleRole, PlainMessageKey> = {
+  Author: 'shell.nav.roleShortcut.author',
+  Editor: 'shell.nav.roleShortcut.editor',
+  Reviewer: 'shell.nav.roleShortcut.reviewer',
+  Translator: 'shell.nav.roleShortcut.translator',
+  Introduction: 'shell.nav.roleShortcut.introduction',
+  Foreword: 'shell.nav.roleShortcut.foreword',
+  Afterword: 'shell.nav.roleShortcut.afterword',
 }
 
 export const LIBRARY_LINKS: readonly NavLinkItem[] = [
-  { href: '#/folders', label: 'Folders', icon: 'folder' },
-  { href: '#/recent', label: 'Recent', icon: 'clock' },
-  { href: '#/views', label: 'Saved Views', icon: 'bookmark' },
-  { href: '#/types', label: 'File Types', icon: 'library' },
-  { href: '#/playlists', label: 'Playlists', icon: 'clapperboard' },
+  { href: '#/folders', labelKey: 'shell.nav.folders', icon: 'folder' },
+  { href: '#/recent', labelKey: 'shell.nav.recent', icon: 'clock' },
+  { href: '#/views', labelKey: 'shell.nav.savedViews', icon: 'bookmark' },
+  { href: '#/types', labelKey: 'shell.nav.fileTypes', icon: 'library' },
+  { href: '#/playlists', labelKey: 'shell.nav.playlists', icon: 'clapperboard' },
 ]
 
 export const RESEARCH_LINKS: readonly NavLinkItem[] = [
-  { href: '#/concepts', label: 'Concepts', icon: 'network' },
-  { href: '#/positions', label: 'Positions', icon: 'flag' },
-  { href: '#/arguments', label: 'Arguments & Stances', icon: 'messages-square' },
-  { href: '#/graph', label: 'Graph', icon: 'share-2' },
+  { href: '#/concepts', labelKey: 'shell.nav.concepts', icon: 'network' },
+  { href: '#/positions', labelKey: 'shell.nav.positions', icon: 'flag' },
+  { href: '#/arguments', labelKey: 'shell.nav.arguments', icon: 'messages-square' },
+  { href: '#/graph', labelKey: 'shell.nav.graph', icon: 'share-2' },
 ]
 
 export const ORGANIZE_LINKS: readonly NavLinkItem[] = [
-  { href: '#/tags', label: 'Tags', icon: 'tags' },
-  { href: '#/publishers', label: 'Publishers', icon: 'building-2' },
+  { href: '#/tags', labelKey: 'shell.nav.tags', icon: 'tags' },
+  { href: '#/publishers', labelKey: 'shell.nav.publishers', icon: 'building-2' },
 ]
 
 export const PROCESSING_LINK: NavLinkItem = {
   href: '#/processing-files',
-  label: 'Files for Processing',
+  labelKey: 'shell.nav.processing',
   icon: 'inbox',
 }
 
-export const PEOPLE_INDEX: NavLinkItem = { href: '#/people', label: 'People', icon: 'users' }
+export const PEOPLE_INDEX: NavLinkItem = { href: '#/people', labelKey: 'shell.nav.people', icon: 'users' }
 
-export const GROUP_LINK: NavLinkItem = { href: '#/people/groups', label: 'Groups', icon: 'folders' }
+export const GROUP_LINK: NavLinkItem = { href: '#/people/groups', labelKey: 'shell.nav.groups', icon: 'folders' }
 
 export function peopleRoleLinks(): NavLinkItem[] {
   return PEOPLE_ROLES.map((role) => ({
     href: '#/people/role/' + role,
-    label: PEOPLE_SHORTCUT_LABEL[role],
+    labelKey: PEOPLE_SHORTCUT_LABEL[role],
     icon: '',
     role,
   }))
@@ -73,7 +77,7 @@ export function peopleRoleLinks(): NavLinkItem[] {
 export function progressLinks(): NavLinkItem[] {
   return sidebarProgressOrder().map((status) => ({
     href: progressCanonicalHash(status),
-    label: status,
+    labelKey: null,
     icon: '',
     status,
   }))
@@ -90,4 +94,9 @@ export function allNavTargets(): NavTarget[] {
     ...progressLinks(),
     PROCESSING_LINK,
   ]
+}
+
+export function navLinkLabel(link: NavLinkItem): string {
+  if (link.labelKey) return t(link.labelKey)
+  return link.status && isWorkStatus(link.status) ? workStatusLabel(link.status) : ''
 }
