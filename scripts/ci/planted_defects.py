@@ -55,6 +55,8 @@ _DELETE_CONTRACT = "tests.pg.test_work_delete_contract"
 _INTERACTIONS = "tests.pg.test_work_interactions"
 _REPLACE_CONTRACT = "tests.pg.test_work_pdf_replace_contract"
 _REPLACE = "backend/domain/objects/replace.py"
+_RESTORE_CONTRACT = "tests.pg.test_restore_equivalence_contract"
+_RESTORE = "backend/domain/maintenance/restore.py"
 _QUEUE = "backend/jobs/queue.py"
 _CONSISTENCY = "backend/domain/maintenance/consistency.py"
 _CONSISTENCY_TESTS = "tests.pg.test_library_consistency"
@@ -224,6 +226,28 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("replace-refused-bytes-not-claimed", _REPLACE,
            "    for key in _keys(written):\n        lifecycle.release(scope, key)\n", "",
            _REPLACE_CONTRACT),
+    # -- a restored Library equals the one backed up (#1461, #651) ------------------
+    Defect("restore-derived-rows-kept", _RESTORE,
+           "    for table in sorted(tables.BACKUP_DERIVED_TABLES):\n"
+           '        conn.execute(sql.SQL("DELETE FROM {} WHERE library_id = {}").format(\n'
+           "            sql.Identifier(*tables.split_name(table)), lib))\n", "",
+           _RESTORE_CONTRACT, high_risk=True),
+    Defect("restore-any-library-derived", _RESTORE,
+           '        conn.execute(sql.SQL("DELETE FROM {} WHERE library_id = {}").format(\n'
+           "            sql.Identifier(*tables.split_name(table)), lib))\n",
+           '        conn.execute(sql.SQL("DELETE FROM {} WHERE {} IS NOT NULL").format(\n'
+           "            sql.Identifier(*tables.split_name(table)), lib))\n",
+           _RESTORE_CONTRACT, high_risk=True),
+    Defect("restore-rebuild-not-queued", _RESTORE,
+           "        rebuild.enqueue_for_host(tx, library_id, epoch)\n", "",
+           _RESTORE_CONTRACT, high_risk=True),
+    Defect("restore-jobs-cancelled-everywhere", _RESTORE,
+           " WHERE library_id = %(library_id)s AND state IN ('queued', 'running')\n",
+           " WHERE library_id <> %(library_id)s || '-' AND state IN ('queued', 'running')\n",
+           _RESTORE_CONTRACT),
+    Defect("restore-old-objects-not-held", _RESTORE,
+           "    held = _hold_replaced(conn, library_id)\n", "    held = 0\n",
+           _RESTORE_CONTRACT),
     Defect("delete-playlist-order-kept", _PLAYLISTS,
            "    scope.execute(_REMOVE_ITEM_SQL, {\"work_id\": work_id})\n"
            "    revisions.advance(scope, ORDER_SCOPE_TYPE, current)\n",

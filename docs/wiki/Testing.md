@@ -203,11 +203,12 @@ A new scheduled test workflow must be added to the `workflow_run` list, or named
 
 ## PostgreSQL cross-feature interaction tests (#391, #1461)
 
-Four modules test features in combination. They run in the PostgreSQL helper shards.
+Five modules test features in combination. They run in the PostgreSQL helper shards.
 
 - `tests/pg/test_work_interactions.py` builds one connected Work (filed, listed, tagged, credited, opened, with a Research Note that names a Concept and an Argument) and a bystander Work. It takes each row of a covering array over operation, target state (live, deleted, created again), job state (ran, queued) and delivery (once, repeated, repeated later). `tests/pairwise.py` builds the rows: every pair of values, and every operation, target and job triple for the operations a job finishes. Seeded sequences run the same operations and run single jobs between them.
 - `tests/pg/test_work_delete_contract.py` states the side effects of a Work delete row by row over every table: what MUST be removed, the only other rows that MAY change, the revisions that MUST advance by one, and that a failed delete changes nothing. A new table is covered without a change to the test.
 - `tests/pg/test_work_pdf_replace_contract.py` states the side effects of a PDF replacement in the same way: the File row, the Work row, the removed text, the two jobs and the cleanup claims MUST change, and no other row MAY change. A failed replacement changes no row. A refused replacement has its new bytes claimed and removed.
+- `tests/pg/test_restore_equivalence_contract.py` states that a restored Library equals the Library that was backed up. Before a job runs, the Library MUST hold no derived row and the consistency check MUST confirm nothing. After the jobs, each content table, the stored bytes, the derived rows and each list, search and graph read MUST equal those before the backup. The bytes only the replaced catalogue named MUST be held. Another Library MUST keep every row, its queued job and its read answers.
 - `tests/pg/test_library_consistency.py` plants each inconsistency that `prks admin check-consistency` reports.
 
 `tests/pg/library_invariants.py` holds the shared assertions. After each commit the production consistency check MUST confirm nothing, every list, search and graph read MUST name live entities of the acting Library only, and the reads MUST show the effect of the operation and keep the bystander Work in its place; a derived index MAY be behind while its job is queued. A row with queued jobs asserts that a job of the subject Work is queued before the operation. After the jobs ran, the check MUST find nothing and a full `derived.rebuild` MUST change no derived row.
