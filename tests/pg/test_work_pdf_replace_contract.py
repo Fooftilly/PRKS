@@ -23,12 +23,17 @@ schema:
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 from backend.domain.annotations import annotation_commands
 from backend.domain.objects import replace
 from backend.domain.works import work_commands
+from backend.pdf import pdf_linearize
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from tests import interaction_evidence, works_fixtures
 from tests.narrowing import require
@@ -38,6 +43,8 @@ from tests.pg.test_work_delete_contract import Connected, DeleteContractTestCase
 
 NEW_TEXT = "Replacement quokka text"
 NEW = pdf_bytes(NEW_TEXT)
+_LINEARIZED = b"%PDF-1.7\n/Linearized 1\n" + b"l" * 200 + b"\n%%EOF\n"
+_INVENTORY_LIMIT = 1000
 _UNCHANGED_OUTSIDE = frozenset({"assets", "works", "derived.asset_text", "jobs", "object_cleanup_claims"})
 
 
@@ -53,6 +60,28 @@ class ReplaceContractTestCase(DeleteContractTestCase):
                         " FROM prks.assets a JOIN prks.manifestations m"
                         " ON m.library_id = a.library_id AND m.id = a.manifestation_id"
                         " WHERE m.work_id = %s", (connected.work,))[0]
+
+    def stored_names(self) -> set[str]:
+        """Every object the storage holds for Files, whatever row names it."""
+        names = {key.name for key in self.objects().list_keys(NAMESPACE_ASSET_OBJECTS, limit=_INVENTORY_LIMIT)}
+        self.assertLess(len(names), _INVENTORY_LIMIT)
+        return names
+
+    def claimed_names(self) -> set[str]:
+        return {str(row["name"]) for row in self.sql("SELECT name FROM prks.object_cleanup_claims")}
+
+    @contextmanager
+    def linearizing(self, linearized: bool) -> Iterator[None]:
+        """Fix whether an upload gets a second, linearized object, whatever qpdf the machine has."""
+        def qpdf(argv: list[str], **_: Any) -> SimpleNamespace:
+            with open(argv[3], "wb") as handle:
+                handle.write(_LINEARIZED)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with mock.patch.dict(os.environ, {"PRKS_PDF_LINEARIZE": "1" if linearized else "0"}), \
+                mock.patch.object(pdf_linearize.shutil, "which", return_value="/usr/bin/qpdf"), \
+                mock.patch.object(pdf_linearize.subprocess, "run", qpdf):
+            yield
 
     def is_stored(self, name: str) -> bool:
         return self.objects().stat(StorageKey(NAMESPACE_ASSET_OBJECTS, name)) is not None
@@ -92,9 +121,11 @@ class ReplaceContractTests(ReplaceContractTestCase):
         connected = self.connected()
         kept, _annotation = self.world().annotated_work()
         bystander = require(work_commands.detail(self.db, self.ctx, connected.scene.bystander))
-        before, old = self.rows(), self.file_of(connected)
+        before, old, stored = self.rows(), self.file_of(connected), self.stored_names()
         answer = self.replace(connected.work)
         new = self.file_of(connected)
+        named = {name for name in (new["storage_locator"], new["source_locator"]) if name}
+        self.assertEqual(self.stored_names(), stored | named)
         self.assertEqual((answer["stale"], answer["content_sha256"]), (True, new["content_sha256"]))
         self.assert_contract_of_replace(connected, before, self.rows(), old, new)
         self.assertEqual(self.stored_now(connected), [True] * len(connected.stored))
@@ -104,6 +135,7 @@ class ReplaceContractTests(ReplaceContractTestCase):
         self.assertEqual(self.stored_now(connected), [False] * len(connected.stored))
         self.assertTrue(self.is_stored(new["storage_locator"]))
         self.assertEqual(self.stored_files_of(kept), [True])
+        self.assertEqual(self.stored_names(), (stored - set(connected.stored)) | named)
         after = self.rows()
         self.assertEqual(sum(after["object_cleanup_claims"].values()), 0)
         self.assertEqual(self.sql("SELECT content_sha256, status, text LIKE %s AS holds_the_new_text"
@@ -132,19 +164,21 @@ class ReplaceContractTests(ReplaceContractTestCase):
     @interaction_evidence.case(
         __name__, contract="a_replacement_of_a_work_deleted_while_its_bytes_arrive_claims_its_new_bytes")
     def test_a_replacement_of_a_work_deleted_while_its_bytes_arrive_claims_its_new_bytes(self) -> None:
-        connected = self.connected()
-        with self.assertRaises(LookupError):
-            self.replace(connected.work, before=lambda: self.acked(self.world().op("DELETE_WORK", connected.work, {})))
-        claimed = [str(row["name"]) for row in self.sql("SELECT name FROM prks.object_cleanup_claims")]
-        new = sorted(set(claimed) - set(connected.stored))
-        self.assertEqual(sorted(set(claimed) & set(connected.stored)), sorted(connected.stored))
-        self.assertTrue(new)
-        self.assertEqual([self.is_stored(name) for name in new], [True] * len(new))
-        self.assertEqual(self.failed_jobs(), [])
-        self.assertEqual([self.is_stored(name) for name in (*new, *connected.stored)],
-                         [False] * (len(new) + len(connected.stored)))
-        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims"), [{"n": 0}])
-        self.assert_consistent("after the jobs", settled=True)
+        for linearized, written_keys in ((False, 1), (True, 2)):
+            with self.subTest(linearized=linearized), self.linearizing(linearized):
+                connected = self.connected()
+                old, before = set(connected.stored), self.stored_names()
+                self.assertEqual(self.claimed_names(), set())
+                with self.assertRaises(LookupError):
+                    self.replace(connected.work, before=lambda work=connected.work: self.acked(
+                        self.world().op("DELETE_WORK", work, {})))
+                written = self.stored_names() - before
+                self.assertEqual(len(written), written_keys)
+                self.assertEqual(self.claimed_names(), old | written)
+                self.assertEqual(self.failed_jobs(), [])
+                self.assertEqual(self.stored_names(), before - old)
+                self.assertEqual(self.claimed_names(), set())
+                self.assert_consistent("after the jobs", settled=True)
 
 
 interaction_evidence.expect(__name__, ({"contract": name.removeprefix("test_")}
