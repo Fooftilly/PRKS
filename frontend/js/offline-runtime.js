@@ -763,6 +763,25 @@
             return envelope && envelope.readOrder ? envelope.readOrder : null;
         }
 
+        /** The cached envelope each observed list was read in.
+         * @type {WeakMap<object, PrksListEnvelope>}
+         */
+        const cachedIn = new WeakMap();
+
+        /** Observes cached rows and keeps their envelope for the write derived from them.
+         * @param {PrksListEnvelope} envelope
+         * @param {PrksRow[]} rows
+         */
+        function observeCachedRows(envelope, rows) {
+            cachedIn.set(rows, envelope);
+            return reconcileCore.observe(rows, readOrderOf(envelope));
+        }
+
+        /** @param {unknown} rows */
+        function envelopeOf(rows) {
+            return rows !== null && typeof rows === 'object' ? cachedIn.get(rows) : undefined;
+        }
+
         function syncOrder() {
             if (Object.prototype.hasOwnProperty.call(options, 'syncOrder')) return options.syncOrder;
             return root.prksSyncOrder || null;
@@ -795,19 +814,22 @@
 
         /** Cache only if no later canonical change has superseded this value.
          * `readOrder` keeps an older read's order on a value rewritten from it.
+         * `basis` is the cached envelope such a value was derived from: the
+         * write is refused (false) when another write replaced that envelope.
          * @param {string} kind
          * @param {string} id
          * @param {unknown} value
          * @param {number} coherenceToken
          * @param {PrksSyncOrder | null} [readOrder]
+         * @param {PrksCacheBasis | null} [basis]
          * @returns {Promise<boolean>}
          */
-        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder) {
+        function cacheEntityIfCurrent(kind, id, value, coherenceToken, readOrder, basis) {
             if (value == null || !store || typeof store.putEntity !== 'function') return Promise.resolve(false);
             const key = entityKey(kind, id);
             if (coherenceToken !== currentEntityGeneration(kind, id)) return Promise.resolve(false);
             try {
-                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null)).then(function (ok) {
+                return Promise.resolve(store.putEntity(kind, id, value, coherenceToken, readOrder || null, basis)).then(function (ok) {
                     if (ok && coherenceToken === currentEntityGeneration(kind, id)) {
                         ineligibleEntities.delete(key);
                         return true;
@@ -915,7 +937,7 @@
                 } else if (result.server_revision) {
                     options.known_absent[result.tag_id] = result.server_revision;
                 }
-                if (!await cacheEntityIfCurrent(optionsKind, id, options, tokens[1], readOrderOf(snapshots[1]))) return false;
+                if (!await cacheEntityIfCurrent(optionsKind, id, options, tokens[1], readOrderOf(snapshots[1]), snapshots[1])) return false;
             }
             if (!detail) return true;
             const tags = detail.tags;
@@ -931,7 +953,7 @@
             const next = tags.filter(t => t.id !== result.tag_id);
             if (result.present) next.push(result.tag);
             detail.tags = next;
-            return cacheEntityIfCurrent(ownerKind, id, detail, tokens[0], readOrderOf(snapshots[0]));
+            return cacheEntityIfCurrent(ownerKind, id, detail, tokens[0], readOrderOf(snapshots[0]), snapshots[0]);
         }
 
         /**
@@ -1037,7 +1059,7 @@
              * ACK (a Tag link, a note) proves its order from that read. */
             for (let i = 0; i < kinds.length; i++) {
                 if (values[i] && !await cacheEntityIfCurrent(kinds[i], id, values[i], tokens[i],
-                    readOrderOf(snapshots[i]))) return false;
+                    readOrderOf(snapshots[i]), snapshots[i])) return false;
             }
             if (!await reconcileFieldProjections(result, op)) return false;
             if (!await reconcileEmbeddedSummaries(result, op)) return false;
@@ -1067,7 +1089,7 @@
             patch(envelope.value);
             const entityToken = currentEntityGeneration(kind, envelope.id) + 1;
             entityCoherence.set(entityKey(kind, envelope.id), entityToken);
-            return cacheEntityIfCurrent(kind, envelope.id, envelope.value, entityToken, readOrderOf(envelope));
+            return cacheEntityIfCurrent(kind, envelope.id, envelope.value, entityToken, readOrderOf(envelope), envelope);
         }
 
         /* Cached Folder, Person and Playlist details embed Work SUMMARIES, so a
@@ -1253,7 +1275,7 @@
                 meta: Object.assign({}, snapshot.meta, { edge_count: edges.length }) });
             const entityToken = currentEntityGeneration(kind, 'snapshot') + 1;
             entityCoherence.set(entityKey(kind, 'snapshot'), entityToken);
-            return cacheEntityIfCurrent(kind, 'snapshot', next, entityToken, readOrderOf(cached));
+            return cacheEntityIfCurrent(kind, 'snapshot', next, entityToken, readOrderOf(cached), cached);
         }
 
         /**
@@ -1300,7 +1322,7 @@
                 if (plan === 'unproven') {
                     if (!await dropUnprovenEntity('work', id)) return false;
                 } else if (plan === 'apply' &&
-                    !await cacheEntityIfCurrent('work', id, withRole(work), tokens[0], readOrderOf(snapshots[0]))) {
+                    !await cacheEntityIfCurrent('work', id, withRole(work), tokens[0], readOrderOf(snapshots[0]), snapshots[0])) {
                     return false;
                 }
             }
@@ -1311,7 +1333,7 @@
                 scopes.sort((a, b) => (a.person_id + a.role_type)
                     .localeCompare(b.person_id + b.role_type));
                 const next = Object.assign({}, state, { scopes });
-                if (!await cacheEntityIfCurrent('work-people-state', id, next, tokens[1], readOrderOf(snapshots[1]))) {
+                if (!await cacheEntityIfCurrent('work-people-state', id, next, tokens[1], readOrderOf(snapshots[1]), snapshots[1])) {
                     return false;
                 }
             }
@@ -1471,7 +1493,7 @@
                 }
                 // else: keep snap.canonical_annotation_set_revision unchanged
             }
-            if (!await cacheEntityIfCurrent(kind, id, nextSnap, token, readOrderOf(envelope))) {
+            if (!await cacheEntityIfCurrent(kind, id, nextSnap, token, readOrderOf(envelope), envelope)) {
                 return false;
             }
             return true;
@@ -1532,7 +1554,7 @@
                 } else if (plan === 'apply') {
                     const patched = patchedWithSource(work, source);
                     if (patched && !await cacheEntityIfCurrent('work', id, patched, tokens[0],
-                        readOrderOf(snapshots[0]))) {
+                        readOrderOf(snapshots[0]), snapshots[0])) {
                         return false;
                     }
                 }
@@ -1559,7 +1581,7 @@
                 }
                 if (plan !== 'apply') continue;
                 const merged = rows.map(r => (r && r.id === id ? (patchedWithSource(r, source) || r) : r));
-                if (!await cacheListForDomain(listKey, merged, domain, token, readOrderOf(cached))) return false;
+                if (!await cacheListForDomain(listKey, merged, domain, token, readOrderOf(cached), cached)) return false;
             }
             for (const spec of SUMMARY_ENTITIES) {
                 if (typeof store.getEntitiesByKind !== 'function') continue;
@@ -1587,7 +1609,7 @@
                     const entityToken = currentEntityGeneration(spec.kind, envelope.id) + 1;
                     entityCoherence.set(entityKey(spec.kind, envelope.id), entityToken);
                     if (!await cacheEntityIfCurrent(spec.kind, envelope.id, envelope.value, entityToken,
-                        readOrderOf(envelope))) {
+                        readOrderOf(envelope), envelope)) {
                         return false;
                     }
                 }
@@ -1666,7 +1688,7 @@
                         nextWork.research_refs = result.research_refs;
                     }
                     if (!await cacheEntityIfCurrent('work', id, nextWork, tokens[0],
-                        readOrderOf(snapshots[0]))) return false;
+                        readOrderOf(snapshots[0]), snapshots[0])) return false;
                 }
             }
             if (state && !superseded) {
@@ -1922,7 +1944,7 @@
             const upserted = Array.isArray(merged) &&
                 merged.some(row => row && row.id === result.work_id);
             return cacheListForDomain(RECENT_LIST_KEY, merged, DOMAIN_RECENT, token,
-                upserted ? await readWatermark() : readOrderOf(cached));
+                upserted ? await readWatermark() : readOrderOf(cached), cached);
         }
 
         /** The catalogue row as for any created record (`placeCreatedRow`).
@@ -1945,7 +1967,7 @@
                     ? root.prksMergeCreatedPerson(current, result) : null;
                 if (!merged) return false;
                 const token = advanceDomainGeneration(DOMAIN_PEOPLE);
-                return cacheListForDomain(PEOPLE_LIST_KEY, merged, DOMAIN_PEOPLE, token, readOrderOf(cached));
+                return cacheListForDomain(PEOPLE_LIST_KEY, merged, DOMAIN_PEOPLE, token, readOrderOf(cached), cached);
             })) return false;
             /* A later catalogue without the Person may have seen it deleted. */
             if (rows && !rows.some(row => row && row.id === person.id) &&
@@ -2011,7 +2033,7 @@
                     [field]: value,
                     field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
                 });
-                if (!await cacheEntityIfCurrent('person', id, next, token, readOrderOf(snapshot))) return false;
+                if (!await cacheEntityIfCurrent('person', id, next, token, readOrderOf(snapshot), snapshot)) return false;
             }
             if (!await patchProvenList(PEOPLE_LIST_KEY, DOMAIN_PEOPLE, ackRevision, op,
                 rows => rows.every(row => !row || row.id !== id || row[field] === value),
@@ -2058,7 +2080,7 @@
                 const token = advanceDomainGeneration(DOMAIN_PEOPLE);
                 const remaining = rows.filter(row => row && row.id !== id);
                 if (!await cacheListForDomain(PEOPLE_LIST_KEY, remaining,
-                    DOMAIN_PEOPLE, token, readOrderOf(cached))) return false;
+                    DOMAIN_PEOPLE, token, readOrderOf(cached), cached)) return false;
             }
             const dropped = await dropStaleEntities([['person', id],
                 ['person-group-memberships', id]]);
@@ -2110,7 +2132,7 @@
             const cached = await requireStore().getList(FOLDERS_LIST_KEY)
                 .catch(function () { return null; });
             if (!cached) return null;
-            return isRows(cached.value) ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return isRows(cached.value) ? observeCachedRows(cached, cached.value) : null;
         }
 
         /** `from` is the cached rows `rows` was derived from: the write keeps
@@ -2122,7 +2144,7 @@
         async function writeFolderRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_FOLDERS);
             return cacheListForDomain(FOLDERS_LIST_KEY, rows, DOMAIN_FOLDERS, token,
-                reconcileCore.observedOrder(from));
+                reconcileCore.observedOrder(from), envelopeOf(from));
         }
 
         /**
@@ -2303,8 +2325,7 @@
         async function cachedPositionRows() {
             const cached = await requireStore().getList(POSITIONS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && isRows(cached.value)
-                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return cached && isRows(cached.value) ? observeCachedRows(cached, cached.value) : null;
         }
 
         /** `from` as for writeFolderRows.
@@ -2314,7 +2335,7 @@
         async function writePositionRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_POSITIONS);
             return cacheListForDomain(POSITIONS_LIST_KEY, rows, DOMAIN_POSITIONS, token,
-                reconcileCore.observedOrder(from));
+                reconcileCore.observedOrder(from), envelopeOf(from));
         }
 
         /**
@@ -2678,8 +2699,7 @@
         async function cachedConceptRows() {
             const cached = await requireStore().getList(CONCEPTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && isRows(cached.value)
-                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return cached && isRows(cached.value) ? observeCachedRows(cached, cached.value) : null;
         }
 
         /** `from` as for writeFolderRows.
@@ -2689,7 +2709,7 @@
         async function writeConceptRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_CONCEPTS);
             return cacheListForDomain(CONCEPTS_LIST_KEY, rows, DOMAIN_CONCEPTS, token,
-                reconcileCore.observedOrder(from));
+                reconcileCore.observedOrder(from), envelopeOf(from));
         }
 
         /** A Concept the server has accepted.
@@ -2901,8 +2921,7 @@
         async function cachedPlaylistRows() {
             const cached = await requireStore().getList(PLAYLISTS_LIST_KEY)
                 .catch(function () { return null; });
-            return cached && isRows(cached.value)
-                ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return cached && isRows(cached.value) ? observeCachedRows(cached, cached.value) : null;
         }
 
         /** `from` as for writeFolderRows.
@@ -2912,7 +2931,7 @@
         async function writePlaylistRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_PLAYLISTS);
             return cacheListForDomain(PLAYLISTS_LIST_KEY, rows, DOMAIN_PLAYLISTS, token,
-                reconcileCore.observedOrder(from));
+                reconcileCore.observedOrder(from), envelopeOf(from));
         }
 
         /**
@@ -3066,7 +3085,7 @@
             if (stale) fenceEntity('playlist', id);
             const bodyWritten = !stale && (bodyPlan !== 'apply' || !held || held.value.id !== id || (
                 await cacheEntityIfCurrent('playlist', id, Object.assign({}, held.value, { [field]: value }),
-                    bodyToken, readOrderOf(held))));
+                    bodyToken, readOrderOf(held), held)));
             if (field === 'title' && result.changed) {
                 /* `get_work()` embeds `playlist_title`, so renaming a playlist
                  * stales the cached Work of every video in it. Unlike the
@@ -3330,7 +3349,7 @@
             return placeCreatedRow(rows, tag, result, op, TAGS_LIST_KEY, DOMAIN_TAGS, function (current) {
                 const token = advanceDomainGeneration(DOMAIN_TAGS);
                 return cacheListForDomain(TAGS_LIST_KEY, current.concat([Object.assign({ aliases: [] }, tag)]),
-                    DOMAIN_TAGS, token, readOrderOf(cached));
+                    DOMAIN_TAGS, token, readOrderOf(cached), cached);
             });
         }
 
@@ -3352,7 +3371,7 @@
                 const token = advanceDomainGeneration(DOMAIN_TAGS);
                 if (!await cacheListForDomain(TAGS_LIST_KEY,
                     rows.filter(row => row && row.id !== id), DOMAIN_TAGS, token,
-                    readOrderOf(cached))) return false;
+                    readOrderOf(cached), cached)) return false;
             }
             const works = isList(result.affected_work_ids)
                 ? result.affected_work_ids : [];
@@ -3410,7 +3429,7 @@
                     if (aliases.some(a => String(a || '').toLowerCase() === lower)) return row;
                     return Object.assign({}, row, { aliases: aliases.concat([sourceName]) });
                 });
-                if (!await cacheListForDomain(TAGS_LIST_KEY, next, DOMAIN_TAGS, token, readOrderOf(cached))) {
+                if (!await cacheListForDomain(TAGS_LIST_KEY, next, DOMAIN_TAGS, token, readOrderOf(cached), cached)) {
                     return false;
                 }
             }
@@ -3946,7 +3965,7 @@
             const cached = await requireStore().getList(PERSON_GROUPS_LIST_KEY)
                 .catch(function () { return null; });
             if (!cached) return null;
-            return isRows(cached.value) ? reconcileCore.observe(cached.value, readOrderOf(cached)) : null;
+            return isRows(cached.value) ? observeCachedRows(cached, cached.value) : null;
         }
 
         /** `from` as for writeFolderRows.
@@ -3956,7 +3975,7 @@
         async function writeGroupRows(rows, from) {
             const token = advanceDomainGeneration(DOMAIN_PERSON_GROUPS);
             return cacheListForDomain(PERSON_GROUPS_LIST_KEY, rows,
-                DOMAIN_PERSON_GROUPS, token, reconcileCore.observedOrder(from));
+                DOMAIN_PERSON_GROUPS, token, reconcileCore.observedOrder(from), envelopeOf(from));
         }
 
         /** A created record's catalogue row. A row the catalogue holds was
@@ -4008,7 +4027,7 @@
             if (!value) return true;
             const next = mutate(value);
             if (next === null) return true;
-            return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot));
+            return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot), snapshot);
         }
 
         /** Patch a cached record that carries no revision for the acknowledged
@@ -4044,7 +4063,7 @@
             const next = mutate(value);
             if (next === null) return true;
             if (next === UNSTATED_PATCH) return dropUnprovenEntity(kind, id);
-            return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot));
+            return cacheEntityIfCurrent(kind, id, next, token, readOrderOf(snapshot), snapshot);
         }
 
         /** The list form of patchProvenEntity: one cached list snapshot whose
@@ -4078,7 +4097,7 @@
             const next = mutate(cached.value);
             if (next === null) return true;
             if (next === UNSTATED_PATCH) return dropUnprovenList(listKey);
-            return cacheListForDomain(listKey, next, domain, token, readOrderOf(cached));
+            return cacheListForDomain(listKey, next, domain, token, readOrderOf(cached), cached);
         }
 
         /* Returned by a `mutate` above when the ACK proves the change but
@@ -4456,7 +4475,7 @@
                         ? row : Object.assign({}, row, { groups: without });
                 });
                 if (!await cacheListForDomain(PEOPLE_LIST_KEY, patched,
-                    DOMAIN_PEOPLE, token, readOrderOf(people))) return false;
+                    DOMAIN_PEOPLE, token, readOrderOf(people), people)) return false;
             }
             /* Every cached Person detail may carry this group's chip, and there
              * is no list of them to walk. */
@@ -4662,18 +4681,20 @@
         }
 
         /** Same publication gate as cacheEntityForDomain, for a named list snapshot.
+         * `basis` as for cacheEntityIfCurrent.
          * @param {string} listKey
          * @param {unknown} value
          * @param {string} domain
          * @param {number} domainToken
          * @param {PrksSyncOrder | null} [readOrder]
+         * @param {PrksCacheBasis | null} [basis]
          * @returns {Promise<boolean>}
          */
-        function cacheListForDomain(listKey, value, domain, domainToken, readOrder) {
+        function cacheListForDomain(listKey, value, domain, domainToken, readOrder, basis) {
             if (!store || typeof store.putList !== 'function') return Promise.resolve(false);
             if (!domainCacheEligible(domain, domainToken)) return Promise.resolve(false);
             try {
-                return Promise.resolve(store.putList(listKey, value, '', readOrder || null))
+                return Promise.resolve(store.putList(listKey, value, '', readOrder || null, basis))
                     .then(function (ok) {
                         if (!ok) return false;
                         if (domainCacheEligible(domain, domainToken)) {

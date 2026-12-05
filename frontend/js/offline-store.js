@@ -411,6 +411,16 @@
         raw.onversionchange = onVersionChange;
     }
 
+    /** Unique per store instance. `crypto.randomUUID` needs a secure context
+     * (PRKS also runs on LAN/HTTP), `getRandomValues` does not. */
+    function writerId() {
+        const random = typeof crypto !== 'undefined' && crypto && typeof crypto.getRandomValues === 'function'
+            ? crypto : null;
+        if (!random) return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+        return Array.from(random.getRandomValues(new Uint8Array(12)),
+            function (byte) { return (byte + 0x100).toString(16).slice(1); }).join('');
+    }
+
     function createPrksOfflineStore(deps) {
         const options = deps && typeof deps === 'object' ? deps : {};
         const idbFactory = Object.prototype.hasOwnProperty.call(options, 'indexedDB')
@@ -658,22 +668,47 @@
             });
         }
 
+        /* Names one committed write of one key, so a tab can tell the
+         * envelope it read from any write that replaced it. */
+        const writer = writerId();
+        let writes = 0;
+        function nextWriteId() {
+            writes += 1;
+            return writer + ':' + writes;
+        }
+
         /**
          * Writes one envelope stamped with this page's epoch; refused (false)
-         * on a page older than the cache. Another tab may have stored `key`
-         * from a later server read: an envelope whose read provably predates
-         * the held one is not written, and the call still resolves true.
+         * on a page older than the cache.
+         *
+         * Without `basis` the envelope holds a server read. Another tab may
+         * have stored `key` from a later read: an envelope whose read provably
+         * predates the held one is not written, and the call still resolves
+         * true.
+         *
+         * With `basis` the envelope is derived from that cached envelope. It
+         * is written only while `basis` is still the held write; otherwise
+         * nothing is written and the call resolves false.
          */
-        function putCurrent(storeName, key, envelope) {
+        function putCurrent(storeName, key, envelope, basis) {
+            let refused = false;
             return inCurrentEpoch(storeName, function (store, epoch) {
                 return store.get(key).then(function (held) {
-                    if (current(held) && reconcileCore.readBefore(envelope.readOrder, held.readOrder)) {
+                    if (basis) {
+                        if (!current(held) || held.writeId !== basis.writeId) {
+                            refused = true;
+                            return undefined;
+                        }
+                    } else if (current(held) && reconcileCore.readBefore(envelope.readOrder, held.readOrder)) {
                         return undefined;
                     }
                     envelope.libraryEpoch = epoch;
+                    envelope.writeId = nextWriteId();
                     return store.put(envelope);
                 });
-            }, false);
+            }, false).then(function (ok) {
+                return ok && !refused;
+            });
         }
 
         /**
@@ -694,8 +729,10 @@
 
         /* `readOrder` is the durable-queue watermark taken after the server
          * read behind `value` (offline-runtime). There is no default: a value
-         * stored without one proves nothing to the sync reconcile core. */
-        function putEntity(kind, id, value, sourceRevision, readOrder) {
+         * stored without one proves nothing to the sync reconcile core.
+         * `basis` is the cached envelope `value` was derived from, when it
+         * was not read from the server (putCurrent). */
+        function putEntity(kind, id, value, sourceRevision, readOrder, basis) {
             const cachedAt = now();
             const envelope = {
                 kind: String(kind),
@@ -706,7 +743,7 @@
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope);
+            return putCurrent(STORE_ENTITIES, [envelope.kind, envelope.id], envelope, basis);
         }
 
         /**
@@ -729,6 +766,7 @@
                         readOrder: readOrder || null,
                         sourceRevision: '',
                         libraryEpoch: epoch,
+                        writeId: nextWriteId(),
                     });
                 });
             }, false);
@@ -786,8 +824,8 @@
                 });
         }
 
-        /* `readOrder` as for putEntity. */
-        function putList(listKey, value, sourceRevision, readOrder) {
+        /* `readOrder` and `basis` as for putEntity. */
+        function putList(listKey, value, sourceRevision, readOrder, basis) {
             const cachedAt = now();
             const envelope = {
                 listKey: String(listKey),
@@ -797,7 +835,7 @@
                 sourceRevision: sourceRevision != null ? String(sourceRevision) : '',
                 libraryEpoch: null,
             };
-            return putCurrent(STORE_LISTS, envelope.listKey, envelope);
+            return putCurrent(STORE_LISTS, envelope.listKey, envelope, basis);
         }
 
         function getList(listKey) {

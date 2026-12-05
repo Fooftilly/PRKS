@@ -10,6 +10,7 @@ globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/work-open-state.js');
+require('../../frontend/js/person-metadata-state.js');
 const readOrder = require('./lib/read_order.js');
 
 const LIST = 'recent:index';
@@ -116,10 +117,107 @@ async function twoClaimedOpens() {
     assert.equal((await two.cache.getList(LIST)).value[0].last_opened_at, '2026-01-01 12:00:00.000');
 }
 
+/* A write derived from a cached envelope names that envelope. It is written
+ * only while the cache still holds it, whatever the read orders say. */
+async function derivedWrites() {
+    {
+        const [a, b] = twoTabs();
+        await a.putList(LIST, ['read'], '', order(3));
+        const basis = await a.getList(LIST);
+        assert.equal(await a.putList(LIST, ['patched'], '', order(3), basis), true);
+        assert.deepEqual((await b.getList(LIST)).value, ['patched']);
+        assert.equal(await a.putList(LIST, ['patched again'], '', order(3), basis), false,
+            'the envelope it was derived from is no longer held');
+        assert.deepEqual((await b.getList(LIST)).value, ['patched']);
+    }
+    for (const between of [order(4), order(3), null]) {
+        const [a, b] = twoTabs();
+        await a.putList(LIST, ['read'], '', order(3));
+        const basis = await a.getList(LIST);
+        await b.putList(LIST, ['another read'], '', between);
+        assert.equal(await a.putList(LIST, ['patched'], '', order(3), basis), false, JSON.stringify(between));
+        assert.deepEqual((await a.getList(LIST)).value, ['another read']);
+    }
+    /* An earlier read that was not written leaves the envelope in place. */
+    {
+        const [a, b] = twoTabs();
+        await a.putList(LIST, ['read'], '', order(3));
+        const basis = await a.getList(LIST);
+        await b.putList(LIST, ['earlier read'], '', order(2));
+        assert.equal(await a.putList(LIST, ['patched'], '', order(3), basis), true);
+        assert.deepEqual((await b.getList(LIST)).value, ['patched']);
+    }
+    {
+        const [a, b] = twoTabs();
+        await a.putList(LIST, ['read'], '', order(3));
+        const basis = await a.getList(LIST);
+        await b.deleteList(LIST);
+        assert.equal(await a.putList(LIST, ['patched'], '', order(3), basis), false);
+        assert.equal(await b.getList(LIST), null, 'a dropped list is not written again');
+    }
+    {
+        const [a, b] = twoTabs();
+        await a.putEntity('person', 'P', { about: 'read' }, '', order(3));
+        const basis = await a.getEntity('person', 'P');
+        await b.putEntity('person', 'P', { about: 'another read' }, '', order(4));
+        assert.equal(await a.putEntity('person', 'P', { about: 'patched' }, '', order(3), basis), false);
+        const held = await a.getEntity('person', 'P');
+        assert.deepEqual(held.value, { about: 'another read' });
+        assert.equal(await a.putEntity('person', 'P', { about: 'patched' }, '', order(4), held), true);
+        assert.deepEqual((await b.getEntity('person', 'P')).value, { about: 'patched' });
+    }
+    {
+        const [a, b] = twoTabs();
+        await a.putEntity('person', 'P', { about: 'read' }, '', order(3));
+        await b.updateEntity('person', 'P', held => ({ ...held, groups: [] }), order(3));
+        const basis = await a.getEntity('person', 'P');
+        await b.updateEntity('person', 'P', held => ({ ...held, groups: ['G'] }), order(3));
+        assert.equal(await a.putEntity('person', 'P', { about: 'patched' }, '', order(3), basis), false,
+            'a merge by another tab is a write of its own');
+    }
+}
+
+/* Tab one reads the People list for an ACK. Before its patch is written, tab
+ * two stores a read that the server answered before the operation. The patch
+ * of the first list is not written over that read, and the ACK is not
+ * reconciled until the list that is held shows the value. */
+async function delayedReadDuringAckPatch() {
+    readOrder.install();
+    const indexedDB = createFakeIndexedDBFactory();
+    const store = () => createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB });
+    const [one, two] = [store(), store()];
+    const people = 'people:index';
+    await one.putList(people, [{ id: 'P', about: 'before' }], '', readOrder.watermark());
+    readOrder.operation();
+    const delayed = readOrder.watermark();
+    const op = readOrder.operation({ payload: { field: 'about', value: 'mine' } });
+    let between = () => two.putList(people, [{ id: 'P', about: 'before' }, { id: 'Q', about: 'other' }], '', delayed);
+    const getList = one.getList.bind(one);
+    one.getList = async key => {
+        const held = await getList(key);
+        const write = between;
+        between = null;
+        if (key === people && write) assert.equal(await write(), true);
+        return held;
+    };
+    const offline = createPrksOfflineRuntime({ store: one, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    const ack = { code: 'ACKNOWLEDGED', person_id: 'P', field: 'about', server_revision: 1 };
+    assert.equal(await offline.reconcilePersonField(ack, op), false, 'the operation stays queued');
+    const kept = await two.getList(people);
+    assert.deepEqual(kept.value.map(row => row.id), ['P', 'Q'], 'the later read is not replaced');
+    assert.equal(await offline.reconcilePersonField(ack, op), true);
+    const held = await two.getList(people);
+    assert.deepEqual(held.value, [{ id: 'P', about: 'mine' }, { id: 'Q', about: 'other' }]);
+    assert.deepEqual(held.readOrder, delayed);
+}
+
 async function main() {
     await lists();
     await entities();
     await twoClaimedOpens();
+    await derivedWrites();
+    await delayedReadDuringAckPatch();
     console.log('All ' + checks + ' two-tab cache ACK ordering checks passed');
 }
 

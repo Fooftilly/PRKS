@@ -15,6 +15,7 @@ interface PrksEntityEnvelope<T = PrksRecord> {
   value: T
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
+  readonly writeId?: string
 }
 
 /** The cached shape of each entity kind the runtime patches, as an
@@ -51,6 +52,12 @@ interface PrksListEnvelope<T = unknown> {
   value: T
   readonly cachedAt: number
   readonly readOrder?: PrksSyncOrder | null
+  readonly writeId?: string
+}
+
+/** The cached envelope a written value was derived from. */
+interface PrksCacheBasis {
+  readonly writeId?: string
 }
 
 /** The offline-store.js methods the runtime calls. Every write resolves
@@ -58,7 +65,7 @@ interface PrksListEnvelope<T = unknown> {
 interface PrksOfflineStore {
   isAvailable(): Promise<boolean>
   getEntity<K extends string>(kind: K, id: string): Promise<PrksEntityEnvelope<PrksCachedEntity<K>> | null>
-  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
+  putEntity(kind: string, id: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null): Promise<boolean>
   /** Writes `merge(held)` in the transaction that read `held`; null writes nothing. */
   updateEntity?<K extends string>(
     kind: K,
@@ -71,7 +78,7 @@ interface PrksOfflineStore {
   getEntitiesByKind?<K extends string>(kind: K): Promise<PrksEntityEnvelope<PrksCachedEntity<K>>[] | null>
   deleteEntitiesByKind(kind: string): Promise<boolean>
   getList<T = unknown>(listKey: string): Promise<PrksListEnvelope<T> | null>
-  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null): Promise<boolean>
+  putList?(listKey: string, value: unknown, sourceRevision: unknown, readOrder: PrksSyncOrder | null, basis?: PrksCacheBasis | null): Promise<boolean>
   deleteList?(listKey: string): Promise<boolean>
   clearAll(): Promise<boolean>
   stats(): Promise<{ available: boolean; entityCount: number; listCount: number; approxBytes: number }>
