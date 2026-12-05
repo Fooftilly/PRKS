@@ -317,6 +317,33 @@ describe('PageLabelsForm', () => {
     stop()
   })
 
+  it('keeps a newer save in the reader when an older read-back answers late', async () => {
+    answers.push({ status: 200, body: state() })
+    const shown: Array<string[] | null> = []
+    const stop = pageLabelsBridge().watch(WORK.id, (labels) => shown.push(labels))
+    await flush()
+    await open(state())
+    await click('page-labels-number-here-btn')
+    let release: (value: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(async () => new Response('', { status: 200 }))
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve }))
+    await click('page-labels-save-btn')
+    closeModals()
+    const first = state({ source: 'custom', revision: 1, ranges: [BODY] })
+    await open(first, 2)
+    await click('page-labels-number-here-btn')
+    answers.push({ status: 200, body: state({ source: 'custom', revision: 2, ranges: [ROMAN] }) })
+    await click('page-labels-save-btn')
+    const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii']
+    expect(shown.at(-1)).toEqual(roman)
+    workChanged.mockClear()
+    release(new Response(JSON.stringify(first), { status: 200 }))
+    await flush()
+    expect(shown.at(-1)).toEqual(roman)
+    expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
+    stop()
+  })
+
   it('makes no read for a refusal that arrives after the dialog closed', async () => {
     await open(state())
     await click('page-labels-number-here-btn')

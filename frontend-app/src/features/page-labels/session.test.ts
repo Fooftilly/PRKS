@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { pageLabelsBridge, publishPageLabels, resetPageLabelsForTest, watchPageLabels } from './session'
+import {
+  beginPageLabelsRead, pageLabelsBridge, publishPageLabels, resetPageLabelsForTest, watchPageLabels,
+} from './session'
 import type { PageLabelsState } from '../../api/page-labels'
 
 const WORK = `W-${'A'.repeat(32)}`
@@ -128,6 +130,40 @@ describe('page labels session', () => {
     releases[0](answer({ revision: 1 }))
     await settle()
     expect(shown).toEqual([['', 'i', 'ii']])
+  })
+
+  it('drops the answer of a read when a save was published after the read began', async () => {
+    answering(state())
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    const read = beginPageLabelsRead(WORK)
+    publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }))
+    publishPageLabels(state(), read)
+    expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
+  })
+
+  it('shows the answer of the newest read', async () => {
+    answering(state())
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    const older = beginPageLabelsRead(WORK)
+    const newer = beginPageLabelsRead(WORK)
+    publishPageLabels(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }), newer)
+    publishPageLabels(state({ revision: 3, source: 'none', ranges: [] }), older)
+    expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
+  })
+
+  it('keeps a newer revision of the document over the answer of an older save', async () => {
+    answering(state({ revision: 2, ranges: [{ ...BODY, style: 'roman_lower' }] }))
+    const shown: Array<string[] | null> = []
+    watchPageLabels(WORK, (labels) => shown.push(labels))
+    await settle()
+    publishPageLabels(state({ revision: 1 }))
+    expect(shown.at(-1)).toEqual(['', 'i', 'ii'])
+    publishPageLabels(state({ revision: 0, document_version: 'fedcba9876543210', source: 'none', ranges: [] }))
+    expect(shown.at(-1)).toBeNull()
   })
 
   it('stops a watcher and reads again for the next one', async () => {

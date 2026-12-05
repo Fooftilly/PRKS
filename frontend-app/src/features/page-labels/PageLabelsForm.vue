@@ -34,7 +34,7 @@ import {
   type PageLabelStyle,
   type RangeRow,
 } from './model'
-import { publishPageLabels, setPageLabelsOpener, type PageLabelsOpening } from './session'
+import { beginPageLabelsRead, publishPageLabels, setPageLabelsOpener, type PageLabelsOpening } from './session'
 
 const MODAL_ID = 'page-labels-modal'
 const STALE_NOTICE = 'The page numbering changed in another window. This is the current numbering. Make your change again.'
@@ -51,9 +51,8 @@ function runtime(): EditorWindow {
 }
 
 /** A stored save changed the Work: the offline cache reads it again. */
-function publishStored(stored: PageLabelsState): void {
-  publishPageLabels(stored)
-  runtime().prksOfflineMarkEntityChanged?.('work', stored.work_id, { refill: true })
+function workChanged(workId: string): void {
+  runtime().prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
 }
 
 const work = ref<{ id: string, title: string } | null>(null)
@@ -170,11 +169,12 @@ async function load(): Promise<void> {
   const mine = opening
   loading.value = true
   loadError.value = ''
+  const read = beginPageLabelsRead(target.id)
   try {
     const next = await readPageLabels(target.id)
+    publishPageLabels(next, read)
     if (mine !== opening) return
     show(next)
-    publishPageLabels(next)
     if (next.page_count == null) loadError.value = 'PRKS cannot read this file as a PDF.'
   } catch (failure) {
     if (mine !== opening) return
@@ -202,7 +202,8 @@ async function onSave(): Promise<void> {
       base_document_version: held.document_version,
       ranges: matchesNative.value ? null : next,
     })
-    publishStored(saved)
+    publishPageLabels(saved)
+    workChanged(saved.work_id)
     if (mine === opening) {
       busy.value = false
       runtime().closeModals?.()
@@ -235,6 +236,7 @@ async function afterUnansweredSave(
   failure: string,
 ): Promise<void> {
   let now: PageLabelsState
+  const read = beginPageLabelsRead(workId)
   try {
     now = await readPageLabels(workId)
   } catch {
@@ -242,8 +244,8 @@ async function afterUnansweredSave(
     return
   }
   const stored = sameRanges(now.ranges, sent)
-  if (stored) publishStored(now)
-  else publishPageLabels(now)
+  publishPageLabels(now, read)
+  if (stored) workChanged(workId)
   if (mine !== opening) return
   if (stored) {
     busy.value = false

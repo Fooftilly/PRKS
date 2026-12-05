@@ -30,7 +30,7 @@ export interface PageLabelsBridge {
 
 const states = new Map<string, PageLabelsState>()
 const watchers = new Map<string, Set<ShowPageLabels>>()
-/** The newest read or published answer of each Work; an older read never shows. */
+/** The newest read or published save of each Work; an older read never shows. */
 const latest = new Map<string, number>()
 let sequence = 0
 let opener: OpenPageLabels | null = null
@@ -44,23 +44,37 @@ function notify(workId: string): void {
   for (const show of watchers.get(workId) ?? []) show(labels)
 }
 
-/** The Work's labels as PRKS now holds them: every watcher of it shows them. */
-export function publishPageLabels(state: PageLabelsState): void {
-  if (!watchers.has(state.work_id)) return
+/** Marks the start of a read of the Work's labels. Its answer goes to `publishPageLabels` with this token. */
+export function beginPageLabelsRead(workId: string): number {
   sequence += 1
-  latest.set(state.work_id, sequence)
-  states.set(state.work_id, state)
-  notify(state.work_id)
+  if (watchers.has(workId)) latest.set(workId, sequence)
+  return sequence
+}
+
+/**
+ * The Work's labels as PRKS holds them: every watcher of it shows them.
+ * The answer of a read shows only when no read began and no save was published after that read began.
+ * The answer of a save has no `read`. It does not replace a later revision of the same document.
+ */
+export function publishPageLabels(state: PageLabelsState, read?: number): void {
+  const workId = state.work_id
+  if (!watchers.has(workId)) return
+  if (read === undefined) {
+    const held = states.get(workId)
+    if (held && held.document_version === state.document_version && held.revision > state.revision) return
+    sequence += 1
+    latest.set(workId, sequence)
+  } else if (latest.get(workId) !== read) {
+    return
+  }
+  states.set(workId, state)
+  notify(workId)
 }
 
 async function refresh(workId: string): Promise<void> {
-  sequence += 1
-  const mine = sequence
-  latest.set(workId, mine)
+  const mine = beginPageLabelsRead(workId)
   try {
-    const state = await readPageLabels(workId)
-    // A save or a later read holds newer labels than this read.
-    if (latest.get(workId) === mine) publishPageLabels(state)
+    publishPageLabels(await readPageLabels(workId), mine)
   } catch {
     if (latest.get(workId) === mine && !states.has(workId)) notify(workId)
   }
