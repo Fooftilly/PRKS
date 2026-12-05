@@ -3,18 +3,22 @@
  * editor's own rows. Mirrors `backend/domain/page_labels/rules.py`; both
  * give the labels in `tests/fixtures/page_label_vectors.json`.
  */
+import { t } from '../../i18n'
 
 import type { PageLabelRange, PageLabelStyle } from '../../api/page-labels'
 
 export type { PageLabelRange, PageLabelStyle }
 
+/** Style names; the numeral samples are not translated. */
 export const STYLE_NAMES: Record<PageLabelStyle, string> = {
   decimal: '1, 2, 3',
   roman_lower: 'i, ii, iii',
   roman_upper: 'I, II, III',
   alpha_lower: 'a, b, c',
   alpha_upper: 'A, B, C',
-  none: 'Text only',
+  get none() {
+    return t('pageLabels.textOnly')
+  },
 }
 
 export const MAX_RANGES = 2000
@@ -118,15 +122,15 @@ export function rowErrors(rows: readonly RangeRow[], pageCount: number): Map<num
     const page = whole(row.page)
     const first = whole(row.first)
     if (page == null || page < 1 || page > pageCount) {
-      errors.set(row.key, `Enter a PDF page from 1 to ${pageCount}.`)
+      errors.set(row.key, t('pageLabels.error.page', { max: pageCount }))
     } else if (starts.has(page)) {
-      errors.set(row.key, `Another range starts on PDF page ${page}.`)
+      errors.set(row.key, t('pageLabels.error.taken', { page }))
     } else if (row.style !== 'none' && (first == null || first < 1 || first > MAX_FIRST_NUMBER)) {
-      errors.set(row.key, `Enter a start number from 1 to ${MAX_FIRST_NUMBER}.`)
+      errors.set(row.key, t('pageLabels.error.first', { max: MAX_FIRST_NUMBER }))
     } else if ([...row.prefix].length > MAX_PREFIX_CHARS) {
-      errors.set(row.key, `A prefix has at most ${MAX_PREFIX_CHARS} characters.`)
+      errors.set(row.key, t('pageLabels.error.prefixLong', { max: MAX_PREFIX_CHARS }))
     } else if (UNSTORABLE.test(row.prefix)) {
-      errors.set(row.key, 'A prefix cannot hold line breaks or control characters.')
+      errors.set(row.key, t('pageLabels.error.prefixChars'))
     }
     if (page != null && !starts.has(page)) starts.set(page, row.key)
   }
@@ -241,6 +245,6 @@ export function duplicateLabels(labels: readonly string[]): Array<{ label: strin
 /** A page for people: its label with the PDF position, or the position alone. */
 export function pageReference(labels: readonly string[] | null, pageNumber: number): string {
   const label = (labels?.[pageNumber - 1] ?? '').trim()
-  if (!labels) return `Page ${pageNumber}`
-  return label ? `Page ${label} (PDF ${pageNumber})` : `PDF page ${pageNumber}`
+  if (!labels) return t('pageLabels.refPage', { page: pageNumber })
+  return label ? t('pageLabels.refLabel', { label, page: pageNumber }) : t('pageLabels.refPdf', { page: pageNumber })
 }

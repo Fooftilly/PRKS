@@ -621,6 +621,55 @@ export interface MessageParams {
   'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
   'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
+  'pageLabels.addRange': never
+  'pageLabels.duplicate': { label: string | number; pages: string | number }
+  'pageLabels.duplicateMore': { label: string | number; pages: string | number }
+  'pageLabels.duplicates': never
+  'pageLabels.error.first': { max: string | number }
+  'pageLabels.error.page': { max: string | number }
+  'pageLabels.error.prefixChars': never
+  'pageLabels.error.prefixLong': { max: string | number }
+  'pageLabels.error.taken': { page: string | number }
+  'pageLabels.fixRanges': never
+  'pageLabels.fromPage': never
+  'pageLabels.here': { count: string | number; page: string | number }
+  'pageLabels.hereLabel': { label: string | number }
+  'pageLabels.intro': { work: string | number }
+  'pageLabels.labelRange': { first: string | number; last: string | number; where: string | number }
+  'pageLabels.labelThisPage': never
+  'pageLabels.needsConnection': never
+  'pageLabels.noAnswer': never
+  'pageLabels.noLabel': { where: string | number }
+  'pageLabels.noRanges': never
+  'pageLabels.none': never
+  'pageLabels.notPdf': never
+  'pageLabels.notSaved': { message: string | number }
+  'pageLabels.numberFromHere': never
+  'pageLabels.numbers': never
+  'pageLabels.oneLabel': { label: string | number; where: string | number }
+  'pageLabels.page': { from: string | number }
+  'pageLabels.pages': { from: string | number; to: string | number }
+  'pageLabels.pending': never
+  'pageLabels.prefix': never
+  'pageLabels.preview': never
+  'pageLabels.reading': never
+  'pageLabels.refLabel': { label: string | number; page: string | number }
+  'pageLabels.refPage': { page: string | number }
+  'pageLabels.refPdf': { page: string | number }
+  'pageLabels.removeAll': never
+  'pageLabels.removeRange': { page: string | number }
+  'pageLabels.save': never
+  'pageLabels.stale': never
+  'pageLabels.startAt': never
+  'pageLabels.startHint': { max: string | number }
+  'pageLabels.text': never
+  'pageLabels.textOnly': never
+  'pageLabels.thisPdf': never
+  'pageLabels.title': never
+  'pageLabels.tooMany': { max: string | number }
+  'pageLabels.tryAgain': never
+  'pageLabels.usePdf': never
+  'pageLabels.writeNote': never
   'people.detail.about': never
   'people.detail.aboutHeading': never
   'people.detail.addGroup': never
@@ -679,6 +728,52 @@ export interface MessageParams {
   'people.index.titleRole': { role: string | number }
   'people.index.unavailable': never
   'people.index.unknownRole': never
+  'performance.client': { aborted: string | number; cached: string | number; deduped: string | number; maxReads: string | number; mutations: string | number; peak: string | number; queuedMutations: string | number; queuedReads: string | number; reads: string | number; retries: string | number; started: string | number; wait: string | number }
+  'performance.clientNone': never
+  'performance.clientTitle': never
+  'performance.col.avg': never
+  'performance.col.calls': never
+  'performance.col.db': never
+  'performance.col.dbPerCall': never
+  'performance.col.max': never
+  'performance.col.p95': never
+  'performance.col.route': never
+  'performance.copied': never
+  'performance.copy': never
+  'performance.copyFailed': never
+  'performance.hours': { h: string | number }
+  'performance.hoursMinutes': { h: string | number; m: string | number }
+  'performance.loadError': never
+  'performance.loading': never
+  'performance.minutes': { n: string | number }
+  'performance.noRequests': never
+  'performance.refreshing': never
+  'performance.reset': never
+  'performance.resetError': never
+  'performance.resetting': never
+  'performance.routes': never
+  'performance.seconds': { n: string | number }
+  'performance.span.backupCreate': never
+  'performance.span.gzip': never
+  'performance.span.jsonEncode': never
+  'performance.span.pdfLinearize': never
+  'performance.span.pdfTextSearch': never
+  'performance.span.portraitFetch': never
+  'performance.span.processingScan': never
+  'performance.span.restoreCommit': never
+  'performance.span.textIndexExtract': never
+  'performance.span.textIndexFtsVerify': never
+  'performance.span.textIndexLoadState': never
+  'performance.span.textIndexReconcile': never
+  'performance.span.textIndexSourceScan': never
+  'performance.span.textIndexWrite': never
+  'performance.span.thumbnailRender': never
+  'performance.spanAvg': { label: string | number; ms: string | number }
+  'performance.subsystems': { parts: string | number }
+  'performance.summary': { slow: string | number; threshold: string | number; total: string | number; window: string | number }
+  'performance.thumbs': { hits: string | number; misses: string | number; rate: string | number }
+  'performance.thumbsNone': never
+  'performance.wasReset': never
   'personGroups.detail.addPerson': never
   'personGroups.detail.addToGroup': never
   'personGroups.detail.advanced': never
