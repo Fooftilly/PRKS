@@ -1568,7 +1568,8 @@ var prksI18nRuntime = (function() {
 				"empty": "No playlists yet.",
 				"itemCount_one": "{{count}} item",
 				"itemCount_other": "{{count}} items",
-				"fallbackTitle": "Playlist"
+				"fallbackTitle": "Playlist",
+				"uiUnavailable": "Playlist UI unavailable."
 			},
 			detail: {
 				"unavailable": "Playlist not available offline",
@@ -1817,8 +1818,13 @@ var prksI18nRuntime = (function() {
 			unknown: {
 				"title": "Page not found",
 				"loading": "Loading",
-				"back": "Folders"
-			}
+				"back": "Folders",
+				"goToFolders": "Go to Folders",
+				"noPage": "PRKS has no page at {{hash}}. Check the link, or go back.",
+				"loadFailed": "Could not load this view.",
+				"partialData": "Some data could not be loaded."
+			},
+			loadingView: "Loading view..."
 		},
 		"./locales/en/savedViews.json": {
 			title: "Saved Views",
@@ -2211,7 +2217,14 @@ var prksI18nRuntime = (function() {
 				"ownerOnly": "Only the Library owner can see how this PRKS is deployed.",
 				"loadFailed": "Could not load deployment settings."
 			},
-			categories: "Settings categories"
+			categories: "Settings categories",
+			offlineCache: {
+				"unavailable": "Offline cache is unavailable in this browser. PRKS still works normally online.",
+				"summary": "Cached items: {{items}}. Cached PDFs: {{pdfs}}. Approx. PRKS browser storage on this device: {{storage}}.",
+				"unsynchronized": "Unsynchronized changes: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}). Clearing the cache preserves these changes.",
+				"dropped": "Open events dropped this session: {{count}}.",
+				"loadFailed": "Could not load offline cache status."
+			}
 		},
 		"./locales/en/setup.json": {
 			checking: "Checking this PRKS…",
@@ -2387,6 +2400,10 @@ var prksI18nRuntime = (function() {
 				"cannotSplit": "Cannot split",
 				"paneLimit": "Pane limit",
 				"openInSplit": "Open in split view"
+			},
+			offlineBanner: {
+				"offline": "Offline",
+				"cachedAt": "Offline · cached {{at}}"
 			}
 		},
 		"./locales/en/sidebar.json": {

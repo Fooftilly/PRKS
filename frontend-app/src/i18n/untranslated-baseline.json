@@ -1,9 +1,8 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 319,
+  "total": 284,
   "files": {
     "frontend/js/api.js": 28,
-    "frontend/js/app.js": 35,
     "frontend/js/components/arguments.js": 3,
     "frontend/js/components/concepts.js": 4,
     "frontend/js/components/folders.js": 23,

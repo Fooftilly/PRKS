@@ -1281,6 +1281,7 @@ export interface MessageParams {
   'playlists.index.new': never
   'playlists.index.sub': never
   'playlists.index.title': never
+  'playlists.index.uiUnavailable': never
   'playlists.index.unavailable': never
   'playlists.leave.message': never
   'playlists.leave.title': never
@@ -1410,6 +1411,7 @@ export interface MessageParams {
   'routes.concepts.title': never
   'routes.folderDetail.title': never
   'routes.folders.title': never
+  'routes.loadingView': never
   'routes.people.title': never
   'routes.peopleGroups.loading': never
   'routes.peopleGroups.title': never
@@ -1436,7 +1438,11 @@ export interface MessageParams {
   'routes.types.back': never
   'routes.types.title': never
   'routes.unknown.back': never
+  'routes.unknown.goToFolders': never
+  'routes.unknown.loadFailed': never
   'routes.unknown.loading': never
+  'routes.unknown.noPage': { hash: string | number }
+  'routes.unknown.partialData': never
   'routes.unknown.title': never
   'routes.work.loading': never
   'routes.work.title': never
@@ -1673,6 +1679,11 @@ export interface MessageParams {
   'settings.maintenance.textIndex.rebuilt': { count: string | number }
   'settings.maintenance.textIndex.unavailable': never
   'settings.maintenance.title': never
+  'settings.offlineCache.dropped': { count: string | number }
+  'settings.offlineCache.loadFailed': never
+  'settings.offlineCache.summary': { items: string | number; pdfs: string | number; storage: string | number }
+  'settings.offlineCache.unavailable': never
+  'settings.offlineCache.unsynchronized': { conflicts: string | number; pending: string | number; syncing: string | number; total: string | number }
   'settings.reading.forceMobile': never
   'settings.reading.forceMobileHint': never
   'settings.reading.notesBeside': never
@@ -1858,6 +1869,8 @@ export interface MessageParams {
   'shell.nav.settings': never
   'shell.nav.showPeople': never
   'shell.nav.tags': never
+  'shell.offlineBanner.cachedAt': { at: string | number }
+  'shell.offlineBanner.offline': never
   'shell.panel.closeDetails': never
   'shell.panel.details': never
   'shell.ribbon.changesNeedAttention': { count: number }
