@@ -783,8 +783,10 @@ export interface MessageParams {
   'notes.reminders.busy': never
   'notes.reminders.changedElsewhere': never
   'notes.reminders.conflict': never
+  'notes.reminders.drafting': never
   'notes.reminders.failed': never
   'notes.reminders.refused': never
+  'notes.reminders.restored': never
   'notes.reminders.saved': never
   'notes.reminders.staleHandoff': never
   'notes.reminders.tooLong': never
