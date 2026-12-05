@@ -1,6 +1,6 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 353,
+  "total": 319,
   "files": {
     "frontend/js/api.js": 28,
     "frontend/js/app.js": 35,
@@ -32,7 +32,6 @@
     "frontend/js/work-metadata-editor.js": 15,
     "frontend/js/work-metadata-state.js": 4,
     "frontend/js/work-role-editor.js": 7,
-    "frontend/js/work-selection.js": 34,
     "frontend/js/work-source-editor.js": 12,
     "frontend/js/work-tag-editor.js": 9,
     "frontend/js/workspace-overview.js": 5,

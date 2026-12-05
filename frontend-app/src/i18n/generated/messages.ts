@@ -73,6 +73,59 @@ export interface MessageParams {
   'arguments.kind.argument': never
   'arguments.kind.position': never
   'arguments.kind.stance': never
+  'bulk.apply': never
+  'bulk.cite.bibFile': never
+  'bulk.cite.bibtex': never
+  'bulk.cite.copiedBibliography': { files: string | number }
+  'bulk.cite.copiedBibtex': { files: string | number }
+  'bulk.cite.cslJsonFile': never
+  'bulk.cite.downloaded': { files: string | number }
+  'bulk.cite.failed': never
+  'bulk.cite.formatted': never
+  'bulk.cite.missing': { count: number }
+  'bulk.cite.style': { style: string | number }
+  'bulk.cite.title': { files: string | number }
+  'bulk.cite.unavailable': never
+  'bulk.citeMenu': never
+  'bulk.clear': never
+  'bulk.confirm.addTags': { files: string | number; tags: string | number }
+  'bulk.confirm.chooseFolder': never
+  'bulk.confirm.chooseStatus': never
+  'bulk.confirm.chooseTags': never
+  'bulk.confirm.foldersUnavailable': never
+  'bulk.confirm.move': { files: string | number; folder: string | number }
+  'bulk.confirm.moveSelected': { files: string | number }
+  'bulk.confirm.removeFolder': { files: string | number }
+  'bulk.confirm.removeTags': { files: string | number; tags: string | number }
+  'bulk.confirm.status': { files: string | number; status: string | number }
+  'bulk.confirm.tagsUnavailable': never
+  'bulk.exit': never
+  'bulk.fileStatus': never
+  'bulk.files': { count: number }
+  'bulk.folder': never
+  'bulk.load.cachedFolders': never
+  'bulk.load.cachedTags': never
+  'bulk.load.folders': never
+  'bulk.load.foldersFailed': never
+  'bulk.load.retryFolders': never
+  'bulk.load.retryTags': never
+  'bulk.load.tags': never
+  'bulk.load.tagsFailed': never
+  'bulk.moveToFolder': never
+  'bulk.organize': never
+  'bulk.organizeMenu': never
+  'bulk.select': never
+  'bulk.selectAll': never
+  'bulk.selectCard': { title: string | number }
+  'bulk.selected': { count: number }
+  'bulk.setProgress': never
+  'bulk.setStatusFor': { files: string | number }
+  'bulk.status': never
+  'bulk.tag': never
+  'bulk.tagCount': { count: number }
+  'bulk.tags': never
+  'bulk.toolbar': never
+  'bulk.updateFailed': never
   'citations.failed': never
   'citations.formatting': never
   'citations.heading': never
