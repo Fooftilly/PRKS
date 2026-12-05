@@ -76,7 +76,12 @@ def _rebuild_reaches(scope: LiteralString, entity: LiteralString | None = None) 
             + "' AND (" + _STARTS_AGAIN_REFOLDING + " OR (" + kept + ")))")
 
 
-_SEARCH_REPAIR_JOB: LiteralString = "EXISTS (" + _ACTIVE_JOB + " AND j.kind = %(repair)s)"
+
+
+def _repair_reaches(step: LiteralString) -> LiteralString:
+    return "EXISTS (" + _ACTIVE_JOB + " AND j.kind = %(repair)s AND NOT " + _DONE + " ? '" + step + "')"
+
+
 _REINDEX_OF_WORK: LiteralString = (
     "EXISTS (" + _ACTIVE_JOB + " AND j.kind = %(reindex)s AND j.payload->>'work_id' = d.work_id)"
 )
@@ -88,13 +93,13 @@ JOIN prks.works w ON w.library_id = s.library_id AND w.id = s.work_id
 WHERE s.library_id = %(library_id)s AND s.state = 'merged'
 """
 _SEARCH_MISSING: LiteralString = """
-SELECT w.id AS entity_id, (""" + _rebuild_reaches("search", "w.id") + " OR " + _SEARCH_REPAIR_JOB + """) AS pending
+SELECT w.id AS entity_id, (""" + _rebuild_reaches("search", "w.id") + " OR " + _repair_reaches("missing") + """) AS pending
 FROM prks.works w
 WHERE w.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM derived.work_search s WHERE s.library_id = w.library_id AND s.work_id = w.id)
 """
 _SEARCH_ORPHANED: LiteralString = """
-SELECT s.work_id AS entity_id, (""" + _rebuild_reaches("search") + " OR " + _SEARCH_REPAIR_JOB + """) AS pending
+SELECT s.work_id AS entity_id, (""" + _rebuild_reaches("search") + " OR " + _repair_reaches("orphans") + """) AS pending
 FROM derived.work_search s
 WHERE s.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = s.library_id AND w.id = s.work_id)
