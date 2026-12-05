@@ -675,6 +675,53 @@ export interface MessageParams {
   'people.index.titleRole': { role: string | number }
   'people.index.unavailable': never
   'people.index.unknownRole': never
+  'personGroups.detail.addPerson': never
+  'personGroups.detail.addToGroup': never
+  'personGroups.detail.advanced': never
+  'personGroups.detail.all': never
+  'personGroups.detail.back': never
+  'personGroups.detail.couldNotDelete': never
+  'personGroups.detail.couldNotSave': never
+  'personGroups.detail.delete': never
+  'personGroups.detail.description': never
+  'personGroups.detail.edit': never
+  'personGroups.detail.hierarchy': never
+  'personGroups.detail.identity': never
+  'personGroups.detail.manageMembers': never
+  'personGroups.detail.memberSearch': never
+  'personGroups.detail.memberSearchLabel': never
+  'personGroups.detail.members': never
+  'personGroups.detail.noDescription': never
+  'personGroups.detail.noMembers': never
+  'personGroups.detail.noSubgroups': never
+  'personGroups.detail.notFound': never
+  'personGroups.detail.parent': never
+  'personGroups.detail.parentGroup': never
+  'personGroups.detail.parentHelp': never
+  'personGroups.detail.parentHint': never
+  'personGroups.detail.parentSearch': never
+  'personGroups.detail.parentSearchLabel': never
+  'personGroups.detail.removeFromGroup': never
+  'personGroups.detail.saveChanges': never
+  'personGroups.detail.subgroups': { count: string | number }
+  'personGroups.detail.topLevel': never
+  'personGroups.detail.unavailable': never
+  'personGroups.index.collapse': never
+  'personGroups.index.collapseAll': never
+  'personGroups.index.empty': never
+  'personGroups.index.expand': never
+  'personGroups.index.expandAll': never
+  'personGroups.index.fallbackName': never
+  'personGroups.index.filter': never
+  'personGroups.index.intro': never
+  'personGroups.index.members': { count: number }
+  'personGroups.index.new': never
+  'personGroups.index.newEmpty': never
+  'personGroups.index.noMatch': never
+  'personGroups.index.search': never
+  'personGroups.index.subgroups': { count: number }
+  'personGroups.index.title': never
+  'personGroups.index.unavailable': never
   'playlists.detail.add': never
   'playlists.detail.addHint': never
   'playlists.detail.addVideo': never
