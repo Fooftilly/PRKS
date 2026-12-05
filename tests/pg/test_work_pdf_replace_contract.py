@@ -45,6 +45,7 @@ NEW_TEXT = "Replacement quokka text"
 NEW = pdf_bytes(NEW_TEXT)
 _LINEARIZED = b"%PDF-1.7\n/Linearized 1\n" + b"l" * 200 + b"\n%%EOF\n"
 _INVENTORY_LIMIT = 1000
+_QPDF = "/usr/bin/qpdf"
 _UNCHANGED_OUTSIDE = frozenset({"assets", "works", "derived.asset_text", "jobs", "object_cleanup_claims"})
 
 
@@ -73,13 +74,20 @@ class ReplaceContractTestCase(DeleteContractTestCase):
     @contextmanager
     def linearizing(self, linearized: bool) -> Iterator[None]:
         """Fix whether an upload gets a second, linearized object, whatever qpdf the machine has."""
-        def qpdf(argv: list[str], **_: Any) -> SimpleNamespace:
+        run, found = pdf_linearize.subprocess.run, pdf_linearize.shutil.which
+
+        def qpdf(argv: list[str], **kwargs: Any) -> Any:
+            if argv[0] != _QPDF:  # the patch reaches every caller of subprocess.run
+                return run(argv, **kwargs)
             with open(argv[3], "wb") as handle:
                 handle.write(_LINEARIZED)
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
+        def which(name: str, *args: Any, **kwargs: Any) -> Any:
+            return _QPDF if name == "qpdf" else found(name, *args, **kwargs)
+
         with mock.patch.dict(os.environ, {"PRKS_PDF_LINEARIZE": "1" if linearized else "0"}), \
-                mock.patch.object(pdf_linearize.shutil, "which", return_value="/usr/bin/qpdf"), \
+                mock.patch.object(pdf_linearize.shutil, "which", which), \
                 mock.patch.object(pdf_linearize.subprocess, "run", qpdf):
             yield
 
