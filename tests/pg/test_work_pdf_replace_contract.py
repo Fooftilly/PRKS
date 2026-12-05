@@ -37,12 +37,15 @@ from backend.pdf import pdf_linearize
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from tests import interaction_evidence, works_fixtures
 from tests.narrowing import require
+from tests.pg import sync_ledger_cases
 from tests.pg.test_annotations_materialize import writing
 from tests.pg.test_search_text import pdf_bytes
 from tests.pg.test_work_delete_contract import Connected, DeleteContractTestCase, Rows
 
 NEW_TEXT = "Replacement quokka text"
+OLD_TEXT = "First numbat text"
 NEW = pdf_bytes(NEW_TEXT)
+OLD = pdf_bytes(OLD_TEXT)
 _LINEARIZED = b"%PDF-1.7\n/Linearized 1\n" + b"l" * 200 + b"\n%%EOF\n"
 _INVENTORY_LIMIT = 1000
 _QPDF = "/usr/bin/qpdf"
@@ -50,6 +53,19 @@ _UNCHANGED_OUTSIDE = frozenset({"assets", "works", "derived.asset_text", "jobs",
 
 
 class ReplaceContractTestCase(DeleteContractTestCase):
+    def connected(self) -> Connected:
+        """The connected Work; its first PDF holds text that the search index has."""
+        with mock.patch.object(sync_ledger_cases, "_PDF", OLD):
+            connected = super().connected()
+        self.assertEqual(self.text_of(connected, OLD_TEXT), [{"status": "indexed", "holds_the_text": True}])
+        return connected
+
+    def text_of(self, connected: Connected, text: str) -> list[dict[str, Any]]:
+        return self.sql("SELECT t.status, t.text LIKE %s AS holds_the_text FROM derived.asset_text t"
+                        " JOIN prks.assets a ON a.library_id = t.library_id AND a.id = t.asset_id"
+                        " JOIN prks.manifestations m ON m.library_id = a.library_id AND m.id = a.manifestation_id"
+                        " WHERE m.work_id = %s", (f"%{text}%", connected.work))
+
     def replace(self, work: str, before: Any = None) -> dict[str, Any]:
         return annotation_commands.replace_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work,
                                                writing(NEW, before))
@@ -149,6 +165,7 @@ class ReplaceContractTests(ReplaceContractTestCase):
         self.assertEqual(self.sql("SELECT content_sha256, status, text LIKE %s AS holds_the_new_text"
                                   " FROM derived.asset_text WHERE asset_id = %s", (f"%{NEW_TEXT}%", new["id"])),
                          [{"content_sha256": new["content_sha256"], "status": "indexed", "holds_the_new_text": True}])
+        self.assertEqual(self.text_of(connected, OLD_TEXT), [{"status": "indexed", "holds_the_text": False}])
         for table, rows in after.items():
             if table != "jobs":
                 self.assertEqual([row for row in rows if any(name in row for name in connected.stored)], [], table)
