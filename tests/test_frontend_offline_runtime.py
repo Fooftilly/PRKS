@@ -1206,8 +1206,8 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         self.assertIn("TAGS_LIST_KEY", deleted)
         self.assertIn("result.affected_work_ids", deleted)
         self.assertIn("result.affected_folder_ids", deleted)
-        self.assertIn("['work-tag-options', workId]", deleted)
-        self.assertIn("['folder-tag-options', folderId]", deleted)
+        self.assertIn("entityPairs('work-tag-options', optionWorks)", deleted)
+        self.assertIn("entityPairs('folder-tag-options', optionFolders)", deleted)
         merge_at = runtime.index("async function reconcileMergedTag(")
         merged = runtime[merge_at : runtime.index("\n        /* ---- Person Groups", merge_at)]
         self.assertIn("result.canonical_tag_id", merged)
