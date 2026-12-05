@@ -5990,7 +5990,8 @@ var prksI18nRuntime = (function() {
 			formatting: tags[0] ?? "en",
 			dir: dirOf("en", supported)
 		};
-		const regional = tags.find((tag) => language(tag) === language(messages));
+		const sameLanguage = tags.filter((tag) => language(tag) === language(messages));
+		const regional = sameLanguage.find((tag) => new Intl.Locale(tag).region) ?? sameLanguage[0];
 		return {
 			messages,
 			formatting: regional ?? messages,
@@ -6069,6 +6070,7 @@ var prksI18nRuntime = (function() {
 			resources,
 			lng: "en",
 			fallbackLng: "en",
+			load: "currentOnly",
 			initAsync: false,
 			nsSeparator: false,
 			keySeparator: ".",

@@ -32,14 +32,49 @@ export function loadCatalogs(dir = LOCALES_DIR) {
       if (!file.endsWith('.json')) continue
       const surface = file.slice(0, -'.json'.length)
       const path = join(localeDir, file)
+      const text = readFileSync(path, 'utf8')
       try {
-        out[locale][surface] = JSON.parse(readFileSync(path, 'utf8'))
+        out[locale][surface] = JSON.parse(text)
+        const repeated = repeatedMembers(text)
+        if (repeated.length) out[locale][surface] = { __invalid: `repeated member ${repeated.map((name) => JSON.stringify(name)).join(', ')}` }
       } catch (error) {
         out[locale][surface] = { __invalid: String(error) }
       }
     }
   }
   return out
+}
+
+/** Member names that occur twice in one object of valid JSON text: `JSON.parse` keeps only the last. */
+export function repeatedMembers(text) {
+  const objects = []
+  const repeated = []
+  let expectName = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '"') {
+      let end = i + 1
+      while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1
+      const top = objects[objects.length - 1]
+      if (expectName && top) {
+        const name = JSON.parse(text.slice(i, end + 1))
+        if (top.has(name)) repeated.push(name)
+        top.add(name)
+        expectName = false
+      }
+      i = end
+    } else if (c === '{') {
+      objects.push(new Set())
+      expectName = true
+    } else if (c === '[') {
+      objects.push(null)
+    } else if (c === '}' || c === ']') {
+      objects.pop()
+    } else if (c === ',') {
+      expectName = objects[objects.length - 1] instanceof Set
+    }
+  }
+  return repeated
 }
 
 /**
@@ -153,6 +188,8 @@ export function validateCatalogs(catalogs) {
       const actual = paramsOf(entry)
       const unknown = actual.filter((name) => !paramsOf(sourceEntry).includes(name))
       if (unknown.length) problems.push(`${locale}: ${key}: unknown placeholders ${unknown.join(', ')} (source has: ${expected || 'none'})`)
+      const missing = paramsOf(sourceEntry).filter((name) => !actual.includes(name))
+      if (missing.length) problems.push(`${locale}: ${key}: missing placeholders ${missing.join(', ')}`)
     }
   }
   return problems
@@ -206,7 +243,7 @@ export function keyUsageFiles(root = repoRoot) {
   return [...app, ...classic, ...pages].map((p) => posixPath(relative(root, p)))
 }
 
-const CALL_KEY = /\b(?:t|prksT|prksTHtml|\$t)\(\s*(['"`])([^'"`$]+)\1/g
+const CALL_KEY = /\b(?:t|prksT|prksTHtml|\$t)\s*\(\s*(['"`])([^'"`$]+)\1/g
 const DATA_TEXT = /data-i18n=["']([^"']+)["']/g
 const DATA_ATTR = /data-i18n-attr=["']([^"']+)["']/g
 const QUOTED = /(['"`])([a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+)\1/g
