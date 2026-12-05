@@ -2,7 +2,7 @@
  * cache it reads and writes through offline-store.js, the shared ACK
  * ordering core (src/sync/reconcile.ts, built to sync-reconcile.js) and the
  * acknowledgements each family's sync handler accepts. Checked by
- * tsconfig.classic-sync-strict.json. */
+ * tsconfig.classic-sync.json. */
 
 /** A JSON object from the server or the disposable cache. A field is
  * unknown until the code checks it, unless a named shape below states it. */

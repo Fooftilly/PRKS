@@ -739,6 +739,35 @@ async function run() {
                 operation: 'SET_WORK_METADATA_FIELD', entity_type: 'work', entity_id: 'W-A',
                 payload: { field: 'publisher', value: 'x'.repeat(70 * 1024) }, base_revision: 0,
             }), 'payload_too_large');
+        // An Object.prototype member is outside the registry too.
+        const inherited = await store.enqueueOperation({
+            operation: 'SET_WORK_METADATA_FIELD', entity_type: 'work', entity_id: 'W-A',
+            payload: { field: 'constructor', value: 'x' }, base_revision: 0,
+        });
+        assertEq('a field named after an Object.prototype member gets the ordinary bound',
+            inherited.payload.field, 'constructor');
+    }
+
+    /* ---- a sequence row that is not an integer restarts the count ---- */
+    {
+        const idb = createFakeIndexedDBFactory();
+        const dbName = 'prks-local-v2:test';
+        const store = mod.createPrksLocalStore({ dbName, indexedDB: idb, uuid: seqUuid });
+        await store.getOrCreateDeviceId();
+        await new Promise(function (resolve, reject) {
+            const req = idb.open(dbName, mod.PRKS_LOCAL_DB_VERSION);
+            req.onerror = function () { reject(req.error); };
+            req.onsuccess = function () {
+                const db = req.result;
+                const tx = db.transaction('metadata', 'readwrite');
+                tx.objectStore('metadata').put({ key: 'op_sequence', value: 'corrupt' });
+                tx.oncomplete = function () { db.close(); resolve(); };
+                tx.onerror = function () { reject(tx.error); };
+            };
+        });
+        const created = await store.createTag({ name: 'Sequenced' });
+        assertEq('a family write after a corrupt sequence row stores an integer sequence',
+            created.sequence, 1);
     }
 
     /* ---- the durable terminal-result bound is a real refusal ----

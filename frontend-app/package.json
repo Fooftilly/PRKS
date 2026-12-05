@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.classic-sync.json && tsc --noEmit -p tsconfig.classic-sync-strict.json",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.classic-sync.json",
     "lint": "eslint --max-warnings 0 .",
     "knip": "knip --no-progress",
     "test": "vitest run",

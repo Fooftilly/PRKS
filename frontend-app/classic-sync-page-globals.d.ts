@@ -1,6 +1,6 @@
 /* Page globals the sync and offline runtimes read without a guard.
  * frontend/index.html loads each defining script before the runtime reads
- * it. Checked by tsconfig.classic-sync-strict.json. */
+ * it. Checked by tsconfig.classic-sync.json. */
 /* eslint-disable no-var -- only a `declare var` global is a property of globalThis, which these scripts read through `root`. */
 
 /* request-coordinator.js, browser-scope.js, offline-runtime.js, local-store.js. */

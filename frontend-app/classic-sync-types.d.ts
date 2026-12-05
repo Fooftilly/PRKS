@@ -1,7 +1,7 @@
 /* Contracts shared by the classic durable runtime: local-store.js owns the
  * operation rows, sync-runtime.js sends them, and the family handlers in the
  * *-state.js scripts read the server's answers. Checked by
- * tsconfig.classic-sync*.json. */
+ * tsconfig.classic-sync.json. */
 
 type PrksSyncStatus = 'pending' | 'syncing' | 'acknowledged' | 'conflict' | 'failed'
 
@@ -52,6 +52,8 @@ interface PrksSyncClaimSnapshot {
 interface PrksSyncStatePatch {
   readonly status?: PrksSyncStatus
   readonly attempt_count?: number
+  /** Count one more attempt, at the store's clock. */
+  readonly bump_attempt?: boolean
   readonly last_error?: string | null
   readonly server_result?: PrksSyncAnswer | null
   readonly server_revision?: unknown

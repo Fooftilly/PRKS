@@ -1,6 +1,6 @@
 /* Globals the classic durable runtime reads but does not define. Each read is
  * guarded with `typeof`, so each is declared as possibly absent.
- * Checked by tsconfig.classic-sync.json and tsconfig.classic-sync-strict.json. */
+ * Checked by tsconfig.classic-sync.json. */
 
 /* Coherence markers from frontend/js/api.js. */
 declare const prksMarkResearchGraphCoreChanged: (() => void) | undefined
@@ -35,6 +35,12 @@ declare var prksApplyPlaylistOrder: ((items: unknown, workIds: readonly unknown[
 declare var prksArgumentListEditValue: ((name: 'sources' | 'targets', rows: unknown) => string) | undefined
 declare var prksMarkWorkRoleDependenciesChanged: ((roleType: string) => void) | undefined
 declare var prksAlertMessage: ((message: string, title?: string) => void) | undefined
+declare var prksCanonicalWorkSource: ((url: unknown) => { source_url: string } | null) | undefined
+declare var prksIsValidYoutubeUrl: ((url: string) => boolean) | undefined
+declare var PRKS_WORK_STATUSES: readonly string[] | undefined
+declare var prksPdfAnnotationsSemanticallyEqual: ((left: object, right: object) => boolean) | undefined
+declare var prksCanonicalConceptName: ((text: string) => string) | undefined
+declare var prksNormalizeConceptKey: ((text: string) => string) | undefined
 declare var prksIsAbortError: ((err: unknown) => boolean) | undefined
 declare var prksSyncReconcile: PrksSyncReconcileCore | undefined
 declare var prksIsFolderStateShape: ((value: unknown, id: string) => value is PrksFieldRevisions) | undefined

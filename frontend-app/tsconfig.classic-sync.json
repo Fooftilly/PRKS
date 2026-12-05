@@ -6,6 +6,7 @@
       "DOM",
       "DOM.Iterable"
     ],
+    "strict": true,
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
@@ -20,6 +21,15 @@
   "files": [
     "classic-sync-globals.d.ts",
     "classic-sync-types.d.ts",
-    "../frontend/js/local-store.js"
+    "classic-offline-types.d.ts",
+    "classic-local-store-types.d.ts",
+    "classic-sync-page-globals.d.ts",
+    "classic-sync-modules/sync-reconcile.d.ts",
+    "classic-sync-modules/research-links.d.ts",
+    "../frontend/js/local-store.js",
+    "../frontend/js/sync-runtime.js",
+    "../frontend/js/offline-runtime.js",
+    "src/sync/reconcile.ts",
+    "src/sync/reconcile-entry.ts"
   ]
 }
