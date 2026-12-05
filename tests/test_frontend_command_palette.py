@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -51,7 +53,7 @@ class FrontendCommandPaletteTests(unittest.TestCase):
 
     def test_ribbon_is_launcher_new_file_and_create_menu(self):
         html = _read(_INDEX)
-        ribbon = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "TopRibbon.vue"))
+        ribbon = with_english(_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "TopRibbon.vue")))
         actions = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "chrome.ts"))
         self.assertIn('id="prks-top-ribbon"', html)
         self.assertNotIn('src="/js/ribbon-create.js"', html)
@@ -82,8 +84,8 @@ class FrontendCommandPaletteTests(unittest.TestCase):
         self.assertIn('src="/js/command-palette.js"', html)
 
     def test_people_and_progress_disclosures(self):
-        html = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "SidebarNav.vue"))
-        catalog = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts"))
+        html = with_english(_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "SidebarNav.vue")))
+        catalog = with_english(_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "catalog.ts")))
         nav = _read(_NAV)
         src = _read(_PALETTE)
         self.assertIn('data-nav-disclosure="people"', html)
@@ -101,7 +103,7 @@ class FrontendCommandPaletteTests(unittest.TestCase):
         self.assertIn("prksSyncNavDisclosures", nav)
         self.assertIn("prksNoteShellChrome", nav)
         self.assertNotIn("prksInitNavDisclosures", nav)
-        self.assertIn("label: 'Folders'", catalog)
+        self.assertIn("labelKey: 'Folders'", catalog)
         self.assertIn("Organize", html)
         self.assertNotIn("All Folders", html)
         self.assertNotIn("All tags", html)

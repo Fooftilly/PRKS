@@ -26,6 +26,7 @@ describe('Work-card helpers', () => {
       year: '1972',
     }
     expect(workCardCreditText(work)).toBe('Author: Theodor W. Adorno')
+    expect(workCardCreditText({ author_text: 'A & B <C>' })).toBe('Author: A & B <C>')
     expect(workCardYearPlain(work)).toBe('1972')
     expect(workCardYearPlain({ id: 'W-2', published_date: '2001-06-01' })).toBe('2001')
     expect(workCardYearPlain({ id: 'W-bad', year: [] })).toBe('')

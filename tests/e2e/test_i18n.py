@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import seed_library
+from tests.e2e.fixtures import WORK_A_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 
 
@@ -36,6 +36,12 @@ _OVERFLOW = """(selectors) => selectors.flatMap((selector) =>
 _UNSEEN = """(selectors) => selectors.filter((selector) =>
     ![...document.querySelectorAll(selector)].some((el) => el.getClientRects().length))"""
 
+# Categories that fetch on open: measure the loaded content, not the loading line.
+_LOADED_CONTENT = {
+    "storage": "#prks-storage-objects",
+    "deployment": "#prks-deployment-summary",
+}
+
 _LAYOUT_SELECTORS = [
     "#sidebar",
     "#prks-top-ribbon",
@@ -54,6 +60,7 @@ class LanguageWorkflowTests(unittest.TestCase):
         page, context, collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         self.addCleanup(collector.assert_clean)
+        self.server = server
         return page
 
     def reload(self, page):
@@ -87,10 +94,38 @@ class LanguageWorkflowTests(unittest.TestCase):
         self.open_settings(page)
         self.assertEqual(page.locator("#prks-settings-language").input_value(), "en-XA")
         self.assertIn("⟦", page.locator("#prks-settings-language-help").inner_text())
-        self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS), [])
-        self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [])
+        for surface in ("#sidebar", "#prks-top-ribbon", "#prks-settings-nav"):
+            self.assertIn("⟦", page.locator(surface).inner_text(), surface)
+        tabs = page.locator("#prks-settings-nav .prks-settings-nav__item")
+        for index in range(tabs.count()):
+            tabs.nth(index).click()
+            loaded = _LOADED_CONTENT.get(tabs.nth(index).get_attribute("data-prks-settings-category"))
+            if loaded:
+                page.locator(loaded).wait_for(state="visible")
+            self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS[:-1]), [], tabs.nth(index).inner_text())
+            self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [], tabs.nth(index).inner_text())
+        self.assertIn("⟦", page.locator(".prks-workspace-split-btn__label").inner_text())
+        tabs.first.click()
+        page.locator("#prks-settings-language").select_option("en")
+        self.assertEqual(page.locator(".prks-workspace-split-btn__label").inner_text(), "Split")
+        page.evaluate("() => localStorage.setItem('prks.locale', 'en-XA')")
         page.set_viewport_size({"width": 390, "height": 844})
         self.reload(page)
         narrow = ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]
         self.assertEqual(page.evaluate(_UNSEEN, narrow), [])
         self.assertEqual(page.evaluate(_OVERFLOW, narrow), [])
+
+    def test_language_change_keeps_route_title_and_repaints_shortcut(self):
+        page = self.start()
+        page.goto(self.server.origin + "/#/works/" + self.server.ids["work_a"])
+        page.wait_for_function("(title) => document.title.includes(title)", arg=WORK_A_TITLE)
+        title = page.evaluate("() => document.title")
+        hint = page.locator("[data-palette-shortcut-hint]")
+        english_hint = hint.inner_text()
+        page.evaluate("() => window.prksI18n.setPreference('en-XA')")
+        self.assertEqual(page.evaluate("() => document.title"), title)
+        page.wait_for_function("() => document.querySelector('[data-palette-shortcut-hint]').textContent.includes('⟦')")
+        page.evaluate("() => window.prksI18n.setPreference('en')")
+        self.assertEqual(page.evaluate("() => document.title"), title)
+        page.wait_for_function("(hint) => document.querySelector('[data-palette-shortcut-hint]').textContent === hint", arg=english_hint)
+        self.assertIn(english_hint, page.locator("#prks-command-palette-launch").get_attribute("aria-label"))

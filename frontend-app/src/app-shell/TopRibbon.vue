@@ -2,7 +2,8 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
-import { CREATE_ACTIONS, paletteShortcutHint, useAppChrome } from './chrome'
+import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
+import { t } from '../i18n'
 import ShellIcon from './ShellIcon.vue'
 
 const chrome = useAppChrome()
@@ -12,14 +13,14 @@ const menuIndex = ref(0)
 const chevron = ref<HTMLButtonElement | null>(null)
 const split = ref<HTMLElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
-const shortcutHint = paletteShortcutHint()
+const shortcutHint = computed(paletteShortcutHint)
 
 const online = computed(() => {
   const state = chrome.value.connectivity
   return state !== 'offline' && state !== 'reconnecting'
 })
 const connectivityLabel = computed(() =>
-  chrome.value.connectivity === 'reconnecting' ? 'Reconnecting…' : 'Offline',
+  chrome.value.connectivity === 'reconnecting' ? t('shell.ribbon.reconnecting') : t('shell.ribbon.offline'),
 )
 const syncQueue = computed(() => chrome.value.syncQueue)
 const syncVisible = computed(() => {
@@ -29,7 +30,7 @@ const syncVisible = computed(() => {
 const syncBadge = computed(() => {
   const queue = syncQueue.value
   if (!queue || queue.count <= 0) return ''
-  return window.prksNavAttentionBadgeHtml?.({ count: queue.count, ariaLabel: queue.ariaLabel }) ?? ''
+  return window.prksNavAttentionBadgeHtml?.({ count: queue.count, ariaLabel: syncQueueLabel(queue) }) ?? ''
 })
 
 function itemButtons(): HTMLButtonElement[] {
@@ -215,23 +216,23 @@ function openSyncDiagnostics(): void {
     <PrksIconButton
       id="prks-mobile-nav-btn"
       variant="ghost"
-      label="Open navigation"
-      title="Menu"
+      :label="t('shell.ribbon.openNavigation')"
+      :title="t('shell.ribbon.menu')"
       aria-controls="sidebar"
       :aria-expanded="chrome.sidebarOpen ? 'true' : 'false'"
       @click="toggleSidebar"
     >
       <ShellIcon class="ribbon-btn__icon" name="menu" size="ribbon" />
-      <span class="prks-sr-only">Menu</span>
+      <span class="prks-sr-only">{{ t('shell.ribbon.menu') }}</span>
     </PrksIconButton>
   </div>
-  <div class="top-ribbon__center" aria-label="Quick actions">
+  <div class="top-ribbon__center" :aria-label="t('shell.ribbon.quickActions')">
     <button
       type="button"
       id="prks-command-palette-launch"
       class="prks-palette-launch"
-      title="Search or jump"
-      :aria-label="'Search or jump ' + shortcutHint"
+      :title="t('shell.ribbon.searchOrJumpTitle')"
+      :aria-label="t('shell.ribbon.searchOrJumpLabel', { shortcut: shortcutHint })"
       aria-haspopup="dialog"
       data-palette-bound="1"
       @click="openPalette"
@@ -239,7 +240,7 @@ function openSyncDiagnostics(): void {
       <span class="prks-palette-launch__icon" aria-hidden="true">
         <ShellIcon name="search" size="ribbon" />
       </span>
-      <span class="prks-palette-launch__label">Search or jump…</span>
+      <span class="prks-palette-launch__label">{{ t('shell.ribbon.searchOrJump') }}</span>
       <kbd class="prks-palette-launch__hint" data-palette-shortcut-hint>{{ shortcutHint }}</kbd>
     </button>
     <div ref="split" class="prks-split-btn" id="prks-ribbon-create">
@@ -247,19 +248,19 @@ function openSyncDiagnostics(): void {
         id="prks-ribbon-new-file"
         class="ribbon-btn prks-split-btn__main"
         variant="secondary"
-        title="New File"
+        :title="t('shell.ribbon.newFile')"
         @click="newFile"
       >
         <ShellIcon class="ribbon-btn__icon" name="plus" size="ribbon" />
-        <span class="ribbon-btn__label">New File</span>
+        <span class="ribbon-btn__label">{{ t('shell.ribbon.newFile') }}</span>
       </PrksButton>
       <button
         ref="chevron"
         type="button"
         id="prks-ribbon-new-more"
         class="prks-btn prks-btn--secondary ribbon-btn prks-split-btn__chevron"
-        title="More"
-        aria-label="More create actions"
+        :title="t('shell.ribbon.more')"
+        :aria-label="t('shell.ribbon.moreCreate')"
         aria-haspopup="menu"
         :aria-expanded="open ? 'true' : 'false'"
         aria-controls="prks-create-menu"
@@ -293,8 +294,8 @@ function openSyncDiagnostics(): void {
       class="prks-sync-queue-cue"
       :class="{ hidden: !syncVisible }"
       :hidden="!syncVisible"
-      :aria-label="syncVisible && syncQueue ? syncQueue.ariaLabel : 'Queued changes'"
-      title="Open Settings → Diagnostics"
+      :aria-label="syncVisible && syncQueue ? syncQueueLabel(syncQueue) : t('shell.ribbon.queuedChanges')"
+      :title="t('shell.ribbon.openDiagnostics')"
       @click="openSyncDiagnostics"
     >
       <span class="prks-sync-queue-cue__icon" aria-hidden="true">
@@ -305,14 +306,14 @@ function openSyncDiagnostics(): void {
     <PrksIconButton
       id="prks-mobile-details-btn"
       variant="ghost"
-      label="Open details panel"
-      title="Details"
+      :label="t('shell.ribbon.openDetails')"
+      :title="t('shell.ribbon.details')"
       aria-controls="right-panel"
       :aria-expanded="chrome.detailsOpen ? 'true' : 'false'"
       @click="toggleDetails"
     >
       <ShellIcon class="ribbon-btn__icon" name="info" size="ribbon" />
-      <span class="prks-sr-only">Details</span>
+      <span class="prks-sr-only">{{ t('shell.ribbon.details') }}</span>
     </PrksIconButton>
   </div>
   <Teleport to="body">
@@ -321,7 +322,7 @@ function openSyncDiagnostics(): void {
       ref="menu"
       class="prks-workspace-menu"
       role="menu"
-      aria-label="Create"
+      :aria-label="t('shell.ribbon.create')"
       :hidden="!open"
     >
       <button
@@ -338,7 +339,7 @@ function openSyncDiagnostics(): void {
         <span class="prks-workspace-menu__icon" aria-hidden="true">
           <ShellIcon :name="action.icon" size="sm" extra-class="prks-workspace-menu__icon-svg" />
         </span>
-        <span class="prks-workspace-menu__label">{{ action.label }}</span>
+        <span class="prks-workspace-menu__label">{{ t(action.labelKey) }}</span>
       </button>
     </div>
   </Teleport>

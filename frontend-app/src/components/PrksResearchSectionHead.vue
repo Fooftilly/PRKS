@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PrksButton from './PrksButton.vue'
+import { t } from '../i18n'
 
 defineProps<{
   title: string
@@ -29,7 +30,7 @@ const emit = defineEmits<{
           :data-prks-role="actionRole"
           @click="emit('action')"
         >
-          {{ actionLabel || 'Edit' }}
+          {{ actionLabel || t('components.sectionHead.edit') }}
         </PrksButton>
       </div>
     </div>

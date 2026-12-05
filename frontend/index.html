@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <title>PRKS - Personal Research Knowledge System</title>
+    <title data-i18n="shell.documentTitle">PRKS - Personal Research Knowledge System</title>
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -49,6 +49,7 @@
                     class="prks-icon-btn prks-icon-btn--ghost"
                     aria-label="Saved workspaces"
                     title="Saved workspaces"
+                    data-i18n-attr="aria-label:shell.tabs.savedWorkspaces;title:shell.tabs.savedWorkspaces"
                     aria-haspopup="dialog"
                 ><span class="ribbon-btn__icon"><i data-lucide="layout-template" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></span></button>
                     <button
@@ -57,6 +58,7 @@
                     class="prks-icon-btn prks-icon-btn--ghost"
                     aria-label="Workspace overview"
                     title="Workspace overview"
+                    data-i18n-attr="aria-label:shell.tabs.overview;title:shell.tabs.overview"
                     aria-haspopup="dialog"
                     aria-expanded="false"
                 ><span class="ribbon-btn__icon"><i data-lucide="layout-dashboard" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></span></button>
@@ -67,6 +69,7 @@
                     hidden
                     aria-label="More tabs"
                     title="More tabs"
+                    data-i18n-attr="aria-label:shell.tabs.moreTabs;title:shell.tabs.moreTabs"
                     aria-haspopup="menu"
                     aria-expanded="false"
                 ><span class="ribbon-btn__icon"><i data-lucide="more-horizontal" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></span></button>
@@ -76,14 +79,16 @@
                     class="prks-icon-btn prks-icon-btn--ghost prks-workspace-split-btn"
                     aria-label="Open split view"
                     title="Open a page beside the Main tab"
+                    data-i18n-attr="aria-label:shell.tabs.openSplit;title:shell.tabs.openSplitTitle"
                     aria-pressed="false"
-                ><span class="ribbon-btn__icon"><i data-lucide="columns-2" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></span><span class="prks-workspace-split-btn__label">Split</span></button>
+                ><span class="ribbon-btn__icon"><i data-lucide="columns-2" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></span><span class="prks-workspace-split-btn__label" data-i18n="shell.tabs.split">Split</span></button>
                 <button
                     type="button"
                     id="prks-workspace-new-tab"
                     class="prks-icon-btn prks-icon-btn--ghost"
                     aria-label="Open a new tab"
                     title="Open a new tab"
+                    data-i18n-attr="aria-label:shell.tabs.newTab;title:shell.tabs.newTab"
                 ><span class="ribbon-btn__icon"><i data-lucide="plus" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></span></button>
             </div>
             <p id="prks-workspace-status" class="prks-workspace-status meta-row" hidden aria-hidden="true"></p>
@@ -100,9 +105,10 @@
                 class="prks-icon-btn prks-icon-btn--ghost prks-right-panel-close"
                 aria-label="Close details"
                 title="Close details"
+                data-i18n-attr="aria-label:shell.panel.closeDetails;title:shell.panel.closeDetails"
             ><i data-lucide="x" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></button>
             <div class="prks-tabs tabs">
-                <button class="prks-tab tab-btn active is-active" data-target="details">Details</button>
+                <button class="prks-tab tab-btn active is-active" data-target="details" data-i18n="shell.panel.details">Details</button>
             </div>
             <div class="tab-content" id="panel-content">
                 <!-- Panel content dynamically fetched by app.js -->
@@ -120,8 +126,8 @@
 
     <div id="settings-modal" class="modal modal--settings hidden">
         <div class="modal-header">
-            <h3>Settings</h3>
-            <button class="prks-icon-btn close-btn" data-prks-action="modal-close">&times;</button>
+            <h3 data-i18n="shell.settingsTitle">Settings</h3>
+            <button class="prks-icon-btn close-btn" data-prks-action="modal-close" aria-label="Close" data-i18n-attr="aria-label:shell.close">&times;</button>
         </div>
         <!-- Vue settings surface. This shell keeps open, close, Escape, and focus return. -->
         <div id="prks-settings-root"></div>
@@ -132,14 +138,14 @@
 
     <div id="master-add-modal" class="modal hidden">
         <div class="modal-header">
-            <h3>Create New Entity</h3>
-            <button class="prks-icon-btn close-btn" data-prks-action="modal-close">&times;</button>
+            <h3 data-i18n="shell.create.chooserTitle">Create New Entity</h3>
+            <button class="prks-icon-btn close-btn" data-prks-action="modal-close" aria-label="Close" data-i18n-attr="aria-label:shell.close">&times;</button>
         </div>
         <div class="modal-body modal-grid-2">
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="folder-modal" class="prks-entity-choice"><i data-lucide="folder" class="prks-icon" aria-hidden="true"></i> New Folder</button>
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="work-modal" class="prks-entity-choice"><i data-lucide="file-plus" class="prks-icon" aria-hidden="true"></i> New File</button>
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="person-modal" class="prks-entity-choice"><i data-lucide="users" class="prks-icon" aria-hidden="true"></i> New Author</button>
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="role-modal" class="prks-entity-choice"><i data-lucide="link" class="prks-icon" aria-hidden="true"></i> Link Person to Work</button>
+            <button type="button" data-prks-action="open-modal" data-prks-action-arg="folder-modal" class="prks-entity-choice"><i data-lucide="folder" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.newFolder">New Folder</span></button>
+            <button type="button" data-prks-action="open-modal" data-prks-action-arg="work-modal" class="prks-entity-choice"><i data-lucide="file-plus" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.newFile">New File</span></button>
+            <button type="button" data-prks-action="open-modal" data-prks-action-arg="person-modal" class="prks-entity-choice"><i data-lucide="users" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.newAuthor">New Author</span></button>
+            <button type="button" data-prks-action="open-modal" data-prks-action-arg="role-modal" class="prks-entity-choice"><i data-lucide="link" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.linkPersonToWork">Link Person to Work</span></button>
         </div>
     </div>
 

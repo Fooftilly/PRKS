@@ -251,7 +251,7 @@ interface PrksClassicGlobals {
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
   ) => boolean
   prksWriteNavExpandedPref?: (key: string, on: boolean) => void
-  PRKS_NAV_DISCLOSURES?: Record<string, { prefKey: string; listId?: string; show?: string; hide?: string }>
+  PRKS_NAV_DISCLOSURES?: Record<string, { prefKey: string; listId?: string }>
   __prksShellChrome?: Partial<import('./src/app-shell/chrome').ShellChromeSnapshot>
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void

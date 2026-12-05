@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import unittest
 
+from tests.english_messages import with_english
+
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
@@ -273,9 +275,9 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("exact 720px stacked uses drawer", proc.stdout)
         self.assertIn("exact 720px stacked is not side", proc.stdout)
 
-        reading = _read(os.path.join(
+        reading = with_english(_read(os.path.join(
             _PROJECT_DIR, "frontend-app", "src", "features", "settings", "SettingsReading.vue"
-        ))
+        )))
         self.assertIn("Research notes beside PDF when narrow", reading)
         self.assertNotIn("Research notes beside PDF on mobile", reading)
         self.assertNotIn("Research notes beside PDF on mobile", index)
@@ -354,7 +356,7 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertIn("prksWorkspaceOpenTabMenu", _read(
             os.path.join(_PROJECT_DIR, "frontend-app", "src", "workspace-shell", "intents.ts")
         ))
-        self.assertIn("Pane actions", header)
+        self.assertIn("Pane actions", with_english(header))
         menu = _read(os.path.join(_FRONTEND, "js", "workspace-tab-menu.js"))
         self.assertNotIn("type: 'split'", menu)
         self.assertIn("Open in split view", menu)

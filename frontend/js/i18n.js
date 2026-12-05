@@ -22,6 +22,70 @@ SOFTWARE. */
 var prksI18nRuntime = (function() {
 	// src/i18n/catalog.ts
 	var files = /* #__PURE__ */ Object.assign({
+		"./locales/en/common.json": {
+			workStatus: {
+				"notStarted": "Not Started",
+				"planned": "Planned",
+				"inProgress": "In Progress",
+				"completed": "Completed",
+				"paused": "Paused"
+			},
+			fileSize: {
+				"bytes": "{{size}} B",
+				"kilobytes": "{{size}} KB",
+				"megabytes": "{{size}} MB",
+				"gigabytes": "{{size}} GB",
+				"terabytes": "{{size}} TB",
+				"petabytes": "{{size}} PB"
+			}
+		},
+		"./locales/en/components.json": {
+			editStatus: {
+				"conflict": "Conflict",
+				"error": "Error"
+			},
+			sectionHead: { "edit": "Edit" },
+			dialog: {
+				"close": "Close",
+				"unsavedTitle": "Close without saving?",
+				"unsavedBody": "Are you sure you want to close this window without saving the changes?",
+				"cancel": "Cancel",
+				"discard": "Close without saving"
+			},
+			palette: {
+				"title": "Search or jump",
+				"placeholder": "Search or jump…"
+			},
+			scopeLine: {
+				"matching": "{{shown}} of {{total}} matching",
+				"matchingOnly": "{{count}} matching",
+				"total": "{{count}} {{label}}",
+				"unavailable": "Not available offline"
+			},
+			workCard: {
+				"untitled": "Untitled",
+				"previewOffline": "Preview not available offline",
+				"noVideoPreview": "No video preview",
+				"noPreview": "No preview",
+				"author": "Author: {{name}}",
+				"editor": "Editor: {{name}}"
+			},
+			workspace: {
+				"tabs": "Workspace tabs",
+				"resizeSplitView": "Resize split view",
+				"resizeSplitPane": "Resize split pane",
+				"mainPane": "Main pane: {{title}}",
+				"dragPane": "Drag to move or park this pane",
+				"paneActions": "Pane actions",
+				"close": "Close",
+				"closeTab": "Close {{title}}",
+				"openInSplit": "Open in split view",
+				"openTabInSplit": "Open {{title}} in split view",
+				"saveError": "Save error",
+				"saving": "Saving",
+				"drafting": "Drafting"
+			}
+		},
 		"./locales/en/editorRecovery.json": {
 			unknownTime: "Unknown time",
 			characters_one: "{{count}} character",
@@ -36,13 +100,402 @@ var prksI18nRuntime = (function() {
 			lastOpened: "Last opened: {{when}}",
 			lastOpenedUnknown: "Last opened: Unknown"
 		},
-		"./locales/en/settings.json": { language: {
-			"legend": "Language",
-			"scope": "This device",
-			"label": "Display language",
-			"systemDefault": "System default ({{language}})",
-			"help": "Dates and numbers follow the chosen language, in this browser's region for it. With System default and no translation for this browser's languages, they follow this browser's first language. Your library content is never translated."
-		} }
+		"./locales/en/settings.json": {
+			language: {
+				"legend": "Language",
+				"label": "Display language",
+				"systemDefault": "System default ({{language}})",
+				"help": "Dates and numbers follow the chosen language, in this browser's region for it. With System default and no translation for this browser's languages, they follow this browser's first language. Your library content is never translated."
+			},
+			backup: {
+				"phase": {
+					"snapshot": "Snapshotting database…",
+					"archiving": "Packing files…",
+					"archivingFiles": "Packing files… {{done}} of {{total}} files.",
+					"verifying": "Verifying backup…",
+					"verifyingFiles": "Verifying backup… {{done}} of {{total}} files.",
+					"ready": "Download starting…",
+					"cancelled": "Backup cancelled.",
+					"failed": "Backup could not be created.",
+					"preparing": "Preparing backup…"
+				},
+				"summary": {
+					"created": "Created",
+					"works": "Works",
+					"pdfs": "PDFs",
+					"persons": "Persons",
+					"annotations": "Annotations"
+				},
+				"title": "Backup",
+				"noFile": "No file selected",
+				"unavailable": "Backup API unavailable.",
+				"createHeading": "Create backup",
+				"createHint": "Create a verified backup of your PRKS library. Includes database, PDFs and managed person files. Search index and thumbnails are rebuilt automatically.",
+				"download": "Download backup",
+				"stop": "Stop backup",
+				"restoreHeading": "Restore backup",
+				"restoreHint": "Choose a PRKS backup and verify it before restoring. Before restoring, download a backup of the current library if you may want to return to it.",
+				"fileLabel": "PRKS backup file",
+				"choose": "Choose backup…",
+				"verify": "Verify backup",
+				"chooseFirst": "Choose a backup file first.",
+				"verifying": "Uploading backup… Verifying backup…",
+				"verified": "Backup verified",
+				"verifiedWithWarnings": "Backup verified. {{warnings}}",
+				"notVerified": "Backup could not be verified. Current PRKS data was not changed.",
+				"restoring": "Restoring library… Rebuilding search index…",
+				"restored": "Restore complete — reloading…",
+				"restoreFailed": "Restore failed. Current PRKS data was not changed.",
+				"summaryRow": "{{label}}: {{value}}"
+			},
+			maintenance: {
+				"textIndex": {
+					"done_one": "Done. {{count}} PDF checked.",
+					"done_other": "Done. {{count}} PDFs checked.",
+					"doneWithParts_one": "Done. {{count}} PDF checked: {{parts}}.",
+					"doneWithParts_other": "Done. {{count}} PDFs checked: {{parts}}.",
+					"rebuilt": "{{count}} rebuilt",
+					"current": "{{count}} already current",
+					"empty": "{{count}} contained no text",
+					"failed": "{{count}} failed",
+					"orphans_one": "{{count}} stale index entry was removed.",
+					"orphans_other": "{{count}} stale index entries were removed.",
+					"heading": "PDF text index",
+					"hint": "PDF text search is maintained automatically. Use a full rebuild if PDF search results seem incomplete or stale.",
+					"busy": "Rebuilding…",
+					"action": "Rebuild PDF text index",
+					"unavailable": "PDF rebuild API unavailable.",
+					"error": "Could not rebuild PDF text index."
+				},
+				"title": "Maintenance",
+				"intro": "These tools are normally unnecessary. Use them when troubleshooting search or optimizing existing PDFs.",
+				"linearize": {
+					"heading": "PDF linearization",
+					"hint": "Optimize existing library PDFs for progressive loading. Only non-linearized PDFs are processed.",
+					"busy": "Linearizing…",
+					"action": "Linearize existing PDFs",
+					"unavailable": "PDF linearization API unavailable.",
+					"error": "Could not linearize existing PDFs.",
+					"done": "Done. Processed {{processed}}, linearized {{changed}}, already linearized {{already}}, skipped {{skipped}}, failed {{failed}}."
+				}
+			},
+			"export": {
+				"bibtexSummary": "{{on}} of {{total}} fields included",
+				"title": "Export",
+				"style": {
+					"heading": "Citation style",
+					"label": "Default citation style",
+					"imported": "Imported",
+					"hint": "Used when you copy a formatted citation or bibliography. A file can use its own style instead (Edit metadata).",
+					"saveFailed": "The citation style could not be saved. Try again when PRKS is reachable."
+				},
+				"bibtex": {
+					"heading": "BibTeX / BibLaTeX export",
+					"hint": "When a toggle is on, that field is included when you copy BibTeX. Turn off to keep data in the app but omit it from export.",
+					"fields": "Fields to include in BibTeX export",
+					"saveFailed": "The BibTeX export settings could not be saved. Try again when PRKS is reachable.",
+					"readFailed": "The BibTeX export settings could not be read. Reopen Settings when PRKS is reachable.",
+					"reset": "Restore export defaults"
+				},
+				"lookup": {
+					"heading": "Metadata lookup",
+					"hint": "Look up DOI and Look up ISBN in the metadata editor and on a Processing card ask one public service, once per click. The request goes from the PRKS server, not your browser, and sends only the identifier. PRKS never looks anything up on its own.",
+					"doi": "DOI: {{name}} ({{host}})",
+					"isbn": "ISBN: {{name}} ({{host}})"
+				},
+				"imported": {
+					"hint": "Add a style PRKS does not ship from its .csl file. Find one in the {{repository}}, or make or adjust one in the {{editor}}. Dependent styles, which only point to another style, cannot be imported: import the style they name.",
+					"repository": "Zotero Style Repository",
+					"editor": "CSL visual editor",
+					"list": "Imported citation styles",
+					"delete": "Delete",
+					"deleteNamed": "Delete {{name}}",
+					"deleting": "Deleting…",
+					"fileLabel": "Citation style file",
+					"import": "Import .csl style…",
+					"importing": "Importing…",
+					"unreachable": "PRKS could not be reached. Try again when it is.",
+					"listFailed": "The imported styles could not be listed. Try again when PRKS is reachable.",
+					"tooLarge": "The style file is larger than 1 MB.",
+					"notUtf8": "The style file is not UTF-8 text. Save it as UTF-8 and import it again.",
+					"done": "Imported “{{title}}”. Choose it above to use it.",
+					"confirmTitle": "Delete citation style?",
+					"confirmMessage": "“{{title}}” is removed from this library. Files that use it, and the library default if it is this style, are cited in the default style instead.",
+					"confirmLabel": "Delete style"
+				}
+			},
+			storage: {
+				"source": {
+					"cli": "Set on the command line",
+					"env": "Set by the environment",
+					"configFile": "Set in the bootstrap file",
+					"default": "Default location",
+					"host": "Set on the host"
+				},
+				"network": {
+					"local": "Local disk",
+					"network": "Network filesystem",
+					"uncertain": "FUSE filesystem; PRKS cannot tell whether it is local",
+					"unknown": "Not known on this platform"
+				},
+				"normalization": {
+					"preserved": "Kept as written",
+					"insensitive": "Kept as written; either Unicode form finds a file",
+					"normalized": "Rewritten by the filesystem"
+				},
+				"notMeasured": "Not measured",
+				"databasePort": "port {{port}}",
+				"row": {
+					"referenced": "Files the Library names",
+					"missing": "Missing from the folder",
+					"pendingCleanup": "Waiting for cleanup",
+					"orphans": "Unused files waiting for cleanup",
+					"held": "Kept by a restore",
+					"fileCounts": "File counts",
+					"couldNotRead": "Could not be read",
+					"storageId": "Storage ID",
+					"markerUnreadable": "Marker unreadable",
+					"layoutVersion": "Layout version",
+					"unknown": "Unknown",
+					"storageMove": "Storage move",
+					"none": "None",
+					"filesystem": "Filesystem",
+					"disk": "Disk",
+					"caseNames": "Upper and lower case names",
+					"differentFiles": "Different files",
+					"sameFile": "Same file",
+					"unicodeNames": "Unicode names",
+					"directorySync": "Directory sync",
+					"supported": "Supported",
+					"notSupported": "Not supported"
+				},
+				"title": "Storage",
+				"heading": "Library storage",
+				"intro": "A Library has two halves: its files, in a folder on the computer that runs PRKS, and its database. The two are paired, so the folder cannot be changed in the browser or while PRKS runs.",
+				"loading": "Loading the storage status…",
+				"libraryFiles": "Library files",
+				"configuredAs": "Configured as {{path}}",
+				"libraryDatabase": "Library database",
+				"managedByDeployment": "Managed by your deployment",
+				"missingFiles_one": "{{count}} file the Library names is missing from the folder. Restore them from a backup.",
+				"missingFiles_other": "{{count}} files the Library names are missing from the folder. Restore them from a backup.",
+				"networkWarning": "This folder is on a network filesystem, where PRKS's file locks are not reliable. Move the Library to a local disk.",
+				"tryAgain": "Try again",
+				"checkAgain": "Check again",
+				"filesHeading": "Files",
+				"folderHeading": "Folder",
+				"moveHint": "To keep the Library in another folder, set up a new installation that uses it and restore a Library backup into it.",
+				"freeUnknown": "Free space unknown",
+				"free": "{{free}} free",
+				"freeOfTotal": "{{free}} free of {{total}}",
+				"database": "PostgreSQL",
+				"databaseAt": "PostgreSQL · {{where}}"
+			},
+			reading: {
+				"title": "Reading & layout",
+				"storedHere": "Stored on this device.",
+				"forceMobile": "Force mobile layout",
+				"forceMobileHint": "Drawer navigation and details overlay, even on wide screens.",
+				"notesBeside": "Research notes beside PDF when narrow",
+				"notesBesideHint": "On narrow stacked containers, notes expand as a drawer by default. Enable this to keep a side-by-side sidecar instead (also applies with {{setting}}). Split-view tiles always use a drawer.",
+				"rememberPage": "Remember PDF page per file",
+				"rememberPageHint": "Last viewed page per file is kept in this browser."
+			},
+			category: {
+				"general": "General",
+				"reading": "Reading & layout",
+				"export": "Export",
+				"backup": "Backup",
+				"storage": "Storage",
+				"maintenance": "Maintenance",
+				"diagnostics": "Diagnostics",
+				"deployment": "Deployment"
+			},
+			restore: {
+				"dialogTitle": "Replace library?",
+				"replaces": "Restoring will replace the current PRKS library with the contents of this backup.",
+				"backupFirst": "Before restoring, download a backup of the current library if you may want to return to it.",
+				"typeToConfirm": "Type {{word}} to confirm",
+				"submit": "Restore this backup"
+			},
+			scope: {
+				"thisDevice": "This device",
+				"libraryWide": "Library-wide",
+				"installation": "Whole installation"
+			},
+			general: {
+				"title": "General",
+				"appearance": "Appearance",
+				"chooseTheme": "Choose app theme",
+				"theme": {
+					"system": "System",
+					"systemTitle": "System default",
+					"systemAria": "System default theme",
+					"light": "Light",
+					"lightTitle": "Light theme",
+					"dark": "Dark",
+					"darkTitle": "Dark theme"
+				},
+				"author": {
+					"heading": "Annotation author",
+					"label": "Name shown on new PDF annotations",
+					"hint": "Leave empty to use “You”. Stored with your library so every device using this PRKS server sees the same name. Applies to viewers opened after you change this."
+				},
+				"help": {
+					"heading": "Help",
+					"hints": "Show help hints (? buttons)"
+				}
+			},
+			diagnostics: {
+				"title": "Diagnostics",
+				"offline": {
+					"confirmTitle": "Clear offline cache?",
+					"confirmMessage": "This removes pages and PDFs cached on this device for offline use. It never changes anything stored on the PRKS server.",
+					"clear": "Clear offline cache",
+					"confirmFallback": "Clear offline cache stored on this device?",
+					"cleared": "Offline cache cleared.",
+					"clearFailed": "Could not clear offline cache.",
+					"heading": "Offline cache",
+					"hint": "Read-only convenience copies of previously opened files and PDFs, kept on this device only. PRKS's own database and files are never affected by anything here.",
+					"loading": "Loading offline cache status…",
+					"refresh": "Refresh",
+					"clearing": "Clearing…"
+				},
+				"perf": {
+					"heading": "Performance diagnostics",
+					"hint": "Runtime-only measurements from this PRKS process. No research content, search terms or file names are recorded. Measurements reset when PRKS restarts."
+				},
+				"recovery": {
+					"heading": "Editor recovery drafts",
+					"hint": "Unsaved Research Notes and Reminders text this browser kept in case a tab closed or crashed. These are recovery copies, not changes waiting to sync, and nothing here changes the server. Clearing the offline cache keeps them; clearing this browser's site data removes them."
+				},
+				"about": {
+					"heading": "About PRKS",
+					"copyright": "Copyright © 2026 Nikola Perović and other PRKS contributors. Each author retains copyright in their contributions; third-party works retain their respective copyrights.",
+					"license": "PRKS-authored code and documentation are free software licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only). You may copy, modify, and redistribute that covered material under its terms. Third-party components retain their own licenses; no warranty is provided.",
+					"source": "Upstream source code",
+					"licenseText": "License text",
+					"thirdParty": "Third-party notices"
+				}
+			},
+			deployment: {
+				"title": "Deployment",
+				"heading": "How this PRKS runs",
+				"hint": "Whoever runs PRKS sets these on the computer or container that runs it: in its environment, the Compose {{envFile}} file or a secret file. PRKS reads them once at start, so a change needs a restart, and nothing here can be changed in the browser. Secrets and paths on that computer show only that they are set.",
+				"checkHint": "To check a change before restarting, run {{command}} there.",
+				"loading": "Loading deployment settings…",
+				"allDefault": "Every setting has its default.",
+				"someSet_one": "{{count}} of {{total}} settings is set; the rest have their defaults.",
+				"someSet_other": "{{count}} of {{total}} settings are set; the rest have their defaults.",
+				"source": {
+					"default": "Default",
+					"environment": "Set",
+					"other": "Set by {{source}}"
+				},
+				"tryAgain": "Try again",
+				"apiHeading": "API reference",
+				"apiHint": "Every PRKS HTTP route, with its parameters, request bodies and replies. Only the Library owner can open it.",
+				"apiLink": "Open the API reference"
+			}
+		},
+		"./locales/en/shell.json": {
+			documentTitle: "PRKS - Personal Research Knowledge System",
+			setupTitle: "Set up PRKS",
+			brand: {
+				"tagline": "Personal Research",
+				"taglineSecond": "Knowledge System",
+				"home": "Home, Folder Library"
+			},
+			nav: {
+				"library": "Library",
+				"organize": "Organize",
+				"folders": "Folders",
+				"recent": "Recent",
+				"savedViews": "Saved Views",
+				"fileTypes": "File Types",
+				"playlists": "Playlists",
+				"people": "People",
+				"groups": "Groups",
+				"research": "Research",
+				"concepts": "Concepts",
+				"positions": "Positions",
+				"arguments": "Arguments & Stances",
+				"graph": "Graph",
+				"tags": "Tags",
+				"publishers": "Publishers",
+				"progress": "Progress",
+				"processing": "Files for Processing",
+				"processingCount_one": "{{count}} file for processing",
+				"processingCount_other": "{{count}} files for processing",
+				"showPeople": "Show People shortcuts",
+				"hidePeople": "Hide People shortcuts",
+				"expand": "Expand navigation",
+				"collapse": "Collapse navigation",
+				"settings": "Settings",
+				"roleShortcut": {
+					"author": "Authors",
+					"editor": "Editors",
+					"reviewer": "Reviewers",
+					"translator": "Translators",
+					"introduction": "Introduction writers",
+					"foreword": "Foreword writers",
+					"afterword": "Afterword writers"
+				}
+			},
+			ribbon: {
+				"openNavigation": "Open navigation",
+				"menu": "Menu",
+				"quickActions": "Quick actions",
+				"searchOrJump": "Search or jump…",
+				"searchOrJumpTitle": "Search or jump",
+				"searchOrJumpLabel": "Search or jump {{shortcut}}",
+				"newFile": "New File",
+				"more": "More",
+				"moreCreate": "More create actions",
+				"create": "Create",
+				"offline": "Offline",
+				"reconnecting": "Reconnecting…",
+				"queuedChanges": "Queued changes",
+				"openDiagnostics": "Open Settings → Diagnostics",
+				"changesQueued_one": "{{count}} change queued",
+				"changesQueued_other": "{{count}} changes queued",
+				"changesNeedAttention_one": "{{count}} change needs attention",
+				"changesNeedAttention_other": "{{count}} changes need attention",
+				"openDetails": "Open details panel",
+				"details": "Details",
+				"paletteShortcutMac": "⌘ K",
+				"paletteShortcut": "Ctrl K"
+			},
+			create: {
+				"newFile": "New File",
+				"newFolder": "New Folder",
+				"newPerson": "New Person",
+				"newGroup": "New Group",
+				"newAuthor": "New Author",
+				"linkPersonToWork": "Link Person to Work",
+				"chooserTitle": "Create New Entity"
+			},
+			tabs: {
+				"savedWorkspaces": "Saved workspaces",
+				"overview": "Workspace overview",
+				"moreTabs": "More tabs",
+				"openSplit": "Open split view",
+				"openSplitTitle": "Open a page beside the Main tab",
+				"split": "Split",
+				"newTab": "Open a new tab",
+				"showSplit": "Show split",
+				"showSplitView": "Show split view",
+				"hideSplit": "Hide split",
+				"hideSplitView": "Hide split view",
+				"splitUnavailable": "Split unavailable at this width"
+			},
+			panel: {
+				"closeDetails": "Close details",
+				"details": "Details"
+			},
+			settingsTitle: "Settings",
+			close: "Close"
+		}
 	});
 	/** Catalog trees by locale code; each tree's top-level keys are its surface file names. */
 	function bundledCatalogs() {
@@ -2357,7 +2810,7 @@ var prksI18nRuntime = (function() {
 	function pseudoLocalize(message) {
 		const parts = message.split(PLACEHOLDER).map((part) => PLACEHOLDER.test(part) ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch));
 		const letters = message.replace(/\{\{[^}]+\}\}/g, "").replace(/[^A-Za-z]/g, "").length;
-		const padding = "~".repeat(Math.ceil(letters * .4));
+		const padding = ("~".repeat(Math.ceil(letters * .4)).match(/~{1,8}/g) ?? []).join(" ");
 		return `⟦${parts.join("")}${padding ? ` ${padding}` : ""}⟧`;
 	}
 	/** A catalog tree with every message pseudo-localized. */

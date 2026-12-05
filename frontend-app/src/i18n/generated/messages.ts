@@ -2,6 +2,50 @@
 
 /** Every message key and the parameters it takes. `never` means no parameters. */
 export interface MessageParams {
+  'common.fileSize.bytes': { size: string | number }
+  'common.fileSize.gigabytes': { size: string | number }
+  'common.fileSize.kilobytes': { size: string | number }
+  'common.fileSize.megabytes': { size: string | number }
+  'common.fileSize.petabytes': { size: string | number }
+  'common.fileSize.terabytes': { size: string | number }
+  'common.workStatus.completed': never
+  'common.workStatus.inProgress': never
+  'common.workStatus.notStarted': never
+  'common.workStatus.paused': never
+  'common.workStatus.planned': never
+  'components.dialog.cancel': never
+  'components.dialog.close': never
+  'components.dialog.discard': never
+  'components.dialog.unsavedBody': never
+  'components.dialog.unsavedTitle': never
+  'components.editStatus.conflict': never
+  'components.editStatus.error': never
+  'components.palette.placeholder': never
+  'components.palette.title': never
+  'components.scopeLine.matching': { shown: string | number; total: string | number }
+  'components.scopeLine.matchingOnly': { count: string | number }
+  'components.scopeLine.total': { count: string | number; label: string | number }
+  'components.scopeLine.unavailable': never
+  'components.sectionHead.edit': never
+  'components.workCard.author': { name: string | number }
+  'components.workCard.editor': { name: string | number }
+  'components.workCard.noPreview': never
+  'components.workCard.noVideoPreview': never
+  'components.workCard.previewOffline': never
+  'components.workCard.untitled': never
+  'components.workspace.close': never
+  'components.workspace.closeTab': { title: string | number }
+  'components.workspace.drafting': never
+  'components.workspace.dragPane': never
+  'components.workspace.mainPane': { title: string | number }
+  'components.workspace.openInSplit': never
+  'components.workspace.openTabInSplit': { title: string | number }
+  'components.workspace.paneActions': never
+  'components.workspace.resizeSplitPane': never
+  'components.workspace.resizeSplitView': never
+  'components.workspace.saveError': never
+  'components.workspace.saving': never
+  'components.workspace.tabs': never
   'editorRecovery.characters': { count: number }
   'editorRecovery.previewTruncated': { limit: string | number }
   'editorRecovery.queuedChanges': { count: number }
@@ -9,9 +53,310 @@ export interface MessageParams {
   'editorRecovery.unknownTime': never
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never
+  'settings.backup.choose': never
+  'settings.backup.chooseFirst': never
+  'settings.backup.createHeading': never
+  'settings.backup.createHint': never
+  'settings.backup.download': never
+  'settings.backup.fileLabel': never
+  'settings.backup.noFile': never
+  'settings.backup.notVerified': never
+  'settings.backup.phase.archiving': never
+  'settings.backup.phase.archivingFiles': { done: string | number; total: string | number }
+  'settings.backup.phase.cancelled': never
+  'settings.backup.phase.failed': never
+  'settings.backup.phase.preparing': never
+  'settings.backup.phase.ready': never
+  'settings.backup.phase.snapshot': never
+  'settings.backup.phase.verifying': never
+  'settings.backup.phase.verifyingFiles': { done: string | number; total: string | number }
+  'settings.backup.restoreFailed': never
+  'settings.backup.restoreHeading': never
+  'settings.backup.restoreHint': never
+  'settings.backup.restored': never
+  'settings.backup.restoring': never
+  'settings.backup.stop': never
+  'settings.backup.summary.annotations': never
+  'settings.backup.summary.created': never
+  'settings.backup.summary.pdfs': never
+  'settings.backup.summary.persons': never
+  'settings.backup.summary.works': never
+  'settings.backup.summaryRow': { label: string | number; value: string | number }
+  'settings.backup.title': never
+  'settings.backup.unavailable': never
+  'settings.backup.verified': never
+  'settings.backup.verifiedWithWarnings': { warnings: string | number }
+  'settings.backup.verify': never
+  'settings.backup.verifying': never
+  'settings.category.backup': never
+  'settings.category.deployment': never
+  'settings.category.diagnostics': never
+  'settings.category.export': never
+  'settings.category.general': never
+  'settings.category.maintenance': never
+  'settings.category.reading': never
+  'settings.category.storage': never
+  'settings.deployment.allDefault': never
+  'settings.deployment.apiHeading': never
+  'settings.deployment.apiHint': never
+  'settings.deployment.apiLink': never
+  'settings.deployment.checkHint': { command: string | number }
+  'settings.deployment.heading': never
+  'settings.deployment.hint': { envFile: string | number }
+  'settings.deployment.loading': never
+  'settings.deployment.someSet': { count: number; total: string | number }
+  'settings.deployment.source.default': never
+  'settings.deployment.source.environment': never
+  'settings.deployment.source.other': { source: string | number }
+  'settings.deployment.title': never
+  'settings.deployment.tryAgain': never
+  'settings.diagnostics.about.copyright': never
+  'settings.diagnostics.about.heading': never
+  'settings.diagnostics.about.license': never
+  'settings.diagnostics.about.licenseText': never
+  'settings.diagnostics.about.source': never
+  'settings.diagnostics.about.thirdParty': never
+  'settings.diagnostics.offline.clear': never
+  'settings.diagnostics.offline.clearFailed': never
+  'settings.diagnostics.offline.cleared': never
+  'settings.diagnostics.offline.clearing': never
+  'settings.diagnostics.offline.confirmFallback': never
+  'settings.diagnostics.offline.confirmMessage': never
+  'settings.diagnostics.offline.confirmTitle': never
+  'settings.diagnostics.offline.heading': never
+  'settings.diagnostics.offline.hint': never
+  'settings.diagnostics.offline.loading': never
+  'settings.diagnostics.offline.refresh': never
+  'settings.diagnostics.perf.heading': never
+  'settings.diagnostics.perf.hint': never
+  'settings.diagnostics.recovery.heading': never
+  'settings.diagnostics.recovery.hint': never
+  'settings.diagnostics.title': never
+  'settings.export.bibtex.fields': never
+  'settings.export.bibtex.heading': never
+  'settings.export.bibtex.hint': never
+  'settings.export.bibtex.readFailed': never
+  'settings.export.bibtex.reset': never
+  'settings.export.bibtex.saveFailed': never
+  'settings.export.bibtexSummary': { on: string | number; total: string | number }
+  'settings.export.imported.confirmLabel': never
+  'settings.export.imported.confirmMessage': { title: string | number }
+  'settings.export.imported.confirmTitle': never
+  'settings.export.imported.delete': never
+  'settings.export.imported.deleteNamed': { name: string | number }
+  'settings.export.imported.deleting': never
+  'settings.export.imported.done': { title: string | number }
+  'settings.export.imported.editor': never
+  'settings.export.imported.fileLabel': never
+  'settings.export.imported.hint': { editor: string | number; repository: string | number }
+  'settings.export.imported.import': never
+  'settings.export.imported.importing': never
+  'settings.export.imported.list': never
+  'settings.export.imported.listFailed': never
+  'settings.export.imported.notUtf8': never
+  'settings.export.imported.repository': never
+  'settings.export.imported.tooLarge': never
+  'settings.export.imported.unreachable': never
+  'settings.export.lookup.doi': { host: string | number; name: string | number }
+  'settings.export.lookup.heading': never
+  'settings.export.lookup.hint': never
+  'settings.export.lookup.isbn': { host: string | number; name: string | number }
+  'settings.export.style.heading': never
+  'settings.export.style.hint': never
+  'settings.export.style.imported': never
+  'settings.export.style.label': never
+  'settings.export.style.saveFailed': never
+  'settings.export.title': never
+  'settings.general.appearance': never
+  'settings.general.author.heading': never
+  'settings.general.author.hint': never
+  'settings.general.author.label': never
+  'settings.general.chooseTheme': never
+  'settings.general.help.heading': never
+  'settings.general.help.hints': never
+  'settings.general.theme.dark': never
+  'settings.general.theme.darkTitle': never
+  'settings.general.theme.light': never
+  'settings.general.theme.lightTitle': never
+  'settings.general.theme.system': never
+  'settings.general.theme.systemAria': never
+  'settings.general.theme.systemTitle': never
+  'settings.general.title': never
   'settings.language.help': never
   'settings.language.label': never
   'settings.language.legend': never
-  'settings.language.scope': never
   'settings.language.systemDefault': { language: string | number }
+  'settings.maintenance.intro': never
+  'settings.maintenance.linearize.action': never
+  'settings.maintenance.linearize.busy': never
+  'settings.maintenance.linearize.done': { already: string | number; changed: string | number; failed: string | number; processed: string | number; skipped: string | number }
+  'settings.maintenance.linearize.error': never
+  'settings.maintenance.linearize.heading': never
+  'settings.maintenance.linearize.hint': never
+  'settings.maintenance.linearize.unavailable': never
+  'settings.maintenance.textIndex.action': never
+  'settings.maintenance.textIndex.busy': never
+  'settings.maintenance.textIndex.current': { count: string | number }
+  'settings.maintenance.textIndex.done': { count: number }
+  'settings.maintenance.textIndex.doneWithParts': { count: number; parts: string | number }
+  'settings.maintenance.textIndex.empty': { count: string | number }
+  'settings.maintenance.textIndex.error': never
+  'settings.maintenance.textIndex.failed': { count: string | number }
+  'settings.maintenance.textIndex.heading': never
+  'settings.maintenance.textIndex.hint': never
+  'settings.maintenance.textIndex.orphans': { count: number }
+  'settings.maintenance.textIndex.rebuilt': { count: string | number }
+  'settings.maintenance.textIndex.unavailable': never
+  'settings.maintenance.title': never
+  'settings.reading.forceMobile': never
+  'settings.reading.forceMobileHint': never
+  'settings.reading.notesBeside': never
+  'settings.reading.notesBesideHint': { setting: string | number }
+  'settings.reading.rememberPage': never
+  'settings.reading.rememberPageHint': never
+  'settings.reading.storedHere': never
+  'settings.reading.title': never
+  'settings.restore.backupFirst': never
+  'settings.restore.dialogTitle': never
+  'settings.restore.replaces': never
+  'settings.restore.submit': never
+  'settings.restore.typeToConfirm': { word: string | number }
+  'settings.scope.installation': never
+  'settings.scope.libraryWide': never
+  'settings.scope.thisDevice': never
+  'settings.storage.checkAgain': never
+  'settings.storage.configuredAs': { path: string | number }
+  'settings.storage.database': never
+  'settings.storage.databaseAt': { where: string | number }
+  'settings.storage.databasePort': { port: string | number }
+  'settings.storage.filesHeading': never
+  'settings.storage.folderHeading': never
+  'settings.storage.free': { free: string | number }
+  'settings.storage.freeOfTotal': { free: string | number; total: string | number }
+  'settings.storage.freeUnknown': never
+  'settings.storage.heading': never
+  'settings.storage.intro': never
+  'settings.storage.libraryDatabase': never
+  'settings.storage.libraryFiles': never
+  'settings.storage.loading': never
+  'settings.storage.managedByDeployment': never
+  'settings.storage.missingFiles': { count: number }
+  'settings.storage.moveHint': never
+  'settings.storage.network.local': never
+  'settings.storage.network.network': never
+  'settings.storage.network.uncertain': never
+  'settings.storage.network.unknown': never
+  'settings.storage.networkWarning': never
+  'settings.storage.normalization.insensitive': never
+  'settings.storage.normalization.normalized': never
+  'settings.storage.normalization.preserved': never
+  'settings.storage.notMeasured': never
+  'settings.storage.row.caseNames': never
+  'settings.storage.row.couldNotRead': never
+  'settings.storage.row.differentFiles': never
+  'settings.storage.row.directorySync': never
+  'settings.storage.row.disk': never
+  'settings.storage.row.fileCounts': never
+  'settings.storage.row.filesystem': never
+  'settings.storage.row.held': never
+  'settings.storage.row.layoutVersion': never
+  'settings.storage.row.markerUnreadable': never
+  'settings.storage.row.missing': never
+  'settings.storage.row.none': never
+  'settings.storage.row.notSupported': never
+  'settings.storage.row.orphans': never
+  'settings.storage.row.pendingCleanup': never
+  'settings.storage.row.referenced': never
+  'settings.storage.row.sameFile': never
+  'settings.storage.row.storageId': never
+  'settings.storage.row.storageMove': never
+  'settings.storage.row.supported': never
+  'settings.storage.row.unicodeNames': never
+  'settings.storage.row.unknown': never
+  'settings.storage.source.cli': never
+  'settings.storage.source.configFile': never
+  'settings.storage.source.default': never
+  'settings.storage.source.env': never
+  'settings.storage.source.host': never
+  'settings.storage.title': never
+  'settings.storage.tryAgain': never
+  'shell.brand.home': never
+  'shell.brand.tagline': never
+  'shell.brand.taglineSecond': never
+  'shell.close': never
+  'shell.create.chooserTitle': never
+  'shell.create.linkPersonToWork': never
+  'shell.create.newAuthor': never
+  'shell.create.newFile': never
+  'shell.create.newFolder': never
+  'shell.create.newGroup': never
+  'shell.create.newPerson': never
+  'shell.documentTitle': never
+  'shell.nav.arguments': never
+  'shell.nav.collapse': never
+  'shell.nav.concepts': never
+  'shell.nav.expand': never
+  'shell.nav.fileTypes': never
+  'shell.nav.folders': never
+  'shell.nav.graph': never
+  'shell.nav.groups': never
+  'shell.nav.hidePeople': never
+  'shell.nav.library': never
+  'shell.nav.organize': never
+  'shell.nav.people': never
+  'shell.nav.playlists': never
+  'shell.nav.positions': never
+  'shell.nav.processing': never
+  'shell.nav.processingCount': { count: number }
+  'shell.nav.progress': never
+  'shell.nav.publishers': never
+  'shell.nav.recent': never
+  'shell.nav.research': never
+  'shell.nav.roleShortcut.afterword': never
+  'shell.nav.roleShortcut.author': never
+  'shell.nav.roleShortcut.editor': never
+  'shell.nav.roleShortcut.foreword': never
+  'shell.nav.roleShortcut.introduction': never
+  'shell.nav.roleShortcut.reviewer': never
+  'shell.nav.roleShortcut.translator': never
+  'shell.nav.savedViews': never
+  'shell.nav.settings': never
+  'shell.nav.showPeople': never
+  'shell.nav.tags': never
+  'shell.panel.closeDetails': never
+  'shell.panel.details': never
+  'shell.ribbon.changesNeedAttention': { count: number }
+  'shell.ribbon.changesQueued': { count: number }
+  'shell.ribbon.create': never
+  'shell.ribbon.details': never
+  'shell.ribbon.menu': never
+  'shell.ribbon.more': never
+  'shell.ribbon.moreCreate': never
+  'shell.ribbon.newFile': never
+  'shell.ribbon.offline': never
+  'shell.ribbon.openDetails': never
+  'shell.ribbon.openDiagnostics': never
+  'shell.ribbon.openNavigation': never
+  'shell.ribbon.paletteShortcut': never
+  'shell.ribbon.paletteShortcutMac': never
+  'shell.ribbon.queuedChanges': never
+  'shell.ribbon.quickActions': never
+  'shell.ribbon.reconnecting': never
+  'shell.ribbon.searchOrJump': never
+  'shell.ribbon.searchOrJumpLabel': { shortcut: string | number }
+  'shell.ribbon.searchOrJumpTitle': never
+  'shell.settingsTitle': never
+  'shell.setupTitle': never
+  'shell.tabs.hideSplit': never
+  'shell.tabs.hideSplitView': never
+  'shell.tabs.moreTabs': never
+  'shell.tabs.newTab': never
+  'shell.tabs.openSplit': never
+  'shell.tabs.openSplitTitle': never
+  'shell.tabs.overview': never
+  'shell.tabs.savedWorkspaces': never
+  'shell.tabs.showSplit': never
+  'shell.tabs.showSplitView': never
+  'shell.tabs.split': never
+  'shell.tabs.splitUnavailable': never
 }

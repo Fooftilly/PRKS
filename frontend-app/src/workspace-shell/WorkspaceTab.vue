@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
+import { t } from '../i18n'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import { workspaceIntentsKey } from './intents'
 import { vOwnedClass } from './owned-class'
@@ -75,9 +76,9 @@ function onContextMenu(event: MouseEvent): void {
 }
 
 const statusLabel = computed(() => {
-  if (status.value === 'error') return 'Save error'
-  if (status.value === 'saving') return 'Saving'
-  if (status.value === 'drafting') return 'Drafting'
+  if (status.value === 'error') return t('components.workspace.saveError')
+  if (status.value === 'saving') return t('components.workspace.saving')
+  if (status.value === 'drafting') return t('components.workspace.drafting')
   return ''
 })
 </script>
@@ -116,8 +117,8 @@ const statusLabel = computed(() => {
       v-if="supportsTile"
       type="button"
       class="prks-workspace-tab__split"
-      :aria-label="'Open ' + tab.title + ' in split view'"
-      title="Open in split view"
+      :aria-label="t('components.workspace.openTabInSplit', { title: tab.title })"
+      :title="t('components.workspace.openInSplit')"
       :tabindex="flags.isMain ? 0 : -1"
       @click="tile"
     >
@@ -133,8 +134,8 @@ const statusLabel = computed(() => {
     <button
       type="button"
       class="prks-workspace-tab__close"
-      title="Close"
-      :aria-label="'Close ' + tab.title"
+      :title="t('components.workspace.close')"
+      :aria-label="t('components.workspace.closeTab', { title: tab.title })"
       :tabindex="flags.isMain ? 0 : -1"
       @click="close"
     >

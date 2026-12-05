@@ -4,6 +4,7 @@ import RefusedChangesNotice from '../features/refused-changes/RefusedChangesNoti
 import WorkspacePaneHeader from './WorkspacePaneHeader.vue'
 import { vOwnedClass } from './owned-class'
 import { workspaceProjectionKey } from './projection'
+import { t } from '../i18n'
 
 const props = defineProps<{
   tabId: string
@@ -20,7 +21,7 @@ const isFocused = computed(() => projectionRef?.value?.state.focusedTabId === pr
 const visualTiled = computed(() => !!projectionRef?.value?.visualTiled)
 const tab = computed(() => projectionRef?.value?.state.tabs.find((item) => item.id === props.tabId))
 const title = computed(() => tab.value?.title || 'Page')
-const mainLabel = computed(() => (visualTiled.value && isMain.value ? 'Main pane: ' + title.value : undefined))
+const mainLabel = computed(() => (visualTiled.value && isMain.value ? t('components.workspace.mainPane', { title: title.value }) : undefined))
 
 const owned = computed(() => ({
   'prks-tile--main': isMain.value,
