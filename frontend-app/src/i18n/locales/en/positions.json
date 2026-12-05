@@ -1,0 +1,25 @@
+{
+  "index": {
+    "unavailable": "Positions not available offline",
+    "title": "Positions",
+    "new": "New Position",
+    "search": "Search positions…",
+    "empty": "No Positions yet.",
+    "noMatch": "No Positions match “{{query}}”."
+  },
+  "detail": {
+    "unavailable": "Position not available offline",
+    "notFound": "Position not found.",
+    "back": "Back to Positions",
+    "description": "Description",
+    "noDescription": "No description yet.",
+    "arguments": "Arguments & Stances",
+    "targeting_one": "{{count}} targeting Argument/Stance",
+    "targeting_other": "{{count}} targeting Arguments/Stances",
+    "noArguments": "No Arguments or Stances target this Position yet."
+  },
+  "dialog": {
+    "couldNotCreate": "Could not create Position",
+    "couldNotCreateFallback": "Could not create Position."
+  }
+}

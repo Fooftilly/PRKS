@@ -248,7 +248,7 @@ watch(
             </template>
             <template v-else>
               <PrksButton id="prks-arg-view-graph" @click="onViewGraph">
-                {{ t('arguments.detail.viewGraph') }}
+                {{ t('common.action.viewGraph') }}
               </PrksButton>
               <PrksButton
                 id="prks-arg-edit"

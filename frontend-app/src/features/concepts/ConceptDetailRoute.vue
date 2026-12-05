@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -25,14 +26,12 @@ const ready = computed(() => availability.value === 'ready' && !!concept.value)
 
 const aliasSub = computed(() => {
   const n = concept.value?.aliases.length || 0
-  if (!n) return ''
-  return `${n} ${n === 1 ? 'alias' : 'aliases'}`
+  return n ? t('concepts.detail.aliasCount', { count: n }) : ''
 })
 
 const parentSub = computed(() => {
   const n = concept.value?.parents.length || 0
-  if (!n) return ''
-  return `${n} ${n === 1 ? 'parent' : 'parents'}`
+  return n ? t('concepts.detail.parentCount', { count: n }) : ''
 })
 
 const mentionCount = computed(() => Number(concept.value?.mention_count) || 0)
@@ -42,10 +41,8 @@ const summaryParts = computed(() => {
   if (!c) return []
   const parentCount = c.parents.length
   return [
-    parentCount ? `${parentCount} ${parentCount === 1 ? 'parent' : 'parents'}` : null,
-    mentionCount.value > 0
-      ? `${mentionCount.value} ${mentionCount.value === 1 ? 'note mention' : 'note mentions'}`
-      : null,
+    parentCount ? t('concepts.detail.parentCount', { count: parentCount }) : null,
+    mentionCount.value > 0 ? t('concepts.row.mentions', { count: mentionCount.value }) : null,
   ]
 })
 
@@ -87,38 +84,38 @@ watch(
   <div ref="rootEl" data-prks-concept-detail-view>
     <template v-if="availability === 'unavailable'">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Concept not available offline</h2>
+        <h2 class="prks-page-title">{{ t('concepts.detail.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This item is not available offline.
+        {{ t('common.offline.itemUnavailable') }}
       </PrksInlineMessage>
     </template>
     <template v-else-if="availability === 'not-found' || !concept">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Concept not found.</h2>
+        <h2 class="prks-page-title">{{ t('concepts.detail.notFound') }}</h2>
       </div>
       <p class="meta-row">
-        <PrksLinkButton href="#/concepts">Back to Concepts</PrksLinkButton>
+        <PrksLinkButton href="#/concepts">{{ t('concepts.detail.back') }}</PrksLinkButton>
       </p>
     </template>
     <template v-else-if="ready && concept">
       <div class="prks-page-header page-header">
         <div class="page-header__title-row">
           <div>
-            <p class="saved-view-detail__kicker">Concept</p>
-            <h2 class="prks-page-title">{{ concept.name || 'Concept' }}</h2>
+            <p class="saved-view-detail__kicker">{{ t('common.kind.concept') }}</p>
+            <h2 class="prks-page-title">{{ concept.name || t('common.kind.concept') }}</h2>
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
             <PrksButton id="prks-concept-view-graph" @click="onViewGraph">
-              View in graph
+              {{ t('common.action.viewGraph') }}
             </PrksButton>
             <PrksButton
               id="prks-concept-rename"
               :data-prks-role="MUTATION_ROLE"
               @click="onRename"
             >
-              Rename
+              {{ t('common.action.rename') }}
             </PrksButton>
             <PrksButton
               id="prks-concept-delete"
@@ -127,7 +124,7 @@ watch(
               :data-prks-role="MUTATION_ROLE"
               @click="onDelete"
             >
-              Delete
+              {{ t('common.action.delete') }}
             </PrksButton>
           </div>
         </div>
@@ -135,10 +132,10 @@ watch(
       <div class="research-entity">
         <section class="research-entity__section" aria-labelledby="prks-concept-def-h">
           <PrksResearchSectionHead
-            title="Definition"
+            :title="t('concepts.detail.definition')"
             heading-id="prks-concept-def-h"
             action-id="prks-concept-edit-def"
-            action-label="Edit"
+            :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
             @action="concept && intents?.editDefinition(concept)"
           />
@@ -147,10 +144,10 @@ watch(
 
         <section class="research-entity__section" aria-labelledby="prks-concept-aliases-h">
           <PrksResearchSectionHead
-            title="Search keys / aliases"
+            :title="t('concepts.detail.aliases')"
             heading-id="prks-concept-aliases-h"
             action-id="prks-concept-edit-aliases"
-            action-label="Edit"
+            :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
             :sub="aliasSub || undefined"
             @action="concept && intents?.editAliases(concept)"
@@ -162,15 +159,15 @@ watch(
               class="tag research-entity__alias-chip"
             >{{ alias }}</span>
           </div>
-          <p v-else class="meta-row">No aliases.</p>
+          <p v-else class="meta-row">{{ t('concepts.detail.noAliases') }}</p>
         </section>
 
         <section class="research-entity__section" aria-labelledby="prks-concept-parents-h">
           <PrksResearchSectionHead
-            title="Parent concepts"
+            :title="t('concepts.detail.parents')"
             heading-id="prks-concept-parents-h"
             action-id="prks-concept-edit-parents"
-            action-label="Edit"
+            :action-label="t('common.action.edit')"
             :action-role="MUTATION_ROLE"
             :sub="parentSub || undefined"
             @action="concept && intents?.editParents(concept)"
@@ -181,29 +178,29 @@ watch(
               :key="row.id"
               :href="`#/concepts/${encodeURIComponent(row.id)}`"
               :title="row.name || row.id"
-              kind="Concept"
+              :kind="t('common.kind.concept')"
             />
           </div>
-          <p v-else class="meta-row">Top-level concept.</p>
+          <p v-else class="meta-row">{{ t('concepts.detail.topLevel') }}</p>
         </section>
 
         <section class="research-entity__section" aria-labelledby="prks-concept-children-h">
-          <PrksResearchSectionHead title="Subconcepts" heading-id="prks-concept-children-h" />
+          <PrksResearchSectionHead :title="t('concepts.detail.subconcepts')" heading-id="prks-concept-children-h" />
           <div v-if="concept.children.length" class="list-view prks-research-index">
             <PrksResearchRow
               v-for="row in concept.children"
               :key="row.id"
               :href="`#/concepts/${encodeURIComponent(row.id)}`"
               :title="row.name || row.id"
-              kind="Concept"
+              :kind="t('common.kind.concept')"
             />
           </div>
-          <p v-else class="meta-row">No subconcepts.</p>
+          <p v-else class="meta-row">{{ t('concepts.detail.noSubconcepts') }}</p>
         </section>
 
         <section class="research-entity__section" aria-labelledby="prks-concept-mentions-h">
           <PrksResearchSectionHead
-            title="Mentioned in research notes"
+            :title="t('concepts.detail.mentions')"
             heading-id="prks-concept-mentions-h"
             :count="mentionCount"
           />
@@ -224,7 +221,7 @@ watch(
               >…{{ occ.snippet || '' }}…</p>
             </div>
           </div>
-          <p v-else class="meta-row">No research-note references.</p>
+          <p v-else class="meta-row">{{ t('concepts.detail.noMentions') }}</p>
         </section>
       </div>
     </template>

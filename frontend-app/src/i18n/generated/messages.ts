@@ -18,7 +18,6 @@ export interface MessageParams {
   'arguments.detail.sources': never
   'arguments.detail.sourcesHelp': never
   'arguments.detail.unavailable': never
-  'arguments.detail.viewGraph': never
   'arguments.dialog.cannotDelete': never
   'arguments.dialog.couldNotCreate.argument': never
   'arguments.dialog.couldNotCreate.stance': never
@@ -74,7 +73,9 @@ export interface MessageParams {
   'common.action.loadMore': never
   'common.action.refresh': never
   'common.action.remove': never
+  'common.action.rename': never
   'common.action.save': never
+  'common.action.viewGraph': never
   'common.clearSearch': never
   'common.countSet': { count: string | number }
   'common.dialogTitle.couldNotSave': never
@@ -93,6 +94,8 @@ export interface MessageParams {
   'common.fileSize.petabytes': { size: string | number }
   'common.fileSize.terabytes': { size: string | number }
   'common.filterAll': never
+  'common.kind.concept': never
+  'common.kind.position': never
   'common.noResults': never
   'common.noneYet': never
   'common.offline.itemUnavailable': never
@@ -160,6 +163,57 @@ export interface MessageParams {
   'components.workspace.saveError': never
   'components.workspace.saving': never
   'components.workspace.tabs': never
+  'concepts.detail.aliasCount': { count: number }
+  'concepts.detail.aliases': never
+  'concepts.detail.back': never
+  'concepts.detail.definition': never
+  'concepts.detail.mentions': never
+  'concepts.detail.noAliases': never
+  'concepts.detail.noDefinition': never
+  'concepts.detail.noMentions': never
+  'concepts.detail.noSubconcepts': never
+  'concepts.detail.notFound': never
+  'concepts.detail.parentCount': { count: number }
+  'concepts.detail.parents': never
+  'concepts.detail.subconcepts': never
+  'concepts.detail.topLevel': never
+  'concepts.detail.unavailable': never
+  'concepts.dialog.aliasHint': never
+  'concepts.dialog.cannotDelete': never
+  'concepts.dialog.couldNotDelete': never
+  'concepts.dialog.couldNotEditAliases': never
+  'concepts.dialog.couldNotEditDefinition': never
+  'concepts.dialog.couldNotRename': never
+  'concepts.dialog.couldNotSaveAliases': never
+  'concepts.dialog.couldNotSaveDefinition': never
+  'concepts.dialog.couldNotSaveParents': never
+  'concepts.dialog.deleteMessage': never
+  'concepts.dialog.deleteTitle': never
+  'concepts.dialog.markdown': never
+  'concepts.dialog.offline': never
+  'concepts.dialog.parentHint': never
+  'concepts.dialog.renameTitle': never
+  'concepts.dialog.stillReferenced': never
+  'concepts.index.autoHint': { syntax: string | number }
+  'concepts.index.empty': never
+  'concepts.index.new': never
+  'concepts.index.noMatch': { query: string | number }
+  'concepts.index.search': never
+  'concepts.index.title': never
+  'concepts.index.unavailable': never
+  'concepts.notice.aliases': { aliases: string | number; name: string | number }
+  'concepts.notice.aliasesOnly': { aliases: string | number; name: string | number }
+  'concepts.notice.definition': { current: string | number }
+  'concepts.notice.empty': never
+  'concepts.notice.name': { name: string | number }
+  'concepts.notice.nameAndAliases': { aliases: string | number; name: string | number }
+  'concepts.notice.none': never
+  'concepts.notice.other': { name: string | number }
+  'concepts.notice.quoted': { text: string | number }
+  'concepts.row.mentions': { count: number }
+  'concepts.row.parent': { names: string | number }
+  'concepts.row.subconcepts': { count: number }
+  'concepts.row.topLevel': never
   'createForms.folder.assignFailed': never
   'createForms.folder.createFailed': never
   'createForms.folder.creating': never
@@ -666,6 +720,22 @@ export interface MessageParams {
   'playlists.index.unavailable': never
   'playlists.leave.message': never
   'playlists.leave.title': never
+  'positions.detail.arguments': never
+  'positions.detail.back': never
+  'positions.detail.description': never
+  'positions.detail.noArguments': never
+  'positions.detail.noDescription': never
+  'positions.detail.notFound': never
+  'positions.detail.targeting': { count: number }
+  'positions.detail.unavailable': never
+  'positions.dialog.couldNotCreate': never
+  'positions.dialog.couldNotCreateFallback': never
+  'positions.index.empty': never
+  'positions.index.new': never
+  'positions.index.noMatch': { query: string | number }
+  'positions.index.search': never
+  'positions.index.title': never
+  'positions.index.unavailable': never
   'processing.card.author': never
   'processing.card.folder': never
   'processing.card.hidePreview': never

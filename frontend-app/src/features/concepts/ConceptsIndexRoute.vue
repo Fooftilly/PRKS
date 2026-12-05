@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { computed, inject, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -37,7 +39,7 @@ const {
   filter: filterConceptIndexItems,
   normalizeQuery: normalizeConceptSearchQuery,
   icon: 'network',
-  scopeLabel: 'Concepts',
+  scopeLabel: computed(() => t('concepts.index.title')),
   rootEl,
   titleIconHost,
   searchInput,
@@ -52,10 +54,10 @@ function onCreate(): void {
   <div ref="rootEl" data-prks-concepts-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Concepts not available offline</h2>
+        <h2 class="prks-page-title">{{ t('concepts.index.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This list has not been cached on this device.
+        {{ t('common.offline.listNotCached') }}
       </PrksInlineMessage>
     </template>
     <template v-else>
@@ -63,11 +65,11 @@ function onCreate(): void {
         <div class="page-header__title-row">
           <h2 class="prks-page-title">
             <span ref="titleIconHost" aria-hidden="true"></span>
-            Concepts
+            {{ t('concepts.index.title') }}
           </h2>
           <div class="page-header__actions">
             <PrksButton id="prks-concept-new" :data-prks-role="MUTATION_ROLE" @click="onCreate">
-              New Concept
+              {{ t('concepts.index.new') }}
             </PrksButton>
           </div>
         </div>
@@ -81,8 +83,8 @@ function onCreate(): void {
           type="search"
           class="prks-input"
           autocomplete="off"
-          placeholder="Search concepts…"
-          aria-label="Search concepts…"
+          :placeholder="t('concepts.index.search')"
+          :aria-label="t('concepts.index.search')"
         >
       </div>
       <div id="prks-concept-rows" class="list-view prks-research-index">
@@ -95,22 +97,21 @@ function onCreate(): void {
           />
         </template>
         <div v-else-if="showEmptyData" class="prks-research-index__empty">
-          <p class="meta-row">No Concepts yet.</p>
+          <p class="meta-row">{{ t('concepts.index.empty') }}</p>
           <p>
             <PrksButton id="prks-concept-new-empty" :data-prks-role="MUTATION_ROLE" @click="onCreate">
-              New Concept
+              {{ t('concepts.index.new') }}
             </PrksButton>
           </p>
-          <p class="meta-row prks-research-index__empty-hint">
-            Concepts are also created automatically when you type
-            <code>[[concept:Name]]</code> in research notes.
-          </p>
+          <I18nText tag="p" class="meta-row prks-research-index__empty-hint" keypath="concepts.index.autoHint">
+            <template #syntax><code>[[concept:Name]]</code></template>
+          </I18nText>
         </div>
         <div v-else-if="showSearchEmpty" class="prks-research-index__empty">
-          <p class="meta-row">No Concepts match “{{ normalizedQuery }}”.</p>
+          <p class="meta-row">{{ t('concepts.index.noMatch', { query: normalizedQuery }) }}</p>
           <p>
             <PrksButton variant="ghost" size="sm" data-research-search-clear @click="clearSearch">
-              Clear search
+              {{ t('common.clearSearch') }}
             </PrksButton>
           </p>
         </div>

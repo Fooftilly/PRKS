@@ -25,7 +25,9 @@
     "save": "Save",
     "import": "Import",
     "refresh": "Refresh",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "rename": "Rename",
+    "viewGraph": "View in graph"
   },
   "status": {
     "loading": "Loading…",
@@ -77,5 +79,9 @@
   "clearSearch": "Clear search",
   "noneYet": "None yet.",
   "filterAll": "All",
-  "untitled": "Untitled"
+  "untitled": "Untitled",
+  "kind": {
+    "concept": "Concept",
+    "position": "Position"
+  }
 }
