@@ -63,18 +63,22 @@ export interface MessageParams {
   'arguments.kind.argument': never
   'arguments.kind.position': never
   'arguments.kind.stance': never
+  'common.action.archive': never
   'common.action.back': never
   'common.action.cancel': never
   'common.action.close': never
   'common.action.delete': never
   'common.action.done': never
+  'common.action.duplicate': never
   'common.action.edit': never
   'common.action.import': never
   'common.action.loadMore': never
   'common.action.refresh': never
   'common.action.remove': never
   'common.action.rename': never
+  'common.action.restore': never
   'common.action.save': never
+  'common.action.update': never
   'common.action.viewGraph': never
   'common.clearSearch': never
   'common.countSet': { count: string | number }
@@ -1361,4 +1365,46 @@ export interface MessageParams {
   'work.surface.resize': never
   'work.surface.untitled': never
   'work.surface.videoPlayer': never
+  'workspaces.allArchived': never
+  'workspaces.archiveLabel': { name: string | number }
+  'workspaces.archived': { count: string | number }
+  'workspaces.archivedList': never
+  'workspaces.copySuffix': never
+  'workspaces.copySuffixN': { n: string | number }
+  'workspaces.cycleHint': { keys: string | number }
+  'workspaces.deleteConfirm': { name: string | number }
+  'workspaces.deleteConfirmLabel': never
+  'workspaces.deleteLabel': { name: string | number }
+  'workspaces.deleteTitle': never
+  'workspaces.duplicateLabel': { name: string | number }
+  'workspaces.duplicateTitle': never
+  'workspaces.error.archived': never
+  'workspaces.error.nameRequired': never
+  'workspaces.error.nameTaken': { name: string | number }
+  'workspaces.error.notFound': never
+  'workspaces.error.notPersistable': never
+  'workspaces.error.unavailable': never
+  'workspaces.error.writeFailed': never
+  'workspaces.namePlaceholder': never
+  'workspaces.none': never
+  'workspaces.open': { name: string | number }
+  'workspaces.openNow': never
+  'workspaces.opened': { name: string | number }
+  'workspaces.renameLabel': { name: string | number }
+  'workspaces.renameTitle': never
+  'workspaces.restoreLabel': { name: string | number }
+  'workspaces.save': never
+  'workspaces.saveAs': never
+  'workspaces.saved': never
+  'workspaces.savedAt': { date: string | number; tabs: string | number }
+  'workspaces.savedOpen': { name: string | number }
+  'workspaces.skipped': { count: number; opened: string | number; tabs: string | number }
+  'workspaces.tabs': { count: number }
+  'workspaces.title': never
+  'workspaces.untitledTab': never
+  'workspaces.updateConfirm': { name: string | number }
+  'workspaces.updateConfirmLabel': never
+  'workspaces.updateConfirmTitle': never
+  'workspaces.updateLabel': { name: string | number }
+  'workspaces.updateTitle': never
 }

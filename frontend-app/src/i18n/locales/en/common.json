@@ -27,7 +27,11 @@
     "refresh": "Refresh",
     "loadMore": "Load more",
     "rename": "Rename",
-    "viewGraph": "View in graph"
+    "viewGraph": "View in graph",
+    "archive": "Archive",
+    "restore": "Restore",
+    "duplicate": "Duplicate",
+    "update": "Update"
   },
   "status": {
     "loading": "Loading…",

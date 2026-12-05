@@ -1,6 +1,6 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 1555,
+  "total": 1505,
   "files": {
     "frontend-app/src/api/deployment-settings.ts": 1,
     "frontend-app/src/api/storage-status.ts": 1,
@@ -47,9 +47,6 @@
     "frontend-app/src/features/work-merge/WorkMergeDialog.vue": 1,
     "frontend-app/src/features/work-merge/WorkMergeForm.vue": 17,
     "frontend-app/src/features/work-merge/model.ts": 18,
-    "frontend-app/src/features/workspaces/WorkspacesDialog.vue": 1,
-    "frontend-app/src/features/workspaces/WorkspacesForm.vue": 39,
-    "frontend-app/src/features/workspaces/named.ts": 10,
     "frontend-app/src/research-index/markdown.ts": 4,
     "frontend-app/src/routing/route-model.ts": 28,
     "frontend-app/src/workspace-dnd/hover.ts": 3,
