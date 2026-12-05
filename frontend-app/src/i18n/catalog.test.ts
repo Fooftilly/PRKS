@@ -41,6 +41,9 @@ describe('message catalogs', () => {
     [{ en: { s: { a: 'See $t(s.b)' } } }, 'en: s.a: nested $t() references are not allowed'],
     [{ en: { s: { a: '' } } }, 'en: s.a: empty message'],
     [{ en: { s: { Bad_key: 'x' } } }, 'en: s.Bad_key: key segments must be lowerCamelCase'],
+    [{ en: { s: { nested: { title: 'Hello {{name}}' }, 'nested.title': 'Goodbye {{other}}' } } }, 'en: s.nested.title: key segments must be lowerCamelCase'],
+    [{ en: { s: { nested: { title: 'Hello {{name}}' }, 'nested.title': 'Goodbye {{other}}' } } }, 'en: s.nested.title: duplicate key'],
+    [{ en: { s: { 'a_one.b': 'x' } } }, 'en: s.a_one.b: key segments must be lowerCamelCase'],
     [{ en, 'de-de': { s: { hello: 'Hallo' } } }, 'de-de: directory is not a canonical BCP 47 tag'],
   ])('reports %j', (catalogs, problem) => {
     expect(catalog.validateCatalogs(catalogs as Record<string, CatalogTree>).some((line) => line.startsWith(problem))).toBe(true)
