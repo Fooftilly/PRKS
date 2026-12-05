@@ -1,26 +1,26 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
-import { ref } from 'vue'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { textIndexSummary } from './backup-format'
 
 const reindexBusy = ref(false)
-const reindexStatus = ref('')
+const reindexStatus = shallowRef<LiveText>(NO_TEXT)
 const linearizeBusy = ref(false)
-const linearizeStatus = ref('')
+const linearizeStatus = shallowRef<LiveText>(NO_TEXT)
 
 async function rebuildIndex(): Promise<void> {
   if (reindexBusy.value) return
   reindexBusy.value = true
-  reindexStatus.value = ''
+  reindexStatus.value = NO_TEXT
   try {
     if (typeof window.prksReindexPdfText !== 'function') throw new Error(t('settings.maintenance.textIndex.unavailable'))
     const out = await window.prksReindexPdfText()
-    reindexStatus.value = textIndexSummary(out)
+    reindexStatus.value = () => textIndexSummary(out)
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
-    reindexStatus.value = message || t('settings.maintenance.textIndex.error')
+    reindexStatus.value = () => message || t('settings.maintenance.textIndex.error')
   } finally {
     reindexBusy.value = false
   }
@@ -29,7 +29,7 @@ async function rebuildIndex(): Promise<void> {
 async function linearize(): Promise<void> {
   if (linearizeBusy.value) return
   linearizeBusy.value = true
-  linearizeStatus.value = ''
+  linearizeStatus.value = NO_TEXT
   try {
     if (typeof window.prksLinearizeExistingPdfs !== 'function') {
       throw new Error(t('settings.maintenance.linearize.unavailable'))
@@ -40,10 +40,10 @@ async function linearize(): Promise<void> {
     const already = Number(out.already_linearized || 0)
     const skipped = Number(out.skipped || 0)
     const failed = Number(out.failed || 0)
-    linearizeStatus.value = t('settings.maintenance.linearize.done', { processed, changed, already, skipped, failed })
+    linearizeStatus.value = () => t('settings.maintenance.linearize.done', { processed, changed, already, skipped, failed })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
-    linearizeStatus.value = message || t('settings.maintenance.linearize.error')
+    linearizeStatus.value = () => message || t('settings.maintenance.linearize.error')
   } finally {
     linearizeBusy.value = false
   }
@@ -59,7 +59,7 @@ async function linearize(): Promise<void> {
     <PrksButton id="prks-reindex-pdf-text-btn" :busy="reindexBusy" :busy-label="t('settings.maintenance.textIndex.busy')" @click="rebuildIndex">
       {{ t('settings.maintenance.textIndex.action') }}
     </PrksButton>
-    <p id="prks-reindex-pdf-text-status" class="prks-settings-hint" aria-live="polite">{{ reindexStatus }}</p>
+    <p id="prks-reindex-pdf-text-status" class="prks-settings-hint" aria-live="polite">{{ reindexStatus() }}</p>
   </section>
   <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-pdf-linearize-heading">
     <PrksSectionHeader id="prks-settings-pdf-linearize-heading">{{ t('settings.maintenance.linearize.heading') }}</PrksSectionHeader>
@@ -72,6 +72,6 @@ async function linearize(): Promise<void> {
     >
       {{ t('settings.maintenance.linearize.action') }}
     </PrksButton>
-    <p id="prks-linearize-existing-pdfs-status" class="prks-settings-hint" aria-live="polite">{{ linearizeStatus }}</p>
+    <p id="prks-linearize-existing-pdfs-status" class="prks-settings-hint" aria-live="polite">{{ linearizeStatus() }}</p>
   </section>
 </template>
