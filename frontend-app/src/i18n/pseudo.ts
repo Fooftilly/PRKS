@@ -5,14 +5,15 @@ const ACCENTED: Record<string, string> = {
   N: 'Ñ', O: 'Ó', P: 'Þ', Q: 'Ǫ', R: 'Ŕ', S: 'Š', T: 'Ţ', U: 'Ú', V: 'Ṽ', W: 'Ŵ', X: 'Ẋ', Y: 'Ý', Z: 'Ž',
 }
 
-const PLACEHOLDER = /(\{\{[^}]+\}\})/
+// Placeholders and `code spans` (machine literals) stay unchanged.
+const PROTECTED = /(\{\{[^}]+\}\}|`[^`]*`)/
 
 /** One pseudo-localized message: accents and padding outside placeholders, wrapped in ⟦ ⟧. */
 export function pseudoLocalize(message: string): string {
-  const parts = message.split(PLACEHOLDER).map((part) =>
-    PLACEHOLDER.test(part) ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch),
-  )
-  const letters = message.replace(/\{\{[^}]+\}\}/g, '').replace(/[^A-Za-z]/g, '').length
+  const pieces = message.split(PROTECTED)
+  const text = pieces.filter((_, index) => index % 2 === 0)
+  const parts = pieces.map((part, index) => (index % 2 ? part : part.replace(/[A-Za-z]/g, (ch) => ACCENTED[ch] ?? ch)))
+  const letters = text.join('').replace(/[^A-Za-z]/g, '').length
   // Padding comes in word-sized runs: one long run cannot wrap and would test nothing real.
   const padding = ('~'.repeat(Math.ceil(letters * 0.4)).match(/~{1,8}/g) ?? []).join(' ')
   return `⟦${parts.join('')}${padding ? ` ${padding}` : ''}⟧`

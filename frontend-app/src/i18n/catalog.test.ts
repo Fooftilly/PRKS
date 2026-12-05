@@ -47,6 +47,7 @@ describe('message catalogs', () => {
     [{ en: { s: { nested: { title: 'Hello {{name}}' }, 'nested.title': 'Goodbye {{other}}' } } }, 'en: s.nested.title: duplicate key'],
     [{ en: { s: { 'a_one.b': 'x' } } }, 'en: s.a_one.b: key segments must be lowerCamelCase'],
     [{ en, de: { s: { hello: 'Hallo' } } }, 'de: s.hello: missing placeholders name'],
+    [{ en: { s: { k: 'Use `first_name`' } }, de: { s: { k: 'Nutze `vorname`' } } }, 'de: s.k: code spans differ from en; keep every `literal` unchanged'],
     [{ en, 'de-de': { s: { hello: 'Hallo' } } }, 'de-de: directory is not a canonical BCP 47 tag'],
   ])('reports %j', (catalogs, problem) => {
     expect(catalog.validateCatalogs(catalogs as Record<string, CatalogTree>).some((line) => line.startsWith(problem))).toBe(true)
