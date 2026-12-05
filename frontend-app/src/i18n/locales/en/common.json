@@ -87,5 +87,7 @@
   "kind": {
     "concept": "Concept",
     "position": "Position"
-  }
+  },
+  "expandAll": "Expand all",
+  "collapseAll": "Collapse all"
 }

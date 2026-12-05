@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import unittest
+from tests.english_messages import with_english
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
@@ -14,7 +15,8 @@ _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_work_cards_selftes
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        return fh.read()
+        text = fh.read()
+    return with_english(text) if "frontend-app" in str(path) else text
 
 
 class FrontendWorkCardTests(unittest.TestCase):
@@ -204,9 +206,9 @@ class FrontendWorkCardTests(unittest.TestCase):
         self.assertIn("export function recentlyAddedDateLabel", helper)
         pane = _read(os.path.join(
             _PROJECT_DIR, "frontend-app", "src", "features", "folder-library", "RecentlyAddedPane.vue"))
-        self.assertIn("Added ${dateLabel}", pane)
+        self.assertIn("Added {{date}}", pane)
         self.assertNotIn("Added: ${dateStr}", pane)
-        self.assertNotIn("Added: ${dateLabel}", pane)
+        self.assertNotIn("Added: {{date}}", pane)
 
     def test_empty_folder_library_exposes_new_folder_action(self):
         src = _read(os.path.join(

@@ -81,11 +81,13 @@ export interface MessageParams {
   'common.action.update': never
   'common.action.viewGraph': never
   'common.clearSearch': never
+  'common.collapseAll': never
   'common.countSet': { count: string | number }
   'common.dialogTitle.couldNotSave': never
   'common.dialogTitle.error': never
   'common.dialogTitle.notice': never
   'common.dialogTitle.validation': never
+  'common.expandAll': never
   'common.field.description': never
   'common.field.name': never
   'common.field.optional': never
@@ -621,6 +623,32 @@ export interface MessageParams {
   'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
   'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
+  'folders.library.filterFiles': never
+  'folders.library.filterFolders': never
+  'folders.library.glance': never
+  'folders.library.searchFiles': never
+  'folders.library.searchFolders': never
+  'folders.library.tabFolders': never
+  'folders.library.tabRecent': never
+  'folders.library.title': never
+  'folders.library.unavailable': never
+  'folders.library.views': never
+  'folders.recent.added': { date: string | number }
+  'folders.recent.empty': never
+  'folders.recent.hint': never
+  'folders.recent.newFile': never
+  'folders.recent.noMatch': never
+  'folders.recent.unavailable': never
+  'folders.tree.collapse': never
+  'folders.tree.create': { name: string | number }
+  'folders.tree.empty': never
+  'folders.tree.expand': never
+  'folders.tree.fallbackTitle': never
+  'folders.tree.files': { count: number }
+  'folders.tree.hierarchy': never
+  'folders.tree.new': never
+  'folders.tree.noMatch': never
+  'folders.tree.subfolders': { count: number }
   'pageLabels.addRange': never
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
