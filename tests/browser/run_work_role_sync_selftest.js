@@ -605,10 +605,9 @@ async function staleRead() {
     release();
     await reading;
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 1));
-    /* The Author ACK also sweeps the list: gone or patched, never the stale row. */
-    const list = await cache.getList('works-browse:index');
-    const row = list && list.value.find(r => r.id === 'W-1');
-    assert.ok(!row || row.primary_author === 'Jane Doe', 'a stale response cannot beat the acknowledgement');
+    /* The Author ACK also sweeps the list, and the older read cannot refill it. */
+    assert(await offline._domainCleanup('works-browse'));
+    assert.equal(await cache.getList('works-browse:index'), null, 'a stale response cannot beat the acknowledgement');
 }
 
 /* #1425: a delayed role ACK never rewrites a newer read. The link is added
