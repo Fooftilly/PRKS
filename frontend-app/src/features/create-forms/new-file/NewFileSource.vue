@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { fileSizeText } from '../../../domain/labels'
+import { t } from '../../../i18n'
+import I18nText from '../../../i18n/I18nText'
 import { computed, nextTick, ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import { CHOOSE_PDF, BAD_YOUTUBE_URL, pdfFileProblem, type SourceKind } from './save'
@@ -23,13 +26,11 @@ const dropZone = ref<HTMLElement | null>(null)
 function formatByteSize(n: number): string {
   const bytes = Number(n)
   if (!Number.isFinite(bytes) || bytes < 0) return ''
-  if (bytes < 1024) return `${Math.round(bytes)} B`
-  if (bytes < 1024 * 1024) {
-    const kb = bytes / 1024
-    return `${kb >= 10 ? Math.round(kb) : kb.toFixed(1).replace(/\.0$/, '')} KB`
-  }
+  const digits = (value: number) => ({ maximumFractionDigits: value >= 10 ? 0 : 1 })
+  if (bytes < 1024) return fileSizeText(Math.round(bytes), 'B')
+  if (bytes < 1024 * 1024) return fileSizeText(bytes / 1024, 'KB', digits(bytes / 1024))
   const mb = bytes / (1024 * 1024)
-  return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1).replace(/\.0$/, '')} MB`
+  return fileSizeText(mb, 'MB', digits(mb))
 }
 
 const fileName = computed(() => (state.pdf.value ? String(state.pdf.value.name || 'PDF') : ''))
@@ -95,7 +96,7 @@ function refuseFile(message: string): void {
 
 async function handleFile(file: File | null | undefined): Promise<void> {
   if (state.kind.value === 'video') {
-    void alertMessage('In YouTube URL mode, paste the link in Source.', 'Notice')
+    void alertMessage(t('createForms.source.videoModeNotice'), t('common.dialogTitle.notice'))
     return
   }
   if (!file) return
@@ -103,7 +104,7 @@ async function handleFile(file: File | null | undefined): Promise<void> {
   const name = String(file.name || '').toLowerCase()
   const isPdf = name.endsWith('.pdf') || file.type === 'application/pdf'
   if (!isPdf) {
-    refuseFile(CHOOSE_PDF)
+    refuseFile(CHOOSE_PDF())
     return
   }
   // An empty file, or one without a PDF header, is refused here, as the server would (#772).
@@ -210,7 +211,7 @@ function isValidYoutubeUrl(url: string): boolean {
 
 function onVideoBlur(): void {
   const url = fieldValue('work-video-url').trim()
-  if (url && !isValidYoutubeUrl(url)) state.errors.videoUrl = BAD_YOUTUBE_URL
+  if (url && !isValidYoutubeUrl(url)) state.errors.videoUrl = BAD_YOUTUBE_URL()
   void previewVideo(url)
 }
 
@@ -234,9 +235,9 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
 <template>
   <section class="prks-create-section prks-create-section--source" aria-labelledby="work-create-source-heading">
     <div class="prks-create-section__head">
-      <h4 id="work-create-source-heading" class="prks-create-section__title">Source</h4>
-      <span class="prks-field__required">Required</span>
-      <p id="work-file-kind-label" class="prks-sr-only">Source type</p>
+      <h4 id="work-create-source-heading" class="prks-create-section__title">{{ t('createForms.source.heading') }}</h4>
+      <span class="prks-field__required">{{ t('common.required') }}</span>
+      <p id="work-file-kind-label" class="prks-sr-only">{{ t('createForms.source.type') }}</p>
       <input id="work-source-kind" type="hidden" :value="state.kind.value">
       <div class="prks-kind-toggle prks-kind-toggle--compact" role="radiogroup" aria-labelledby="work-file-kind-label" @keydown="onKindKeydown">
         <button
@@ -250,7 +251,7 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
           @click="setKind('pdf')"
         >
           <span class="prks-kind-toggle__icon"><i data-lucide="file-text" class="prks-icon" aria-hidden="true"></i></span>
-          <span class="prks-kind-toggle__label">PDF</span>
+          <span class="prks-kind-toggle__label">{{ t('createForms.source.pdf') }}</span>
         </button>
         <button
           type="button"
@@ -263,7 +264,7 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
           @click="setKind('video')"
         >
           <span class="prks-kind-toggle__icon"><i data-lucide="play" class="prks-icon" aria-hidden="true"></i></span>
-          <span class="prks-kind-toggle__label">YouTube</span>
+          <span class="prks-kind-toggle__label">{{ t('createForms.source.youtube') }}</span>
         </button>
       </div>
     </div>
@@ -287,12 +288,12 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
       >
         <div id="drop-zone-prompt" class="drop-zone drop-zone--inline" :class="{ hidden: !!state.pdf.value }">
           <span class="drop-zone__icon"><i data-lucide="file-text" class="prks-icon" aria-hidden="true"></i></span>
-          <p id="drop-zone-label">Drop a PDF here <span class="drop-zone__label-sub">or click to browse · PDF files only</span></p>
+          <I18nText id="drop-zone-label" tag="p" keypath="createForms.source.drop"><template #sub><span class="drop-zone__label-sub">{{ t('createForms.source.dropSub') }}</span></template></I18nText>
         </div>
         <div id="upload-selected-file" class="upload-selected-file" :class="{ hidden: !state.pdf.value }">
           <span class="upload-selected-file__icon" aria-hidden="true"><i data-lucide="file-text" class="prks-icon"></i></span>
           <div class="upload-selected-file__meta">
-            <p class="upload-selected-file__kind">PDF</p>
+            <p class="upload-selected-file__kind">{{ t('createForms.source.pdf') }}</p>
             <p id="upload-selected-file-name" class="upload-selected-file__name">{{ fileName }}</p>
             <p id="upload-selected-file-size" class="upload-selected-file__size">{{ fileSize }}</p>
           </div>
@@ -300,9 +301,9 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
             id="upload-pdf-change-btn"
             type="button"
             class="prks-btn prks-btn--secondary prks-btn--sm"
-            title="Choose a different PDF"
+            :title="t('createForms.source.changeTitle')"
             @click.stop="clearPdf"
-          >Change</button>
+          >{{ t('createForms.source.change') }}</button>
         </div>
         <input
           id="work-file"
@@ -310,7 +311,7 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
           type="file"
           accept=".pdf,application/pdf"
           class="file-input-hidden"
-          aria-label="PDF file"
+          :aria-label="t('createForms.source.file')"
           aria-required="true"
           :disabled="state.kind.value === 'video'"
           @click.stop
@@ -327,11 +328,12 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
     </div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
-      <label for="work-video-url">YouTube URL</label>
+      <label for="work-video-url">{{ t('createForms.source.youtubeUrl') }}</label>
       <input
         id="work-video-url"
         type="url"
         placeholder="https://www.youtube.com/watch?v=…"
+        translate="no"
         autocomplete="off"
         aria-required="true"
         aria-describedby="work-video-url-hint work-video-url-error"
@@ -346,12 +348,12 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
         data-prks-field-error="work-video-url"
         role="alert"
       >{{ state.errors.videoUrl }}</p>
-      <p id="work-video-url-hint" class="meta-row meta-row--hint meta-row--compact">Title and channel are filled in from YouTube when possible.</p>
+      <p id="work-video-url-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.source.youtubeHint') }}</p>
       <div id="upload-viewer" class="upload-video-preview" :class="{ hidden: !state.videoEmbedUrl.value }">
         <div v-if="state.videoEmbedUrl.value" class="prks-video-preview">
           <div class="prks-video-preview__frame">
             <iframe
-              title="YouTube video preview"
+              :title="t('createForms.source.preview')"
               :src="state.videoEmbedUrl.value"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               referrerpolicy="strict-origin-when-cross-origin"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -34,8 +35,6 @@ interface ParentRow {
   create?: boolean
 }
 
-/** Typed parent text that was never picked is a query, not a parent (#467). */
-const PARENT_NOT_PICKED = 'Pick a parent group from the list, or clear this field.'
 
 const groupBusy = ref(false)
 const parentRows = ref<ParentRow[]>([])
@@ -152,7 +151,7 @@ function onParentBlur(): void {
     blurTimer = null
     hideParent()
   }, 200)
-  if (parentNotPicked()) parentError.value = PARENT_NOT_PICKED
+  if (parentNotPicked()) parentError.value = t('createForms.group.parentNotPicked')
   else parentError.value = parentCreateName ? serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName.trim() }) : null
 }
 
@@ -175,7 +174,7 @@ function checkDescription(): void {
 async function onSave(): Promise<void> {
   const name = fieldValue('group-name')
   if (!name.trim()) {
-    await runtime().prksAlertMessage?.('Group name is required.', 'Validation')
+    await runtime().prksAlertMessage?.(t('createForms.group.nameRequired'), t('common.dialogTitle.validation'))
     return
   }
   checkName()
@@ -185,7 +184,7 @@ async function onSave(): Promise<void> {
     return
   }
   if (parentNotPicked()) {
-    parentError.value = PARENT_NOT_PICKED
+    parentError.value = t('createForms.group.parentNotPicked')
     focusField('group-parent-search')
     return
   }
@@ -267,12 +266,12 @@ useDialogLifecycle({
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <p class="modal-helper">Groups can nest (e.g. Philosophy → Frankfurt School). People can belong to multiple groups.</p>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Name" for-id="group-name" :error="nameError">
+    <p class="modal-helper">{{ t('createForms.group.intro') }}</p>
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="group-name" :error="nameError">
       <input
         id="group-name"
         type="text"
-        placeholder="e.g. Frankfurt School"
+        :placeholder="t('createForms.group.namePlaceholder')"
         autocomplete="off"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
@@ -282,9 +281,9 @@ useDialogLifecycle({
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Parent group (optional)"
+      :label="t('createForms.group.parent')"
       for-id="group-parent-search"
-      help="Search for an existing group, or type a new name and choose Create group to make it a top-level group when you save."
+      :help="t('createForms.group.parentHelp')"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -294,9 +293,9 @@ useDialogLifecycle({
             id="group-parent-search"
             class="tag-add-shell__input"
             type="text"
-            placeholder="Search or type new parent name…"
+            :placeholder="t('createForms.group.parentPlaceholder')"
             autocomplete="off"
-            aria-label="Search or type parent group"
+            :aria-label="t('createForms.group.parentSearch')"
             :aria-labelledby="labelledBy"
             :aria-describedby="describedBy"
             :aria-invalid="parentError ? 'true' : undefined"
@@ -311,26 +310,26 @@ useDialogLifecycle({
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: parentHidden, 'is-open': parentOpen }"
         >
-          <div v-if="parentRows.length === 0" class="result-item no-results">No groups yet. Type a name to create the parent.</div>
+          <div v-if="parentRows.length === 0" class="result-item no-results">{{ t('createForms.group.noResults') }}</div>
           <div
             v-for="row in parentRows"
             :key="row.create ? `create:${row.label}` : row.id"
             class="result-item"
             :class="{ 'result-item--create': row.create }"
             @mousedown.prevent="pickParent(row)"
-          >{{ row.create ? `Create group "${row.label}"` : row.label }}</div>
+          >{{ row.create ? t('createForms.group.createRow', { name: row.label }) : row.label }}</div>
         </div>
       </div>
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"
-      label="Description"
+      :label="t('common.field.description')"
       for-id="group-description"
       :error="descriptionError"
     >
       <textarea
         id="group-description"
-        placeholder="Optional"
+        :placeholder="t('common.field.optional')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
         :aria-invalid="descriptionError ? 'true' : undefined"
@@ -341,8 +340,8 @@ useDialogLifecycle({
       id="save-group-btn"
       variant="primary"
       :busy="groupBusy"
-      busy-label="Creating…"
+      :busy-label="t('createForms.group.creating')"
       @click="onSave"
-    >Create group</PrksButton>
+    >{{ t('createForms.group.save') }}</PrksButton>
   </div>
 </template>

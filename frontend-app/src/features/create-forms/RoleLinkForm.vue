@@ -8,13 +8,16 @@
  * and the opener checks plus durable write (`prksLinkPersonFromRoleModal`)
  * stay classic. The hidden ids hold the picked Person and File, as before.
  */
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
+import { roleLabel } from '../../domain/labels'
 import { nextTick, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { parseRoute } from '../../routing/route-model'
 import { fieldValue, setFieldValue } from './dom'
 import { useInlineCombobox } from './new-file/combobox'
-import { LINK_ROLES, ROLE_LINK_NEEDS_BOTH, roleLinkInputReady, submitRoleLink, type RoleLinkResult } from './role-link/save'
+import { LINK_ROLES, roleLinkInputReady, submitRoleLink, type RoleLinkResult } from './role-link/save'
 
 const PREFIX = 'role-link'
 
@@ -151,7 +154,7 @@ function quickCreate(): void {
   personLocked.value = true
   // The helper selects the new Person (search, hidden id and credit picker)
   // only while this opening still applies, and reports its own failure.
-  void create(typedName, 'role-person-search', 'role-person-id', 'Quick-created from Link Person to Work', {
+  void create(typedName, 'role-person-search', 'role-person-id', 'Quick-created from Link Person to Work', { // i18n-exempt: stored as the new person's note
     stillApplies,
   }).finally(() => {
     if (stillApplies()) personLocked.value = false
@@ -341,7 +344,7 @@ async function onSave(): Promise<void> {
     credit_name: '',
   }
   if (!roleLinkInputReady(input)) {
-    error.value = ROLE_LINK_NEEDS_BOTH
+    error.value = t('createForms.roleLink.needsBoth')
     return
   }
   error.value = ''
@@ -361,7 +364,7 @@ async function onSave(): Promise<void> {
         await w.prksShowDuplicateRoleLinkAlert?.(roleType)
       },
       failureAlert: async (message) => {
-        await w.prksAlertDialog?.({ title: 'Could not link', message })
+        await w.prksAlertDialog?.({ title: t('createForms.roleLink.failedTitle'), message })
       },
       close: () => {
         // The busy state belongs to this opening, which is closing.
@@ -393,7 +396,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
 
 <template>
   <div class="role-link-form">
-    <p class="modal-helper">Search for someone already in your library, or type a name and choose <strong>Quick-create person</strong> in the list. Then click Create Link.</p>
+    <I18nText tag="p" class="modal-helper" keypath="createForms.roleLink.intro"><template #quickCreate><strong>{{ t('createForms.roleLink.quickCreateName') }}</strong></template></I18nText>
     <div class="form-pane">
       <p
         id="role-link-error"
@@ -401,7 +404,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         :class="{ hidden: !error }"
         role="alert"
       >{{ error }}</p>
-      <label for="role-person-search">Person</label>
+      <label for="role-person-search">{{ t('createForms.roleLink.person') }}</label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
@@ -409,7 +412,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             id="role-person-search"
             type="text"
             class="tag-add-shell__input"
-            placeholder="Search person…"
+            :placeholder="t('createForms.roleLink.personPlaceholder')"
             autocomplete="off"
             :readonly="personLocked"
             :aria-busy="personLocked ? 'true' : undefined"
@@ -428,20 +431,20 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             v-if="createLabel"
             class="result-item result-item--create"
             @mousedown.prevent="quickCreate"
-          >Quick-create person "{{ createLabel }}"</div>
-          <div v-if="personRows.length === 0 && !createLabel" class="result-item no-results">No results found</div>
+          >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
+          <div v-if="personRows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
           <div
             v-for="row in personRows"
             :key="row.key"
             class="result-item result-item--person-pick"
             @mousedown.prevent="pickPerson(row)"
           >
-            <div class="result-item__primary">{{ row.label || '(Unnamed)' }}</div>
+            <div class="result-item__primary">{{ row.label || t('common.unnamed') }}</div>
             <div v-if="row.subtitle" class="result-item__secondary">{{ row.subtitle }}</div>
           </div>
         </div>
       </div>
-      <label for="role-work-search">File</label>
+      <label for="role-work-search">{{ t('createForms.roleLink.file') }}</label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
@@ -449,7 +452,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             id="role-work-search"
             type="text"
             class="tag-add-shell__input"
-            placeholder="Search file…"
+            :placeholder="t('createForms.roleLink.filePlaceholder')"
             autocomplete="off"
             @focus="renderWorks"
             @input="onWorkInput"
@@ -462,7 +465,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: files.hidden.value, 'is-open': files.open.value }"
         >
-          <div v-if="workRows.length === 0" class="result-item no-results">No results found</div>
+          <div v-if="workRows.length === 0" class="result-item no-results">{{ t('common.noResults') }}</div>
           <div
             v-for="row in workRows"
             :key="row.key"
@@ -471,7 +474,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           >{{ row.label }}</div>
         </div>
       </div>
-      <span id="role-type-label" class="prks-field__label">Role</span>
+      <span id="role-type-label" class="prks-field__label">{{ t('createForms.roleLink.role') }}</span>
       <div class="prks-upload-person-stack__roles prks-upload-person-stack__roles--tiles prks-upload-person-stack__roles--tiles-2row prks-upload-person-stack__roles--tiles-link">
         <div id="role-role-seg-mount" class="prks-upload-role-seg">
           <div class="prks-segmented-wrap prks-segmented-wrap--compact">
@@ -491,7 +494,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
                 :data-value="label"
                 role="radio"
                 :aria-checked="role === label ? 'true' : 'false'"
-                :aria-label="label"
+                :aria-label="roleLabel(label)"
                 :tabindex="role === label ? 0 : -1"
                 @click="role = label"
               >
@@ -503,20 +506,20 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         </div>
       </div>
       <div id="role-link-credit-wrap" class="prks-role-credit-picker" hidden>
-        <label class="prks-role-credit-picker__heading" for="role-link-credit-input">Name on this file</label>
+        <label class="prks-role-credit-picker__heading" for="role-link-credit-input">{{ t('createForms.roleLink.credit') }}</label>
         <p id="role-link-credit-profile" class="prks-role-credit-picker__profile meta-row meta-row--hint"></p>
         <div id="role-link-credit-shell" class="tag-add-shell tag-add-shell--flush prks-role-credit-picker__shell prks-role-credit-picker__shell--off">
           <div class="tag-add-shell__field prks-role-credit-picker__field">
-            <label class="prks-role-credit-picker__check" for="role-link-credit-enable" title="Use a different name on this file">
-              <input id="role-link-credit-enable" type="checkbox" class="prks-role-credit-picker__enable-input" aria-label="Use a different name on this file">
+            <label class="prks-role-credit-picker__check" for="role-link-credit-enable" :title="t('createForms.roleLink.creditEnable')">
+              <input id="role-link-credit-enable" type="checkbox" class="prks-role-credit-picker__enable-input" :aria-label="t('createForms.roleLink.creditEnable')">
             </label>
-            <input id="role-link-credit-input" type="text" class="tag-add-shell__input prks-role-credit-picker__input" disabled placeholder="Uses profile name" autocomplete="off" aria-label="Name shown on this file">
+            <input id="role-link-credit-input" type="text" class="tag-add-shell__input prks-role-credit-picker__input" disabled :placeholder="t('createForms.roleLink.creditPlaceholder')" autocomplete="off" :aria-label="t('createForms.roleLink.creditInput')">
           </div>
         </div>
-        <div id="role-link-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" aria-label="Known aliases"></div>
-        <p class="meta-row meta-row--hint meta-row--compact">Check the box to override; pick an alias or type a name.</p>
+        <div id="role-link-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" :aria-label="t('createForms.roleLink.aliases')"></div>
+        <p class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.roleLink.creditHint') }}</p>
       </div>
-      <PrksButton id="save-role-btn" variant="primary" :busy="busy" busy-label="Linking…" @click="onSave">Create Link</PrksButton>
+      <PrksButton id="save-role-btn" variant="primary" :busy="busy" :busy-label="t('createForms.roleLink.linking')" @click="onSave">{{ t('createForms.roleLink.save') }}</PrksButton>
     </div>
   </div>
 </template>

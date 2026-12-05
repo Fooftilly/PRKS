@@ -30,3 +30,20 @@ export const FILE_SIZE_UNITS = Object.keys(FILE_SIZE_KEYS) as FileSizeUnit[]
 export function fileSizeText(value: number, unit: FileSizeUnit, options?: Intl.NumberFormatOptions): string {
   return t(FILE_SIZE_KEYS[unit], { size: formatters().number(value, options) })
 }
+
+const ROLE_KEYS: Record<string, PlainMessageKey> = {
+  Author: 'common.role.author',
+  Editor: 'common.role.editor',
+  Reviewer: 'common.role.reviewer',
+  Mentioned: 'common.role.mentioned',
+  Translator: 'common.role.translator',
+  Introduction: 'common.role.introduction',
+  Foreword: 'common.role.foreword',
+  Afterword: 'common.role.afterword',
+}
+
+/** The display label of a stored role type. An unknown stored value shows as stored. */
+export function roleLabel(role: string): string {
+  const key = Object.hasOwn(ROLE_KEYS, role) ? ROLE_KEYS[role] : undefined
+  return key ? t(key) : role
+}

@@ -5,20 +5,39 @@ export interface MessageParams {
   'common.action.back': never
   'common.action.cancel': never
   'common.action.close': never
-  'common.action.copy': never
-  'common.action.create': never
+  'common.action.done': never
   'common.action.remove': never
-  'common.action.save': never
+  'common.countSet': { count: string | number }
+  'common.dialogTitle.couldNotSave': never
+  'common.dialogTitle.error': never
+  'common.dialogTitle.notice': never
+  'common.dialogTitle.validation': never
+  'common.field.description': never
+  'common.field.name': never
+  'common.field.optional': never
+  'common.field.optionalDescription': never
+  'common.field.title': never
   'common.fileSize.bytes': { size: string | number }
   'common.fileSize.gigabytes': { size: string | number }
   'common.fileSize.kilobytes': { size: string | number }
   'common.fileSize.megabytes': { size: string | number }
   'common.fileSize.petabytes': { size: string | number }
   'common.fileSize.terabytes': { size: string | number }
+  'common.noResults': never
+  'common.required': never
+  'common.role.afterword': never
+  'common.role.author': never
+  'common.role.editor': never
+  'common.role.foreword': never
+  'common.role.introduction': never
+  'common.role.mentioned': never
+  'common.role.reviewer': never
+  'common.role.translator': never
   'common.status.copied': never
   'common.status.copyFailed': never
   'common.status.loading': never
-  'common.status.saving': never
+  'common.unnamed': never
+  'common.unnamedPerson': never
   'common.workStatus.completed': never
   'common.workStatus.inProgress': never
   'common.workStatus.notStarted': never
@@ -57,6 +76,231 @@ export interface MessageParams {
   'components.workspace.saveError': never
   'components.workspace.saving': never
   'components.workspace.tabs': never
+  'createForms.folder.assignFailed': never
+  'createForms.folder.createFailed': never
+  'createForms.folder.creating': never
+  'createForms.folder.fallbackName': never
+  'createForms.folder.intro': never
+  'createForms.folder.noResults': never
+  'createForms.folder.parent': never
+  'createForms.folder.parentHelp': never
+  'createForms.folder.parentNotPicked': never
+  'createForms.folder.parentPlaceholder': never
+  'createForms.folder.parentSearch': never
+  'createForms.folder.save': never
+  'createForms.folder.titleConflict': never
+  'createForms.folder.titlePlaceholder': never
+  'createForms.group.createFailed': never
+  'createForms.group.createRow': { name: string | number }
+  'createForms.group.creating': never
+  'createForms.group.intro': never
+  'createForms.group.namePlaceholder': never
+  'createForms.group.nameRequired': never
+  'createForms.group.noResults': never
+  'createForms.group.parent': never
+  'createForms.group.parentHelp': never
+  'createForms.group.parentNotPicked': never
+  'createForms.group.parentPlaceholder': never
+  'createForms.group.parentSearch': never
+  'createForms.group.save': never
+  'createForms.newFile.abstract': never
+  'createForms.newFile.abstractPlaceholder': never
+  'createForms.newFile.basic': never
+  'createForms.newFile.channel': never
+  'createForms.newFile.channelPlaceholder': never
+  'createForms.newFile.createFailed': never
+  'createForms.newFile.creating': never
+  'createForms.newFile.datePlaceholder': never
+  'createForms.newFile.docType': never
+  'createForms.newFile.docTypeDefault': never
+  'createForms.newFile.doi': never
+  'createForms.newFile.edition': never
+  'createForms.newFile.editionPlaceholder': never
+  'createForms.newFile.error.badDate': never
+  'createForms.newFile.error.badPdfRead': never
+  'createForms.newFile.error.badYoutubeUrl': never
+  'createForms.newFile.error.choosePdf': never
+  'createForms.newFile.error.emptyPdf': never
+  'createForms.newFile.error.enrichmentNotAdded': never
+  'createForms.newFile.error.notPdf': never
+  'createForms.newFile.error.nothingSaved': never
+  'createForms.newFile.error.pdfNeedsConnection': never
+  'createForms.newFile.error.peopleStillSaving': never
+  'createForms.newFile.error.personNotAdded': never
+  'createForms.newFile.error.personNotOnServer': never
+  'createForms.newFile.error.personNotPicked': never
+  'createForms.newFile.error.serverFailed': never
+  'createForms.newFile.error.unconfirmedSave': never
+  'createForms.newFile.folder': never
+  'createForms.newFile.folderGone': never
+  'createForms.newFile.folderNotPicked': never
+  'createForms.newFile.folderTitleFirst': never
+  'createForms.newFile.isbn': never
+  'createForms.newFile.issue': never
+  'createForms.newFile.journal': never
+  'createForms.newFile.location': never
+  'createForms.newFile.locationPlaceholder': never
+  'createForms.newFile.more': never
+  'createForms.newFile.moreVideo': never
+  'createForms.newFile.newFolder': never
+  'createForms.newFile.optional': never
+  'createForms.newFile.pages': never
+  'createForms.newFile.privateNotes': never
+  'createForms.newFile.privateNotesPlaceholder': never
+  'createForms.newFile.publication': never
+  'createForms.newFile.publicationHint': never
+  'createForms.newFile.publishedDate': never
+  'createForms.newFile.publisher': never
+  'createForms.newFile.readAborted': never
+  'createForms.newFile.readError': never
+  'createForms.newFile.save': never
+  'createForms.newFile.saveTitle': never
+  'createForms.newFile.sourceUrl': never
+  'createForms.newFile.sourceUrlHint': never
+  'createForms.newFile.sourceUrlPlaceholder': never
+  'createForms.newFile.status': never
+  'createForms.newFile.statusGroup': never
+  'createForms.newFile.tagsFailed': { count: number }
+  'createForms.newFile.tagsNotAttached': never
+  'createForms.newFile.thumbPage': never
+  'createForms.newFile.title': never
+  'createForms.newFile.titlePlaceholder': never
+  'createForms.newFile.today': never
+  'createForms.newFile.uncategorized': never
+  'createForms.newFile.urldate': never
+  'createForms.newFile.urldateHint': { online: string | number; url: string | number; urldate: string | number }
+  'createForms.newFile.videoDate': never
+  'createForms.newFile.volume': never
+  'createForms.newFile.year': never
+  'createForms.people.allRoles': { name: string | number }
+  'createForms.people.allRolesUnnamed': never
+  'createForms.people.alreadyAs': { name: string | number; role: string | number }
+  'createForms.people.alreadyAsUnnamed': { role: string | number }
+  'createForms.people.creditAs': { name: string | number }
+  'createForms.people.creditFor': { name: string | number }
+  'createForms.people.help': never
+  'createForms.people.label': never
+  'createForms.people.list': never
+  'createForms.people.nameOnFile': never
+  'createForms.people.pickPerson': never
+  'createForms.people.placeholder': never
+  'createForms.people.remove': { name: string | number; role: string | number }
+  'createForms.people.roleFor': { name: string | number }
+  'createForms.person.about': never
+  'createForms.person.aliases': never
+  'createForms.person.aliasesPlaceholder': never
+  'createForms.person.birthDate': never
+  'createForms.person.birthInvalid': { help: string | number }
+  'createForms.person.datePlaceholder': never
+  'createForms.person.deathDate': never
+  'createForms.person.deathInvalid': { help: string | number }
+  'createForms.person.firstName': never
+  'createForms.person.iep': never
+  'createForms.person.lastName': never
+  'createForms.person.lastNameRequired': never
+  'createForms.person.optional': never
+  'createForms.person.otherLinks': never
+  'createForms.person.otherLinksPlaceholder': never
+  'createForms.person.portrait': never
+  'createForms.person.required': never
+  'createForms.person.save': never
+  'createForms.person.saveFailed': never
+  'createForms.person.saving': never
+  'createForms.person.sep': never
+  'createForms.person.wikipedia': never
+  'createForms.playlist.createFailed': never
+  'createForms.playlist.createRow': { title: string | number }
+  'createForms.playlist.creating': never
+  'createForms.playlist.fallbackName': never
+  'createForms.playlist.field': never
+  'createForms.playlist.hint': never
+  'createForms.playlist.intro': never
+  'createForms.playlist.noResults': never
+  'createForms.playlist.save': never
+  'createForms.playlist.searchPlaceholder': never
+  'createForms.playlist.titlePlaceholder': never
+  'createForms.playlist.titleRequired': never
+  'createForms.roleLink.aliases': never
+  'createForms.roleLink.credit': never
+  'createForms.roleLink.creditEnable': never
+  'createForms.roleLink.creditHint': never
+  'createForms.roleLink.creditInput': never
+  'createForms.roleLink.creditPlaceholder': never
+  'createForms.roleLink.failedTitle': never
+  'createForms.roleLink.failure.busy': never
+  'createForms.roleLink.failure.dependencyFailed': never
+  'createForms.roleLink.failure.other': never
+  'createForms.roleLink.failure.tooLong': never
+  'createForms.roleLink.failure.unavailable': never
+  'createForms.roleLink.file': never
+  'createForms.roleLink.filePlaceholder': never
+  'createForms.roleLink.intro': { quickCreate: string | number }
+  'createForms.roleLink.linking': never
+  'createForms.roleLink.needsBoth': never
+  'createForms.roleLink.person': never
+  'createForms.roleLink.personPlaceholder': never
+  'createForms.roleLink.quickCreate': { name: string | number }
+  'createForms.roleLink.quickCreateName': never
+  'createForms.roleLink.role': never
+  'createForms.roleLink.save': never
+  'createForms.source.change': never
+  'createForms.source.changeTitle': never
+  'createForms.source.drop': { sub: string | number }
+  'createForms.source.dropSub': never
+  'createForms.source.file': never
+  'createForms.source.heading': never
+  'createForms.source.pdf': never
+  'createForms.source.preview': never
+  'createForms.source.type': never
+  'createForms.source.videoModeNotice': never
+  'createForms.source.youtube': never
+  'createForms.source.youtubeHint': never
+  'createForms.source.youtubeUrl': never
+  'createForms.tags.createFailed': never
+  'createForms.tags.createRow': { name: string | number }
+  'createForms.tags.label': never
+  'createForms.tags.none': never
+  'createForms.tags.placeholder': never
+  'createForms.tags.remove': { name: string | number }
+  'createForms.tags.search': never
+  'createForms.template.apply': never
+  'createForms.template.applying': never
+  'createForms.template.bothCopied': never
+  'createForms.template.bothCopyFailed': never
+  'createForms.template.copyBoth': never
+  'createForms.template.copyGuide': never
+  'createForms.template.field': never
+  'createForms.template.fieldMissing': { field: string | number }
+  'createForms.template.guideCopied': never
+  'createForms.template.guideCopyFailed': never
+  'createForms.template.guideIntro': never
+  'createForms.template.howTo': never
+  'createForms.template.intro': never
+  'createForms.template.invalidJson': never
+  'createForms.template.loaded': never
+  'createForms.template.missingFields': { fields: string | number }
+  'createForms.template.notObject': never
+  'createForms.template.notString': { field: string | number }
+  'createForms.template.placeholder': never
+  'createForms.template.reload': never
+  'createForms.template.rule.about': never
+  'createForms.template.rule.aliases': never
+  'createForms.template.rule.dates': never
+  'createForms.template.rule.empty': never
+  'createForms.template.rule.image': never
+  'createForms.template.rule.keys': never
+  'createForms.template.rule.links': never
+  'createForms.template.rule.linksOther': never
+  'createForms.template.rule.names': never
+  'createForms.template.rule.strings': never
+  'createForms.template.unknownFields': { fields: string | number }
+  'createForms.title.newFile': never
+  'createForms.title.newFolder': never
+  'createForms.title.newGroup': never
+  'createForms.title.newPerson': never
+  'createForms.title.newPlaylist': never
+  'createForms.title.personTemplate': never
+  'createForms.title.roleLink': never
   'editorRecovery.characters': { count: number }
   'editorRecovery.completeness.beingEdited': never
   'editorRecovery.completeness.complete': never

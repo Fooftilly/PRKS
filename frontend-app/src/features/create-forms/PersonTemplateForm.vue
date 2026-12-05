@@ -8,6 +8,7 @@
  * focused person's profile editor and fills it; the editor's Save is the
  * only write, so this dialog has no unsaved-changes confirm.
  */
+import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -18,7 +19,8 @@ import {
   fillProfileEditor,
   formatPersonTemplate,
   parsePersonTemplate,
-  PERSON_TEMPLATE_HELP_TEXT,
+  personTemplateHelpText,
+  personTemplateRules,
   templateFromPerson,
   type PersonTemplateKey,
 } from './person-template/template'
@@ -89,7 +91,7 @@ function open(): void {
 
 function reload(): void {
   text.value = currentTemplate()
-  say('Template loaded from current profile values.')
+  say(t('createForms.template.loaded'))
   void autosize()
 }
 
@@ -116,16 +118,17 @@ function iconHtml(kind: CopyKind): string {
 
 function copyLabel(kind: CopyKind): string {
   const state = flashed.value
-  if (state && state.kind === kind) return state.ok ? 'Copied' : 'Copy failed'
-  return kind === 'guide' ? 'Copy template field guide' : 'Copy template and field guide'
+  if (state && state.kind === kind) return state.ok ? t('common.status.copied') : t('common.status.copyFailed')
+  return kind === 'guide' ? t('createForms.template.copyGuide') : t('createForms.template.copyBoth')
 }
 
 async function copy(kind: CopyKind): Promise<void> {
   const template = text.value.trim() || currentTemplate()
-  const payload = kind === 'guide' ? PERSON_TEMPLATE_HELP_TEXT : `${template}\n\n${PERSON_TEMPLATE_HELP_TEXT}`
+  const help = personTemplateHelpText()
+  const payload = kind === 'guide' ? help : `${template}\n\n${help}`
   const ok = await copyText(payload)
-  if (kind === 'guide') say(ok ? 'Template field guide copied.' : 'Could not copy guide. Copy manually.', !ok)
-  else say(ok ? 'Template + field guide copied.' : 'Could not copy template + guide. Copy manually.', !ok)
+  if (kind === 'guide') say(ok ? t('createForms.template.guideCopied') : t('createForms.template.guideCopyFailed'), !ok)
+  else say(ok ? t('createForms.template.bothCopied') : t('createForms.template.bothCopyFailed'), !ok)
   clearFlash()
   flashed.value = { kind, ok }
   flashTimer = setTimeout(() => {
@@ -186,10 +189,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="form-pane">
-    <p class="modal-helper">Template uses strict JSON. Keep exact keys, string values only. Paste edited template then apply to open profile edit form.</p>
+    <p class="modal-helper">{{ t('createForms.template.intro') }}</p>
     <div class="prks-inline-message">
       <p class="meta-row meta-row--compact prks-cluster">
-        <strong>How to fill template fields</strong>
+        <strong>{{ t('createForms.template.howTo') }}</strong>
         <button
           type="button"
           class="prks-btn prks-btn--ghost prks-btn--sm inline-action-btn"
@@ -215,34 +218,25 @@ onBeforeUnmount(() => {
           @click="copy('both')"
         ><span ref="bothIconEl" style="display: contents" v-html="iconHtml('both')"></span></button>
       </p>
-        <p>Fill this template according to the provided rules:</p>
+        <p>{{ t('createForms.template.guideIntro') }}</p>
         <ul class="prks-guide-list">
-        <li><code>first_name</code>, <code>last_name</code>, <code>aliases</code>: plain text strings. Middle names should be placed in <code>first_name</code> field.</li>
-        <li><code>about</code>: MUST review and update when filling this template; DO NOT leave unchanged or empty if you are enriching other fields and reliable sources exist. Short encyclopedic biography for person cards and search (About / expertise). Include who they are, time period, field/domain, 2–4 main ideas/works/contributions, and why they are notable. DO NOT put birth year, death year, or lifespan dates in <code>about</code>; use <code>birth_date</code> and <code>death_date</code> only. Neutral third-person prose, complete sentences, plain text only (JSON string; optional blank line between paragraphs as <code>\n\n</code>). No Markdown, bullet lists, or URLs (use <code>link_*</code> and <code>links_other</code>). Target ~80–500 words (~400–2500 characters); avoid one-liners and essay-length dumps. Synthesize from Wikipedia, SEP, IEP, or provided links; do not invent facts. If existing text is present, improve or expand it rather than skipping this field.</li>
-        <li><code>birth_date</code>, <code>death_date</code>: plain date strings only — never prose, never <code>BC</code>, <code>BCE</code>, or <code>AD</code> suffixes. Allowed: (1) AD year-only positive <code>yyyy</code>, e.g. <code>1903</code>. (2) BC year-only: leading minus + BC year digits, e.g. source says 428 BC → <code>-428</code> (same for 384 BC → <code>-384</code>). (3) Full date <code>dd/mm/yyyy</code>; BC uses negative year in last segment, e.g. 15 March 384 BC → <code>15/03/-384</code>; AD e.g. <code>20/02/2001</code>. Wrong: <code>384 BC</code>, <code>428 BCE</code>, <code>-384 BC</code>, <code>born 428 BC</code>. Use day and month only if source states them; else year-only. Unknown date → <code>""</code>.</li>
-        <li><code>image_url</code>: direct public HTTP/HTTPS portrait URL only (<code>https://</code> preferred). Static JPEG/PNG/WebP/GIF raster only. The URL itself must return HTTP 200 with the image; PRKS does not follow redirects. Private/local network URLs are not accepted. MUST verify the link works before filling (use GET or HEAD, or open in browser). If 404, 403, login wall, HTML error page, redirect, or broken hotlink, set <code>image_url</code> to <code>""</code>. Prefer current stable <code>upload.wikimedia.org</code> (or equivalent direct file) URLs from the person’s verified Wikimedia/Wikipedia file page — not guessed filenames, not old revision URLs, not search-result or temporary CDN/signed links. Do not invent URLs from memory. If no working portrait URL is confirmed, leave empty.</li>
-        <li><code>link_wikipedia</code>, <code>link_stanford_encyclopedia</code>, <code>link_iep</code>: bare URL string only (starts with <code>https://</code>). Wrong: <code>[Title](https://...)</code>, Markdown, or labels — <code>[Title](url)</code> format is <strong>only</strong> for <code>links_other</code>. One direct entry URL per field; prefer <code>https://</code>; not homepage/search URL. Do not repeat in <code>links_other</code>. Example <code>link_wikipedia</code>: <code>https://en.wikipedia.org/wiki/Example_Name</code>.</li>
-        <li><code>links_other</code>: one entry per line inside single JSON string. MUST USE <code>[Title](https://...)</code> Markdown link format per line (this is the only field that uses brackets). Only additional references not already in <code>link_wikipedia</code>, <code>link_stanford_encyclopedia</code>, or <code>link_iep</code>. DO NOT duplicate Wikipedia, Stanford Encyclopedia of Philosophy, or IEP links here. DO NOT add free-text notes, DOI links, paper links, or links by this person unless biographical.</li>
-        <li>empty fields should stay empty strings; do not fill placeholders such as N/A, unknown, none, -, or TBD.</li>
-        <li><code>aliases</code>: free text; comma-separated aliases recommended. Include Serbian Latin (not Cyrillic) variation if it exists. Include common spelling/transliteration variants and first+last version when middle name exists. Do not include titles/honorifics (Dr., Prof., Sir) as aliases.</li>
-        <li>Keep exact keys; do not add/remove keys.</li>
-        <li>Keep all values as JSON strings.</li>
+          <li v-for="(rule, index) in personTemplateRules()" :key="index"><template v-for="(part, at) in rule.split('`')" :key="at"><code v-if="at % 2">{{ part }}</code><template v-else>{{ part }}</template></template></li>
         </ul>
     </div>
-    <PrksField v-slot="{ labelledBy, describedBy }" label="Profile template" :for-id="TEXTAREA_ID">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.template.field')" :for-id="TEXTAREA_ID">
       <textarea
         :id="TEXTAREA_ID"
         ref="textareaEl"
         v-model="text"
         class="textarea-sm"
-        placeholder="Use &quot;Reload template from profile&quot; to fill JSON from the open person’s current fields."
+        :placeholder="t('createForms.template.placeholder')"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       ></textarea>
     </PrksField>
     <div class="prks-form-actions prks-form-actions--split form-actions">
-      <PrksButton variant="secondary" @click="reload">Reload template from profile</PrksButton>
-      <PrksButton variant="primary" :busy="applying" busy-label="Applying…" @click="apply">Apply template</PrksButton>
+      <PrksButton variant="secondary" @click="reload">{{ t('createForms.template.reload') }}</PrksButton>
+      <PrksButton variant="primary" :busy="applying" :busy-label="t('createForms.template.applying')" @click="apply">{{ t('createForms.template.apply') }}</PrksButton>
     </div>
     <p
       id="person-template-feedback"

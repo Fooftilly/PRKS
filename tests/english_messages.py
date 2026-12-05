@@ -27,7 +27,8 @@ def with_english(source: str) -> str:
     """`source` with every quoted message key replaced by its quoted English message.
 
     A plural key is written without its `_one`/`_other` suffix; it becomes the `_other` form.
-    A template's `{{ t('key') }}` becomes the bare message, as the page shows it.
+    A template's `{{ t('key') }}` becomes the bare message, as the page shows it, and
+    `:attr="t('key')"` becomes `attr="message"`.
     """
     messages = english_messages()
 
@@ -35,6 +36,12 @@ def with_english(source: str) -> str:
         return messages.get(match.group(1), match.group(0))
 
     source = re.sub(r"""\{\{ t\('([a-zA-Z0-9_.]+)'\) \}\}""", show, source)
+
+    def bind(match: re.Match[str]) -> str:
+        text = messages.get(match.group(2))
+        return f'{match.group(1)}="{text}"' if text is not None else match.group(0)
+
+    source = re.sub(r':([a-zA-Z-]+)="t\(\'([a-zA-Z0-9_.]+)\'\)"', bind, source)
 
     def swap(match: re.Match[str]) -> str:
         quote, key = match.group(1), match.group(2)

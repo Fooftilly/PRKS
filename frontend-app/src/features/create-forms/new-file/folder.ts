@@ -1,8 +1,9 @@
+import { t } from '../../../i18n'
 import type { FolderRow, NewFileWindow } from './runtime'
 
 /** Same copy for the early (blur) check and the Create check. */
-export const FOLDER_NOT_PICKED = 'Choose a folder from the list, create this folder, or select Uncategorized.'
-export const FOLDER_GONE = 'This folder no longer exists. Choose another folder.'
+export const FOLDER_NOT_PICKED = (): string => t('createForms.newFile.folderNotPicked')
+export const FOLDER_GONE = (): string => t('createForms.newFile.folderGone')
 
 /**
  * The real top-level folder titled "Uncategorized", once it exists. The
@@ -79,7 +80,7 @@ export function folderChoiceFor(
   if (!id) {
     const canonical = canonicalUncategorizedFolder(folders)
     if (canonical) return { id: canonical.id, label: label(canonical), isDefault: false }
-    return { id: '', label: 'Uncategorized', isDefault: true }
+    return { id: '', label: t('createForms.newFile.uncategorized'), isDefault: true }
   }
   const row = folders.find((folder) => String(folder.id) === id)
   return { id, label: row ? label(row) : id, isDefault: false }

@@ -18,15 +18,40 @@
     "close": "Close",
     "back": "Back",
     "cancel": "Cancel",
-    "save": "Save",
-    "create": "Create",
     "remove": "Remove",
-    "copy": "Copy"
+    "done": "Done"
   },
   "status": {
     "loading": "Loading…",
-    "saving": "Saving…",
     "copied": "Copied",
     "copyFailed": "Copy failed"
-  }
+  },
+  "dialogTitle": {
+    "error": "Error",
+    "couldNotSave": "Could not save",
+    "validation": "Validation",
+    "notice": "Notice"
+  },
+  "field": {
+    "title": "Title",
+    "name": "Name",
+    "description": "Description",
+    "optional": "Optional",
+    "optionalDescription": "Optional description…"
+  },
+  "role": {
+    "author": "Author",
+    "editor": "Editor",
+    "reviewer": "Reviewer",
+    "mentioned": "Mentioned",
+    "translator": "Translator",
+    "introduction": "Introduction",
+    "foreword": "Foreword",
+    "afterword": "Afterword"
+  },
+  "unnamed": "(Unnamed)",
+  "noResults": "No results found",
+  "countSet": "{{count}} set",
+  "required": "Required",
+  "unnamedPerson": "Unnamed person"
 }

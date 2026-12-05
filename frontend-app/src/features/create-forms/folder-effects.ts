@@ -1,3 +1,5 @@
+import { t } from '../../i18n'
+
 export interface FolderDraft {
   title: string
   description: string
@@ -73,8 +75,8 @@ export async function finishFolderCreate(
         const message =
           error instanceof Error && error.message
             ? error.message
-            : 'Folder created but could not assign this file.'
-        await w.prksAlertMessage?.(message, 'Error')
+            : t('createForms.folder.assignFailed')
+        await w.prksAlertMessage?.(message, t('common.dialogTitle.error'))
       }
     }
     if (!still()) return
