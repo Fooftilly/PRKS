@@ -91,6 +91,7 @@ export function resolveLocale(
     // No catalog for the browser's languages: English text, but the browser's own formats.
     return { messages: SOURCE_LOCALE, formatting: tags[0] ?? SOURCE_LOCALE, dir: dirOf(SOURCE_LOCALE, supported) }
   }
-  const regional = tags.find((tag) => language(tag) === language(messages))
+  const sameLanguage = tags.filter((tag) => language(tag) === language(messages))
+  const regional = sameLanguage.find((tag) => new Intl.Locale(tag).region) ?? sameLanguage[0]
   return { messages, formatting: regional ?? messages, dir: dirOf(messages, supported) }
 }

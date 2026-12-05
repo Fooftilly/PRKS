@@ -10,6 +10,7 @@ interface CatalogModule {
   renderMessageTypes(source: CatalogTree): string
   scanKeyUsage(files: string[], read: (file: string) => string, known: Set<string>): { used: Set<string>; unknown: string[] }
   posixPath(path: string): string
+  repeatedMembers(text: string): string[]
 }
 
 const appRoot = (globalThis as unknown as { process: { cwd(): string } }).process.cwd()
@@ -44,6 +45,7 @@ describe('message catalogs', () => {
     [{ en: { s: { nested: { title: 'Hello {{name}}' }, 'nested.title': 'Goodbye {{other}}' } } }, 'en: s.nested.title: key segments must be lowerCamelCase'],
     [{ en: { s: { nested: { title: 'Hello {{name}}' }, 'nested.title': 'Goodbye {{other}}' } } }, 'en: s.nested.title: duplicate key'],
     [{ en: { s: { 'a_one.b': 'x' } } }, 'en: s.a_one.b: key segments must be lowerCamelCase'],
+    [{ en, de: { s: { hello: 'Hallo' } } }, 'de: s.hello: missing placeholders name'],
     [{ en, 'de-de': { s: { hello: 'Hallo' } } }, 'de-de: directory is not a canonical BCP 47 tag'],
   ])('reports %j', (catalogs, problem) => {
     expect(catalog.validateCatalogs(catalogs as Record<string, CatalogTree>).some((line) => line.startsWith(problem))).toBe(true)
@@ -51,6 +53,18 @@ describe('message catalogs', () => {
 
   it('accepts a translation that leaves out a whole plural group', () => {
     expect(catalog.validateCatalogs({ en, de: { s: { hello: 'Hallo, {{name}}' } } })).toEqual([])
+  })
+
+  it('finds a member name repeated in one object', () => {
+    expect(catalog.repeatedMembers('{"hello":"First","hello":"Second"}')).toEqual(['hello'])
+    expect(catalog.repeatedMembers('{"a":{"x":"1"},"b":{"x":"2"},"c":["a","a"],"d":"\\"a\\""}')).toEqual([])
+  })
+
+  it('checks keys in calls with a space before the parenthesis', () => {
+    const files = { 'a.js': "prksI18n.t ('s.missing')", 'b.js': "prksI18n.t('s.gone')" }
+    const result = catalog.scanKeyUsage(Object.keys(files), (file) => files[file as keyof typeof files], new Set(['s.hello']))
+    expect(result.unknown.join('\n')).toContain('s.missing')
+    expect(result.unknown.join('\n')).toContain('s.gone')
   })
 
   it('compares paths in POSIX form on every platform', () => {
