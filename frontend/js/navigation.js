@@ -202,8 +202,6 @@
         people: {
             listId: 'prks-nav-people-children',
             prefKey: PRKS_NAV_PEOPLE_EXPANDED_KEY,
-            show: 'Show People shortcuts',
-            hide: 'Hide People shortcuts',
         },
         progress: {
             listId: 'prks-nav-progress-children',

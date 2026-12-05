@@ -1,5 +1,5 @@
 /** Backup progress copy. The bytes and the request stay in `api.js`. */
-import { formatters } from '../../i18n'
+import { formatters, t } from '../../i18n'
 
 export interface BackupProgressEvent {
   phase?: string
@@ -16,14 +16,14 @@ export function backupPhaseLabel(event: BackupProgressEvent | null | undefined):
   const phase = String(event && event.phase ? event.phase : '')
   const filesDone = Number(event && event.files_done) || 0
   const filesTotal = Number(event && event.files_total) || 0
-  const filePart = filesTotal > 0 ? ` ${filesDone} of ${filesTotal} files.` : ''
-  if (phase === 'snapshot') return 'Snapshotting database…'
-  if (phase === 'archiving') return 'Packing files…' + filePart
-  if (phase === 'verifying') return 'Verifying backup…' + filePart
-  if (phase === 'ready') return 'Download starting…'
-  if (phase === 'cancelled') return 'Backup cancelled.'
-  if (phase === 'failed') return (event && event.error) || 'Backup could not be created.'
-  return 'Preparing backup…'
+  const files = { done: filesDone, total: filesTotal }
+  if (phase === 'snapshot') return t('settings.backup.phase.snapshot')
+  if (phase === 'archiving') return filesTotal > 0 ? t('settings.backup.phase.archivingFiles', files) : t('settings.backup.phase.archiving')
+  if (phase === 'verifying') return filesTotal > 0 ? t('settings.backup.phase.verifyingFiles', files) : t('settings.backup.phase.verifying')
+  if (phase === 'ready') return t('settings.backup.phase.ready')
+  if (phase === 'cancelled') return t('settings.backup.phase.cancelled')
+  if (phase === 'failed') return (event && event.error) || t('settings.backup.phase.failed')
+  return t('settings.backup.phase.preparing')
 }
 
 export function formatBackupCreated(iso: unknown): string {
@@ -38,11 +38,11 @@ export function backupSummaryRows(summary: Record<string, unknown> | null | unde
   const source = summary && typeof summary === 'object' ? summary : {}
   const pdfs = source.pdf_files ?? source.managed_pdfs ?? ''
   const rows: Array<[string, unknown]> = [
-    ['Created', formatBackupCreated(source.created_at)],
-    ['Works', source.works ?? ''],
-    ['PDFs', pdfs],
-    ['Persons', source.persons ?? ''],
-    ['Annotations', source.annotations ?? ''],
+    [t('settings.backup.summary.created'), formatBackupCreated(source.created_at)],
+    [t('settings.backup.summary.works'), source.works ?? ''],
+    [t('settings.backup.summary.pdfs'), pdfs],
+    [t('settings.backup.summary.persons'), source.persons ?? ''],
+    [t('settings.backup.summary.annotations'), source.annotations ?? ''],
   ]
   const out: Array<{ label: string; value: string }> = []
   for (const [label, raw] of rows) {
@@ -61,16 +61,12 @@ export function textIndexSummary(out: Record<string, unknown>): string {
   const failed = Number(out.failed || 0)
   const orphans = Number(out.removed_orphans || 0)
   const parts: string[] = []
-  if (updated) parts.push(`${updated} rebuilt`)
-  if (unchanged) parts.push(`${unchanged} already current`)
-  if (empty) parts.push(`${empty} contained no text`)
-  if (failed) parts.push(`${failed} failed`)
-  const pdfLabel = processed === 1 ? 'PDF' : 'PDFs'
-  let message = `Done. ${processed} ${pdfLabel} checked`
-  message += parts.length ? `: ${parts.join(', ')}.` : '.'
-  if (orphans) {
-    const entryLabel = orphans === 1 ? 'entry was' : 'entries were'
-    message += ` ${orphans} stale index ${entryLabel} removed.`
-  }
-  return message
+  if (updated) parts.push(t('settings.maintenance.textIndex.rebuilt', { count: updated }))
+  if (unchanged) parts.push(t('settings.maintenance.textIndex.current', { count: unchanged }))
+  if (empty) parts.push(t('settings.maintenance.textIndex.empty', { count: empty }))
+  if (failed) parts.push(t('settings.maintenance.textIndex.failed', { count: failed }))
+  const message = parts.length
+    ? t('settings.maintenance.textIndex.doneWithParts', { count: processed, parts: formatters().list(parts, 'unit') })
+    : t('settings.maintenance.textIndex.done', { count: processed })
+  return orphans ? `${message} ${t('settings.maintenance.textIndex.orphans', { count: orphans })}` : message
 }

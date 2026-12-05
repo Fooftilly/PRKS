@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
@@ -15,19 +16,18 @@ async function refreshCache(): Promise<void> {
 async function clearCache(): Promise<void> {
   const confirmed = window.prksConfirmDestructive
     ? await window.prksConfirmDestructive({
-        title: 'Clear offline cache?',
-        message:
-          'This removes pages and PDFs cached on this device for offline use. It never changes anything stored on the PRKS server.',
-        confirmLabel: 'Clear offline cache',
+        title: t('settings.diagnostics.offline.confirmTitle'),
+        message: t('settings.diagnostics.offline.confirmMessage'),
+        confirmLabel: t('settings.diagnostics.offline.clear'),
       })
-    : window.confirm('Clear offline cache stored on this device?')
+    : window.confirm(t('settings.diagnostics.offline.confirmFallback'))
   if (!confirmed) return
   clearing.value = true
   try {
     const cleared = await window.prksOfflineClearCache?.()
-    clearStatus.value = cleared === true ? 'Offline cache cleared.' : 'Could not clear offline cache.'
+    clearStatus.value = t(cleared === true ? 'settings.diagnostics.offline.cleared' : 'settings.diagnostics.offline.clearFailed')
   } catch {
-    clearStatus.value = 'Could not clear offline cache.'
+    clearStatus.value = t('settings.diagnostics.offline.clearFailed')
   } finally {
     clearing.value = false
   }
@@ -36,50 +36,50 @@ async function clearCache(): Promise<void> {
 </script>
 
 <template>
-  <h4 class="prks-settings-panel__title">Diagnostics</h4>
+  <h4 class="prks-settings-panel__title">{{ t('settings.diagnostics.title') }}</h4>
   <section class="prks-settings-section" aria-labelledby="prks-settings-perf-heading">
-    <PrksSectionHeader id="prks-settings-perf-heading">Performance diagnostics</PrksSectionHeader>
-    <p class="prks-settings-hint">Runtime-only measurements from this PRKS process. No research content, search terms or file names are recorded. Measurements reset when PRKS restarts.</p>
+    <PrksSectionHeader id="prks-settings-perf-heading">{{ t('settings.diagnostics.perf.heading') }}</PrksSectionHeader>
+    <p class="prks-settings-hint">{{ t('settings.diagnostics.perf.hint') }}</p>
     <div id="prks-settings-perf-root">
       <PerformanceDiagnostics />
     </div>
   </section>
   <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-offline-heading">
     <PrksSectionHeader id="prks-settings-offline-heading">
-      Offline cache <span class="prks-settings-scope">This device</span>
+      {{ t('settings.diagnostics.offline.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
     </PrksSectionHeader>
-    <p class="prks-settings-hint">Read-only convenience copies of previously opened files and PDFs, kept on this device only. PRKS's own database and files are never affected by anything here.</p>
+    <p class="prks-settings-hint">{{ t('settings.diagnostics.offline.hint') }}</p>
     <!-- v-once: the classic offline reader writes this node and inserts the sync list beside it. -->
     <div v-once>
-      <p id="prks-offline-cache-summary" class="prks-settings-hint" aria-live="polite">Loading offline cache status…</p>
+      <p id="prks-offline-cache-summary" class="prks-settings-hint" aria-live="polite">{{ t('settings.diagnostics.offline.loading') }}</p>
     </div>
     <div class="prks-backup-restore-row">
-      <PrksButton id="prks-offline-cache-refresh-btn" @click="refreshCache">Refresh</PrksButton>
-      <PrksButton id="prks-offline-cache-clear-btn" :busy="clearing" busy-label="Clearing…" @click="clearCache">
-        Clear offline cache
+      <PrksButton id="prks-offline-cache-refresh-btn" @click="refreshCache">{{ t('settings.diagnostics.offline.refresh') }}</PrksButton>
+      <PrksButton id="prks-offline-cache-clear-btn" :busy="clearing" :busy-label="t('settings.diagnostics.offline.clearing')" @click="clearCache">
+        {{ t('settings.diagnostics.offline.clear') }}
       </PrksButton>
     </div>
     <p id="prks-offline-cache-status" class="prks-settings-hint" aria-live="polite">{{ clearStatus }}</p>
   </section>
   <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-recovery-heading">
     <PrksSectionHeader id="prks-settings-recovery-heading">
-      Editor recovery drafts <span class="prks-settings-scope">This device</span>
+      {{ t('settings.diagnostics.recovery.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
     </PrksSectionHeader>
-    <p class="prks-settings-hint">Unsaved Research Notes and Reminders text this browser kept in case a tab closed or crashed. These are recovery copies, not changes waiting to sync, and nothing here changes the server. Clearing the offline cache keeps them; clearing this browser's site data removes them.</p>
+    <p class="prks-settings-hint">{{ t('settings.diagnostics.recovery.hint') }}</p>
     <div id="prks-settings-recovery-root">
       <EditorRecoveryDiagnostics />
     </div>
   </section>
   <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-about-heading">
-    <PrksSectionHeader id="prks-settings-about-heading">About PRKS</PrksSectionHeader>
-    <p id="prks-copyright-notice" class="prks-settings-hint">Copyright © 2026 Nikola Perović and other PRKS contributors. Each author retains copyright in their contributions; third-party works retain their respective copyrights.</p>
-    <p class="prks-settings-hint">PRKS-authored code and documentation are free software licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only). You may copy, modify, and redistribute that covered material under its terms. Third-party components retain their own licenses; no warranty is provided.</p>
+    <PrksSectionHeader id="prks-settings-about-heading">{{ t('settings.diagnostics.about.heading') }}</PrksSectionHeader>
+    <p id="prks-copyright-notice" class="prks-settings-hint">{{ t('settings.diagnostics.about.copyright') }}</p>
+    <p class="prks-settings-hint">{{ t('settings.diagnostics.about.license') }}</p>
     <p class="prks-settings-hint">
-      <a id="prks-source-code-link" href="https://github.com/Fooftilly/PRKS" target="_blank" rel="noopener noreferrer">Upstream source code</a>
+      <a id="prks-source-code-link" href="https://github.com/Fooftilly/PRKS" target="_blank" rel="noopener noreferrer">{{ t('settings.diagnostics.about.source') }}</a>
       ·
-      <a id="prks-license-link" href="https://github.com/Fooftilly/PRKS/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">License text</a>
+      <a id="prks-license-link" href="https://github.com/Fooftilly/PRKS/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">{{ t('settings.diagnostics.about.licenseText') }}</a>
       ·
-      <a id="prks-third-party-link" href="https://github.com/Fooftilly/PRKS/blob/master/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-party notices</a>
+      <a id="prks-third-party-link" href="https://github.com/Fooftilly/PRKS/blob/master/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">{{ t('settings.diagnostics.about.thirdParty') }}</a>
     </p>
   </section>
 </template>

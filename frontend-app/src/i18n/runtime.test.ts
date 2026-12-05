@@ -129,6 +129,7 @@ describe('locale preference', () => {
 describe('pseudo-locale', () => {
   it('accents, brackets and lengthens messages but keeps placeholders', () => {
     expect(pseudoLocalize('Hello, {{name}}')).toMatch(/^⟦Ĥéļļó, \{\{name\}\} ~+⟧$/)
+    expect(pseudoLocalize('x'.repeat(40))).toMatch(/ ~{8} ~{8}⟧$/)
     const runtime = make({ storage: memoryStorage({ [LOCALE_STORAGE_KEY]: PSEUDO_LOCALE }) })
     const text = runtime.t('demo.greeting', { name: 'Ada' })
     expect(text).toContain('Ada')

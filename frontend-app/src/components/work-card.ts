@@ -2,6 +2,8 @@
  * Shared Work-card presentation helpers. Routes hand already-effective rows;
  * this module does not fetch, queue, or overlay.
  */
+import { fileSizeText } from '../domain/labels'
+import { t } from '../i18n'
 
 export interface PrksWorkCardWork {
   id?: unknown
@@ -35,7 +37,7 @@ export const WORK_THUMB_PLACEHOLDER =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
 
 export function workCardTitle(work: PrksWorkCardWork | null | undefined): string {
-  if (!work || work.title == null || work.title === '') return 'Untitled'
+  if (!work || work.title == null || work.title === '') return t('components.workCard.untitled')
   return String(work.title)
 }
 
@@ -62,13 +64,13 @@ export function workCardCreditText(work: PrksWorkCardWork | null | undefined): s
   if (!work) return ''
   let name = work.linked_authors != null ? String(work.linked_authors).trim() : ''
   if (!name && work.primary_author != null) name = String(work.primary_author).trim()
-  if (name) return 'Author: ' + name
+  if (name) return t('components.workCard.author', { name })
   if (work.author_text != null) {
     const at = String(work.author_text).trim()
-    if (at) return 'Author: ' + at
+    if (at) return t('components.workCard.author', { name: at })
   }
   name = work.primary_editor != null ? String(work.primary_editor).trim() : ''
-  if (name) return 'Editor: ' + name
+  if (name) return t('components.workCard.editor', { name })
   return ''
 }
 
@@ -88,8 +90,8 @@ export function workCardFileSizeLabel(work: PrksWorkCardWork | null | undefined)
   const n = raw != null && raw !== '' ? Number(raw) : NaN
   if (!Number.isFinite(n) || n <= 0) return ''
   const mb = n / (1024 * 1024)
-  const s = mb >= 0.01 ? mb.toFixed(2) : mb.toFixed(3)
-  return `${s} MB`
+  const digits = mb >= 0.01 ? 2 : 3
+  return fileSizeText(mb, 'MB', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
 export function workCardHasPdf(work: PrksWorkCardWork | null | undefined): boolean {
@@ -148,8 +150,8 @@ export function workCardEmptyThumbTitle(
   work: PrksWorkCardWork | null | undefined,
   options: PrksWorkCardOptions = {},
 ): string {
-  if (options.suppressThumbnail === true) return 'Preview not available offline'
-  return workCardIsVideoKind(work) ? 'No video preview' : 'No preview'
+  if (options.suppressThumbnail === true) return t('components.workCard.previewOffline')
+  return workCardIsVideoKind(work) ? t('components.workCard.noVideoPreview') : t('components.workCard.noPreview')
 }
 
 /** Cached pages must not request thumbnails. Online pages keep them. */

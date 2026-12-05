@@ -84,7 +84,12 @@ class LanguageWorkflowTests(unittest.TestCase):
         self.open_settings(page)
         self.assertEqual(page.locator("#prks-settings-language").input_value(), "en-XA")
         self.assertIn("⟦", page.locator("#prks-settings-language-help").inner_text())
-        self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [])
+        for surface in ("#sidebar", "#prks-top-ribbon", "#prks-settings-nav"):
+            self.assertIn("⟦", page.locator(surface).inner_text(), surface)
+        tabs = page.locator("#prks-settings-nav .prks-settings-nav__item")
+        for index in range(tabs.count()):
+            tabs.nth(index).click()
+            self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [], tabs.nth(index).inner_text())
         page.set_viewport_size({"width": 390, "height": 844})
         self.reload(page)
         self.assertEqual(page.evaluate(_OVERFLOW, ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]), [])

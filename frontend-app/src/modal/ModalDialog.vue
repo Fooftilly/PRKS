@@ -15,6 +15,7 @@
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
+import { t } from '../i18n'
 import { dialogState, provideDialogId, registerDialog, unregisterDialog } from './dialogs'
 
 const props = withDefaults(
@@ -83,7 +84,7 @@ function onClose(): void {
   >
     <div class="modal-header">
       <h3 :id="titleId">{{ title }}</h3>
-      <PrksIconButton class="close-btn" label="Close" @click="onClose">&times;</PrksIconButton>
+      <PrksIconButton class="close-btn" :label="t('components.dialog.close')" @click="onClose">&times;</PrksIconButton>
     </div>
     <div :class="['modal-body', bodyClass]">
       <slot />

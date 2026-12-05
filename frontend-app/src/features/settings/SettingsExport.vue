@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -32,7 +33,7 @@ const styleSave = createSerialSave(style.value, {
   onFailed(saved) {
     style.value = saved
     window.prksSetCitationStyleCache?.(saved)
-    styleStatus.value = 'The citation style could not be saved. Try again when PRKS is reachable.'
+    styleStatus.value = t('settings.export.style.saveFailed')
   },
 })
 
@@ -130,7 +131,7 @@ function send(patch: Record<string, boolean>): Promise<unknown> {
     }, (error: unknown) => {
       failed = true
       setBibtexProfileUnreconciled(true)
-      bibtexStatus.value = 'The BibTeX export settings could not be saved. Try again when PRKS is reachable.'
+      bibtexStatus.value = t('settings.export.bibtex.saveFailed')
       console.warn(error)
       return false
     })
@@ -229,7 +230,7 @@ async function readProfile(): Promise<void> {
     ? (settings as { bibtex_export_fields?: unknown }).bibtex_export_fields : null
   profileKnown.value = !!profile && typeof profile === 'object'
   bibtexStatus.value = profileKnown.value
-    ? '' : 'The BibTeX export settings could not be read. Reopen Settings when PRKS is reachable.'
+    ? '' : t('settings.export.bibtex.readFailed')
   if (profileKnown.value && !confirmed) confirmed = storedMap()
   if (dirty) return
   const stored = window.__prksBibtexExportFields
@@ -255,29 +256,29 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <h4 class="prks-settings-panel__title">Export</h4>
+  <h4 class="prks-settings-panel__title">{{ t('settings.export.title') }}</h4>
   <section class="prks-settings-section" aria-labelledby="prks-settings-citation-heading">
     <PrksSectionHeader id="prks-settings-citation-heading">
-      Citation style <span class="prks-settings-scope">Library-wide</span>
+      {{ t('settings.export.style.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
     </PrksSectionHeader>
-    <label for="prks-citation-style" class="prks-sr-only">Default citation style</label>
+    <label for="prks-citation-style" class="prks-sr-only">{{ t('settings.export.style.label') }}</label>
     <select id="prks-citation-style" class="prks-settings-text-input" :value="style" @change="onStyleChange">
       <option v-for="option in CITATION_STYLES" :key="option.id" :value="option.id">{{ option.label }}</option>
-      <optgroup v-if="importedStyles.length" label="Imported">
+      <optgroup v-if="importedStyles.length" :label="t('settings.export.style.imported')">
         <option v-for="option in importedStyles" :key="option.id" :value="option.id">{{ option.label }}</option>
       </optgroup>
     </select>
-    <p class="prks-settings-hint">Used when you copy a formatted citation or bibliography. A file can use its own style instead (Edit metadata).</p>
+    <p class="prks-settings-hint">{{ t('settings.export.style.hint') }}</p>
     <p v-if="styleStatus" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus }}</p>
     <ImportedCitationStyles @changed="onStylesChanged" />
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-bibtex-heading">
     <PrksSectionHeader id="prks-settings-bibtex-heading">
-      BibTeX / BibLaTeX export <span class="prks-settings-scope">Library-wide</span>
+      {{ t('settings.export.bibtex.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
     </PrksSectionHeader>
-    <p class="prks-settings-hint">When a toggle is on, that field is included when you copy BibTeX. Turn off to keep data in the app but omit it from export.</p>
+    <p class="prks-settings-hint">{{ t('settings.export.bibtex.hint') }}</p>
     <p id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
-    <div id="prks-bibtex-export-fields" class="prks-bibtex-export-toggles" role="group" aria-label="Fields to include in BibTeX export">
+    <div id="prks-bibtex-export-fields" class="prks-bibtex-export-toggles" role="group" :aria-label="t('settings.export.bibtex.fields')">
       <div v-for="field in fields" :key="field.id" class="prks-setting-row">
         <div class="prks-setting-row__text">
           <span class="prks-setting-row__label" :id="`prks-lbl-bibtex-export-${field.id}`">{{ field.label }}</span>
@@ -296,15 +297,15 @@ onBeforeUnmount(() => {
       <PrksInlineMessage v-if="bibtexStatus" tone="error">{{ bibtexStatus }}</PrksInlineMessage>
     </div>
     <PrksButton id="prks-bibtex-export-reset" class="prks-bibtex-export-reset" :disabled="!profileKnown" @click="restoreDefaults">
-      Restore export defaults
+      {{ t('settings.export.bibtex.reset') }}
     </PrksButton>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-lookup-heading" data-settings-metadata-lookup>
-    <PrksSectionHeader id="prks-settings-lookup-heading">Metadata lookup</PrksSectionHeader>
-    <p class="prks-settings-hint">Look up DOI and Look up ISBN in the metadata editor and on a Processing card ask one public service, once per click. The request goes from the PRKS server, not your browser, and sends only the identifier. PRKS never looks anything up on its own.</p>
+    <PrksSectionHeader id="prks-settings-lookup-heading">{{ t('settings.export.lookup.heading') }}</PrksSectionHeader>
+    <p class="prks-settings-hint">{{ t('settings.export.lookup.hint') }}</p>
     <ul class="prks-settings-hint">
-      <li>DOI: {{ LOOKUP_SERVICES.doi.name }} ({{ LOOKUP_SERVICES.doi.host }})</li>
-      <li>ISBN: {{ LOOKUP_SERVICES.isbn.name }} ({{ LOOKUP_SERVICES.isbn.host }})</li>
+      <li>{{ t('settings.export.lookup.doi', LOOKUP_SERVICES.doi) }}</li>
+      <li>{{ t('settings.export.lookup.isbn', LOOKUP_SERVICES.isbn) }}</li>
     </ul>
   </section>
 </template>

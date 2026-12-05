@@ -1,0 +1,17 @@
+{
+  "workStatus": {
+    "notStarted": "Not Started",
+    "planned": "Planned",
+    "inProgress": "In Progress",
+    "completed": "Completed",
+    "paused": "Paused"
+  },
+  "fileSize": {
+    "bytes": "{{size}} B",
+    "kilobytes": "{{size}} KB",
+    "megabytes": "{{size}} MB",
+    "gigabytes": "{{size}} GB",
+    "terabytes": "{{size}} TB",
+    "petabytes": "{{size}} PB"
+  }
+}

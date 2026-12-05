@@ -11,6 +11,8 @@ import type { Formatters } from './format'
 import type { PrksI18nRuntime } from './runtime'
 
 export type MessageKey = keyof MessageParams
+/** Keys of messages without parameters: the type for lookup tables (`Record<Status, PlainMessageKey>`). */
+export type PlainMessageKey = { [K in MessageKey]: [MessageParams[K]] extends [never] ? K : never }[MessageKey]
 export type { Formatters } from './format'
 
 type MessageArgs<K extends MessageKey> = [MessageParams[K]] extends [never] ? [] : [params: MessageParams[K]]
