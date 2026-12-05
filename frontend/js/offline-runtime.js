@@ -4872,16 +4872,25 @@
             return markDomainChanged(DOMAIN_TAGS, { entityKinds: [], listKeys: [TAGS_LIST_KEY] });
         }
         /**
-         * What a Work-role ACK stales beyond what it patches. Every role
+         * What a Work-role change stales beyond the Work itself. Every role
          * reaches People and Person Groups; an Author also reaches cached
-         * Argument source authors. Folder details and the browse lists are
-         * not here: the ACK patches their Work cards exactly.
+         * Argument source authors. A Work card's credit line is
+         * linked_authors -> author_text -> primary_editor, so an Author or
+         * Editor also reaches Folders and the browse lists: a patched card
+         * cannot hold the server's credit order.
          * @param {unknown} roleType
          */
         function markWorkRoleDependenciesChanged(roleType) {
             markPersonGroupsChanged();
             markPeopleChanged();
-            if (String(roleType || '').trim() === 'Author') markArgumentsChanged();
+            const role = String(roleType || '').trim();
+            if (role === 'Author') markArgumentsChanged();
+            if (role === 'Author' || role === 'Editor') {
+                markFoldersChanged();
+                markWorksBrowseChanged();
+                markRecentChanged();
+                markRecentlyAddedChanged();
+            }
         }
 
         /**

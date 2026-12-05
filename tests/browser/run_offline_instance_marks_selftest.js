@@ -55,7 +55,8 @@ const CASES = [
     },
     {
         name: 'Work Author role',
-        expect: ['people', 'person-groups', 'arguments'],
+        expect: ['people', 'person-groups', 'arguments', 'folders', 'works-browse', 'recent',
+            'recently-added'],
         run: ({ offline }) => offline.reconcileWorkRole({ work_id: 'W', person_id: 'P', role_type: 'Author',
             present: true, credit_name: '', server_revision: 1 }, readOrder.operation()),
     },

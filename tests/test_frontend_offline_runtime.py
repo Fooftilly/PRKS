@@ -1253,11 +1253,10 @@ class FrontendFoldersOfflineTests(unittest.TestCase):
         api = _read(os.path.join(_FRONTEND, "js", "api.js"))
         title_at = api.index("function prksMarkWorkTitleChanged(")
         self.assertIn("prksMarkFoldersDomainChanged();", api[title_at : title_at + 1200])
-        # A role ACK patches Folder Work cards exactly; sweeping Folders after
-        # it would throw the patch away.
-        runtime = _read(_RUNTIME)
-        self.assertIn("{ kind: 'folder', domain: DOMAIN_FOLDERS, rows: value => value.works }", runtime)
-        self.assertNotIn("markFoldersChanged", _role_rule(runtime))
+        role_body = _role_rule(_read(_RUNTIME))
+        # Author AND Editor -- the card credit line falls back to primary_editor.
+        self.assertIn("role === 'Author' || role === 'Editor'", role_body)
+        self.assertIn("markFoldersChanged();", role_body)
 
     def test_cached_folder_detail_suppresses_thumbnails(self):
         helpers = _read(os.path.join(
