@@ -4,6 +4,7 @@
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const nav = require(path.join(rootDir, 'frontend/js/navigation.js'));
 const model = require(path.join(rootDir, 'frontend/js/workspace-model.js'));
 const tree = require(path.join(rootDir, 'frontend/js/workspace-tree.js'));

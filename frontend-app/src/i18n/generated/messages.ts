@@ -1095,6 +1095,42 @@ export interface MessageParams {
   'publishers.viewFiles': { name: string | number }
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never
+  'routes.argumentDetail.title': never
+  'routes.arguments.title': never
+  'routes.conceptDetail.title': never
+  'routes.concepts.title': never
+  'routes.folderDetail.title': never
+  'routes.folders.title': never
+  'routes.people.title': never
+  'routes.peopleGroups.loading': never
+  'routes.peopleGroups.title': never
+  'routes.peopleRole.title': never
+  'routes.person.title': never
+  'routes.personGroupDetail.title': never
+  'routes.playlistDetail.title': never
+  'routes.playlists.title': never
+  'routes.positionDetail.title': never
+  'routes.positions.title': never
+  'routes.processingFiles.title': never
+  'routes.progress.title': never
+  'routes.publishers.title': never
+  'routes.recent.back': never
+  'routes.recent.title': never
+  'routes.researchGraph.title': never
+  'routes.savedViewDetail.title': never
+  'routes.savedViews.title': never
+  'routes.search.back': never
+  'routes.search.title': never
+  'routes.tags.title': never
+  'routes.typeDetail.back': never
+  'routes.typeDetail.title': never
+  'routes.types.back': never
+  'routes.types.title': never
+  'routes.unknown.back': never
+  'routes.unknown.loading': never
+  'routes.unknown.title': never
+  'routes.work.loading': never
+  'routes.work.title': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
   'settings.backup.createHeading': never

@@ -1,7 +1,7 @@
 /**
  * Typed message lookup and formatting for Vue and TypeScript modules.
  *
- * Every call reads the page's one runtime, `window.prksI18n`, which
+ * Every call reads the page's one runtime, `globalThis.prksI18n`, which
  * `frontend/js/i18n.js` installs before any other script. Inside the Vue
  * application each lookup also reads the reactive locale, so templates and
  * computed values repaint when the language changes.
@@ -25,7 +25,7 @@ export function setLocaleTracker(read: () => void): void {
 }
 
 export function i18nRuntime(): PrksI18nRuntime {
-  const runtime = window.prksI18n
+  const runtime = (globalThis as { prksI18n?: PrksI18nRuntime }).prksI18n
   if (!runtime) throw new Error('PRKS i18n: /js/i18n.js did not load before this module')
   return runtime
 }
