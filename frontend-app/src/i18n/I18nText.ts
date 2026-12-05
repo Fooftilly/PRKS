@@ -3,7 +3,9 @@ import { t, type MessageKey } from './index'
 import type { MessageParams } from './generated/messages'
 
 /** Slots fill string placeholders only, so plural keys (numeric `count`) are excluded. */
-type SlotMessageKey = { [K in MessageKey]: MessageParams[K] extends { count: number } ? never : K }[MessageKey]
+export type SlotMessageKey = {
+  [K in MessageKey]: [MessageParams[K]] extends [never] ? K : MessageParams[K] extends { count: number } ? never : K
+}[MessageKey]
 
 const MARK = '\u0000'
 
