@@ -2468,8 +2468,13 @@ var prksI18nRuntime = (function() {
 			messages = matchLocale(requested, supported);
 			if (messages) break;
 		}
-		messages ??= "en";
-		const regional = systemLanguages.map(canonical).find((tag) => tag !== null && language(tag) === language(messages));
+		const tags = systemLanguages.map(canonical).filter((tag) => tag !== null);
+		if (!messages) return {
+			messages: "en",
+			formatting: tags[0] ?? "en",
+			dir: dirOf("en", supported)
+		};
+		const regional = tags.find((tag) => language(tag) === language(messages));
 		return {
 			messages,
 			formatting: regional ?? messages,
@@ -2577,9 +2582,11 @@ var prksI18nRuntime = (function() {
 					}
 					return key;
 				}
+				const count = params?.count;
 				return engine.t(key, {
-					...params,
-					lng: resolved.messages
+					lng: resolved.messages,
+					replace: params ?? {},
+					...typeof count === "number" ? { count } : {}
 				});
 			},
 			setPreference(next) {

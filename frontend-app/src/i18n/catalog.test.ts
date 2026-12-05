@@ -9,6 +9,7 @@ interface CatalogModule {
   validateCatalogs(catalogs: Record<string, CatalogTree>): string[]
   renderMessageTypes(source: CatalogTree): string
   scanKeyUsage(files: string[], read: (file: string) => string, known: Set<string>): { used: Set<string>; unknown: string[] }
+  posixPath(path: string): string
 }
 
 const appRoot = (globalThis as unknown as { process: { cwd(): string } }).process.cwd()
@@ -34,6 +35,7 @@ describe('message catalogs', () => {
     [{ en, de: { s: { gone: 'Weg' } } }, 'de: s.gone: not in the en source catalog'],
     [{ en, de: { s: { items_few: '{{count}} x', items_other: '{{count}} y' } } }, 'de: s.items_few: de has no "few" plural category'],
     [{ en: { s: { items_other: '{{count}} items' } } }, 'en: s.items: missing plural form "_one"'],
+    [{ en, de: { s: { items_other: '{{count}} Dateien' } } }, 'de: s.items: missing plural form "_one"'],
     [{ en: { s: { a: 'Click <b>here</b>' } } }, 'en: s.a: messages are plain text; no markup'],
     [{ en: { s: { a: 'Total {{n, number}}' } } }, 'en: s.a: placeholder {{n, number}} must be {{lowerCamelCase}} with no format or spaces'],
     [{ en: { s: { a: 'See $t(s.b)' } } }, 'en: s.a: nested $t() references are not allowed'],
@@ -42,6 +44,14 @@ describe('message catalogs', () => {
     [{ en, 'de-de': { s: { hello: 'Hallo' } } }, 'de-de: directory is not a canonical BCP 47 tag'],
   ])('reports %j', (catalogs, problem) => {
     expect(catalog.validateCatalogs(catalogs as Record<string, CatalogTree>).some((line) => line.startsWith(problem))).toBe(true)
+  })
+
+  it('accepts a translation that leaves out a whole plural group', () => {
+    expect(catalog.validateCatalogs({ en, de: { s: { hello: 'Hallo, {{name}}' } } })).toEqual([])
+  })
+
+  it('compares paths in POSIX form on every platform', () => {
+    expect(catalog.posixPath('C:\\PRKS\\frontend-app\\src\\i18n\\runtime.test.ts')).toBe('C:/PRKS/frontend-app/src/i18n/runtime.test.ts')
   })
 
   it('accepts a partial translation with the plural categories of its language', () => {

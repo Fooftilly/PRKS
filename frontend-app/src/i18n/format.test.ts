@@ -1,9 +1,25 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createFormatters } from './format'
 
 const instant = Date.UTC(2026, 8, 5, 14, 30, 15)
 
+beforeAll(() => {
+  vi.stubEnv('TZ', 'UTC')
+})
+afterAll(() => {
+  vi.unstubAllEnvs()
+})
+
 describe('locale-aware formatters', () => {
+  it('use the device time zone when it formats', () => {
+    vi.stubEnv('TZ', 'Pacific/Kiritimati')
+    try {
+      expect(createFormatters('en-US').date(instant, 'short')).toBe('9/6/26')
+    } finally {
+      vi.stubEnv('TZ', 'UTC')
+    }
+  })
+
   it('follow the locale for dates, times and numbers', () => {
     const us = createFormatters('en-US')
     const de = createFormatters('de-DE')

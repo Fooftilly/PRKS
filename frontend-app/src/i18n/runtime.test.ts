@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createI18nRuntime, LOCALE_STORAGE_KEY, type RuntimeOptions } from './runtime'
 import { PSEUDO_LOCALE, resolveLocale, type LocaleInfo } from './locales'
 import { pseudoLocalize } from './pseudo'
@@ -16,6 +16,7 @@ const CATALOGS = {
       onlyEnglish: 'Only in English',
       files_one: '{{count}} file',
       files_other: '{{count}} files',
+      reserved: '{{ns}} {{lng}} {{replace}} {{skipInterpolation}} {{defaultValue}}',
     },
   },
   de: { demo: { greeting: 'Hallo, {{name}}', files_one: '{{count}} Datei', files_other: '{{count}} Dateien' } },
@@ -32,11 +33,23 @@ function memoryStorage(initial: Record<string, string> = {}) {
   }
 }
 
+beforeAll(() => {
+  vi.stubEnv('TZ', 'UTC')
+})
+afterAll(() => {
+  vi.unstubAllEnvs()
+})
+
 function make(options: Partial<RuntimeOptions> = {}) {
   return createI18nRuntime({ catalogs: CATALOGS, locales: LOCALES, languages: () => ['en-US'], ...options })
 }
 
 describe('message lookup', () => {
+  it('reads engine option names as plain parameters', () => {
+    const t = make().t as (key: string, params: Record<string, unknown>) => string
+    expect(t('demo.reserved', { ns: 'a', lng: 'b', replace: 'c', skipInterpolation: 'd', defaultValue: 'e' })).toBe('a b c d e')
+  })
+
   it('interpolates parameters and keeps user text unchanged', () => {
     const runtime = make()
     expect(runtime.t('demo.greeting', { name: '<b>Ada & "Bob"</b> {{x}}' })).toBe('Hello, <b>Ada & "Bob"</b> {{x}}')
@@ -118,7 +131,8 @@ describe('locale preference', () => {
   it('formats with the browser region when it shares the message language', () => {
     expect(resolveLocale('system', ['en-GB'], LOCALES)).toEqual({ messages: 'en', formatting: 'en-GB', dir: 'ltr' })
     expect(resolveLocale('system', ['fr-FR', 'de-AT'], LOCALES)).toEqual({ messages: 'de', formatting: 'de-AT', dir: 'ltr' })
-    expect(resolveLocale('system', ['fr-FR'], LOCALES)).toEqual({ messages: 'en', formatting: 'en', dir: 'ltr' })
+    expect(resolveLocale('system', ['fr-FR'], LOCALES)).toEqual({ messages: 'en', formatting: 'fr-FR', dir: 'ltr' })
+    expect(resolveLocale('system', [], LOCALES)).toEqual({ messages: 'en', formatting: 'en', dir: 'ltr' })
     expect(resolveLocale('de', ['en-GB'], LOCALES).messages).toBe('de')
     expect(resolveLocale('xx-retired', ['de-CH'], LOCALES).messages).toBe('de')
     const runtime = make({ languages: () => ['en-GB'] })
