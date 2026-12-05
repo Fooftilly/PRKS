@@ -2735,6 +2735,51 @@ var prksI18nRuntime = (function() {
 				"saveComment": "Save comment",
 				"discardTitle": "Discard comment?",
 				"discardBody": "Your unsaved annotation comment will be discarded."
+			},
+			notes: {
+				"drafting": "Drafting...",
+				"saving": "Saving...",
+				"saveError": "Error saving changes",
+				"saved": "All changes saved",
+				"conflict": "Not saved: this note changed elsewhere. Resolve it in Diagnostics.",
+				"refused": "Not saved: the server refused this note. Resolve it in Diagnostics.",
+				"unresolvedLink": "Unresolved link",
+				"pickerSearch": "Search…",
+				"insertConcept": "Insert Concept",
+				"createNamed": "Create “{{name}}”",
+				"stance": "Stance",
+				"argument": "Argument",
+				"insertArgument": "Insert Argument / Stance",
+				"createArgument": "Create Argument “{{name}}”",
+				"createStance": "Create Stance “{{name}}”",
+				"helpTooltip": "PRKS Notes Help",
+				"helpTitle": "Notes help",
+				"helpFallback": "Notes help: see wiki links [[...]] and [[pdf:...]].",
+				"scopeBusy": "Still syncing — wait or resolve the conflict in Diagnostics",
+				"unknownBase": "Notes cannot be saved yet — open this file while connected once",
+				"tooLong": "This note is too large to save",
+				"unavailable": "Local changes could not be read from browser storage",
+				"resizeWidth": "Drag to resize research notes panel width",
+				"resizeHeight": "Drag to resize research notes panel height",
+				"expandPanel": "Expand research notes panel",
+				"collapsePanel": "Collapse research notes panel",
+				"expandEditor": "Expand research notes editor",
+				"collapseEditor": "Collapse research notes editor",
+				"expand": "Expand notes",
+				"collapse": "Collapse notes",
+				"restored": "Restored unsaved changes",
+				"unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again."
+			},
+			"delete": {
+				"title": "Delete file?",
+				"message": "This permanently deletes the file and cannot be undone, and unsaved Research Notes and Reminders text for it can be lost. Once the deletion is confirmed, drafts this browser kept for the file are removed where that is safe; a draft another open or unresponsive tab still holds stays until it can be removed safely.",
+				"confirm": "Delete file",
+				"failed": "Error deleting file!"
+			},
+			bibtex: {
+				"copied": "BibTeX copied!",
+				"empty": "No BibTeX available — refresh",
+				"profileUnsaved": "Export settings not saved"
 			}
 		},
 		"./locales/en/workMerge.json": {

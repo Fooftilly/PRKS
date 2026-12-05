@@ -12,6 +12,7 @@ const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js')
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const readOrder = require('./lib/read_order.js');
 readOrder.install();
+require('../../frontend/js/i18n.js');
 require('../../frontend/js/work-notes-state.js');
 
 let sequence = 0;

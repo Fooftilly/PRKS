@@ -179,13 +179,13 @@ function prksSyncResearchNotesState(notes, entry) {
 }
 
 function prksLiveResearchDraftStatus(entry, result) {
-    if (entry && entry.state === 'drafting') return 'Drafting...';
-    if (entry && entry.state === 'saving') return 'Saving...';
+    if (entry && entry.state === 'drafting') return prksI18n.t('work.notes.drafting');
+    if (entry && entry.state === 'saving') return prksI18n.t('work.notes.saving');
     if (entry && entry.state === 'blocked') return prksResearchNotesStatusForResult('scope_busy', false);
     if (result && result.code) {
         return prksResearchNotesStatusForResult(result.code, !!result.pending);
     }
-    return 'Error saving changes';
+    return prksI18n.t('work.notes.saveError');
 }
 
 /**
@@ -197,11 +197,16 @@ function prksLiveResearchDraftStatus(entry, result) {
  */
 function prksResearchNotesSyncEventStatus(ctx, notes, event) {
     if (!event || !notes || !event.acknowledged) return null;
-    return prksResearchNotesAckIsCurrent(ctx, notes, event.op) ? 'All changes saved' : null;
+    return prksResearchNotesAckIsCurrent(ctx, notes, event.op) ? prksI18n.t('work.notes.saved') : null;
 }
 
-const PRKS_RESEARCH_NOTES_CONFLICT_STATUS = 'Not saved: this note changed elsewhere. Resolve it in Diagnostics.';
-const PRKS_RESEARCH_NOTES_REFUSED_STATUS = 'Not saved: the server refused this note. Resolve it in Diagnostics.';
+function prksResearchNotesConflictStatus() {
+    return prksI18n.t('work.notes.conflict');
+}
+
+function prksResearchNotesRefusedStatusText() {
+    return prksI18n.t('work.notes.refused');
+}
 
 /**
  * Status for a body the server refused (#609): the editor shows the body of
@@ -224,8 +229,8 @@ function prksResearchNotesRefusedStatus(notes, rows) {
     if (!refused) return null;
     const code = refused.server_result && refused.server_result.code;
     return !code || code === 'REVISION_CONFLICT' || code === 'FUTURE_REVISION'
-        ? PRKS_RESEARCH_NOTES_CONFLICT_STATUS
-        : PRKS_RESEARCH_NOTES_REFUSED_STATUS;
+        ? prksResearchNotesConflictStatus()
+        : prksResearchNotesRefusedStatusText();
 }
 
 /* `rows`: this Work's Research Notes rows; the RAM copy of the queue when omitted. */
@@ -265,7 +270,7 @@ async function prksCheckResearchNotesRefused(ctx, notes, generation) {
 function prksResearchNotesShowsRefusal(ctx) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
     const text = statusEl ? statusEl.innerText : '';
-    return text === PRKS_RESEARCH_NOTES_CONFLICT_STATUS || text === PRKS_RESEARCH_NOTES_REFUSED_STATUS;
+    return text === prksResearchNotesConflictStatus() || text === prksResearchNotesRefusedStatusText();
 }
 
 /** The acknowledged body is the editor body and the session holds nothing newer. */
@@ -309,7 +314,6 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
  * recovered text gets into the editor.
  */
 const PRKS_RESEARCH_RECOVERY_KIND = 'work-research-note';
-const PRKS_RESEARCH_NOTES_RESTORED_STATUS = 'Restored unsaved changes';
 let prksResearchNotesRecoveryAdapter = null;
 
 /* The Research Notes adapter, or null where the shared recovery module is not loaded. */
@@ -446,7 +450,7 @@ function prksResearchNotesRecoveryReplaceText(ctx, id, notes, text) {
     prksResearchNotesApplyText(notes, text);
     prksWorkNotesMarkEdit(notes, id, text, ctx);
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-    if (statusEl) statusEl.innerText = 'Drafting...';
+    if (statusEl) statusEl.innerText = prksI18n.t('work.notes.drafting');
     if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
         window.prksWorkspaceRefreshTabStatus(ctx.tabId);
     }
@@ -483,7 +487,7 @@ function prksResearchNotesApplyText(notes, text) {
 /** Status and save for a session that was just restored from recovery storage. */
 function prksResearchNotesAnnounceRestored(ctx, workId, entry) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-    if (statusEl && entry.state === 'drafting') statusEl.innerText = PRKS_RESEARCH_NOTES_RESTORED_STATUS;
+    if (statusEl && entry.state === 'drafting') statusEl.innerText = prksI18n.t('work.notes.restored');
     if (entry.recoverySaveDue && entry.state === 'drafting') {
         entry.recoverySaveDue = false;
         prksScheduleWorkResearchNotesSave(ctx, workId);
@@ -744,7 +748,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId) {
         const id = map[key];
         if (!id) {
             return (
-                '<span class="wiki-link-unresolved" title="Unresolved link">' +
+                '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(prksI18n.t('work.notes.unresolvedLink')) + '">' +
                 prksEscapeHtmlLite('[[' + inner + ']]') +
                 '</span>'
             );
@@ -1046,15 +1050,15 @@ function prksOpenResearchPicker(opts) {
         '<h2 class="prks-dialog__title" id="prks-research-picker-title">' +
         prksEscapeHtmlLite(opts.title || '') +
         '</h2>' +
-        '<button type="button" class="prks-icon-btn prks-research-picker__close" aria-label="Close">&times;</button>' +
+        '<button type="button" class="prks-icon-btn prks-research-picker__close" aria-label="' + prksEscapeAttr(prksI18n.t('common.action.close')) + '">&times;</button>' +
         '</div>' +
         '<div class="prks-dialog__body">' +
-        '<input type="search" class="prks-input prks-research-picker__q" placeholder="Search…" autocomplete="off">' +
+        '<input type="search" class="prks-input prks-research-picker__q" placeholder="' + prksEscapeAttr(prksI18n.t('work.notes.pickerSearch')) + '" autocomplete="off">' +
         '<div class="prks-research-picker__list" role="listbox"></div>' +
         '</div>' +
         '<div class="prks-dialog__actions prks-research-picker__actions">' +
         extra +
-        '<button type="button" class="prks-btn prks-btn--secondary prks-research-picker__close">Close</button>' +
+        '<button type="button" class="prks-btn prks-btn--secondary prks-research-picker__close">' + prksEscapeHtmlLite(prksI18n.t('common.action.close')) + '</button>' +
         '</div>' +
         '</div>';
     d.body.appendChild(overlay);
@@ -1171,10 +1175,10 @@ function prksConceptPickerOptions(cm, insertMarkup) {
         });
     };
     return {
-        title: 'Insert Concept',
+        title: prksI18n.t('work.notes.insertConcept'),
         items: items,
         createLabel: function (name) {
-            return 'Create “' + name + '”';
+            return prksI18n.t('work.notes.createNamed', { name: name });
         },
         onPick: function (id) {
             const rows = prksHintResource(cm, 'conceptHintList') || [];
@@ -1203,7 +1207,7 @@ function prksOpenArgumentPicker(cm, work) {
             return {
                 id: a.id,
                 label: a.name || a.id,
-                kind: a.kind === 'stance' ? 'Stance' : 'Argument',
+                kind: prksI18n.t(a.kind === 'stance' ? 'work.notes.stance' : 'work.notes.argument'),
                 haystack: (a.name || '') + ' ' + (a.id || '') + ' ' + (a.kind || ''),
             };
         });
@@ -1232,12 +1236,12 @@ function prksOpenArgumentPicker(cm, work) {
         })();
     }
     prksOpenResearchPicker({
-        title: 'Insert Argument / Stance',
+        title: prksI18n.t('work.notes.insertArgument'),
         items: items,
         createItems: function (name) {
             return [
-                { kind: 'argument', label: 'Create Argument “' + name + '”' },
-                { kind: 'stance', label: 'Create Stance “' + name + '”' },
+                { kind: 'argument', label: prksI18n.t('work.notes.createArgument', { name: name }) },
+                { kind: 'stance', label: prksI18n.t('work.notes.createStance', { name: name }) },
             ];
         },
         onPick: function (id) {
@@ -1261,14 +1265,11 @@ async function deleteWork(w_id, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const generation = ctx && ctx.generation;
     const confirmed = await prksConfirmDestructive({
-        title: 'Delete file?',
+        title: prksI18n.t('work.delete.title'),
         /* #533: drafts are removed only once the server confirms the deletion,
          * and only where no tab may still hold them. */
-        message: 'This permanently deletes the file and cannot be undone, and unsaved Research Notes and ' +
-            'Reminders text for it can be lost. Once the deletion is confirmed, drafts this browser kept for ' +
-            'the file are removed where that is safe; a draft another open or unresponsive tab still holds ' +
-            'stays until it can be removed safely.',
-        confirmLabel: 'Delete file',
+        message: prksI18n.t('work.delete.message'),
+        confirmLabel: prksI18n.t('work.delete.confirm'),
     });
     if (!confirmed) return;
     if (
@@ -1290,8 +1291,8 @@ async function deleteWork(w_id, ownerCtx) {
     } catch (_e) {
         if (ctx && ctx.isCurrent && ctx.isCurrent(generation)) {
             await prksAlertMessage(
-                (_e && _e.message) || 'Error deleting file!',
-                'Error');
+                (_e && _e.message) || prksI18n.t('work.delete.failed'),
+                prksI18n.t('common.dialogTitle.error'));
         }
     }
 }
@@ -1426,7 +1427,7 @@ function initEasyMDE(ctx, work, ticket) {
             {
                 name: "prks-insert-concept",
                 className: "fa fa-lightbulb-o prks-notes-concept",
-                title: "Concept",
+                title: prksI18n.t('common.kind.concept'),
                 action: () => {
                     const _mde = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                     const editor = _mde && _mde.editor ? _mde.editor : _mde;
@@ -1437,7 +1438,7 @@ function initEasyMDE(ctx, work, ticket) {
             {
                 name: "prks-insert-argument",
                 className: "fa fa-comment prks-notes-argument",
-                title: "Argument",
+                title: prksI18n.t('work.notes.argument'),
                 action: () => {
                     const _mde = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
                     const editor = _mde && _mde.editor ? _mde.editor : _mde;
@@ -1453,17 +1454,17 @@ function initEasyMDE(ctx, work, ticket) {
             {
                 name: "prks-notes-help",
                 className: "fa fa-question-circle prks-notes-help",
-                title: "PRKS Notes Help",
+                title: prksI18n.t('work.notes.helpTooltip'),
                 action: () => {
                     if (typeof prksAlertDialog === 'function') {
                         void prksAlertDialog({
-                            title: 'Notes help',
+                            title: prksI18n.t('work.notes.helpTitle'),
                             messageHtml: prksNotesHelpHtml,
-                            okLabel: 'Close',
+                            okLabel: prksI18n.t('common.action.close'),
                         });
                         return;
                     }
-                    window.alert('Notes help: see wiki links [[...]] and [[pdf:...]].');
+                    window.alert(prksI18n.t('work.notes.helpFallback'));
                 },
             },
         ],
@@ -1484,7 +1485,7 @@ function initEasyMDE(ctx, work, ticket) {
         ? easyMDE.codemirror.getInputField()
         : null;
     if (cmInput && typeof cmInput.setAttribute === 'function') {
-        cmInput.setAttribute('aria-label', 'Research Notes');
+        cmInput.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
     }
 
     const transient = prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id));
@@ -1568,7 +1569,7 @@ function initEasyMDE(ctx, work, ticket) {
     /* The old route's debounce went with its timers; an edit no save holds yet gets a new one (#1552). */
     if (transient && transient.state === 'drafting' && !transient.promise && !(ctx.timers && ctx.timers.has('saveNotesTimeout'))) {
         const draftingStatus = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (draftingStatus) draftingStatus.innerText = 'Drafting...';
+        if (draftingStatus) draftingStatus.innerText = prksI18n.t('work.notes.drafting');
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
@@ -1600,7 +1601,7 @@ function initEasyMDE(ctx, work, ticket) {
         if (workNotes.applyingRecovery) return;
         if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
         const statusEl = ctx && ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (statusEl) statusEl.innerText = "Drafting...";
+        if (statusEl) statusEl.innerText = prksI18n.t('work.notes.drafting');
         prksWorkNotesMarkEdit(workNotes, work.id, easyMDE.value(), ctx);
         if (ctx && ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
@@ -1749,7 +1750,7 @@ function prksSendBlockedResearchNote(ctx, id, entry) {
         prksResearchRecoveryPipeline(entry, { state: 'error' });
         prksSyncResearchNotesState(notes, entry);
         const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
-        if (statusEl) statusEl.innerText = PRKS_RESEARCH_NOTES_UNCONFIRMED_STATUS;
+        if (statusEl) statusEl.innerText = prksI18n.t('work.notes.unconfirmed');
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }
@@ -1757,8 +1758,6 @@ function prksSendBlockedResearchNote(ctx, id, entry) {
     }
     void prksEnqueueWorkResearchNotesSave(ctx, id, base ? { base: base } : undefined);
 }
-
-const PRKS_RESEARCH_NOTES_UNCONFIRMED_STATUS = 'Not saved: this note changed elsewhere. Edit to save it again.';
 
 /**
  * A save refused with `scope_busy` (#465): an earlier, attempted operation
@@ -1879,18 +1878,16 @@ window.prksScheduleWorkResearchNotesSave = prksScheduleWorkResearchNotesSave;
 
 function prksResearchNotesStatusForResult(code, pending) {
     if (code === 'saved') {
-        if (!pending) return 'All changes saved';
+        if (!pending) return prksI18n.t('work.notes.saved');
         return (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online')
-            ? 'Offline · saved locally'
-            : 'Waiting to sync';
+            ? prksI18n.t('sync.status.offline')
+            : prksI18n.t('sync.status.waiting');
     }
-    if (code === 'scope_busy') return 'Still syncing — wait or resolve the conflict in Diagnostics';
-    if (code === 'unknown_base') {
-        return 'Notes cannot be saved yet — open this file while connected once';
-    }
-    if (code === 'too-long') return 'This note is too large to save';
-    if (code === 'unavailable') return 'Local changes could not be read from browser storage';
-    return 'Error saving changes';
+    if (code === 'scope_busy') return prksI18n.t('work.notes.scopeBusy');
+    if (code === 'unknown_base') return prksI18n.t('work.notes.unknownBase');
+    if (code === 'too-long') return prksI18n.t('work.notes.tooLong');
+    if (code === 'unavailable') return prksI18n.t('work.notes.unavailable');
+    return prksI18n.t('work.notes.saveError');
 }
 
 /** Whether a Research Notes row is still queued for the Work after a save. */
@@ -1963,7 +1960,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         prksResearchRecoveryFlush(transient);
     }
     const savedGeneration = transient ? transient.latestSaveEditGeneration : 0;
-    if (statusEl) statusEl.innerText = 'Saving...';
+    if (statusEl) statusEl.innerText = prksI18n.t('work.notes.saving');
     if (owner && owner.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
         window.prksWorkspaceRefreshTabStatus(owner.tabId);
     }
@@ -2068,8 +2065,8 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
                 if (liveStatus) {
                     liveStatus.innerText =
                         transientApplied && transient.state === 'drafting'
-                            ? 'Drafting...'
-                            : 'Error saving changes';
+                            ? prksI18n.t('work.notes.drafting')
+                            : prksI18n.t('work.notes.saveError');
                 }
             }
         });
@@ -2244,8 +2241,8 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
     handle.setAttribute(
         'aria-label',
         prksWorkNotesMobileSideActive(ctx)
-            ? 'Drag to resize research notes panel width'
-            : 'Drag to resize research notes panel height'
+            ? prksI18n.t('work.notes.resizeWidth')
+            : prksI18n.t('work.notes.resizeHeight')
     );
     prksSyncWorkNotesSplitAria(ws, handle, prksWorkNotesMobileSideActive(ctx));
 
@@ -2308,8 +2305,8 @@ function setupWorkNotesSplitResize(ctx, workId) {
     handle.setAttribute(
         'aria-label',
         prksWorkNotesMobileSideActive(ctx)
-            ? 'Drag to resize research notes panel width'
-            : 'Drag to resize research notes panel height'
+            ? prksI18n.t('work.notes.resizeWidth')
+            : prksI18n.t('work.notes.resizeHeight')
     );
     prksSyncWorkNotesSplitAria(ws, handle, prksWorkNotesMobileSideActive(ctx));
 
@@ -2486,15 +2483,15 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
         if (side) {
             btn.setAttribute(
                 'aria-label',
-                collapsed ? 'Expand research notes panel' : 'Collapse research notes panel'
+                prksI18n.t(collapsed ? 'work.notes.expandPanel' : 'work.notes.collapsePanel')
             );
-            btn.title = collapsed ? 'Expand notes' : 'Collapse notes';
+            btn.title = prksI18n.t(collapsed ? 'work.notes.expand' : 'work.notes.collapse');
         } else {
             btn.setAttribute(
                 'aria-label',
-                collapsed ? 'Expand research notes editor' : 'Collapse research notes editor'
+                prksI18n.t(collapsed ? 'work.notes.expandEditor' : 'work.notes.collapseEditor')
             );
-            btn.title = collapsed ? 'Expand notes' : 'Collapse notes';
+            btn.title = prksI18n.t(collapsed ? 'work.notes.expand' : 'work.notes.collapse');
         }
     }
 
@@ -2575,7 +2572,8 @@ async function copyBibTeX(workId, btn) {
         await prksCopyBibTeXToClipboard(text);
         snapshotIfNeeded();
         btn.innerHTML =
-            (typeof prksIcon === 'function' ? prksIcon('check', { size: 'sm' }) : '') + ' BibTeX copied!';
+            (typeof prksIcon === 'function' ? prksIcon('check', { size: 'sm' }) : '') + ' ' +
+            prksEscapeHtmlLite(prksI18n.t('work.bibtex.copied'));
         if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
         btn.style.color = '#16a34a';
         btn.style.borderColor = '#16a34a';
@@ -2588,8 +2586,8 @@ async function copyBibTeX(workId, btn) {
         snapshotIfNeeded();
         btn.innerHTML =
             (typeof prksIcon === 'function' ? prksIcon('x', { size: 'sm' }) : '') +
-            (e && e.code === 'bibtex_empty' ? ' No BibTeX available — refresh'
-                : e && e.code === 'bibtex_profile_unsaved' ? ' Export settings not saved' : ' Copy failed');
+            ' ' + prksEscapeHtmlLite(prksI18n.t(e && e.code === 'bibtex_empty' ? 'work.bibtex.empty'
+                : e && e.code === 'bibtex_profile_unsaved' ? 'work.bibtex.profileUnsaved' : 'common.status.copyFailed'));
         if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
         btn.style.color = '#ef4444';
         btn.style.borderColor = '#ef4444';

@@ -7,6 +7,7 @@ const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../..');
 globalThis.prksOwnerResource = require(path.join(rootDir, 'frontend/js/owner-resource.js'));
+require(path.join(rootDir, 'frontend/js/i18n.js'));
 const tc = require(path.join(rootDir, 'frontend/js/tab-context.js'));
 const tilingApi = require(path.join(rootDir, 'frontend/js/workspace-tiling.js'));
 const worksSrc = fs.readFileSync(path.join(rootDir, 'frontend/js/components/works.js'), 'utf8');
@@ -171,6 +172,7 @@ ctxB.registerResource(ctxB.resourceTicket(), {
 
 const documentListeners = Object.create(null);
 const sandbox = {
+    prksI18n: globalThis.prksI18n,
     window: {},
     document: {
         documentElement: { classList: { contains: function () { return false; }, toggle: function () {} } },

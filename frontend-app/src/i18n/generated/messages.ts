@@ -2045,6 +2045,13 @@ export interface MessageParams {
   'work.annotations.saveComment': never
   'work.annotations.unpin': never
   'work.annotations.unpinTitle': never
+  'work.bibtex.copied': never
+  'work.bibtex.empty': never
+  'work.bibtex.profileUnsaved': never
+  'work.delete.confirm': never
+  'work.delete.failed': never
+  'work.delete.message': never
+  'work.delete.title': never
   'work.lookup.busy': never
   'work.lookup.conflict': { date: string | number; year: string | number }
   'work.lookup.copy': { count: number }
@@ -2119,6 +2126,38 @@ export interface MessageParams {
   'work.meta.year': never
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
+  'work.notes.argument': never
+  'work.notes.collapse': never
+  'work.notes.collapseEditor': never
+  'work.notes.collapsePanel': never
+  'work.notes.conflict': never
+  'work.notes.createArgument': { name: string | number }
+  'work.notes.createNamed': { name: string | number }
+  'work.notes.createStance': { name: string | number }
+  'work.notes.drafting': never
+  'work.notes.expand': never
+  'work.notes.expandEditor': never
+  'work.notes.expandPanel': never
+  'work.notes.helpFallback': never
+  'work.notes.helpTitle': never
+  'work.notes.helpTooltip': never
+  'work.notes.insertArgument': never
+  'work.notes.insertConcept': never
+  'work.notes.pickerSearch': never
+  'work.notes.refused': never
+  'work.notes.resizeHeight': never
+  'work.notes.resizeWidth': never
+  'work.notes.restored': never
+  'work.notes.saveError': never
+  'work.notes.saved': never
+  'work.notes.saving': never
+  'work.notes.scopeBusy': never
+  'work.notes.stance': never
+  'work.notes.tooLong': never
+  'work.notes.unavailable': never
+  'work.notes.unconfirmed': never
+  'work.notes.unknownBase': never
+  'work.notes.unresolvedLink': never
   'work.panel.abstract': never
   'work.panel.abstractLabel': never
   'work.panel.author': never
