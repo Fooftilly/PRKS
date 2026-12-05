@@ -41,7 +41,7 @@ var prksI18nRuntime = (function() {
 			"scope": "This device",
 			"label": "Display language",
 			"systemDefault": "System default ({{language}})",
-			"help": "Dates and numbers follow the language and region of this browser. Your library content is never translated."
+			"help": "Dates and numbers follow the chosen language, in this browser's region for it. With System default and no translation for this browser's languages, they follow this browser's first language. Your library content is never translated."
 		} }
 	});
 	/** Catalog trees by locale code; each tree's top-level keys are its surface file names. */

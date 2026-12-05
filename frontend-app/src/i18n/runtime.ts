@@ -55,7 +55,7 @@ export interface RuntimeOptions {
   storage?: PreferenceStorage | null
   languages?: () => readonly string[]
   document?: Document | null
-  /** Called once per key that the English catalog lacks; the key text is shown. */
+  /** Called on each lookup of a key that the English catalog lacks; the key text is shown. */
   onMissingKey?: (key: string) => void
 }
 
