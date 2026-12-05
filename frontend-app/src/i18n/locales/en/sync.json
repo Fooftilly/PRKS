@@ -204,5 +204,26 @@
     "protocol": "{{field}} could not synchronize ({{code}}).",
     "tooLong": "{{field}} is too long to save ({{size}} KB of {{limit}} KB allowed).",
     "tooLongAbstract": "Shorten it, or keep long material in Research Notes."
+  },
+  "sourceEditor": {
+    "unavailable": "Video source not available offline for this file yet. Connect once and open Edit metadata to prepare it.",
+    "conflict": "This needs your decision below.",
+    "busy": "This source is syncing or needs resolution.",
+    "differs": "This file’s video differs. This device: \"{{local}}\". Server: \"{{server}}\". ",
+    "notFound": "This file no longer exists on the server. ",
+    "notVideo": "This file is no longer a video on the server, so its video source cannot be changed. ",
+    "unreadable": "This file’s existing video link cannot be read, so it cannot be changed from here yet. ",
+    "protocol": "The video source could not synchronize ({{code}}). ",
+    "useServer": "Use server",
+    "discard": "Discard my source",
+    "apply": "Apply my source",
+    "invalidUrl": "Use a YouTube link, for example https://www.youtube.com/watch?v=…",
+    "stillBusy": "This source is still syncing or needs a decision below.",
+    "saveFailed": "Could not save the video source locally. Please retry."
+  },
+  "roleEditor": {
+    "unavailable": "Linked people are not available offline for this file yet. Connect once and open this file to prepare them.",
+    "conflict": "Some links need your decision.",
+    "link": "Link a person to this file"
   }
 }

@@ -1,6 +1,6 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 81,
+  "total": 62,
   "files": {
     "frontend/js/components/arguments.js": 3,
     "frontend/js/components/concepts.js": 4,
@@ -16,8 +16,6 @@
     "frontend/js/request-coordinator.js": 1,
     "frontend/js/sign-in.js": 7,
     "frontend/js/work-lifecycle-state.js": 1,
-    "frontend/js/work-role-editor.js": 7,
-    "frontend/js/work-source-editor.js": 12,
     "frontend/js/workspace-overview.js": 5,
     "frontend/js/workspace-split.js": 5,
     "frontend/js/workspace-tabs.js": 4

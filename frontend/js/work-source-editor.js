@@ -14,7 +14,8 @@
     const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
         ? root.prksOfflineOperationOrder(op) : null;
 
-    const unavailable = 'Video source not available offline for this file yet. Connect once and open Edit metadata to prepare it.';
+    const T = (key, params) => root.prksI18n.t(key, params);
+    const unavailable = () => T('sync.sourceEditor.unavailable');
 
     function panelOf() { return document.getElementById('panel-content'); }
     function sectionOf() {
@@ -32,14 +33,14 @@
     }
 
     function statusText(ops) {
-        if (ops.some(o => o.status === 'conflict')) return 'This needs your decision below.';
-        if (ops.some(o => o.status === 'syncing')) return 'Syncing…';
-        if (ops.some(o => o.last_error)) return 'Sync failed · retry scheduled';
+        if (ops.some(o => o.status === 'conflict')) return T('sync.sourceEditor.conflict');
+        if (ops.some(o => o.status === 'syncing')) return T('sync.editor.syncing');
+        if (ops.some(o => o.last_error)) return T('sync.editor.failed');
         if (ops.length) {
             return root.prksOfflineRuntimeState() === 'online'
-                ? 'Waiting to sync' : 'Offline · saved locally';
+                ? T('sync.status.waiting') : T('sync.status.offline');
         }
-        return 'All changes synced';
+        return T('sync.editor.allSynced');
     }
 
     async function paint(ctx, state) {
@@ -59,14 +60,14 @@
             root.prksVueWorkMetadataEditorOwns(ctx)) {
             root.prksVueApplyWorkMetadataChrome(String(ctx.tabId), state.workId, [{
                 name: 'source',
-                status: state.error || (editable ? statusText(state.operations) : unavailable),
+                status: state.error || (editable ? statusText(state.operations) : unavailable()),
                 hasError: !!state.error,
                 saveDisabled: !editable || busy,
                 fields: {
                     source_url: {
                         disabled: !editable || busy,
                         title: !editable || busy
-                            ? (editable ? 'This source is syncing or needs resolution.' : unavailable)
+                            ? (editable ? T('sync.sourceEditor.busy') : unavailable())
                             : '',
                     },
                 },
@@ -78,7 +79,7 @@
         if (input) {
             input.disabled = !editable || busy;
             input.title = input.disabled
-                ? (editable ? 'This source is syncing or needs resolution.' : unavailable) : '';
+                ? (editable ? T('sync.sourceEditor.busy') : unavailable()) : '';
         }
         const save = section.querySelector('#save-work-source-btn');
         if (save) save.disabled = !editable || busy;
@@ -87,7 +88,7 @@
         if (!status) return;
         status.replaceChildren();
         status.appendChild(document.createTextNode(
-            state.error || (editable ? statusText(state.operations) : unavailable)));
+            state.error || (editable ? statusText(state.operations) : unavailable())));
         for (const op of state.operations.filter(o => o.status === 'conflict')) {
             status.appendChild(conflictRow(ctx, state, op));
         }
@@ -109,23 +110,22 @@
             /* ONE question: which video should this file be? Never separate
              * questions about `provider` and `provider_id` -- nobody chose
              * those, they were derived from this very URL. */
-            text = 'This file’s video differs. This device: "' +
-                preview(op.payload.source.url) + '". Server: "' +
-                preview(result.current_preview) + '". ';
+            text = T('sync.sourceEditor.differs', {
+                local: preview(op.payload.source.url), server: preview(result.current_preview),
+            });
         } else if (result.code === 'ENTITY_NOT_FOUND') {
-            text = 'This file no longer exists on the server. ';
+            text = T('sync.sourceEditor.notFound');
         } else if (result.code === 'UNSUPPORTED_SOURCE_TRANSITION') {
-            text = 'This file is no longer a video on the server, so its video source cannot be changed. ';
+            text = T('sync.sourceEditor.notVideo');
         } else if (result.code === 'INVALID_SOURCE_STATE') {
-            text = 'This file\u2019s existing video link cannot be read, so it cannot be '
-                + 'changed from here yet. ';
+            text = T('sync.sourceEditor.unreadable');
         } else {
-            text = 'The video source could not synchronize (' + (result.code || 'protocol error') + '). ';
+            text = T('sync.sourceEditor.protocol', { code: result.code || T('sync.editor.protocolError') });
         }
         const reappliable = result.code === 'SOURCE_REVISION_CONFLICT' &&
             Number.isSafeInteger(result.current_revision);
-        const actions = [{ label: reappliable ? 'Use server' : 'Discard my source', apply: false }];
-        if (reappliable) actions.push({ label: 'Apply my source', apply: true });
+        const actions = [{ label: reappliable ? T('sync.sourceEditor.useServer') : T('sync.sourceEditor.discard'), apply: false }];
+        if (reappliable) actions.push({ label: T('sync.sourceEditor.apply'), apply: true });
         return { opId: op.op_id, field: 'source_url', group: 'source', text: text, actions: actions };
     }
 
@@ -211,7 +211,7 @@
             }
         } catch (_) {
             if (!still() || !live(ctx, state)) return;
-            state.error = 'Could not save that resolution locally. Please retry.';
+            state.error = T('sync.editor.resolutionFailedThat');
             await safePaint(ctx, state);
             return;
         }
@@ -609,7 +609,7 @@
         const error = section && section.querySelector('#meta-video-url-error');
         const button = section && section.querySelector('#save-work-source-btn');
         if (button && root.prksSetButtonBusy) {
-            root.prksSetButtonBusy(button, true, { busyLabel: 'Saving…' });
+            root.prksSetButtonBusy(button, true, { busyLabel: T('common.status.saving') });
         }
         try {
             if (state.preparing) await state.preparing;
@@ -631,7 +631,7 @@
             if (!source) {
                 /* Refused, never guessed at: an unreadable URL is not an
                  * instruction to clear the video. */
-                const message = 'Use a YouTube link, for example https://www.youtube.com/watch?v=…';
+                const message = T('sync.sourceEditor.invalidUrl');
                 if (vueOwnsErrors && typeof root.prksVueSetWorkMetadataFieldError === 'function') {
                     root.prksVueSetWorkMetadataFieldError('source_url', message);
                     return;
@@ -690,8 +690,8 @@
             if (!still()) return;
             if (!live(ctx, state)) return;
             state.error = error_ && error_.prksLocalStoreCode === 'scope_busy'
-                ? 'This source is still syncing or needs a decision below.'
-                : 'Could not save the video source locally. Please retry.';
+                ? T('sync.sourceEditor.stillBusy')
+                : T('sync.sourceEditor.saveFailed');
             await safePaint(ctx, state);
         } finally {
             if (button && root.prksSetButtonBusy) root.prksSetButtonBusy(button, false);

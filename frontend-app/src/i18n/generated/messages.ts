@@ -2342,7 +2342,24 @@ export interface MessageParams {
   'sync.restored.discard': never
   'sync.restored.discardMessage': never
   'sync.restored.heading': { count: number }
+  'sync.roleEditor.conflict': never
+  'sync.roleEditor.link': never
+  'sync.roleEditor.unavailable': never
   'sync.sizeKb': { size: string | number }
+  'sync.sourceEditor.apply': never
+  'sync.sourceEditor.busy': never
+  'sync.sourceEditor.conflict': never
+  'sync.sourceEditor.differs': { local: string | number; server: string | number }
+  'sync.sourceEditor.discard': never
+  'sync.sourceEditor.invalidUrl': never
+  'sync.sourceEditor.notFound': never
+  'sync.sourceEditor.notVideo': never
+  'sync.sourceEditor.protocol': { code: string | number }
+  'sync.sourceEditor.saveFailed': never
+  'sync.sourceEditor.stillBusy': never
+  'sync.sourceEditor.unavailable': never
+  'sync.sourceEditor.unreadable': never
+  'sync.sourceEditor.useServer': never
   'sync.status.conflict': never
   'sync.status.failed': never
   'sync.status.offline': never
