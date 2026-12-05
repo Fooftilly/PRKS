@@ -53,6 +53,8 @@ _ROLES = "backend/domain/people/roles.py"
 _PLAYLISTS = "backend/domain/organization/playlists.py"
 _DELETE_CONTRACT = "tests.pg.test_work_delete_contract"
 _INTERACTIONS = "tests.pg.test_work_interactions"
+_REPLACE_CONTRACT = "tests.pg.test_work_pdf_replace_contract"
+_REPLACE = "backend/domain/objects/replace.py"
 _QUEUE = "backend/jobs/queue.py"
 _CONSISTENCY = "backend/domain/maintenance/consistency.py"
 _CONSISTENCY_TESTS = "tests.pg.test_library_consistency"
@@ -200,6 +202,24 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("delete-reindex-not-queued", _WORKS,
            "    reindex.enqueue(scope, work_id)\n", "",
            _DELETE_CONTRACT, high_risk=True),
+    # -- the side-effect contract of a PDF replacement ---------------------------
+    Defect("replace-old-text-kept", _REPLACE,
+           "    search_text.content_changed(scope, asset_id, written.working.sha256)\n", "",
+           _REPLACE_CONTRACT, high_risk=True),
+    Defect("replace-old-bytes-not-claimed", _REPLACE,
+           "if lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name)))", "if False)",
+           _REPLACE_CONTRACT),
+    Defect("replace-annotations-seen-as-embedded", _REPLACE,
+           'materialized = 0 if annotated is not None and annotated["present"] else canonical',
+           "materialized = canonical",
+           _REPLACE_CONTRACT, high_risk=True),
+    Defect("replace-set-revision-kept", _REPLACE,
+           "canonical = annotation_store.bump_set(scope, target)",
+           "canonical = target.canonical",
+           _REPLACE_CONTRACT),
+    Defect("replace-refused-bytes-not-claimed", _REPLACE,
+           "    for key in _keys(written):\n        lifecycle.release(scope, key)\n", "",
+           _REPLACE_CONTRACT),
     Defect("delete-playlist-order-kept", _PLAYLISTS,
            "    scope.execute(_REMOVE_ITEM_SQL, {\"work_id\": work_id})\n"
            "    revisions.advance(scope, ORDER_SCOPE_TYPE, current)\n",
