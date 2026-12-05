@@ -96,16 +96,9 @@ row: the combobox keyboard model never disconnects its observers (#1327).
 
 `local-store.js`, `sync-runtime.js` and `offline-runtime.js` stay classic
 scripts and are type-checked as JavaScript with JSDoc: TypeScript `checkJs`,
-not a port to TypeScript behind the bridge. `npm run typecheck` checks them
-in two projects, and CI runs it in "Vue typecheck, test, and build". Each file
-MUST stay at 0 errors.
-
-| Project | Mode | Files |
-|---|---|---|
-| `frontend-app/tsconfig.classic-sync-strict.json` | `strict` | `sync-runtime.js`, `offline-runtime.js` |
-| `frontend-app/tsconfig.classic-sync.json` | `checkJs`, not strict | `local-store.js` |
-
-A file moves to the strict project when it has 0 strict errors (#1594).
+not a port to TypeScript behind the bridge. `npm run typecheck` checks all
+three in strict mode in `frontend-app/tsconfig.classic-sync.json`, and CI runs
+it in "Vue typecheck, test, and build". Each file MUST stay at 0 errors.
 
 The declarations they share are in `frontend-app/`:
 
@@ -121,9 +114,18 @@ The declarations they share are in `frontend-app/`:
   validator still rejects an older stored shape before a patch. Each ACK
   interface states only what that family handler's `isResult` proves; any
   other field stays `unknown` until the code checks it.
+- `classic-local-store-types.d.ts`: the contracts of `local-store.js`. The
+  value of each IndexedDB store (`PrksLocalStores`), the transaction request
+  (`PrksStoreRequest`), and the input each family writer accepts. Callers are
+  not checked, so each writer still validates its input. A transaction
+  callback MUST call `setResult` on every path that does not throw: a
+  transaction that commits without a result rejects `no_result`. The returned
+  store `@satisfies` `PrksPageLocalStore`.
+- `classic-sync-modules/research-links.d.ts`: the `require` of
+  `research-links.js` under Node, for the Concept name rules.
 - `classic-sync-modules/sync-reconcile.d.ts`: the `require` of the built
   `sync-reconcile.js` under Node. `rootDirs` maps it to this file. Its type,
-  `PrksSyncReconcileCore`, is `src/sync/reconcile-entry.ts` itself: the strict
+  `PrksSyncReconcileCore`, is `src/sync/reconcile-entry.ts` itself: the
   project lists that module in `files`, so the type follows the source.
 - `classic-sync-globals.d.ts`: globals read behind a `typeof` guard, declared
   as possibly absent.
@@ -163,10 +165,9 @@ define, each guarded with `typeof` (now declared in
 (now JSDoc types `LocalStoreError` and `PrksDomainError`).
 
 Strict errors on master `573264f` before #1594: `sync-runtime.js` 128,
-`offline-runtime.js` 820, `local-store.js` 877. Now `sync-runtime.js` and
-`offline-runtime.js` have 0. A new global goes in the
-declaration file that matches how it is read, with the type its guard or the
-load order proves. Never use `@ts-ignore`, `@ts-nocheck`, an `any` that hides
+`offline-runtime.js` 820, `local-store.js` 877. Now all three have 0. A new
+global goes in the declaration file that matches how it is read, with the type
+its guard or the load order proves. Never use `@ts-ignore`, `@ts-nocheck`, an `any` that hides
 an error, a cast that hides one, or a weaker config.
 
 ## Classic to Vue (Vue registers, classic calls)

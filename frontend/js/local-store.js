@@ -166,6 +166,7 @@
      * data, so it has to know the same numbers the server and the editor use
      * -- a value the editor accepted and the store rejected would be an edit
      * the user was told was saved and was not. */
+    /** @type {Readonly<Record<string, number>>} */
     const WORK_FIELD_VALUE_BYTES = Object.freeze({
         abstract: 1024 * 1024,
         author_text: 64 * 1024,
@@ -197,6 +198,11 @@
         'links_other', 'birth_date', 'death_date',
     ]);
 
+    /**
+     * @param {string} prefix
+     * @param {() => string} uuidFn
+     * @returns {string}
+     */
     function generateEntityId(prefix, uuidFn) {
         const hex = String(uuidFn()).replace(/-/g, '').toUpperCase();
         if (!/^[0-9A-F]{32}$/.test(hex)) {
@@ -205,8 +211,14 @@
         return prefix + '-' + hex;
     }
 
+    /**
+     * @param {unknown} input
+     * @returns {Record<string, string>}
+     */
     function canonicalPersonPayload(input) {
+        /** @type {Record<string, unknown>} */
         const src = isPlainObject(input) ? input : {};
+        /** @type {Record<string, string>} */
         const payload = {};
         PERSON_FIELDS.forEach(function (name) {
             const value = src[name];
@@ -215,10 +227,14 @@
         return payload;
     }
 
-    /* Every unsynchronized operation that NAMES one Person, whatever family it
+    /** Every unsynchronized operation that NAMES one Person, whatever family it
      * belongs to: their own scalar edits, their group memberships, and the
      * links that credit them on a file. Deleting a Person has to reason about
-     * all of them at once. */
+     * all of them at once.
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {string} personId
+     * @returns {PrksStoredOperation[]}
+     */
     function operationsNamingPerson(rows, personId) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
@@ -227,17 +243,21 @@
         });
     }
 
-    /* Every unsynchronized operation that names one Work: its own field and
+    /** Every unsynchronized operation that names one Work: its own field and
      * relationship intents, and Argument constructions/source replacements that
-     * cite it. Deletion has to reason about all of them at once. */
+     * cite it. Deletion has to reason about all of them at once.
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {string} workId
+     * @returns {PrksStoredOperation[]}
+     */
     function operationsNamingWork(rows, workId) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
             if (row.entity_type === 'work' && row.entity_id === workId) return true;
             if ((row.operation === 'CREATE_ARGUMENT' || row.operation === 'SET_ARGUMENT_SOURCES') &&
                 Array.isArray(row.payload && row.payload.sources) &&
-                row.payload.sources.some(function (s) {
-                    return s && s.work_id === workId;
+                row.payload.sources.some(/** @param {unknown} s */ function (s) {
+                    return isPlainObject(s) && s.work_id === workId;
                 })) {
                 return true;
             }
@@ -248,9 +268,13 @@
     /* The editable columns on a Folder, in the server's vocabulary. */
     const FOLDER_FIELDS = Object.freeze(['title', 'description', 'private_notes', 'parent_id']);
 
-    /* Every unsynchronized operation that names one folder, whatever it does to
+    /** Every unsynchronized operation that names one folder, whatever it does to
      * it -- including the Works filed into it, which a deletion has to know
-     * about because a folder holding files cannot be deleted. */
+     * about because a folder holding files cannot be deleted.
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {string} folderId
+     * @returns {PrksStoredOperation[]}
+     */
     function operationsNamingFolder(rows, folderId) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
@@ -260,8 +284,14 @@
         });
     }
 
+    /**
+     * @param {unknown} input
+     * @returns {Record<string, string>}
+     */
     function canonicalFolderPayload(input) {
+        /** @type {Record<string, unknown>} */
         const src = isPlainObject(input) ? input : {};
+        /** @type {Record<string, string>} */
         const payload = {};
         FOLDER_FIELDS.forEach(function (name) {
             const value = src[name];
@@ -275,10 +305,14 @@
      * changes the Work, and goes on using the Work metadata family. */
     const PLAYLIST_FIELDS = Object.freeze(['title', 'description', 'original_url']);
 
-    /* Every unsynchronized operation that names one playlist, whatever it does
+    /** Every unsynchronized operation that names one playlist, whatever it does
      * to it -- including the videos filed into it, which a deletion has to know
      * about because sending "put this here" immediately before "delete this"
-     * asks the server to do work the next operation destroys. */
+     * asks the server to do work the next operation destroys.
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {string} playlistId
+     * @returns {PrksStoredOperation[]}
+     */
     function operationsNamingPlaylist(rows, playlistId) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
@@ -288,8 +322,14 @@
         });
     }
 
+    /**
+     * @param {unknown} input
+     * @returns {Record<string, string>}
+     */
     function canonicalPlaylistPayload(input) {
+        /** @type {Record<string, unknown>} */
         const src = isPlainObject(input) ? input : {};
+        /** @type {Record<string, string>} */
         const payload = {};
         PLAYLIST_FIELDS.forEach(function (name) {
             const value = src[name];
@@ -319,26 +359,44 @@
      * `failDependentsOnConflict`. */
     const TERMINAL_CREATE_CONFLICTS = Object.freeze(['CREATE_ARGUMENT', 'CREATE_FOLDER', 'CREATE_PERSON']);
 
-    /* An unsent or refused row changed nothing on the server, so a delete
-     * of an entity made only of such rows folds it away locally. */
+    /** An unsent or refused row changed nothing on the server, so a delete
+     * of an entity made only of such rows folds it away locally.
+     * @param {PrksSyncOperation} row
+     * @returns {boolean}
+     */
     function neverApplied(row) {
         return (row.status === STATUS_PENDING && !row.attempt_count) || row.status === STATUS_CONFLICT;
     }
 
+    /**
+     * @param {readonly PrksSyncOperation[]} rows
+     * @param {readonly PrksSyncOperation[]} mine
+     * @param {PrksSyncOperation} row
+     * @returns {boolean}
+     */
     function awaitedOutside(rows, mine, row) {
         return rows.some(r => r.status !== STATUS_ACKNOWLEDGED &&
             !mine.some(m => m.op_id === r.op_id) &&
             Array.isArray(r.depends_on) && r.depends_on.indexOf(row.op_id) !== -1);
     }
 
-    /* A refused creation is doomed with everything that waits on it, so a
+    /** A refused creation is doomed with everything that waits on it, so a
      * fold may remove it. An unsent one is not: its dependents still expect
-     * it to be sent. */
+     * it to be sent.
+     * @param {readonly PrksSyncOperation[]} rows
+     * @param {readonly PrksSyncOperation[]} mine
+     * @param {PrksSyncOperation | null | undefined} creation
+     * @returns {boolean}
+     */
     function foldable(rows, mine, creation) {
         return !!creation && mine.every(neverApplied) &&
             (creation.status === STATUS_CONFLICT || !mine.some(r => awaitedOutside(rows, mine, r)));
     }
 
+    /**
+     * @param {PrksSyncOperation | null | undefined} op
+     * @returns {boolean}
+     */
     function deletionAwaitsServer(op) {
         return !!op && op.status !== STATUS_ACKNOWLEDGED && op.status !== STATUS_CONFLICT;
     }
@@ -346,11 +404,16 @@
     /* A rename the server refused because the name is taken. No retry can
      * apply it, so it never names the entity, and the next rename replaces
      * it. Diagnostics and the page notice keep it until then. */
+    /** @type {Readonly<Record<string, readonly string[]>>} */
     const RENAME_REFUSALS = Object.freeze({
         SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT', 'ALIAS_CONFLICT'],
         SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
     });
 
+    /**
+     * @param {PrksSyncOperation | null | undefined} op
+     * @returns {boolean}
+     */
     function refusedRename(op) {
         if (!op || op.status !== STATUS_CONFLICT) return false;
         const codes = RENAME_REFUSALS[op.operation];
@@ -358,11 +421,17 @@
         if (op.operation === 'SET_PERSON_GROUP_FIELD' && !(op.payload && op.payload.field === 'name')) {
             return false;
         }
-        return codes.indexOf(op.server_result && op.server_result.code) !== -1;
+        const code = op.server_result && op.server_result.code;
+        return typeof code === 'string' && codes.indexOf(code) !== -1;
     }
 
-    /* Removes the refused renames a new rename replaces, unless a queued
-     * row still waits on one. */
+    /** Removes the refused renames a new rename replaces, unless a queued
+     * row still waits on one.
+     * @param {PrksIntentRequest} request
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {readonly PrksStoredOperation[]} refused
+     * @returns {Promise<void>}
+     */
     async function replaceRefusedRenames(request, rows, refused) {
         for (const row of refused) {
             if (rows.some(r => Array.isArray(r.depends_on) && r.depends_on.indexOf(row.op_id) !== -1)) {
@@ -379,8 +448,12 @@
      * conflict with a rename. */
     const POSITION_FIELDS = Object.freeze(['name', 'description']);
 
-    /* Every unsynchronized operation that names one Position. A deletion has to
-     * reason about all of them at once. */
+    /** Every unsynchronized operation that names one Position. A deletion has to
+     * reason about all of them at once.
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {string} positionId
+     * @returns {PrksStoredOperation[]}
+     */
     function operationsNamingPosition(rows, positionId) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             return !!row && row.status !== STATUS_ACKNOWLEDGED &&
@@ -394,20 +467,29 @@
     const ARGUMENT_FIELDS = Object.freeze(['name', 'kind', 'main_text']);
     const ARGUMENT_KINDS = Object.freeze(['argument', 'stance']);
 
-    /* What the server stores for one source or target row
+    /** What the server stores for one source or target row
      * (`argument_rules`: ids and pages stripped). The store writer and the
      * editor session both measure a list through these, so a row the store
-     * canonicalized still proves the form that showed it. */
+     * canonicalized still proves the form that showed it.
+     * @param {unknown} raw
+     * @returns {PrksArgumentSourceRow}
+     */
     function argumentSourceRow(raw) {
-        const row = raw && typeof raw === 'object' ? raw : {};
+        /** @type {Record<string, unknown>} */
+        const row = isPlainObject(raw) ? raw : {};
         return {
             work_id: String(row.work_id == null ? '' : row.work_id).trim(),
             pages: String(row.pages == null ? '' : row.pages).trim(),
         };
     }
 
+    /**
+     * @param {unknown} raw
+     * @returns {PrksArgumentTargetRow}
+     */
     function argumentTargetRow(raw) {
-        const row = raw && typeof raw === 'object' ? raw : {};
+        /** @type {Record<string, unknown>} */
+        const row = isPlainObject(raw) ? raw : {};
         return {
             type: String(row.type == null ? '' : row.type),
             id: String(row.id == null ? '' : row.id).trim(),
@@ -421,17 +503,21 @@
     const ARGUMENT_MAX_SOURCES = 200;
     const ARGUMENT_MAX_TARGETS = 200;
 
-    /* Every unsynchronized operation that names one Argument, whatever it does
+    /** Every unsynchronized operation that names one Argument, whatever it does
      * to it -- including another Argument that has been given it as a TARGET,
      * which a deletion has to know about because the server refuses to delete
-     * an Argument something still answers. */
+     * an Argument something still answers.
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {string} argumentId
+     * @returns {PrksStoredOperation[]}
+     */
     function operationsNamingArgument(rows, argumentId) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
             if (row.entity_type === 'argument' && row.entity_id === argumentId) return true;
             return row.operation === 'SET_ARGUMENT_TARGETS' &&
                 Array.isArray(row.payload && row.payload.targets) &&
-                row.payload.targets.some(t => t && t.type === 'argument' && t.id === argumentId);
+                row.payload.targets.some((/** @type {unknown} */ t) => isPlainObject(t) && t.type === 'argument' && t.id === argumentId);
         });
     }
 
@@ -446,14 +532,16 @@
     const CONCEPT_MAX_ALIASES = 64;
     const CONCEPT_MAX_PARENTS = 64;
 
-    /* The name and alias set as the server stores them
+    /** The name and alias set as the server stores them
      * (`concepts.set_identity`): each name canonical, an alias whose key the
      * name or an earlier alias holds dropped, and the aliases in the server's
      * order (`concepts._ALIAS_ORDER`: ASCII-lowercased, then by code point,
      * as COLLATE "C" compares). The one thing it leaves to the
      * server is the old name a rename keeps as an alias. The store writer and
      * every identity editor session compare through this, so an unsent row
-     * and its acknowledgement compare alike. Null when a name is blank. */
+     * and its acknowledgement compare alike. Null when a name is blank.
+     * @returns {PrksConceptNameRules}
+     */
     function conceptNameRules() {
         if (typeof root.prksCanonicalConceptName === 'function' &&
             typeof root.prksNormalizeConceptKey === 'function') {
@@ -465,6 +553,11 @@
         return { name: links.prksCanonicalConceptName, key: links.prksNormalizeConceptKey };
     }
 
+    /**
+     * @param {unknown} name
+     * @param {unknown} aliases
+     * @returns {PrksConceptIdentity | null}
+     */
     function conceptIdentityRow(name, aliases) {
         const rules = conceptNameRules();
         const canonical = rules.name(String(name == null ? '' : name));
@@ -482,24 +575,50 @@
         return { name: canonical, aliases: kept };
     }
 
+    /**
+     * @param {string} text
+     * @returns {string}
+     */
     function asciiLower(text) {
         return text.replace(/[A-Z]/g, c => c.toLowerCase());
     }
 
+    /**
+     * @param {string} text
+     * @returns {number[]}
+     */
+    function codePoints(text) {
+        const out = [];
+        for (const ch of text) {
+            const cp = ch.codePointAt(0);
+            if (cp !== undefined) out.push(cp);
+        }
+        return out;
+    }
+
+    /**
+     * @param {string} a
+     * @param {string} b
+     * @returns {number}
+     */
     function codePointCompare(a, b) {
-        const x = Array.from(a);
-        const y = Array.from(b);
+        const x = codePoints(a);
+        const y = codePoints(b);
         for (let i = 0; i < x.length && i < y.length; i += 1) {
-            const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+            const d = x[i] - y[i];
             if (d) return d;
         }
         return x.length - y.length;
     }
 
-    /* Every unsynchronized operation that names one Concept, whatever it does
+    /** Every unsynchronized operation that names one Concept, whatever it does
      * to it -- including another Concept that has been given it as a PARENT,
      * which a deletion has to know about because the server would refuse a
-     * parent it has just been told to destroy. */
+     * parent it has just been told to destroy.
+     * @param {readonly PrksStoredOperation[]} rows
+     * @param {string} conceptId
+     * @returns {PrksStoredOperation[]}
+     */
     function operationsNamingConcept(rows, conceptId) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
             if (!row || row.status === STATUS_ACKNOWLEDGED) return false;
@@ -523,8 +642,14 @@
         'CREATE_PERSON_GROUP', 'SET_PERSON_GROUP_FIELD', 'DELETE_PERSON_GROUP',
     ].concat(PERSON_GROUP_MEMBER_OPERATIONS));
 
+    /**
+     * @param {unknown} input
+     * @returns {Record<string, string>}
+     */
     function canonicalPersonGroupPayload(input) {
+        /** @type {Record<string, unknown>} */
         const src = isPlainObject(input) ? input : {};
+        /** @type {Record<string, string>} */
         const payload = {};
         PERSON_GROUP_FIELDS.forEach(function (name) {
             const value = src[name];
@@ -545,18 +670,23 @@
      * object explicitly so a future kind cannot smuggle PDF bytes. */
     const PDF_ANNOTATION_PAYLOAD_BYTES = 256 * 1024;
 
-    /** The canonical state an enqueued role operation names. */
+    /** The canonical state an enqueued role operation names.
+     * @param {PrksSyncOperation} row
+     * @returns {string | null}
+     */
     function workPersonRoleState(row) {
         if (row.operation === 'REMOVE_WORK_PERSON_ROLE') return null;
         return typeof row.payload.credit_name === 'string' ? row.payload.credit_name : '';
     }
 
+    /** @returns {IDBFactory | null} */
     function defaultIndexedDB() {
         if (typeof indexedDB !== 'undefined') return indexedDB;
         if (root && root.indexedDB) return root.indexedDB;
         return null;
     }
 
+    /** @returns {number} */
     function defaultNow() {
         return Date.now();
     }
@@ -565,6 +695,7 @@
      * High-entropy operation id. Unlike PRKS entity ids (a prefix plus 32 bits)
      * these are generated independently on every device with no coordination,
      * so a full 122-bit UUID is the right size -- see docs/local-first-sync.md.
+     * @returns {string}
      */
     function defaultUuid() {
         const c = (typeof crypto !== 'undefined' && crypto) || (root && root.crypto) || null;
@@ -589,32 +720,54 @@
 
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+    /**
+     * @param {unknown} v
+     * @returns {v is string}
+     */
     function isOperationId(v) {
         return typeof v === 'string' && UUID_RE.test(v);
     }
 
-    /** A Library epoch as its canonical decimal string, or null. */
+    /** A Library epoch as its canonical decimal string, or null.
+     * @param {unknown} value
+     * @returns {string | null}
+     */
     function epochOf(value) {
         if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) value = String(value);
         return typeof value === 'string' && EPOCH_PATTERN.test(value) ? value : null;
     }
 
-    /** Orders two canonical epochs (they may exceed a double's integers). */
+    /** Orders two canonical epochs (they may exceed a double's integers).
+     * @param {string} a
+     * @param {string} b
+     * @returns {number}
+     */
     function compareEpochs(a, b) {
         if (a.length !== b.length) return a.length < b.length ? -1 : 1;
         return a < b ? -1 : a > b ? 1 : 0;
     }
 
-    /** An ISO-8601 string that names a real instant. */
+    /** An ISO-8601 string that names a real instant.
+     * @param {unknown} v
+     * @returns {v is string}
+     */
     function isParsableTimestamp(v) {
         if (typeof v !== 'string' || !v.trim()) return false;
         return Number.isFinite(Date.parse(v));
     }
 
+    /**
+     * @param {unknown} v
+     * @returns {v is string}
+     */
     function isNonBlankString(v) {
         return typeof v === 'string' && v.trim().length > 0;
     }
 
+    /**
+     * @param {unknown} v
+     * @returns {v is Record<string, unknown>}
+     */
     function isPlainObject(v) {
         return !!v && typeof v === 'object' && !Array.isArray(v);
     }
@@ -627,6 +780,8 @@
      * than `.length` reports. A limit documented in bytes has to be enforced
      * in bytes, or it silently does not exist for the users most likely to hit
      * it.
+     * @param {unknown} value
+     * @returns {number}
      */
     function jsonByteLength(value) {
         const json = JSON.stringify(value);
@@ -634,7 +789,10 @@
         return utf8ByteLength(json);
     }
 
-    /** UTF-8 bytes of a string as it stands -- no JSON escaping applied. */
+    /** UTF-8 bytes of a string as it stands -- no JSON escaping applied.
+     * @param {unknown} json
+     * @returns {number}
+     */
     function utf8ByteLength(json) {
         if (typeof json !== 'string' || !json) return 0;
         if (typeof TextEncoder !== 'undefined') {
@@ -702,6 +860,10 @@
     ]);
     const MAX_RESULT_BYTES = 2048;
 
+    /**
+     * @param {unknown} value
+     * @returns {value is PrksSyncAnswer}
+     */
     function isValidStructuredResult(value) {
         if (!isPlainObject(value)) return false;
         const entries = Object.entries(value);
@@ -738,11 +900,16 @@
      * key, a non-string value or a field outside the registry falls through to
      * the ordinary bound, so the exception cannot be used to smuggle an
      * unbounded payload.
+     * @param {string} operation
+     * @param {Readonly<Record<string, unknown>>} payload
+     * @returns {boolean}
      */
     function payloadWithinLimit(operation, payload) {
         if (operation === 'SET_WORK_METADATA_FIELD') {
             const keys = Object.keys(payload);
-            const limit = WORK_FIELD_VALUE_BYTES[payload.field];
+            const field = payload.field;
+            const limit = typeof field === 'string' && Object.prototype.hasOwnProperty.call(WORK_FIELD_VALUE_BYTES, field)
+                ? WORK_FIELD_VALUE_BYTES[field] : undefined;
             if (keys.length === 2 && limit !== undefined &&
                 Object.prototype.hasOwnProperty.call(payload, 'value') &&
                 typeof payload.value === 'string') {
@@ -778,7 +945,10 @@
     const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
     const PY_SPACE_CHAR = new RegExp('[' + PY_SPACE + ']');
     const PY_SPACES = new RegExp('[' + PY_SPACE + ']+');
-    /* An end-anchored regex rescans an inner run of spaces from every start. */
+    /** An end-anchored regex rescans an inner run of spaces from every start.
+     * @param {string} text
+     * @returns {string}
+     */
     function pyStrip(text) {
         let start = 0;
         let end = text.length;
@@ -800,9 +970,13 @@
     const TEXT_TOO_LONG = 'This text is too long. Make it shorter.';
     const NAME_REQUIRED = 'Enter a name.';
     const TEXT_UNSAVABLE = 'This text contains characters that cannot be saved. Remove them.';
+    /** @type {(max: number, required?: boolean) => PrksFieldRule} */
     const bytesRule = (max, required) => Object.freeze({ max, unit: 'bytes', read: 'strip', required: !!required, plain: false });
+    /** @type {(max: number, read: PrksFieldRule['read']) => PrksFieldRule} */
     const nameRule = (max, read) => Object.freeze({ max, unit: 'chars', read, required: true, plain: true });
+    /** @type {(max: number, plain: boolean) => PrksFieldRule} */
     const textRule = (max, plain) => Object.freeze({ max, unit: 'chars', read: 'raw', required: false, plain });
+    /** @type {Readonly<Record<string, Readonly<Record<string, PrksFieldRule>>>>} */
     const FIELD_LIMITS = Object.freeze({
         folder: { title: bytesRule(200), description: bytesRule(4000), private_notes: bytesRule(4000) },
         playlist: { title: bytesRule(300), description: bytesRule(4000), original_url: bytesRule(4000) },
@@ -813,6 +987,7 @@
         position: { name: nameRule(240, 'words'), description: textRule(100000, true) },
         argument: { name: nameRule(200, 'words'), main_text: textRule(100000, true) },
     });
+    /** @type {Readonly<Record<string, string>>} */
     const LIMITED_OPERATIONS = Object.freeze({
         CREATE_FOLDER: 'folder', SET_FOLDER_FIELD: 'folder',
         CREATE_PLAYLIST: 'playlist', SET_PLAYLIST_FIELD: 'playlist',
@@ -823,6 +998,11 @@
         CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
     });
 
+    /**
+     * @param {unknown} value
+     * @param {PrksFieldRule['read']} read
+     * @returns {string}
+     */
     function serverReading(value, read) {
         const text = String(value);
         if (read === 'strip') return pyStrip(text);
@@ -831,6 +1011,12 @@
         return spaced.split(PY_SPACES).filter(Boolean).join(' ');
     }
 
+    /**
+     * @param {string} field
+     * @param {string} value
+     * @param {PrksFieldRule} rule
+     * @returns {string | null}
+     */
     function fieldRefusal(field, value, rule) {
         if (rule.plain && RESEARCH_CONTROL.test(value)) return TEXT_UNSAVABLE;
         const text = serverReading(value, rule.read);
@@ -840,10 +1026,15 @@
         return field === 'name' || field === 'title' ? NAME_TOO_LONG : TEXT_TOO_LONG;
     }
 
+    /**
+     * @param {string} operation
+     * @param {Readonly<Record<string, unknown>>} payload
+     * @returns {Array<[unknown, unknown]>}
+     */
     function limitedValues(operation, payload) {
         if (operation === 'SET_CONCEPT_IDENTITY') {
             const aliases = Array.isArray(payload.aliases) ? payload.aliases : [];
-            return [['name', payload.name]].concat(aliases.map(alias => ['name', alias]));
+            return [['name', payload.name], ...aliases.map(/** @returns {[string, unknown]} */ alias => ['name', alias])];
         }
         if (operation.indexOf('SET_') === 0) return [[payload.field, payload.value]];
         return Object.keys(payload).map(field => [field, payload[field]]);
@@ -879,7 +1070,10 @@
             '8000::/3', 'a000::/3', 'c000::/3', 'e000::/4', 'f000::/5', 'f800::/6', 'fe00::/9'],
     });
 
-    /* Python's IPv4Address: four decimal octets, no leading zeros. */
+    /** Python's IPv4Address: four decimal octets, no leading zeros.
+     * @param {string} text
+     * @returns {bigint | null}
+     */
     function ipv4Value(text) {
         const parts = text.split('.');
         if (parts.length !== 4) return null;
@@ -891,13 +1085,18 @@
         return value;
     }
 
-    /* Python's IPv6Address (`_ip_int_from_string`), without a scope id. */
+    /** Python's IPv6Address (`_ip_int_from_string`), without a scope id.
+     * @param {string} text
+     * @returns {bigint | null}
+     */
     function ipv6Value(text) {
         if (!/^[0-9a-fA-F:.]*$/.test(text)) return null;
         const parts = text.split(':');
         if (parts.length < 3) return null;
-        if (parts[parts.length - 1].indexOf('.') !== -1) {
-            const v4 = ipv4Value(parts.pop());
+        const tail = parts[parts.length - 1];
+        if (tail.indexOf('.') !== -1) {
+            parts.pop();
+            const v4 = ipv4Value(tail);
             if (v4 === null) return null;
             parts.push((v4 >> 16n).toString(16), (v4 & 0xffffn).toString(16));
         }
@@ -933,20 +1132,31 @@
         return value;
     }
 
+    /**
+     * @param {bigint} value
+     * @param {readonly string[]} networks
+     * @param {32 | 128} bits
+     * @returns {boolean}
+     */
     function inNetworks(value, networks, bits) {
         return networks.some(function (network) {
             const [base, prefix] = network.split('/');
             const start = bits === 32 ? ipv4Value(base) : ipv6Value(base);
+            if (start === null) throw new Error('Invalid network: ' + network);
             const shift = BigInt(bits - Number(prefix));
             return (value >> shift) === (start >> shift);
         });
     }
 
-    /* `_is_public_unicast_address`: is_global and none of the special ranges. */
+    /** `_is_public_unicast_address`: is_global and none of the special ranges.
+     * @param {bigint} value
+     * @param {32 | 128} bits
+     * @returns {boolean}
+     */
     function publicUnicast(value, bits) {
         if (bits === 128 && (value >> 32n) === 0xffffn) return publicUnicast(value & 0xffffffffn, 32);
         const n = bits === 32 ? PORTRAIT_IPV4 : PORTRAIT_IPV6;
-        const within = networks => inNetworks(value, networks, bits);
+        const within = (/** @type {readonly string[]} */ networks) => inNetworks(value, networks, bits);
         if (within(n.private) && !within(n.privateExceptions)) return false;
         if (value === 0n || within(n.multicast) || within(n.linkLocal) || within(n.reserved)) return false;
         if (bits === 32) return !within(PORTRAIT_IPV4.public) && !within(PORTRAIT_IPV4.loopback);
@@ -1054,6 +1264,10 @@
         nfkc32: '467c:2wyy,467o:isz,46cf:dd7,46e7:o8e,46gv:f9z',
     });
 
+    /**
+     * @param {string} text
+     * @returns {Array<[number, number]>}
+     */
     function idnaRanges(text) {
         let end = 0;
         return text.split(',').map(function (part) {
@@ -1064,6 +1278,10 @@
         });
     }
 
+    /**
+     * @param {string} text
+     * @returns {Map<number, string>}
+     */
     function idnaMap(text) {
         return new Map(text.split(',').map(function (part) {
             const [from, to] = part.split(':');
@@ -1071,6 +1289,7 @@
         }));
     }
 
+    /** @type {{unassigned: Array<[number, number]>, nothing: Array<[number, number]>, prohibited: Array<[number, number]>, randAL: Array<[number, number]>, leftToRight: Array<[number, number]>, folds: Map<number, string>, nfkc32: Map<number, string>} | null} */
     let idnaData = null;
     function idna() {
         if (!idnaData) {
@@ -1087,6 +1306,11 @@
         return idnaData;
     }
 
+    /**
+     * @param {ReadonlyArray<readonly [number, number]>} ranges
+     * @param {number} cp
+     * @returns {boolean}
+     */
     function inIdnaRanges(ranges, cp) {
         let lo = 0;
         let hi = ranges.length - 1;
@@ -1099,14 +1323,17 @@
         return false;
     }
 
-    /* RFC 3491 nameprep, or null for a refused label. NFKC runs on Unicode 3.2
-     * data: a code point unassigned there is a starter that never composes. */
+    /** RFC 3491 nameprep, or null for a refused label. NFKC runs on Unicode 3.2
+     * data: a code point unassigned there is a starter that never composes.
+     * @param {string} label
+     * @returns {string | null}
+     */
     function nameprep(label) {
         const t = idna();
         let mapped = '';
         for (const ch of label) {
             const cp = ch.codePointAt(0);
-            if (inIdnaRanges(t.nothing, cp)) continue;
+            if (cp === undefined || inIdnaRanges(t.nothing, cp)) continue;
             if (t.folds.has(cp)) mapped += t.folds.get(cp);
             else mapped += inIdnaRanges(t.unassigned, cp) ? ch : ch.toLowerCase();
         }
@@ -1114,6 +1341,7 @@
         let run = '';
         for (const ch of mapped) {
             const cp = ch.codePointAt(0);
+            if (cp === undefined) continue;
             if (inIdnaRanges(t.unassigned, cp)) {
                 prepped += run.normalize('NFKC') + ch;
                 run = '';
@@ -1122,7 +1350,7 @@
             }
         }
         prepped += run.normalize('NFKC');
-        const chars = Array.from(prepped, ch => ch.codePointAt(0));
+        const chars = codePoints(prepped);
         if (chars.some(cp => inIdnaRanges(t.prohibited, cp))) return null;
         if (chars.some(cp => inIdnaRanges(t.randAL, cp)) &&
             (chars.some(cp => inIdnaRanges(t.leftToRight, cp)) ||
@@ -1130,9 +1358,12 @@
         return prepped;
     }
 
-    /* RFC 3492 encoded length. */
+    /** RFC 3492 encoded length.
+     * @param {string} text
+     * @returns {number}
+     */
     function punycodeLength(text) {
-        const cps = Array.from(text, ch => ch.codePointAt(0));
+        const cps = codePoints(text);
         const basic = cps.filter(cp => cp < 0x80).length;
         let length = basic + (basic ? 1 : 0);
         let n = 0x80;
@@ -1170,6 +1401,10 @@
         return length;
     }
 
+    /**
+     * @param {string} label
+     * @returns {boolean}
+     */
     function idnaLabelAccepted(label) {
         if (/^[\x00-\x7f]*$/.test(label)) return label.length > 0 && label.length < 64;
         const prepped = nameprep(label);
@@ -1181,7 +1416,10 @@
         return 4 + punycodeLength(prepped) < 64;
     }
 
-    /* Python's "idna" codec (IDNA 2003): no empty label but the last. */
+    /** Python's "idna" codec (IDNA 2003): no empty label but the last.
+     * @param {string} host
+     * @returns {boolean}
+     */
     function idnaHostAccepted(host) {
         if (/^[\x00-\x7f]*$/.test(host)) {
             const labels = host.split('.');
@@ -1194,6 +1432,10 @@
 
     const PY_REFUSED = new RegExp('[' + PY_SPACE + '\\x00-\\x1f\\x7f#]');
 
+    /**
+     * @param {unknown} value
+     * @returns {boolean}
+     */
     function portraitUrlAccepted(value) {
         const text = pyStrip(String(value));
         if (!text) return true;
@@ -1238,17 +1480,23 @@
         return idnaHostAccepted(host);
     }
 
-    /* The message for the first value the server would refuse, or null. */
+    /** The message for the first value the server would refuse, or null.
+     * @param {string} operation
+     * @param {Readonly<Record<string, unknown>>} payload
+     * @returns {string | null}
+     */
     function serverRuleRefusal(operation, payload) {
         if (operation === 'CREATE_PERSON' && typeof payload.image_url === 'string' &&
             !portraitUrlAccepted(payload.image_url)) return PORTRAIT_URL_INVALID;
         if (operation === 'SET_PERSON_METADATA_FIELD' && payload.field === 'image_url' &&
             typeof payload.value === 'string' && !portraitUrlAccepted(payload.value)) return PORTRAIT_URL_INVALID;
-        const rules = FIELD_LIMITS[LIMITED_OPERATIONS[operation]];
+        const family = LIMITED_OPERATIONS[operation];
+        const rules = family ? FIELD_LIMITS[family] : undefined;
         if (!rules) return null;
         for (const [field, value] of limitedValues(operation, payload)) {
-            const rule = Object.prototype.hasOwnProperty.call(rules, field) ? rules[field] : null;
-            const refusal = rule && typeof value === 'string' ? fieldRefusal(field, value, rule) : null;
+            if (typeof field !== 'string' || typeof value !== 'string' ||
+                !Object.prototype.hasOwnProperty.call(rules, field)) continue;
+            const refusal = fieldRefusal(field, value, rules[field]);
             if (refusal) return refusal;
         }
         return null;
@@ -1269,6 +1517,7 @@
      * is. One hard-coded string here made every source conflict silently
      * unresolvable -- the UI offered "Apply my source" and the store threw.
      */
+    /** @type {Readonly<Record<string, readonly string[]>>} */
     const REAPPLIABLE_RESULTS = Object.freeze({
         ADD_WORK_PERSON_ROLE: Object.freeze(['REVISION_CONFLICT']),
         REMOVE_WORK_PERSON_ROLE: Object.freeze(['REVISION_CONFLICT']),
@@ -1307,21 +1556,26 @@
      * are still stranded -- but the caller leaves their recorded result alone,
      * because the reason they are unresolvable is already more specific than
      * "something upstream failed".
+     * @param {readonly PrksSyncOperation[]} rows
+     * @param {string} opId
+     * @returns {PrksSyncOperation[]}
      */
     function unresolvedDependentClosure(rows, opId) {
+        /** @type {Map<string, PrksSyncOperation[]>} */
         const dependents = new Map();
         (Array.isArray(rows) ? rows : []).forEach(function (row) {
             if (!row || !Array.isArray(row.depends_on)) return;
-            row.depends_on.forEach(function (dep) {
-                if (!dependents.has(dep)) dependents.set(dep, []);
-                dependents.get(dep).push(row);
+            row.depends_on.forEach(/** @param {string} dep */ function (dep) {
+                const waiting = dependents.get(dep);
+                if (waiting) waiting.push(row);
+                else dependents.set(dep, [row]);
             });
         });
         const seen = new Set([opId]);
         const found = [];
         const queue = [opId];
-        while (queue.length) {
-            const current = queue.shift();
+        for (let next = 0; next < queue.length; next += 1) {
+            const current = queue[next];
             const waiting = dependents.get(current) || [];
             for (let i = 0; i < waiting.length; i += 1) {
                 const row = waiting[i];
@@ -1340,6 +1594,8 @@
     /**
      * Thrown for anything the caller could have prevented; carries a code.
      * @returns {LocalStoreError}
+     * @param {string} code
+     * @param {string} message
      */
     function localStoreError(code, message) {
         /** @type {LocalStoreError} */
@@ -1350,7 +1606,10 @@
 
     /** Storage that does not exist here at all (no IndexedDB, nobody signed in),
      *  as opposed to a database that exists but failed to open: such a store has
-     *  never held an operation, so a caller may take its queue as empty. */
+     *  never held an operation, so a caller may take its queue as empty.
+     * @param {string} message
+     * @returns {LocalStoreError}
+     */
     function absentStoreError(message) {
         const err = localStoreError('unavailable', message);
         err.prksLocalStoreAbsent = true;
@@ -1366,9 +1625,12 @@
      * Generic fields only -- per-operation payload validation belongs to the
      * operation's own validator (server-side authoritative) and arrives with
      * Milestone 2B.
+     * @param {unknown} input
+     * @param {PrksEnvelopeContext} context
+     * @returns {PrksStoredOperation}
      */
     function normalizeOperationEnvelope(input, context) {
-        const ctx = context && typeof context === 'object' ? context : {};
+        const ctx = context;
         if (!isPlainObject(input)) {
             throw localStoreError('invalid_envelope', 'Operation envelope must be an object.');
         }
@@ -1437,7 +1699,7 @@
         // Revisions are monotonic counters starting at 0; a negative one is a
         // client bug, and sending it would make the server's staleness check
         // meaningless.
-        if (baseRevision !== null && (!Number.isInteger(baseRevision) || baseRevision < 0)) {
+        if (baseRevision !== null && (typeof baseRevision !== 'number' || !Number.isInteger(baseRevision) || baseRevision < 0)) {
             throw localStoreError(
                 'invalid_envelope',
                 'base_revision must be a non-negative integer or null.'
@@ -1475,7 +1737,9 @@
         };
     }
 
+    /** @param {PrksLocalStoreOptions} [deps] */
     function createPrksLocalStore(deps) {
+        /** @type {PrksLocalStoreOptions} */
         const options = deps && typeof deps === 'object' ? deps : {};
         const idbFactory = Object.prototype.hasOwnProperty.call(options, 'indexedDB')
             ? options.indexedDB
@@ -1496,15 +1760,18 @@
                 ? function () { return '1'; }
                 : function () { return scope && typeof scope.pageEpoch === 'function' ? scope.pageEpoch() : null; };
 
+        /** @type {Promise<IDBDatabase> | null} */
         let dbPromise = null;
         // The live connection, so a durable reset can close OUR handle before
         // deleting. IndexedDB blocks a delete on any open connection --
         // including this store's own.
+        /** @type {IDBDatabase | null} */
         let openDbHandle = null;
         // Bumped when the scope retires: an open still in flight then closes
         // its connection on arrival instead of handing it to its caller.
         let openGeneration = 0;
 
+        /** @returns {void} */
         function closeHandle() {
             openGeneration += 1;
             if (openDbHandle) {
@@ -1523,12 +1790,17 @@
             scope.subscribe(function (event) { if (event && event.type === 'retired') closeHandle(); });
         }
 
+        /** @returns {Promise<string | null>} */
         function resolveDbName() {
             if (options.dbName) return Promise.resolve(options.dbName);
             if (!scope || typeof scope.dbName !== 'function') return Promise.resolve(null);
             return scope.dbName('local');
         }
 
+        /**
+         * @param {IDBDatabase} db
+         * @returns {void}
+         */
         function ensureStores(db) {
             if (!db.objectStoreNames.contains(STORE_OPERATIONS)) {
                 db.createObjectStore(STORE_OPERATIONS, { keyPath: 'op_id' });
@@ -1543,17 +1815,19 @@
 
         /* The database this page's operations live in. Ordering evidence
          * names it, so evidence from another scope never compares. */
+        /** @type {string | null} */
         let orderScope = null;
 
         /**
          * Opens the durable database. Unlike the offline cache this REJECTS
          * when storage is unusable: a caller about to record a user's change
          * must find out, not receive a silent "unavailable" and carry on.
+         * @returns {Promise<IDBDatabase>}
          */
         function openDb() {
             if (dbPromise) return dbPromise;
             const generation = openGeneration;
-            dbPromise = resolveDbName().then(function (dbName) { return new Promise(function (resolve, reject) {
+            dbPromise = resolveDbName().then(/** @returns {Promise<IDBDatabase>} */ function (dbName) { return new Promise(function (resolve, reject) {
                 if (!dbName) {
                     reject(absentStoreError('Sign in to keep changes on this device.'));
                     return;
@@ -1566,6 +1840,7 @@
                     reject(absentStoreError('IndexedDB is unavailable.'));
                     return;
                 }
+                /** @type {IDBOpenDBRequest} */
                 let req;
                 try {
                     req = idbFactory.open(dbName, dbVersion);
@@ -1629,12 +1904,19 @@
          * `oncomplete`, with whatever `fn` recorded via `setResult`. Rejects on
          * request error, transaction error, and transaction abort -- so a
          * request that succeeded inside a transaction that later aborted is
-         * reported as the failure it is.
+         * reported as the failure it is. `fn` MUST record a result on every
+         * path that does not throw.
+         * @template T
+         * @param {keyof PrksLocalStores | Array<keyof PrksLocalStores>} storeNames
+         * @param {IDBTransactionMode} mode
+         * @param {(request: PrksStoreRequest, setResult: (value: T) => void) => unknown} fn
+         * @returns {Promise<T>}
          */
         function runTransaction(storeNames, mode, fn) {
             return openDb().then(function (db) {
                 return new Promise(function (resolve, reject) {
                     const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+                    /** @type {IDBTransaction} */
                     let tx;
                     try {
                         tx = db.transaction(names, mode, { durability: 'strict' });
@@ -1643,8 +1925,14 @@
                         return;
                     }
                     let settled = false;
-                    let result;
+                    /** @type {{value: T} | null} */
+                    let recorded = null;
+                    /** @type {unknown} */
                     let captured = null;
+                    /**
+                     * @param {string} code
+                     * @param {string} message
+                     */
                     function fail(code, message) {
                         if (settled) return;
                         settled = true;
@@ -1660,7 +1948,11 @@
                             reject(captured);
                             return;
                         }
-                        resolve(result);
+                        if (!recorded) {
+                            reject(localStoreError('no_result', 'The local transaction committed without a result.'));
+                            return;
+                        }
+                        resolve(recorded.value);
                     };
                     tx.onerror = function () {
                         fail('write_failed', 'The local transaction failed.');
@@ -1669,7 +1961,8 @@
                         fail('write_failed', 'The local transaction was rolled back.');
                     };
 
-                    function request(storeName, run) {
+                    /** @type {PrksStoreRequest} */
+                    const request = function (storeName, run) {
                         return new Promise(function (res, rej) {
                             let r;
                             try {
@@ -1694,12 +1987,12 @@
                                 rej(new Error('The local request failed.'));
                             };
                         });
-                    }
+                    };
 
                     let outcome;
                     try {
                         outcome = fn(request, function setResult(v) {
-                            result = v;
+                            recorded = { value: v };
                         });
                     } catch (e) {
                         captured = e;
@@ -1711,9 +2004,10 @@
                         return;
                     }
                     Promise.resolve(outcome).catch(function (e) {
-                        captured = e && e.prksLocalStoreCode
+                        captured = isPlainObject(e) && e.prksLocalStoreCode
                             ? e
-                            : localStoreError('write_failed', (e && e.message) || 'Local write failed.');
+                            : localStoreError('write_failed',
+                                (isPlainObject(e) && typeof e.message === 'string' && e.message) || 'Local write failed.');
                         try {
                             tx.abort();
                         } catch (_e) {
@@ -1730,6 +2024,9 @@
          * An acknowledged row is residue the server already answered and is
          * dropped; Work lifecycle markers belong to the rows that left.
          * Resolves the number of operations kept for review.
+         * @param {PrksStoreRequest} request
+         * @param {string} epoch
+         * @returns {Promise<number>}
          */
         async function advanceEpochIn(request, epoch) {
             const at = nowIso();
@@ -1750,8 +2047,8 @@
             const meta = await request(STORE_METADATA, s => s.getAll());
             for (const entry of (Array.isArray(meta) ? meta : [])) {
                 if (entry && typeof entry.key === 'string' && entry.key.indexOf(META_WORK_LIFECYCLE_PREFIX) === 0) {
-                    const owner = entry.value && entry.value.op_id;
-                    if (!owner || !(await request(STORE_OPERATIONS, s => s.get(owner)))) {
+                    const owner = isPlainObject(entry.value) ? entry.value.op_id : null;
+                    if (typeof owner !== 'string' || !owner || !(await request(STORE_OPERATIONS, s => s.get(owner)))) {
                         await request(STORE_METADATA, s => s.delete(entry.key));
                     }
                 }
@@ -1760,6 +2057,10 @@
             return kept;
         }
 
+        /**
+         * @param {PrksStoreRequest} request
+         * @returns {Promise<string | null>}
+         */
         async function storeEpochIn(request) {
             const row = await request(STORE_METADATA, s => s.get(META_LIBRARY_EPOCH));
             return row ? epochOf(row.value) : null;
@@ -1772,18 +2073,29 @@
          * refused. `request.libraryEpoch` names it for the rows written.
          */
         const conflictListeners = new Set();
-        /* Another tab learns of a refusal made here only through this signal. */
+        /** Another tab learns of a refusal made here only through this signal.
+         * @param {() => void} fn
+         * @returns {() => boolean}
+         */
         function onConflictsChanged(fn) {
             conflictListeners.add(fn);
             return () => conflictListeners.delete(fn);
         }
 
-        /* The name the user saw, so a refusal can say which item it was. */
+        /** The name the user saw, so a refusal can say which item it was.
+         * @param {unknown} label
+         * @returns {{label: string} | null}
+         */
         function deleteContext(label) {
             if (!isNonBlankString(label)) return null;
             return { label: Array.from(label.trim()).slice(0, 300).join('') };
         }
 
+        /**
+         * @template T
+         * @param {(request: PrksIntentRequest, setResult: (value: T) => void) => unknown} fn
+         * @returns {Promise<T>}
+         */
         function runIntent(fn) {
             let conflictsChanged = false;
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
@@ -1795,9 +2107,11 @@
                         'This library was restored on the server. Reload the page to keep working.');
                 }
                 if (!stored || compareEpochs(epoch, stored) > 0) await advanceEpochIn(request, epoch);
-                request.libraryEpoch = epoch;
-                request.conflictsChanged = () => { conflictsChanged = true; };
-                return fn(request, setResult);
+                const intent = Object.assign(request, {
+                    libraryEpoch: epoch,
+                    conflictsChanged: () => { conflictsChanged = true; },
+                });
+                return fn(intent, setResult);
             }).then(result => {
                 if (conflictsChanged) conflictListeners.forEach(listener => { try { listener(); } catch (_) { /* the next read shows it */ } });
                 return result;
@@ -1808,6 +2122,8 @@
          * The server named `epoch` for this Library. When it is newer than the
          * store's, every older operation leaves the queue for review.
          * Resolves the number of operations moved (0 when nothing changed).
+         * @param {unknown} value
+         * @returns {Promise<number>}
          */
         function advanceEpoch(value) {
             const epoch = epochOf(value);
@@ -1819,7 +2135,9 @@
             });
         }
 
-        /** The operations kept for review after a restore, oldest first. */
+        /** The operations kept for review after a restore, oldest first.
+         * @returns {Promise<PrksRestoredOperation[]>}
+         */
         function listRestored() {
             return runTransaction(STORE_RESTORED, 'readonly', async (request, setResult) => {
                 const rows = await request(STORE_RESTORED, s => s.getAll());
@@ -1831,7 +2149,10 @@
             });
         }
 
-        /** The user discarded one reviewed operation. */
+        /** The user discarded one reviewed operation.
+         * @param {unknown} opId
+         * @returns {Promise<boolean>}
+         */
         function discardRestored(opId) {
             return runTransaction(STORE_RESTORED, 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_RESTORED, s => s.get(String(opId)));
@@ -1841,7 +2162,9 @@
             });
         }
 
-        /** The store's Library epoch, or null before the first write. */
+        /** The store's Library epoch, or null before the first write.
+         * @returns {Promise<string | null>}
+         */
         function libraryEpoch() {
             return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
                 setResult(await storeEpochIn(request));
@@ -1857,6 +2180,7 @@
          * rather than fingerprinting a user. It survives reload, browser
          * restart and "Clear offline cache"; only an explicit reset of durable
          * local state removes it.
+         * @returns {Promise<string>}
          */
         function getOrCreateDeviceId() {
             return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
@@ -1866,13 +2190,17 @@
             });
         }
 
-        /* The dispatch mark, started at the sequence when it is missing: an
-         * operation queued before the mark existed may already have been sent. */
+        /** The dispatch mark, started at the sequence when it is missing: an
+         * operation queued before the mark existed may already have been sent.
+         * @param {PrksStoreRequest} request
+         * @returns {Promise<number>}
+         */
         async function dispatchedIn(request) {
             const row = await request(STORE_METADATA, s => s.get(META_DISPATCHED));
-            if (row && Number.isSafeInteger(row.value)) return row.value;
+            if (row && typeof row.value === 'number' && Number.isSafeInteger(row.value)) return row.value;
             const sequence = await request(STORE_METADATA, s => s.get(META_SEQUENCE));
-            const value = sequence && Number.isSafeInteger(sequence.value) ? sequence.value : 0;
+            const value = sequence && typeof sequence.value === 'number' && Number.isSafeInteger(sequence.value)
+                ? sequence.value : 0;
             await request(STORE_METADATA, s => s.put({ key: META_DISPATCHED, value }));
             return value;
         }
@@ -1886,6 +2214,7 @@
          * mark exists, the last queued sequence stands in. A reset replaces
          * the device id; a restore moves the epoch. Resolves null when there
          * is nothing to fence with.
+         * @returns {Promise<PrksSyncOrder | null>}
          */
         function readWatermark() {
             return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
@@ -1897,7 +2226,7 @@
                 ]);
                 const epoch = epochOf(pageEpoch());
                 const mark = dispatched && Number.isSafeInteger(dispatched.value) ? dispatched : sequence;
-                const value = mark && Number.isSafeInteger(mark.value) ? mark.value : 0;
+                const value = mark && typeof mark.value === 'number' && Number.isSafeInteger(mark.value) ? mark.value : 0;
                 if (!orderScope || !epoch || (stored && compareEpochs(epoch, stored) !== 0) ||
                     !device || !isNonBlankString(device.value)) {
                     setResult(null);
@@ -1907,7 +2236,10 @@
             });
         }
 
-        /** The same evidence for a stored operation; null when it carries none. */
+        /** The same evidence for a stored operation; null when it carries none.
+         * @param {PrksSyncOperation | null | undefined} op
+         * @returns {PrksSyncOrder | null}
+         */
         function operationOrder(op) {
             if (!op || !orderScope || !Number.isSafeInteger(op.sequence) || !isNonBlankString(op.device_id)) {
                 return null;
@@ -1916,6 +2248,7 @@
             return epoch ? { scope: orderScope, epoch: epoch, device: op.device_id, sequence: op.sequence } : null;
         }
 
+        /** @returns {string} */
         function nowIso() {
             return new Date(now()).toISOString();
         }
@@ -1935,6 +2268,8 @@
          * caller's transaction is what makes `device_id` unconditional: it
          * cannot be missing, and it cannot be half-written relative to the
          * operation that carries it.
+         * @param {PrksStoreRequest} request
+         * @returns {Promise<string>}
          */
         function resolveDeviceIdIn(request) {
             return request(STORE_METADATA, function (store) {
@@ -1959,8 +2294,11 @@
          * pass neither. Both are resolved in the SAME transaction as the
          * operation row, so a stored operation can never carry a null
          * `device_id`, and a crash cannot hand two operations one sequence.
+         * @param {unknown} envelope
+         * @returns {Promise<PrksStoredOperation>}
          */
         function enqueueOperation(envelope) {
+            /** @type {PrksStoredOperation} */
             let prepared;
             const opId =
                 isPlainObject(envelope) && isNonBlankString(envelope.op_id)
@@ -1973,7 +2311,7 @@
                             return request(STORE_METADATA, function (store) {
                                 return store.get(META_SEQUENCE);
                             }).then(function (row) {
-                                const next = (row && Number.isInteger(row.value) ? row.value : 0) + 1;
+                                const next = (row && typeof row.value === 'number' && Number.isInteger(row.value) ? row.value : 0) + 1;
                                 prepared = normalizeOperationEnvelope(envelope, {
                                     opId: opId,
                                     deviceId: deviceId,
@@ -2027,6 +2365,9 @@
          * prerequisite has to exist before anything can name it, so a later
          * operation can only ever depend on an earlier one -- there is no
          * ordering in which two operations could name each other.
+         * @param {PrksStoreRequest} request
+         * @param {PrksSyncOperation} prepared
+         * @returns {Promise<void>}
          */
         async function assertDependenciesUsableIn(request, prepared) {
             const deps = prepared.depends_on || [];
@@ -2056,6 +2397,13 @@
             }
         }
 
+        /**
+         * @param {PrksEpochRequest} request
+         * @param {PrksOperationEnvelope} envelope
+         * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @param {PrksStillOwns} [stillOwns]
+         * @returns {Promise<PrksStoredOperation>}
+         */
         async function insertEnvelopeIn(request, envelope, localContext, stillOwns) {
             const deviceId = await resolveDeviceIdIn(request);
             /* Each await below can outlive the editor. A write that already
@@ -2063,7 +2411,7 @@
             abandonUnownedWrite(stillOwns, true);
             const row = await request(STORE_METADATA, s => s.get(META_SEQUENCE));
             abandonUnownedWrite(stillOwns, true);
-            const sequence = (row ? row.value : 0) + 1;
+            const sequence = (row && typeof row.value === 'number' && Number.isInteger(row.value) ? row.value : 0) + 1;
             const prepared = normalizeOperationEnvelope(envelope, {
                 opId: uuid(), deviceId, sequence, createdAt: nowIso(), libraryEpoch: request.libraryEpoch,
             });
@@ -2085,21 +2433,35 @@
             return prepared;
         }
 
+        /**
+         * @param {string} workId
+         * @returns {string}
+         */
         function workLifecycleKey(workId) {
             return META_WORK_LIFECYCLE_PREFIX + String(workId);
         }
 
-        /** Extract `'create'`/`'delete'` from owned `{kind,op_id}` or legacy string. */
+        /** Extract `'create'`/`'delete'` from owned `{kind,op_id}` or legacy string.
+         * @param {unknown} value
+         * @returns {string | null}
+         */
         function workLifecycleKindFromValue(value) {
             if (typeof value === 'string') {
                 return WORK_LIFECYCLE_KINDS.indexOf(value) === -1 ? null : value;
             }
-            if (value && typeof value === 'object' && typeof value.kind === 'string') {
+            if (isPlainObject(value) && typeof value.kind === 'string') {
                 return WORK_LIFECYCLE_KINDS.indexOf(value.kind) === -1 ? null : value.kind;
             }
             return null;
         }
 
+        /**
+         * @param {PrksStoreRequest} request
+         * @param {string} workId
+         * @param {string} kind
+         * @param {string} opId
+         * @returns {Promise<void>}
+         */
         async function putWorkLifecycleIn(request, workId, kind, opId) {
             if (!isNonBlankString(workId) || WORK_LIFECYCLE_KINDS.indexOf(kind) === -1) return;
             if (!isNonBlankString(opId)) return;
@@ -2109,6 +2471,11 @@
             }));
         }
 
+        /**
+         * @param {PrksStoreRequest} request
+         * @param {string} workId
+         * @returns {Promise<void>}
+         */
         async function clearWorkLifecycleIn(request, workId) {
             if (!isNonBlankString(workId)) return;
             await request(STORE_METADATA, s => s.delete(workLifecycleKey(workId)));
@@ -2119,6 +2486,11 @@
          * CREATE retirement must not erase a DELETE tombstone written later;
          * a conflicted DELETE must not erase a newer CREATE (or vice versa).
          * Legacy string values clear on kind match only.
+         * @param {PrksStoreRequest} request
+         * @param {string} workId
+         * @param {string} kind
+         * @param {string} opId
+         * @returns {Promise<void>}
          */
         async function clearWorkLifecycleIfOwnedIn(request, workId, kind, opId) {
             if (!isNonBlankString(workId) || WORK_LIFECYCLE_KINDS.indexOf(kind) === -1) return;
@@ -2126,7 +2498,7 @@
             const row = await request(STORE_METADATA, s => s.get(key));
             if (!row) return;
             const value = row.value;
-            if (value && typeof value === 'object' && !Array.isArray(value)) {
+            if (isPlainObject(value)) {
                 if (value.kind === kind && String(value.op_id) === String(opId)) {
                     await request(STORE_METADATA, s => s.delete(key));
                 }
@@ -2143,6 +2515,8 @@
          * Returns `'create'`, `'delete'`, or `null`. A single metadata key
          * read — never a scan of the durable operations queue — so a cached
          * Work open can classify lifecycle without awaiting listOperations.
+         * @param {unknown} workId
+         * @returns {Promise<string | null>}
          */
         function getWorkLifecycle(workId) {
             if (!isNonBlankString(workId)) {
@@ -2162,54 +2536,71 @@
          * An `attempt` is a merge request `attempt_id` sent at `at` whose
          * outcome is not known yet; each attempt has its own key. */
         const MERGE_REPAIR_KINDS = ['work', 'person'];
+        /**
+         * @param {unknown} value
+         * @returns {PrksMergeRepair | null}
+         */
         function mergeRepairOf(value) {
-            if (!value) return null;
+            if (!isPlainObject(value)) return null;
             for (const kind of MERGE_REPAIR_KINDS) {
                 const source = value[kind + '_id'];
                 const target = value['target_' + kind + '_id'];
                 if (isNonBlankString(source) && isNonBlankString(target)) {
-                    const pair = { [kind + '_id']: String(source), ['target_' + kind + '_id']: String(target) };
+                    /** @type {PrksMergeRepair} */
+                    const pair = kind === 'work'
+                        ? { work_id: String(source), target_work_id: String(target) }
+                        : { person_id: String(source), target_person_id: String(target) };
                     if (value.attempt !== true) return pair;
                     if (!isNonBlankString(value.attempt_id)) return null;
                     return Object.assign(pair, { attempt: true, attempt_id: String(value.attempt_id),
-                        at: Number.isFinite(value.at) ? value.at : 0 });
+                        at: typeof value.at === 'number' && Number.isFinite(value.at) ? value.at : 0 });
                 }
             }
             return null;
         }
-        const mergeRepairKey = value => META_MERGE_REPAIR_PREFIX + (value.work_id || value.person_id) +
+        const mergeRepairKey = (/** @type {PrksMergeRepair} */ value) => META_MERGE_REPAIR_PREFIX + (value.work_id || value.person_id) +
             (value.attempt ? ':' + value.attempt_id : '');
-        const mergeRepairTarget = value => value.target_work_id || value.target_person_id;
+        const mergeRepairTarget = (/** @type {PrksMergeRepair} */ value) => value.target_work_id || value.target_person_id;
 
-        /** Records that the offline cache still holds what a merge changed. */
+        /** Records that the offline cache still holds what a merge changed.
+         * @param {unknown} repair
+         * @returns {Promise<void>}
+         */
         function recordMergeRepair(repair) {
             const value = mergeRepairOf(repair);
             if (!value) return Promise.reject(localStoreError('invalid_merge', 'Not a merge.'));
-            return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
                 await request(STORE_METADATA, s => s.put({ key: mergeRepairKey(value), value }));
+                setResult(undefined);
             });
         }
 
-        /** The merges whose offline-cache repair has not succeeded yet. */
+        /** The merges whose offline-cache repair has not succeeded yet.
+         * @returns {Promise<PrksMergeRepair[]>}
+         */
         function listMergeRepairs() {
             return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
                 const rows = await request(STORE_METADATA, s => s.getAll());
                 setResult((Array.isArray(rows) ? rows : []).filter(row => row && typeof row.key === 'string' &&
-                    row.key.indexOf(META_MERGE_REPAIR_PREFIX) === 0).map(row => mergeRepairOf(row.value)).filter(Boolean));
+                    row.key.indexOf(META_MERGE_REPAIR_PREFIX) === 0).map(row => mergeRepairOf(row.value)).filter(repair => repair !== null));
             });
         }
 
-        /** The offline cache was repaired for this merge, or this attempt was resolved. */
+        /** The offline cache was repaired for this merge, or this attempt was resolved.
+         * @param {unknown} repair
+         * @returns {Promise<void>}
+         */
         function clearMergeRepair(repair) {
             const value = mergeRepairOf(repair);
             if (!value) return Promise.resolve();
-            return runTransaction(STORE_METADATA, 'readwrite', async (request) => {
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
                 const key = mergeRepairKey(value);
                 const row = await request(STORE_METADATA, s => s.get(key));
                 const held = row && mergeRepairOf(row.value);
                 if (held && mergeRepairKey(held) === key && mergeRepairTarget(held) === mergeRepairTarget(value)) {
                     await request(STORE_METADATA, s => s.delete(key));
                 }
+                setResult(undefined);
             });
         }
 
@@ -2217,14 +2608,24 @@
          * Only NEVER SENT pending rows may be canceled. A pending retry may
          * already be ledgered by the server after a lost response; keep its id.
          * No immutable envelope is ever rewritten. */
-        /** The `CREATE_TAG` a Tag-scoped operation must wait for, if any. */
+        /** The `CREATE_TAG` a Tag-scoped operation must wait for, if any.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} tagId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function tagCreationDependency(rows, tagId, consequence) {
             return creationDependency(rows, 'CREATE_TAG', 'tag', tagId,
                 'This tag could not be created on the server, so ' + consequence + '.');
         }
 
-        /* A Tag already carrying a pending deletion accepts nothing else: every
-         * later operation naming it could only come back TAG_DELETED. */
+        /** A Tag already carrying a pending deletion accepts nothing else: every
+         * later operation naming it could only come back TAG_DELETED.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} tagId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertTagIsNotBeingDeleted(rows, tagId, verb) {
             const pendingDelete = (rows || []).find(r => r && r.operation === 'DELETE_TAG' &&
                 r.entity_id === tagId && r.status !== STATUS_ACKNOWLEDGED);
@@ -2234,9 +2635,14 @@
             }
         }
 
-        /* A Tag already carrying a pending merge is a doomed identity: new
+        /** A Tag already carrying a pending merge is a doomed identity: new
          * relationship intents must not target it, and a second merge of the
-         * same source would rewrite an identity transform already in flight. */
+         * same source would rewrite an identity transform already in flight.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} tagId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertTagIsNotBeingMerged(rows, tagId, verb) {
             const pendingMerge = (rows || []).find(r => r && r.operation === 'MERGE_TAG' &&
                 r.entity_id === tagId && r.status !== STATUS_ACKNOWLEDGED);
@@ -2246,7 +2652,11 @@
             }
         }
 
-        /** Unsettled ops that name a Tag id as subject, relationship, or merge target. */
+        /** Unsettled ops that name a Tag id as subject, relationship, or merge target.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} tagId
+         * @returns {PrksStoredOperation[]}
+         */
         function operationsNamingTag(rows, tagId) {
             return (rows || []).filter(r => r && r.status !== STATUS_ACKNOWLEDGED && (
                 (r.entity_type === 'tag' && r.entity_id === tagId) ||
@@ -2262,6 +2672,9 @@
          * server sees every Tag -- so this refuses an obvious local collision
          * early, as a better error sooner, while the authoritative answer stays
          * canonical. `known` is the effective catalogue the caller is showing.
+         * @param {unknown} fields
+         * @param {unknown} [known]
+         * @returns {Promise<PrksStoredOperation>}
          */
         function createTag(fields, known) {
             const src = isPlainObject(fields) ? fields : {};
@@ -2294,6 +2707,9 @@
          * attaching a Tag immediately before deleting it asks the server to do
          * work the next operation destroys -- and one that may be on the wire
          * is waited for instead of rewritten.
+         * @param {unknown} tagId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deleteTag(tagId, label) {
             if (!isNonBlankString(tagId)) {
@@ -2307,7 +2723,7 @@
                             (!!r.payload && r.payload.tag_id === tagId)));
                     const already = mine.find(r => r.operation === 'DELETE_TAG');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_TAG');
                     if (creation && neverSent(creation) && mine.every(neverSent)) {
                         for (const row of mine) {
@@ -2338,6 +2754,9 @@
          * never rewrite an already-sent envelope, and never retarget a
          * relationship whose base revision belongs to a scope about to change.
          * A second identical merge decision is the same row.
+         * @param {unknown} sourceTagId
+         * @param {unknown} targetTagId
+         * @returns {Promise<PrksStoredOperation>}
          */
         function mergeTag(sourceTagId, targetTagId) {
             if (!isNonBlankString(sourceTagId) || !isNonBlankString(targetTagId)) {
@@ -2387,13 +2806,20 @@
          * retired after the emit, so whenever the caller's base can be stale
          * the newer one is here: take it, or "remove what I just added" would
          * compare against the pre-ACK absence and silently record nothing.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {(row: PrksStoredOperation) => boolean} scope
+         * @param {string} addOperation
+         * @param {boolean} baseState
+         * @param {number} baseRevision
+         * @returns {{state: boolean, revision: number}}
          */
         function acknowledgedRelationshipBase(rows, scope, addOperation, baseState, baseRevision) {
             let state = baseState;
             let revision = baseRevision;
             for (const r of rows) {
                 if (!r || r.status !== STATUS_ACKNOWLEDGED || !scope(r) ||
-                    !Number.isSafeInteger(r.server_revision) || r.server_revision <= revision) continue;
+                    r.server_revision === null || !Number.isSafeInteger(r.server_revision) ||
+                    r.server_revision <= revision) continue;
                 state = r.operation === addOperation;
                 revision = r.server_revision;
             }
@@ -2405,12 +2831,17 @@
          * scope (a Work or a Folder). A never-sent opposite draft cancels; an
          * attempted or conflicted one is immutable (`scope_busy`); otherwise a
          * change is recorded against the newest base this transaction knows.
+         * @param {PrksIntentRequest} request
+         * @param {(value: PrksStoredOperation | null) => void} setResult
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {PrksTagRelationshipIntent} intent
+         * @returns {Promise<void>}
          */
         async function coalesceTagRelationshipIn(request, setResult, rows, intent) {
             const { entityType, entityId, tagId, present, baseState, baseRevision, tag, dependsOn } = intent;
             const addOperation = entityType === 'work' ? 'ADD_WORK_TAG' : 'ADD_FOLDER_TAG';
             const removeOperation = entityType === 'work' ? 'REMOVE_WORK_TAG' : 'REMOVE_FOLDER_TAG';
-            const scope = r => r.entity_type === entityType && r.entity_id === entityId &&
+            const scope = (/** @type {PrksStoredOperation} */ r) => r.entity_type === entityType && r.entity_id === entityId &&
                 r.payload.tag_id === tagId;
             const existing = rows.find(r => scope(r) && r.status !== STATUS_ACKNOWLEDGED);
             if (existing) {
@@ -2431,11 +2862,26 @@
             }, { tag }));
         }
 
+        /**
+         * @param {unknown} present
+         * @param {unknown} baseState
+         * @param {unknown} baseRevision
+         * @returns {boolean}
+         */
         function invalidRelationshipBase(present, baseState, baseRevision) {
             return typeof present !== 'boolean' || typeof baseState !== 'boolean' ||
-                !Number.isSafeInteger(baseRevision) || baseRevision < 0;
+                typeof baseRevision !== 'number' || !Number.isSafeInteger(baseRevision) || baseRevision < 0;
         }
 
+        /**
+         * @param {string} workId
+         * @param {string} tagId
+         * @param {boolean} present
+         * @param {boolean} baseState
+         * @param {number} baseRevision
+         * @param {unknown} [tag]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function coalesceWorkTag(workId, tagId, present, baseState, baseRevision, tag) {
             if (invalidRelationshipBase(present, baseState, baseRevision)) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid relationship base.'));
@@ -2456,6 +2902,15 @@
             });
         }
 
+        /**
+         * @param {string} folderId
+         * @param {string} tagId
+         * @param {boolean} present
+         * @param {boolean} baseState
+         * @param {number} baseRevision
+         * @param {unknown} [tag]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function coalesceFolderTag(folderId, tagId, present, baseState, baseRevision, tag) {
             if (invalidRelationshipBase(present, baseState, baseRevision)) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid relationship base.'));
@@ -2470,7 +2925,7 @@
                 const folderOp = folderCreationDependency(rows, folderId, 'it cannot be tagged');
                 await coalesceTagRelationshipIn(request, setResult, rows, {
                     entityType: 'folder', entityId: folderId, tagId, present, baseState, baseRevision, tag,
-                    dependsOn: [createOp, folderOp].filter(Boolean).map(op => op.op_id),
+                    dependsOn: [createOp, folderOp].filter(op => op !== null).map(op => op.op_id),
                 });
             });
         }
@@ -2492,6 +2947,11 @@
          * attempted might already be ledgered, and a conflicted one is the
          * user's to resolve, so either stays immutable and this refuses with
          * `scope_busy`.
+         * @param {unknown} workId
+         * @param {PrksWorkRoleLink} link
+         * @param {{state: string | null, revision: number}} observed
+         * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function saveWorkPersonRole(workId, link, observed, localContext) {
             const valid = link && typeof link === 'object' &&
@@ -2506,7 +2966,7 @@
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed role state.'));
             }
             const desired = link.state;
-            const matches = row => row.entity_type === 'work' && row.entity_id === workId &&
+            const matches = (/** @type {PrksStoredOperation} */ row) => row.entity_type === 'work' && row.entity_id === workId &&
                 WORK_ROLE_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload.person_id === link.person_id &&
                 row.payload.role_type === link.role_type &&
@@ -2543,6 +3003,7 @@
                 const operation = desired === null ? 'REMOVE_WORK_PERSON_ROLE'
                     : (observed.state === null ? 'ADD_WORK_PERSON_ROLE'
                         : 'SET_WORK_PERSON_ROLE_CREDIT');
+                /** @type {{person_id: string, role_type: string, credit_name?: string | null}} */
                 const payload = { person_id: link.person_id, role_type: link.role_type };
                 if (operation !== 'REMOVE_WORK_PERSON_ROLE') payload.credit_name = desired;
                 /* Searched over EVERY row, not the role-scoped ones.
@@ -2578,6 +3039,10 @@
          * the predecessor's actual ACK `server_revision` (stale-identical ACKs
          * may land far above base+1). Conflicted rows still require explicit
          * resolution.
+         * @param {unknown} workId
+         * @param {PrksPdfAnnotationDesired | null} desired
+         * @param {PrksPdfAnnotationObserved | (() => PrksPdfAnnotationObserved)} observed
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function savePdfAnnotation(workId, desired, observed) {
             /* `observed` may be a function returning the observed base:
@@ -2591,19 +3056,24 @@
                 ? given
                 : function () { return given; };
             const deleting = desired === null;
-            observed = readObserved();
+            /** @type {PrksPdfAnnotationObserved} */
+            let current = readObserved();
             const annotationId = deleting
-                ? (observed && observed.annotation_id)
+                ? (current && current.annotation_id)
                 : (desired && desired.annotation_id);
             if (!isNonBlankString(workId) || !isNonBlankString(annotationId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid PDF annotation save.'));
             }
+            /**
+             * @param {unknown} value
+             * @returns {value is PrksPdfAnnotationObserved}
+             */
             function validObserved(value) {
                 return isPlainObject(value) &&
                     typeof value.present === 'boolean' &&
-                    Number.isSafeInteger(value.revision) && value.revision >= 0;
+                    typeof value.revision === 'number' && Number.isSafeInteger(value.revision) && value.revision >= 0;
             }
-            if (!validObserved(observed)) {
+            if (!validObserved(current)) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed annotation state.'));
             }
             if (!deleting) {
@@ -2612,11 +3082,15 @@
                     return Promise.reject(localStoreError('invalid_envelope', 'Invalid PDF annotation save.'));
                 }
             }
-            const matches = row => row.entity_type === 'work' && row.entity_id === workId &&
+            const matches = (/** @type {PrksStoredOperation} */ row) => row.entity_type === 'work' && row.entity_id === workId &&
                 PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 &&
                 row.payload && row.payload.annotation_id === annotationId &&
                 row.status !== STATUS_ACKNOWLEDGED;
             const desiredPresent = !deleting;
+            /**
+             * @param {unknown} left
+             * @param {unknown} right
+             */
             function annotationsEqual(left, right) {
                 if (!left && !right) return true;
                 if (!left || !right || typeof left !== 'object' || typeof right !== 'object') {
@@ -2628,27 +3102,33 @@
                 return JSON.stringify(left) === JSON.stringify(right);
             }
             function sameAsObserved() {
-                if (desiredPresent !== observed.present) return false;
+                if (desiredPresent !== current.present) return false;
                 if (!desiredPresent) return true;
-                return annotationsEqual(desired.annotation, observed.annotation);
+                return annotationsEqual(desired.annotation, current.annotation);
             }
+            /** @param {PrksStoredOperation} row */
             function rowPresent(row) {
                 return row.operation !== 'DELETE_PDF_ANNOTATION';
             }
+            /** @param {PrksStoredOperation} row */
             function rowBody(row) {
                 return rowPresent(row) ? (row.payload && row.payload.annotation) || null : null;
             }
+            /** @param {PrksStoredOperation} row */
             function sameIntentAsRow(row) {
                 return rowPresent(row) === desiredPresent && (
                     !desiredPresent || annotationsEqual(rowBody(row), desired.annotation)
                 );
             }
+            /** @param {PrksStoredOperation} row */
             function isNeverSent(row) {
                 return row.status === STATUS_PENDING && !(row.attempt_count > 0);
             }
+            /** @param {PrksStoredOperation} row */
             function isConflicted(row) {
                 return row.status === STATUS_CONFLICT;
             }
+            /** @param {PrksStoredOperation} row */
             function isAttemptedOpen(row) {
                 if (isConflicted(row) || isNeverSent(row)) return false;
                 return row.status === STATUS_PENDING ||
@@ -2656,12 +3136,15 @@
                     row.status === STATUS_FAILED;
             }
             /** Provisional successor base while a SENT predecessor is in flight.
-             * Never trust this for the wire: rebase against the ACK revision. */
+             * Never trust this for the wire: rebase against the ACK revision.
+             * @param {PrksStoredOperation} row
+             */
             function provisionalRevisionAfterAttempted(row) {
                 if (row.operation === 'CREATE_PDF_ANNOTATION') return 0;
                 if (row.operation === 'SET_PDF_ANNOTATION' ||
                     row.operation === 'DELETE_PDF_ANNOTATION') {
-                    const base = Number.isSafeInteger(row.base_revision) ? row.base_revision : 0;
+                    const base = typeof row.base_revision === 'number' && Number.isSafeInteger(row.base_revision)
+                        ? row.base_revision : 0;
                     return base + 1;
                 }
                 return 0;
@@ -2673,7 +3156,7 @@
                 if (!validObserved(fresh)) {
                     throw localStoreError('invalid_base', 'Invalid observed annotation state.');
                 }
-                observed = fresh;
+                current = fresh;
                 const rows = allRows.filter(matches)
                     .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
                 const neverSentRows = rows.filter(isNeverSent);
@@ -2720,6 +3203,7 @@
                 let operation;
                 let payload;
                 let baseRevision;
+                /** @type {string[]} */
                 let dependsOn = [];
 
                 if (existingAttempted) {
@@ -2732,8 +3216,8 @@
                      * marks the row acknowledged). Its exact revision is the
                      * base then; a rebase that runs after this write leaves
                      * a matching base as it is. */
-                    const afterRev = observed.acknowledged_op_id === existingAttempted.op_id
-                        ? observed.revision
+                    const afterRev = current.acknowledged_op_id === existingAttempted.op_id
+                        ? current.revision
                         : provisionalRevisionAfterAttempted(existingAttempted);
                     if (!desiredPresent) {
                         operation = 'DELETE_PDF_ANNOTATION';
@@ -2757,15 +3241,15 @@
                 } else if (!desiredPresent) {
                     operation = 'DELETE_PDF_ANNOTATION';
                     payload = { annotation_id: annotationId };
-                    baseRevision = observed.revision;
-                } else if (!observed.present) {
+                    baseRevision = current.revision;
+                } else if (!current.present) {
                     operation = 'CREATE_PDF_ANNOTATION';
                     payload = { annotation_id: annotationId, annotation: desired.annotation };
                     baseRevision = null;
                 } else {
                     operation = 'SET_PDF_ANNOTATION';
                     payload = { annotation_id: annotationId, annotation: desired.annotation };
-                    baseRevision = observed.revision;
+                    baseRevision = current.revision;
                 }
 
                 /* Fold: never-sent CREATE + SET → recreate CREATE with new body.
@@ -2794,9 +3278,12 @@
          * `base+1`. The successor intent stays durable (same payload), but its
          * wire base must become the predecessor's actual ACK revision before
          * claim/SENT. Never rewrite a SENT/attempted envelope in place.
+         * @param {unknown} predecessorOpId
+         * @param {unknown} serverRevision
+         * @returns {Promise<PrksStoredOperation[]>}
          */
         function rebasePdfAnnotationDependents(predecessorOpId, serverRevision) {
-            if (!isNonBlankString(predecessorOpId) ||
+            if (!isNonBlankString(predecessorOpId) || typeof serverRevision !== 'number' ||
                 !Number.isSafeInteger(serverRevision) || serverRevision < 0) {
                 return Promise.reject(localStoreError(
                     'invalid_envelope', 'Invalid PDF annotation rebase.'
@@ -2843,8 +3330,8 @@
                         );
                     }
                     // The successor keeps the epoch it was made under.
-                    request.libraryEpoch = row.library_epoch;
-                    const replacement = await insertEnvelopeIn(request, {
+                    const epochRequest = Object.assign(request, { libraryEpoch: row.library_epoch });
+                    const replacement = await insertEnvelopeIn(epochRequest, {
                         operation: row.operation,
                         entity_type: row.entity_type,
                         entity_id: row.entity_id,
@@ -2890,17 +3377,24 @@
          * -- it fails it visibly, through the same propagation as everything
          * else.
          */
-        /* Absent means "this caller has no edit session" -- the Group page
+        /** Absent means "this caller has no edit session" -- the Group page
          * and the legacy profile save. Present and false means the session
          * that started this write is gone, and the transaction must not
-         * change a row. */
+         * change a row.
+         * @param {PrksStillOwns | undefined} stillOwns
+         * @returns {boolean}
+         */
         function callerStillOwns(stillOwns) {
             return typeof stillOwns !== 'function' || stillOwns() === true;
         }
 
-        /* A normal return commits. Once a delete or insert has run, losing
+        /** A normal return commits. Once a delete or insert has run, losing
          * the session has to reject so the transaction aborts and the row
-         * comes back. Before any write, returning is enough. */
+         * comes back. Before any write, returning is enough.
+         * @param {PrksStillOwns | undefined} stillOwns
+         * @param {boolean} mutated
+         * @returns {boolean}
+         */
         function abandonUnownedWrite(stillOwns, mutated) {
             if (callerStillOwns(stillOwns)) return false;
             if (mutated) {
@@ -2910,6 +3404,13 @@
             return true;
         }
 
+        /**
+         * @param {unknown} personId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @param {PrksStillOwns} [stillOwns]
+         * @returns {Promise<PrksStoredOperation[]>}
+         */
         function savePersonMetadataFields(personId, changes, base, stillOwns) {
             if (!isNonBlankString(personId) || !isPlainObject(changes) || !isPlainObject(base)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid profile save.'));
@@ -2939,7 +3440,7 @@
                 for (const field of Object.keys(changes)) {
                     const desired = changes[field];
                     const observed = base[field];
-                    const isFieldRow = r => r.operation === 'SET_PERSON_METADATA_FIELD' &&
+                    const isFieldRow = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_PERSON_METADATA_FIELD' &&
                         r.entity_type === 'person' && r.entity_id === personId &&
                         r.payload.field === field;
                     const existing = rows.find(r => isFieldRow(r) && r.status !== STATUS_ACKNOWLEDGED);
@@ -2977,6 +3478,10 @@
             });
         }
 
+        /**
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
+         */
         function createPerson(fields) {
             return runIntent(async (request, setResult) => {
                 setResult(await insertEnvelopeIn(request, {
@@ -2989,8 +3494,13 @@
             });
         }
 
-        /* A Person already carrying a pending deletion accepts nothing else:
-         * every later operation naming them could only be refused. */
+        /** A Person already carrying a pending deletion accepts nothing else:
+         * every later operation naming them could only be refused.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} personId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertPersonIsNotBeingDeleted(rows, personId, verb) {
             const pendingDelete = (rows || []).find(r => r && r.operation === 'DELETE_PERSON' &&
                 r.entity_id === personId && r.status !== STATUS_ACKNOWLEDGED);
@@ -3014,8 +3524,13 @@
          *
          * A Person created on this device and never sent folds away entirely.
          */
-        /* What waits on a removed row can never be sent, so it becomes a
-         * refusal in the same transaction. */
+        /** What waits on a removed row can never be sent, so it becomes a
+         * refusal in the same transaction.
+         * @param {PrksIntentRequest} request
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {readonly PrksStoredOperation[]} owned
+         * @returns {Promise<void>}
+         */
         async function foldAway(request, rows, owned) {
             const removed = new Set(owned.map(r => r.op_id));
             const marked = new Set();
@@ -3036,6 +3551,11 @@
             if (marked.size || owned.some(r => r.status === STATUS_CONFLICT)) request.conflictsChanged();
         }
 
+        /**
+         * @param {unknown} personId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function deletePerson(personId, label) {
             if (!isNonBlankString(personId)) {
                 return Promise.reject(localStoreError('invalid_envelope', 'Invalid person.'));
@@ -3046,7 +3566,7 @@
                     const mine = operationsNamingPerson(rows, personId);
                     const already = mine.find(r => r.operation === 'DELETE_PERSON');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_PERSON');
                     if (foldable(rows, mine, creation)) {
                         await foldAway(request, rows, mine);
@@ -3069,6 +3589,12 @@
                 });
         }
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} workId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertWorkIsNotBeingDeleted(rows, workId, verb) {
             const pendingDelete = (rows || []).find(r => r && r.operation === 'DELETE_WORK' &&
                 r.entity_id === workId && r.status !== STATUS_ACKNOWLEDGED);
@@ -3084,6 +3610,7 @@
          * PDF / binary construction is refused here: that path stays on
          * `POST /api/works` until durable Blob storage exists. Source identity
          * uses the same intent form as `SET_WORK_SOURCE` (`{kind, url}`).
+         * @param {unknown} input
          */
         function canonicalWorkCreatePayload(input) {
             const src = isPlainObject(input) ? input : {};
@@ -3130,7 +3657,7 @@
                     credit_name: credit,
                 });
             }
-            const str = (name) => (src[name] == null ? '' : String(src[name]));
+            const str = (/** @type {string} */ name) => (src[name] == null ? '' : String(src[name]));
             return {
                 title: str('title'),
                 status: status,
@@ -3163,6 +3690,9 @@
          * uses the same intent form as `SET_WORK_SOURCE` (`{kind, url}`).
          *
          * Returns `{ create, tags }` after the whole batch commits.
+         * @param {unknown} fields
+         * @param {{tags?: unknown}} [options]
+         * @returns {Promise<{create: PrksStoredOperation, tags: PrksStoredOperation[]}>}
          */
         function createWork(fields, options) {
             let payload;
@@ -3262,6 +3792,8 @@
          * deleting the Work: otherwise Work deletion can advance the source
          * revision before the replacement applies, creating a false conflict.
          * All writes and the deletion marker share this IndexedDB transaction.
+         * @param {unknown} workId
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deleteWork(workId) {
             if (!isNonBlankString(workId)) {
@@ -3283,15 +3815,16 @@
                         setResult(already);
                         return;
                     }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_WORK');
                     const foldCreate = !!creation && neverSent(creation) && mine.every(neverSent);
                     const waitFor = [];
                     for (const row of mine) {
                         if (row.operation === 'CREATE_ARGUMENT' ||
                             row.operation === 'SET_ARGUMENT_SOURCES') {
-                            if (neverSent(row)) {
-                                const sources = row.payload.sources.filter(s => s.work_id !== workId);
+                            const listed = row.payload.sources;
+                            if (neverSent(row) && Array.isArray(listed)) {
+                                const sources = listed.filter((/** @type {unknown} */ s) => !isPlainObject(s) || s.work_id !== workId);
                                 /* Preserve the original op_id and all dependents: the
                                  * coordinator cannot claim this row concurrently with
                                  * the same IndexedDB readwrite transaction. */
@@ -3302,6 +3835,7 @@
                                  * source op, not a hard success prerequisite on
                                  * DELETE_WORK. The source can conflict or be
                                  * coalesced, and Work deletion remains valid. */
+                                /** @type {Record<string, unknown>} */
                                 const context = Object.assign({}, row.local_context);
                                 if (!foldCreate && row.operation === 'SET_ARGUMENT_SOURCES') {
                                     const ids = Array.isArray(context.pending_work_deletions)
@@ -3342,11 +3876,23 @@
 
         /* ---- Folders: construction, fields, filing, deletion ---- */
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} folderId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function folderCreationDependency(rows, folderId, consequence) {
             return creationDependency(rows, 'CREATE_FOLDER', 'folder', folderId,
                 'This folder could not be created on the server, so ' + consequence + '.');
         }
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} folderId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertFolderIsNotBeingDeleted(rows, folderId, verb) {
             const pendingDelete = (rows || []).find(r => r && r.operation === 'DELETE_FOLDER' &&
                 r.entity_id === folderId && r.status !== STATUS_ACKNOWLEDGED);
@@ -3356,6 +3902,10 @@
             }
         }
 
+        /**
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
+         */
         function createFolder(fields) {
             const payload = canonicalFolderPayload(fields);
             if (!payload.title) payload.title = 'Untitled Folder';
@@ -3388,6 +3938,11 @@
          * intent and makes the save `scope_busy` (`prksBusyForeign`), checked
          * in this transaction so no read before it can race. Fields it does
          * not name keep coalescing over a never-sent row as before.
+         * @param {unknown} folderId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @param {Readonly<Record<string, string | null>>} [expected]
+         * @returns {Promise<PrksStoredOperation[]>}
          */
         function saveFolderFields(folderId, changes, base, expected) {
             if (!isNonBlankString(folderId) || !isPlainObject(changes) || !isPlainObject(base)) {
@@ -3457,7 +4012,7 @@
                             operation: 'SET_FOLDER_FIELD', entity_type: 'folder',
                             entity_id: folderId, payload: { field, value: desired },
                             base_revision: observed.revision,
-                            depends_on: [createOp, parentOp].filter(Boolean)
+                            depends_on: [createOp, parentOp].filter(op => op !== null)
                                 .map(op => op.op_id),
                         }, null));
                     }
@@ -3471,6 +4026,11 @@
          * A Work is in at most ONE folder, so this is a scalar on the Work and
          * `''` means "in no folder". Filing it back where it already was leaves
          * no intent at all. `observed` is `{folder_id, revision}`.
+         * @param {unknown} workId
+         * @param {string} folderId
+         * @param {{folder_id: string, revision: number}} observed
+         * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function setWorkFolder(workId, folderId, observed, localContext) {
             if (!isNonBlankString(workId) || typeof folderId !== 'string' ||
@@ -3515,6 +4075,9 @@
          * immediately before "delete this" asks the server to do work the next
          * operation destroys -- and would make the deletion fail, because a
          * folder holding files is protected.
+         * @param {unknown} folderId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deleteFolder(folderId, label) {
             if (!isNonBlankString(folderId)) {
@@ -3526,7 +4089,7 @@
                     const mine = operationsNamingFolder(rows, folderId);
                     const already = mine.find(r => r.operation === 'DELETE_FOLDER');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_FOLDER');
                     if (foldable(rows, mine, creation)) {
                         await foldAway(request, rows, mine);
@@ -3551,6 +4114,12 @@
 
         /* ---- Positions: construction, fields, deletion ---- */
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} positionId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertPositionIsNotBeingDeleted(rows, positionId, verb) {
             const pendingDelete = (rows || []).find(r => r &&
                 r.operation === 'DELETE_POSITION' && r.entity_id === positionId &&
@@ -3566,6 +4135,8 @@
          *
          * Permanent and distributed, so a Position created offline can be the
          * target of an Argument before any server has heard of either.
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
          */
         function createPosition(fields) {
             const src = isPlainObject(fields) ? fields : {};
@@ -3586,7 +4157,12 @@
                 });
         }
 
-        /** One Save, however many of a Position's fields it touched. */
+        /** One Save, however many of a Position's fields it touched.
+         * @param {unknown} positionId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @returns {Promise<PrksStoredOperation[]>}
+         */
         function savePositionFields(positionId, changes, base) {
             if (!isNonBlankString(positionId) || !isPlainObject(changes) || !isPlainObject(base)) {
                 return Promise.reject(localStoreError('invalid_envelope',
@@ -3651,6 +4227,9 @@
          * The server protects a Position an Argument still targets, so a
          * deletion here is a tombstone: if it is refused, the Position comes
          * back.
+         * @param {unknown} positionId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deletePosition(positionId, label) {
             if (!isNonBlankString(positionId)) {
@@ -3662,7 +4241,7 @@
                     const mine = operationsNamingPosition(rows, positionId);
                     const already = mine.find(r => r.operation === 'DELETE_POSITION');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_POSITION');
                     if (creation && neverSent(creation) && mine.every(neverSent)) {
                         for (const row of mine) {
@@ -3689,6 +4268,12 @@
 
         /* ---- Concepts: construction, definition, identity, hierarchy, deletion ---- */
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} conceptId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertConceptIsNotBeingDeleted(rows, conceptId, verb) {
             const pendingDelete = (rows || []).find(r => r &&
                 r.operation === 'DELETE_CONCEPT' && r.entity_id === conceptId &&
@@ -3705,6 +4290,8 @@
          * Unlike a Folder or a Playlist there is NO placeholder name: a
          * Concept's name is its identity, and inventing one would invent a key
          * that note resolution then has to honour.
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
          */
         function createConcept(fields) {
             const src = isPlainObject(fields) ? fields : {};
@@ -3732,6 +4319,11 @@
          * text came from (null: none). Any other unsettled row on that field was
          * queued by someone else -- another tab sharing this queue -- and is
          * never coalesced over (#568).
+         * @param {unknown} conceptId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @param {Readonly<Record<string, string | null>>} [expected]
+         * @returns {Promise<PrksStoredOperation[]>}
          */
         function saveConceptFields(conceptId, changes, base, expected) {
             if (!isNonBlankString(conceptId) || !isPlainObject(changes) || !isPlainObject(base)) {
@@ -3819,6 +4411,12 @@
          * units without each silently overwriting the other's half.
          *
          * `observed` is `{name, aliases, revision}`.
+         * @param {unknown} conceptId
+         * @param {unknown} name
+         * @param {readonly unknown[]} aliases
+         * @param {{name: string, aliases: readonly string[], revision: number}} observed
+         * @param {string | null} [expectedOpId]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function setConceptIdentity(conceptId, name, aliases, observed, expectedOpId) {
             if (expectedOpId !== undefined && expectedOpId !== null &&
@@ -3850,8 +4448,8 @@
             }
             const desiredName = desired.name;
             const desiredAliases = desired.aliases;
-            const sameAs = (otherName, otherAliases) =>
-                otherName === desiredName &&
+            const sameAs = (/** @type {unknown} */ otherName, /** @type {unknown} */ otherAliases) =>
+                otherName === desiredName && Array.isArray(otherAliases) &&
                 otherAliases.length === desiredAliases.length &&
                 otherAliases.every((a, i) => a === desiredAliases[i]);
             return runIntent(
@@ -3906,6 +4504,10 @@
          * server cannot put a Concept under a parent it does not have.
          *
          * `observed` is `{parent_ids, revision}`.
+         * @param {unknown} conceptId
+         * @param {readonly unknown[]} parentIds
+         * @param {{parent_ids: readonly string[], revision: number}} observed
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function setConceptParents(conceptId, parentIds, observed) {
             if (!isNonBlankString(conceptId) || !Array.isArray(parentIds) ||
@@ -3918,6 +4520,7 @@
                 return Promise.reject(localStoreError('invalid_envelope',
                     'That is too many parents.'));
             }
+            /** @type {string[]} */
             const desired = [];
             for (const raw of parentIds) {
                 if (!isNonBlankString(raw)) {
@@ -3933,7 +4536,8 @@
             }
             /* A SET, so order is not part of the decision -- two devices that
              * chose the same parents made the same choice. */
-            const sameSet = list => list.length === desired.length &&
+            /** @param {unknown} list */
+            const sameSet = list => Array.isArray(list) && list.length === desired.length &&
                 desired.every(id => list.indexOf(id) !== -1);
             return runIntent(
                 async (request, setResult) => {
@@ -3981,6 +4585,9 @@
          * Another Concept's parent set that names it is kept and sent first
          * (the delete handler's readiness barrier), so a refused deletion keeps
          * every edge. A Concept never sent only leaves that set.
+         * @param {unknown} conceptId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deleteConcept(conceptId, label) {
             if (!isNonBlankString(conceptId)) {
@@ -3992,7 +4599,7 @@
                     const mine = operationsNamingConcept(rows, conceptId);
                     const already = mine.find(r => r.operation === 'DELETE_CONCEPT');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const own = mine.filter(r => r.entity_id === conceptId);
                     const others = mine.filter(r => r.entity_id !== conceptId);
                     const ownIds = own.map(r => r.op_id);
@@ -4000,9 +4607,10 @@
                     if (creation && neverSent(creation) && mine.every(neverSent)) {
                         /* The server never hears of this Concept, so another
                          * Concept's parent set only drops it. */
-                        const without = list => list.filter(id => id !== conceptId);
                         for (const row of others) {
-                            const parentIds = without(row.payload.parent_ids);
+                            const listed = row.payload.parent_ids;
+                            if (!Array.isArray(listed)) continue;
+                            const parentIds = listed.filter(id => id !== conceptId);
                             const base = row.local_context && row.local_context.observed_parent_ids;
                             if (Array.isArray(base) && base.length === parentIds.length &&
                                 parentIds.every(id => base.indexOf(id) !== -1)) {
@@ -4040,6 +4648,12 @@
 
         /* ---- Arguments and Stances: construction, fields, two aggregates, deletion ---- */
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} argumentId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertArgumentIsNotBeingDeleted(rows, argumentId, verb) {
             const pendingDelete = (rows || []).find(r => r &&
                 r.operation === 'DELETE_ARGUMENT' && r.entity_id === argumentId &&
@@ -4057,6 +4671,8 @@
          * existence, the verdict vocabulary or acyclicity: those live in the
          * database, an offline device cannot see them, and pretending to know
          * them here would refuse edits the server would have accepted.
+         * @param {unknown} targets
+         * @returns {PrksArgumentTargetRow[]}
          */
         function canonicalArgumentTargets(targets) {
             if (!Array.isArray(targets) || targets.length > ARGUMENT_MAX_TARGETS) {
@@ -4081,7 +4697,10 @@
             return out;
         }
 
-        /** The same, for the ordered citation list. */
+        /** The same, for the ordered citation list.
+         * @param {unknown} sources
+         * @returns {PrksArgumentSourceRow[]}
+         */
         function canonicalArgumentSources(sources) {
             if (!Array.isArray(sources) || sources.length > ARGUMENT_MAX_SOURCES) {
                 throw localStoreError('invalid_envelope', 'Invalid argument sources.');
@@ -4110,6 +4729,10 @@
          * the two in order. Works are NOT in this list because PRKS has no
          * durable Work creation: a source can only name a Work the server
          * already has.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {readonly PrksArgumentTargetRow[]} targets
+         * @param {string[]} waitFor
+         * @returns {string[]}
          */
         function argumentTargetDependencies(rows, targets, waitFor) {
             for (const target of targets) {
@@ -4138,6 +4761,8 @@
          * record. Splitting them here would make the halves separately
          * refusable, and a user who asked to answer something would be left
          * with a standalone Argument instead.
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
          */
         function createArgument(fields) {
             const src = isPlainObject(fields) ? fields : {};
@@ -4179,13 +4804,18 @@
         }
 
         /** One Save, however many of an Argument's fields it touched. */
-        /* An editor session names the unsent row it measured from, as the
+        /** An editor session names the unsent row it measured from, as the
          * row's stamp (`argumentRowStamp`), or null for none. Checked here,
          * in the transaction that replaces it: a row another tab queued,
          * one that settled, or one another tab coalesced in place since the
          * session read the queue is not the editor's to replace. A source
          * row a pending Work deletion waits on keeps its op_id when it is
-         * coalesced, so the stamp holds its base revision and payload too. */
+         * coalesced, so the stamp holds its base revision and payload too.
+         * @param {PrksStoredOperation | undefined} existing
+         * @param {PrksExpectedRow | null | undefined} expected
+         * @param {string} what
+         * @returns {void}
+         */
         function assertExpectedArgumentRow(existing, expected, what) {
             if (expected === undefined) return;
             if (existing ? (expected !== null && expected.op_id === existing.op_id &&
@@ -4196,12 +4826,23 @@
             { prksBusyForeign: true });
         }
 
+        /**
+         * @param {unknown} expected
+         * @returns {expected is PrksExpectedRow | null | undefined}
+         */
         function validExpected(expected) {
             return expected === undefined || expected === null || (isPlainObject(expected) &&
                 isNonBlankString(expected.op_id) && typeof expected.payload === 'string' &&
                 (expected.base_revision === null || Number.isSafeInteger(expected.base_revision)));
         }
 
+        /**
+         * @param {unknown} argumentId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @param {Readonly<Record<string, PrksExpectedRow | null>>} [expected]
+         * @returns {Promise<PrksStoredOperation[]>}
+         */
         function saveArgumentFields(argumentId, changes, base, expected) {
             if (!isNonBlankString(argumentId) || !isPlainObject(changes) || !isPlainObject(base) ||
                 (expected !== undefined && (!isPlainObject(expected) ||
@@ -4274,6 +4915,11 @@
          *
          * ORDERED, unlike a Concept's parents: the same Works in a different
          * order is a different list, so equality here compares positions too.
+         * @param {unknown} argumentId
+         * @param {unknown} sources
+         * @param {{sources: readonly unknown[], revision: number}} observed
+         * @param {PrksExpectedRow | null} [expected]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function setArgumentSources(argumentId, sources, observed, expected) {
             if (!isNonBlankString(argumentId) || !isPlainObject(observed) || !validExpected(expected) ||
@@ -4282,13 +4928,14 @@
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Invalid argument sources.'));
             }
+            /** @type {PrksArgumentSourceRow[]} */
             let desired;
             try {
                 desired = canonicalArgumentSources(sources);
             } catch (error) {
                 return Promise.reject(error);
             }
-            const same = list => Array.isArray(list) && list.length === desired.length &&
+            const same = (/** @type {unknown} */ list) => Array.isArray(list) && list.length === desired.length &&
                 desired.every((row, i) => list[i] && list[i].work_id === row.work_id &&
                     (list[i].pages == null ? '' : String(list[i].pages)) === row.pages);
             return runIntent(
@@ -4316,8 +4963,8 @@
                          * source replacement. Reuse its id and local-only
                          * ordering marker when coalescing, or the deletion
                          * could race its source revision and conflict. */
-                        const pendingWorkDeletions = existing.local_context &&
-                            existing.local_context.pending_work_deletions || [];
+                        const held = existing.local_context && existing.local_context.pending_work_deletions;
+                        const pendingWorkDeletions = Array.isArray(held) ? held : [];
                         const required = rows.some(r => r.status !== STATUS_ACKNOWLEDGED && (
                             (Array.isArray(r.depends_on) &&
                                 r.depends_on.indexOf(existing.op_id) !== -1) ||
@@ -4348,6 +4995,11 @@
          * ONE operation across both, because the user chose one list: sending
          * two would let each overwrite the other's half, and the server's
          * acyclicity rule spans both anyway.
+         * @param {unknown} argumentId
+         * @param {unknown} targets
+         * @param {{targets: readonly unknown[], revision: number}} observed
+         * @param {PrksExpectedRow | null} [expected]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function setArgumentTargets(argumentId, targets, observed, expected) {
             if (!isNonBlankString(argumentId) || !isPlainObject(observed) || !validExpected(expected) ||
@@ -4366,7 +5018,7 @@
                 return Promise.reject(localStoreError('invalid_envelope',
                     'An argument cannot respond to itself.'));
             }
-            const same = list => Array.isArray(list) && list.length === desired.length &&
+            const same = (/** @type {unknown} */ list) => Array.isArray(list) && list.length === desired.length &&
                 desired.every((row, i) => list[i] && list[i].type === row.type &&
                     list[i].id === row.id && list[i].verdict_id === row.verdict_id);
             return runIntent(
@@ -4406,6 +5058,9 @@
          * naming it: sending "respond to that" immediately before "delete that"
          * asks the server to do work the next operation destroys, and the
          * server would then refuse the deletion for being targeted.
+         * @param {unknown} argumentId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deleteArgument(argumentId, label) {
             if (!isNonBlankString(argumentId)) {
@@ -4417,13 +5072,13 @@
                     const mine = operationsNamingArgument(rows, argumentId);
                     const already = mine.find(r => r.operation === 'DELETE_ARGUMENT');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     /* Only actual hard dependencies prevent cancelling an
                      * unsent source edit. Work deletion waits on that edit via
                      * a live ordering barrier, not depends_on: deleting the
                      * Argument supersedes its unsent source selection, so the
                      * source can be cancelled and the Work delete released. */
-                    const hasExternalDependent = row => awaitedOutside(rows, mine, row);
+                    const hasExternalDependent = (/** @type {PrksStoredOperation} */ row) => awaitedOutside(rows, mine, row);
                     const creation = mine.find(r => r.operation === 'CREATE_ARGUMENT' &&
                         r.entity_id === argumentId);
                     if (foldable(rows, mine, creation)) {
@@ -4462,6 +5117,12 @@
 
         /* ---- Playlists: construction, fields, membership, order, deletion ---- */
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} playlistId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertPlaylistIsNotBeingDeleted(rows, playlistId, verb) {
             const pendingDelete = (rows || []).find(r => r &&
                 r.operation === 'DELETE_PLAYLIST' && r.entity_id === playlistId &&
@@ -4472,6 +5133,10 @@
             }
         }
 
+        /**
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
+         */
         function createPlaylist(fields) {
             const payload = canonicalPlaylistPayload(fields);
             if (!payload.title) payload.title = 'Untitled playlist';
@@ -4496,16 +5161,38 @@
          * retirement left. Without either it is measured against the pinned
          * revision, where a server that moved on refuses it as a conflict
          * instead of this device dropping it silently.
+         * @param {string} operation
+         * @param {string} entityId
+         * @param {string} field
+         * @returns {string}
          */
         function retiredFieldAckKey(operation, entityId, field) {
             return META_RETIRED_FIELD_ACK_PREFIX + operation + '\u0000' + entityId + '\u0000' + field;
         }
 
+        /**
+         * @param {PrksStoreRequest} request
+         * @param {string} operation
+         * @param {string} entityId
+         * @param {string} field
+         * @returns {Promise<PrksRetiredFieldAck | null>}
+         */
         async function retiredFieldAckIn(request, operation, entityId, field) {
             const row = await request(STORE_METADATA, s => s.get(retiredFieldAckKey(operation, entityId, field)));
-            return row && typeof row.op_id === 'string' && Number.isSafeInteger(row.server_revision) ? row : null;
+            return row && typeof row.op_id === 'string' && typeof row.server_revision === 'number' &&
+                Number.isSafeInteger(row.server_revision)
+                ? { op_id: row.op_id, server_revision: row.server_revision } : null;
         }
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {PrksStoredOperation | undefined} existing
+         * @param {(row: PrksStoredOperation) => boolean} isFieldRow
+         * @param {string} desired
+         * @param {PrksObservedField} observed
+         * @param {PrksRetiredFieldAck | null} retired
+         * @returns {number | null}
+         */
         function fieldWriteRevision(rows, existing, isFieldRow, desired, observed, retired) {
             /* The ACK of the unsent edit the form was opened on, while its row
              * is still here: that edit is now the server's value, so any
@@ -4513,7 +5200,7 @@
              * replaced (which would come back as a conflict with itself). */
             const shownPending = typeof observed.pending === 'string' && observed.pending !== observed.value;
             /* By operation id: a replacement queued with the same base and value is not that edit. */
-            const isShownEdit = r => typeof observed.pendingOp === 'string' && r.op_id === observed.pendingOp;
+            const isShownEdit = (/** @type {PrksSyncOperation | PrksRetiredFieldAck} */ r) => typeof observed.pendingOp === 'string' && r.op_id === observed.pendingOp;
             const acknowledged = shownPending ? (rows.find(r => isFieldRow(r) &&
                 r.status === STATUS_ACKNOWLEDGED && isShownEdit(r) &&
                 Number.isSafeInteger(r.server_revision)) || (retired && isShownEdit(retired) ? retired : null)) : null;
@@ -4531,10 +5218,14 @@
             return acknowledged ? acknowledged.server_revision : observed.revision;
         }
 
-        /* An unsent edit the form never showed belongs to another edit
+        /** An unsent edit the form never showed belongs to another edit
          * session on this device; replacing it would drop that edit unseen.
          * Equal text alone is no proof: the same text at another base is a
-         * different edit. */
+         * different edit.
+         * @param {PrksStoredOperation} existing
+         * @param {PrksObservedField} observed
+         * @returns {void}
+         */
         function assertShownUnsentEdit(existing, observed) {
             const shownValue = typeof observed.pending === 'string' ? observed.pending : observed.value;
             const sameEdit = existing.payload.value === shownValue &&
@@ -4545,6 +5236,13 @@
             }
         }
 
+        /**
+         * @param {unknown} playlistId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @param {PrksStillOwns} [stillOwns]
+         * @returns {Promise<PrksStoredOperation[]>}
+         */
         function savePlaylistFields(playlistId, changes, base, stillOwns) {
             if (!isNonBlankString(playlistId) || !isPlainObject(changes) || !isPlainObject(base)) {
                 return Promise.reject(localStoreError('invalid_envelope',
@@ -4575,7 +5273,7 @@
                     for (const field of Object.keys(changes)) {
                         const desired = changes[field];
                         const observed = base[field];
-                        const isFieldRow = r => r.operation === 'SET_PLAYLIST_FIELD' &&
+                        const isFieldRow = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_PLAYLIST_FIELD' &&
                             r.entity_type === 'playlist' && r.entity_id === playlistId &&
                             r.payload.field === field;
                         const existing = rows.find(r => isFieldRow(r) && r.status !== STATUS_ACKNOWLEDGED);
@@ -4617,6 +5315,11 @@
          * A video is in at most ONE playlist, so this is a scalar on the WORK
          * and `''` means "in no playlist". Putting it back where it already was
          * leaves no intent at all. `observed` is `{playlist_id, revision}`.
+         * @param {unknown} workId
+         * @param {string} playlistId
+         * @param {{playlist_id: string, revision: number}} observed
+         * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function setWorkPlaylist(workId, playlistId, observed, localContext) {
             if (!isNonBlankString(workId) || typeof playlistId !== 'string' ||
@@ -4668,6 +5371,10 @@
          *
          * `observed` is `{work_ids, revision}`. An order equal to the
          * acknowledged one leaves no intent.
+         * @param {unknown} playlistId
+         * @param {readonly unknown[]} workIds
+         * @param {{work_ids: readonly unknown[], revision: number}} observed
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function reorderPlaylistItems(playlistId, workIds, observed) {
             if (!isNonBlankString(playlistId) || !Array.isArray(workIds) ||
@@ -4679,6 +5386,7 @@
                 return Promise.reject(localStoreError('invalid_envelope',
                     'This playlist is too long to reorder.'));
             }
+            /** @type {string[]} */
             const desired = [];
             for (const workId of workIds) {
                 if (!isNonBlankString(workId)) {
@@ -4687,7 +5395,7 @@
                 }
                 if (desired.indexOf(workId) === -1) desired.push(workId);
             }
-            const same = list => list.length === desired.length &&
+            const same = (/** @type {unknown} */ list) => Array.isArray(list) && list.length === desired.length &&
                 list.every((id, index) => id === desired[index]);
             return runIntent(
                 async (request, setResult) => {
@@ -4726,6 +5434,9 @@
          * put INTO the playlist counts as naming it -- and unlike a folder,
          * whose deletion a file would refuse, here the membership simply
          * becomes work the deletion undoes.
+         * @param {unknown} playlistId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deletePlaylist(playlistId, label) {
             if (!isNonBlankString(playlistId)) {
@@ -4737,7 +5448,7 @@
                     const mine = operationsNamingPlaylist(rows, playlistId);
                     const already = mine.find(r => r.operation === 'DELETE_PLAYLIST');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_PLAYLIST');
                     if (creation && neverSent(creation) && mine.every(neverSent)) {
                         for (const row of mine) {
@@ -4764,6 +5475,11 @@
 
         /* ---- Person Groups: construction, fields, membership, deletion ---- */
 
+        /**
+         * @param {unknown} fields
+         * @param {PrksStillOwns} [stillOwns]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function createPersonGroup(fields, stillOwns) {
             const payload = canonicalPersonGroupPayload(fields);
             if (!payload.name) {
@@ -4808,6 +5524,12 @@
          * for it is CANCELLED -- editing back to what the server holds is not a
          * change, and leaving the row would send a write the server does not
          * need and a revision it would advance.
+         * @param {unknown} groupId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @param {PrksStillOwns} [stillOwns]
+         * @param {unknown} [newParent]
+         * @returns {Promise<PrksStoredOperation[]>}
          */
         function savePersonGroupFields(groupId, changes, base, stillOwns, newParent) {
             if (!isNonBlankString(groupId) || !isPlainObject(changes) || !isPlainObject(base)) {
@@ -4859,9 +5581,11 @@
                     assertGroupIsNotBeingDeleted(rows, groupId, 'edited');
                     const createOp = personGroupCreationDependency(rows, groupId,
                         'it cannot be edited');
+                    /** @type {PrksStoredOperation[]} */
                     const written = [];
                     let mutated = false;
                     let createdParent = null;
+                    /** @type {Record<string, string>} */
                     const desiredChanges = Object.assign({}, changes);
                     if (parentPayload) {
                         if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
@@ -4880,7 +5604,7 @@
                     for (const field of Object.keys(desiredChanges)) {
                         const desired = desiredChanges[field];
                         const observed = base[field];
-                        const isFieldRow = r => r.operation === 'SET_PERSON_GROUP_FIELD' &&
+                        const isFieldRow = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_PERSON_GROUP_FIELD' &&
                             r.entity_type === 'person-group' && r.entity_id === groupId &&
                             r.payload.field === field;
                         const refused = rows.filter(r => isFieldRow(r) && refusedRename(r));
@@ -4929,7 +5653,7 @@
                             operation: 'SET_PERSON_GROUP_FIELD', entity_type: 'person-group',
                             entity_id: groupId, payload: { field, value: desired },
                             base_revision: baseRevision,
-                            depends_on: [createOp, parentOp].filter(Boolean)
+                            depends_on: [createOp, parentOp].filter(op => op !== null)
                                 .map(op => op.op_id),
                         }, null, stillOwns));
                         mutated = true;
@@ -4946,6 +5670,12 @@
          * them again before either was sent leaves NOTHING -- it is not two
          * changes, it is none. `observed` is the acknowledged state of the
          * pair: `{present, revision}`.
+         * @param {unknown} groupId
+         * @param {unknown} personId
+         * @param {boolean} present
+         * @param {{present: boolean, revision: number}} observed
+         * @param {PrksStillOwns} [stillOwns]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function setPersonGroupMember(groupId, personId, present, observed, stillOwns) {
             if (!isNonBlankString(groupId) || !isNonBlankString(personId) ||
@@ -4995,7 +5725,7 @@
                         entity_type: 'person-group', entity_id: groupId,
                         payload: { person_id: personId },
                         base_revision: observed.revision,
-                        depends_on: [createOp, personOp].filter(Boolean).map(op => op.op_id),
+                        depends_on: [createOp, personOp].filter(op => op !== null).map(op => op.op_id),
                     }, null, stillOwns);
                     abandonUnownedWrite(stillOwns, true);
                     setResult(inserted);
@@ -5007,6 +5737,12 @@
          * The alternative is an edit whose only possible outcome is
          * ENTITY_NOT_FOUND -- born unsendable, and refused here in the terms
          * the user was working in rather than by the server later. */
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} groupId
+         * @param {string} verb
+         * @returns {void}
+         */
         function assertGroupIsNotBeingDeleted(rows, groupId, verb) {
             const pendingDelete = rows.find(r => r && r.operation === 'DELETE_PERSON_GROUP' &&
                 r.entity_id === groupId && r.status !== STATUS_ACKNOWLEDGED);
@@ -5031,6 +5767,9 @@
          * A group created on this device and never sent is the whole case
          * folding away: the creation is cancelled too, and nothing about the
          * group ever reaches the server.
+         * @param {unknown} groupId
+         * @param {unknown} [label]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function deletePersonGroup(groupId, label) {
             if (!isNonBlankString(groupId)) {
@@ -5044,12 +5783,12 @@
                         r.entity_id === groupId && r.status !== STATUS_ACKNOWLEDGED);
                     const already = mine.find(r => r.operation === 'DELETE_PERSON_GROUP');
                     if (already) { setResult(already); return; }
-                    const neverSent = r => r.status === STATUS_PENDING && !r.attempt_count;
+                    const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_PERSON_GROUP');
                     /* Independent children and moves can reference this parent.
                      * Cancelling its create without repairing their prerequisites
                      * would strand them forever. PostgreSQL keeps/reparents children. */
-                    const referencesParent = r => r.operation === 'CREATE_PERSON_GROUP'
+                    const referencesParent = (/** @type {PrksStoredOperation} */ r) => r.operation === 'CREATE_PERSON_GROUP'
                         ? r.payload && r.payload.parent_id === groupId
                         : r.operation === 'SET_PERSON_GROUP_FIELD' &&
                             r.payload && r.payload.field === 'parent_id' &&
@@ -5123,7 +5862,7 @@
                 });
         }
 
-        /* One effective never-sent open event per Work.
+        /** One effective never-sent open event per Work.
          *
          * Opening the same Work three times offline is one fact -- "last opened
          * at the latest of those" -- so keeping three envelopes stores nothing
@@ -5134,6 +5873,10 @@
          *
          * Envelopes stay immutable: coalescing deletes the superseded row and
          * inserts a new one under a new id, never rewrites history in place.
+         * @param {unknown} workId
+         * @param {unknown} occurredAt
+         * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @returns {Promise<PrksStoredOperation>}
          */
         function recordWorkOpened(workId, occurredAt, localContext) {
             if (!isNonBlankString(workId)) {
@@ -5161,7 +5904,7 @@
             });
         }
 
-        /* One Save, one transaction, however many fields it touched.
+        /** One Save, one transaction, however many fields it touched.
          *
          * The user pressed a single button. Durably storing three of their
          * four edits and then reporting "Saved locally" would be a lie that
@@ -5173,6 +5916,10 @@
          * state (field -> {value, revision}). Fields whose canonical value
          * already matches the base produce nothing. Returns the list of
          * operations that exist for these fields afterwards.
+         * @param {unknown} workId
+         * @param {Readonly<Record<string, string>>} changes
+         * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @returns {Promise<PrksStoredOperation[]>}
          */
         function saveWorkMetadataFields(workId, changes, base) {
             if (!isNonBlankString(workId) || !isPlainObject(changes) || !isPlainObject(base)) {
@@ -5246,6 +5993,12 @@
          * attempted might already be ledgered on the server, and a conflicted
          * one is the user's to resolve; either way it stays immutable and this
          * refuses with `scope_busy` rather than guessing.
+         * @param {unknown} workId
+         * @param {string} operation
+         * @param {unknown} text
+         * @param {{value: string, revision: number}} observed
+         * @param {{cancelPendingText?: unknown}} [options]
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function saveWorkNote(workId, operation, text, observed, options) {
             if (!isNonBlankString(workId) || (operation !== 'SET_WORK_RESEARCH_NOTE' && operation !== 'SET_WORK_PRIVATE_NOTE')) {
@@ -5299,6 +6052,12 @@
             });
         }
 
+        /**
+         * @param {unknown} workId
+         * @param {PrksWorkSourceInput} source
+         * @param {PrksWorkSourceObserved} observed
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function saveWorkSource(workId, source, observed) {
             if (!isNonBlankString(workId) || !isPlainObject(source) ||
                 !isNonBlankString(source.url) || source.kind !== 'video' ||
@@ -5342,7 +6101,8 @@
                     /* The same video in the same spelling is the same intent:
                      * keep the row rather than minting a new op_id, so a
                      * retry cannot become a second ledger entry. */
-                    if (existing.payload.source.url === source.url) { setResult(existing); return; }
+                    const held = existing.payload.source;
+                    if (isPlainObject(held) && held.url === source.url) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
                 if (source.identity === observed.identity) { setResult(null); return; }
@@ -5354,14 +6114,17 @@
             });
         }
 
-        /* A prerequisite that actually SUCCEEDED on the server.
+        /** A prerequisite that actually SUCCEEDED on the server.
          *
          * `acknowledged` alone does not mean that: a terminally refused
          * operation is also marked acknowledged, because nothing further is
          * owed on it. Treating the two alike here would drop the dependency
          * from a link whose Person the server refused to create -- and the
          * link would then be sent on its own and refused in turn. The
-         * coordinator judges readiness by the same rule. */
+         * coordinator judges readiness by the same rule.
+         * @param {PrksSyncOperation | null | undefined} row
+         * @returns {boolean}
+         */
         function dependencySucceeded(row) {
             return !!row && row.status === STATUS_ACKNOWLEDGED && !row.server_result;
         }
@@ -5379,6 +6142,8 @@
          * carried out is show it to them; Diagnostics is where they discard it.
          *
          * Returns the op ids actually marked -- each at most once.
+         * @param {string} opId
+         * @returns {Promise<string[]>}
          */
         function markDependentsFailed(opId) {
             return runTransaction(STORE_OPERATIONS, 'readwrite', function (request, setResult) {
@@ -5386,7 +6151,10 @@
                     return store.getAll();
                 }).then(function (rows) {
                     const doomed = unresolvedDependentClosure(rows, String(opId));
+                    /** @type {string[]} */
                     const marked = [];
+                    /** @type {Promise<unknown>} */
+                    const start = Promise.resolve();
                     return doomed.reduce(function (chain, row) {
                         return chain.then(function () {
                             // Its own conflict already says something more
@@ -5402,14 +6170,14 @@
                                 return store.put(next);
                             });
                         });
-                    }, Promise.resolve()).then(function () {
+                    }, start).then(function () {
                         setResult(marked);
                     });
                 });
             });
         }
 
-        /* The opposite terminal outcome, and the ONE definition of it.
+        /** The opposite terminal outcome, and the ONE definition of it.
          *
          * Expressed as the negation of `dependencySucceeded` rather than as a
          * second rule about `server_result`, so the two can never drift: every
@@ -5417,6 +6185,8 @@
          * row that is neither is still in flight. Callers that pick a
          * prerequisite and the boundary that validates one both ask this,
          * rather than each deciding for itself what a healthy dependency is.
+         * @param {PrksSyncOperation | null | undefined} row
+         * @returns {boolean}
          */
         function dependencyTerminallyFailed(row) {
             if (!row) return false;
@@ -5443,6 +6213,12 @@
          *              it instead would send the operation alone, for the
          *              server to refuse in turn. Refuse here, in the terms the
          *              user was working in.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} operation
+         * @param {string} entityType
+         * @param {string} entityId
+         * @param {string} refusal
+         * @returns {PrksStoredOperation | null}
          */
         function creationDependency(rows, operation, entityType, entityId, refusal) {
             const creates = (Array.isArray(rows) ? rows : []).filter(
@@ -5455,49 +6231,85 @@
             return null;
         }
 
+        /**
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} personId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function personCreationDependency(rows, personId, consequence) {
             return creationDependency(rows, 'CREATE_PERSON', 'person', personId,
                 'This person could not be created on the server, so ' + consequence + '.');
         }
 
-        /** The same three states, for a Group this device created. */
+        /** The same three states, for a Group this device created.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} groupId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function personGroupCreationDependency(rows, groupId, consequence) {
             return creationDependency(rows, 'CREATE_PERSON_GROUP', 'person-group', groupId,
                 'This group could not be created on the server, so ' + consequence + '.');
         }
 
-        /** The same three states, for a Playlist this device created. */
+        /** The same three states, for a Playlist this device created.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} playlistId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function playlistCreationDependency(rows, playlistId, consequence) {
             return creationDependency(rows, 'CREATE_PLAYLIST', 'playlist', playlistId,
                 'This playlist could not be created on the server, so ' + consequence + '.');
         }
 
-        /** The same three states, for a Position this device created. */
+        /** The same three states, for a Position this device created.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} positionId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function positionCreationDependency(rows, positionId, consequence) {
             return creationDependency(rows, 'CREATE_POSITION', 'position', positionId,
                 'This position could not be created on the server, so ' + consequence + '.');
         }
 
-        /** The same three states, for an Argument this device created. */
+        /** The same three states, for an Argument this device created.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} argumentId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function argumentCreationDependency(rows, argumentId, consequence) {
             return creationDependency(rows, 'CREATE_ARGUMENT', 'argument', argumentId,
                 'This argument could not be created on the server, so ' + consequence + '.');
         }
 
-        /** The same three states, for a Concept this device created. */
+        /** The same three states, for a Concept this device created.
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {string} conceptId
+         * @param {string} consequence
+         * @returns {PrksStoredOperation | null}
+         */
         function conceptCreationDependency(rows, conceptId, consequence) {
             return creationDependency(rows, 'CREATE_CONCEPT', 'concept', conceptId,
                 'This concept could not be created on the server, so ' + consequence + '.');
         }
 
+        /**
+         * @param {PrksSyncOperation} row
+         * @returns {row is PrksSyncOperation & {readonly server_result: {readonly current_revision: number}}}
+         */
         function reappliable(row) {
             const codes = REAPPLIABLE_RESULTS[row.operation];
-            return !!codes && !!row.server_result &&
-                codes.indexOf(row.server_result.code) !== -1 &&
-                Number.isSafeInteger(row.server_result.current_revision);
+            const result = row.server_result;
+            return !!codes && !!result && typeof result.code === 'string' &&
+                codes.indexOf(result.code) !== -1 &&
+                typeof result.current_revision === 'number' && Number.isSafeInteger(result.current_revision);
         }
 
-        /* Explicit user resolution, atomically retires the conflict and, when
+        /** Explicit user resolution, atomically retires the conflict and, when
          * requested, creates a NEW envelope against the observed server base.
          *
          * Resolving is the one place an operation LEAVES the graph while other
@@ -5511,6 +6323,9 @@
          *               would leave them naming an operation the store no
          *               longer has: never eligible, never surfaced, never
          *               retired.
+         * @param {string} opId
+         * @param {unknown} apply
+         * @returns {Promise<PrksStoredOperation | null>}
          */
         function resolveConflict(opId, apply) {
             return runIntent(async (request, setResult) => {
@@ -5519,7 +6334,8 @@
                 const all = await request(STORE_OPERATIONS, s => s.getAll());
                 const waiting = (Array.isArray(all) ? all : []).filter(
                     r => r && Array.isArray(r.depends_on) && r.depends_on.indexOf(opId) !== -1);
-                let replacement = null;
+                /** @type {PrksStoredOperation | null} */
+                let reapplied = null;
                 if (apply) {
                     if (!reappliable(row)) {
                         throw localStoreError('invalid_resolution', 'This conflict cannot be reapplied.');
@@ -5541,10 +6357,11 @@
                      * succeeded. Copying them forward would instead keep
                      * retired-eligible rows alive for a condition that is
                      * already met. */
-                    replacement = await insertEnvelopeIn(request, {
+                    const replacement = await insertEnvelopeIn(request, {
                         operation: row.operation, entity_type: row.entity_type, entity_id: row.entity_id,
                         payload: row.payload, base_revision: row.server_result.current_revision,
                     }, row.local_context);
+                    reapplied = replacement;
                     for (const dependent of waiting) {
                         const next = Object.assign({}, dependent, {
                             depends_on: dependent.depends_on.map(
@@ -5567,13 +6384,17 @@
                 }
                 await request(STORE_OPERATIONS, s => s.delete(opId));
                 request.conflictsChanged();
-                setResult(replacement);
+                setResult(reapplied);
             });
         }
 
-        /* `lease` ({owner, until}) marks the claim as one sender's: without
+        /** `lease` ({owner, until}) marks the claim as one sender's: without
          * Web Locks, another tab may only recover the claim once `until` has
-         * passed. */
+         * passed.
+         * @param {string} opId
+         * @param {{readonly owner: string, readonly until: number}} [lease]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function claimOperation(opId, lease) {
             return runTransaction([STORE_OPERATIONS, STORE_METADATA], 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
@@ -5597,23 +6418,36 @@
             });
         }
 
+        /**
+         * @param {PrksSyncOperation | null | undefined} row
+         * @param {PrksSyncOperation} claim
+         * @returns {boolean}
+         */
         function claimHeld(row, claim) {
             return !!row && row.status === STATUS_SYNCING && row.claim_owner === claim.claim_owner &&
                 row.attempt_count === claim.attempt_count;
         }
 
+        /**
+         * @param {PrksSyncOperation} claim
+         * @returns {Promise<boolean>}
+         */
         function holdsClaim(claim) {
             return getOperation(claim.op_id).then(row => claimHeld(row, claim));
         }
 
-        /* A syncing row whose lease has lapsed, or that never had one, has no
+        /** A syncing row whose lease has lapsed, or that never had one, has no
          * live sender. Resolves to the live lease deadline when the row was
-         * claimed again in the meantime, else to null. */
+         * claimed again in the meantime, else to null.
+         * @param {string} opId
+         * @param {number} at
+         * @returns {Promise<number | null>}
+         */
         function recoverLapsedClaim(opId, at) {
             return runTransaction(STORE_OPERATIONS, 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
                 if (!row || row.status !== STATUS_SYNCING) { setResult(null); return; }
-                if (row.claim_until > at) { setResult(row.claim_until); return; }
+                if (typeof row.claim_until === 'number' && row.claim_until > at) { setResult(row.claim_until); return; }
                 const next = Object.assign({}, row, { status: STATUS_PENDING });
                 delete next.claim_owner;
                 delete next.claim_until;
@@ -5622,10 +6456,14 @@
             });
         }
 
-        /* Connectivity can disappear while claimOperation commits its IDB
+        /** Connectivity can disappear while claimOperation commits its IDB
          * transaction. Before any HTTP dispatch, and only while this caller
          * still owns the exact claimed revision, restore the operation's
-         * original attempt count and timestamp. Never release a sent claim. */
+         * original attempt count and timestamp. Never release a sent claim.
+         * @param {PrksSyncOperation} claimed
+         * @param {PrksSyncClaimSnapshot} before
+         * @returns {Promise<boolean>}
+         */
         function releaseClaimBeforeDispatch(claimed, before) {
             if (!claimed || !before || typeof claimed.op_id !== 'string' ||
                 claimed.op_id !== before.op_id || claimed.status !== STATUS_SYNCING ||
@@ -5659,6 +6497,10 @@
             });
         }
 
+        /**
+         * @param {unknown} opId
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function getOperation(opId) {
             return runTransaction(STORE_OPERATIONS, 'readonly', function (request, setResult) {
                 return request(STORE_OPERATIONS, function (store) {
@@ -5673,6 +6515,8 @@
          * All operations in durable `sequence` order -- the order the user
          * performed them, which dependency resolution and coalescing both
          * need. Optionally filtered by status.
+         * @param {PrksOperationFilter} [filter]
+         * @returns {Promise<PrksStoredOperation[]>}
          */
         function listOperations(filter) {
             const opts = isPlainObject(filter) ? filter : {};
@@ -5704,12 +6548,18 @@
          * would make a partially-synced queue unreconstructable. Coalescing, if
          * introduced, must be an explicit transaction that writes new rows.
          */
-        /* With a leased `claim`, writes only while that claim is still held,
-         * and resolves null otherwise. */
+        /** With a leased `claim`, writes only while that claim is still held,
+         * and resolves null otherwise.
+         * @param {string} opId
+         * @param {PrksSyncStatePatch} patch
+         * @param {PrksSyncOperation} [claim]
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
         function updateOperationSyncState(opId, patch, claim) {
+            /** @type {PrksSyncStatePatch} */
             const changes = isPlainObject(patch) ? patch : {};
             if (Object.prototype.hasOwnProperty.call(changes, 'status') &&
-                STATUSES.indexOf(changes.status) === -1) {
+                (changes.status === undefined || STATUSES.indexOf(changes.status) === -1)) {
                 return Promise.reject(localStoreError('invalid_status', 'Unknown operation status.'));
             }
             return runTransaction([STORE_OPERATIONS, STORE_METADATA], 'readwrite', function (request, setResult) {
@@ -5724,11 +6574,11 @@
                         throw localStoreError('not_found', 'No such operation.');
                     }
                     const next = Object.assign({}, row);
-                    if (Object.prototype.hasOwnProperty.call(changes, 'status')) {
+                    if (changes.status !== undefined) {
                         next.status = changes.status;
                     }
                     if (Object.prototype.hasOwnProperty.call(changes, 'attempt_count')) {
-                        next.attempt_count = Number.isInteger(changes.attempt_count)
+                        next.attempt_count = typeof changes.attempt_count === 'number' && Number.isInteger(changes.attempt_count)
                             ? changes.attempt_count
                             : row.attempt_count;
                     }
@@ -5745,7 +6595,8 @@
                                 : String(changes.last_error).slice(0, MAX_ERROR_CHARS);
                     }
                     if (Object.prototype.hasOwnProperty.call(changes, 'server_revision')) {
-                        next.server_revision = Number.isInteger(changes.server_revision)
+                        next.server_revision = typeof changes.server_revision === 'number' &&
+                            Number.isInteger(changes.server_revision)
                             ? changes.server_revision
                             : null;
                     }
@@ -5795,6 +6646,8 @@
          * Removes an operation the server has acknowledged. Refuses anything
          * else: dropping a pending or conflicted operation would silently
          * discard the user's change.
+         * @param {string} opId
+         * @returns {Promise<boolean>}
          */
         function deleteAcknowledgedOperation(opId) {
             return runTransaction([STORE_OPERATIONS, STORE_METADATA], 'readwrite', function (request, setResult) {
@@ -5842,9 +6695,12 @@
             });
         }
 
-        /** Counts by status, for the Settings "unsynchronized changes" surface. */
+        /** Counts by status, for the Settings "unsynchronized changes" surface.
+         * @returns {Promise<PrksLocalStoreStats>}
+         */
         function stats() {
             return listOperations().then(function (list) {
+                /** @type {Record<string, number>} */
                 const byStatus = {};
                 STATUSES.forEach(function (s) {
                     byStatus[s] = 0;
@@ -5871,7 +6727,9 @@
             });
         }
 
-        /** True when durable local storage is usable at all. */
+        /** True when durable local storage is usable at all.
+         * @returns {Promise<boolean>}
+         */
         function isAvailable() {
             return openDb().then(
                 function () {
@@ -5887,6 +6745,7 @@
          * Destroys ALL durable local state. Never called by "Clear offline
          * cache" -- that clears the disposable cache only. Reserved for an
          * explicit, separately-confirmed user action.
+         * @returns {Promise<boolean>}
          */
         function resetDurableLocalState() {
             return resolveDbName().then(function (dbName) { return new Promise(function (resolve, reject) {
@@ -5913,6 +6772,7 @@
                     openDbHandle = null;
                 }
                 dbPromise = null;
+                /** @type {IDBOpenDBRequest} */
                 let req;
                 try {
                     req = idbFactory.deleteDatabase(dbName);
@@ -5932,7 +6792,7 @@
             }); });
         }
 
-        return {
+        return /** @satisfies {PrksPageLocalStore & Record<string, unknown>} */ ({
             getOrCreateDeviceId: getOrCreateDeviceId,
             readWatermark: readWatermark,
             operationOrder: operationOrder,
@@ -5991,7 +6851,7 @@
             discardRestored: discardRestored,
             isAvailable: isAvailable,
             resetDurableLocalState: resetDurableLocalState,
-        };
+        });
     }
 
     const api = {
@@ -6025,7 +6885,7 @@
         PRKS_LOCAL_CONCEPT_FIELDS: CONCEPT_FIELDS,
         PRKS_LOCAL_CONCEPT_MAX_ALIASES: CONCEPT_MAX_ALIASES,
         prksConceptIdentityRow: conceptIdentityRow,
-        prksConceptNameKey: text => conceptNameRules().key(conceptNameRules().name(String(text == null ? '' : text))),
+        prksConceptNameKey: (/** @type {unknown} */ text) => conceptNameRules().key(conceptNameRules().name(String(text == null ? '' : text))),
         PRKS_LOCAL_CONCEPT_MAX_PARENTS: CONCEPT_MAX_PARENTS,
         PRKS_LOCAL_PLAYLIST_FIELDS: PLAYLIST_FIELDS,
         PRKS_LOCAL_PLAYLIST_MAX_ITEMS: PLAYLIST_MAX_ITEMS,
@@ -6042,9 +6902,7 @@
         PRKS_LOCAL_PORTRAIT_NETWORKS: Object.freeze({ ipv4: PORTRAIT_IPV4, ipv6: PORTRAIT_IPV6 }),
     };
 
-    Object.keys(api).forEach(function (k) {
-        root[k] = api[k];
-    });
+    Object.assign(root, api);
 
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;
