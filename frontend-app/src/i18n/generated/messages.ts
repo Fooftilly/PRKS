@@ -649,6 +649,39 @@ export interface MessageParams {
   'folders.tree.new': never
   'folders.tree.noMatch': never
   'folders.tree.subfolders': { count: number }
+  'graph.canvas': never
+  'graph.derivedOff': never
+  'graph.filter.arguments': never
+  'graph.filter.concepts': never
+  'graph.filter.hierarchy': never
+  'graph.filter.mentions': never
+  'graph.filter.people': never
+  'graph.filter.positions': never
+  'graph.filter.responses': never
+  'graph.filter.sources': never
+  'graph.filter.works': never
+  'graph.filters': never
+  'graph.find': never
+  'graph.findPlaceholder': never
+  'graph.fit': never
+  'graph.kind.argument': never
+  'graph.kind.concept': never
+  'graph.kind.person': never
+  'graph.kind.position': never
+  'graph.kind.stance': never
+  'graph.kind.work': never
+  'graph.legend': never
+  'graph.legendLabel': never
+  'graph.nodes': never
+  'graph.relation.author': never
+  'graph.relation.hierarchy': never
+  'graph.relation.mention': never
+  'graph.relation.response': never
+  'graph.relation.source': never
+  'graph.relations': never
+  'graph.reset': never
+  'graph.title': never
+  'graph.unavailable': never
   'pageLabels.addRange': never
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
