@@ -27,7 +27,8 @@ class CoveringRowsTests(unittest.TestCase):
         self.assertGreater(len(rows), len(pairwise.covering_rows(DIMENSIONS)))
 
     def test_the_result_is_the_same_on_every_call(self) -> None:
-        self.assertEqual(pairwise.covering_rows(DIMENSIONS), pairwise.covering_rows(DIMENSIONS))
+        first, second = pairwise.covering_rows(DIMENSIONS), pairwise.covering_rows(DIMENSIONS)
+        self.assertEqual(first, second)
 
     def test_a_refused_row_is_never_produced_and_its_pair_is_unsupported_not_covered(self) -> None:
         rows = pairwise.covering_rows(DIMENSIONS, allowed=no_edit_of_a_deleted_target)

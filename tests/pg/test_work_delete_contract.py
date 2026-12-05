@@ -17,10 +17,12 @@ The contract, checked row by row over every table of the schema:
 - each revision scope that names the Work or its File, each fixed scope of
   the Work, the Playlist's order and each citing Argument's sources advance
   by exactly one; no other revision moves;
-- the stored bytes stay until the cleanup settles;
+- the stored bytes stay until the cleanup job runs; it then removes them,
+  settles each claim and keeps the files of another Work;
 - a delete that fails before its commit changes nothing, and the same
   operation sent again then applies whole;
-- the HTTP delete and the ``DELETE_WORK`` operation change the same rows.
+- the delete command of the HTTP route and the ``DELETE_WORK`` operation
+  change the same rows; ``tests/pg/test_server_api_core.py`` sends the route.
 
 A table added to the schema is covered without a change here: a row of it
 that names the Work and survives, or changes without naming it, fails.
@@ -107,6 +109,12 @@ class DeleteContractTestCase(InteractionTestCase):
         return [self.objects().stat(StorageKey(NAMESPACE_ASSET_OBJECTS, name)) is not None
                 for name in connected.stored]
 
+    def stored_files_of(self, work: str) -> list[bool]:
+        stored = self.sql("SELECT a.storage_locator FROM prks.assets a JOIN prks.manifestations m"
+                          " ON m.library_id = a.library_id AND m.id = a.manifestation_id WHERE m.work_id = %s", (work,))
+        return [self.objects().stat(StorageKey(NAMESPACE_ASSET_OBJECTS, row["storage_locator"])) is not None
+                for row in stored]
+
     def held_revisions(self) -> dict[tuple[str, str], int]:
         return {(row["scope_type"], row["scope_id"]): int(row["revision"]) for row in self.sql(
             "SELECT scope_type, scope_id, revision FROM prks.entity_revisions WHERE library_id = %s",
@@ -159,6 +167,7 @@ class DeleteContractTests(DeleteContractTestCase):
     @interaction_evidence.case(__name__, contract="the_operation_changes_exactly_the_contracted_rows")
     def test_the_operation_changes_exactly_the_contracted_rows(self) -> None:
         connected = self.connected()
+        kept, _annotation = self.world().annotated_work()
         bystander = require(work_commands.detail(self.db, self.ctx, connected.scene.bystander))
         before = self.rows()
         expected = self.expected_revisions(connected)
@@ -171,6 +180,9 @@ class DeleteContractTests(DeleteContractTestCase):
         for table, rows in self.rows().items():
             if table not in _KEEP:
                 self.assertEqual([row for row in rows if self.names(row, connected)], [], table)
+        self.assertEqual(self.stored_now(connected), [False] * len(connected.stored))
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.object_cleanup_claims"), [{"n": 0}])
+        self.assertEqual(self.stored_files_of(kept), [True])
         self.assert_consistent("after the jobs", settled=True)
         self.assert_a_rebuild_changes_nothing("after the jobs")
         after = require(work_commands.detail(self.db, self.ctx, connected.scene.bystander))
@@ -195,8 +207,8 @@ class DeleteContractTests(DeleteContractTestCase):
         self.assertEqual(again, self.ledgered(data, answer))
         self.assert_untouched(effect)
 
-    @interaction_evidence.case(__name__, contract="the_http_delete_changes_the_same_rows_as_the_operation")
-    def test_the_http_delete_changes_the_same_rows_as_the_operation(self) -> None:
+    @interaction_evidence.case(__name__, contract="the_delete_command_changes_the_same_rows_as_the_operation")
+    def test_the_delete_command_changes_the_same_rows_as_the_operation(self) -> None:
         def effect_of(delete: Any) -> tuple[dict[str, tuple[int, int]], Counter[str]]:
             connected = self.connected()
             before, revisions_before = self.rows(), self.held_revisions()
@@ -210,5 +222,5 @@ class DeleteContractTests(DeleteContractTestCase):
             return changed, Counter(key[0] for key, revision in expected.items() if revision != revisions_before.get(key, 0))
 
         by_operation = effect_of(lambda work: self.acked(self.world().op("DELETE_WORK", work, {})))
-        by_http = effect_of(lambda work: self.assertIsNotNone(work_commands.delete(self.db, self.ctx, work)))
-        self.assertEqual(by_http, by_operation)
+        by_command = effect_of(lambda work: self.assertIsNotNone(work_commands.delete(self.db, self.ctx, work)))
+        self.assertEqual(by_command, by_operation)

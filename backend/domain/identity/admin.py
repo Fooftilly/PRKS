@@ -504,7 +504,7 @@ def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int],
 
     A data-changing admin command never changes a database that is not the
     one paired with this data root, nor one whose setup is not complete. A
-    command that only reads passes ``bump=False``.
+    command that only reads passes ``bump=False`` and writes no marker.
     """
     root = _real_root(args.root)
     _check_root_bound(root)
@@ -514,7 +514,7 @@ def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int],
         raise _lease_refusal(exc) from None
     try:
         started = root_pairing.start_process(
-            db, root=root, lease=lease, testing=bool(args.testing), bump=bump
+            db, root=root, lease=lease, testing=bool(args.testing), bump=bump, reconcile=bump
         )
         if started.status is not root_pairing.StartStatus.READY:
             raise RootPairingRefused("setup_pending", "Setup is not complete; there is nothing to change yet.")
@@ -639,15 +639,18 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
                 io.say(f"{library_id}: {invariant}: {count} confirmed.")
             for invariant, count in behind.items():
                 io.say(f"{library_id}: {invariant}: {count} pending (a queued job corrects it).")
-        try:
-            objects = object_status.object_counts(db, _maintenance_storage(_real_root(args.root)))
-        except (DatabaseError, OSError, RootPairingRefused):
-            io.say("Stored files: not checked, the data root or the database could not be read.")
-            unavailable += 1
+        if args.library is not None:
+            io.say("Stored files: not checked, the count covers every Library.")
         else:
-            confirmed += objects.missing
-            io.say(f"Stored files: {objects.referenced} referenced, {objects.missing} missing, "
-                   f"{objects.pending_cleanup + objects.orphans} waiting for cleanup, {objects.held} held.")
+            try:
+                objects = object_status.object_counts(db, _maintenance_storage(_real_root(args.root)))
+            except (DatabaseError, OSError, RootPairingRefused):
+                io.say("Stored files: not checked, the data root or the database could not be read.")
+                unavailable += 1
+            else:
+                confirmed += objects.missing
+                io.say(f"Stored files: {objects.referenced} referenced, {objects.missing} missing, "
+                       f"{objects.pending_cleanup + objects.orphans} waiting for cleanup, {objects.held} held.")
         if confirmed:
             io.refuse(f"{confirmed} confirmed finding(s). Nothing was changed.")
         elif unavailable:

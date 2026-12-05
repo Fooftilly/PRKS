@@ -17,13 +17,13 @@ import psycopg.rows
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.domain.entity_ids import generate
-from backend.domain.identity import admin
+from backend.domain.identity import admin, root_pairing
 from backend.domain.maintenance import consistency
 from backend.domain.maintenance.consistency import Finding
 from backend.domain.research import reindex
 from backend.domain.search import rebuild
 from tests.pg.facade_context import provision_actor
-from tests.pg.test_root_pairing import RootPairingTestCase
+from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 from tests.pg.test_work_interactions import InteractionTestCase
 
 _EMPTY_SEARCH_ROW = ("INSERT INTO derived.work_search (library_id, work_id, doc, title_norm, people_norm, text_norm)"
@@ -43,10 +43,79 @@ class ReportTests(InteractionTestCase):
     def findings(self) -> list[tuple[str, str, bool]]:
         return [(f.invariant, f.entity_id, f.pending) for f in self.report().findings]
 
-    def queue(self, kind: str, payload: dict[str, Any], state: str = "queued") -> None:
-        self.sql("INSERT INTO prks.jobs (library_id, library_epoch, kind, payload, state)"
-                 " SELECT id, epoch, %s, %s::jsonb, %s FROM prks.libraries WHERE id = %s",
-                 (kind, json.dumps(payload), state, self.actor.library_id))
+    def queue(self, kind: str, payload: dict[str, Any], state: str = "queued", *,
+              attempts: int = 0, lease_seconds: int = 60) -> None:
+        """A job row as the queue holds it; a running one holds a lease that ends in ``lease_seconds``."""
+        self.sql("DELETE FROM prks.jobs WHERE kind = %s AND library_id = %s", (kind, self.actor.library_id))
+        self.sql("INSERT INTO prks.jobs (library_id, library_epoch, kind, payload, state, attempts, max_attempts,"
+                 "                       lease_id, locked_by, locked_until)"
+                 " SELECT id, epoch, %(kind)s, %(payload)s::jsonb, %(state)s, %(attempts)s, 3,"
+                 "        CASE WHEN %(state)s = 'running' THEN gen_random_uuid() END,"
+                 "        CASE WHEN %(state)s = 'running' THEN 'test' END,"
+                 "        CASE WHEN %(state)s = 'running' THEN now() + make_interval(secs => %(lease)s) END"
+                 " FROM prks.libraries WHERE id = %(library_id)s",
+                 {"kind": kind, "payload": json.dumps(payload), "state": state, "attempts": attempts,
+                  "lease": lease_seconds, "library_id": self.actor.library_id})
+
+    def stale_search_row(self) -> None:
+        self.sql("UPDATE derived.work_search SET title_norm = 'other' WHERE work_id = %s", (self.work,))
+
+    def test_a_rebuild_makes_pending_only_what_it_still_reaches(self) -> None:
+        self.stale_search_row()
+        stale = "search_row_stale"
+        for payload, pending in (
+            ({"scopes": ["search"], "done": ["search"]}, False),
+            ({"scopes": ["search"], "done": [], "cursor": self.work}, False),
+            ({"scopes": ["search"], "done": [], "cursor": "W-"}, True),
+            ({"scopes": ["search"], "done": [], "cursor": None}, True),
+        ):
+            with self.subTest(payload=payload):
+                self.queue(rebuild.KIND, payload, "running", attempts=1)
+                self.assertEqual(self.findings(), [(stale, self.work, pending)])
+
+    def test_a_rebuild_reaches_every_work_of_a_scope_it_has_not_started(self) -> None:
+        self.sql("UPDATE derived.work_note_state SET content_hash = 'other' WHERE work_id = %s", (self.work,))
+        stale = "research_index_stale"
+        for payload, pending in (
+            ({"scopes": ["research", "search"], "done": [], "cursor": "W-~"}, True),
+            ({"scopes": ["research", "search"], "done": ["search"], "cursor": "W-~"}, False),
+            ({"scopes": ["research", "search"], "done": ["search"], "cursor": None}, True),
+            ({"scopes": ["research", "search"], "done": ["research", "search"]}, False),
+        ):
+            with self.subTest(payload=payload):
+                self.queue(rebuild.KIND, payload, "running", attempts=1)
+                self.assertEqual(self.findings(), [(stale, self.work, pending)])
+
+    def test_a_rebuild_removes_orphaned_rows_until_its_scope_is_done(self) -> None:
+        gone = generate("W")
+        self.sql(_EMPTY_SEARCH_ROW, (self.actor.library_id, gone))
+        self.queue(rebuild.KIND, {"scopes": ["search"], "done": [], "cursor": "W-~"}, "running", attempts=1)
+        self.assertEqual(self.findings(), [("search_row_orphaned", gone, True)])
+        self.queue(rebuild.KIND, {"scopes": ["search"], "done": ["search"]}, "running", attempts=1)
+        self.assertEqual(self.findings(), [("search_row_orphaned", gone, False)])
+
+    def test_a_job_no_worker_can_run_again_makes_nothing_pending(self) -> None:
+        self.sql("UPDATE derived.work_note_state SET content_hash = 'other' WHERE work_id = %s", (self.work,))
+        stale = "research_index_stale"
+        for state, attempts, lease_seconds, pending in (
+            ("running", 3, -60, False),
+            ("running", 3, 60, True),
+            ("running", 2, -60, True),
+            ("queued", 3, 0, False),
+            ("queued", 2, 0, True),
+        ):
+            with self.subTest(state=state, attempts=attempts, lease_seconds=lease_seconds):
+                self.queue(reindex.KIND, {"work_id": self.work}, state, attempts=attempts,
+                           lease_seconds=lease_seconds)
+                self.assertEqual(self.findings(), [(stale, self.work, pending)])
+
+    def test_index_rows_of_a_live_work_that_was_never_indexed(self) -> None:
+        self.sql("DELETE FROM prks.work_notes WHERE work_id = %s AND kind = 'research'", (self.work,))
+        self.sql("DELETE FROM derived.work_note_state WHERE work_id = %s", (self.work,))
+        self.assertTrue(self.sql("SELECT 1 FROM derived.concept_mentions WHERE work_id = %s", (self.work,)))
+        self.assertIn(("research_index_stale", self.work, False), self.findings())
+        self.queue(reindex.KIND, {"work_id": self.work})
+        self.assertIn(("research_index_stale", self.work, True), self.findings())
 
     def test_a_settled_library_has_no_finding(self) -> None:
         self.assertEqual(self.report(), consistency.Report(()))
@@ -184,6 +253,21 @@ class CheckConsistencyCommandTests(RootPairingTestCase):
         self.assertIn(f"{library_id}: search_row_orphaned: 1 confirmed.", out)
         self.assertIn("1 confirmed finding(s). Nothing was changed.", err)
         self.assertEqual(self.state(), before)
+
+    def test_one_library_is_checked_without_the_stored_files_of_every_library(self) -> None:
+        code, out, err = self.run_cli("--library", self.library_id())
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        self.assertIn("Stored files: not checked, the count covers every Library.", out)
+        self.assertNotIn("referenced", out)
+
+    def test_a_start_that_did_not_finish_is_refused_and_the_marker_is_not_written(self) -> None:
+        with self.assertRaises(Crash):
+            self.start(self.name, self.root, faults=crash_at(root_pairing.FAULT_AFTER_DATABASE_BUMP))
+        marker, before = self.marker_bytes(self.root), self.state()
+        code, out, err = self.run_cli()
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertIn("did not finish", err)
+        self.assertEqual((self.marker_bytes(self.root), self.state()), (marker, before))
 
     def test_a_pending_finding_exits_ok(self) -> None:
         library_id = self.library_id()

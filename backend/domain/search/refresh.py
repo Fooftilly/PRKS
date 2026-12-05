@@ -142,11 +142,6 @@ def refresh_work_search(scope: LibraryScope, work_ids: Iterable[str]) -> list[st
     return locked
 
 
-def stale_work_ids(scope: LibraryScope) -> list[str]:
-    """The Works whose row is not what a refresh would write now; read-only, the whole Library."""
-    return [str(row["work_id"]) for row in scope.execute(STALE_SQL).fetchall()]
-
-
 _PERSON_WORKS: LiteralString = (
     "SELECT DISTINCT work_id FROM prks.roles WHERE library_id = %(library_id)s AND person_id = %(person_id)s"
 )

@@ -215,10 +215,12 @@ class InteractionTestCase(LedgerTestCase, LibraryInvariants):  # pyright: ignore
 
     def run_row_in_this_library(self, row: pairwise.Row, where: Any) -> None:
         scene = self.scene()
-        self.run_jobs()
+        if row["jobs"] == "settled":
+            self.run_jobs()
         self.enter(scene, row["target"])
         if row["jobs"] == "settled":
             self.run_jobs()
+        self.assertEqual(self.reindex_is_queued(scene.subject), row["jobs"] == "queued", where)
         before = self.library_state()
         data, answer = self.send_current(self.operation(row["operation"], scene))
         effect = self.effect(before, self.library_state())

@@ -21,7 +21,7 @@ from typing import Any, Optional
 from backend.domain.maintenance import consistency
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.organization import folder_commands, playlist_commands, tag_commands
-from backend.domain.research import index_commands
+from backend.domain.research import index_commands, reindex
 from backend.domain.search import rebuild, search_commands
 from backend.domain.search import text as search_text
 from backend.domain.works import work_commands
@@ -40,6 +40,10 @@ _DERIVED = {
     "concept_mentions": "work_id, concept_id, start_offset, end_offset",
     "argument_mentions": "work_id, argument_id, start_offset, end_offset",
 }
+
+
+# A Work without a note is current with no state row and with the row of an empty note.
+_NOT_THE_EMPTY_NOTE = " WHERE content_hash <> encode(sha256(''::bytea), 'hex')"
 
 
 class LibraryInvariants:
@@ -76,6 +80,11 @@ class LibraryInvariants:
 
     def queued_jobs(self) -> int:
         return int(self.sql("SELECT count(*) AS n FROM prks.jobs WHERE state IN ('queued', 'running')")[0]["n"])
+
+    def reindex_is_queued(self, work_id: str) -> bool:
+        return bool(self.sql(
+            "SELECT 1 FROM prks.jobs WHERE library_id = %s AND state = 'queued' AND kind = %s"
+            " AND payload->>'work_id' = %s", (self.actor.library_id, reindex.KIND, work_id)))
 
     # -- the production check --------------------------------------------------------
 
@@ -130,7 +139,8 @@ class LibraryInvariants:
     def derived_rows(self) -> dict[str, Counter[str]]:
         rows: dict[str, Counter[str]] = {}
         for table, columns in _DERIVED.items():
-            found = self.sql(f"SELECT md5(ROW({columns})::text) AS h FROM derived.{table}")  # noqa: S608
+            found = self.sql(f"SELECT md5(ROW({columns})::text) AS h FROM derived.{table}"  # noqa: S608
+                             + _NOT_THE_EMPTY_NOTE * (table == "work_note_state"))
             rows[table] = Counter(row["h"] for row in found)
         return rows
 

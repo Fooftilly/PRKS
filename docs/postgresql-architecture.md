@@ -1165,13 +1165,16 @@ repair job (`search.repair`), which uses the same refresh path.
 
 **Consistency check.** `prks admin check-consistency [--library L]` reads one
 `REPEATABLE READ READ ONLY` snapshot per Library
-(`backend/domain/maintenance/consistency.py`) and the presence of the stored
-files. It repairs and deletes nothing, and it does not bump the start
-generation. It prints ids and counts by invariant, never Library content.
-A finding is *confirmed*, or *pending* when a queued or running job of the
-Library's current epoch corrects it (`research.reindex_work` for that Work,
-`search.repair`, a `derived.rebuild` with that scope, or a due folding
-rebuild). The invariants:
+(`backend/domain/maintenance/consistency.py`) and, without `--library`, the
+presence of the stored files of every Library. It repairs and deletes
+nothing. It does not bump the start generation and writes no marker: when
+the last start did not finish its marker write, it refuses
+(`start_not_finished`). It prints counts by invariant, never Library content.
+A finding is *confirmed*, or *pending* when a job of the Library's current
+epoch that can still run corrects it: `research.reindex_work` for that Work,
+`search.repair`, a `derived.rebuild` that has not ended that scope and whose
+cursor has not passed the row, or a due folding rebuild. A job with no
+attempt left and no live lease corrects nothing. The invariants:
 
 - the Works rules of `backend/domain/works/integrity.py`;
 - `merged_work_id_live`: a Work id recorded as merged away is a live Work;

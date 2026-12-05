@@ -364,6 +364,9 @@ def save_library_job_payload(scope: LibraryScope, job: ClaimedJob, payload: Mapp
 # --- claim and reclaim --------------------------------------------------------------
 
 
+# A job ``j`` that a worker runs now or that a claim can still take.
+WILL_RUN: LiteralString = """((j.state = 'queued' AND j.attempts < j.max_attempts)
+  OR (j.state = 'running' AND (j.locked_until >= now() OR j.attempts < j.max_attempts)))"""
 _CLAIM_SQL: LiteralString = """
 UPDATE prks.jobs
    SET state = 'running', lease_id = gen_random_uuid(), locked_by = %(worker)s,

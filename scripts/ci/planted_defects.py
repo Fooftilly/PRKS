@@ -2,8 +2,9 @@
 
 mutmut and Stryker run without a database. Each defect here turns one check
 that only a PostgreSQL test can see into a no-op: authorization, the Library
-scope, Library isolation, the Asset lifecycle, backup, BibTeX export, and the
-effects one feature's command has on another feature's rows. A
+scope, Library isolation, the Asset lifecycle, backup, BibTeX export, the
+effects one feature's command has on another feature's rows, and the
+pending rule of the consistency check. A
 defect names one file, the exact text to replace (it MUST occur once), the
 replacement and the one test module that SHOULD fail on it (a ``tests.pg``
 module, or the database-free module that owns the rule).
@@ -52,6 +53,9 @@ _ROLES = "backend/domain/people/roles.py"
 _PLAYLISTS = "backend/domain/organization/playlists.py"
 _DELETE_CONTRACT = "tests.pg.test_work_delete_contract"
 _INTERACTIONS = "tests.pg.test_work_interactions"
+_QUEUE = "backend/jobs/queue.py"
+_CONSISTENCY = "backend/domain/maintenance/consistency.py"
+_CONSISTENCY_TESTS = "tests.pg.test_library_consistency"
 _NEVER = "if False:"
 _GLOBAL_KEY = "equivalent: the global primary key is first locked by a Library-scoped query"
 _RLS = "equivalent: row-level security keeps the statement in the caller's Library (§9.4)"
@@ -217,6 +221,23 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("credit-search-not-refreshed", _ROLES,
            "    search_refresh.refresh_work_search(scope, [role.work_id])\n", "",
            _INTERACTIONS),
+    # -- the consistency check: a job that corrects nothing makes nothing pending --
+    Defect("consistency-spent-job-pending", _QUEUE,
+           "((j.state = 'queued' AND j.attempts < j.max_attempts)", "((j.state = 'queued')",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-expired-attempt-pending", _QUEUE,
+           "(j.locked_until >= now() OR j.attempts < j.max_attempts)", "(true)",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-ended-scope-pending", _CONSISTENCY,
+           """        + "' AND NOT " + _DONE + " ? '" + scope + "'")""", """        + "'")""",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-passed-cursor-pending", _CONSISTENCY,
+           """walked: LiteralString = "j.payload->>'cursor' IS NULL OR " + entity""",
+           """walked: LiteralString = "true OR " + entity""",
+           _CONSISTENCY_TESTS),
+    Defect("consistency-unindexed-mentions-missed", _CONSISTENCY,
+           ' OR (s.work_id IS NULL AND """ + _MENTIONED + """)', "",
+           _CONSISTENCY_TESTS),
     # -- BibTeX export -----------------------------------------------------------
     Defect("bib-verbatim-space", _BIB,
            '_VERBATIM_UNSAFE_RE = re.compile(r"[{}\\\\\\s]")',
