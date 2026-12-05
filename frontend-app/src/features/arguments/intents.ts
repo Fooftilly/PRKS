@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import { argumentIndexHash } from './match'
 import type {
@@ -103,6 +104,12 @@ async function alertArgument(title: string, err: unknown, fallback: string): Pro
   await alertFn({ title, message })
 }
 
+function createFallback(kind: string): string {
+  return kind === 'stance'
+    ? t('arguments.dialog.couldNotCreateFallback.stance')
+    : t('arguments.dialog.couldNotCreateFallback.argument')
+}
+
 /**
  * `createArgument` and `deleteArgument` already turn a durable failure into a
  * user-facing Error. Mapping that Error again sees no code and replaces the
@@ -177,21 +184,24 @@ export function browserArgumentIntents(
     async create(kind) {
       const prompt = window.prksPromptTextDialog
       if (typeof prompt !== 'function') return
-      const label = kind === 'stance' ? 'Stance' : 'Argument'
       const name = await prompt({
-        title: kind === 'stance' ? 'New Stance' : 'New Argument',
-        okLabel: 'Create',
+        title: kind === 'stance' ? t('arguments.index.newStance') : t('arguments.index.newArgument'),
+        okLabel: t('arguments.dialog.create'),
       })
       if (name == null || !String(name).trim()) return
       if (!ownsIndex(owner, generation)) return
       let created: { id?: string } | null = null
       try {
         const create = window.createArgument
-        if (typeof create !== 'function') throw new Error(`Could not create ${label}.`)
+        if (typeof create !== 'function') throw new Error(createFallback(kind))
         created = await create({ name: String(name).trim(), kind })
       } catch (err) {
         if (!ownsIndex(owner, generation)) return
-        await alertApiMessage(`Could not create ${label}`, err, `create this ${label}`)
+        await alertApiMessage(
+          kind === 'stance' ? t('arguments.dialog.couldNotCreate.stance') : t('arguments.dialog.couldNotCreate.argument'),
+          err,
+          createFallback(kind),
+        )
         return
       }
       if (created?.id && ownsIndex(owner, generation) && typeof window.prksNavigate === 'function') {
@@ -253,13 +263,13 @@ export function browserArgumentIntents(
     async createResponse(argument) {
       const prompt = window.prksPromptTextDialog
       if (typeof prompt !== 'function') return
-      const name = await prompt({ title: 'New response argument', okLabel: 'Create' })
+      const name = await prompt({ title: t('arguments.dialog.newResponse'), okLabel: t('arguments.dialog.create') })
       if (name == null || !String(name).trim()) return
       if (!ownsDetail(owner, generation, argument.id)) return
       let created: { id?: string } | null = null
       try {
         const create = window.createArgument
-        if (typeof create !== 'function') throw new Error('Could not create response.')
+        if (typeof create !== 'function') throw new Error(t('arguments.dialog.couldNotCreateResponseFallback'))
         created = await create({
           name: String(name).trim(),
           kind: 'argument',
@@ -267,7 +277,11 @@ export function browserArgumentIntents(
         })
       } catch (err) {
         if (!ownsGeneration(owner, generation)) return
-        await alertApiMessage('Could not create response', err, 'create this Argument')
+        await alertApiMessage(
+          t('arguments.dialog.couldNotCreateResponse'),
+          err,
+          t('arguments.dialog.couldNotCreateResponseFallback'),
+        )
         return
       }
       if (
@@ -284,16 +298,22 @@ export function browserArgumentIntents(
       const ok =
         typeof confirmFn === 'function'
           ? await confirmFn({
-              title: argument.kind === 'stance' ? 'Delete Stance?' : 'Delete Argument?',
-              message: 'Remove note references and incoming responses first if deletion is blocked.',
-              confirmLabel: argument.kind === 'stance' ? 'Delete Stance' : 'Delete Argument',
+              title:
+                argument.kind === 'stance'
+                  ? t('arguments.dialog.deleteTitle.stance')
+                  : t('arguments.dialog.deleteTitle.argument'),
+              message: t('arguments.dialog.deleteMessage'),
+              confirmLabel:
+                argument.kind === 'stance'
+                  ? t('arguments.dialog.deleteConfirm.stance')
+                  : t('arguments.dialog.deleteConfirm.argument'),
             })
           : true
       if (!ok) return
       if (!ownsGeneration(owner, generation)) return
       try {
         const remove = window.deleteArgument
-        if (typeof remove !== 'function') throw new Error('Could not delete Argument.')
+        if (typeof remove !== 'function') throw new Error(t('arguments.dialog.couldNotDelete'))
         await remove(argument.id, argument.name)
         if (
           ownsDetail(owner, generation, argument.id) &&
@@ -303,7 +323,7 @@ export function browserArgumentIntents(
         }
       } catch (err) {
         if (!ownsGeneration(owner, generation)) return
-        await alertApiMessage('Cannot delete', err, 'Could not delete Argument.')
+        await alertApiMessage(t('arguments.dialog.cannotDelete'), err, t('arguments.dialog.couldNotDelete'))
       }
     },
 
@@ -319,7 +339,7 @@ export function browserArgumentIntents(
       if (!editorStillCurrent(owner, generation, selfId)) return
       const items = argumentTargetPickerItems(args || [], positions || [], selfId)
       open({
-        title: 'Responds to',
+        title: t('arguments.dialog.pickTarget'),
         items: () => items,
         onPick: (id, pickType) => {
           if (!editorStillCurrent(owner, generation, selfId)) return
@@ -343,7 +363,7 @@ export function browserArgumentIntents(
       if (!editorStillCurrent(owner, generation, argumentId)) return
       const items = argumentSourcePickerItems(works || [])
       open({
-        title: 'Source work',
+        title: t('arguments.dialog.pickSource'),
         items: () => items,
         onPick: (id) => {
           if (!editorStillCurrent(owner, generation, argumentId)) return

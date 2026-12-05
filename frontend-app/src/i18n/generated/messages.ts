@@ -2,11 +2,77 @@
 
 /** Every message key and the parameters it takes. `never` means no parameters. */
 export interface MessageParams {
+  'arguments.detail.back': never
+  'arguments.detail.mainText': never
+  'arguments.detail.mentions': never
+  'arguments.detail.newResponse': never
+  'arguments.detail.noMainText': never
+  'arguments.detail.noMentions': never
+  'arguments.detail.noResponses': never
+  'arguments.detail.noSources': never
+  'arguments.detail.noTargets': never
+  'arguments.detail.notFound': never
+  'arguments.detail.pagesShort': { pages: string | number }
+  'arguments.detail.respondsTo': never
+  'arguments.detail.responses': never
+  'arguments.detail.sources': never
+  'arguments.detail.sourcesHelp': never
+  'arguments.detail.unavailable': never
+  'arguments.detail.viewGraph': never
+  'arguments.dialog.cannotDelete': never
+  'arguments.dialog.couldNotCreate.argument': never
+  'arguments.dialog.couldNotCreate.stance': never
+  'arguments.dialog.couldNotCreateFallback.argument': never
+  'arguments.dialog.couldNotCreateFallback.stance': never
+  'arguments.dialog.couldNotCreateResponse': never
+  'arguments.dialog.couldNotCreateResponseFallback': never
+  'arguments.dialog.couldNotDelete': never
+  'arguments.dialog.create': never
+  'arguments.dialog.deleteConfirm.argument': never
+  'arguments.dialog.deleteConfirm.stance': never
+  'arguments.dialog.deleteMessage': never
+  'arguments.dialog.deleteTitle.argument': never
+  'arguments.dialog.deleteTitle.stance': never
+  'arguments.dialog.newResponse': never
+  'arguments.dialog.pickSource': never
+  'arguments.dialog.pickTarget': never
+  'arguments.form.addSource': never
+  'arguments.form.addTarget': never
+  'arguments.form.choose': never
+  'arguments.form.chooseWork': never
+  'arguments.form.kind': never
+  'arguments.form.pages': never
+  'arguments.form.pagesPlaceholder': never
+  'arguments.form.verdict': never
+  'arguments.index.empty.all': never
+  'arguments.index.empty.argument': never
+  'arguments.index.empty.stance': never
+  'arguments.index.kindTabs': never
+  'arguments.index.newArgument': never
+  'arguments.index.newStance': never
+  'arguments.index.noMatch.all': { query: string | number }
+  'arguments.index.noMatch.argument': { query: string | number }
+  'arguments.index.noMatch.stance': { query: string | number }
+  'arguments.index.scope.all': never
+  'arguments.index.scope.argument': never
+  'arguments.index.scope.stance': never
+  'arguments.index.search': never
+  'arguments.index.tabArguments': never
+  'arguments.index.tabStances': never
+  'arguments.index.title': never
+  'arguments.index.unavailable': never
+  'arguments.kind.argument': never
+  'arguments.kind.position': never
+  'arguments.kind.stance': never
   'common.action.back': never
   'common.action.cancel': never
   'common.action.close': never
+  'common.action.delete': never
   'common.action.done': never
+  'common.action.edit': never
   'common.action.remove': never
+  'common.action.save': never
+  'common.clearSearch': never
   'common.countSet': { count: string | number }
   'common.dialogTitle.couldNotSave': never
   'common.dialogTitle.error': never
@@ -23,7 +89,11 @@ export interface MessageParams {
   'common.fileSize.megabytes': { size: string | number }
   'common.fileSize.petabytes': { size: string | number }
   'common.fileSize.terabytes': { size: string | number }
+  'common.filterAll': never
   'common.noResults': never
+  'common.noneYet': never
+  'common.offline.itemUnavailable': never
+  'common.offline.listNotCached': never
   'common.required': never
   'common.role.afterword': never
   'common.role.author': never
@@ -34,9 +104,15 @@ export interface MessageParams {
   'common.role.mentioned': never
   'common.role.reviewer': never
   'common.role.translator': never
+  'common.status.adding': never
+  'common.status.choosing': never
   'common.status.copied': never
   'common.status.copyFailed': never
+  'common.status.creating': never
+  'common.status.deleting': never
+  'common.status.editing': never
   'common.status.loading': never
+  'common.status.saving': never
   'common.unnamed': never
   'common.unnamedPerson': never
   'common.workStatus.completed': never

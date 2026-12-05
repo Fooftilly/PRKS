@@ -19,12 +19,21 @@
     "back": "Back",
     "cancel": "Cancel",
     "remove": "Remove",
-    "done": "Done"
+    "done": "Done",
+    "edit": "Edit",
+    "delete": "Delete",
+    "save": "Save"
   },
   "status": {
     "loading": "Loading…",
     "copied": "Copied",
-    "copyFailed": "Copy failed"
+    "copyFailed": "Copy failed",
+    "saving": "Saving…",
+    "editing": "Editing…",
+    "creating": "Creating…",
+    "deleting": "Deleting…",
+    "adding": "Adding…",
+    "choosing": "Choosing…"
   },
   "dialogTitle": {
     "error": "Error",
@@ -54,5 +63,12 @@
   "noResults": "No results found",
   "countSet": "{{count}} set",
   "required": "Required",
-  "unnamedPerson": "Unnamed person"
+  "unnamedPerson": "Unnamed person",
+  "offline": {
+    "itemUnavailable": "This item is not available offline.",
+    "listNotCached": "This list has not been cached on this device."
+  },
+  "clearSearch": "Clear search",
+  "noneYet": "None yet.",
+  "filterAll": "All"
 }
