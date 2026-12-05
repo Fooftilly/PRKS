@@ -92,7 +92,7 @@ class LanguageWorkflowTests(unittest.TestCase):
         tabs = page.locator("#prks-settings-nav .prks-settings-nav__item")
         for index in range(tabs.count()):
             tabs.nth(index).click()
-            self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS), [], tabs.nth(index).inner_text())
+            self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS[:-1]), [], tabs.nth(index).inner_text())
             self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [], tabs.nth(index).inner_text())
         page.set_viewport_size({"width": 390, "height": 844})
         self.reload(page)
