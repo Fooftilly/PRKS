@@ -23,6 +23,7 @@ from unittest import mock
 
 from backend.domain.works import lookup
 from backend.domain.works.csl_format import format_csl
+from tests.english_messages import english_messages
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FIXTURES = _ROOT / "tests" / "fixtures" / "metadata_lookup"
@@ -266,9 +267,10 @@ class NoAutomaticLookupTests(unittest.TestCase):
         for kind, service in lookup.SERVICES.items():
             self.assertIn(f"{kind}: {{ name: '{service.name}', host: '{service.host}' }}", services)
         settings = (app / "features" / "settings" / "SettingsExport.vue").read_text(encoding="utf-8")
+        messages = english_messages()
         for kind in lookup.SERVICES:
-            self.assertIn(f"LOOKUP_SERVICES.{kind}.name", settings)
-            self.assertIn(f"LOOKUP_SERVICES.{kind}.host", settings)
+            self.assertIn(f"t('settings.export.lookup.{kind}', LOOKUP_SERVICES.{kind})", settings)
+            self.assertIn("{{name}} ({{host}})", messages[f"settings.export.lookup.{kind}"])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ import json
 import re
 import unittest
 
+from tests.english_messages import with_english
+
 from scripts.dependency_gate import parse_runtime_lock
 
 
@@ -127,7 +129,7 @@ class LicensingStructureTests(unittest.TestCase):
     def test_about_notice_is_in_diagnostics_not_general(self):
         settings = ROOT / "frontend-app" / "src" / "features" / "settings"
         general = (settings / "SettingsGeneral.vue").read_text(encoding="utf-8")
-        diagnostics = (settings / "SettingsDiagnostics.vue").read_text(encoding="utf-8")
+        diagnostics = with_english((settings / "SettingsDiagnostics.vue").read_text(encoding="utf-8"))
         self.assertNotIn('id="prks-source-code-link"', general)
         for token in (
             'id="prks-settings-about-heading"',
