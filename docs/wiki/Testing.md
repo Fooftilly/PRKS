@@ -201,6 +201,18 @@ A new scheduled test workflow must be added to the `workflow_run` list, or named
 
 `tests/pg/test_work_lifecycle_model.py` draws seeded random sequences (10 seeds × 14 steps) of Work–Tag links, Work Folder moves, title edits, Work and Tag deletes and replays of earlier operations, sends each through the sync protocol, and compares PostgreSQL with a small reference model after every step: live Works/Tags, links, Folders, titles and every edited scope's revision as the shared decision table predicts (future base → `FUTURE_REVISION`, stale disagreeing base → `REVISION_CONFLICT`, else acknowledged and advanced only on a real change). It also checks that no link or filing dangles, no `entity_revisions` row moves backwards, a Work delete tombstones each of its scopes exactly once, and a replay answers as the first time and leaves every `entity_revisions` row as it was, deleted targets' tombstones included. Revisions are predicted by the model, never copied from the server's answer. The PostgreSQL job has no Hypothesis, so sequences come from a seeded `random.Random`; the generator picks fixtures by creation order and the trace names them `W0`, `T1`, `F0`, so a failure's seed and printed steps replay it exactly; keep a significant counterexample as a named regression test.
 
+## PostgreSQL cross-feature interaction tests (#391, #1461)
+
+Three modules test features in combination. They run in the PostgreSQL helper shards.
+
+- `tests/pg/test_work_interactions.py` builds one connected Work (filed, listed, tagged, credited, opened, with a Research Note that names a Concept and an Argument) and a bystander Work. It takes each row of a covering array over operation, target state (live, deleted, created again), job state (ran, queued) and delivery (once, repeated, repeated later). `tests/pairwise.py` builds the rows: every pair of values, and every operation, target and job triple for the operations a job finishes. Seeded sequences run the same operations and run single jobs between them.
+- `tests/pg/test_work_delete_contract.py` states the side effects of a Work delete row by row over every table: what MUST be removed, the only other rows that MAY change, the revisions that MUST advance by one, and that a failed delete changes nothing. A new table is covered without a change to the test.
+- `tests/pg/test_library_consistency.py` plants each inconsistency that `prks admin check-consistency` reports.
+
+`tests/pg/library_invariants.py` holds the shared assertions. After each commit the production consistency check MUST confirm nothing, and every list, search and graph read MUST name live entities only; a derived index MAY be behind while its job is queued. After the jobs ran, the check MUST find nothing and a full `derived.rebuild` MUST change no derived row.
+
+A failure reports the row, or the seed and the steps so far. A new interaction test MUST come with planted defects in `scripts/ci/planted_defects.py` that its assertions kill.
+
 ## PostgreSQL error-mapping property checks (#391)
 
 The existing Unit / API / contract Test Gate also runs `tests.test_hypothesis_pg_error_mapping`. It uses **synthetic psycopg error objects, not a database** to generate SQLSTATEs, constraint-name near misses and check-field names. The invariants detect accidental retries outside `40001`/`40P01`, 503-vs-500 misclassification, acceptance of unregistered or prefix/suffix-spoofed constraints, and leakage of database driver messages. The fixtures use bounded deterministic test setup with a Hypothesis example limit and no saved example database; on failure, record the minimized case in a permanent regression test.
