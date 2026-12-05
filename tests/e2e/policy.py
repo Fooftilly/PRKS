@@ -304,7 +304,10 @@ FEATURES = {
     },
     "settings": {
         "description": "Settings category navigation and persistence",
-        "selectors": ("tests.e2e.test_app.SettingsCategoryWorkflowTests",),
+        "selectors": (
+            "tests.e2e.test_app.SettingsCategoryWorkflowTests",
+            "tests.e2e.test_i18n",
+        ),
     },
     "modals": {
         "description": "Shared modal lifecycle: Escape, unsaved confirm, focus restore",
@@ -874,6 +877,17 @@ AFFECTED_RULES = (
             "frontend/js/sync-diagnostics.js",
         ),
         "features": ("settings",),
+    },
+    {
+        "name": "i18n",
+        "paths": (
+            "frontend/js/i18n.js",
+            "frontend-app/src/i18n/**",
+            "frontend-app/scripts/build-i18n.mjs",
+            "frontend-app/src/features/settings/LanguagePicker.vue",
+        ),
+        "features": ("settings", "smoke"),
+        "note": "The message runtime loads before every script; a change runs smoke as well as the language tests.",
     },
     # Performance diagnostics feature files only. Shared Vue transport
     # (api/http.ts), query/**, bootstrap, and dependency pins are not owned

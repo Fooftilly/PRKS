@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createI18nRuntime, LOCALE_STORAGE_KEY, type RuntimeOptions } from './runtime'
+import { PSEUDO_LOCALE, resolveLocale, type LocaleInfo } from './locales'
+import { pseudoLocalize } from './pseudo'
+
+const LOCALES: LocaleInfo[] = [
+  { code: 'en', nativeName: 'English', dir: 'ltr' },
+  { code: 'de', nativeName: 'Deutsch', dir: 'ltr' },
+  { code: 'ar', nativeName: 'العربية', dir: 'rtl' },
+]
+
+const CATALOGS = {
+  en: {
+    demo: {
+      greeting: 'Hello, {{name}}',
+      onlyEnglish: 'Only in English',
+      files_one: '{{count}} file',
+      files_other: '{{count}} files',
+    },
+  },
+  de: { demo: { greeting: 'Hallo, {{name}}', files_one: '{{count}} Datei', files_other: '{{count}} Dateien' } },
+  ar: { demo: { greeting: 'مرحبا {{name}}' } },
+}
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial))
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  }
+}
+
+function make(options: Partial<RuntimeOptions> = {}) {
+  return createI18nRuntime({ catalogs: CATALOGS, locales: LOCALES, languages: () => ['en-US'], ...options })
+}
+
+describe('message lookup', () => {
+  it('interpolates parameters and keeps user text unchanged', () => {
+    const runtime = make()
+    expect(runtime.t('demo.greeting', { name: '<b>Ada & "Bob"</b> {{x}}' })).toBe('Hello, <b>Ada & "Bob"</b> {{x}}')
+  })
+
+  it('chooses the plural form by count and formats the number', () => {
+    const runtime = make()
+    expect(runtime.t('demo.files', { count: 1 })).toBe('1 file')
+    expect(runtime.t('demo.files', { count: 12345 })).toBe('12,345 files')
+    runtime.setPreference('de')
+    expect(runtime.t('demo.files', { count: 1 })).toBe('1 Datei')
+    expect(runtime.t('demo.files', { count: 12345 })).toBe('12.345 Dateien')
+  })
+
+  it('falls back to English for a message the active locale lacks', () => {
+    const runtime = make({ storage: memoryStorage({ [LOCALE_STORAGE_KEY]: 'de' }) })
+    expect(runtime.locale).toBe('de')
+    expect(runtime.t('demo.greeting', { name: 'Ada' })).toBe('Hallo, Ada')
+    expect(runtime.t('demo.onlyEnglish')).toBe('Only in English')
+  })
+
+  it('shows the key and reports once when English lacks the message', () => {
+    const onMissingKey = vi.fn()
+    const runtime = make({ onMissingKey })
+    expect(runtime.t('demo.nope')).toBe('demo.nope')
+    expect(runtime.t('demo.nope')).toBe('demo.nope')
+    expect(onMissingKey).toHaveBeenCalledTimes(1)
+    expect(runtime.has('demo.files')).toBe(true)
+    expect(runtime.has('demo.nope')).toBe(false)
+  })
+})
+
+describe('locale preference', () => {
+  it('persists an explicit choice and clears it for system', () => {
+    const storage = memoryStorage()
+    const runtime = make({ storage })
+    runtime.setPreference('de')
+    expect(storage.data.get(LOCALE_STORAGE_KEY)).toBe('de')
+    expect(make({ storage }).locale).toBe('de')
+    runtime.setPreference('system')
+    expect(storage.data.has(LOCALE_STORAGE_KEY)).toBe(false)
+    expect(runtime.preference).toBe('system')
+  })
+
+  it('keeps working when storage throws', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('full')
+      },
+      removeItem: () => {},
+    }
+    const runtime = make({ storage: broken })
+    expect(runtime.preference).toBe('system')
+    runtime.setPreference('de')
+    expect(runtime.locale).toBe('de')
+  })
+
+  it('notifies listeners and updates the document on a change', () => {
+    document.body.innerHTML = '<p data-i18n="demo.onlyEnglish"></p><button data-i18n-attr="title:demo.onlyEnglish; aria-label:demo.onlyEnglish"></button>'
+    const runtime = make({ document })
+    const listener = vi.fn()
+    const stop = runtime.subscribe(listener)
+    runtime.translateDom(document)
+    expect(document.querySelector('p')!.textContent).toBe('Only in English')
+    expect(document.querySelector('button')!.getAttribute('aria-label')).toBe('Only in English')
+    runtime.setPreference('ar')
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.lang).toBe('ar')
+    expect(document.documentElement.dir).toBe('rtl')
+    stop()
+    runtime.setPreference('en')
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.dir).toBe('ltr')
+  })
+
+  it('formats with the browser region when it shares the message language', () => {
+    expect(resolveLocale('system', ['en-GB'], LOCALES)).toEqual({ messages: 'en', formatting: 'en-GB', dir: 'ltr' })
+    expect(resolveLocale('system', ['fr-FR', 'de-AT'], LOCALES)).toEqual({ messages: 'de', formatting: 'de-AT', dir: 'ltr' })
+    expect(resolveLocale('system', ['fr-FR'], LOCALES)).toEqual({ messages: 'en', formatting: 'en', dir: 'ltr' })
+    expect(resolveLocale('de', ['en-GB'], LOCALES).messages).toBe('de')
+    expect(resolveLocale('xx-retired', ['de-CH'], LOCALES).messages).toBe('de')
+    const runtime = make({ languages: () => ['en-GB'] })
+    expect(runtime.format.date(Date.UTC(2026, 8, 5, 12), 'short')).toBe('05/09/2026')
+  })
+})
+
+describe('pseudo-locale', () => {
+  it('accents, brackets and lengthens messages but keeps placeholders', () => {
+    expect(pseudoLocalize('Hello, {{name}}')).toMatch(/^⟦Ĥéļļó, \{\{name\}\} ~+⟧$/)
+    const runtime = make({ storage: memoryStorage({ [LOCALE_STORAGE_KEY]: PSEUDO_LOCALE }) })
+    const text = runtime.t('demo.greeting', { name: 'Ada' })
+    expect(text).toContain('Ada')
+    expect(text.length).toBeGreaterThan('Hello, Ada'.length * 1.3)
+    expect(runtime.formattingLocale).toBe('en')
+  })
+})

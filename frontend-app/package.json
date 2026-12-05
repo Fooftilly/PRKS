@@ -15,6 +15,9 @@
     "test": "vitest run",
     "openapi:types": "node scripts/generate-openapi-types.mjs",
     "openapi:check": "node scripts/generate-openapi-types.mjs --check",
+    "i18n:types": "node scripts/i18n-catalog.mjs --write",
+    "i18n:check": "node scripts/i18n-catalog.mjs --check",
+    "i18n:baseline": "node scripts/i18n-hardcoded.mjs --write-baseline",
     "build": "node scripts/build.mjs",
     "build:workspace-model": "node scripts/build-workspace-model.mjs",
     "build:work-route": "node scripts/build-work-route.mjs",
@@ -24,6 +27,7 @@
     "build:editor-recovery": "node scripts/build-editor-recovery.mjs",
     "build:route-model": "node scripts/build-route-model.mjs",
     "build:sync-reconcile": "node scripts/build-sync-reconcile.mjs",
+    "build:i18n": "node scripts/build-i18n.mjs",
     "storybook": "storybook dev -p 6006 --no-open --disable-telemetry",
     "build-storybook": "storybook build --output-dir storybook-static --disable-telemetry"
   },
@@ -33,6 +37,7 @@
     "@floating-ui/dom": "1.8.0",
     "@tanstack/vue-query": "5.108.3",
     "@vueuse/core": "15.1.0",
+    "i18next": "27.2.8",
     "vue": "3.5.46"
   },
   "devDependencies": {

@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
+import LanguagePicker from './LanguagePicker.vue'
 
 const THEMES = [
   { id: 'system', label: 'System', title: 'System default', aria: 'System default theme' },
@@ -134,6 +135,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
   </fieldset>
+  <LanguagePicker />
   <section class="prks-settings-section" aria-labelledby="prks-settings-author-heading">
     <PrksSectionHeader id="prks-settings-author-heading">
       Annotation author <span class="prks-settings-scope">Library-wide</span>

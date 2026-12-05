@@ -1,0 +1,10 @@
+{
+  "unknownTime": "Unknown time",
+  "characters_one": "{{count}} character",
+  "characters_other": "{{count}} characters",
+  "queuedChanges_one": "{{count}} change waiting to sync",
+  "queuedChanges_other": "{{count}} changes waiting to sync",
+  "queuedChangesAndUnsaved_one": "{{count}} change waiting to sync; this editor also has unsaved changes",
+  "queuedChangesAndUnsaved_other": "{{count}} changes waiting to sync; this editor also has unsaved changes",
+  "previewTruncated": "Showing the first {{limit}} characters. Copy or Download carries the whole text."
+}

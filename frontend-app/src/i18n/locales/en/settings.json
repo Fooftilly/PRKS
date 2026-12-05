@@ -1,0 +1,9 @@
+{
+  "language": {
+    "legend": "Language",
+    "scope": "This device",
+    "label": "Display language",
+    "systemDefault": "System default ({{language}})",
+    "help": "Dates and numbers follow the language and region of this browser. Your library content is never translated."
+  }
+}

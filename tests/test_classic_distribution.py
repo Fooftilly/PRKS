@@ -60,7 +60,7 @@ class ClassicDistributionTests(unittest.TestCase):
         self.assertEqual(html.count(f'<script src="{HEAD_BUNDLE}"></script>'), 1)
         self.assertEqual(html.count(f'<script src="{BODY_BUNDLE}"></script>'), 1)
         self.assertEqual(html.count('<script type="module" src='), 2)
-        self.assertEqual(bundles[HEAD_BUNDLE].count("/* bundled source:"), 5)
+        self.assertEqual(bundles[HEAD_BUNDLE].count("/* bundled source:"), EXPECTED_CLASSIC_COUNTS["head"])
         self.assertEqual(bundles[BODY_BUNDLE].count("/* bundled source:"), EXPECTED_CLASSIC_COUNTS["body"])
         self.assertIn(f"'{HEAD_BUNDLE}',", worker)
         self.assertIn(f"'{BODY_BUNDLE}',", worker)

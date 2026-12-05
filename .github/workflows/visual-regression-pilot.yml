@@ -92,6 +92,7 @@ jobs:
             frontend/js/owner-resource.js
             frontend/js/editor-recovery.js
             frontend/js/route-model.js
+            frontend/js/i18n.js
             frontend/vendor/DEPENDENCY-MANIFEST.json
             frontend/sw.js
           )

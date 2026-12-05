@@ -25,10 +25,11 @@
     // frontend/js/tab-leave.js,
     // frontend/js/owner-resource.js,
     // frontend/js/editor-recovery.js,
-    // frontend/js/route-model.js, or
-    // frontend/js/sync-reconcile.js) retires old
+    // frontend/js/route-model.js,
+    // frontend/js/sync-reconcile.js, or
+    // frontend/js/i18n.js) retires old
     // shell/static caches.
-    const DEPENDENCY_REVISION = '0a1738f66db2';
+    const DEPENDENCY_REVISION = 'e1a450bfbe63';
     const SHELL_CACHE = 'prks-shell-' + DEPENDENCY_REVISION;
     const STATIC_CACHE = 'prks-static-' + DEPENDENCY_REVISION;
     // Managed PDFs are cached per signed-in scope and Library epoch,
@@ -124,6 +125,7 @@
         '/vendor/easymde/easymde.min.css',
         '/vendor/codemirror/show-hint.css',
         // <script src> in index.html, in source order
+        '/js/i18n.js',
         '/vendor/codemirror/codemirror.js',
         '/vendor/codemirror/show-hint.js',
         '/vendor/easymde/easymde.min.js',

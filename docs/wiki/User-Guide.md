@@ -86,6 +86,10 @@ Saved Views are stored in the main PRKS database and included in backups. They a
 
 A Saved View is not a snapshot of matching work IDs. If files, tags, authors, publishers, or PDF text change, the next time you open the view it re-runs the current search engine.
 
+## Language
+
+Settings > General > Language sets the interface language on this device. **System default** follows the browser's languages. Dates and numbers follow the browser's region. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
+
 ## Command palette reference
 
 Press Ctrl+K (Cmd+K on macOS), or choose **Search or jump**.

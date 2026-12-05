@@ -1,4 +1,5 @@
 /** Backup progress copy. The bytes and the request stay in `api.js`. */
+import { formatters } from '../../i18n'
 
 export interface BackupProgressEvent {
   phase?: string
@@ -30,17 +31,7 @@ export function formatBackupCreated(iso: unknown): string {
   if (!raw) return ''
   const date = new Date(raw)
   if (Number.isNaN(date.getTime())) return raw
-  try {
-    return date.toLocaleString(undefined, {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return raw
-  }
+  return formatters().dateTime(date)
 }
 
 export function backupSummaryRows(summary: Record<string, unknown> | null | undefined): Array<{ label: string; value: string }> {

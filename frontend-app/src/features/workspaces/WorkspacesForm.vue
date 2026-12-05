@@ -14,6 +14,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { focusField } from '../create-forms/keyboard'
+import { formatters } from '../../i18n'
 import {
   browserNamedWorkspaceStore,
   cycleNamedWorkspace,
@@ -46,7 +47,6 @@ const name = ref('')
 const nameError = ref('')
 const saving = ref(false)
 const listError = ref('')
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 function refresh(): void {
   items.value = store.list()
@@ -64,7 +64,7 @@ function labelOpenButton(): void {
 
 function savedLabel(item: NamedWorkspaceSummary): string {
   const tabs = item.tabCount === 1 ? '1 tab' : `${item.tabCount} tabs`
-  return `${tabs} · saved ${dateFormat.format(new Date(item.savedAt))}`
+  return `${tabs} · saved ${formatters().dateTime(item.savedAt)}`
 }
 
 function open(): void {

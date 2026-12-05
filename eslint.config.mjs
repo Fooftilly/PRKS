@@ -52,6 +52,7 @@ export default [
     ignores: [
       "frontend/vendor/**",
       "frontend/vue/**",
+      "frontend/js/i18n.js",
       "tools/**/node_modules/**",
       ".playwright-browsers/**",
     ],

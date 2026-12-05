@@ -41,6 +41,7 @@ Conservative list of the installed lockfile production graph (which includes som
 | `csstype` | `3.2.4` | `MIT` |
 | `entities` | `7.0.1` | `BSD-2-Clause` |
 | `estree-walker` | `2.0.2` | `MIT` |
+| `i18next` | `27.2.8` | `MIT` |
 | `magic-string` | `0.30.21` | `MIT` |
 | `nanoid` | `3.3.20` | `MIT` |
 | `picocolors` | `1.1.1` | `ISC` |
