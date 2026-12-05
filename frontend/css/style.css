@@ -7714,15 +7714,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     line-height: 1.12;
     white-space: normal;
     overflow: visible;
+    overflow-wrap: anywhere;
     border-radius: var(--radius-sm);
     hyphens: auto;
 }
 
-@container prks-status-seg (min-width: 300px) {
-    .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {
-        white-space: nowrap;
-    }
-}
 
 @container prks-status-seg (min-width: 400px) {
     .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {

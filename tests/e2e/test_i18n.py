@@ -104,3 +104,18 @@ class LanguageWorkflowTests(unittest.TestCase):
         narrow = ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]
         self.assertEqual(page.evaluate(_UNSEEN, narrow), [])
         self.assertEqual(page.evaluate(_OVERFLOW, narrow), [])
+
+    def test_pseudo_locale_keeps_the_create_dialogs_readable(self):
+        page = self.start()
+        page.evaluate("() => localStorage.setItem('prks.locale', 'en-XA')")
+        self.reload(page)
+        for modal in ("work-modal", "folder-modal", "playlist-modal", "group-modal", "person-modal"):
+            page.evaluate("(id) => window.openModal(id)", modal)
+            dialog = page.locator(f"#{modal}")
+            dialog.wait_for(state="visible")
+            self.assertIn("⟦", dialog.locator(".modal-header").inner_text(), modal)
+            self.assertIn("⟦", dialog.locator("label").first.inner_text(), modal)
+            parts = [f"#{modal} .modal-header", f"#{modal} label", f"#{modal} button"]
+            self.assertEqual(page.evaluate(_OVERFLOW, parts), [], modal)
+            page.keyboard.press("Escape")
+            dialog.wait_for(state="hidden")
