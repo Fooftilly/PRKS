@@ -3,6 +3,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions, type PrksWorkCardWork } from '../../components/work-card'
 import FolderTree from '../folder-library/FolderTree.vue'
@@ -31,30 +32,32 @@ const ready = computed(() => props.projection.availability === 'ready' && !!prop
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const folder = computed(() => props.projection.folder)
 const title = computed(() => folder.value?.title ?? '')
-const description = computed(() => folder.value?.description || 'No description provided.')
+const description = computed(() => folder.value?.description || t('folders.detail.noDescription'))
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('folder') ?? '')
 const trashIcon = computed(() => window.prksIcon?.('trash', { size: 'sm' }) ?? '')
 const newFolderIcon = computed(() => window.prksIcon?.('plus', { size: 14 }) ?? '+')
 const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '')))
 
-function countLabel(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`
-}
+const subfolderCount = (count: number): string => t('folders.tree.subfolders', { count })
+const fileCount = (count: number): string => t('folders.tree.files', { count })
 
 const deleteBlockedReason = computed(() => {
   const current = folder.value
   if (!current) return ''
-  const held = [
-    current.children.length ? countLabel(current.children.length, 'subfolder') : '',
-    current.works.length ? countLabel(current.works.length, 'file') : '',
-  ].filter(Boolean)
-  return held.length ? `To delete this folder, first move or delete its ${held.join(' and ')}.` : ''
+  const subfolders = current.children.length
+  const files = current.works.length
+  if (subfolders && files) {
+    return t('folders.detail.deleteBlocked.both', { subfolders: subfolderCount(subfolders), files: fileCount(files) })
+  }
+  if (subfolders) return t('folders.detail.deleteBlocked.subfolders', { subfolders: subfolderCount(subfolders) })
+  if (files) return t('folders.detail.deleteBlocked.files', { files: fileCount(files) })
+  return ''
 })
 
 const summaryParts = computed(() => {
   const current = folder.value
   if (!current) return []
-  return [countLabel(current.children.length, 'subfolder'), countLabel(current.works.length, 'file')]
+  return [subfolderCount(current.children.length), fileCount(current.works.length)]
 })
 
 const parentRef = computed(() => {
@@ -225,11 +228,11 @@ watch(
 <template>
   <template v-if="unavailable">
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">Folder not available offline</h2>
+      <h2 class="prks-page-title">{{ t('folders.detail.unavailable') }}</h2>
     </div>
-    <PrksInlineMessage data-prks-role="offline-unavailable">This item is not available offline.</PrksInlineMessage>
+    <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
   </template>
-  <PrksInlineMessage v-else-if="!ready" tone="error">Folder not found.</PrksInlineMessage>
+  <PrksInlineMessage v-else-if="!ready" tone="error">{{ t('folders.detail.notFound') }}</PrksInlineMessage>
   <div
     v-else
     ref="rootEl"
@@ -238,15 +241,15 @@ watch(
     data-prks-folder-detail-view
     data-prks-folder-layout="wide"
   >
-    <aside class="prks-folder-detail__tree-pane" data-prks-role="folder-detail-tree" aria-label="Folder hierarchy">
+    <aside class="prks-folder-detail__tree-pane" data-prks-role="folder-detail-tree" :aria-label="t('folders.tree.hierarchy')">
       <div class="prks-folder-detail__tree-head">
-        <a class="prks-folder-detail__tree-all" href="#/folders">All Folders</a>
+        <a class="prks-folder-detail__tree-all" href="#/folders">{{ t('folders.detail.allFolders') }}</a>
         <button
           type="button"
           class="prks-btn prks-btn--secondary prks-folder-detail__tree-new"
           data-prks-role="folder-detail-new-folder"
-          title="New folder"
-          aria-label="New folder"
+          :title="t('folders.tree.new')"
+          :aria-label="t('folders.tree.new')"
           @click="onNewFolder"
         >
           <span style="display: contents" v-html="newFolderIcon"></span>
@@ -259,10 +262,10 @@ watch(
         data-prks-folder-detail-tree-host
       >
         <PrksInlineMessage v-if="hierarchyStatus === 'loading'" class="prks-folder-tree__empty">
-          Loading folders…
+          {{ t('folders.detail.loading') }}
         </PrksInlineMessage>
         <PrksInlineMessage v-else-if="hierarchyStatus === 'error'" class="prks-folder-tree__empty">
-          Could not load folders.
+          {{ t('folders.detail.loadFailed') }}
         </PrksInlineMessage>
         <FolderTree
           v-else
@@ -291,7 +294,7 @@ watch(
             @click="onDelete"
           >
             <span style="display: contents" v-html="trashIcon"></span>
-            Delete Folder
+            {{ t('folders.detail.delete') }}
           </PrksButton>
         </div>
         <p v-if="deleteBlockedReason" :id="deleteReasonId" class="meta-row meta-row--hint">
@@ -316,7 +319,7 @@ watch(
       <FolderSubfolders :children="folder?.children || []" />
       <div class="prks-page-header page-header page-header--split prks-folder-detail__files-header">
         <div class="page-header__title-row">
-          <h3>Files</h3>
+          <h3>{{ t('folders.detail.files') }}</h3>
           <div ref="modeHost" data-prks-folder-detail-mode-host style="display: contents"></div>
         </div>
       </div>

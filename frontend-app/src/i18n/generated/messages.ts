@@ -633,6 +633,19 @@ export interface MessageParams {
   'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
   'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
+  'folders.detail.allFolders': never
+  'folders.detail.delete': never
+  'folders.detail.deleteBlocked.both': { files: string | number; subfolders: string | number }
+  'folders.detail.deleteBlocked.files': { files: string | number }
+  'folders.detail.deleteBlocked.subfolders': { subfolders: string | number }
+  'folders.detail.files': never
+  'folders.detail.loadFailed': never
+  'folders.detail.loading': never
+  'folders.detail.navigation': never
+  'folders.detail.noDescription': never
+  'folders.detail.notFound': never
+  'folders.detail.subfolders': never
+  'folders.detail.unavailable': never
   'folders.library.filterFiles': never
   'folders.library.filterFolders': never
   'folders.library.glance': never

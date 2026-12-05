@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { t } from '../../i18n'
 
 const props = defineProps<{
   folderId: string
@@ -24,7 +25,7 @@ const shellHtml = computed(() => {
       ? { id: props.parentId, title: props.parentTitle }
       : null
   return fn(
-    { id: props.folderId, title: props.title || 'Folder', parent },
+    { id: props.folderId, title: props.title || t('folders.tree.fallbackTitle'), parent },
     null,
     { tabId: props.tabId },
   )
@@ -53,6 +54,6 @@ watch(shellHtml, paintShell)
     ref="navEl"
     class="prks-folder-nav"
     data-prks-role="folder-hierarchy-nav"
-    aria-label="Folder navigation"
+    :aria-label="t('folders.detail.navigation')"
   ></nav>
 </template>

@@ -856,6 +856,23 @@ var prksI18nRuntime = (function() {
 				"hint": "Add a PDF or a reference with New File. PDFs to sort later can wait in Processing.",
 				"newFile": "New File",
 				"added": "Added {{date}}"
+			},
+			detail: {
+				"unavailable": "Folder not available offline",
+				"notFound": "Folder not found.",
+				"allFolders": "All Folders",
+				"loading": "Loading folders…",
+				"loadFailed": "Could not load folders.",
+				"delete": "Delete Folder",
+				"files": "Files",
+				"subfolders": "Subfolders",
+				"navigation": "Folder navigation",
+				"noDescription": "No description provided.",
+				"deleteBlocked": {
+					"both": "To delete this folder, first move or delete its {{subfolders}} and {{files}}.",
+					"subfolders": "To delete this folder, first move or delete its {{subfolders}}.",
+					"files": "To delete this folder, first move or delete its {{files}}."
+				}
 			}
 		},
 		"./locales/en/graph.json": {
