@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
@@ -20,20 +20,20 @@ interface ExportField {
 }
 
 const fields = ref<ExportField[]>([])
-const bibtexStatus = ref('')
+const bibtexStatus = shallowRef<LiveText>(NO_TEXT)
 /* Toggles wait for a profile PRKS answered: without one a failed save has nothing to roll back to. */
 const profileKnown = ref(false)
 let dirty = false
 let timer = 0
 const style = ref(libraryCitationStyle())
-const styleStatus = ref('')
+const styleStatus = shallowRef<LiveText>(NO_TEXT)
 let styleDirty = false
 const styleSave = createSerialSave(style.value, {
   save: (value) => window.prksPatchAppSettings?.({ citation_style: value }) ?? Promise.resolve(),
   onFailed(saved) {
     style.value = saved
     window.prksSetCitationStyleCache?.(saved)
-    styleStatus.value = t('settings.export.style.saveFailed')
+    styleStatus.value = () => t('settings.export.style.saveFailed')
   },
 })
 
@@ -42,7 +42,7 @@ function onStyleChange(event: Event): void {
   if (!(el instanceof HTMLSelectElement)) return
   style.value = el.value
   styleDirty = true
-  styleStatus.value = ''
+  styleStatus.value = NO_TEXT
   window.prksSetCitationStyleCache?.(el.value)
   // One save at a time, newest last, so the last response is the newest
   // choice's. prksPatchAppSettings sets the cache from each response; once
@@ -131,7 +131,7 @@ function send(patch: Record<string, boolean>): Promise<unknown> {
     }, (error: unknown) => {
       failed = true
       setBibtexProfileUnreconciled(true)
-      bibtexStatus.value = t('settings.export.bibtex.saveFailed')
+      bibtexStatus.value = () => t('settings.export.bibtex.saveFailed')
       console.warn(error)
       return false
     })
@@ -170,7 +170,7 @@ function flush(): void {
 
 function persist(id: string, on: boolean): void {
   dirty = true
-  bibtexStatus.value = ''
+  bibtexStatus.value = NO_TEXT
   changed[id] = on
   window.prksSetBibtexExportFieldsCache?.(currentMap())
   window.clearTimeout(timer)
@@ -195,7 +195,7 @@ async function restoreDefaults(): Promise<void> {
   window.prksSetBibtexExportFieldsCache?.(allTrue)
   applyMap(allTrue)
   dirty = true
-  bibtexStatus.value = ''
+  bibtexStatus.value = NO_TEXT
   window.clearTimeout(timer)
   timer = 0
   changed = {}
@@ -229,8 +229,7 @@ async function readProfile(): Promise<void> {
   const profile = settings && typeof settings === 'object'
     ? (settings as { bibtex_export_fields?: unknown }).bibtex_export_fields : null
   profileKnown.value = !!profile && typeof profile === 'object'
-  bibtexStatus.value = profileKnown.value
-    ? '' : t('settings.export.bibtex.readFailed')
+  bibtexStatus.value = profileKnown.value ? NO_TEXT : () => t('settings.export.bibtex.readFailed')
   if (profileKnown.value && !confirmed) confirmed = storedMap()
   if (dirty) return
   const stored = window.__prksBibtexExportFields
@@ -269,7 +268,7 @@ onBeforeUnmount(() => {
       </optgroup>
     </select>
     <p class="prks-settings-hint">{{ t('settings.export.style.hint') }}</p>
-    <p v-if="styleStatus" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus }}</p>
+    <p v-if="styleStatus()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus() }}</p>
     <ImportedCitationStyles @changed="onStylesChanged" />
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-bibtex-heading">
@@ -294,7 +293,7 @@ onBeforeUnmount(() => {
     </div>
     <!-- Mounted while empty: a screen reader announces text added to an existing live region. -->
     <div id="prks-bibtex-export-status" role="alert">
-      <PrksInlineMessage v-if="bibtexStatus" tone="error">{{ bibtexStatus }}</PrksInlineMessage>
+      <PrksInlineMessage v-if="bibtexStatus()" tone="error">{{ bibtexStatus() }}</PrksInlineMessage>
     </div>
     <PrksButton id="prks-bibtex-export-reset" class="prks-bibtex-export-reset" :disabled="!profileKnown" @click="restoreDefaults">
       {{ t('settings.export.bibtex.reset') }}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import {
@@ -13,13 +13,13 @@ import { RESTORE_CONFIRM_WORD, restoreSession, setRestoreHandler } from './resto
 const downloadBusy = ref(false)
 const progressVisible = ref(false)
 const progressPercent = ref(0)
-const progressLabel = ref('')
+const progressLabel = shallowRef<LiveText>(NO_TEXT)
 const progressBusy = ref(false)
-const downloadStatus = ref('')
+const downloadStatus = shallowRef<LiveText>(NO_TEXT)
 const fileLabel = ref<string | null>(null)
 /** Shared with the restore confirmation dialog, which ModalHost renders. */
 const restoreBusy = computed(() => restoreSession.busy)
-const restoreStatus = ref('')
+const restoreStatus = shallowRef<LiveText>(NO_TEXT)
 const verified = ref(false)
 const summaryRows = ref<Array<{ label: string; value: string }>>([])
 
@@ -28,7 +28,7 @@ let backupAbort: AbortController | null = null
 
 function setBackupProgress(event: BackupProgressEvent): void {
   progressPercent.value = Math.max(0, Math.min(100, Number(event.percent) || 0))
-  progressLabel.value = backupPhaseLabel(event)
+  progressLabel.value = () => backupPhaseLabel(event)
   progressVisible.value = true
   progressBusy.value = event.phase !== 'ready'
 }
@@ -37,7 +37,7 @@ function hideBackupProgress(): void {
   progressVisible.value = false
   progressBusy.value = false
   progressPercent.value = 0
-  progressLabel.value = ''
+  progressLabel.value = NO_TEXT
 }
 
 function hideVerified(): void {
@@ -102,7 +102,7 @@ async function downloadBackup(): Promise<void> {
   downloadBusy.value = true
   hideBackupProgress()
   setBackupProgress({ phase: 'snapshot', percent: 1 })
-  downloadStatus.value = ''
+  downloadStatus.value = NO_TEXT
   backupAbort = new AbortController()
   try {
     if (typeof window.prksStartBackupProgress !== 'function') {
@@ -111,26 +111,26 @@ async function downloadBackup(): Promise<void> {
     const reader = await window.prksStartBackupProgress(backupAbort.signal)
     const last = await readBackupProgress(reader)
     if (!last || last.phase === 'cancelled') {
-      downloadStatus.value = t('settings.backup.phase.cancelled')
+      downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
       return
     }
     if (last.phase === 'failed') {
       hideBackupProgress()
-      downloadStatus.value = last.error || t('settings.backup.phase.failed')
+      downloadStatus.value = () => last.error || t('settings.backup.phase.failed')
       return
     }
     hideBackupProgress()
     const extra = Array.isArray(last.warnings) && last.warnings.length ? ` ${last.warnings.join(' ')}` : ''
-    downloadStatus.value = t('settings.backup.phase.ready') + extra
+    downloadStatus.value = () => t('settings.backup.phase.ready') + extra
   } catch (error) {
     const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : ''
     if (name === 'AbortError') {
-      downloadStatus.value = t('settings.backup.phase.cancelled')
+      downloadStatus.value = () => t('settings.backup.phase.cancelled')
       hideBackupProgress()
     } else {
       const message = error instanceof Error ? error.message : ''
-      downloadStatus.value = message || t('settings.backup.phase.failed')
+      downloadStatus.value = () => message || t('settings.backup.phase.failed')
     }
   } finally {
     backupAbort = null
@@ -148,7 +148,7 @@ function onFileChange(event: Event): void {
   const input = event.target
   const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined
   fileLabel.value = file ? file.name : null
-  restoreStatus.value = ''
+  restoreStatus.value = NO_TEXT
 }
 
 function chooseFile(): void {
@@ -161,12 +161,12 @@ async function verifyBackup(): Promise<void> {
   const input = document.getElementById('prks-backup-file-input')
   const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined
   if (!file) {
-    restoreStatus.value = t('settings.backup.chooseFirst')
+    restoreStatus.value = () => t('settings.backup.chooseFirst')
     return
   }
   setRestoreBusy(true)
   hideVerified()
-  restoreStatus.value = t('settings.backup.verifying')
+  restoreStatus.value = () => t('settings.backup.verifying')
   try {
     if (typeof window.prksStageBackup !== 'function') throw new Error(t('settings.backup.unavailable'))
     const out = await window.prksStageBackup(file)
@@ -175,13 +175,13 @@ async function verifyBackup(): Promise<void> {
     summaryRows.value = backupSummaryRows(summary)
     verified.value = true
     const warnings = Array.isArray(out.warnings) ? out.warnings : []
-    restoreStatus.value = warnings.length
+    restoreStatus.value = () => warnings.length
       ? t('settings.backup.verifiedWithWarnings', { warnings: warnings.join(' ') })
       : t('settings.backup.verified')
   } catch (error) {
     hideVerified()
     const message = error instanceof Error ? error.message : ''
-    restoreStatus.value = message || t('settings.backup.notVerified')
+    restoreStatus.value = () => message || t('settings.backup.notVerified')
   } finally {
     setRestoreBusy(false)
   }
@@ -193,25 +193,25 @@ function openRestoreConfirm(): void {
   window.openModal?.('prks-restore-confirm-modal')
 }
 
-function reportRestore(message: string): void {
-  restoreSession.confirmStatus = message
+function reportRestore(message: LiveText): void {
+  restoreSession.confirmStatus = message()
   restoreStatus.value = message
 }
 
 async function submitRestore(): Promise<void> {
   if (restoreSession.confirmText.trim() !== RESTORE_CONFIRM_WORD || !stagedToken || restoreBusy.value) return
   setRestoreBusy(true)
-  reportRestore(t('settings.backup.restoring'))
+  reportRestore(() => t('settings.backup.restoring'))
   try {
     if (typeof window.prksRestoreBackup !== 'function') throw new Error(t('settings.backup.unavailable'))
     const out = await window.prksRestoreBackup(stagedToken)
     stagedToken = ''
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
-    reportRestore(t('settings.backup.restored') + extra)
+    reportRestore(() => t('settings.backup.restored') + extra)
     window.location.reload()
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
-    reportRestore(message || t('settings.backup.restoreFailed'))
+    reportRestore(() => message || t('settings.backup.restoreFailed'))
     setRestoreBusy(false)
   }
 }
@@ -236,9 +236,9 @@ onBeforeUnmount(() => {
     </div>
     <div id="prks-backup-progress" class="prks-backup-progress" :class="{ hidden: !progressVisible }" :aria-busy="progressBusy ? 'true' : 'false'">
       <progress id="prks-backup-progress-bar" max="100" :value="progressPercent"></progress>
-      <p id="prks-backup-progress-label" class="prks-settings-hint">{{ progressLabel }}</p>
+      <p id="prks-backup-progress-label" class="prks-settings-hint">{{ progressLabel() }}</p>
     </div>
-    <p id="prks-backup-download-status" class="prks-settings-hint" aria-live="polite">{{ downloadStatus }}</p>
+    <p id="prks-backup-download-status" class="prks-settings-hint" aria-live="polite">{{ downloadStatus() }}</p>
   </section>
   <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-backup-restore-heading">
     <PrksSectionHeader id="prks-settings-backup-restore-heading">{{ t('settings.backup.restoreHeading') }}</PrksSectionHeader>
@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
       <span id="prks-backup-file-label" class="prks-settings-hint">{{ fileLabel ?? t('settings.backup.noFile') }}</span>
     </div>
     <PrksButton id="prks-backup-verify-btn" :disabled="restoreBusy" @click="verifyBackup">{{ t('settings.backup.verify') }}</PrksButton>
-    <p id="prks-backup-restore-status" class="prks-settings-hint" aria-live="polite">{{ restoreStatus }}</p>
+    <p id="prks-backup-restore-status" class="prks-settings-hint" aria-live="polite">{{ restoreStatus() }}</p>
     <div id="prks-backup-verified-panel" class="prks-backup-verified-panel" :class="{ hidden: !verified }">
       <p class="prks-backup-verified-title">{{ t('settings.backup.verified') }}</p>
       <ul id="prks-backup-summary" class="prks-backup-summary">

@@ -10,13 +10,13 @@
  * style. The links point to where styles come from. The list is read each
  * time the Export category is shown.
  */
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { MAX_CSL_BYTES, deleteImportedStyle, importStyle } from '../../api/citation-styles'
 import { PrksApiError } from '../../api/http'
 import { importedStyles, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory } from './navigation'
-import { t } from '../../i18n'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 
 const emit = defineEmits<{
@@ -27,9 +27,9 @@ const emit = defineEmits<{
 const fileInput = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
 const deleting = ref('')
-const status = ref('')
-const error = ref('')
-const listError = ref('')
+const status = shallowRef<LiveText>(NO_TEXT)
+const error = shallowRef<LiveText>(NO_TEXT)
+const listError = shallowRef<LiveText>(NO_TEXT)
 
 function messageOf(caught: unknown): string {
   if (caught instanceof PrksApiError && caught.status >= 400 && caught.status < 500) return caught.message
@@ -39,9 +39,9 @@ function messageOf(caught: unknown): string {
 async function refresh(): Promise<void> {
   try {
     await loadImportedStyles(true)
-    listError.value = ''
+    listError.value = NO_TEXT
   } catch {
-    listError.value = t('settings.export.imported.listFailed')
+    listError.value = () => t('settings.export.imported.listFailed')
   }
 }
 
@@ -63,25 +63,25 @@ async function onFile(event: Event): Promise<void> {
   const file = input?.files?.[0]
   if (input) input.value = ''
   if (!file) return
-  status.value = ''
-  error.value = ''
+  status.value = NO_TEXT
+  error.value = NO_TEXT
   if (file.size > MAX_CSL_BYTES) {
-    error.value = t('settings.export.imported.tooLarge')
+    error.value = () => t('settings.export.imported.tooLarge')
     return
   }
   busy.value = true
   try {
     const text = await utf8Text(file)
     if (text === null) {
-      error.value = t('settings.export.imported.notUtf8')
+      error.value = () => t('settings.export.imported.notUtf8')
       return
     }
     const imported = await importStyle(text)
-    status.value = t('settings.export.imported.done', { title: imported.title })
+    status.value = () => t('settings.export.imported.done', { title: imported.title })
     await refresh()
     emit('changed', null)
   } catch (caught) {
-    error.value = messageOf(caught)
+    error.value = () => messageOf(caught)
   } finally {
     busy.value = false
   }
@@ -99,15 +99,15 @@ async function confirmDelete(title: string): Promise<boolean> {
 
 async function remove(id: string, title: string): Promise<void> {
   if (deleting.value || !(await confirmDelete(title))) return
-  status.value = ''
-  error.value = ''
+  status.value = NO_TEXT
+  error.value = NO_TEXT
   deleting.value = id
   try {
     await deleteImportedStyle(id)
   } catch (caught) {
     // Already gone is what the delete wanted.
     if (!(caught instanceof PrksApiError && caught.status === 404)) {
-      error.value = messageOf(caught)
+      error.value = () => messageOf(caught)
       deleting.value = ''
       return
     }
@@ -166,8 +166,8 @@ watch(settingsActiveCategory, (category) => {
       :aria-busy="busy ? 'true' : undefined"
       @click="choose"
     >{{ t(busy ? 'settings.export.imported.importing' : 'settings.export.imported.import') }}</PrksButton>
-    <p v-if="status" class="prks-settings-hint" role="status">{{ status }}</p>
-    <p v-if="error" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error }}</p>
-    <p v-if="listError" class="prks-settings-hint prks-inline-message--error" role="alert">{{ listError }}</p>
+    <p v-if="status()" class="prks-settings-hint" role="status">{{ status() }}</p>
+    <p v-if="error()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error() }}</p>
+    <p v-if="listError()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ listError() }}</p>
   </div>
 </template>

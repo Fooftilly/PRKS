@@ -17,6 +17,10 @@ export type { Formatters } from './format'
 
 type MessageArgs<K extends MessageKey> = [MessageParams[K]] extends [never] ? [] : [params: MessageParams[K]]
 
+/** Text resolved at render time, so a message already on screen follows a language change. */
+export type LiveText = () => string
+export const NO_TEXT: LiveText = () => ''
+
 let track: () => void = () => {}
 
 /** Registers the reactive read that each lookup performs (`./vue.ts`). */
