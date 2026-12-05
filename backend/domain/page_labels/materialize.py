@@ -8,12 +8,14 @@ that changes the row or gives the Asset new working bytes.
 :func:`run` works in passes, each on committed state:
 
 1. Read the Asset and its row. Without a row there is nothing to write.
-2. Native labels not read yet (a row added for rewritten bytes), or read
-   from other bytes than the Asset's ``ingest_sha256`` (a replacement that
-   kept the mapping), are read first.
+2. Native labels not read from the Asset's upload (a row added for
+   rewritten bytes holds none yet) are read first.
 3. Bytes whose hash and revision the row already records are current.
-4. Otherwise read the labels the working bytes hold. When they are the
-   wanted ones, only the row is marked.
+4. Otherwise read the labels the working bytes hold. The wanted ones are
+   the user's mapping. Without one they are the upload's own rules as the
+   pristine bytes hold them, not the row's copy, which
+   ``rules.from_pdf_rules`` bounds. When the bytes hold the wanted labels,
+   only the row is marked.
 5. Otherwise write a copy with the wanted labels through
    ``objects.ingest.store_pdf`` (fresh keys, hashed, linearized like every
    upload) and adopt it with ``lifecycle.replace_object``.
@@ -38,14 +40,14 @@ import logging
 import os
 import shutil
 import tempfile
-from typing import Callable, LiteralString, Optional, TypeVar
+from typing import Callable, LiteralString, Optional, Sequence, TypeVar
 
 from backend.db.database import Transaction
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import ingest, lifecycle
 from backend.domain.page_labels import rules, store
-from backend.domain.page_labels.rules import Ranges
+from backend.domain.page_labels.rules import PdfRule, Ranges
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
@@ -68,6 +70,8 @@ MAX_PASSES = 4
 
 Command = Callable[[Callable[[LibraryScope], T]], T]
 State = tuple[store.Asset, store.Labels]
+# A document's page count and its own labels as a row holds them.
+Native = tuple[int, Ranges]
 
 
 class Contended(RuntimeError):
@@ -115,43 +119,67 @@ def bytes_rewritten(scope: LibraryScope, asset_id: str) -> None:
     enqueue(scope, asset_id)
 
 
-def document_replaced(scope: LibraryScope, asset_id: str, *, keep: bool) -> None:
-    """The Asset holds another document now.
+def keeps_mapping(scope: LibraryScope, asset_id: str) -> bool:
+    """Whether the Asset has a mapping of the user's, which a replacement can keep."""
+    labels = store.read_labels(scope, asset_id)
+    return labels is not None and labels.custom is not None
 
-    Its mapping belonged to the old document's pages and is dropped unless
-    the user chose to ``keep`` it.
+
+def document_replaced(scope: LibraryScope, asset_id: str, *, kept: Optional[Native] = None) -> None:
+    """The Asset holds another document now; the caller holds its locks.
+
+    The row belonged to the old document and is dropped. With ``kept``, the
+    new document's page count and labels, the user's mapping stays: here it
+    loses the ranges the new document has no page for, so a later
+    replacement cannot bring them back.
     """
-    if not store.has_labels(scope, asset_id):
+    asset = store.read_asset(scope, asset_id)
+    labels = store.read_labels(scope, asset_id)
+    if asset is None or labels is None:
         return
-    if keep:
-        enqueue(scope, asset_id)
-    else:
+    if kept is None or labels.custom is None:
         store.drop(scope, asset_id)
+        return
+    _store_native(scope, asset, labels, *kept)
+    enqueue(scope, asset_id)
 
 
-def read_native(storage: StorageBackend, asset: store.Asset) -> tuple[int, Ranges]:
-    """``(page_count, ranges)`` of the Asset's pristine bytes."""
-    with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator)) as path:
+def read_upload(storage: StorageBackend, key: StorageKey) -> Native:
+    """``(page_count, ranges)`` of the uploaded PDF at ``key``."""
+    with readable_path(storage, key) as path:
         page_count, found = pdf_page_labels.read(path)
     return page_count, rules.from_pdf_rules(found, page_count)
 
 
-def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, native: Ranges) -> bool:
-    """Store ``native`` as read from ``seen``'s bytes; False when the Asset holds other bytes by now.
+def read_native(storage: StorageBackend, asset: store.Asset) -> Native:
+    """``(page_count, ranges)`` of the Asset's pristine bytes."""
+    return read_upload(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator))
 
-    A mapping kept across a replacement loses the ranges the new document
-    has no page for.
-    """
+
+def _store_native(scope: LibraryScope, asset: store.Asset, labels: Optional[store.Labels],
+                  page_count: int, native: Ranges) -> None:
+    store.save_native(scope, asset, page_count, native)
+    if labels is not None and labels.custom is not None:
+        store.set_custom(scope, asset, rules.within(labels.custom, page_count))
+
+
+def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, native: Ranges) -> bool:
+    """Store ``native`` as read from ``seen``'s bytes; False when the Asset holds other bytes by now."""
     asset = store.lock_asset(scope, seen)
     if asset is None or asset.ingest_sha256 != seen.ingest_sha256:
         return False
     labels = store.read_labels(scope, asset.asset_id)
     if labels is not None and labels.native_current(asset):
         return True
-    store.save_native(scope, asset, page_count, native)
-    if labels is not None and labels.custom is not None:
-        store.set_custom(scope, asset, rules.within(labels.custom, page_count))
+    _store_native(scope, asset, labels, page_count, native)
     return True
+
+
+def _upload_rules(storage: StorageBackend, asset: store.Asset) -> list[PdfRule]:
+    """The upload's own labels: what the working bytes hold while the user has set no mapping."""
+    with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator)) as path:
+        page_count, found = pdf_page_labels.read(path)
+    return rules.in_force(found, page_count)
 
 
 def _state(scope: LibraryScope, asset_id: str) -> Optional[State]:
@@ -160,10 +188,10 @@ def _state(scope: LibraryScope, asset_id: str) -> Optional[State]:
     return None if asset is None or labels is None else (asset, labels)
 
 
-def _labeled(storage: StorageBackend, path: str, wanted: Ranges) -> ingest.IngestedPdf:
+def _labeled(storage: StorageBackend, path: str, wanted: Sequence[PdfRule]) -> ingest.IngestedPdf:
     with tempfile.TemporaryDirectory(prefix="prks-page-labels-") as scratch:
         out = os.path.join(scratch, "labeled.pdf")
-        pdf_page_labels.write(path, out, rules.to_pdf_rules(wanted))
+        pdf_page_labels.write(path, out, wanted)
 
         def copy(sink: WriteSink) -> None:
             with open(out, "rb") as handle:
@@ -220,10 +248,15 @@ def _one_pass(command: Command, storage: StorageBackend, asset_id: str) -> Optio
         return None
     if labels.materialized(asset):
         return "current"
-    wanted = labels.for_pdf
+    custom = labels.custom
+    wanted = _upload_rules(storage, asset) if custom is None else rules.to_pdf_rules(rules.pdf_form(custom))
     with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)) as path:
         page_count, found = pdf_page_labels.read(path)
-        written = None if rules.held_in_pdf(found, page_count) == wanted else _labeled(storage, path, wanted)
+        if custom is None:
+            held = rules.in_force(found, page_count) == wanted
+        else:
+            held = rules.held_in_pdf(found, page_count) == rules.pdf_form(custom)
+        written = None if held else _labeled(storage, path, wanted)
     if not command(lambda scope: commit(scope, storage, state, written)):
         return None
     return "marked" if written is None else "written"

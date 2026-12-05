@@ -157,6 +157,13 @@ class NativeRuleTests(unittest.TestCase):
         self.assertEqual(rules.from_pdf_rules(many, rules.MAX_RANGES + 1), ())
         self.assertIsNone(rules.held_in_pdf(many, rules.MAX_RANGES + 1))
 
+    def test_a_files_own_rules_in_force_have_no_limit_of_a_row(self) -> None:
+        long = "x" * (rules.MAX_PREFIX_CHARS + 1)
+        many = [(index, "D", long, rules.MAX_FIRST_NUMBER + 1) for index in range(rules.MAX_RANGES + 1)]
+        self.assertEqual(rules.in_force(many, len(many)), many)
+        self.assertEqual(rules.in_force([(0, "", "Cover", 7), (1, "r", "", 0), (2, "D", "", 3), (5, "D", "", 1)], 5),
+                         [(0, "", "Cover", 1), (1, "r", "", 1), (2, "D", "", 3)])
+
 
 class PdfFileTests(unittest.TestCase):
     def test_a_read_that_does_not_finish_in_time_is_a_timeout(self) -> None:

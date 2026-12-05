@@ -87,6 +87,13 @@ def held(data: bytes) -> list[str]:
     return rules.labels(rules.from_pdf_rules(found, count), count)
 
 
+def pdf_rules(data: bytes) -> list[tuple[int, str, str, int]]:
+    """The ``/PageLabels`` rules exactly as the bytes hold them."""
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        return [(r["startpage"], r.get("style", ""), r.get("prefix", ""), r.get("firstpagenum", 1))
+                for r in doc.get_page_labels()]
+
+
 class PageLabelTestCase(MaterializeTestCase):
     def add(self, data: bytes, name: str = "book.pdf") -> str:
         return works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, name,
@@ -347,15 +354,58 @@ class WriteTests(PageLabelTestCase):
         self.assertEqual(self.write_labels(work_id), "written")
         self.assertEqual(held(self.working(work_id)), ["", "", "1", "2", "3"])
 
-    def test_labels_a_row_cannot_hold_are_rewritten_not_taken_as_current(self) -> None:
+    def test_a_custom_mapping_is_written_over_labels_a_row_cannot_hold(self) -> None:
         long = "x" * (rules.MAX_PREFIX_CHARS + 6)
         work_id = self.add(pdf(3, native((0, "D", long, 1))))
         kept = long[:rules.MAX_PREFIX_CHARS]
-        saved = self.save(work_id, None)
-        self.assertEqual(saved["ranges"], [rule(0, "decimal", kept)])
+        saved = self.save(work_id, [rule(0, "decimal", kept)])
+        self.assertEqual((saved["source"], saved["ranges"]), ("custom", [rule(0, "decimal", kept)]))
         self.assertEqual(self.write_labels(work_id), "written")
-        self.assertEqual(held(self.working(work_id)), [kept + "1", kept + "2", kept + "3"])
+        self.assertEqual(pdf_rules(self.working(work_id)), [(0, "D", kept, 1)])
         self.assertEqual(self.write_labels(work_id), "current")
+
+    def test_the_files_own_labels_stay_exact_when_a_row_cannot_hold_them(self) -> None:
+        long = "x" * (rules.MAX_PREFIX_CHARS + 1)
+        exact = [(0, "D", long, 1)]
+        work_id = self.add(pdf(3, native(*exact)))
+        upload = self.asset(work_id)["storage_locator"]
+        saved = self.save(work_id, None)
+        self.assertEqual(saved["ranges"], [rule(0, "decimal", long[:rules.MAX_PREFIX_CHARS])])
+        self.assertEqual(self.write_labels(work_id), "marked")
+        self.assertEqual(self.asset(work_id)["storage_locator"], upload)
+        # Back from a custom mapping, the bytes get the upload's rules, not the row's bounded copy.
+        self.save(work_id, [rule(1)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.save(work_id, None)
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(pdf_rules(self.working(work_id)), exact)
+
+    def test_an_annotation_edit_alone_keeps_labels_a_row_cannot_hold(self) -> None:
+        long = "x" * (rules.MAX_PREFIX_CHARS + 1)
+        exact = [(0, "D", long, 1)]
+        work_id = self.add(pdf(3, native(*exact)))
+        self.materialize(work_id, self.edited(work_id), pdf(3, native(*exact), text="rendered", highlight=True))
+        rendered = self.asset(work_id)["storage_locator"]
+        self.assertEqual(self.write_labels(work_id), "marked")
+        self.assertEqual(self.asset(work_id)["storage_locator"], rendered)
+        self.assertEqual(pdf_rules(self.working(work_id)), exact)
+        self.assertTrue(self.read_labels(work_id)["pdf_current"])
+        # A rendering that lost the labels gets the upload's rules, not the row's bounded copy.
+        self.materialize(work_id, self.edited(work_id), pdf(3, text="rendered again", highlight=True))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(pdf_rules(self.working(work_id)), exact)
+
+    def test_an_annotation_edit_alone_keeps_more_ranges_than_a_row_holds(self) -> None:
+        pages = rules.MAX_RANGES + 1
+        exact = [(page, "D" if page % 2 else "r", "", 1) for page in range(pages)]
+        work_id = self.add(pdf(pages, native(*exact)))
+        self.assertEqual(self.read_labels(work_id)["source"], "none")
+        self.materialize(work_id, self.edited(work_id), pdf(pages, native(*exact), text="rendered"))
+        self.assertEqual(self.write_labels(work_id), "marked")
+        self.assertEqual(pdf_rules(self.working(work_id)), exact)
+        self.materialize(work_id, self.edited(work_id), pdf(pages, text="rendered again"))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(pdf_rules(self.working(work_id)), exact)
 
     def test_restarts_and_one_page_labels_round_trip_through_the_bytes(self) -> None:
         mapping = [rule(0, "none", "Cover"), rule(1, "roman_upper", "", 9), rule(3),
@@ -660,6 +710,43 @@ class ReplacementTests(PageLabelTestCase):
                          ("custom", [rule(1, "roman_lower")], [rule(0, "alpha_upper")], 3, True))
         self.assertEqual(held(self.working(work_id)), ["", "i", "ii"])
 
+    def test_a_second_kept_replacement_before_the_job_does_not_bring_a_dropped_range_back(self) -> None:
+        work_id = self.add(pdf(6))
+        self.save(work_id, [rule(1, "roman_lower"), rule(4)])
+        self.write_labels(work_id)
+        self.replace(work_id, pdf(3, text="second edition"), keep_page_labels=True)
+        self.assertEqual(self.row(work_id)["custom_ranges"], [rule(1, "roman_lower")])
+        self.replace(work_id, pdf(6, native((0, "A", "", 1)), text="third edition"), keep_page_labels=True)
+        shown = self.read_labels(work_id)
+        self.assertEqual((shown["ranges"], shown["native_ranges"], shown["page_count"], shown["pdf_current"]),
+                         ([rule(1, "roman_lower")], [rule(0, "alpha_upper")], 6, False))
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(self.read_labels(work_id)["ranges"], [rule(1, "roman_lower")])
+        self.assertEqual(held(self.working(work_id)), ["", "i", "ii", "iii", "iv", "v"])
+
+    def test_a_mapping_is_not_kept_for_a_file_whose_pages_cannot_be_read(self) -> None:
+        data = pdf(6)
+        work_id = self.add(data)
+        self.save(work_id, [rule(4)])
+        self.write_labels(work_id)
+        before, claimed = self.asset(work_id), set(self.claims())
+        with self.assertRaises(PageLabelsRefused) as refused:
+            self.replace(work_id, b"%PDF-1.4\nnot really a document", keep_page_labels=True)
+        self.assertEqual(refused.exception.code, commands.UNREADABLE)
+        self.assertEqual(self.asset(work_id), before)
+        self.assertEqual(self.read_labels(work_id)["ranges"], [rule(4)])
+        self.assertEqual(len(set(self.claims()) - claimed), 1)
+
+    def test_keeping_asks_nothing_of_a_file_when_the_user_set_no_mapping(self) -> None:
+        work_id = self.add(pdf(4, native((0, "r", "", 1))))
+        self.save(work_id, None)
+        self.write_labels(work_id)
+        self.replace(work_id, b"%PDF-1.4\nnot really a document", keep_page_labels=True)
+        self.assertIsNone(self.row(work_id))
+        self.replace(work_id, pdf(3, native((0, "A", "", 1)), text="third edition"), keep_page_labels=True)
+        answer = self.read_labels(work_id)
+        self.assertEqual((answer["source"], answer["ranges"], answer["revision"], answer["pdf_current"]),
+                         ("pdf", [rule(0, "alpha_upper")], 0, True))
 
     def test_an_edit_before_the_job_starts_from_the_kept_mapping(self) -> None:
         work_id = self.add(pdf(6))

@@ -67,9 +67,6 @@ WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 _DELETE: LiteralString = (
     "DELETE FROM prks.asset_page_labels WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s"
 )
-_HAS_ROW: LiteralString = (
-    "SELECT 1 FROM prks.asset_page_labels WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s"
-)
 _TOUCH_WORK: LiteralString = (
     "UPDATE prks.works SET updated_at = now() WHERE library_id = %(library_id)s AND id = %(work_id)s"
 )
@@ -108,15 +105,6 @@ class Labels:
     revision: int
     materialized_revision: int
     materialized_sha256: Optional[str]
-
-    @property
-    def shown(self) -> Ranges:
-        return self.native if self.custom is None else self.custom
-
-    @property
-    def for_pdf(self) -> Ranges:
-        """The mapping the working bytes hold."""
-        return rules.pdf_form(self.shown)
 
     def native_current(self, asset: Asset) -> bool:
         return self.native_sha256 == asset.ingest_sha256
@@ -190,10 +178,6 @@ def set_custom(scope: LibraryScope, asset: Asset, custom: Optional[Ranges]) -> N
 
 def mark_materialized(scope: LibraryScope, asset_id: str, revision: int, sha256: str) -> None:
     scope.execute(_MARK, {"asset_id": asset_id, "revision": revision, "sha256": sha256})
-
-
-def has_labels(scope: LibraryScope, asset_id: str) -> bool:
-    return scope.execute(_HAS_ROW, {"asset_id": asset_id}).fetchone() is not None
 
 
 def drop(scope: LibraryScope, asset_id: str) -> None:

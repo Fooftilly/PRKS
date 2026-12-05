@@ -83,3 +83,12 @@ class PageLabelHttpTests(ServerApiTestCase):
         self.ok(self.send("POST", f"/api/works/{work_id}/pdf", {"file_b64": other}))
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.asset_page_labels")[0]["n"], 0)
         self.assertEqual(self.labels(work_id)["source"], "none")
+
+    def test_a_mapping_is_not_kept_for_a_file_that_is_not_a_pdf(self) -> None:
+        work_id = self.pdf_work(pdf(6))
+        self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(2)]}))
+        broken = base64.b64encode(b"%PDF-1.4\nnot really a document").decode("ascii")
+        refused = self.refused(self.send("POST", f"/api/works/{work_id}/pdf",
+                                         {"file_b64": broken, "keep_page_labels": True}), 400)
+        self.assertEqual(refused.get("code"), "PAGE_LABELS_UNREADABLE")
+        self.assertEqual(self.labels(work_id)["ranges"], [rule(2)])
