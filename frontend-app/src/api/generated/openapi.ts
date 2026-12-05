@@ -1895,6 +1895,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/page-labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The page labels a Work's PDF shows
+         * @description A label is the identifier printed on a page. It never identifies a page: navigation and annotations use the page index.
+         */
+        get: operations["getPageLabels"];
+        /**
+         * Set a Work's PDF page labels
+         * @description The labels are written into the stored PDF by a background job; ``pdf_current`` says when it has run.
+         */
+        put: operations["savePageLabels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/pdf": {
         parameters: {
             query?: never;
@@ -4107,6 +4133,110 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** @description One numbering rule: it labels its page and every later page up to the next range. */
+        PageLabelRange: {
+            /**
+             * First Number
+             * @description The number of the range's first page.
+             * @default 1
+             */
+            first_number?: number;
+            /**
+             * Page Index
+             * @description The first page of the range, by position in the file, from 0.
+             */
+            page_index: number;
+            /**
+             * Prefix
+             * @description Text before the number.
+             * @default
+             */
+            prefix?: string;
+            /**
+             * Style
+             * @description How the number is written; ``none`` leaves the prefix alone.
+             * @enum {string}
+             */
+            style: "none" | "decimal" | "roman_lower" | "roman_upper" | "alpha_lower" | "alpha_upper";
+        };
+        /** @description ``GET`` and ``PUT /api/works/{id}/page-labels``: what the Work's PDF shows as page labels. */
+        PageLabels: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Document Version
+             * @description Names one upload of the file. Send it back as ``base_document_version``.
+             */
+            document_version: string;
+            /**
+             * Native Ranges
+             * @description The labels of the uploaded file.
+             */
+            native_ranges: components["schemas"]["PageLabelRange"][];
+            /**
+             * Page Count
+             * @description Pages in the file; null when it cannot be read as a PDF.
+             */
+            page_count: number | null;
+            /**
+             * Pdf Current
+             * @description Whether the stored PDF already holds the labels it should.
+             */
+            pdf_current: boolean;
+            /**
+             * Ranges
+             * @description The mapping shown, in page order.
+             */
+            ranges: components["schemas"]["PageLabelRange"][];
+            /**
+             * Revision
+             * @description Send it back as ``base_revision``.
+             */
+            revision: number;
+            /**
+             * Source
+             * @description ``custom``: the user's mapping. ``pdf``: the labels of the uploaded file. ``none``: the file has none.
+             * @enum {string}
+             */
+            source: "custom" | "pdf" | "none";
+            /** Work Id */
+            work_id: string;
+        };
+        PageLabelsRefused: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "PAGE_LABELS_INVALID" | "PAGE_LABELS_UNREADABLE";
+            /** Error */
+            error: string;
+        };
+        PageLabelsSaveRequest: {
+            /**
+             * Base Document Version
+             * @description The ``document_version`` the mapping was read for.
+             */
+            base_document_version: string;
+            /**
+             * Base Revision
+             * @description The ``revision`` the mapping was read at.
+             */
+            base_revision: number;
+            /**
+             * Ranges
+             * @description The user's mapping; ``[]`` shows no labels, null goes back to the file's own.
+             */
+            ranges: components["schemas"]["PageLabelRange"][] | null;
+        };
+        PageLabelsStale: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "PAGE_LABELS_STALE";
+            /** Error */
+            error: string;
+        };
         /** @description One stored annotation as the viewer creates it: the canonical columns and its geometry keys. */
         PdfAnnotation: {
             /** Color */
@@ -4204,6 +4334,11 @@ export interface components {
              * @description The PDF, base64 encoded.
              */
             file_b64: string;
+            /**
+             * Keep Page Labels
+             * @description On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels.
+             */
+            keep_page_labels?: boolean;
             /**
              * Materialized Annotation Set Revision
              * @description The set revision the bytes render: they are the viewer's annotated PDF. Left out or null: the bytes replace the Work's PDF.
@@ -7402,6 +7537,11 @@ export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
+export type PageLabelRange = components['schemas']['PageLabelRange'];
+export type PageLabels = components['schemas']['PageLabels'];
+export type PageLabelsRefused = components['schemas']['PageLabelsRefused'];
+export type PageLabelsSaveRequest = components['schemas']['PageLabelsSaveRequest'];
+export type PageLabelsStale = components['schemas']['PageLabelsStale'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
 export type PdfReplaced = components['schemas']['PdfReplaced'];
@@ -13921,6 +14061,101 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    getPageLabels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mapping and its revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLabels"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no managed PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    savePageLabels: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageLabelsSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored; the new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLabels"];
+                };
+            };
+            /** @description A malformed mapping, or a file that cannot be read as a PDF. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLabelsRefused"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no managed PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not the current revision, or the PDF was replaced. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLabelsStale"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
     writeWorkPdf: {
         parameters: {
             query?: never;
@@ -13948,7 +14183,7 @@ export interface operations {
                     "application/json": components["schemas"]["PdfReplaced"] | components["schemas"]["PdfMaterialized"];
                 };
             };
-            /** @description No or invalid file_b64, or an invalid materialization revision. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description No or invalid file_b64, an invalid materialization revision, a keep_page_labels that is not a boolean, or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -34,8 +34,11 @@ from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, replace
+from backend.domain.page_labels import materialize as page_labels
+from backend.domain.page_labels.rules import UNREADABLE as LABELS_UNREADABLE, PageLabelsRefused
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.pdf.pdf_annotations import parse_annotations_json
+from backend.pdf.pdf_page_labels import PageLabelsUnreadable
 from backend.storage.objects import StorageBackend, StorageObjectError, Writer
 
 T = TypeVar("T")
@@ -53,6 +56,8 @@ def _command(db: Database, ctx: RequestContext, fn: Callable[[LibraryScope], T],
 def _raise_refused(refused: str) -> NoReturn:
     if refused == materialize.NOT_FOUND:
         raise LookupError(refused)
+    if refused == LABELS_UNREADABLE:
+        raise PageLabelsRefused("The page labels cannot be kept: this file cannot be read as a PDF.", refused)
     raise ValueError(refused)
 
 
@@ -125,12 +130,14 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
 
 
 def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                write: Writer) -> dict[str, Any]:
+                write: Writer, *, keep_page_labels: bool = False) -> dict[str, Any]:
     """Replace the Work's managed PDF with the document ``write`` produces.
 
     One command adopts the bytes under the Work and Asset locks
     (:func:`backend.domain.objects.replace.commit`), which also queues the new
-    bytes' ``text.extract`` (L-S-1).
+    bytes' ``text.extract`` (L-S-1). Raises ``PageLabelsRefused`` when
+    ``keep_page_labels`` has a mapping to keep and the document cannot be
+    read as a PDF.
     """
     refused = library_query(db, ctx, lambda scope: replace.check(scope, work_id),
                             capability=Capability.EDIT_LIBRARY)
@@ -138,11 +145,22 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
         _raise_refused(refused)
     written = ingest.store_pdf(storage, "replaced.pdf", write, context="work-pdf-overwrite")
     labels = _labels(storage, written)
-    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written))
+    new_labels = _page_labels(storage, written) if keep_page_labels else None
+    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written,
+                                                          keep_page_labels=keep_page_labels,
+                                                          new_labels=new_labels))
     if isinstance(done, str):
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)
     return replace.result(done)
+
+
+def _page_labels(storage: StorageBackend, written: ingest.IngestedPdf) -> Optional[page_labels.Native]:
+    """The upload's page count and page labels; None when it cannot be read as a PDF."""
+    try:
+        return page_labels.read_upload(storage, written.source.key)
+    except PageLabelsUnreadable:
+        return None
 
 
 def _labels(storage: StorageBackend, written: ingest.IngestedPdf) -> list[str]:

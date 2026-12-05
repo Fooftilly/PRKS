@@ -611,6 +611,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Instance and identity | `instance`, `users`, `libraries`, `library_memberships`, `devices`, `sessions`, `bootstrap_tokens`, `login_attempts`, `login_device_tokens` | New |
 | Works | `works` L, `manifestations` L, `assets` L, `manifestation_relations` L, `manifestation_identifiers` L, `work_notes` L, `sync_work_lifecycle` L, `duplicate_decisions` L, `work_imports` L | §6.4; a citation import's key, per user, answers a retry with the first import's Works; `manifestation_credit_overrides` arrives with #60 Slice K, after 0.8 |
 | Annotations | `annotations` L | `geometry jsonb`; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
+| Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
 | Research | `concepts` L, `concept_aliases` L, `concept_parents` L, `positions` L, `arguments` L, `argument_verdicts` (global seed), `argument_target_positions` L, `argument_target_arguments` L, `argument_sources` L | Concept name and alias keys share one `UNIQUE (library_id, key)` namespace through a `concept_keys` table, replacing the full Python scan |
@@ -1731,7 +1732,40 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   checks the revision it materialized, adopts the new key (below), switches
   `storage_locator` and
   `content_sha256`, and records a cleanup claim for the old key in the same
-  transaction. No object is ever modified in place.
+  transaction. No object is ever modified in place. The object a rewrite
+  replaces becomes `source_locator` while it is still the upload itself, so
+  the pristine bytes are kept.
+- **Page labels** (#446). A page label is the identifier printed on a page;
+  the page index stays the only coordinate for navigation, annotations and
+  viewer state. `asset_page_labels` holds an Asset's mapping as PDF
+  `/PageLabels` ranges and is what readers see. The labels of the uploaded
+  file are read from its pristine bytes and kept beside the user's mapping,
+  so "the PDF's own labels" is always available. Every save queues the
+  write into the working bytes; there is no opt-out. Without a mapping of the
+  user's, the working bytes hold the upload's own rules exactly: the limits
+  of a row (range count, prefix length) apply to the user's mapping and to
+  what readers see, never to a file's own labels. The `pdf.page_labels` job
+  is a rewrite: it writes the mapping into a copy of the working bytes with
+  PyMuPDF, stores it like an upload (hashed, linearized) and commits under
+  the Work and Asset locks only when the Asset still names the object it
+  read and the row still has the revision it read; otherwise it claims its
+  keys and runs again. Every committed change enqueues its own job; none is
+  coalesced into a queued one, which could finish on committed state before
+  the change commits. The row
+  records the revision and the `content_sha256` it wrote; any other writer
+  of the working bytes (an annotation materialization) changes the hash and
+  enqueues the job, which marks the row when the new bytes still hold the
+  labels and writes them when they do not. An Asset without a row gets one
+  in that writer's transaction, with the upload's labels not yet read, so
+  its new bytes are never taken to hold them unchecked. A replacement drops
+  the row unless the user chose to keep a mapping. The replacement reads the
+  new document's page count and labels before its command, and the command
+  stores them and drops the ranges the new document has no page for, so no
+  later replacement brings them back. A mapping is not kept for a file that
+  cannot be read as a PDF (`PAGE_LABELS_UNREADABLE`). A save names the
+  `document_version` it read with its revision, so a mapping read from the
+  replaced file is refused. The row travels in a backup, and a
+  restore enqueues the job for every restored Asset whose bytes lag.
 - **Adopting a new key.** Every transaction that first references a key it
   wrote earlier (ingest, rewrite, a person-portrait upload, a Processing
   upload, and any later writer of the same shape) takes the per-object lock that settle takes
@@ -2474,7 +2508,7 @@ CREATE INDEX jobs_expired ON prks.jobs (locked_until) WHERE state = 'running';
   maintenance job; failed rows are kept until dismissed.
 - **0.8 job kinds**: `text.extract`,
   `research.reindex_work`, `objects.cleanup`, `objects.sweep`,
-  `search.repair`, `derived.rebuild`, `backup.create`,
+  `search.repair`, `derived.rebuild`, `backup.create`, `pdf.page_labels` (#446),
   `pdf.materialize` (if materialization moves off the request path), `sessions.prune`, `jobs.prune`,
   `remote_images.prune` (weekly per Library while it has saved remote images). Thumbnails stay on-demand and cached
   as derived files.

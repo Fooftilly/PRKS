@@ -210,6 +210,15 @@ UPDATE prks.assets
 SET storage_locator = %(name)s, content_sha256 = %(sha256)s, byte_size = %(size)s, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
+_KEEP_PRISTINE: LiteralString = """
+UPDATE prks.assets SET source_locator = storage_locator
+WHERE library_id = %(library_id)s AND id = %(asset_id)s
+  AND source_locator IS NULL AND content_sha256 = ingest_sha256
+"""
+
+
+class WorkingObjectMoved(ValueError):
+    """The Asset no longer names the object a rewrite was made from."""
 
 
 class ObjectMissing(ValueError):
@@ -365,7 +374,7 @@ def release(scope: LibraryScope, key: StorageKey, *, hold: bool = False) -> bool
 
 
 def replace_object(scope: LibraryScope, storage: StorageBackend, asset_id: str,
-                   obj: StoredObject) -> Optional[str]:
+                   obj: StoredObject, *, made_from: Optional[str] = None) -> Optional[str]:
     """Point a managed-file Asset at the new object ``obj`` (a rewrite, §11.2).
 
     Locks the Asset's Work, then the Asset row (the Works order), adopts the new key, switches ``storage_locator``,
@@ -374,6 +383,14 @@ def replace_object(scope: LibraryScope, storage: StorageBackend, asset_id: str,
     and releases the old key, all in the caller's transaction. Returns the old key's name, or None when this
     Library has no such managed-file Asset. Checking the annotation revision
     the bytes were made from is the caller's (materialization).
+
+    The object it replaces is kept as ``source_locator`` when those are
+    still the bytes as uploaded, so a rewrite never drops the pristine
+    source.
+
+    ``made_from`` is for a server-side rewrite that read the working object
+    and wrote ``obj`` from it: it raises :class:`WorkingObjectMoved`, before
+    anything is written, when the Asset names another object by now.
     """
     if obj.key.namespace != NAMESPACE_ASSET_OBJECTS:
         raise ValueError("an Asset's bytes live in the asset-objects namespace")
@@ -383,6 +400,9 @@ def replace_object(scope: LibraryScope, storage: StorageBackend, asset_id: str,
     if row is None:
         return None
     old = str(row["storage_locator"])
+    if made_from is not None and old != made_from:
+        raise WorkingObjectMoved()
+    scope.execute(_KEEP_PRISTINE, {"asset_id": asset_id})
     adopt(scope, storage, obj)
     scope.execute(_SWITCH_ASSET_OBJECT, {"asset_id": asset_id, "name": obj.key.name,
                                          "sha256": obj.sha256, "size": obj.size})
