@@ -94,6 +94,11 @@ class LanguageWorkflowTests(unittest.TestCase):
             tabs.nth(index).click()
             self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS[:-1]), [], tabs.nth(index).inner_text())
             self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [], tabs.nth(index).inner_text())
+        self.assertIn("⟦", page.locator(".prks-workspace-split-btn__label").inner_text())
+        tabs.first.click()
+        page.locator("#prks-settings-language").select_option("en")
+        self.assertEqual(page.locator(".prks-workspace-split-btn__label").inner_text(), "Split")
+        page.evaluate("() => localStorage.setItem('prks.locale', 'en-XA')")
         page.set_viewport_size({"width": 390, "height": 844})
         self.reload(page)
         narrow = ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]

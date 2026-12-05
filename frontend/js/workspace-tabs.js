@@ -2677,6 +2677,8 @@
         const list = document.getElementById('prks-workspace-tabs');
         if (!list || list.getAttribute('data-workspace-overflow-bound') === '1') return;
         list.setAttribute('data-workspace-overflow-bound', '1');
+        // The Split label depends on workspace state, so it repaints after a language change.
+        window.prksI18n.subscribe(paintSplitControl);
         list.addEventListener(
             'wheel',
             function (e) {
