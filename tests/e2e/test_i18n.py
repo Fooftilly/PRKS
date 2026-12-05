@@ -36,6 +36,12 @@ _OVERFLOW = """(selectors) => selectors.flatMap((selector) =>
 _UNSEEN = """(selectors) => selectors.filter((selector) =>
     ![...document.querySelectorAll(selector)].some((el) => el.getClientRects().length))"""
 
+# Categories that fetch on open: measure the loaded content, not the loading line.
+_LOADED_CONTENT = {
+    "storage": "#prks-storage-objects",
+    "deployment": "#prks-deployment-summary",
+}
+
 _LAYOUT_SELECTORS = [
     "#sidebar",
     "#prks-top-ribbon",
@@ -93,6 +99,9 @@ class LanguageWorkflowTests(unittest.TestCase):
         tabs = page.locator("#prks-settings-nav .prks-settings-nav__item")
         for index in range(tabs.count()):
             tabs.nth(index).click()
+            loaded = _LOADED_CONTENT.get(tabs.nth(index).get_attribute("data-prks-settings-category"))
+            if loaded:
+                page.locator(loaded).wait_for(state="visible")
             self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS[:-1]), [], tabs.nth(index).inner_text())
             self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [], tabs.nth(index).inner_text())
         self.assertIn("⟦", page.locator(".prks-workspace-split-btn__label").inner_text())

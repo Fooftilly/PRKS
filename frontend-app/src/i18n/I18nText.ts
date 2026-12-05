@@ -1,5 +1,9 @@
 import { defineComponent, h, type PropType, type VNodeChild } from 'vue'
 import { t, type MessageKey } from './index'
+import type { MessageParams } from './generated/messages'
+
+/** Slots fill string placeholders only, so plural keys (numeric `count`) are excluded. */
+type SlotMessageKey = { [K in MessageKey]: MessageParams[K] extends { count: number } ? never : K }[MessageKey]
 
 const MARK = '\u0000'
 
@@ -11,7 +15,7 @@ const MARK = '\u0000'
 export default defineComponent({
   name: 'I18nText',
   props: {
-    keypath: { type: String as PropType<MessageKey>, required: true },
+    keypath: { type: String as PropType<SlotMessageKey>, required: true },
     tag: { type: String, default: 'span' },
   },
   setup(props, { slots }) {
