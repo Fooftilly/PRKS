@@ -24,10 +24,10 @@ describe('Recent projection', () => {
     vi.stubEnv('TZ', 'Pacific/Kiritimati')
     try {
       expect(recentOpenedSubtitle('2026-10-15 08:48:10.615')).toBe(
-        `Last opened: ${new Date(Date.UTC(2026, 9, 15, 8, 48, 10, 615)).toLocaleString()}`,
+        `Last opened: ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(Date.UTC(2026, 9, 15, 8, 48, 10, 615))}`,
       )
       expect(recentOpenedSubtitle('2026-10-15 08:48:10.615')).not.toBe(
-        `Last opened: ${new Date('2026-10-15T08:48:10.615').toLocaleString()}`,
+        `Last opened: ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-10-15T08:48:10.615'))}`,
       )
     } finally {
       vi.unstubAllEnvs()

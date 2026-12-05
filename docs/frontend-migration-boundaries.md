@@ -207,6 +207,7 @@ the globals of each family.
 
 | Family | Classic owner | Why it stays |
 | --- | --- | --- |
+| Messages and formatting | `i18n.js` (built from `frontend-app/src/i18n/runtime-entry.ts`) | One message runtime per page, `prksI18n`, loaded before every other script so classic scripts and the setup page can use it. Vue reads the same instance through `src/i18n/`; there is no second catalog or locale state. See `docs/i18n.md`. |
 | Route coordinator | `app.js`, `tab-context.js`, `navigation.js` | Owns the host and request envelope for every route feature, and the TabContext generation checks. |
 | App chrome semantics | `navigation.js`, `ui.js`, `command-palette.js`, `app.js` | Active href uses canonical origins. Disclosure keys stay `prks.nav.*Expanded`. Drawer body classes, the palette body, connectivity, and the sync-queue count stay classic. Vue calls these; it does not copy them. |
 | People, Person Group, Playlist route families | `people.js`, `people-groups.js`, `playlists.js` | They resolve the effective/offline/durable record and hand it to `prksPresentVueRoute`, then bind offline state. They paint no HTML. |

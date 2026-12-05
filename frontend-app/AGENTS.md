@@ -22,6 +22,13 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
 - `src/modal/ModalHost.vue` is the one dialog presenter (confirm, alert, prompt, unsaved), installing `window.prksModalHost`; classic dialog helpers delegate to it. It also renders the create-form `ModalDialog` shells and owns which is open, each opening's baseline and readiness (`src/modal/dialogs.ts`). A form registers its own opening, close and Escape steps with `useDialogLifecycle`; do not add per-form hooks to `ui.js`. The remaining classic shells (Settings and the master add chooser; see the dialog inventory in `docs/frontend-migration-boundaries.md`) and leave decisions stay outside it.
 - `src/palette/CommandPalette.vue` only paints `prksCommandPaletteView` and sends intents; `command-palette.js` stays the only catalog, search and dispatch owner.
 
+## Messages and formatting
+
+- User-facing text, accessible names and validation messages come from `t()` in `src/i18n`; dates, times, numbers and lists from `formatters()`. Rules, catalogs and the hard-coded string check: `docs/i18n.md`.
+- `window.prksI18n` (`frontend/js/i18n.js`, built from `src/i18n/runtime-entry.ts`) is the one message runtime. Never import i18next, add a second catalog or keep locale state elsewhere.
+- Never translate identifiers, stored values, enum values or API error codes; map them to message keys. Library content is never translated.
+- `src/i18n/untranslated-baseline.json` only shrinks. A change that adds text to a file translates it; it does not raise the count.
+
 ## Routes and workspace
 
 - `src/routing/route-model.ts` is the only hash parser and route registry; classic JS reaches it through `frontend/js/route-model.js`. Work statuses and People roles come from `src/domain/`, never from routing or a local copy.

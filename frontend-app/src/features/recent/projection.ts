@@ -1,4 +1,5 @@
 import { parseServerInstant } from '../../domain/server-time'
+import { formatters, t } from '../../i18n'
 
 /**
  * Already-effective Recent rows. Order is the coordinator's top-N by
@@ -30,7 +31,7 @@ export function acceptRecentRows(value: unknown): RecentRow[] {
 
 export function recentOpenedSubtitle(lastOpenedAt: unknown): string {
   const opened = parseServerInstant(lastOpenedAt)
-  return `Last opened: ${opened ? opened.toLocaleString() : 'Unknown'}`
+  return opened ? t('recent.lastOpened', { when: formatters().dateTime(opened) }) : t('recent.lastOpenedUnknown')
 }
 
 export function buildRecentProjection(input: {

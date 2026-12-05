@@ -150,6 +150,14 @@ if (syncReconcileBuild.status !== 0) {
   process.exit(syncReconcileBuild.status || 1);
 }
 
+const i18nBuild = spawnSync(process.execPath, [join(appRoot, "scripts/build-i18n.mjs")], {
+  cwd: appRoot,
+  stdio: "inherit",
+});
+if (i18nBuild.status !== 0) {
+  process.exit(i18nBuild.status || 1);
+}
+
 const py = resolvePython();
 const gate = spawnSync(
   py.executable,

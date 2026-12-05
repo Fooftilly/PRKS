@@ -30,7 +30,7 @@ Restore uploads the archive, verifies its structure, hashes, and schema compatib
 
 A backup reads one database snapshot and never blocks ordinary edits; objects that snapshot names are kept until the backup has copied them. During a restore the Library is in maintenance: requests to it are answered 503 `MAINTENANCE` until the replacement commits. The commit advances the Library epoch, so a client still holding the old epoch is answered 409 and must reload.
 
-The backup does not include machine-specific deployment settings (`PRKS_STORAGE`, bind host, Docker UID/GID, and similar). A backup made under Docker `/data` can be restored to `./data` or another `PRKS_STORAGE`. Browser `localStorage` (theme, force-mobile layout, open workspace tabs/split layout, and other device-only settings) is not part of the server backup.
+The backup does not include machine-specific deployment settings (`PRKS_STORAGE`, bind host, Docker UID/GID, and similar). A backup made under Docker `/data` can be restored to `./data` or another `PRKS_STORAGE`. Browser `localStorage` (theme, language, force-mobile layout, open workspace tabs/split layout, and other device-only settings) is not part of the server backup.
 
 There is no cloud backup, schedule, or encryption in this release. If you copy a `.prks-backup` off a trusted disk, use filesystem or container encryption, or wait for a later encrypted-backup feature.
 

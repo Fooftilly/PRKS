@@ -1,0 +1,96 @@
+"""Language preference and translated layout in the real browser.
+
+Lookup, fallback, plural forms and formatting are proven in Vitest
+(`frontend-app/src/i18n/`). This keeps the browser boundary: the classic
+runtime loading before the Vue bundle, the device preference surviving a
+reload, and the shell keeping its layout with the longer pseudo-locale text.
+"""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e.fixtures import seed_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium
+
+
+def load_tests(loader, standard_tests, pattern):
+    return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    _BROWSER.close()
+    _PW.stop()
+
+
+_OVERFLOW = """(selectors) => selectors.flatMap((selector) =>
+    [...document.querySelectorAll(selector)]
+        .filter((el) => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => selector + ' ' + el.scrollWidth + '>' + el.clientWidth))"""
+
+_UNSEEN = """(selectors) => selectors.filter((selector) =>
+    ![...document.querySelectorAll(selector)].some((el) => el.getClientRects().length))"""
+
+_LAYOUT_SELECTORS = [
+    "#sidebar",
+    "#prks-top-ribbon",
+    ".prks-workspace-tabs-shell",
+    "#settings-modal",
+    "#prks-settings-nav",
+    ".prks-settings-section",
+]
+
+
+class LanguageWorkflowTests(unittest.TestCase):
+    def start(self):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(collector.assert_clean)
+        return page
+
+    def reload(self, page):
+        page.reload()
+        page.wait_for_selector(".prks-folder-library")
+
+    def open_settings(self, page):
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.wait_for_selector("#prks-settings-language")
+
+    def test_language_choice_persists_on_this_device(self):
+        page = self.start()
+        self.assertEqual(page.evaluate("() => document.documentElement.lang"), "en")
+        self.open_settings(page)
+        select = page.locator("#prks-settings-language")
+        self.assertEqual(select.input_value(), "system")
+        select.select_option("en")
+        self.assertEqual(page.evaluate("() => localStorage.getItem('prks.locale')"), "en")
+        self.reload(page)
+        self.open_settings(page)
+        self.assertEqual(page.locator("#prks-settings-language").input_value(), "en")
+        page.locator("#prks-settings-language").select_option("system")
+        self.assertIsNone(page.evaluate("() => localStorage.getItem('prks.locale')"))
+
+    def test_pseudo_locale_keeps_the_shell_layout(self):
+        page = self.start()
+        page.evaluate("() => localStorage.setItem('prks.locale', 'en-XA')")
+        self.reload(page)
+        self.assertEqual(page.evaluate("() => document.documentElement.lang"), "en-XA")
+        self.open_settings(page)
+        self.assertEqual(page.locator("#prks-settings-language").input_value(), "en-XA")
+        self.assertIn("⟦", page.locator("#prks-settings-language-help").inner_text())
+        self.assertEqual(page.evaluate(_UNSEEN, _LAYOUT_SELECTORS), [])
+        self.assertEqual(page.evaluate(_OVERFLOW, _LAYOUT_SELECTORS), [])
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.reload(page)
+        narrow = ["#prks-top-ribbon", ".prks-workspace-tabs-shell"]
+        self.assertEqual(page.evaluate(_UNSEEN, narrow), [])
+        self.assertEqual(page.evaluate(_OVERFLOW, narrow), [])

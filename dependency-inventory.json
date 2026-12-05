@@ -471,6 +471,20 @@
       "notes": "P3 annotation popup position and collision only. Does not own annotation state, selection, lifecycle, persistence, or the viewer."
     },
     {
+      "name": "i18next",
+      "scope": "build",
+      "authoritative_source": "frontend-app/package.json -> dependencies.i18next",
+      "manifest": "frontend-app/package.json",
+      "lockfile": "frontend-app/package-lock.json",
+      "generated_assets": [
+        "frontend/js/i18n.js"
+      ],
+      "version_metadata": null,
+      "exact_installed_version_check": false,
+      "dependabot_monitored": true,
+      "notes": "#44 message lookup and plural engine inside the one message runtime (frontend-app/src/i18n/runtime.ts). Callers use prksI18n / src/i18n, never i18next directly."
+    },
+    {
       "name": "@atlaskit/pragmatic-drag-and-drop",
       "scope": "build",
       "authoritative_source": "frontend-app/package.json -> dependencies.@atlaskit/pragmatic-drag-and-drop",

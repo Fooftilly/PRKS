@@ -1,0 +1,92 @@
+/**
+ * Locale-aware formatting over the browser's Intl APIs. Every user-visible
+ * date, time, number and list goes through these helpers so that it follows
+ * the active formatting locale instead of the browser default.
+ */
+
+export type DateStyle = 'short' | 'medium' | 'long'
+export type TimeStyle = 'short' | 'medium'
+
+export interface Formatters {
+  readonly locale: string
+  date(value: unknown, dateStyle?: DateStyle): string
+  dateTime(value: unknown, options?: { date?: DateStyle; time?: TimeStyle }): string
+  time(value: unknown, options?: { seconds?: boolean }): string
+  number(value: number, options?: Intl.NumberFormatOptions): string
+  relativeTime(value: unknown, now?: number): string
+  list(items: readonly string[], type?: 'conjunction' | 'disjunction'): string
+  languageName(code: string): string
+}
+
+/** A Date for a Date, epoch milliseconds or an ISO string; null when it does not name a real instant. */
+export function toInstant(value: unknown): Date | null {
+  let date: Date
+  if (value instanceof Date) date = new Date(value.getTime())
+  else if (typeof value === 'number') date = new Date(value)
+  else if (typeof value === 'string' && value.trim()) date = new Date(value.trim())
+  else return null
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+const RELATIVE_UNITS: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
+  ['year', 365 * 24 * 3600],
+  ['month', 30 * 24 * 3600],
+  ['week', 7 * 24 * 3600],
+  ['day', 24 * 3600],
+  ['hour', 3600],
+  ['minute', 60],
+  ['second', 1],
+]
+
+export function createFormatters(locale: string): Formatters {
+  const cache = new Map<string, unknown>()
+  function cached<T>(key: string, make: () => T): T {
+    let value = cache.get(key) as T | undefined
+    if (value === undefined) {
+      value = make()
+      cache.set(key, value)
+    }
+    return value
+  }
+  // Not cached: a formatter keeps the time zone it was built in, and the device zone can change.
+  const dateTimeFormat = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options)
+
+  return {
+    locale,
+    date(value, dateStyle = 'medium') {
+      const date = toInstant(value)
+      return date ? dateTimeFormat({ dateStyle }).format(date) : ''
+    },
+    dateTime(value, options = {}) {
+      const date = toInstant(value)
+      return date ? dateTimeFormat({ dateStyle: options.date ?? 'medium', timeStyle: options.time ?? 'short' }).format(date) : ''
+    },
+    time(value, options = {}) {
+      const date = toInstant(value)
+      return date ? dateTimeFormat({ timeStyle: options.seconds ? 'medium' : 'short' }).format(date) : ''
+    },
+    number(value, options = {}) {
+      return cached(`n:${JSON.stringify(options)}`, () => new Intl.NumberFormat(locale, options)).format(value)
+    },
+    relativeTime(value, now = Date.now()) {
+      const date = toInstant(value)
+      if (!date) return ''
+      const seconds = Math.round((date.getTime() - now) / 1000)
+      const format = cached('rt', () => new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }))
+      for (const [unit, size] of RELATIVE_UNITS) {
+        if (Math.abs(seconds) >= size || unit === 'second') return format.format(Math.round(seconds / size), unit)
+      }
+      return ''
+    },
+    list(items, type = 'conjunction') {
+      return cached(`l:${type}`, () => new Intl.ListFormat(locale, { type })).format(items)
+    },
+    languageName(code) {
+      try {
+        return cached('dn', () => new Intl.DisplayNames([locale], { type: 'language' })).of(code) ?? code
+      } catch {
+        return code
+      }
+    },
+  }
+}
