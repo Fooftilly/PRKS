@@ -11,6 +11,7 @@ interface CatalogModule {
   scanKeyUsage(files: string[], read: (file: string) => string, known: Set<string>): { used: Set<string>; unknown: string[] }
   posixPath(path: string): string
   repeatedMembers(text: string): string[]
+  loadCatalogs(dir: string): Record<string, CatalogTree>
 }
 
 const appRoot = (globalThis as unknown as { process: { cwd(): string } }).process.cwd()
@@ -58,6 +59,16 @@ describe('message catalogs', () => {
   it('finds a member name repeated in one object', () => {
     expect(catalog.repeatedMembers('{"hello":"First","hello":"Second"}')).toEqual(['hello'])
     expect(catalog.repeatedMembers('{"a":{"x":"1"},"b":{"x":"2"},"c":["a","a"],"d":"\\"a\\""}')).toEqual([])
+  })
+
+  it('rejects a catalog file that repeats a member', () => {
+    const fs = (globalThis as unknown as { process: { getBuiltinModule(name: string): { mkdtempSync(prefix: string): string; mkdirSync(path: string): void; writeFileSync(path: string, text: string): void; rmSync(path: string, options: { recursive: boolean }): void } } }).process.getBuiltinModule('node:fs')
+    const dir = fs.mkdtempSync(`${appRoot}/node_modules/.i18n-catalog-test-`)
+    fs.mkdirSync(`${dir}/en`)
+    fs.writeFileSync(`${dir}/en/s.json`, '{"hello":"First","hello":"Second"}')
+    const problems = catalog.validateCatalogs(catalog.loadCatalogs(dir))
+    fs.rmSync(dir, { recursive: true })
+    expect(problems).toContain('en/s.json: invalid JSON (repeated member "hello")')
   })
 
   it('checks keys in calls with a space before the parenthesis', () => {
