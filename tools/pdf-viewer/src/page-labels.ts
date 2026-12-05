@@ -38,9 +38,8 @@ export function resolvePageQuery(raw: string, labels: PageLabels, total: number)
         const page = parseInt(physical[1], 10);
         return page >= 1 && page <= total ? { kind: 'page', page } : { kind: 'none' };
     }
-    const digits = /^\d+$/.test(text);
     if (!labels) {
-        if (!digits) return { kind: 'none' };
+        if (!/^\d+$/.test(text)) return { kind: 'none' };
         return { kind: 'page', page: Math.min(total, Math.max(1, parseInt(text, 10))) };
     }
     const pages = (match: (label: string) => boolean) => {
@@ -57,9 +56,5 @@ export function resolvePageQuery(raw: string, labels: PageLabels, total: number)
     }
     if (found.length === 1) return { kind: 'page', page: found[0] };
     if (found.length > 1) return { kind: 'choose', pages: found };
-    if (digits) {
-        const page = parseInt(text, 10);
-        if (page >= 1 && page <= total) return { kind: 'page', page };
-    }
     return { kind: 'none' };
 }

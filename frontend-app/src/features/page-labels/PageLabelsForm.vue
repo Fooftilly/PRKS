@@ -145,7 +145,9 @@ function numberFromHere(): void {
 }
 
 function labelThisPage(): void {
-  setRanges(labelOnePage(draftRanges(), here.value - 1, hereLabel.value, pageCount.value))
+  const draft = draftRanges()
+  const label = (pageLabels(draft, pageCount.value)[here.value - 1] ?? '').trim()
+  setRanges(labelOnePage(draft, here.value - 1, label, pageCount.value))
   const row = rows.value.find((item) => item.page === String(here.value))
   if (row) void focusRow(row.key, 'prefix')
 }

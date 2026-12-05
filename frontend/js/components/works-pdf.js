@@ -4280,7 +4280,6 @@ function prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, viewerRef) {
     };
 }
 
-/** Builds + awaits one viewer instance for a Work PDF; installs annotation persistence only in 'work' mode. */
 function prksShowPdfPageLabels(runtime) {
     const viewer = runtime && runtime.viewer;
     if (!viewer || typeof viewer.setPageLabels !== 'function') return;
@@ -4314,6 +4313,7 @@ function prksPdfPageLabelsRequest(work, runtime) {
     };
 }
 
+/** Builds + awaits one viewer instance for a Work PDF; installs annotation persistence only in 'work' mode. */
 async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, mode) {
     const generation = ctx.generation;
     const stale = function () {

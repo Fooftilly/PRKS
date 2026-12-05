@@ -171,6 +171,19 @@ describe('PageLabelsForm', () => {
     expect(preview()).toEqual(['PDF pages 1 to 3: 1 to 3', 'PDF page 4: 3a', 'PDF pages 5 to 8: 4 to 7'])
   })
 
+  it('keeps the label of this page when another range has an error', async () => {
+    await open(state({ source: 'custom', revision: 1, ranges: [{ ...BODY, page_index: 0 }] }), 2)
+    await click('page-labels-add-btn')
+    const added = [...document.querySelectorAll('[data-prks-role="page-labels-ranges"] > li')]
+      .find((item) => (item.querySelector('input') as HTMLInputElement).value !== '1')!
+    type(added.querySelector('input')!, '99')
+    await flush()
+    expect(added.querySelector('[role="alert"]')).not.toBeNull()
+    await click('page-labels-label-here-btn')
+    expect(byId<HTMLInputElement>(document.activeElement!.id).value).toBe('2')
+    expect(rangePages()).toContain('99')
+  })
+
   it('warns about duplicate labels and still saves', async () => {
     await open(state({ source: 'custom', revision: 1, ranges: [{ ...BODY, page_index: 0 }, BODY] }))
     const warning = document.querySelector('[data-prks-role="page-labels-duplicates"]')!

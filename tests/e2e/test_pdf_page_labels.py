@@ -94,7 +94,7 @@ class PdfPageLabelTests(unittest.TestCase):
 
         self._type(viewer, "2")
         self._wait_box(viewer, "2", "PDF 4 / 5")
-        # A label wins over a position; # names the position.
+        # A number is a label; # names the position.
         self._type(viewer, "#2")
         self._wait_box(viewer, "ii", "PDF 2 / 5")
 
@@ -113,6 +113,13 @@ class PdfPageLabelTests(unittest.TestCase):
         missing.wait_for(state="visible")
         self.assertIn("No page has the label “xiv”", missing.inner_text())
         self.assertEqual(box.get_attribute("aria-invalid"), "true")
+        box.press("Escape")
+        self._wait_box(viewer, "1", "PDF 5 / 5")
+
+        # No page has the label 4: the number does not go to PDF page 4.
+        self._type(viewer, "4")
+        missing.wait_for(state="visible")
+        self.assertIn("No page has the label “4”", missing.inner_text())
         box.press("Escape")
         self._wait_box(viewer, "1", "PDF 5 / 5")
 
