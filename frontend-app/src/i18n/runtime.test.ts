@@ -14,13 +14,14 @@ const CATALOGS = {
     demo: {
       greeting: 'Hello, {{name}}',
       onlyEnglish: 'Only in English',
+      label: 'Label',
       files_one: '{{count}} file',
       files_other: '{{count}} files',
       reserved: '{{ns}} {{lng}} {{replace}} {{skipInterpolation}} {{defaultValue}}',
     },
   },
   de: { demo: { greeting: 'Hallo, {{name}}', files_one: '{{count}} Datei', files_other: '{{count}} Dateien' } },
-  ar: { demo: { greeting: 'مرحبا {{name}}' } },
+  ar: { demo: { greeting: 'مرحبا {{name}}', label: 'تسمية' } },
 }
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -147,14 +148,17 @@ describe('locale preference', () => {
   })
 
   it('notifies listeners and updates the document on a change', () => {
-    document.body.innerHTML = '<p data-i18n="demo.onlyEnglish"></p><button data-i18n-attr="title:demo.onlyEnglish; aria-label:demo.onlyEnglish"></button>'
+    document.body.innerHTML = '<p data-i18n="demo.label"></p><button data-i18n-attr="title:demo.onlyEnglish; aria-label:demo.label"></button>'
     const runtime = make({ document })
     const listener = vi.fn()
     const stop = runtime.subscribe(listener)
     runtime.translateDom(document)
-    expect(document.querySelector('p')!.textContent).toBe('Only in English')
-    expect(document.querySelector('button')!.getAttribute('aria-label')).toBe('Only in English')
+    expect(document.querySelector('p')!.textContent).toBe('Label')
+    expect(document.querySelector('button')!.getAttribute('aria-label')).toBe('Label')
     runtime.setPreference('ar')
+    expect(document.querySelector('p')!.textContent).toBe('تسمية')
+    expect(document.querySelector('button')!.getAttribute('aria-label')).toBe('تسمية')
+    expect(document.querySelector('button')!.getAttribute('title')).toBe('Only in English')
     expect(listener).toHaveBeenCalledTimes(1)
     expect(document.documentElement.lang).toBe('ar')
     expect(document.documentElement.dir).toBe('rtl')
@@ -167,6 +171,7 @@ describe('locale preference', () => {
   it('formats with the browser region when it shares the message language', () => {
     expect(resolveLocale('system', ['en-GB'], LOCALES)).toEqual({ messages: 'en', formatting: 'en-GB', dir: 'ltr' })
     expect(resolveLocale('system', ['fr-FR', 'de-AT'], LOCALES)).toEqual({ messages: 'de', formatting: 'de-AT', dir: 'ltr' })
+    expect(resolveLocale('system', ['en', 'en-GB'], LOCALES).formatting).toBe('en-GB')
     expect(resolveLocale('system', ['fr-FR'], LOCALES)).toEqual({ messages: 'en', formatting: 'fr-FR', dir: 'ltr' })
     expect(resolveLocale('system', [], LOCALES)).toEqual({ messages: 'en', formatting: 'en', dir: 'ltr' })
     expect(resolveLocale('de', ['en-GB'], LOCALES).messages).toBe('de')
