@@ -357,8 +357,13 @@ export interface MessageParams {
   'createForms.person.about': never
   'createForms.person.aliases': never
   'createForms.person.aliasesPlaceholder': never
+  'createForms.person.anotherConfirm': never
+  'createForms.person.anotherMessage': { count: number; matches: string | number; name: string | number }
+  'createForms.person.anotherMore': { count: string | number }
+  'createForms.person.anotherTitle': never
   'createForms.person.birthDate': never
   'createForms.person.birthInvalid': { help: string | number }
+  'createForms.person.createFailed': never
   'createForms.person.datePlaceholder': never
   'createForms.person.deathDate': never
   'createForms.person.deathInvalid': { help: string | number }
@@ -375,6 +380,7 @@ export interface MessageParams {
   'createForms.person.saveFailed': never
   'createForms.person.saving': never
   'createForms.person.sep': never
+  'createForms.person.typeNameFirst': never
   'createForms.person.wikipedia': never
   'createForms.playlist.createFailed': never
   'createForms.playlist.createRow': { title: string | number }
@@ -388,7 +394,10 @@ export interface MessageParams {
   'createForms.playlist.searchPlaceholder': never
   'createForms.playlist.titlePlaceholder': never
   'createForms.playlist.titleRequired': never
+  'createForms.roleLink.add': never
   'createForms.roleLink.aliases': never
+  'createForms.roleLink.aliasesLabel': never
+  'createForms.roleLink.busyTitle': never
   'createForms.roleLink.credit': never
   'createForms.roleLink.creditEnable': never
   'createForms.roleLink.creditHint': never
@@ -407,10 +416,14 @@ export interface MessageParams {
   'createForms.roleLink.needsBoth': never
   'createForms.roleLink.person': never
   'createForms.roleLink.personPlaceholder': never
+  'createForms.roleLink.profileName': { name: string | number }
   'createForms.roleLink.quickCreate': { name: string | number }
   'createForms.roleLink.quickCreateName': never
   'createForms.roleLink.role': never
   'createForms.roleLink.save': never
+  'createForms.roleLink.selectFirst': never
+  'createForms.roleLink.unavailableTitle': never
+  'createForms.roleLink.updateFailed': never
   'createForms.source.change': never
   'createForms.source.changeTitle': never
   'createForms.source.drop': { sub: string | number }
@@ -469,6 +482,19 @@ export interface MessageParams {
   'createForms.title.newPlaylist': never
   'createForms.title.personTemplate': never
   'createForms.title.roleLink': never
+  'dialogs.alreadyLinked.message': { role: string | number }
+  'dialogs.alreadyLinked.title': never
+  'dialogs.confirm': never
+  'dialogs.deleteAnnotation.fallback': never
+  'dialogs.deleteAnnotation.message': never
+  'dialogs.deleteAnnotation.title': never
+  'dialogs.discard.confirm': never
+  'dialogs.discard.keep': never
+  'dialogs.discard.message': never
+  'dialogs.discard.title': never
+  'dialogs.help': never
+  'dialogs.notice': never
+  'dialogs.ok': never
   'editorRecovery.characters': { count: number }
   'editorRecovery.completeness.beingEdited': never
   'editorRecovery.completeness.complete': never
@@ -1620,6 +1646,82 @@ export interface MessageParams {
   'shell.tabs.showSplitView': never
   'shell.tabs.split': never
   'shell.tabs.splitUnavailable': never
+  'sidebar.group.counts': { counts: string | number }
+  'sidebar.group.fallback': never
+  'sidebar.group.lede': never
+  'sidebar.group.members': { count: number }
+  'sidebar.group.subgroups': { count: number }
+  'sidebar.groups.count': { count: number }
+  'sidebar.groups.hint': never
+  'sidebar.groups.lede': never
+  'sidebar.home.lede': never
+  'sidebar.library.count': { count: number }
+  'sidebar.library.hint': never
+  'sidebar.library.lede': never
+  'sidebar.library.title': never
+  'sidebar.link.allGroups': never
+  'sidebar.link.allPeople': never
+  'sidebar.link.allPlaylists': never
+  'sidebar.link.allTags': never
+  'sidebar.link.allTypes': never
+  'sidebar.link.backToPeople': never
+  'sidebar.link.browseFolders': never
+  'sidebar.link.browsePublishers': never
+  'sidebar.link.browseTags': never
+  'sidebar.link.library': never
+  'sidebar.link.peopleGroups': never
+  'sidebar.people.filterAuthors': never
+  'sidebar.people.filterEditors': never
+  'sidebar.people.filterForeword': never
+  'sidebar.people.filterTranslators': never
+  'sidebar.people.hint': never
+  'sidebar.people.lede': never
+  'sidebar.people.title': never
+  'sidebar.person.count': { count: number }
+  'sidebar.person.fallback': never
+  'sidebar.person.lede': never
+  'sidebar.playlist.count': { count: number }
+  'sidebar.playlist.fallback': never
+  'sidebar.playlist.lede': never
+  'sidebar.playlists.hint': never
+  'sidebar.playlists.lede': never
+  'sidebar.playlists.new': never
+  'sidebar.playlists.title': never
+  'sidebar.processing.count': { count: number }
+  'sidebar.processing.lede': { path: string | number }
+  'sidebar.processing.title': never
+  'sidebar.progress.hint': never
+  'sidebar.progress.lede': { status: string | number }
+  'sidebar.progress.title': { status: string | number }
+  'sidebar.publishers.lede': never
+  'sidebar.publishers.title': never
+  'sidebar.recent.count': { count: number }
+  'sidebar.recent.lede': never
+  'sidebar.recent.title': never
+  'sidebar.role.fallback': never
+  'sidebar.role.lede': { role: string | number }
+  'sidebar.search.author': { author: string | number }
+  'sidebar.search.authorPublisher': { author: string | number; publisher: string | number }
+  'sidebar.search.count': { count: number }
+  'sidebar.search.empty': never
+  'sidebar.search.publisher': { publisher: string | number }
+  'sidebar.search.query': { q: string | number }
+  'sidebar.search.queryAuthor': { author: string | number; q: string | number }
+  'sidebar.search.queryAuthorPublisher': { author: string | number; publisher: string | number; q: string | number }
+  'sidebar.search.queryPublisher': { publisher: string | number; q: string | number }
+  'sidebar.search.tag': { tag: string | number }
+  'sidebar.search.tagAuthor': { author: string | number }
+  'sidebar.search.tagPublisher': { publisher: string | number }
+  'sidebar.search.title': never
+  'sidebar.separator': never
+  'sidebar.tags.lede': never
+  'sidebar.tags.title': never
+  'sidebar.types.detailCount': { count: number }
+  'sidebar.types.detailLede': never
+  'sidebar.types.fileCount': { count: number }
+  'sidebar.types.lede': never
+  'sidebar.types.title': never
+  'sidebar.types.typeCount': { count: number }
   'tags.aliasHelp': never
   'tags.aliasTitle': never
   'tags.deleteConfirm.message': never

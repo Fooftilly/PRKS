@@ -198,10 +198,10 @@ function prksConfirmDialog(options = {}) {
  */
 function prksAlertDialog(options = {}) {
     return prksConfirmDialog({
-        title: options.title != null ? String(options.title) : 'Notice',
+        title: options.title != null ? String(options.title) : prksI18n.t('dialogs.notice'),
         message: options.message != null ? String(options.message) : '',
         messageHtml: options.messageHtml != null ? String(options.messageHtml) : '',
-        confirmLabel: options.okLabel != null ? String(options.okLabel) : 'OK',
+        confirmLabel: options.okLabel != null ? String(options.okLabel) : prksI18n.t('dialogs.ok'),
         alertOnly: true,
     }).then(() => {});
 }
@@ -247,10 +247,12 @@ function prksFlashInlineCopyButton(btn, ok = true) {
 }
 
 function prksShowDuplicateRoleLinkAlert(roleType) {
-    const rt = String(roleType || 'Linked').trim() || 'Linked';
+    const rt = String(roleType || '').trim();
     return prksAlertDialog({
-        title: 'Already linked',
-        message: `This person is already linked as ${rt}.`,
+        title: prksI18n.t('dialogs.alreadyLinked.title'),
+        message: prksI18n.t('dialogs.alreadyLinked.message', {
+            role: rt && typeof prksRoleLabel === 'function' ? prksRoleLabel(rt) : rt || prksI18n.t('common.role.linked'),
+        }),
     });
 }
 
@@ -393,21 +395,21 @@ function prksFlashButtonLabel(btn, ok = true, options = {}) {
 function prksConfirmDeletePdfAnnotation() {
     if (typeof prksConfirmDestructive === 'function') {
         return prksConfirmDestructive({
-            title: 'Delete annotation?',
-            message: 'This annotation and any comment on it will be permanently deleted.',
-            confirmLabel: 'Delete',
+            title: prksI18n.t('dialogs.deleteAnnotation.title'),
+            message: prksI18n.t('dialogs.deleteAnnotation.message'),
+            confirmLabel: prksI18n.t('common.action.delete'),
         });
     }
-    return Promise.resolve(window.confirm('Delete this annotation and any comment on it?'));
+    return Promise.resolve(window.confirm(prksI18n.t('dialogs.deleteAnnotation.fallback')));
 }
 
 function prksConfirmDestructive(options) {
     const o = options && typeof options === 'object' ? options : {};
     return prksConfirmDialog({
-        title: o.title ?? 'Confirm',
+        title: o.title ?? prksI18n.t('dialogs.confirm'),
         message: o.message ?? '',
-        confirmLabel: o.confirmLabel ?? 'Confirm',
-        cancelLabel: o.cancelLabel ?? 'Cancel',
+        confirmLabel: o.confirmLabel ?? prksI18n.t('dialogs.confirm'),
+        cancelLabel: o.cancelLabel ?? prksI18n.t('common.action.cancel'),
         danger: o.danger !== false,
     });
 }
@@ -415,10 +417,10 @@ function prksConfirmDestructive(options) {
 function prksConfirmUnsavedRouteLeave(options) {
     const o = options && typeof options === 'object' ? options : {};
     return prksConfirmDialog({
-        title: o.title ?? 'Discard unsaved changes?',
-        message: o.message ?? 'Your unsaved changes will be discarded.',
-        confirmLabel: 'Discard changes',
-        cancelLabel: 'Keep editing',
+        title: o.title ?? prksI18n.t('dialogs.discard.title'),
+        message: o.message ?? prksI18n.t('dialogs.discard.message'),
+        confirmLabel: prksI18n.t('dialogs.discard.confirm'),
+        cancelLabel: prksI18n.t('dialogs.discard.keep'),
         danger: true,
     });
 }
@@ -634,7 +636,7 @@ function prksEnsureHintPopoverEl() {
     el.id = 'prks-hint-popover';
     el.className = 'prks-hint-popover hidden';
     el.setAttribute('role', 'region');
-    el.setAttribute('aria-label', 'Help');
+    el.setAttribute('aria-label', prksI18n.t('dialogs.help'));
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '<div class="prks-hint-popover__inner"></div>';
     document.body.appendChild(el);
@@ -1125,7 +1127,7 @@ function prksSyncRoleCreditPickerEnabled(prefix) {
     }
     if (input) {
         input.disabled = !on;
-        input.placeholder = on ? 'Name on this file' : 'Uses profile name';
+        input.placeholder = on ? prksI18n.t('createForms.roleLink.credit') : prksI18n.t('createForms.roleLink.creditPlaceholder');
         if (!on) input.value = '';
     }
 }
@@ -1189,7 +1191,7 @@ function prksRefreshRoleCreditPicker(prefix, person) {
     const aliasesWrap = document.getElementById(`${prefix}-credit-aliases`);
     const canonical = prksPersonCanonicalName(person);
     if (profileEl) {
-        profileEl.textContent = canonical ? `Profile name: ${canonical}` : '';
+        profileEl.textContent = canonical ? prksI18n.t('createForms.roleLink.profileName', { name: canonical }) : '';
     }
     prksResetRoleCreditPicker(prefix);
 
@@ -1197,7 +1199,7 @@ function prksRefreshRoleCreditPicker(prefix, person) {
     if (aliasesWrap) {
         if (aliases.length) {
             aliasesWrap.hidden = false;
-            aliasesWrap.innerHTML = `<span class="prks-role-credit-picker__aliases-label">Aliases</span><div class="prks-role-credit-picker__alias-chips">${aliases
+            aliasesWrap.innerHTML = `<span class="prks-role-credit-picker__aliases-label">${escapeHtml(prksI18n.t('createForms.roleLink.aliasesLabel'))}</span><div class="prks-role-credit-picker__alias-chips">${aliases
                 .map(
                     (alias) =>
                         `<button type="button" class="prks-role-credit-picker__alias-chip" data-alias="${prksEscapeAttr(alias)}">${escapeHtml(alias)}</button>`
@@ -1335,10 +1337,10 @@ async function prksEditRoleCreditOnWork(btn) {
     const openedWork = ownerCtx && ownerCtx.getEntity ? ownerCtx.getEntity('work') : null;
     const openedOnWorkId = openedWork && openedWork.id ? String(openedWork.id) : '';
     const next = await prksPromptTextDialog({
-        title: 'Name on this file',
+        title: prksI18n.t('createForms.roleLink.credit'),
         message: hint,
         defaultValue: initial,
-        okLabel: 'Save',
+        okLabel: prksI18n.t('common.action.save'),
     });
     if (next === null) return;
     if (!prksWorkRoleIntentStill(ownerCtx, generation, workId, openedOnWorkId)) return;
@@ -1348,18 +1350,16 @@ async function prksEditRoleCreditOnWork(btn) {
     const result = await prksSaveWorkPersonRoleDurably(
         workId, personId, roleType, String(next).trim(), null);
     if (result.code === 'unavailable') {
-        await prksAlertMessage(
-            'This file\u2019s linked people cannot be changed right now. Open it once while '
-            + 'connected to PRKS so its link state is prepared.', 'Unavailable');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.unavailable'),
+            prksI18n.t('createForms.roleLink.unavailableTitle'));
     } else if (result.code === 'too-long') {
-        await prksAlertMessage('That name is too long for this file.', 'Could not save');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.tooLong'), prksI18n.t('common.dialogTitle.couldNotSave'));
     } else if (result.code === 'busy') {
-        await prksAlertMessage('This link is syncing or needs a decision. Try again shortly.',
-            'Still syncing');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.busy'), prksI18n.t('createForms.roleLink.busyTitle'));
     } else if (result.code === 'dependency-failed') {
-        await prksAlertMessage('This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.', 'Could not save');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.dependencyFailed'), prksI18n.t('common.dialogTitle.couldNotSave'));
     } else if (result.code !== 'saved') {
-        await prksAlertMessage('Could not update name on file.', 'Could not save');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.updateFailed'), prksI18n.t('common.dialogTitle.couldNotSave'));
     }
 }
 
@@ -1425,13 +1425,18 @@ async function prksConfirmCreateAnotherPerson(name, stillApplies) {
         const detail = formatPersonComboboxSubtitle(p);
         return detail ? `${personDisplayName(p)} (${detail})` : personDisplayName(p);
     });
-    if (matches.length > shown.length) shown.push(`${matches.length - shown.length} more`);
+    if (matches.length > shown.length) {
+        shown.push(prksI18n.t('createForms.person.anotherMore', { count: matches.length - shown.length }));
+    }
     return prksConfirmDialog({
-        title: 'Create another Person?',
-        message: `People already has ${matches.length === 1 ? 'a Person' : 'Persons'} named ` +
-            `"${String(name).trim()}": ${shown.join('; ')}. Create a separate Person anyway?`,
-        confirmLabel: 'Create anyway',
-        cancelLabel: 'Cancel',
+        title: prksI18n.t('createForms.person.anotherTitle'),
+        message: prksI18n.t('createForms.person.anotherMessage', {
+            count: matches.length,
+            name: String(name).trim(),
+            matches: shown.join('; '),
+        }),
+        confirmLabel: prksI18n.t('createForms.person.anotherConfirm'),
+        cancelLabel: prksI18n.t('common.action.cancel'),
         danger: false,
     });
 }
@@ -1441,8 +1446,8 @@ async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hi
     const localError = !!(options && options.localError);
     const trimmed = String(typedName || '').trim();
     if (!trimmed) {
-        if (localError) return { ok: false, message: 'Type a name in the Person field first.' };
-        await prksAlertMessage('Type a name in the Person field first.', 'Validation');
+        if (localError) return { ok: false, message: prksI18n.t('createForms.person.typeNameFirst') };
+        await prksAlertMessage(prksI18n.t('createForms.person.typeNameFirst'), prksI18n.t('common.dialogTitle.validation'));
         return;
     }
     const stillApplies = options && options.stillApplies;
@@ -1465,8 +1470,8 @@ async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hi
         });
     } catch (e) {
         console.error(e);
-        if (localError) return { ok: false, message: 'Could not create person.' };
-        await prksAlertMessage('Could not create person.', 'Error');
+        if (localError) return { ok: false, message: prksI18n.t('createForms.person.createFailed') };
+        await prksAlertMessage(prksI18n.t('createForms.person.createFailed'), prksI18n.t('common.dialogTitle.error'));
         return;
     }
     const newPerson = typeof prksPendingPersonDetail === 'function'
@@ -1523,7 +1528,7 @@ async function addRoleToWorkFromMetaEditor(workId) {
     const personId = personHidden ? String(personHidden.value || '').trim() : '';
     const roleType = roleHidden ? String(roleHidden.value || '').trim() : '';
     if (!resolvedWorkId || !personId || !roleType) {
-        await prksAlertMessage('Select a person and role first.', 'Validation');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.selectFirst'), prksI18n.t('common.dialogTitle.validation'));
         return;
     }
     const _cw = typeof prksFocusedEntity === 'function' ? prksFocusedEntity('work') : null;
@@ -1538,7 +1543,7 @@ async function addRoleToWorkFromMetaEditor(workId) {
 
     if (addBtn) {
         addBtn.disabled = true;
-        addBtn.textContent = 'Linking...';
+        addBtn.textContent = prksI18n.t('createForms.roleLink.linking');
     }
     try {
         const creditName = prksResolveRoleCreditNameForLink(
@@ -1568,26 +1573,24 @@ async function addRoleToWorkFromMetaEditor(workId) {
             resolvedWorkId, personId, roleType, String(creditName || '').trim(),
             context, workSummary);
         if (result.code === 'unavailable') {
-            await prksAlertMessage(
-                'This file\u2019s linked people cannot be changed right now. Open it once while '
-                + 'connected to PRKS so its link state is prepared.', 'Unavailable');
+            await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.unavailable'),
+                prksI18n.t('createForms.roleLink.unavailableTitle'));
             return;
         }
         if (result.code === 'too-long') {
-            await prksAlertMessage('That name is too long for this file.', 'Could not save');
+            await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.tooLong'), prksI18n.t('common.dialogTitle.couldNotSave'));
             return;
         }
         if (result.code === 'busy') {
-            await prksAlertMessage('This link is syncing or needs a decision. Try again shortly.',
-                'Still syncing');
+            await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.busy'), prksI18n.t('createForms.roleLink.busyTitle'));
             return;
         }
         if (result.code === 'dependency-failed') {
-            await prksAlertMessage('This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.', 'Could not link');
+            await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.dependencyFailed'), prksI18n.t('createForms.roleLink.failedTitle'));
             return;
         }
         if (result.code !== 'saved') {
-            await prksAlertMessage('Could not create link.', 'Could not link');
+            await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.other'), prksI18n.t('createForms.roleLink.failedTitle'));
             return;
         }
         if (prksOwnerTabIsFocused(ownerCtx)) {
@@ -1598,13 +1601,13 @@ async function addRoleToWorkFromMetaEditor(workId) {
     } catch (e) {
         console.error(e);
         await prksAlertDialog({
-            title: 'Could not link',
-            message: 'Could not create link.',
+            title: prksI18n.t('createForms.roleLink.failedTitle'),
+            message: prksI18n.t('createForms.roleLink.failure.other'),
         });
     } finally {
         if (addBtn) {
             addBtn.disabled = false;
-            addBtn.textContent = '+ Link';
+            addBtn.textContent = prksI18n.t('createForms.roleLink.add');
         }
     }
 }
@@ -1903,179 +1906,164 @@ function prksRefreshFocusedRightPanelVisibility() {
 
 function renderRouteContextSidebar(mode) {
     const ctx = (typeof prksFocusedRouteSidebar === 'function' ? prksFocusedRouteSidebar() : null) || {};
+    const t = window.prksI18n.t;
+    const esc = (s) => prksSidebarEsc(s);
+    const strong = (s) => `<strong>${prksSidebarEsc(s)}</strong>`;
     const link = (href, label) =>
-        `<p class="route-sidebar__action"><a href="${href}" class="route-sidebar__link">${label}</a></p>`;
+        `<p class="route-sidebar__action"><a href="${href}" class="route-sidebar__link">${esc(label)}</a></p>`;
+    const count = (value) => {
+        const n = value != null ? Number(value) : null;
+        return n != null && !Number.isNaN(n) ? n : null;
+    };
+    const meta = (html) => `<p class="route-sidebar__meta">${html}</p>`;
+    const lede = (html) => `<p class="route-sidebar__lede">${html}</p>`;
 
     if (mode === 'graph') {
         return '<div id="prks-graph-inspector" class="right-panel-stack research-graph__inspector" aria-live="polite"></div>';
     }
 
     if (mode === 'library') {
-        const n = ctx.folderCount != null ? Number(ctx.folderCount) : null;
-        const extra = n != null && !Number.isNaN(n) ? `<p class="route-sidebar__meta">${n} folder${n === 1 ? '' : 's'} in the library.</p>` : '';
+        const n = count(ctx.folderCount);
         return `
             <div class="route-sidebar">
-                ${prksRouteSidebarTitleRow('Folder library', 'route-new-folder', 'How to add a folder')}
-                <p class="route-sidebar__lede">Organize files into folders. Open a folder to see its works, tags, and linked people.</p>
-                ${extra}
+                ${prksRouteSidebarTitleRow(esc(t('sidebar.library.title')), 'route-new-folder', t('sidebar.library.hint'))}
+                ${lede(esc(t('sidebar.library.lede')))}
+                ${n != null ? meta(esc(t('sidebar.library.count', { count: n }))) : ''}
             </div>`;
     }
     if (mode === 'types') {
         const isDetail = !!(ctx.docTypeLabel || ctx.docType);
         if (!isDetail) {
-            const typeCount = ctx.typeCount != null ? Number(ctx.typeCount) : null;
-            const fileCount = ctx.totalFiles != null ? Number(ctx.totalFiles) : null;
-            const typeCountLine =
-                typeCount != null && !Number.isNaN(typeCount)
-                    ? `<p class="route-sidebar__meta">${typeCount} type${typeCount === 1 ? '' : 's'} in use.</p>`
-                    : '';
-            const fileCountLine =
-                fileCount != null && !Number.isNaN(fileCount)
-                    ? `<p class="route-sidebar__meta">${fileCount} file${fileCount === 1 ? '' : 's'} grouped by type.</p>`
-                    : '';
+            const typeCount = count(ctx.typeCount);
+            const fileCount = count(ctx.totalFiles);
             return `
                 <div class="route-sidebar">
-                    <h2 class="route-sidebar__title">File types</h2>
-                    <p class="route-sidebar__lede">Open any type row to list matching files.</p>
-                    ${typeCountLine}
-                    ${fileCountLine}
-                    ${link('#/folders', 'Folder library')}
-                    ${link('#/tags', 'All tags')}
+                    <h2 class="route-sidebar__title">${esc(t('sidebar.types.title'))}</h2>
+                    ${lede(esc(t('sidebar.types.lede')))}
+                    ${typeCount != null ? meta(esc(t('sidebar.types.typeCount', { count: typeCount }))) : ''}
+                    ${fileCount != null ? meta(esc(t('sidebar.types.fileCount', { count: fileCount }))) : ''}
+                    ${link('#/folders', t('sidebar.link.library'))}
+                    ${link('#/tags', t('sidebar.link.allTags'))}
                 </div>`;
         }
-        const dtLabel = prksSidebarEsc(ctx.docTypeLabel || ctx.docType || 'File type');
-        const n = ctx.workCount != null ? Number(ctx.workCount) : null;
-        const extra = n != null && !Number.isNaN(n) ? `<p class="route-sidebar__meta">${n} file${n === 1 ? '' : 's'} in this type.</p>` : '';
+        const n = count(ctx.workCount);
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${dtLabel}</h2>
-                <p class="route-sidebar__lede">Files classified as this BibTeX type.</p>
-                ${extra}
-                ${link('#/types', 'All file types')}
-                ${link('#/folders', 'Folder library')}
+                <h2 class="route-sidebar__title">${esc(ctx.docTypeLabel || ctx.docType)}</h2>
+                ${lede(esc(t('sidebar.types.detailLede')))}
+                ${n != null ? meta(esc(t('sidebar.types.detailCount', { count: n }))) : ''}
+                ${link('#/types', t('sidebar.link.allTypes'))}
+                ${link('#/folders', t('sidebar.link.library'))}
             </div>`;
     }
     if (mode === 'playlists') {
+        const plus = typeof prksIcon === 'function' ? prksIcon('plus', { size: 'sm' }) : '';
         return `
             <div class="route-sidebar">
-                ${prksRouteSidebarTitleRow('Playlists', 'route-new-playlist', 'How to create a playlist')}
-                <p class="route-sidebar__lede">Ordered collections of videos (courses, lecture series). Open a playlist to reorder items or add new videos.</p>
+                ${prksRouteSidebarTitleRow(esc(t('sidebar.playlists.title')), 'route-new-playlist', t('sidebar.playlists.hint'))}
+                ${lede(esc(t('sidebar.playlists.lede')))}
                 <p class="route-sidebar__action route-sidebar__action--block">
-                    <button type="button" class="prks-btn prks-btn--primary route-sidebar__new-playlist-btn" id="prks-create-playlist-btn">${typeof prksIcon === 'function' ? prksIcon('plus', { size: 'sm' }) : ''} New playlist</button>
+                    <button type="button" class="prks-btn prks-btn--primary route-sidebar__new-playlist-btn" id="prks-create-playlist-btn">${plus} ${esc(t('sidebar.playlists.new'))}</button>
                 </p>
             </div>`;
     }
     if (mode === 'playlist') {
-        const name = prksSidebarEsc(ctx.playlistTitle || 'Playlist');
-        const n = ctx.itemCount != null ? Number(ctx.itemCount) : null;
-        const extra = n != null && !Number.isNaN(n) ? `<p class="route-sidebar__meta">${n} item${n === 1 ? '' : 's'}.</p>` : '';
+        const n = count(ctx.itemCount);
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${name}</h2>
-                <p class="route-sidebar__lede">Edit the title, description, and videos in the playlist. Details stays a summary.</p>
-                ${extra}
-                ${link('#/playlists', 'All playlists')}
+                <h2 class="route-sidebar__title">${esc(ctx.playlistTitle || t('sidebar.playlist.fallback'))}</h2>
+                ${lede(esc(t('sidebar.playlist.lede')))}
+                ${n != null ? meta(esc(t('sidebar.playlist.count', { count: n }))) : ''}
+                ${link('#/playlists', t('sidebar.link.allPlaylists'))}
             </div>`;
     }
     if (mode === 'recent') {
-        const n = ctx.workCount != null ? Number(ctx.workCount) : null;
-        const extra = n != null && !Number.isNaN(n) ? `<p class="route-sidebar__meta">${n} file${n === 1 ? '' : 's'} with a recent open time.</p>` : '';
+        const n = count(ctx.workCount);
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">Recently opened</h2>
-                <p class="route-sidebar__lede">Sorted by last opened. Status and document-type badges match the rest of the app.</p>
-                ${extra}
-                ${link('#/folders', 'Browse all folders')}
+                <h2 class="route-sidebar__title">${esc(t('sidebar.recent.title'))}</h2>
+                ${lede(esc(t('sidebar.recent.lede')))}
+                ${n != null ? meta(esc(t('sidebar.recent.count', { count: n }))) : ''}
+                ${link('#/folders', t('sidebar.link.browseFolders'))}
             </div>`;
     }
     if (mode === 'people') {
         return `
             <div class="route-sidebar">
-                ${prksRouteSidebarTitleRow('People', 'route-new-person', 'How to add a person')}
-                <p class="route-sidebar__lede">Authors, editors, and other roles linked to your files. Open someone to edit their profile and see linked works.</p>
-                ${link('#/people/groups', 'People groups')}
-                ${link('#/people/role/Author', 'Filter: Authors')}
-                ${link('#/people/role/Editor', 'Filter: Editors')}
-                ${link('#/people/role/Translator', 'Filter: Translators')}
-                ${link('#/people/role/Foreword', 'Filter: Foreword writers')}
+                ${prksRouteSidebarTitleRow(esc(t('sidebar.people.title')), 'route-new-person', t('sidebar.people.hint'))}
+                ${lede(esc(t('sidebar.people.lede')))}
+                ${link('#/people/groups', t('sidebar.link.peopleGroups'))}
+                ${link('#/people/role/Author', t('sidebar.people.filterAuthors'))}
+                ${link('#/people/role/Editor', t('sidebar.people.filterEditors'))}
+                ${link('#/people/role/Translator', t('sidebar.people.filterTranslators'))}
+                ${link('#/people/role/Foreword', t('sidebar.people.filterForeword'))}
             </div>`;
     }
     if (mode === 'people-groups') {
-        const n = ctx.groupCount != null ? Number(ctx.groupCount) : null;
-        const extra =
-            n != null && !Number.isNaN(n)
-                ? `<p class="route-sidebar__meta">${n} group${n === 1 ? '' : 's'}.</p>`
-                : '';
+        const n = count(ctx.groupCount);
         return `
             <div class="route-sidebar">
-                ${prksRouteSidebarTitleRow('People groups', 'route-new-group', 'How to add a group')}
-                <p class="route-sidebar__lede">Hierarchical labels for people (e.g. Frankfurt School → Philosophy). Membership is many-to-many.</p>
-                ${extra}
-                ${link('#/people', 'All people')}
+                ${prksRouteSidebarTitleRow(esc(t('sidebar.link.peopleGroups')), 'route-new-group', t('sidebar.groups.hint'))}
+                ${lede(esc(t('sidebar.groups.lede')))}
+                ${n != null ? meta(esc(t('sidebar.groups.count', { count: n }))) : ''}
+                ${link('#/people', t('sidebar.link.allPeople'))}
             </div>`;
     }
     if (mode === 'people-group') {
-        const name = prksSidebarEsc(ctx.groupName || 'Group');
-        const mn = ctx.memberCount != null ? Number(ctx.memberCount) : null;
-        const sn = ctx.subgroupCount != null ? Number(ctx.subgroupCount) : null;
+        const mn = count(ctx.memberCount);
+        const sn = count(ctx.subgroupCount);
         const bits = [];
-        if (mn != null && !Number.isNaN(mn)) bits.push(`${mn} member${mn === 1 ? '' : 's'}`);
-        if (sn != null && !Number.isNaN(sn)) bits.push(`${sn} subgroup${sn === 1 ? '' : 's'}`);
-        const extra = bits.length ? `<p class="route-sidebar__meta">${bits.join(' · ')}.</p>` : '';
+        if (mn != null) bits.push(t('sidebar.group.members', { count: mn }));
+        if (sn != null) bits.push(t('sidebar.group.subgroups', { count: sn }));
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${name}</h2>
-                <p class="route-sidebar__lede">Members are in the main column; edit the group and open subgroups from the Details panel.</p>
-                ${extra}
-                ${link('#/people/groups', 'All groups')}
-                ${link('#/people', 'All people')}
+                <h2 class="route-sidebar__title">${esc(ctx.groupName || t('sidebar.group.fallback'))}</h2>
+                ${lede(esc(t('sidebar.group.lede')))}
+                ${bits.length ? meta(esc(t('sidebar.group.counts', { counts: bits.join(t('sidebar.separator')) }))) : ''}
+                ${link('#/people/groups', t('sidebar.link.allGroups'))}
+                ${link('#/people', t('sidebar.link.allPeople'))}
             </div>`;
     }
     if (mode === 'people-role') {
-        const role = prksSidebarEsc(ctx.role || 'this role');
+        const role = ctx.role
+            ? (typeof prksRoleLabel === 'function' ? prksRoleLabel(ctx.role) : ctx.role)
+            : t('sidebar.role.fallback');
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${role}</h2>
-                <p class="route-sidebar__lede">People with the <strong>${role}</strong> role on at least one file.</p>
-                ${link('#/people', 'All people')}
+                <h2 class="route-sidebar__title">${esc(role)}</h2>
+                ${lede(prksTHtml('sidebar.role.lede', { role: strong(role) }))}
+                ${link('#/people', t('sidebar.link.allPeople'))}
             </div>`;
     }
     if (mode === 'person') {
-        const name = prksSidebarEsc(ctx.personDisplayName || 'Person');
-        const wn = ctx.linkedWorks != null ? Number(ctx.linkedWorks) : null;
-        const extra =
-            wn != null && !Number.isNaN(wn)
-                ? `<p class="route-sidebar__meta">${wn} linked file${wn === 1 ? '' : 's'} (all roles).</p>`
-                : '';
+        const wn = count(ctx.linkedWorks);
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${name}</h2>
-                <p class="route-sidebar__lede">Profile and external links are in the main column. Below are files linked to this person.</p>
-                ${extra}
-                ${link('#/people', 'Back to all people')}
+                <h2 class="route-sidebar__title">${esc(ctx.personDisplayName || t('sidebar.person.fallback'))}</h2>
+                ${lede(esc(t('sidebar.person.lede')))}
+                ${wn != null ? meta(esc(t('sidebar.person.count', { count: wn }))) : ''}
+                ${link('#/people', t('sidebar.link.backToPeople'))}
             </div>`;
     }
     if (mode === 'progress') {
-        const st = prksSidebarEsc(ctx.status || '—');
+        const st = ctx.status
+            ? (typeof prksWorkStatusLabel === 'function' ? prksWorkStatusLabel(ctx.status) : ctx.status)
+            : '—';
         return `
             <div class="route-sidebar">
-                ${prksRouteSidebarTitleRow(`Progress · ${st}`, 'route-progress-filters', 'How to switch progress filters')}
-                <p class="route-sidebar__lede">Files whose status is <strong>${st}</strong>. Change status from a file’s metadata panel.</p>
-                ${link('#/folders', 'Folder library')}
+                ${prksRouteSidebarTitleRow(esc(t('sidebar.progress.title', { status: st })), 'route-progress-filters', t('sidebar.progress.hint'))}
+                ${lede(prksTHtml('sidebar.progress.lede', { status: strong(st) }))}
+                ${link('#/folders', t('sidebar.link.library'))}
             </div>`;
     }
     if (mode === 'processing-files') {
-        const n = ctx.pendingCount != null ? Number(ctx.pendingCount) : null;
-        const extra =
-            n != null && !Number.isNaN(n)
-                ? `<p class="route-sidebar__meta">${n} file${n === 1 ? '' : 's'} currently in inbox.</p>`
-                : '';
+        const n = count(ctx.pendingCount);
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">Files for Processing</h2>
-                <p class="route-sidebar__lede">Scans <code>/data/for_processing</code> recursively for PDFs. Items stay isolated from search and graph until imported.</p>
-                ${extra}
-                ${link('#/folders', 'Folder library')}
+                <h2 class="route-sidebar__title">${esc(t('sidebar.processing.title'))}</h2>
+                ${lede(prksTHtml('sidebar.processing.lede', { path: '<code>/data/for_processing</code>' }))}
+                ${n != null ? meta(esc(t('sidebar.processing.count', { count: n }))) : ''}
+                ${link('#/folders', t('sidebar.link.library'))}
             </div>`;
     }
     if (mode === 'search') {
@@ -2083,67 +2071,62 @@ function renderRouteContextSidebar(mode) {
         const tag = (ctx.tag || '').trim();
         const author = (ctx.author || '').trim();
         const publisher = (ctx.publisher || '').trim();
+        const s = { q: strong(q), tag: strong(tag), author: strong(author), publisher: strong(publisher) };
         let line = '';
         if (tag) {
-            line = `<p class="route-sidebar__lede">Files tagged <strong>${prksSidebarEsc(tag)}</strong>.</p>`;
-            if (author) {
-                line += `<p class="route-sidebar__meta">Filtered by author <strong>${prksSidebarEsc(author)}</strong>.</p>`;
-            }
-            if (publisher) {
-                line += `<p class="route-sidebar__meta">Filtered by publisher <strong>${prksSidebarEsc(publisher)}</strong>.</p>`;
-            }
+            line = lede(prksTHtml('sidebar.search.tag', { tag: s.tag }));
+            if (author) line += meta(prksTHtml('sidebar.search.tagAuthor', { author: s.author }));
+            if (publisher) line += meta(prksTHtml('sidebar.search.tagPublisher', { publisher: s.publisher }));
         } else if (q && author && publisher) {
-            line = `<p class="route-sidebar__lede">Keywords <strong>${prksSidebarEsc(q)}</strong>, author <strong>${prksSidebarEsc(author)}</strong>, and publisher <strong>${prksSidebarEsc(publisher)}</strong>.</p>`;
+            line = lede(prksTHtml('sidebar.search.queryAuthorPublisher', { q: s.q, author: s.author, publisher: s.publisher }));
         } else if (q && author) {
-            line = `<p class="route-sidebar__lede">Keywords <strong>${prksSidebarEsc(q)}</strong> and author <strong>${prksSidebarEsc(author)}</strong>.</p>`;
+            line = lede(prksTHtml('sidebar.search.queryAuthor', { q: s.q, author: s.author }));
         } else if (q && publisher) {
-            line = `<p class="route-sidebar__lede">Keywords <strong>${prksSidebarEsc(q)}</strong> and publisher <strong>${prksSidebarEsc(publisher)}</strong>.</p>`;
+            line = lede(prksTHtml('sidebar.search.queryPublisher', { q: s.q, publisher: s.publisher }));
         } else if (author && publisher) {
-            line = `<p class="route-sidebar__lede">Author <strong>${prksSidebarEsc(author)}</strong> and publisher <strong>${prksSidebarEsc(publisher)}</strong>.</p>`;
+            line = lede(prksTHtml('sidebar.search.authorPublisher', { author: s.author, publisher: s.publisher }));
         } else if (q) {
-            line = `<p class="route-sidebar__lede">Search across title, notes, abstract, free-text authors, and linked people for <strong>${prksSidebarEsc(q)}</strong>.</p>`;
+            line = lede(prksTHtml('sidebar.search.query', { q: s.q }));
         } else if (author) {
-            line = `<p class="route-sidebar__lede">Files whose authors match <strong>${prksSidebarEsc(author)}</strong> (metadata or linked people).</p>`;
+            line = lede(prksTHtml('sidebar.search.author', { author: s.author }));
         } else if (publisher) {
-            line = `<p class="route-sidebar__lede">Files whose publisher metadata matches <strong>${prksSidebarEsc(publisher)}</strong> (substring or alias groups from the Publishers page).</p>`;
+            line = lede(prksTHtml('sidebar.search.publisher', { publisher: s.publisher }));
         } else {
-            line = `<p class="route-sidebar__lede">Search results from the library search box or a tag.</p>`;
+            line = lede(esc(t('sidebar.search.empty')));
         }
-        const rc = ctx.resultCount != null ? Number(ctx.resultCount) : null;
-        const extra =
-            rc != null && !Number.isNaN(rc) ? `<p class="route-sidebar__meta">${rc} result${rc === 1 ? '' : 's'}.</p>` : '';
+        const rc = count(ctx.resultCount);
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">Search</h2>
+                <h2 class="route-sidebar__title">${esc(t('sidebar.search.title'))}</h2>
                 ${line}
-                ${extra}
-                ${link('#/tags', 'Browse all tags')}
-                ${link('#/publishers', 'Browse publishers')}
+                ${rc != null ? meta(esc(t('sidebar.search.count', { count: rc }))) : ''}
+                ${link('#/tags', t('sidebar.link.browseTags'))}
+                ${link('#/publishers', t('sidebar.link.browsePublishers'))}
             </div>`;
     }
     if (mode === 'tags') {
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">Tags</h2>
-                <p class="route-sidebar__lede">Tags in use on files or folders. Select one to list matching files.</p>
-                ${link('#/publishers', 'Browse publishers')}
-                ${link('#/folders', 'Folder library')}
+                <h2 class="route-sidebar__title">${esc(t('sidebar.tags.title'))}</h2>
+                ${lede(esc(t('sidebar.tags.lede')))}
+                ${link('#/publishers', t('sidebar.link.browsePublishers'))}
+                ${link('#/folders', t('sidebar.link.library'))}
             </div>`;
     }
     if (mode === 'publishers') {
         return `
             <div class="route-sidebar">
-                <h2 class="route-sidebar__title">Publishers</h2>
-                <p class="route-sidebar__lede">Canonical publisher names and alternate spellings. Search matches substring on each file’s publisher field, or exact labels in a group.</p>
-                ${link('#/tags', 'Browse all tags')}
-                ${link('#/folders', 'Folder library')}
+                <h2 class="route-sidebar__title">${esc(t('sidebar.publishers.title'))}</h2>
+                ${lede(esc(t('sidebar.publishers.lede')))}
+                ${link('#/tags', t('sidebar.link.browseTags'))}
+                ${link('#/folders', t('sidebar.link.library'))}
             </div>`;
     }
     return `
         <div class="route-sidebar">
             <h2 class="route-sidebar__title">PRKS</h2>
-            <p class="route-sidebar__lede">Personal Research Knowledge System — library, people, and progress in one place.</p>
-            ${link('#/folders', 'Folder library')}
+            ${lede(esc(t('sidebar.home.lede')))}
+            ${link('#/folders', t('sidebar.link.library'))}
         </div>`;
 }
 
@@ -5238,12 +5221,10 @@ async function prksRemoveWorkRoleLink(btn) {
         });
     if (result.code === 'stale') return;
     if (result.code === 'unavailable') {
-        await prksAlertMessage(
-            'This file\u2019s linked people cannot be changed right now. Open it once while '
-            + 'connected to PRKS so its link state is prepared.', 'Unavailable');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.unavailable'),
+            prksI18n.t('createForms.roleLink.unavailableTitle'));
     } else if (result.code === 'busy') {
-        await prksAlertMessage('This link is syncing or needs a decision. Try again shortly.',
-            'Still syncing');
+        await prksAlertMessage(prksI18n.t('createForms.roleLink.failure.busy'), prksI18n.t('createForms.roleLink.busyTitle'));
     } else if (result.code === 'dependency-failed') {
         await prksAlertMessage('This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.', 'Could not remove');
     } else if (result.code !== 'saved') {

@@ -428,7 +428,14 @@ var prksI18nRuntime = (function() {
 				"otherLinks": "Other links",
 				"otherLinksPlaceholder": "One URL per line, or [Title](https://...)",
 				"save": "Save Person",
-				"saving": "Saving…"
+				"saving": "Saving…",
+				"anotherTitle": "Create another Person?",
+				"anotherMessage_one": "People already has a Person named \"{{name}}\": {{matches}}. Create a separate Person anyway?",
+				"anotherMessage_other": "People already has Persons named \"{{name}}\": {{matches}}. Create a separate Person anyway?",
+				"anotherMore": "{{count}} more",
+				"anotherConfirm": "Create anyway",
+				"typeNameFirst": "Type a name in the Person field first.",
+				"createFailed": "Could not create person."
 			},
 			template: {
 				"intro": "Template uses strict JSON. Keep exact keys, string values only. Paste edited template then apply to open profile edit form.",
@@ -490,7 +497,14 @@ var prksI18nRuntime = (function() {
 					"busy": "This link is syncing or needs a decision. Try again shortly.",
 					"dependencyFailed": "This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.",
 					"other": "Could not create link."
-				}
+				},
+				"unavailableTitle": "Unavailable",
+				"busyTitle": "Still syncing",
+				"profileName": "Profile name: {{name}}",
+				"updateFailed": "Could not update name on file.",
+				"selectFirst": "Select a person and role first.",
+				"add": "+ Link",
+				"aliasesLabel": "Aliases"
 			},
 			newFile: {
 				"moreVideo": "Playlist, tags, status & notes",
@@ -605,6 +619,27 @@ var prksI18nRuntime = (function() {
 				"createRow": "Create tag \"{{name}}\"",
 				"none": "No tags selected",
 				"remove": "Remove tag {{name}}"
+			}
+		},
+		"./locales/en/dialogs.json": {
+			notice: "Notice",
+			ok: "OK",
+			confirm: "Confirm",
+			help: "Help",
+			alreadyLinked: {
+				"title": "Already linked",
+				"message": "This person is already linked as {{role}}."
+			},
+			deleteAnnotation: {
+				"title": "Delete annotation?",
+				"message": "This annotation and any comment on it will be permanently deleted.",
+				"fallback": "Delete this annotation and any comment on it?"
+			},
+			discard: {
+				"title": "Discard unsaved changes?",
+				"message": "Your unsaved changes will be discarded.",
+				"confirm": "Discard changes",
+				"keep": "Keep editing"
 			}
 		},
 		"./locales/en/editorRecovery.json": {
@@ -2047,6 +2082,128 @@ var prksI18nRuntime = (function() {
 				"paneLimit": "Pane limit",
 				"openInSplit": "Open in split view"
 			}
+		},
+		"./locales/en/sidebar.json": {
+			separator: " · ",
+			link: {
+				"library": "Folder library",
+				"allTags": "All tags",
+				"allTypes": "All file types",
+				"allPlaylists": "All playlists",
+				"browseFolders": "Browse all folders",
+				"peopleGroups": "People groups",
+				"allPeople": "All people",
+				"allGroups": "All groups",
+				"backToPeople": "Back to all people",
+				"browseTags": "Browse all tags",
+				"browsePublishers": "Browse publishers"
+			},
+			library: {
+				"title": "Folder library",
+				"hint": "How to add a folder",
+				"lede": "Organize files into folders. Open a folder to see its works, tags, and linked people.",
+				"count_one": "{{count}} folder in the library.",
+				"count_other": "{{count}} folders in the library."
+			},
+			types: {
+				"title": "File types",
+				"lede": "Open any type row to list matching files.",
+				"typeCount_one": "{{count}} type in use.",
+				"typeCount_other": "{{count}} types in use.",
+				"fileCount_one": "{{count}} file grouped by type.",
+				"fileCount_other": "{{count}} files grouped by type.",
+				"detailLede": "Files classified as this BibTeX type.",
+				"detailCount_one": "{{count}} file in this type.",
+				"detailCount_other": "{{count}} files in this type."
+			},
+			playlists: {
+				"title": "Playlists",
+				"hint": "How to create a playlist",
+				"lede": "Ordered collections of videos (courses, lecture series). Open a playlist to reorder items or add new videos.",
+				"new": "New playlist"
+			},
+			playlist: {
+				"fallback": "Playlist",
+				"lede": "Edit the title, description, and videos in the playlist. Details stays a summary.",
+				"count_one": "{{count}} item.",
+				"count_other": "{{count}} items."
+			},
+			recent: {
+				"title": "Recently opened",
+				"lede": "Sorted by last opened. Status and document-type badges match the rest of the app.",
+				"count_one": "{{count}} file with a recent open time.",
+				"count_other": "{{count}} files with a recent open time."
+			},
+			people: {
+				"title": "People",
+				"hint": "How to add a person",
+				"lede": "Authors, editors, and other roles linked to your files. Open someone to edit their profile and see linked works.",
+				"filterAuthors": "Filter: Authors",
+				"filterEditors": "Filter: Editors",
+				"filterTranslators": "Filter: Translators",
+				"filterForeword": "Filter: Foreword writers"
+			},
+			groups: {
+				"hint": "How to add a group",
+				"lede": "Hierarchical labels for people (e.g. Frankfurt School → Philosophy). Membership is many-to-many.",
+				"count_one": "{{count}} group.",
+				"count_other": "{{count}} groups."
+			},
+			group: {
+				"fallback": "Group",
+				"lede": "Members are in the main column; edit the group and open subgroups from the Details panel.",
+				"members_one": "{{count}} member",
+				"members_other": "{{count}} members",
+				"subgroups_one": "{{count}} subgroup",
+				"subgroups_other": "{{count}} subgroups",
+				"counts": "{{counts}}."
+			},
+			role: {
+				"fallback": "this role",
+				"lede": "People with the {{role}} role on at least one file."
+			},
+			person: {
+				"fallback": "Person",
+				"lede": "Profile and external links are in the main column. Below are files linked to this person.",
+				"count_one": "{{count}} linked file (all roles).",
+				"count_other": "{{count}} linked files (all roles)."
+			},
+			progress: {
+				"title": "Progress · {{status}}",
+				"hint": "How to switch progress filters",
+				"lede": "Files whose status is {{status}}. Change status from a file’s metadata panel."
+			},
+			processing: {
+				"title": "Files for Processing",
+				"lede": "Scans {{path}} recursively for PDFs. Items stay isolated from search and graph until imported.",
+				"count_one": "{{count}} file currently in inbox.",
+				"count_other": "{{count}} files currently in inbox."
+			},
+			search: {
+				"title": "Search",
+				"tag": "Files tagged {{tag}}.",
+				"tagAuthor": "Filtered by author {{author}}.",
+				"tagPublisher": "Filtered by publisher {{publisher}}.",
+				"queryAuthorPublisher": "Keywords {{q}}, author {{author}}, and publisher {{publisher}}.",
+				"queryAuthor": "Keywords {{q}} and author {{author}}.",
+				"queryPublisher": "Keywords {{q}} and publisher {{publisher}}.",
+				"authorPublisher": "Author {{author}} and publisher {{publisher}}.",
+				"query": "Search across title, notes, abstract, free-text authors, and linked people for {{q}}.",
+				"author": "Files whose authors match {{author}} (metadata or linked people).",
+				"publisher": "Files whose publisher metadata matches {{publisher}} (substring or alias groups from the Publishers page).",
+				"empty": "Search results from the library search box or a tag.",
+				"count_one": "{{count}} result.",
+				"count_other": "{{count}} results."
+			},
+			tags: {
+				"title": "Tags",
+				"lede": "Tags in use on files or folders. Select one to list matching files."
+			},
+			publishers: {
+				"title": "Publishers",
+				"lede": "Canonical publisher names and alternate spellings. Search matches substring on each file’s publisher field, or exact labels in a group."
+			},
+			home: { "lede": "Personal Research Knowledge System — library, people, and progress in one place." }
 		},
 		"./locales/en/tags.json": {
 			title: "All tags",

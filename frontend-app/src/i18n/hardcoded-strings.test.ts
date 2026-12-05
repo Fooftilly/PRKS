@@ -62,6 +62,7 @@ el.textContent = 'none';
 // i18n-exempt: sample input
 el.placeholder = 'e.g. 2026';
 function label(kind) { return kind === 'pdf' ? 'Document' : 'video'; }
+function card(n) { return \`<div class="card">\${n}</div><p class="x">Empty card</p>\`; }
 `
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Saved',
@@ -72,6 +73,7 @@ function label(kind) { return kind === 'pdf' ? 'Document' : 'video'; }
       'Could not save.',
       'Light',
       'Document',
+      'Empty card',
     ])
   })
 

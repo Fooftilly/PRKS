@@ -455,10 +455,11 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         confirm = ui.split("function prksConfirmUnsavedRouteLeave(options)", 1)[1].split(
             "const PRKS_STANDALONE_PAGE_MODAL_CLOSERS", 1
         )[0]
-        self.assertIn("cancelLabel: 'Keep editing'", confirm)
-        self.assertIn("confirmLabel: 'Discard changes'", confirm)
+        confirm = with_english(confirm)
+        self.assertIn("cancelLabel: prksI18n.t('Keep editing')", confirm)
+        self.assertIn("confirmLabel: prksI18n.t('Discard changes')", confirm)
         self.assertNotIn("window.confirm", confirm)
-        person = _read(os.path.join(_FRONTEND, "js", "components", "people.js"))
+        person = with_english(_read(os.path.join(_FRONTEND, "js", "components", "people.js")))
         self.assertIn("function prksAssessPersonProfileLeave", person)
         self.assertIn("prksPersonProfileDraftIsDirty(ctx, person)", person)
         self.assertIn("id: 'person-profile'", person)

@@ -75,7 +75,14 @@
     "otherLinks": "Other links",
     "otherLinksPlaceholder": "One URL per line, or [Title](https://...)",
     "save": "Save Person",
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "anotherTitle": "Create another Person?",
+    "anotherMessage_one": "People already has a Person named \"{{name}}\": {{matches}}. Create a separate Person anyway?",
+    "anotherMessage_other": "People already has Persons named \"{{name}}\": {{matches}}. Create a separate Person anyway?",
+    "anotherMore": "{{count}} more",
+    "anotherConfirm": "Create anyway",
+    "typeNameFirst": "Type a name in the Person field first.",
+    "createFailed": "Could not create person."
   },
   "template": {
     "intro": "Template uses strict JSON. Keep exact keys, string values only. Paste edited template then apply to open profile edit form.",
@@ -137,7 +144,14 @@
       "busy": "This link is syncing or needs a decision. Try again shortly.",
       "dependencyFailed": "This person could not be created on PRKS, so they cannot be linked to a file. Discard that creation in Sync Diagnostics and add them again.",
       "other": "Could not create link."
-    }
+    },
+    "unavailableTitle": "Unavailable",
+    "busyTitle": "Still syncing",
+    "profileName": "Profile name: {{name}}",
+    "updateFailed": "Could not update name on file.",
+    "selectFirst": "Select a person and role first.",
+    "add": "+ Link",
+    "aliasesLabel": "Aliases"
   },
   "newFile": {
     "moreVideo": "Playlist, tags, status & notes",

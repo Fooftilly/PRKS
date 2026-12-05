@@ -95,6 +95,7 @@ const USER_OBJECT_KEYS = new Set([
   'actionLabel',
 ])
 const DIALOG_CALL = /^(alert|confirm|prompt|prks\w*(Alert|Confirm|Prompt|Announce)\w*)$/
+const MARKUP = /<\/?[a-z][a-z0-9-]*[\s>/]/i
 const HTML_ATTRIBUTE = /\b(title|aria-label|aria-description|placeholder|alt)\s*=\s*"([^"]*)"/g
 
 function kebab(name) {
@@ -153,9 +154,10 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
   function report(node, pieceText, html) {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + lineOffset
     if (exemptAt(fullText, line)) return
-    const pieces = html ? htmlTextPieces(pieceText) : pieceText.split('\0')
+    const markup = html || MARKUP.test(pieceText)
+    const pieces = markup ? htmlTextPieces(pieceText) : pieceText.split('\0')
     for (const piece of pieces) {
-      if (isUserText(piece, { prose: html })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
+      if (isUserText(piece, { prose: markup })) findings.push({ line: line + 1, text: piece.replace(/\s+/g, ' ').trim() })
     }
   }
   function visit(node) {

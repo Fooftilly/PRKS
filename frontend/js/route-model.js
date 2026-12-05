@@ -1,5 +1,42 @@
 var prksRouteModel = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+	function i18nRuntime() {
+		const runtime = globalThis.prksI18n;
+		if (!runtime) throw new Error("PRKS i18n: /js/i18n.js did not load before this module");
+		return runtime;
+	}
+	/** The message for `key` in the active locale, English when that locale lacks it. */
+	function t(key, ...args) {
+		return i18nRuntime().t(key, args[0]);
+	}
+	// src/domain/labels.ts
+	var WORK_STATUS_KEYS = {
+		"Not Started": "common.workStatus.notStarted",
+		Planned: "common.workStatus.planned",
+		"In Progress": "common.workStatus.inProgress",
+		Completed: "common.workStatus.completed",
+		Paused: "common.workStatus.paused"
+	};
+	/** The display label of a stored Work status. The stored value never changes with the language. */
+	function workStatusLabel(status) {
+		return t(WORK_STATUS_KEYS[status]);
+	}
+	var ROLE_KEYS = {
+		Author: "common.role.author",
+		Editor: "common.role.editor",
+		Reviewer: "common.role.reviewer",
+		Mentioned: "common.role.mentioned",
+		Translator: "common.role.translator",
+		Introduction: "common.role.introduction",
+		Foreword: "common.role.foreword",
+		Afterword: "common.role.afterword",
+		Linked: "common.role.linked"
+	};
+	/** The display label of a stored role type. An unknown stored value shows as stored. */
+	function roleLabel(role) {
+		const key = Object.hasOwn(ROLE_KEYS, role) ? ROLE_KEYS[role] : void 0;
+		return key ? t(key) : role;
+	}
 	// src/domain/people-roles.ts
 	/**
 	* The People/Processing bibliographic role subset. Intentionally excludes
@@ -38,15 +75,6 @@ var prksRouteModel = (function(exports) {
 	];
 	function isWorkStatus(value) {
 		return WORK_STATUSES.indexOf(value) >= 0;
-	}
-	function i18nRuntime() {
-		const runtime = globalThis.prksI18n;
-		if (!runtime) throw new Error("PRKS i18n: /js/i18n.js did not load before this module");
-		return runtime;
-	}
-	/** The message for `key` in the active locale, English when that locale lacks it. */
-	function t(key, ...args) {
-		return i18nRuntime().t(key, args[0]);
 	}
 	// src/routing/route-model.ts
 	/**
@@ -521,6 +549,8 @@ var prksRouteModel = (function(exports) {
 	exports.parseGraphFocus = parseGraphFocus;
 	exports.parseRoute = parseRoute;
 	exports.progressCanonicalHash = progressCanonicalHash;
+	exports.roleLabel = roleLabel;
+	exports.workStatusLabel = workStatusLabel;
 	return exports;
 })({});
 if (typeof module === "object" && module != null && module.exports) module.exports = prksRouteModel;
