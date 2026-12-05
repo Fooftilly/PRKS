@@ -70,6 +70,9 @@ export interface MessageParams {
   'common.action.delete': never
   'common.action.done': never
   'common.action.edit': never
+  'common.action.import': never
+  'common.action.loadMore': never
+  'common.action.refresh': never
   'common.action.remove': never
   'common.action.save': never
   'common.clearSearch': never
@@ -113,6 +116,8 @@ export interface MessageParams {
   'common.status.editing': never
   'common.status.loading': never
   'common.status.saving': never
+  'common.status.uploading': never
+  'common.status.working': never
   'common.unnamed': never
   'common.unnamedPerson': never
   'common.workStatus.completed': never
@@ -556,6 +561,80 @@ export interface MessageParams {
   'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
   'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
+  'processing.card.author': never
+  'processing.card.folder': never
+  'processing.card.hidePreview': never
+  'processing.card.meta': { date: string | number; size: string | number }
+  'processing.card.noFolder': never
+  'processing.card.notSet': never
+  'processing.card.preview': never
+  'processing.card.previewFailed': never
+  'processing.card.previewOf': { file: string | number }
+  'processing.card.saveDraft': never
+  'processing.card.saved': never
+  'processing.card.saving': never
+  'processing.card.select': { file: string | number }
+  'processing.card.titlePlaceholder': never
+  'processing.card.type': never
+  'processing.card.unknownFolder': never
+  'processing.card.unsaved': never
+  'processing.card.viewerMissing': never
+  'processing.citation.aWork': never
+  'processing.citation.choose': never
+  'processing.citation.chooseAll': never
+  'processing.citation.discard': never
+  'processing.citation.duplicate': { identifier: string | number; work: string | number }
+  'processing.citation.entriesIn': { file: string | number }
+  'processing.citation.failureEntry': { line: string | number; message: string | number; number: string | number }
+  'processing.citation.failureEntryKey': { key: string | number; line: string | number; message: string | number; number: string | number }
+  'processing.citation.failureLine': { line: string | number; message: string | number }
+  'processing.citation.help': never
+  'processing.citation.import': { count: number }
+  'processing.citation.imported': { work: string | number }
+  'processing.citation.importing': never
+  'processing.citation.needsConnection': never
+  'processing.citation.noEntries': { file: string | number }
+  'processing.citation.notImported': { fields: string | number }
+  'processing.citation.notUtf8': { file: string | number }
+  'processing.citation.nowInLibrary': { work: string | number }
+  'processing.citation.pickerLabel': never
+  'processing.citation.reading': never
+  'processing.citation.refused': never
+  'processing.citation.retry': never
+  'processing.citation.sameAsEntry': { number: string | number }
+  'processing.citation.sameIdentifierWork': never
+  'processing.citation.summary': { count: number; file: string | number }
+  'processing.citation.summaryFailed': { count: number; failed: string | number; file: string | number }
+  'processing.citation.title': never
+  'processing.citation.unconfirmed': never
+  'processing.queue.aWork': never
+  'processing.queue.added': never
+  'processing.queue.alreadyQueued': never
+  'processing.queue.andMore': never
+  'processing.queue.drop': never
+  'processing.queue.empty': never
+  'processing.queue.importFailed': never
+  'processing.queue.importSelected': { count: string | number }
+  'processing.queue.imported': { work: string | number }
+  'processing.queue.leaveMessage': never
+  'processing.queue.leaveTitle': never
+  'processing.queue.loadFailed': never
+  'processing.queue.mergeInto': { work: string | number }
+  'processing.queue.mergeIntoButton': never
+  'processing.queue.onlyPdf': never
+  'processing.queue.pickerLabel': never
+  'processing.queue.removeFailed': never
+  'processing.queue.sameFileAs': never
+  'processing.queue.saveFailed': never
+  'processing.queue.selectAll': never
+  'processing.queue.theWork': never
+  'processing.queue.thisWork': never
+  'processing.queue.title': never
+  'processing.queue.unsavedSelected': never
+  'processing.queue.untitledFolder': never
+  'processing.queue.upload': never
+  'processing.queue.uploadFailed': never
+  'processing.queue.uploadingFile': { file: string | number }
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never
   'settings.backup.choose': never

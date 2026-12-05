@@ -1,6 +1,6 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 1988,
+  "total": 1908,
   "files": {
     "frontend-app/src/api/deployment-settings.ts": 1,
     "frontend-app/src/api/storage-status.ts": 1,
@@ -45,11 +45,6 @@
     "frontend-app/src/features/positions/PositionRow.vue": 1,
     "frontend-app/src/features/positions/PositionsIndexRoute.vue": 10,
     "frontend-app/src/features/positions/intents.ts": 3,
-    "frontend-app/src/features/processing-queue/CitationImport.vue": 22,
-    "frontend-app/src/features/processing-queue/ProcessingQueueCard.vue": 29,
-    "frontend-app/src/features/processing-queue/ProcessingQueueRoute.vue": 23,
-    "frontend-app/src/features/processing-queue/queue.ts": 3,
-    "frontend-app/src/features/processing-queue/session.ts": 3,
     "frontend-app/src/features/progress/ProgressView.vue": 1,
     "frontend-app/src/features/progress/rows.ts": 2,
     "frontend-app/src/features/progress/status.ts": 1,

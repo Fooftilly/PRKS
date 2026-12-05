@@ -22,7 +22,10 @@
     "done": "Done",
     "edit": "Edit",
     "delete": "Delete",
-    "save": "Save"
+    "save": "Save",
+    "import": "Import",
+    "refresh": "Refresh",
+    "loadMore": "Load more"
   },
   "status": {
     "loading": "Loading…",
@@ -33,7 +36,9 @@
     "creating": "Creating…",
     "deleting": "Deleting…",
     "adding": "Adding…",
-    "choosing": "Choosing…"
+    "choosing": "Choosing…",
+    "working": "Working…",
+    "uploading": "Uploading…"
   },
   "dialogTitle": {
     "error": "Error",
