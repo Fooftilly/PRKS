@@ -169,6 +169,8 @@ export function scanScript(text, { fileName = 'x.ts', lineOffset = 0, fullText =
       } else if (name === 'createTextNode' || DIALOG_CALL.test(name)) {
         for (const arg of node.arguments) for (const piece of literalPieces(arg)) report(piece.node, piece.text, false)
       }
+    } else if (ts.isReturnStatement(node) && node.expression) {
+      for (const piece of literalPieces(node.expression)) report(piece.node, piece.text, false)
     } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && USER_OBJECT_KEYS.has(node.name.text)) {
       for (const piece of literalPieces(node.initializer)) report(piece.node, piece.text, false)
     }

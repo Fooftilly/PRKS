@@ -60,6 +60,7 @@ el.textContent = prksI18n.t('a.b');
 el.textContent = 'none';
 // i18n-exempt: sample input
 el.placeholder = 'e.g. 2026';
+function label(kind) { return kind === 'pdf' ? 'Document' : 'video'; }
 `
     expect(texts(scanner.scanScript(js, { fileName: 'x.js' }))).toEqual([
       'Saved',
@@ -69,6 +70,7 @@ el.placeholder = 'e.g. 2026';
       'items',
       'Could not save.',
       'Light',
+      'Document',
     ])
   })
 
