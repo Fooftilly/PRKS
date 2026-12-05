@@ -36,6 +36,7 @@ from tests.interaction_evidence import EXPECTED, FAILED, INVALID, PASSED, UNSUPP
 MODULES = (
     "tests.pg.test_work_delete_contract",
     "tests.pg.test_work_interactions",
+    "tests.pg.test_restore_equivalence_contract",
     "tests.pg.test_work_pdf_replace_contract",
 )
 VERIFIED, UNVERIFIED, NOT_COVERED, MISSING = "verified", "unverified", "not covered", "missing"
