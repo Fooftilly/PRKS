@@ -2504,7 +2504,7 @@ function prksReconcileSavedPrivateNote(family, ctx, settledSession, id, content)
     if (shown != null && shown !== saved) return;
     live.dirty = false;
     /* A field bound on the unsaved text said it was drafting (#1583); the save it waited for holds it now. */
-    if (live.statusEl && live.statusEl.textContent === 'Drafting…') prksPrivateNotesShowSaved(live);
+    if (live.statusEl && live.statusEl.textContent === prksI18n.t('notes.reminders.drafting')) prksPrivateNotesShowSaved(live);
     /* The row may have been refused while this field was drafting (#1582). */
     void prksCheckPrivateNotesRefused(live).catch(function () {});
 }
@@ -2934,7 +2934,7 @@ function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text, dueKey) {
  */
 const PRKS_PRIVATE_RECOVERY_KIND = 'work-private-note';
 const PRKS_FOLDER_PRIVATE_RECOVERY_KIND = 'folder-private-note';
-const PRKS_PRIVATE_NOTES_RESTORED_STATUS = 'Restored unsaved changes';
+const PRKS_PRIVATE_NOTES_RESTORED_STATUS = () => prksI18n.t('notes.reminders.restored');
 /* Per family: the sessions that left their pane's slot still holding a lineage, and the adapter. */
 const prksPrivateRecoveryState = {
     work: { sessions: new Set(), adapter: null },
@@ -3245,11 +3245,11 @@ function prksPrivateRecoveryInstall(family, api, ctx, id, writer, restore, base)
 /* Paints restored text into the pane's field, says so, and sends it through the ordinary save. */
 function prksPrivateNotesShowRestored(family, ctx, id, session) {
     const editor = prksPrivateNotesRecoveryTarget(family, ctx, id);
-    session.statusText = PRKS_PRIVATE_NOTES_RESTORED_STATUS;
+    session.statusText = PRKS_PRIVATE_NOTES_RESTORED_STATUS();
     if (editor) {
         editor.textarea.value = session.draftText;
         editor.dirty = true;
-        prksPrivateNotesSetStatus(editor, PRKS_PRIVATE_NOTES_RESTORED_STATUS);
+        prksPrivateNotesSetStatus(editor, PRKS_PRIVATE_NOTES_RESTORED_STATUS());
         ctx.clearTimer(editor.timerKey);
         prksPrivateNotesArmSave(editor);
         return;
@@ -3729,7 +3729,7 @@ function prksEnqueuePrivateNoteSave(family, editor) {
     session.retired = false;
     session.updatedAt = Date.now();
     /* A retry behind another pane's row keeps saying it waits, not "Saving…" each time. */
-    if (!session.foreignWaits) prksPrivateNotesSetStatus(editor, 'Saving…');
+    if (!session.foreignWaits) prksPrivateNotesSetStatus(editor, prksI18n.t('common.status.saving'));
     /* The queue never holds a body newer than recovery storage. */
     const beforeSave = prksPrivateNoteRecoveryHook(family, 'beforeSave');
     if (beforeSave) beforeSave(session);
@@ -3800,7 +3800,7 @@ function prksEnqueuePrivateNoteSave(family, editor) {
             const liveEditor = editor.ctx.getResource ? editor.ctx.getResource('privateNotesEditor') : null;
             if (liveEditor !== editor) return;
             if (hasNewerDraft) {
-                prksPrivateNotesSetStatus(editor, 'Drafting…');
+                prksPrivateNotesSetStatus(editor, prksI18n.t('notes.reminders.drafting'));
                 return;
             }
             if (!ok) {
@@ -3824,7 +3824,7 @@ function prksEnqueuePrivateNoteSave(family, editor) {
             session.updatedAt = Date.now();
             if (settled) settled(editor.ctx, entityId, session, { code: 'failed' }, savedGeneration, content);
             if (prksPrivateNotesOwnerCurrent(editor)) {
-                prksPrivateNotesSetStatus(editor, hasNewerDraft ? 'Drafting…' : 'Could not save');
+                prksPrivateNotesSetStatus(editor, prksI18n.t(hasNewerDraft ? 'notes.reminders.drafting' : 'notes.reminders.failed'));
             }
         });
     return promise;
@@ -3832,12 +3832,12 @@ function prksEnqueuePrivateNoteSave(family, editor) {
 
 /* "Saved" is quiet: it goes after a moment. */
 function prksPrivateNotesShowSaved(editor) {
-    prksPrivateNotesSetStatus(editor, 'Saved');
+    prksPrivateNotesSetStatus(editor, prksI18n.t('notes.reminders.saved'));
     const timer = window.setTimeout(function () {
         if (editor.ctx && editor.ctx.timers && editor.ctx.timers.get('privateNotesStatus') === timer) {
             editor.ctx.clearTimer('privateNotesStatus');
         }
-        if (editor.statusEl && editor.statusEl.textContent === 'Saved') editor.statusEl.textContent = '';
+        if (editor.statusEl && editor.statusEl.textContent === prksI18n.t('notes.reminders.saved')) editor.statusEl.textContent = '';
     }, 1800);
     editor.ctx.setTimer('privateNotesStatus', timer);
 }
@@ -3918,7 +3918,7 @@ function prksPrivateNotesNoteEdit(editor) {
         if (edit) edit(ctx, liveSession);
     }
     editor.dirty = true;
-    prksPrivateNotesSetStatus(editor, 'Drafting…');
+    prksPrivateNotesSetStatus(editor, prksI18n.t('notes.reminders.drafting'));
     prksPrivateNotesArmSave(editor);
 }
 
@@ -4012,7 +4012,7 @@ function prksBindPrivateNotesField(entityType, entityId, ownerCtx) {
     if (editor.dirty && session && !session.retired && session.state === 'drafting') {
         /* The old field's debounce or busy retry went with it (#1583): this
          * field arms the ordinary save for the edit no save holds yet. */
-        prksPrivateNotesSetStatus(editor, 'Drafting…');
+        prksPrivateNotesSetStatus(editor, prksI18n.t('notes.reminders.drafting'));
         prksPrivateNotesArmSave(editor);
     } else {
         /* A remount shows a refused body from the queue: say it is not saved (#1582). */

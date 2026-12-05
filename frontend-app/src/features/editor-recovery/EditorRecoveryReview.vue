@@ -189,7 +189,7 @@ async function replace(): Promise<void> {
   const revision = d.current.revision
   const ok = await props.actions.confirm({
     title: props.subject === 'reminders' ? t('editorRecovery.review.replaceTitleReminders') : t('editorRecovery.review.replaceTitleResearchNotes'),
-    message: revision === null ? t('editorRecovery.review.replaceBody') : t('editorRecovery.review.replaceBodyAt', { revision }),
+    message: revision === null ? t('editorRecovery.review.replaceBody') : t('editorRecovery.review.replaceBodyAt', { revision: String(revision) }),
     confirmLabel: t('editorRecovery.review.replaceConfirm'),
     danger: true,
   })
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
               <dt>{{ t('editorRecovery.review.length') }}</dt>
               <dd>{{ lengthText(selected.length) }}</dd>
               <dt>{{ t('editorRecovery.review.whenLeft') }}</dt>
-              <dd>{{ selected.typedOnRevision === null ? pipelineText(selected.pipelineState) : t('editorRecovery.review.whenLeftAt', { state: pipelineText(selected.pipelineState), revision: selected.typedOnRevision }) }}</dd>
+              <dd>{{ selected.typedOnRevision === null ? pipelineText(selected.pipelineState) : t('editorRecovery.review.whenLeftAt', { state: pipelineText(selected.pipelineState), revision: String(selected.typedOnRevision) }) }}</dd>
               <dt>{{ t('editorRecovery.review.why') }}</dt>
               <dd data-prks-role="editor-recovery-reason">{{ reasonText(selected, entity) }}</dd>
             </dl>

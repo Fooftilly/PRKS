@@ -1335,7 +1335,9 @@ var prksI18nRuntime = (function() {
 			"unknownBaseWork": "Reminders cannot be saved yet — open this file while connected once",
 			"unknownBaseFolder": "Reminders cannot be saved yet — open this folder while connected once",
 			"conflict": "Not saved: this reminder changed elsewhere. Resolve it in Diagnostics.",
-			"refused": "Not saved: the server refused this reminder. Resolve it in Diagnostics."
+			"refused": "Not saved: the server refused this reminder. Resolve it in Diagnostics.",
+			"drafting": "Drafting…",
+			"restored": "Restored unsaved changes"
 		} },
 		"./locales/en/pageLabels.json": {
 			title: "Page numbering",
