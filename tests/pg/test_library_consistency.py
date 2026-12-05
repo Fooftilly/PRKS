@@ -24,6 +24,8 @@ from backend.domain.maintenance import consistency
 from backend.domain.maintenance.consistency import Finding
 from backend.domain.research import reindex
 from backend.domain.search import rebuild
+from backend.jobs.runner import JobRun
+from backend.storage import root_binding
 from tests.pg.facade_context import provision_actor
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 from tests.pg.test_work_interactions import InteractionTestCase
@@ -186,6 +188,48 @@ class ReportTests(InteractionTestCase):
         self.assertEqual(self.findings(), [("search_row_missing", self.work, True),
                                            ("search_row_orphaned", gone, True)])
 
+    def test_a_search_repair_makes_pending_only_the_step_it_has_not_ended(self) -> None:
+        gone = generate("W")
+        self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (self.work,))
+        self.sql(_EMPTY_SEARCH_ROW, (self.actor.library_id, gone))
+        for done, missing, orphaned in (
+            ([], True, True),
+            (["missing"], False, True),
+            (["missing", "orphans"], False, False),
+        ):
+            for state, attempts in (("running", 1), ("queued", 1)):
+                with self.subTest(done=done, state=state):
+                    self.queue(rebuild.REPAIR_KIND, {"done": done}, state, attempts=attempts)
+                    self.assertEqual(self.findings(), [("search_row_missing", self.work, missing),
+                                                       ("search_row_orphaned", gone, orphaned)])
+
+    def test_a_row_that_goes_missing_after_the_last_scan_of_a_running_repair_is_confirmed(self) -> None:
+        late = self.scene_.bystander
+        self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (self.work,))
+        self.queue(rebuild.REPAIR_KIND, {})
+        seen: list[list[tuple[str, str, bool]]] = []
+        command = JobRun.library_command
+
+        def before_each_command(run: JobRun, *args: Any, **kwargs: Any) -> Any:
+            if seen:
+                self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (late,))
+            seen.append(self.findings())
+            return command(run, *args, **kwargs)
+
+        with mock.patch.object(JobRun, "library_command", before_each_command):
+            self.run_jobs()
+        self.assertEqual(seen, [[("search_row_missing", self.work, True)],
+                                [("search_row_missing", late, False)]])
+        self.assertEqual(self.findings(), [("search_row_missing", late, False)])
+
+    def test_a_repair_that_starts_again_keeps_the_steps_it_ended(self) -> None:
+        gone = generate("W")
+        self.sql("DELETE FROM derived.work_search WHERE work_id = %s", (self.work,))
+        self.sql(_EMPTY_SEARCH_ROW, (self.actor.library_id, gone))
+        self.queue(rebuild.REPAIR_KIND, {"done": ["missing"]}, "running", attempts=1, lease_seconds=-60)
+        self.run_jobs()
+        self.assertEqual(self.findings(), [("search_row_missing", self.work, False)])
+
     def test_a_note_ahead_of_its_index_is_pending_only_while_its_job_is_queued(self) -> None:
         self.acked(self.world().op("SET_WORK_RESEARCH_NOTE", self.work, {"text": "Other text."}, 0))
         self.assertEqual(self.findings(), [("research_index_stale", self.work, True)])
@@ -336,6 +380,15 @@ class CheckConsistencyCommandTests(RootPairingTestCase):
         code, out, err = self.run_cli("--library", "no-such-library")
         self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
         self.assertIn("No Library has that id.", err)
+
+    def test_a_root_without_its_lock_file_is_refused_and_gains_no_file(self) -> None:
+        maintenance = os.path.join(self.root, root_binding.MAINTENANCE_DIRNAME)
+        os.remove(os.path.join(maintenance, root_binding.ROOT_LOCK_NAME))
+        kept = sorted(os.listdir(maintenance))
+        code, out, err = self.run_cli()
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertIn("lock_file_missing", err)
+        self.assertEqual(sorted(os.listdir(maintenance)), kept)
 
     def test_a_root_whose_setup_is_pending_is_refused(self) -> None:
         name, root = self.database(), self.new_root("pending")

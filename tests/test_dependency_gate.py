@@ -2038,11 +2038,21 @@ class RepoGateLiveTests(unittest.TestCase):
         shards = workflow[workflow.index("\n  postgres-helpers-shards:\n"):workflow.index("\n  interaction-report:\n")]
         upload = shards[shards.index("      - name: Upload interaction evidence\n"):]
         self.assertIn("        continue-on-error: true\n", upload)
-        self.assertIn("          overwrite: true\n", upload)
         self.assertEqual(shards.count("continue-on-error"), 1)
         aggregator = workflow[workflow.index("\n  postgres-helpers:\n"):]
         self.assertIn("    needs: [docs-only-plan, postgres-helpers-shards]\n", aggregator)
         self.assertNotIn("interaction-report", aggregator)
+
+    def test_live_interaction_report_reads_only_the_evidence_of_its_own_run_attempt(self):
+        """A shard that is run again and writes nothing leaves no evidence of an earlier attempt."""
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        attempt = "interaction-evidence-${{ github.run_attempt }}-"
+        self.assertEqual(re.findall(r"(?m)^ +name: (interaction-evidence.*)$", workflow),
+                         [attempt + "${{ matrix.shard }}"])
+        self.assertEqual(re.findall(r"(?m)^ +pattern: (.+)$", workflow), [attempt + "*"])
+        self.assertNotIn("merge-multiple", workflow)
 
     def test_live_postgres_helper_shards_install_exactly_qpdf(self):
         """The PG helper shards install the qpdf production ships, and only that."""

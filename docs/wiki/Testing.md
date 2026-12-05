@@ -222,7 +222,7 @@ The `Interaction report` job of the test gate writes a table to its job summary.
 - A line that cannot be written does not change a test outcome. The run marks the evidence as incomplete, and the report then shows no path as `verified`.
 - `scripts/ci/interaction_report.py` lists each changed `backend/` path and each changed interaction module. The interaction modules of a path are the ones that kill a planted defect in that path.
 - `verified` means that every case that each module of the path named passed. `failed` names the case to repeat. `unverified` means that a named case did not run, that a module named no case, or that the evidence is incomplete. `not covered` means that no interaction module kills a planted defect in the path.
-- A path is never `verified` without a passed line for each named case from this run. A shard that stops early, or whose evidence upload fails, leaves its cases not run. The upload cannot fail the shard.
+- A path is never `verified` without a passed line for each named case from this run. A shard that stops early, or whose evidence upload fails, leaves its cases not run. The upload cannot fail the shard. The report reads only the evidence of its own run attempt. After a run of the failed jobs again, a shard that did not run again has its cases not run.
 
 To get the report for a local change, run the modules with `PRKS_INTERACTION_EVIDENCE=<dir>/evidence.jsonl`, then run `python scripts/ci/interaction_report.py --base "$(git rev-parse origin/master)" --evidence <dir>`. A new interaction module MUST be added to `MODULES` in the script and MUST call `interaction_evidence.expect`.
 

@@ -1167,12 +1167,14 @@ repair job (`search.repair`), which uses the same refresh path.
 `REPEATABLE READ READ ONLY` snapshot per Library
 (`backend/domain/maintenance/consistency.py`) and, without `--library`, the
 presence of the stored files of every Library. It repairs and deletes
-nothing. It does not bump the start generation and writes no marker: when
-the last start did not finish its marker write, it refuses
-(`start_not_finished`). It prints counts by invariant, never Library content.
+nothing. It does not bump the start generation and writes no file in the
+data root: when the last start did not finish its marker write, it refuses
+(`start_not_finished`), and when the root has no lock file, it refuses
+(`lock_file_missing`). It prints counts by invariant, never Library content.
 A finding is *confirmed*, or *pending* when a job of the Library's current
 epoch that can still run corrects it: `research.reindex_work` for that Work,
-`search.repair`, a `derived.rebuild` that has not ended that scope and whose
+a `search.repair` that has not ended that step (its payload names the
+steps that ended), a `derived.rebuild` that has not ended that scope and whose
 cursor has not passed the row, or a rebuild of the search and text scopes
 whose next start walks each of its scopes again: a queued one, or one whose
 lease ended, that kept another folding. A job with no attempt left and no
