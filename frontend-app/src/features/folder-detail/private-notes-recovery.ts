@@ -24,9 +24,8 @@ interface ClassicFolderPrivateRecovery {
 }
 
 const presenter = createRecoveryPresenter({
-  subject: 'Reminders',
+  subject: 'reminders',
   entityType: 'folder',
-  entityLabel: 'Folder',
   adapter: () => {
     const w = window as unknown as ClassicFolderPrivateRecovery
     return {

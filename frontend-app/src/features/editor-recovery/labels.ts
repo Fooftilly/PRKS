@@ -6,123 +6,130 @@
 import { formatters, t } from '../../i18n'
 import type { RecoveryCandidateView, RecoveryCurrentNote, RecoveryNoticeView } from './types'
 
-export function noticeText(view: RecoveryNoticeView, subject: string): string {
-  return draftsText(view, subject) + pendingSyncText(view)
+export type RecoverySubject = 'researchNotes' | 'reminders'
+export type RecoveryEntity = 'work' | 'folder'
+
+export function noticeText(view: RecoveryNoticeView, subject: RecoverySubject): string {
+  const sync = pendingSyncText(view)
+  return sync ? `${draftsText(view, subject)} ${sync}` : draftsText(view, subject)
 }
 
-function draftsText(view: RecoveryNoticeView, subject: string): string {
+function draftsText(view: RecoveryNoticeView, subject: RecoverySubject): string {
   const complete = view.drafts - view.incomplete
+  const research = subject === 'researchNotes'
   if (view.drafts === 1) {
-    return view.incomplete
-      ? `Incomplete unsaved ${subject} from an earlier session are available.`
-      : `Unsaved ${subject} from an earlier session are available.`
+    if (view.incomplete) {
+      return research ? t('editorRecovery.notice.researchNotes.oneIncomplete') : t('editorRecovery.notice.reminders.oneIncomplete')
+    }
+    return research ? t('editorRecovery.notice.researchNotes.one') : t('editorRecovery.notice.reminders.one')
   }
-  const head = `${view.drafts} unsaved ${subject} drafts from earlier sessions are available.`
+  const count = view.drafts
+  const head = research ? t('editorRecovery.notice.researchNotes.many', { count }) : t('editorRecovery.notice.reminders.many', { count })
   if (!view.incomplete) return head
-  return complete ? `${head} ${view.incomplete} of them ${view.incomplete === 1 ? 'is' : 'are'} incomplete.` : `${head} All are incomplete.`
+  const tail = complete ? t('editorRecovery.notice.someIncomplete', { count: view.incomplete }) : t('editorRecovery.notice.allIncomplete')
+  return `${head} ${tail}`
 }
 
 function pendingSyncText(view: RecoveryNoticeView): string {
-  if (view.pendingSync === 'queued') return ' Other changes to this note are waiting to sync.'
-  if (view.pendingSync === 'unknown') return ' Changes waiting to sync could not be checked.'
+  if (view.pendingSync === 'queued') return t('editorRecovery.notice.otherQueued')
+  if (view.pendingSync === 'unknown') return t('editorRecovery.notice.queueUnknown')
   return ''
 }
 
 export function unprotectedText(code: string): string {
-  const why =
-    code === 'quota'
-      ? 'recovery storage on this device is full'
-      : code === 'unavailable' || code === 'blocked'
-        ? 'recovery storage on this device is unavailable'
-        : 'the recovery copy could not be written'
-  return `Not protected if the browser closes: ${why}. Keep this tab open until the note saves.`
+  if (code === 'quota') return t('editorRecovery.notice.unprotected.quota')
+  if (code === 'unavailable' || code === 'blocked') return t('editorRecovery.notice.unprotected.unavailable')
+  return t('editorRecovery.notice.unprotected.writeFailed')
 }
 
 export function originText(c: Pick<RecoveryCandidateView, 'lineage' | 'samePane'>): string {
   switch (c.lineage) {
     case 'same-runtime-orphan':
-      return c.samePane ? 'This pane, before the page reloaded' : 'Another pane in this browser tab'
+      return c.samePane ? t('editorRecovery.origin.samePane') : t('editorRecovery.origin.otherPane')
     case 'dead-runtime':
-      return 'A browser tab that was closed'
+      return t('editorRecovery.origin.closedTab')
     case 'self-live':
     case 'other-live':
-      return 'Open in another tab or pane'
+      return t('editorRecovery.origin.live')
     default:
-      return 'Another tab that may still be open'
+      return t('editorRecovery.origin.unknown')
   }
 }
 
 export function completenessText(c: Pick<RecoveryCandidateView, 'status' | 'body' | 'lineage'>): string {
-  if (c.status === 'tail-missing') return 'Incomplete: the newest changes were not captured'
-  if (c.lineage === 'self-live' || c.lineage === 'other-live') return 'Being edited'
-  return c.body === null ? 'Unreadable' : 'Complete'
+  if (c.status === 'tail-missing') return t('editorRecovery.completeness.tailMissing')
+  if (c.lineage === 'self-live' || c.lineage === 'other-live') return t('editorRecovery.completeness.beingEdited')
+  return c.body === null ? t('editorRecovery.completeness.unreadable') : t('editorRecovery.completeness.complete')
 }
 
-export function reasonText(c: Pick<RecoveryCandidateView, 'reason' | 'typedOnRevision'>, entityLabel = 'Work'): string {
+export function reasonText(c: Pick<RecoveryCandidateView, 'reason' | 'typedOnRevision'>, entity: RecoveryEntity = 'work'): string {
   switch (c.reason) {
     case 'multiple-drafts':
-      return 'More than one unsaved draft exists, so none was restored automatically.'
+      return t('editorRecovery.reason.multipleDrafts')
     case 'base-advanced':
       return c.typedOnRevision !== null
-        ? `The note changed after this text was typed on revision ${c.typedOnRevision}.`
-        : 'The note changed after this text was typed.'
+        ? t('editorRecovery.reason.baseAdvancedAt', { revision: c.typedOnRevision })
+        : t('editorRecovery.reason.baseAdvanced')
     case 'foreign-queue':
-      return 'Other changes to this note are waiting to sync.'
+      return t('editorRecovery.reason.foreignQueue')
     case 'base-unverified':
-      return 'The current note could not be checked with the server.'
+      return t('editorRecovery.reason.baseUnverified')
     case 'library-restored':
-      return 'It was typed before this library was restored, so it is kept for review only. Copy what is needed before discarding it.'
+      return t('editorRecovery.reason.libraryRestored')
     case 'queue-unknown':
-      return 'Changes waiting to sync could not be read, so nothing can be restored now.'
+      return t('editorRecovery.reason.queueUnknown')
     case 'ownership-unknown':
-      return 'It may still be open in another tab. Close that tab, then review again.'
+      return t('editorRecovery.reason.ownershipUnknown')
     case 'live-elsewhere':
-      return 'It is open in another tab or pane. Continue there.'
+      return t('editorRecovery.reason.liveElsewhere')
     case 'other-draft-live':
-      return 'Another tab or pane is still editing this note, so nothing was restored automatically.'
+      return t('editorRecovery.reason.otherDraftLive')
     case 'tail-missing':
-      return 'Only earlier text was captured. Copy what is needed before discarding it.'
+      return t('editorRecovery.reason.tailMissing')
     case 'body-missing':
-      return 'Its text could not be read.'
+      return t('editorRecovery.reason.bodyMissing')
     case 'dirty-session':
-      return `This ${entityLabel} has unsaved changes in another pane. Finish there first.`
+      return entity === 'folder' ? t('editorRecovery.reason.dirtySessionFolder') : t('editorRecovery.reason.dirtySessionWork')
     case 'editor-dirty':
-      return 'The editor already shows other text. Compare before choosing.'
+      return t('editorRecovery.reason.editorDirty')
     case 'saved':
-      return 'This text is already the saved note.'
+      return t('editorRecovery.reason.saved')
     case 'queued':
-      return 'This text is already waiting to sync.'
+      return t('editorRecovery.reason.queued')
     default:
-      return 'It can be restored as it is.'
+      return t('editorRecovery.reason.restorable')
   }
 }
 
 export function pipelineText(state: string | null): string {
   switch (state) {
     case 'queued':
-      return 'Was waiting to sync'
+      return t('editorRecovery.pipeline.queued')
     case 'blocked':
-      return 'Was waiting behind an earlier save'
+      return t('editorRecovery.pipeline.blocked')
     case 'saving':
-      return 'Was being saved'
+      return t('editorRecovery.pipeline.saving')
     case 'error':
-      return 'Its save had failed'
+      return t('editorRecovery.pipeline.error')
     case 'conflict':
-      return 'Its save was in conflict'
+      return t('editorRecovery.pipeline.conflict')
     default:
-      return 'Not saved'
+      return t('editorRecovery.pipeline.none')
   }
 }
 
 export function currentNoteText(current: RecoveryCurrentNote): string {
-  const revision = current.revision === null ? 'not loaded' : `revision ${current.revision}`
-  const verified = current.source === 'server' ? 'checked with the server' : 'cached copy, not checked with the server'
-  return `${revision}, ${verified}`
+  const server = current.source === 'server'
+  if (current.revision === null) {
+    return server ? t('editorRecovery.current.serverNotLoaded') : t('editorRecovery.current.cachedNotLoaded')
+  }
+  const revision = current.revision
+  return server ? t('editorRecovery.current.serverRevision', { revision }) : t('editorRecovery.current.cachedRevision', { revision })
 }
 
 export function queueText(current: RecoveryCurrentNote): string {
-  if (current.queue === 'unknown') return 'Changes waiting to sync could not be read'
-  if (current.queue === 'none') return current.unsaved ? 'This editor has unsaved changes' : 'Nothing waiting to sync'
+  if (current.queue === 'unknown') return t('editorRecovery.queue.unknown')
+  if (current.queue === 'none') return current.unsaved ? t('editorRecovery.queue.unsaved') : t('editorRecovery.queue.none')
   const count = current.queued
   return current.unsaved ? t('editorRecovery.queuedChangesAndUnsaved', { count }) : t('editorRecovery.queuedChanges', { count })
 }
@@ -138,12 +145,12 @@ export function lengthText(length: number): string {
 export function failureText(code: string): string {
   switch (code) {
     case 'changed':
-      return 'This draft changed in another tab or pane. The list was refreshed.'
+      return t('editorRecovery.failure.changed')
     case 'current-changed':
-      return 'The current note changed while you compared. Compare again.'
+      return t('editorRecovery.failure.currentChanged')
     case 'stale':
-      return 'The editor this review was opened for has changed. Nothing was changed.'
+      return t('editorRecovery.failure.stale')
     default:
-      return 'That did not work. Nothing was changed.'
+      return t('editorRecovery.failure.other')
   }
 }

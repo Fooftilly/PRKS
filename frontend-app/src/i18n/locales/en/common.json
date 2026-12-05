@@ -13,5 +13,20 @@
     "gigabytes": "{{size}} GB",
     "terabytes": "{{size}} TB",
     "petabytes": "{{size}} PB"
+  },
+  "action": {
+    "close": "Close",
+    "back": "Back",
+    "cancel": "Cancel",
+    "save": "Save",
+    "create": "Create",
+    "remove": "Remove",
+    "copy": "Copy"
+  },
+  "status": {
+    "loading": "Loading…",
+    "saving": "Saving…",
+    "copied": "Copied",
+    "copyFailed": "Copy failed"
   }
 }

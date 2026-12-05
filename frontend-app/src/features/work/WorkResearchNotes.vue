@@ -53,7 +53,7 @@ onMounted(() => {
     </div>
     <EditorRecoveryNotice
       :view="recoveryView"
-      subject="Research Notes"
+      subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">

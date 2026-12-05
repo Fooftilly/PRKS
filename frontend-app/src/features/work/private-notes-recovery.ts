@@ -21,7 +21,7 @@ interface ClassicPrivateRecovery {
 }
 
 const presenter = createRecoveryPresenter({
-  subject: 'Reminders',
+  subject: 'reminders',
   adapter: () => {
     const w = window as unknown as ClassicPrivateRecovery
     return {

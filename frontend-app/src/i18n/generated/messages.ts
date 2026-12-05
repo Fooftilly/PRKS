@@ -2,12 +2,23 @@
 
 /** Every message key and the parameters it takes. `never` means no parameters. */
 export interface MessageParams {
+  'common.action.back': never
+  'common.action.cancel': never
+  'common.action.close': never
+  'common.action.copy': never
+  'common.action.create': never
+  'common.action.remove': never
+  'common.action.save': never
   'common.fileSize.bytes': { size: string | number }
   'common.fileSize.gigabytes': { size: string | number }
   'common.fileSize.kilobytes': { size: string | number }
   'common.fileSize.megabytes': { size: string | number }
   'common.fileSize.petabytes': { size: string | number }
   'common.fileSize.terabytes': { size: string | number }
+  'common.status.copied': never
+  'common.status.copyFailed': never
+  'common.status.loading': never
+  'common.status.saving': never
   'common.workStatus.completed': never
   'common.workStatus.inProgress': never
   'common.workStatus.notStarted': never
@@ -47,9 +58,182 @@ export interface MessageParams {
   'components.workspace.saving': never
   'components.workspace.tabs': never
   'editorRecovery.characters': { count: number }
+  'editorRecovery.completeness.beingEdited': never
+  'editorRecovery.completeness.complete': never
+  'editorRecovery.completeness.tailMissing': never
+  'editorRecovery.completeness.unreadable': never
+  'editorRecovery.current.cachedNotLoaded': never
+  'editorRecovery.current.cachedRevision': { revision: string | number }
+  'editorRecovery.current.serverNotLoaded': never
+  'editorRecovery.current.serverRevision': { revision: string | number }
+  'editorRecovery.diagnostics.atRevision': { revision: string | number; state: string | number }
+  'editorRecovery.diagnostics.budget': never
+  'editorRecovery.diagnostics.captured': { time: string | number }
+  'editorRecovery.diagnostics.copied': never
+  'editorRecovery.diagnostics.copyFailed': never
+  'editorRecovery.diagnostics.copyRaw': never
+  'editorRecovery.diagnostics.copyText': never
+  'editorRecovery.diagnostics.discardFailure.changed': never
+  'editorRecovery.diagnostics.discardFailure.changedRefreshed': never
+  'editorRecovery.diagnostics.discardFailure.failed': never
+  'editorRecovery.diagnostics.discardFailure.live': never
+  'editorRecovery.diagnostics.discardFailure.unknownOwner': never
+  'editorRecovery.diagnostics.discardKnown': { item: string | number; length: string | number }
+  'editorRecovery.diagnostics.discardUnknown': { item: string | number; length: string | number }
+  'editorRecovery.diagnostics.discarded': never
+  'editorRecovery.diagnostics.download': never
+  'editorRecovery.diagnostics.downloadFailed': never
+  'editorRecovery.diagnostics.emergency.captured': never
+  'editorRecovery.diagnostics.emergency.held': never
+  'editorRecovery.diagnostics.emergency.textMissing': never
+  'editorRecovery.diagnostics.emergencyCopy': never
+  'editorRecovery.diagnostics.entity.folder': { id: string | number }
+  'editorRecovery.diagnostics.entity.folderUnknown': never
+  'editorRecovery.diagnostics.entity.item': { id: string | number }
+  'editorRecovery.diagnostics.entity.itemUnknown': never
+  'editorRecovery.diagnostics.entity.work': { id: string | number }
+  'editorRecovery.diagnostics.entity.workUnknown': never
+  'editorRecovery.diagnostics.flag.deletedHere': never
+  'editorRecovery.diagnostics.flag.earlierLibrary': never
+  'editorRecovery.diagnostics.flag.fromEmergency': never
+  'editorRecovery.diagnostics.flag.old': never
+  'editorRecovery.diagnostics.flag.superseded': never
+  'editorRecovery.diagnostics.hideText': never
+  'editorRecovery.diagnostics.idle': never
+  'editorRecovery.diagnostics.item': { entity: string | number; kind: string | number }
+  'editorRecovery.diagnostics.kind.editorDraft': never
+  'editorRecovery.diagnostics.kind.folderDraft': never
+  'editorRecovery.diagnostics.kind.folderReminders': never
+  'editorRecovery.diagnostics.kind.researchNotes': never
+  'editorRecovery.diagnostics.kind.workReminders': never
+  'editorRecovery.diagnostics.lastTyped': { time: string | number }
+  'editorRecovery.diagnostics.listFailed': never
+  'editorRecovery.diagnostics.live': never
+  'editorRecovery.diagnostics.loading': never
+  'editorRecovery.diagnostics.origin.closedEditor': never
+  'editorRecovery.diagnostics.origin.closedTab': never
+  'editorRecovery.diagnostics.origin.live': never
+  'editorRecovery.diagnostics.origin.unknown': never
+  'editorRecovery.diagnostics.refresh': never
+  'editorRecovery.diagnostics.refreshing': never
+  'editorRecovery.diagnostics.state.beingEdited': never
+  'editorRecovery.diagnostics.state.complete': never
+  'editorRecovery.diagnostics.state.tailMissing': never
+  'editorRecovery.diagnostics.storage.emergencyUnavailable': never
+  'editorRecovery.diagnostics.storage.failed': never
+  'editorRecovery.diagnostics.storage.unavailable': never
+  'editorRecovery.diagnostics.summary.about': { count: number; length: string | number; size: string | number }
+  'editorRecovery.diagnostics.summary.atLeast': { count: number; length: string | number; size: string | number }
+  'editorRecovery.diagnostics.summary.none': never
+  'editorRecovery.diagnostics.textFailure.changed': never
+  'editorRecovery.diagnostics.textFailure.changedRefreshed': never
+  'editorRecovery.diagnostics.textFailure.failed': never
+  'editorRecovery.diagnostics.textFailure.live': never
+  'editorRecovery.diagnostics.textFailure.missing': never
+  'editorRecovery.diagnostics.unreadable.damaged': never
+  'editorRecovery.diagnostics.unreadable.damagedEmergency': never
+  'editorRecovery.diagnostics.unreadable.newerVersion': never
+  'editorRecovery.diagnostics.unreadable.readFailed': never
+  'editorRecovery.diagnostics.viewRaw': never
+  'editorRecovery.diagnostics.viewText': never
+  'editorRecovery.failure.changed': never
+  'editorRecovery.failure.currentChanged': never
+  'editorRecovery.failure.other': never
+  'editorRecovery.failure.stale': never
+  'editorRecovery.notice.allIncomplete': never
+  'editorRecovery.notice.hide': never
+  'editorRecovery.notice.otherQueued': never
+  'editorRecovery.notice.queueUnknown': never
+  'editorRecovery.notice.reminders.many': { count: number }
+  'editorRecovery.notice.reminders.one': never
+  'editorRecovery.notice.reminders.oneIncomplete': never
+  'editorRecovery.notice.researchNotes.many': { count: number }
+  'editorRecovery.notice.researchNotes.one': never
+  'editorRecovery.notice.researchNotes.oneIncomplete': never
+  'editorRecovery.notice.review': never
+  'editorRecovery.notice.someIncomplete': { count: number }
+  'editorRecovery.notice.unprotected.quota': never
+  'editorRecovery.notice.unprotected.unavailable': never
+  'editorRecovery.notice.unprotected.writeFailed': never
+  'editorRecovery.origin.closedTab': never
+  'editorRecovery.origin.live': never
+  'editorRecovery.origin.otherPane': never
+  'editorRecovery.origin.samePane': never
+  'editorRecovery.origin.unknown': never
+  'editorRecovery.pipeline.blocked': never
+  'editorRecovery.pipeline.conflict': never
+  'editorRecovery.pipeline.error': never
+  'editorRecovery.pipeline.none': never
+  'editorRecovery.pipeline.queued': never
+  'editorRecovery.pipeline.saving': never
   'editorRecovery.previewTruncated': { limit: string | number }
+  'editorRecovery.queue.none': never
+  'editorRecovery.queue.unknown': never
+  'editorRecovery.queue.unsaved': never
   'editorRecovery.queuedChanges': { count: number }
   'editorRecovery.queuedChangesAndUnsaved': { count: number }
+  'editorRecovery.reason.baseAdvanced': never
+  'editorRecovery.reason.baseAdvancedAt': { revision: string | number }
+  'editorRecovery.reason.baseUnverified': never
+  'editorRecovery.reason.bodyMissing': never
+  'editorRecovery.reason.dirtySessionFolder': never
+  'editorRecovery.reason.dirtySessionWork': never
+  'editorRecovery.reason.editorDirty': never
+  'editorRecovery.reason.foreignQueue': never
+  'editorRecovery.reason.libraryRestored': never
+  'editorRecovery.reason.liveElsewhere': never
+  'editorRecovery.reason.multipleDrafts': never
+  'editorRecovery.reason.otherDraftLive': never
+  'editorRecovery.reason.ownershipUnknown': never
+  'editorRecovery.reason.queueUnknown': never
+  'editorRecovery.reason.queued': never
+  'editorRecovery.reason.restorable': never
+  'editorRecovery.reason.saved': never
+  'editorRecovery.reason.tailMissing': never
+  'editorRecovery.review.compare': never
+  'editorRecovery.review.completeness': never
+  'editorRecovery.review.copyCurrent': never
+  'editorRecovery.review.copyEdited': never
+  'editorRecovery.review.copyText': never
+  'editorRecovery.review.currentNote': { state: string | number }
+  'editorRecovery.review.currentNoteColumn': never
+  'editorRecovery.review.discard': never
+  'editorRecovery.review.discardKnown': { length: string | number }
+  'editorRecovery.review.discardKnownEdited': { length: string | number }
+  'editorRecovery.review.discardTitle': never
+  'editorRecovery.review.discardUnknown': { length: string | number }
+  'editorRecovery.review.discardUnknownEdited': { length: string | number }
+  'editorRecovery.review.discarding': never
+  'editorRecovery.review.drafts': { count: string | number }
+  'editorRecovery.review.dropBody': never
+  'editorRecovery.review.dropCancel': never
+  'editorRecovery.review.dropConfirm': never
+  'editorRecovery.review.dropTitle': never
+  'editorRecovery.review.empty': never
+  'editorRecovery.review.from': never
+  'editorRecovery.review.keepColumn': never
+  'editorRecovery.review.keepCurrent': never
+  'editorRecovery.review.lastTyped': never
+  'editorRecovery.review.leftover': never
+  'editorRecovery.review.length': never
+  'editorRecovery.review.recoveredText': never
+  'editorRecovery.review.replace': never
+  'editorRecovery.review.replaceBody': never
+  'editorRecovery.review.replaceBodyAt': { revision: string | number }
+  'editorRecovery.review.replaceConfirm': never
+  'editorRecovery.review.replaceTitleReminders': never
+  'editorRecovery.review.replaceTitleResearchNotes': never
+  'editorRecovery.review.replacing': never
+  'editorRecovery.review.restore': never
+  'editorRecovery.review.restoring': never
+  'editorRecovery.review.thisFolder': never
+  'editorRecovery.review.thisWork': never
+  'editorRecovery.review.titleReminders': never
+  'editorRecovery.review.titleResearchNotes': never
+  'editorRecovery.review.unavailable': never
+  'editorRecovery.review.whenLeft': never
+  'editorRecovery.review.whenLeftAt': { revision: string | number; state: string | number }
+  'editorRecovery.review.why': never
   'editorRecovery.unknownTime': never
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never

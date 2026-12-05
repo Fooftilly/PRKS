@@ -25,7 +25,7 @@ interface ClassicResearchRecovery {
 }
 
 const presenter = createRecoveryPresenter({
-  subject: 'Research Notes',
+  subject: 'researchNotes',
   adapter: () => {
     const w = window as unknown as ClassicResearchRecovery
     return {

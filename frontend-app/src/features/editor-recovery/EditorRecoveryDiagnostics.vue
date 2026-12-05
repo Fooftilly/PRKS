@@ -203,9 +203,9 @@ async function copyText(row: Row): Promise<void> {
     const copy = page().prksCopyTextToClipboard
     if (!copy) throw new Error('Copy is unavailable')
     await copy(text)
-    setMessage(row, 'Copied.')
+    setMessage(row, t('editorRecovery.diagnostics.copied'))
   } catch {
-    setMessage(row, 'Copy failed. Use Download instead.')
+    setMessage(row, t('editorRecovery.diagnostics.copyFailed'))
   } finally {
     busyKey.value = null
   }
@@ -246,7 +246,7 @@ async function downloadText(row: Row): Promise<void> {
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 0)
   } catch {
-    setMessage(row, 'Download failed. Nothing was changed.')
+    setMessage(row, t('editorRecovery.diagnostics.downloadFailed'))
   } finally {
     busyKey.value = null
   }
@@ -265,12 +265,18 @@ async function discard(row: Row): Promise<void> {
     setMessage(row, discardFailureText('failed'))
     return
   }
-  const what = `${kindText(d.kind, d.entityType)} for ${entityText(d.entityType, d.entityId)}`
-  const message =
-    d.lineage === 'unknown'
-      ? `This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy (${lengthText(d.bodyLength)}) of ${what}. If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it.`
-      : `This permanently removes the recovery copy (${lengthText(d.bodyLength)}) of ${what} from this browser. It does not change anything on the server. Copy or download the text first if you may need it.`
-  const ok = await confirm({ title: 'Discard this draft?', message, confirmLabel: 'Discard draft', cancelLabel: 'Cancel', danger: true })
+  const params = {
+    length: lengthText(d.bodyLength),
+    item: t('editorRecovery.diagnostics.item', { kind: kindText(d.kind, d.entityType), entity: entityText(d.entityType, d.entityId) }),
+  }
+  const message = d.lineage === 'unknown' ? t('editorRecovery.diagnostics.discardUnknown', params) : t('editorRecovery.diagnostics.discardKnown', params)
+  const ok = await confirm({
+    title: t('editorRecovery.review.discardTitle'),
+    message,
+    confirmLabel: t('editorRecovery.review.discard'),
+    cancelLabel: t('common.action.cancel'),
+    danger: true,
+  })
   if (!ok) return
   busyKey.value = row.key
   try {
@@ -283,7 +289,7 @@ async function discard(row: Row): Promise<void> {
     })
     if (result === 'deleted') {
       await load()
-      listMessage.value = 'Draft discarded.'
+      listMessage.value = t('editorRecovery.diagnostics.discarded')
       return
     }
     await load()
@@ -297,13 +303,13 @@ async function discard(row: Row): Promise<void> {
 <template>
   <div class="editor-recovery-diag" data-prks-role="editor-recovery-diagnostics">
     <p class="prks-settings-hint" aria-live="polite" data-prks-role="editor-recovery-diag-summary">
-      <template v-if="loadFailed">Editor drafts could not be listed in this browser.</template>
-      <template v-else-if="!inventory">{{ loading ? 'Loading editor drafts…' : 'Editor drafts are listed when Diagnostics opens.' }}</template>
+      <template v-if="loadFailed">{{ t('editorRecovery.diagnostics.listFailed') }}</template>
+      <template v-else-if="!inventory">{{ loading ? t('editorRecovery.diagnostics.loading') : t('editorRecovery.diagnostics.idle') }}</template>
       <template v-else>{{ summaryText(inventory) }}</template>
     </p>
     <PrksInlineMessage v-if="inventory && storageText(inventory)" tone="warning" data-prks-role="editor-recovery-diag-storage">{{ storageText(inventory) }}</PrksInlineMessage>
     <PrksInlineMessage v-if="inventory && inventory.emergencyStorage === 'unavailable'" tone="warning" data-prks-role="editor-recovery-diag-emergency-storage">
-      Copies held for closing tabs could not be checked: this browser refused access to local storage.
+      {{ t('editorRecovery.diagnostics.storage.emergencyUnavailable') }}
     </PrksInlineMessage>
     <PrksInlineMessage v-if="inventory && budgetText(inventory)" tone="warning" data-prks-role="editor-recovery-diag-budget">{{ budgetText(inventory) }}</PrksInlineMessage>
     <PrksInlineMessage v-if="listMessage" status data-prks-role="editor-recovery-diag-message">{{ listMessage }}</PrksInlineMessage>
@@ -327,46 +333,46 @@ async function discard(row: Row): Promise<void> {
         </p>
         <p class="editor-recovery-diag__meta" data-prks-role="editor-recovery-diag-meta">
           <template v-if="row.item.source === 'record'">
-            Last typed {{ typedAtText(row.item.updatedAt) }} · {{ lengthText(row.item.bodyLength) }} ·
+            {{ t('editorRecovery.diagnostics.lastTyped', { time: typedAtText(row.item.updatedAt) }) }} · {{ lengthText(row.item.bodyLength) }} ·
             {{ diagnosticsOriginText(row.item.lineage) }} · {{ draftStateText(row.item) }} ·
-            {{ pipelineText(row.item.pipelineState) }}<template v-if="row.item.baseRevision !== null">, typed on revision {{ row.item.baseRevision }}</template>
+            {{ row.item.baseRevision === null ? pipelineText(row.item.pipelineState) : t('editorRecovery.diagnostics.atRevision', { state: pipelineText(row.item.pipelineState), revision: row.item.baseRevision }) }}
             <template v-for="flag in draftFlags(row.item)" :key="flag"> · {{ flag }}</template>
           </template>
           <template v-else-if="row.item.source === 'emergency'">
-            Captured {{ typedAtText(row.item.at) }}<template v-if="row.item.bodyLength !== null"> · {{ lengthText(row.item.bodyLength) }}</template> ·
+            {{ t('editorRecovery.diagnostics.captured', { time: typedAtText(row.item.at) }) }}<template v-if="row.item.bodyLength !== null"> · {{ lengthText(row.item.bodyLength) }}</template> ·
             {{ diagnosticsOriginText(row.item.lineage) }} · {{ emergencyText(row.item) }}
           </template>
           <template v-else-if="row.item.source === 'unreadable-record'">{{ unreadableRecordText(row.item) }}</template>
-          <template v-else>Emergency copy · {{ unreadableEmergencyText(row.item) }}</template>
+          <template v-else>{{ t('editorRecovery.diagnostics.emergencyCopy') }} · {{ unreadableEmergencyText(row.item) }}</template>
         </p>
-        <PrksInlineMessage v-if="isLive(row)" data-prks-role="editor-recovery-diag-live">It is open in an editor now. Continue there.</PrksInlineMessage>
+        <PrksInlineMessage v-if="isLive(row)" data-prks-role="editor-recovery-diag-live">{{ t('editorRecovery.diagnostics.live') }}</PrksInlineMessage>
         <div class="editor-recovery-diag__actions">
           <template v-if="canReadText(row)">
-            <PrksButton size="sm" :disabled="busyKey !== null" data-prks-role="editor-recovery-diag-view" @click="toggleText(row)">{{ opened[row.key] ? 'Hide text' : (row.item.source === 'unreadable-emergency' ? 'View raw data' : 'View text') }}</PrksButton>
-            <PrksButton size="sm" :disabled="busyKey !== null" data-prks-role="editor-recovery-diag-copy" @click="copyText(row)">{{ row.item.source === 'unreadable-emergency' ? 'Copy raw data' : 'Copy text' }}</PrksButton>
-            <PrksButton size="sm" :disabled="busyKey !== null" data-prks-role="editor-recovery-diag-download" @click="downloadText(row)">Download</PrksButton>
+            <PrksButton size="sm" :disabled="busyKey !== null" data-prks-role="editor-recovery-diag-view" @click="toggleText(row)">{{ opened[row.key] ? t('editorRecovery.diagnostics.hideText') : (row.item.source === 'unreadable-emergency' ? t('editorRecovery.diagnostics.viewRaw') : t('editorRecovery.diagnostics.viewText')) }}</PrksButton>
+            <PrksButton size="sm" :disabled="busyKey !== null" data-prks-role="editor-recovery-diag-copy" @click="copyText(row)">{{ row.item.source === 'unreadable-emergency' ? t('editorRecovery.diagnostics.copyRaw') : t('editorRecovery.diagnostics.copyText') }}</PrksButton>
+            <PrksButton size="sm" :disabled="busyKey !== null" data-prks-role="editor-recovery-diag-download" @click="downloadText(row)">{{ t('editorRecovery.diagnostics.download') }}</PrksButton>
           </template>
           <PrksButton
             v-if="canDiscard(row)"
             size="sm"
             variant="quiet-danger"
             :busy="busyKey === row.key"
-            busy-label="Discarding…"
+            :busy-label="t('editorRecovery.review.discarding')"
             :disabled="busyKey !== null"
             data-prks-role="editor-recovery-diag-discard"
             @click="discard(row)"
-          >Discard draft</PrksButton>
+          >{{ t('editorRecovery.review.discard') }}</PrksButton>
         </div>
         <PrksInlineMessage v-if="rowMessage[row.key]" status data-prks-role="editor-recovery-diag-row-message">{{ rowMessage[row.key] }}</PrksInlineMessage>
         <label v-if="opened[row.key]" class="editor-recovery-diag__text-wrap">
-          <span class="prks-sr-only">Recovered text</span>
+          <span class="prks-sr-only">{{ t('editorRecovery.review.recoveredText') }}</span>
           <textarea class="prks-input editor-recovery-diag__text" readonly :value="opened[row.key]!.text" data-prks-role="editor-recovery-diag-text"></textarea>
           <span v-if="opened[row.key]!.truncated" class="prks-settings-hint">{{ t('editorRecovery.previewTruncated', { limit: PREVIEW_CHARS }) }}</span>
         </label>
       </li>
     </ul>
     <div class="prks-backup-restore-row">
-      <PrksButton :busy="loading" busy-label="Refreshing…" data-prks-role="editor-recovery-diag-refresh" @click="refresh">Refresh drafts</PrksButton>
+      <PrksButton :busy="loading" :busy-label="t('editorRecovery.diagnostics.refreshing')" data-prks-role="editor-recovery-diag-refresh" @click="refresh">{{ t('editorRecovery.diagnostics.refresh') }}</PrksButton>
     </div>
   </div>
 </template>

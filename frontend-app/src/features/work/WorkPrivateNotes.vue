@@ -35,7 +35,7 @@ onMounted(() => {
     </h3>
     <EditorRecoveryNotice
       :view="recoveryView"
-      subject="Reminders"
+      subject="reminders"
       @review="(opener) => openPrivateNotesRecoveryReview(owner, opener)"
     />
     <textarea
