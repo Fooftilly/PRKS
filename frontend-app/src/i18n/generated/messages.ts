@@ -1086,6 +1086,74 @@ export interface MessageParams {
   'settings.storage.source.host': never
   'settings.storage.title': never
   'settings.storage.tryAgain': never
+  'setup.accountLead': never
+  'setup.accountTitle': never
+  'setup.backupNote': never
+  'setup.checking': never
+  'setup.checkingFolder': never
+  'setup.continue': never
+  'setup.displayName': never
+  'setup.displayNameHelp': never
+  'setup.error.alreadyReady': never
+  'setup.error.busy': never
+  'setup.error.displayNameRefused': never
+  'setup.error.displayNameTooLong': never
+  'setup.error.enterLogin': never
+  'setup.error.enterPassword': never
+  'setup.error.enterToken': never
+  'setup.error.failed': never
+  'setup.error.folderChosen': never
+  'setup.error.folderPath': never
+  'setup.error.folderRefused': never
+  'setup.error.libraryRefused': never
+  'setup.error.libraryTooLong': never
+  'setup.error.loginRefused': never
+  'setup.error.loginTooLong': never
+  'setup.error.notToken': never
+  'setup.error.origin': never
+  'setup.error.passwordRefused': never
+  'setup.error.passwordTooLong': never
+  'setup.error.passwordsDiffer': never
+  'setup.error.refused': never
+  'setup.error.retryIn': { count: number }
+  'setup.error.retryLater': never
+  'setup.error.tokenExpired': never
+  'setup.error.tokenInvalid': never
+  'setup.error.unreachable': never
+  'setup.finish': never
+  'setup.folder': never
+  'setup.folderNote': never
+  'setup.folderSummary': never
+  'setup.lead': never
+  'setup.library': never
+  'setup.libraryName': never
+  'setup.libraryNameHelp': never
+  'setup.login': never
+  'setup.open': never
+  'setup.openedTitle': never
+  'setup.opening': never
+  'setup.optional': never
+  'setup.password': never
+  'setup.passwordAgain': never
+  'setup.reload': never
+  'setup.restartChosen': never
+  'setup.restartFolder': { folder: string | number }
+  'setup.restartNote': never
+  'setup.restartTitle': never
+  'setup.resumed': never
+  'setup.reviewNote': never
+  'setup.reviewTitle': never
+  'setup.settingUp': never
+  'setup.step': { step: string | number; total: string | number }
+  'setup.stuckBody': never
+  'setup.stuckTitle': never
+  'setup.title': never
+  'setup.token': never
+  'setup.tokenHelp': never
+  'setup.tryAgain': never
+  'setup.unreachableBody': never
+  'setup.unreachableTitle': never
+  'setup.useFolder': never
   'shell.brand.home': never
   'shell.brand.tagline': never
   'shell.brand.taglineSecond': never

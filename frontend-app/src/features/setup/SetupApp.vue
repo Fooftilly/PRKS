@@ -18,6 +18,8 @@
  * Messages are fixed text chosen by the server's code. A token or password is
  * never logged, echoed or kept after the page leaves.
  */
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -120,18 +122,18 @@ async function load(): Promise<void> {
 function checkToken(): boolean {
   const value = token.value.trim()
   tokenError.value = !value
-    ? 'Enter the setup token.'
+    ? t('setup.error.enterToken')
     : TOKEN_PATTERN.test(value)
       ? ''
-      : 'This is not a setup token. Copy the whole token the command printed.'
+      : t('setup.error.notToken')
   return !tokenError.value
 }
 
 function checkAccount(): boolean {
-  loginError.value = login.value.trim() ? '' : 'Enter a login.'
-  passwordError.value = password.value ? '' : 'Enter a password.'
+  loginError.value = login.value.trim() ? '' : t('setup.error.enterLogin')
+  passwordError.value = password.value ? '' : t('setup.error.enterPassword')
   passwordAgainError.value =
-    password.value && password.value !== passwordAgain.value ? 'The two passwords differ.' : ''
+    password.value && password.value !== passwordAgain.value ? t('setup.error.passwordsDiffer') : ''
   libraryError.value = ''
   displayNameError.value = ''
   return !loginError.value && !passwordError.value && !passwordAgainError.value
@@ -148,39 +150,39 @@ function accountNext(): void {
 function messageFor(result: Extract<SetupResult, { ok: false }>): string {
   switch (result.error) {
     case 'bootstrap_token_invalid':
-      return 'This setup token is not valid. Use the latest token issued for this PRKS.'
+      return t('setup.error.tokenInvalid')
     case 'bootstrap_token_expired':
-      return 'This setup token has expired. Issue a new one and enter it here.'
+      return t('setup.error.tokenExpired')
     case 'bootstrap_token_malformed':
-      return 'This is not a setup token. Copy the whole token the command printed.'
+      return t('setup.error.notToken')
     case 'too_many_attempts':
       return result.retryAfter
-        ? `Too many attempts. Try again in ${result.retryAfter} ${result.retryAfter === 1 ? 'second' : 'seconds'}.`
-        : 'Too many attempts. Try again later.'
+        ? t('setup.error.retryIn', { count: result.retryAfter })
+        : t('setup.error.retryLater')
     case 'setup_busy':
-      return 'Setup is already running from another tab or browser. Wait a moment, then try again.'
+      return t('setup.error.busy')
     case 'already_ready':
-      return 'PRKS is already set up.'
+      return t('setup.error.alreadyReady')
     case 'origin_not_allowed':
-      return 'PRKS refused this page’s address. Open PRKS at the address it was set up to serve.'
+      return t('setup.error.origin')
     case 'setup_refused':
-      return result.message ?? 'PRKS refused to set up with this data location. Check the server’s log.'
+      return result.message ?? t('setup.error.refused')
     case 'unreachable':
     case 'unavailable':
-      return 'PRKS did not answer. Check that it is running and that its database is reachable, then try again.'
+      return t('setup.error.unreachable')
     default:
-      return 'PRKS could not finish setup. Try again.'
+      return t('setup.error.failed')
   }
 }
 
 function folderMessage(result: Extract<ChooseFolderResult, { ok: false }>): string {
   switch (result.error) {
     case 'storage_refused':
-      return result.message ?? 'PRKS cannot use that folder.'
+      return result.message ?? t('setup.error.folderRefused')
     case 'restart_required':
-      return 'A folder was already chosen. Restart PRKS, then reload this page.'
+      return t('setup.error.folderChosen')
     case 'invalid_request':
-      return 'Enter the full path of a folder on the computer that runs PRKS.'
+      return t('setup.error.folderPath')
     default:
       return messageFor(result as Extract<SetupResult, { ok: false }>)
   }
@@ -223,18 +225,18 @@ function fieldError(result: Extract<SetupResult, { ok: false }>): boolean {
   const tooLong = result.reason === 'too_long'
   switch (result.field) {
     case 'login':
-      loginError.value = tooLong ? 'This login is too long.' : 'This login cannot be used.'
+      loginError.value = tooLong ? t('setup.error.loginTooLong') : t('setup.error.loginRefused')
       break
     case 'display_name':
-      displayNameError.value = tooLong ? 'This display name is too long.' : 'This display name cannot be used.'
+      displayNameError.value = tooLong ? t('setup.error.displayNameTooLong') : t('setup.error.displayNameRefused')
       break
     case 'password':
       passwordError.value = tooLong
-        ? 'This password is too long.'
-        : result.reason === 'required' ? 'Enter a password.' : 'This password cannot be used.'
+        ? t('setup.error.passwordTooLong')
+        : result.reason === 'required' ? t('setup.error.enterPassword') : t('setup.error.passwordRefused')
       break
     case 'library_name':
-      libraryError.value = tooLong ? 'This Library name is too long.' : 'This Library name cannot be used.'
+      libraryError.value = tooLong ? t('setup.error.libraryTooLong') : t('setup.error.libraryRefused')
       break
     default:
       return false
@@ -292,69 +294,67 @@ defineExpose({ step })
   <section class="prks-setup__panel" aria-labelledby="prks-setup-heading">
     <p class="prks-setup__brand">PRKS</p>
 
-    <PrksState v-if="step === 'loading'" kind="loading" message="Checking this PRKS…" />
+    <PrksState v-if="step === 'loading'" kind="loading" :message="t('setup.checking')" />
 
     <template v-else-if="step === 'unreachable'">
-      <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">PRKS did not answer</h1>
+      <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.unreachableTitle') }}</h1>
       <PrksInlineMessage tone="error" status>
-        Check that PRKS is running and that its database is reachable, then try again.
+        {{ t('setup.unreachableBody') }}
       </PrksInlineMessage>
       <div class="prks-form-actions">
-        <PrksButton variant="primary" @click="load">Try again</PrksButton>
+        <PrksButton variant="primary" @click="load">{{ t('setup.tryAgain') }}</PrksButton>
       </div>
     </template>
 
     <template v-else-if="step === 'restart'">
-      <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">Restart PRKS</h1>
-      <p v-if="chosenFolder" class="prks-setup__lead">
-        PRKS will keep the Library's files in <code id="prks-setup-chosen-folder">{{ chosenFolder }}</code> from its next start.
-      </p>
-      <p v-else class="prks-setup__lead">A new folder for the Library's files was chosen.</p>
+      <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.restartTitle') }}</h1>
+      <I18nText v-if="chosenFolder" tag="p" class="prks-setup__lead" keypath="setup.restartFolder">
+        <template #folder><code id="prks-setup-chosen-folder">{{ chosenFolder }}</code></template>
+      </I18nText>
+      <p v-else class="prks-setup__lead">{{ t('setup.restartChosen') }}</p>
       <p class="prks-setup__note">
-        Restart PRKS on the computer that runs it, then reload this page and finish setup. The same setup token
-        still works.
+        {{ t('setup.restartNote') }}
       </p>
       <div class="prks-form-actions">
-        <PrksButton variant="primary" @click="load">Reload</PrksButton>
+        <PrksButton variant="primary" @click="load">{{ t('setup.reload') }}</PrksButton>
       </div>
     </template>
 
     <template v-else-if="step === 'opening' || step === 'stuck'">
       <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">
-        {{ step === 'opening' ? 'PRKS is set up' : 'PRKS is set up, but has not opened yet' }}
+        {{ step === 'opening' ? t('setup.openedTitle') : t('setup.stuckTitle') }}
       </h1>
       <PrksState
         v-if="step === 'opening'"
         kind="loading"
-        message="Opening your Library…"
+        :message="t('setup.opening')"
       />
       <template v-else>
         <PrksInlineMessage tone="warning" status>
-          PRKS did not start serving the Library. Check the server’s log, then open PRKS again.
+          {{ t('setup.stuckBody') }}
         </PrksInlineMessage>
         <div class="prks-form-actions">
-          <PrksButton variant="primary" @click="openApplication">Open PRKS</PrksButton>
+          <PrksButton variant="primary" @click="openApplication">{{ t('setup.open') }}</PrksButton>
         </div>
       </template>
     </template>
 
     <template v-else>
-      <p class="prks-setup__step">Step {{ stepNumber }} of 3</p>
+      <p class="prks-setup__step">{{ t('setup.step', { step: stepNumber, total: 3 }) }}</p>
 
       <form v-if="step === 'token'" class="prks-stack" novalidate @submit.prevent="tokenNext">
-        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">Set up PRKS</h1>
+        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.title') }}</h1>
         <p class="prks-setup__lead">
-          This PRKS has no owner yet. Whoever runs it gives you a one-time setup token, so nobody else can
-          claim it.
+          {{ t('setup.lead') }}
         </p>
         <PrksInlineMessage v-if="resumed">
-          An earlier setup did not finish. Enter a setup token to finish it; nothing is created twice.
+          {{ t('setup.resumed') }}
         </PrksInlineMessage>
         <PrksField
-          label="Setup token"
+          :label="t('setup.token')"
           for-id="prks-setup-token"
           :error="tokenError"
-          help="On the computer that runs PRKS, run the command below and copy the token it prints. DATA_ROOT is PRKS's data folder; PRKS prints the exact command while it waits for setup. A token works once and expires after 24 hours."
+          :help="t('setup.tokenHelp')"
         >
           <template #default="{ labelledBy, describedBy }">
             <input
@@ -376,25 +376,23 @@ defineExpose({ step })
         </PrksField>
         <pre class="prks-setup__command"><code>{{ TOKEN_COMMAND }}</code></pre>
         <div class="prks-form-actions">
-          <PrksButton variant="primary" type="submit">Continue</PrksButton>
+          <PrksButton variant="primary" type="submit">{{ t('setup.continue') }}</PrksButton>
         </div>
         <details v-if="storage === 'choosable'" id="prks-setup-folder" class="work-upload-meta__details prks-setup__folder">
           <summary class="work-upload-meta__summary">
             <span class="work-upload-meta__summary-chevron" aria-hidden="true"></span>
             <span class="work-upload-meta__summary-text">
               <span class="work-upload-meta__summary-title-row">
-                <span class="work-upload-meta__summary-title">Use a different folder for the Library's files</span>
-                <span class="work-upload-meta__summary-optional">Optional</span>
+                <span class="work-upload-meta__summary-title">{{ t('setup.folderSummary') }}</span>
+                <span class="work-upload-meta__summary-optional">{{ t('setup.optional') }}</span>
               </span>
             </span>
           </summary>
           <div class="work-upload-meta__details-body prks-setup__folder-body">
             <p class="prks-setup__note">
-              PRKS keeps the Library's files in its default data folder unless you choose another one now.
-              Use an empty or new folder on the computer that runs PRKS. After you choose, restart PRKS, then finish
-              setup. Once setup is done, the folder can no longer be changed here.
+              {{ t('setup.folderNote') }}
             </p>
-            <PrksField label="Folder" for-id="prks-setup-folder-path" :error="folderError">
+            <PrksField :label="t('setup.folder')" for-id="prks-setup-folder-path" :error="folderError">
               <template #default="{ labelledBy, describedBy }">
                 <input
                   id="prks-setup-folder-path"
@@ -412,18 +410,18 @@ defineExpose({ step })
               </template>
             </PrksField>
             <div class="prks-form-actions">
-              <PrksButton :busy="choosing" busy-label="Checking the folder…" @click="useFolder">Use this folder</PrksButton>
+              <PrksButton :busy="choosing" :busy-label="t('setup.checkingFolder')" @click="useFolder">{{ t('setup.useFolder') }}</PrksButton>
             </div>
           </div>
         </details>
       </form>
 
       <form v-else-if="step === 'account'" class="prks-stack" novalidate @submit.prevent="accountNext">
-        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">Owner and Library</h1>
+        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.accountTitle') }}</h1>
         <p class="prks-setup__lead">
-          You will own this PRKS and its first Library. You sign in with this login and password.
+          {{ t('setup.accountLead') }}
         </p>
-        <PrksField label="Login" for-id="prks-setup-login" :error="loginError">
+        <PrksField :label="t('setup.login')" for-id="prks-setup-login" :error="loginError">
           <template #default="{ labelledBy, describedBy }">
             <input
               id="prks-setup-login"
@@ -443,10 +441,10 @@ defineExpose({ step })
           </template>
         </PrksField>
         <PrksField
-          label="Display name"
+          :label="t('setup.displayName')"
           for-id="prks-setup-display-name"
           :error="displayNameError"
-          help="Optional. Defaults to the login."
+          :help="t('setup.displayNameHelp')"
         >
           <template #default="{ labelledBy, describedBy }">
             <input
@@ -462,7 +460,7 @@ defineExpose({ step })
             />
           </template>
         </PrksField>
-        <PrksField label="Password" for-id="prks-setup-password" :error="passwordError">
+        <PrksField :label="t('setup.password')" for-id="prks-setup-password" :error="passwordError">
           <template #default="{ labelledBy, describedBy }">
             <input
               id="prks-setup-password"
@@ -479,7 +477,7 @@ defineExpose({ step })
             />
           </template>
         </PrksField>
-        <PrksField label="Password again" for-id="prks-setup-password-again" :error="passwordAgainError">
+        <PrksField :label="t('setup.passwordAgain')" for-id="prks-setup-password-again" :error="passwordAgainError">
           <template #default="{ labelledBy, describedBy }">
             <input
               id="prks-setup-password-again"
@@ -497,10 +495,10 @@ defineExpose({ step })
           </template>
         </PrksField>
         <PrksField
-          label="Library name"
+          :label="t('setup.libraryName')"
           for-id="prks-setup-library"
           :error="libraryError"
-          help="Optional. Defaults to Library."
+          :help="t('setup.libraryNameHelp')"
         >
           <template #default="{ labelledBy, describedBy }">
             <input
@@ -517,33 +515,31 @@ defineExpose({ step })
           </template>
         </PrksField>
         <div class="prks-form-actions">
-          <PrksButton variant="secondary" @click="go('token')">Back</PrksButton>
-          <PrksButton variant="primary" type="submit">Continue</PrksButton>
+          <PrksButton variant="secondary" @click="go('token')">{{ t('common.action.back') }}</PrksButton>
+          <PrksButton variant="primary" type="submit">{{ t('setup.continue') }}</PrksButton>
         </div>
       </form>
 
       <form v-else class="prks-stack" novalidate @submit.prevent="finish">
-        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">Review</h1>
+        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.reviewTitle') }}</h1>
         <dl class="prks-setup__review">
-          <dt>Login</dt>
+          <dt>{{ t('setup.login') }}</dt>
           <dd>{{ login.trim() }}</dd>
-          <dt>Display name</dt>
+          <dt>{{ t('setup.displayName') }}</dt>
           <dd>{{ shownDisplayName }}</dd>
-          <dt>Library</dt>
+          <dt>{{ t('setup.library') }}</dt>
           <dd>{{ shownLibraryName }}</dd>
         </dl>
         <p class="prks-setup__note">
-          The database, where files are stored and the network address are set by whoever runs PRKS. They
-          are not changed here.
+          {{ t('setup.reviewNote') }}
         </p>
         <p class="prks-setup__note">
-          Back up your Library once it has something in it: Settings → Backup → Download backup saves a backup
-          file. PRKS does not make backups on its own.
+          {{ t('setup.backupNote') }}
         </p>
         <PrksInlineMessage v-if="finishError" tone="error" status>{{ finishError }}</PrksInlineMessage>
         <div class="prks-form-actions">
-          <PrksButton variant="secondary" :disabled="busy" @click="go('account')">Back</PrksButton>
-          <PrksButton variant="primary" type="submit" :busy="busy" busy-label="Setting up…">Finish setup</PrksButton>
+          <PrksButton variant="secondary" :disabled="busy" @click="go('account')">{{ t('common.action.back') }}</PrksButton>
+          <PrksButton variant="primary" type="submit" :busy="busy" :busy-label="t('setup.settingUp')">{{ t('setup.finish') }}</PrksButton>
         </div>
       </form>
     </template>
