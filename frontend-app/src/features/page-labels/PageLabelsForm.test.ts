@@ -33,6 +33,11 @@ let answers: Array<{ status: number, body: unknown }> = []
 let fetchMock: ReturnType<typeof vi.fn>
 const closeModals = vi.fn(() => dialogsClosed())
 const workChanged = vi.fn()
+const PROJECTIONS = [
+  'prksMarkWorkBrowseDisplayChanged', 'prksMarkFoldersDomainChanged',
+  'prksMarkPeopleDomainChanged', 'prksMarkPersonGroupsDomainChanged',
+] as const
+const projections = vi.fn()
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 12; i++) {
@@ -96,8 +101,12 @@ beforeEach(() => {
   w.closeModals = closeModals
   w.openModal = vi.fn()
   w.prksOfflineMarkEntityChanged = workChanged
+  for (const name of PROJECTIONS) {
+    (window as unknown as Record<string, () => void>)[name] = () => projections(name)
+  }
   closeModals.mockClear()
   workChanged.mockClear()
+  projections.mockClear()
   const Host = defineComponent({
     setup() {
       provideDialogId('page-labels-modal')
@@ -142,6 +151,7 @@ describe('PageLabelsForm', () => {
     expect(closeModals).toHaveBeenCalledTimes(1)
     expect(shown.at(-1)).toEqual(['', '', '', '', '1', '2', '3', '4'])
     expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
+    expect(projections.mock.calls.map(([name]) => name)).toEqual([...PROJECTIONS])
     stop()
   })
 
@@ -302,6 +312,7 @@ describe('PageLabelsForm', () => {
     expect(byId('page-labels-error').textContent).toContain('Nothing was saved.')
     expect(rangePages()).toEqual(['5'])
     expect(workChanged).not.toHaveBeenCalled()
+    expect(projections).not.toHaveBeenCalled()
   })
 
   it('does not claim an outcome when PRKS answers neither the save nor the read', async () => {
@@ -375,10 +386,12 @@ describe('PageLabelsForm', () => {
     const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii']
     expect(shown.at(-1)).toEqual(roman)
     workChanged.mockClear()
+    projections.mockClear()
     release(new Response(JSON.stringify(first), { status: 200 }))
     await flush()
     expect(shown.at(-1)).toEqual(roman)
     expect(workChanged.mock.calls).toEqual([['work', WORK.id, { refill: true }]])
+    expect(projections.mock.calls.map(([name]) => name)).toEqual([...PROJECTIONS])
     stop()
   })
 
@@ -431,6 +444,7 @@ describe('PageLabelsForm', () => {
     expect(byId('page-labels-error').textContent).toBe('PRKS could not complete the request. Nothing was saved.')
     expect(rangePages()).toEqual(['5'])
     expect(workChanged).not.toHaveBeenCalled()
+    expect(projections).not.toHaveBeenCalled()
   })
 
   it('reads the mapping again when it changed elsewhere', async () => {

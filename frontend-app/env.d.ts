@@ -633,6 +633,7 @@ interface PrksClassicGlobals {
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void
   prksMarkRecentlyAddedChanged?: () => void
+  prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
   prksMountPdfPreview?: unknown
   prksNoteLibraryEpoch?: (response: Response) => void

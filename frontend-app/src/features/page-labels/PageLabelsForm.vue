@@ -44,15 +44,24 @@ interface EditorWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksOfflineMarkEntityChanged?: (kind: 'work', id: string, options: { refill: boolean }) => unknown
+  prksMarkWorkBrowseDisplayChanged?: () => void
+  prksMarkFoldersDomainChanged?: () => void
+  prksMarkPeopleDomainChanged?: () => void
+  prksMarkPersonGroupsDomainChanged?: () => void
 }
 
 function runtime(): EditorWindow {
   return window as unknown as EditorWindow
 }
 
-/** A stored save changed the Work: the offline cache reads it again. */
+/** A stored save rewrites the managed PDF: the caches that show the Work or its file size read again. */
 function workChanged(workId: string): void {
-  runtime().prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
+  const w = runtime()
+  w.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
+  w.prksMarkWorkBrowseDisplayChanged?.()
+  w.prksMarkFoldersDomainChanged?.()
+  w.prksMarkPeopleDomainChanged?.()
+  w.prksMarkPersonGroupsDomainChanged?.()
 }
 
 const work = ref<{ id: string, title: string } | null>(null)

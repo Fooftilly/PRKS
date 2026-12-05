@@ -139,10 +139,11 @@ the server — not a claim that the rest of PRKS is read-only offline.
   positions. An open reader keeps the labels it read until the Work is
   opened again. While PRKS is unreachable, the **Page numbering** dialog
   shows "Page numbering needs a connection to PRKS." and saves nothing. A
-  save drops the cached Work and reads it again. The server writes the
-  numbering into the PDF after the save answers, so the file version and
-  file size on cached Work, browse and People rows can lag until the next
-  online read. Vitest covers these paths; no offline E2E does.
+  save drops the cached Work and reads it again, and stales the browse,
+  Folder, People and Person Group projections. The server writes the
+  numbering into the PDF after the save answers, so a row that is read
+  again before that write holds the earlier file version and file size
+  until its next online read. Vitest covers these paths; no offline E2E does.
 
 ### Not yet durable, no known blocker
 
