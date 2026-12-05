@@ -130,6 +130,12 @@ _TEST_GATE_QPDF_BODY = (
 # body, so the step cannot install anything.
 _TEST_GATE_OPENAPI_STEP = "Report OpenAPI breaking changes (advisory)"
 _TEST_GATE_OPENAPI_BODY = 'python scripts/ci/openapi_breaking.py --base "$PRKS_PR_BASE_SHA"'
+# The advisory interaction report (#651): stdlib only, exact body, in its own job.
+_TEST_GATE_INTERACTION_STEP = "Report interaction tests for the changed paths (advisory)"
+_TEST_GATE_INTERACTION_BODY = (
+    'python scripts/ci/interaction_report.py --base "$PRKS_PR_BASE_SHA" '
+    '--evidence "$RUNNER_TEMP/interaction-evidence"'
+)
 _TEST_GATE_PG_SCOPE_PLAN_STEP = "Classify docs-only scope for PostgreSQL jobs (fail closed)"
 _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(
     {
@@ -138,6 +144,7 @@ _TEST_GATE_ALLOWED_RUN_STEP_NAMES = frozenset(
         _TEST_GATE_PG_AGG_STEP,
         _TEST_GATE_QPDF_STEP,
         _TEST_GATE_OPENAPI_STEP,
+        _TEST_GATE_INTERACTION_STEP,
         *_TEST_GATE_DOCS_RUNS,
         *(name for pair in _TEST_GATE_PG_PAIRS for name in pair[:2]),
     }
@@ -517,6 +524,8 @@ def assert_test_gate_single_run_step_allowed(
         raise ValueError("unreviewed qpdf install command")
     if name == _TEST_GATE_OPENAPI_STEP and (style, body.strip()) != ("", _TEST_GATE_OPENAPI_BODY):
         raise ValueError("unreviewed OpenAPI breaking-change command")
+    if name == _TEST_GATE_INTERACTION_STEP and (style, body.strip()) != ("", _TEST_GATE_INTERACTION_BODY):
+        raise ValueError("unreviewed interaction report command")
     if name in _TEST_GATE_DOCS_RUNS:
         expected_style, expected_body = _TEST_GATE_DOCS_RUNS[name]
         normalized = (
@@ -570,6 +579,12 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
         and jobs_of_test_gate_step(workflow, _TEST_GATE_OPENAPI_STEP) != ["unit-api-contract"]
     ):
         raise ValueError("the OpenAPI breaking-change report belongs once in the unit job")
+    interaction_present = count_test_gate_steps_named(workflow, _TEST_GATE_INTERACTION_STEP)
+    if interaction_present > 1 or (
+        interaction_present
+        and jobs_of_test_gate_step(workflow, _TEST_GATE_INTERACTION_STEP) != ["interaction-report"]
+    ):
+        raise ValueError("the interaction report belongs once in its own job")
     # Initial fixtures predate the docs-only pilot. For production workflows,
     # require both guarded docs commands or none; partial setup fails.
     if docs_present and docs_present != set(_TEST_GATE_DOCS_RUNS):
@@ -582,7 +597,7 @@ def assert_test_gate_run_steps_allowlisted(workflow: str) -> None:
     expected = (
         2 + 2 * sum(pair is not None for pair in pairs)
         + len(docs_present) + int(sharded) + qpdf_present
-        + openapi_present
+        + openapi_present + interaction_present
     )
     if len(run_steps) != expected:
         raise ValueError(
@@ -1996,6 +2011,48 @@ class RepoGateLiveTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "belongs once in the unit job"):
             assert_test_gate_run_steps_allowlisted(moved)
+
+    def test_live_interaction_report_step_runs_exactly_the_report_in_its_own_job(self):
+        """The advisory interaction report step (#651) runs one stdlib script, nothing else."""
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            jobs_of_test_gate_step(workflow, _TEST_GATE_INTERACTION_STEP), ["interaction-report"]
+        )
+        for altered in (_TEST_GATE_INTERACTION_BODY + " && pip install x", "pip install x"):
+            with self.subTest(altered=altered):
+                with self.assertRaisesRegex(ValueError, "unreviewed interaction report"):
+                    assert_test_gate_run_steps_allowlisted(
+                        workflow.replace(_TEST_GATE_INTERACTION_BODY, altered)
+                    )
+        with self.assertRaisesRegex(ValueError, "belongs once in its own job"):
+            assert_test_gate_run_steps_allowlisted(
+                workflow.replace("\n  interaction-report:\n", "\n  another-job:\n")
+            )
+
+    def test_live_interaction_evidence_cannot_fail_the_required_postgres_gate(self):
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        shards = workflow[workflow.index("\n  postgres-helpers-shards:\n"):workflow.index("\n  interaction-report:\n")]
+        upload = shards[shards.index("      - name: Upload interaction evidence\n"):]
+        self.assertIn("        continue-on-error: true\n", upload)
+        self.assertEqual(shards.count("continue-on-error"), 1)
+        aggregator = workflow[workflow.index("\n  postgres-helpers:\n"):]
+        self.assertIn("    needs: [docs-only-plan, postgres-helpers-shards]\n", aggregator)
+        self.assertNotIn("interaction-report", aggregator)
+
+    def test_live_interaction_report_reads_only_the_evidence_of_its_own_run_attempt(self):
+        """A shard that is run again and writes nothing leaves no evidence of an earlier attempt."""
+        workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(
+            encoding="utf-8",
+        )
+        attempt = "interaction-evidence-${{ github.run_attempt }}-"
+        self.assertEqual(re.findall(r"(?m)^ +name: (interaction-evidence.*)$", workflow),
+                         [attempt + "${{ matrix.shard }}"])
+        self.assertEqual(re.findall(r"(?m)^ +pattern: (.+)$", workflow), [attempt + "*"])
+        self.assertNotIn("merge-multiple", workflow)
 
     def test_live_postgres_helper_shards_install_exactly_qpdf(self):
         """The PG helper shards install the qpdf production ships, and only that."""

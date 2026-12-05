@@ -81,6 +81,15 @@ describe('message lookup', () => {
     expect(runtime.has('demo.nope')).toBe(false)
   })
 
+  it('treats a group of messages as a missing message', () => {
+    const onMissingKey = vi.fn()
+    const runtime = make({ onMissingKey })
+    expect(runtime.has('demo')).toBe(false)
+    expect(runtime.t('demo')).toBe('demo')
+    expect(onMissingKey).toHaveBeenCalledWith('demo')
+    expect(runtime.has('demo.files_one')).toBe(true)
+  })
+
   it('warns once per missing key by default', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -104,6 +113,21 @@ describe('locale preference', () => {
     runtime.setPreference('system')
     expect(storage.data.has(LOCALE_STORAGE_KEY)).toBe(false)
     expect(runtime.preference).toBe('system')
+  })
+
+  it('reads a retired or unknown stored language as system', () => {
+    const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: 'xx-retired' })
+    const runtime = make({ storage })
+    expect(runtime.preference).toBe('system')
+    expect(runtime.locale).toBe('en')
+    runtime.setPreference('fr')
+    expect(runtime.preference).toBe('system')
+    expect(storage.data.has(LOCALE_STORAGE_KEY)).toBe(false)
+  })
+
+  it('keeps the pseudo-locale as a stored preference', () => {
+    const runtime = make({ storage: memoryStorage({ [LOCALE_STORAGE_KEY]: PSEUDO_LOCALE }) })
+    expect(runtime.preference).toBe(PSEUDO_LOCALE)
   })
 
   it('keeps working when storage throws', () => {

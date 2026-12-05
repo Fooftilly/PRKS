@@ -79,6 +79,7 @@ FORWARDERS = {"backend/domain/identity/library_scope.py"}
 ENTER_LIBRARY_CALLERS = {
     "backend/domain/identity/library_scope.py",
     "backend/domain/maintenance/backup.py",
+    "backend/domain/maintenance/consistency.py",
     "backend/domain/search/rebuild.py",
 }
 

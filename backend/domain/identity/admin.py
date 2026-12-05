@@ -149,6 +149,13 @@ def _parser() -> argparse.ArgumentParser:
     rebuild.add_argument("--only", choices=("search", "text", "research"), help="rebuild one scope only")
     rebuild.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
+    check = commands.add_parser(
+        "check-consistency", help="report rows that break a consistency rule; reads only, repairs nothing"
+    )
+    check.add_argument("--root", required=True, help="the bound PRKS data root")
+    check.add_argument("--library", help="the id of one Library (default: every Library)")
+    check.add_argument("--testing", action="store_true", help="a disposable testing instance")
+
     backup = commands.add_parser("backup", help="write a verified format-2 backup of one Library")
     backup.add_argument("--root", required=True, help="the bound PRKS data root")
     backup.add_argument("--library", required=True, help="the id of the Library")
@@ -492,21 +499,26 @@ def _remove_dead_token_file(environ: Mapping[str, str], db: Database, io: _Io) -
         return
 
 
-def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int]) -> int:
+def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int], *, bump: bool = True,
+                  root: Optional[str] = None) -> int:
     """Run ``fn`` after the start check and bump (§11.1) under the shared root lease.
 
     A data-changing admin command never changes a database that is not the
-    one paired with this data root, nor one whose setup is not complete.
+    one paired with this data root, nor one whose setup is not complete. A
+    command that only reads passes ``bump=False`` and writes no file: it
+    is refused when the root has no lock file. A
+    ``fn`` that reads the data root passes the ``root`` it resolved, so the
+    directory checked here is the one it reads.
     """
-    root = _real_root(args.root)
+    root = root or _real_root(args.root)
     _check_root_bound(root)
     try:
-        lease = acquire_shared_root_lease(root)
+        lease = acquire_shared_root_lease(root, create=bump)
     except StorageRootError as exc:
         raise _lease_refusal(exc) from None
     try:
         started = root_pairing.start_process(
-            db, root=root, lease=lease, testing=bool(args.testing), bump=True
+            db, root=root, lease=lease, testing=bool(args.testing), bump=bump, reconcile=bump
         )
         if started.status is not root_pairing.StartStatus.READY:
             raise RootPairingRefused("setup_pending", "Setup is not complete; there is nothing to change yet.")
@@ -593,6 +605,65 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
         return EXIT_REFUSED if refused else EXIT_OK
 
     return _started_root(args, db, enqueue)
+
+
+def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
+    """Print each Library's confirmed and pending findings by invariant; exit 1 when any is confirmed.
+
+    Reads one snapshot per Library and the stored objects' presence. It
+    changes no row and no file, and prints Library ids and counts only.
+    """
+    from backend.domain.maintenance import consistency
+    from backend.domain.objects import status as object_status
+    from backend.domain.search import rebuild
+
+    root = _real_root(args.root)
+
+    def report() -> int:
+        try:
+            libraries = [library_id for library_id in rebuild.library_ids(db)
+                         if args.library is None or library_id == args.library]
+        except DatabaseError:
+            io.refuse("The database could not be reached; nothing was checked.")
+            return EXIT_REFUSED
+        if not libraries:
+            io.refuse("No Library has that id." if args.library else "There is no Library to check.")
+            return EXIT_REFUSED
+        confirmed = unavailable = 0
+        for library_id in libraries:
+            try:
+                found = consistency.check(db, library_id)
+            except DatabaseError:
+                io.say(f"{library_id}: not checked, the database could not be reached.")
+                unavailable += 1
+                continue
+            broken, behind = found.counts(pending=False), found.counts(pending=True)
+            confirmed += sum(broken.values())
+            if not broken and not behind:
+                io.say(f"{library_id}: consistent.")
+            for invariant, count in broken.items():
+                io.say(f"{library_id}: {invariant}: {count} confirmed.")
+            for invariant, count in behind.items():
+                io.say(f"{library_id}: {invariant}: {count} pending (a queued job corrects it).")
+        if args.library is not None:
+            io.say("Stored files: not checked, the count covers every Library.")
+        else:
+            try:
+                objects = object_status.object_counts(db, _maintenance_storage(root))
+            except (DatabaseError, OSError, RootPairingRefused):
+                io.say("Stored files: not checked, the data root or the database could not be read.")
+                unavailable += 1
+            else:
+                confirmed += objects.missing
+                io.say(f"Stored files: {objects.referenced} referenced, {objects.missing} missing, "
+                       f"{objects.pending_cleanup + objects.orphans} waiting for cleanup, {objects.held} held.")
+        if confirmed:
+            io.refuse(f"{confirmed} confirmed finding(s). Nothing was changed.")
+        elif unavailable:
+            io.refuse("The check is incomplete. Nothing was changed.")
+        return EXIT_REFUSED if confirmed or unavailable else EXIT_OK
+
+    return _started_root(args, db, report, bump=False, root=root)
 
 
 def _maintenance_storage(root: str) -> StorageBackend:
@@ -698,9 +769,9 @@ def main(
     except DatabaseConfigError as exc:
         io.refuse(exc.message)
         return EXIT_USAGE
-    if args.command in ("unlock-login", "rebuild-derived", "backup", "restore"):
-        run = {"unlock-login": _unlock_login, "rebuild-derived": _rebuild_derived, "backup": _backup,
-               "restore": _restore}[args.command]
+    if args.command in ("unlock-login", "rebuild-derived", "check-consistency", "backup", "restore"):
+        run = {"unlock-login": _unlock_login, "rebuild-derived": _rebuild_derived,
+               "check-consistency": _check_consistency, "backup": _backup, "restore": _restore}[args.command]
         try:
             with db:
                 return run(args, db, io)

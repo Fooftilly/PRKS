@@ -446,9 +446,9 @@ var prksI18nRuntime = (function() {
 				"rule": {
 					"names": "`first_name`, `last_name`, `aliases`: plain text strings. Middle names should be placed in `first_name` field.",
 					"about": "`about`: MUST review and update when filling this template; DO NOT leave unchanged or empty if you are enriching other fields and reliable sources exist. Short encyclopedic biography for person cards and search (About / expertise). Include who they are, time period, field/domain, 2–4 main ideas/works/contributions, and why they are notable. DO NOT put birth year, death year, or lifespan dates in `about`; use `birth_date` and `death_date` only. Neutral third-person prose, complete sentences, plain text only (JSON string; optional blank line between paragraphs as `\\n\\n`). No Markdown, bullet lists, or URLs (use `link_*` and `links_other`). Target ~80–500 words (~400–2500 characters); avoid one-liners and essay-length dumps. Synthesize from Wikipedia, SEP, IEP, or provided links; do not invent facts. If existing text is present, improve or expand it rather than skipping this field.",
-					"dates": "`birth_date`, `death_date`: plain date strings only — never prose, never `BC`, `BCE`, or `AD` suffixes. Allowed: (1) AD year-only positive `yyyy`, e.g. `1903`. (2) BC year-only: leading minus + BC year digits, e.g. source says 428 BC → `-428` (same for 384 BC → `-384`). (3) Full date `dd/mm/yyyy`; BC uses negative year in last segment, e.g. 15 March 384 BC → `15/03/-384`; AD e.g. `20/02/2001`. Wrong: `384 BC`, `428 BCE`, `-384 BC`, `born 428 BC`. Use day and month only if source states them; else year-only. Unknown date → `\"\"`.",
+					"dates": "`birth_date`, `death_date`: plain date strings only — never prose, never `\"BC\"`, `\"BCE\"`, or `\"AD\"` suffixes. Allowed: (1) AD year-only positive `yyyy`, e.g. `\"1903\"`. (2) BC year-only: leading minus + BC year digits, e.g. source says 428 BC → `\"-428\"` (same for 384 BC → `\"-384\"`). (3) Full date `dd/mm/yyyy`; BC uses negative year in last segment, e.g. 15 March 384 BC → `\"15/03/-384\"`; AD e.g. `\"20/02/2001\"`. Wrong: `\"384 BC\"`, `\"428 BCE\"`, `\"-384 BC\"`, `\"born 428 BC\"`. Use day and month only if source states them; else year-only. Unknown date → `\"\"`.",
 					"image": "`image_url`: direct public HTTP/HTTPS portrait URL only (`https://` preferred). Static JPEG/PNG/WebP/GIF raster only. The URL itself must return HTTP 200 with the image; PRKS does not follow redirects. Private/local network URLs are not accepted. MUST verify the link works before filling (use GET or HEAD, or open in browser). If 404, 403, login wall, HTML error page, redirect, or broken hotlink, set `image_url` to `\"\"`. Prefer current stable `upload.wikimedia.org` (or equivalent direct file) URLs from the person’s verified Wikimedia/Wikipedia file page — not guessed filenames, not old revision URLs, not search-result or temporary CDN/signed links. Do not invent URLs from memory. If no working portrait URL is confirmed, leave empty.",
-					"links": "`link_wikipedia`, `link_stanford_encyclopedia`, `link_iep`: bare URL string only (starts with `https://`). Wrong: `[Title](https://...)`, Markdown, or labels — `[Title](url)` format is ONLY for `links_other`. One direct entry URL per field; prefer `https://`; not homepage/search URL. Do not repeat in `links_other`. Example `link_wikipedia`: `https://en.wikipedia.org/wiki/Example_Name`.",
+					"links": "`link_wikipedia`, `link_stanford_encyclopedia`, `link_iep`: bare URL string only (starts with `https://`). Wrong: `[Title](https://...)`, Markdown, or labels — `[Title](url)` format is ONLY for `links_other`. One direct entry URL per field; prefer `https://`; not homepage/search URL. Do not repeat in `links_other`. Example `link_wikipedia`: `\"https://en.wikipedia.org/wiki/Example_Name\"`.",
 					"linksOther": "`links_other`: one entry per line inside single JSON string. MUST USE `[Title](https://...)` Markdown link format per line (this is the only field that uses brackets). Only additional references not already in `link_wikipedia`, `link_stanford_encyclopedia`, or `link_iep`. DO NOT duplicate Wikipedia, Stanford Encyclopedia of Philosophy, or IEP links here. DO NOT add free-text notes, DOI links, paper links, or links by this person unless biographical.",
 					"empty": "empty fields should stay empty strings; do not fill placeholders such as N/A, unknown, none, -, or TBD.",
 					"aliases": "`aliases`: free text; comma-separated aliases recommended. Include Serbian Latin (not Cyrillic) variation if it exists. Include common spelling/transliteration variants and first+last version when middle name exists. Do not include titles/honorifics (Dr., Prof., Sir) as aliases.",
@@ -5105,6 +5105,23 @@ var prksI18nRuntime = (function() {
 			else storage?.setItem(LOCALE_STORAGE_KEY, preference);
 		} catch {}
 	}
+	var PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+	/** Every message key of a catalog. A plural group also answers to its base key. */
+	function messageKeys(tree, prefix = "", keys = /* @__PURE__ */ new Set()) {
+		for (const [name, value] of Object.entries(tree)) {
+			const key = prefix + name;
+			if (typeof value === "string") {
+				keys.add(key);
+				keys.add(key.replace(PLURAL_SUFFIX, ""));
+			} else messageKeys(value, key + ".", keys);
+		}
+		return keys;
+	}
+	/** A stored preference the picker cannot show counts as `system`. */
+	function normalizePreference(preference, locales) {
+		if (preference === "en-XA") return preference;
+		return locales.find((info) => info.code === preference)?.code ?? "system";
+	}
 	var ATTRIBUTE_ENTRY = /^\s*([a-z][a-z0-9-]*)\s*:\s*([A-Za-z0-9_.]+)\s*$/;
 	function createI18nRuntime(options) {
 		const locales = options.locales ?? LOCALES;
@@ -5122,7 +5139,8 @@ var prksI18nRuntime = (function() {
 		const resources = {};
 		for (const [code, tree] of Object.entries(options.catalogs)) resources[code] = { translation: tree };
 		resources[PSEUDO_LOCALE] = { translation: pseudoCatalog(source) };
-		let preference = readPreference(options.storage);
+		const sourceKeys = messageKeys(source);
+		let preference = normalizePreference(readPreference(options.storage), locales);
 		let resolved = resolveLocale(preference, languages(), locales);
 		let format = createFormatters(resolved.formatting);
 		const engine = instance.createInstance();
@@ -5172,10 +5190,7 @@ var prksI18nRuntime = (function() {
 				return format;
 			},
 			has(key) {
-				return engine.exists(key, {
-					lng: "en",
-					count: 1
-				}) || engine.exists(key, { lng: "en" });
+				return sourceKeys.has(key);
 			},
 			t(key, params) {
 				if (!runtime.has(key)) {
@@ -5190,7 +5205,7 @@ var prksI18nRuntime = (function() {
 				});
 			},
 			setPreference(next) {
-				const normalized = next || "system";
+				const normalized = normalizePreference(next || "system", locales);
 				writePreference(options.storage, normalized);
 				const before = resolved;
 				preference = normalized;
