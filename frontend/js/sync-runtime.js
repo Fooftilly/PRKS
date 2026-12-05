@@ -21,6 +21,7 @@
  */
 (function (root) {
     'use strict';
+    /** @type {ReadonlyArray<keyof PrksSyncOperation>} */
     const fields = ['op_id', 'device_id', 'operation', 'entity_type', 'entity_id', 'payload',
         'base_revision', 'occurred_at', 'created_at', 'depends_on'];
     /* Envelope-level refusals: the server never executed the operation, so no
@@ -37,29 +38,50 @@
      * the same for every family and forever, so it is settled here: the
      * family only says whether its outcome is worth a conflict or a discard.
      * The refusal names `<kind>_id` and `target_<kind>_id`. */
+    /** @typedef {{ kind: string, id: RegExp, reconcile: 'reconcileWorkMerged' | 'reconcilePersonMerged' }} MergeRule */
+    /** @type {ReadonlyMap<string, MergeRule>} */
     const MERGED = new Map([
         // Either Work generator form (entity_ids.is_generated): legacy 8-hex or 32-hex.
         ['WORK_MERGED', { kind: 'work', id: /^W-[0-9A-F]{8}(?:[0-9A-F]{24})?$/, reconcile: 'reconcileWorkMerged' }],
         ['PERSON_MERGED', { kind: 'person', id: /^P-[0-9A-F]{32}$/, reconcile: 'reconcilePersonMerged' }],
     ]);
-    /** The rule and both ids of a well-formed merged refusal; null for anything else. */
+    /** @param {unknown} value @returns {value is PrksSyncAnswer} */
+    function isAnswer(value) {
+        return value !== null && typeof value === 'object';
+    }
+    /** A string `code`, or null.
+     * @param {PrksSyncAnswer | null | undefined} data */
+    function codeOf(data) {
+        return data && typeof data.code === 'string' ? data.code : null;
+    }
+    /** The rule and both ids of a well-formed merged refusal; null for anything else.
+     * @param {PrksSyncResponse} response
+     * @param {PrksSyncAnswer} data
+     * @returns {{ rule: MergeRule, ids: PrksMergedIds } | null} */
     function mergedRefusal(response, data) {
-        const rule = response.status === 409 && data ? MERGED.get(data.code) : null;
+        const code = codeOf(data);
+        const rule = response.status === 409 && code ? MERGED.get(code) : null;
         if (!rule) return null;
         const sourceKey = rule.kind + '_id';
         const targetKey = 'target_' + rule.kind + '_id';
-        const valid = key => typeof data[key] === 'string' && rule.id.test(data[key]);
-        if (!valid(sourceKey) || !valid(targetKey)) return null;
-        return { rule, ids: { [sourceKey]: data[sourceKey], [targetKey]: data[targetKey] } };
+        const source = data[sourceKey];
+        const target = data[targetKey];
+        if (typeof source !== 'string' || !rule.id.test(source) ||
+            typeof target !== 'string' || !rule.id.test(target)) return null;
+        return { rule, ids: { [sourceKey]: source, [targetKey]: target } };
     }
+    /** @param {PrksSyncAnswer | null | undefined} result */
     function blocksDependents(result) {
-        return !!result && (result.code === 'DEPENDENCY_FAILED' || MERGED.has(result.code));
+        const code = codeOf(result);
+        return code === 'DEPENDENCY_FAILED' || (code !== null && MERGED.has(code));
     }
     /* Refusals the server answers before any route runs (backend/api/session.py
      * admission): the operation was never executed, so it is HELD -- kept
      * pending, never settled or retired -- until the session is good again.
      * An expired session pauses the queue; it never drops it (§10.4). */
     const HOLD_RETRY_MS = 30000;
+    /** @typedef {'signed_out' | 'refused' | 'epoch'} AdmissionHold */
+    /** @type {Readonly<Record<AdmissionHold, string>>} */
     const HOLD_LABELS = {
         signed_out: 'Waiting for sign-in.',
         refused: 'Refused for this account; waiting.',
@@ -69,6 +91,10 @@
     // Not renewed: a request still live when the lease lapses may be sent again
     // by the tab that recovers the claim, and the server applies it once.
     const CLAIM_LEASE_MS = 120000;
+    /**
+     * @param {PrksSyncResponse} response
+     * @param {PrksSyncAnswer | null} data
+     * @returns {AdmissionHold | null} */
     function admissionHold(response, data) {
         const code = data && (data.code || data.error);
         if (response.status === 401) return 'signed_out';
@@ -77,27 +103,41 @@
         if (response.status === 409 && code === 'LIBRARY_EPOCH_CHANGED') return 'epoch';
         return null;
     }
+    /** @param {string} a @param {string} b */
     function newerEpoch(a, b) {
         if (a.length !== b.length) return a.length > b.length;
         return a > b;
     }
     const SETTLE_POLL_MS = 100;
+    /**
+     * @param {PrksSyncRuntimeDeps} deps
+     * @returns {PrksSyncRuntime} */
     function createRuntime(deps) {
         const store = deps.store;
+        /** @type {Readonly<Record<string, PrksSyncHandler>>} */
         const handlers = deps.handlers || {};
+        /** @param {PrksSyncOperation} op */
         const supported = op => Object.prototype.hasOwnProperty.call(handlers, op.operation);
+        /** @type {Set<(event: PrksSyncEvent) => void>} */
         const listeners = new Set();
+        /** @type {{ operation: string, entity_id: string, code: string }[]} */
         const discarded = [];
         // Why delivery is paused, or null. 'changed', 'logged_out' and
         // 'unbound' last for the page: its store belongs to a scope that is
         // no longer signed in here.
         const PERMANENT = ['changed', 'logged_out', 'unbound'];
+        /** @type {string | null} */
         let held = null;
-        let running = false, timer = null, recovered = false, leaseTimer = null;
+        let running = false, recovered = false;
+        /** @type {number | undefined} */
+        let timer;
+        /** @type {number | undefined} */
+        let leaseTimer;
         const now = deps.now || Date.now;
         // Web Locks make this runtime the only sender; without them every tab
         // sends, and a claim names its sender.
         const owner = deps.lock ? null : 'r-' + Math.random().toString(36).slice(2) + now().toString(36);
+        /** @param {string} reason */
         function hold(reason) {
             const changed = held !== reason;
             held = reason;
@@ -110,8 +150,9 @@
             emit({ held: null });
         }
         function permanentlyHeld() {
-            return PERMANENT.indexOf(held) !== -1;
+            return held !== null && PERMANENT.indexOf(held) !== -1;
         }
+        /** @type {(() => void) | null} */
         let stopConflictRelay = null;
         // Web Locks let one tab send another tab's row: the sender relays the
         // server's answer, so the tab that made the change can learn it. An
@@ -119,20 +160,21 @@
         // that proves the change is its own may take it. A refusal, from the
         // server or from a local change, is already in the shared store, so
         // subscribers only read it again.
-        if (deps.relay) {
-            deps.relay.subscribe(event => {
+        const relay = deps.relay;
+        if (relay) {
+            relay.subscribe(event => {
                 if (!event || permanentlyHeld()) return;
                 if (event.acknowledged && event.op) emit({ relayed: event });
                 else if (event.conflicted) emit(event.op ? { refused: event.op } : {});
             });
             if (typeof store.onConflictsChanged === 'function') {
-                stopConflictRelay = store.onConflictsChanged(() => deps.relay.post({ conflicted: true }));
+                stopConflictRelay = store.onConflictsChanged(() => relay.post({ conflicted: true }));
             }
         }
         // Another account signed in here, or this one signed out: nothing
         // more is sent from this page.
         if (deps.session && typeof deps.session.subscribe === 'function') {
-            deps.session.subscribe(event => {
+            deps.session.subscribe(/** @param {PrksScopeEvent} event */ event => {
                 if (event && event.type === 'epoch') { void wake(); return; }
                 hold(event && event.reason === 'logged_out' ? 'logged_out' : 'changed');
             });
@@ -147,8 +189,9 @@
             const moved = await store.advanceEpoch(latest);
             if (moved > 0) emit({ restored: moved });
         }
-        function retiredReason() {
-            const reason = typeof deps.session.retiredReason === 'function' ? deps.session.retiredReason() : null;
+        /** @param {PrksSyncSession} session */
+        function retiredReason(session) {
+            const reason = typeof session.retiredReason === 'function' ? session.retiredReason() : null;
             return reason === 'logged_out' ? 'logged_out' : 'changed';
         }
         /* Before a send: is the session still this store's scope? Without a
@@ -161,9 +204,11 @@
             hold(PERMANENT.indexOf(state) !== -1 ? state : 'signed_out');
             return false;
         }
+        /** @param {PrksSyncEvent} [event] */
         function emit(event) {
             listeners.forEach(fn => { try { fn(event || {}); } catch (_) { /* subscriber isolation */ } });
         }
+        /** @param {number} ms */
         function schedule(ms) {
             clearTimeout(timer);
             timer = setTimeout(wake, ms);
@@ -189,7 +234,8 @@
             let next = Infinity, freed = false;
             for (const op of await store.listOperations()) {
                 if (!supported(op) || op.status !== 'syncing') continue;
-                const live = op.claim_until > now() ? op.claim_until
+                const until = op.claim_until;
+                const live = until !== undefined && until > now() ? until
                     : await store.recoverLapsedClaim(op.op_id, now());
                 if (live) next = Math.min(next, live);
                 else freed = true;
@@ -206,6 +252,7 @@
         /* The server's `sync_operations` ledger is the durable idempotency
          * history; the browser keeps no record of completed operations. A
          * failed retirement is harmless residue the next startup clears. */
+        /** @param {string} opId @returns {Promise<void>} */
         async function retire(opId) {
             const all = await store.listOperations();
             const row = all.find(op => op && op.op_id === opId);
@@ -230,6 +277,9 @@
          * store that status means "the server has spoken and nothing further is
          * owed", which is exactly true here, and it keeps the local store's
          * guard that only such a row may ever be deleted. */
+        /**
+         * @param {PrksSyncOperation} op
+         * @param {PrksSyncDisposition | null | undefined} disposition */
         async function settle(op, disposition) {
             const outcome = disposition || {};
             if (outcome.conflict) {
@@ -274,9 +324,13 @@
          * a terminally refused operation is also marked acknowledged on its way
          * out, and treating that as ready would send a dependent the server is
          * certain to reject. The recorded result is what separates them. */
+        /** @param {PrksSyncOperation | undefined} dep */
         function dependencySucceeded(dep) {
             return !!dep && dep.status === 'acknowledged' && !dep.server_result;
         }
+        /**
+         * @param {PrksSyncOperation} op
+         * @param {ReadonlyMap<string, PrksSyncOperation>} byId */
         function dependenciesReady(op, byId) {
             const deps = Array.isArray(op.depends_on) ? op.depends_on : [];
             for (let i = 0; i < deps.length; i += 1) {
@@ -300,6 +354,7 @@
          * forever, waiting on a prerequisite that had itself become a decision
          * the user still has to make. The store owns the dependency graph, so
          * it is the only place that can settle all of it at once. */
+        /** @param {string} opId */
         async function blockDependents(opId) {
             try {
                 await store.markDependentsFailed(opId);
@@ -320,6 +375,7 @@
          * starve unrelated operations or acknowledgements that free storage. */
         async function repairTerminalConflictDependents() {
             const all = await store.listOperations();
+            /** @type {Set<string>} */
             const waitingOn = new Set();
             all.forEach(op => {
                 if (!op || (op.status !== 'pending' && op.status !== 'syncing')) return;
@@ -349,7 +405,7 @@
             if (permanentlyHeld()) return;
             if (deps.session) {
                 const bound = await deps.session.resolve();
-                if (deps.session.isRetired()) { hold(retiredReason()); return; }
+                if (deps.session.isRetired()) { hold(retiredReason(deps.session)); return; }
                 if (!bound) { hold('unbound'); return; }
             }
             await fenceEpoch();
@@ -414,6 +470,7 @@
                     let response;
                     try {
                         // Sent under the epoch it was made under, never the page's latest.
+                        /** @type {Record<string, string>} */
                         const headers = { 'Content-Type': 'application/json' };
                         if (op.library_epoch) headers[EPOCH_HEADER] = op.library_epoch;
                         response = await deps.request('/api/sync/operations', {
@@ -422,7 +479,8 @@
                         });
                     } finally { clearTimeout(timeout); }
                     if (response.status >= 500) throw new Error('server_unavailable');
-                    const data = await response.json().catch(() => null);
+                    const parsed = await response.json().catch(() => null);
+                    const data = isAnswer(parsed) ? parsed : null;
                     const heldBy = admissionHold(response, data);
                     if (heldBy) {
                         // An admission refusal proves this attempt never ran,
@@ -451,7 +509,8 @@
                         continue;
                     }
                     if (!family.isResult(data, op)) {
-                        if (response.status >= 400 && data && PROTOCOL_ERRORS.includes(data.code)) {
+                        const code = codeOf(data);
+                        if (response.status >= 400 && code !== null && PROTOCOL_ERRORS.includes(code)) {
                             await settle(op, family.terminal({ code: data.code }, op));
                             continue;
                         }
@@ -487,7 +546,8 @@
             // Another tab may have claimed a row after the first scan.
             if (owner && await recoverLapsedClaims()) schedule(0);
         }
-        /** After an epoch refusal: did a session read find a newer epoch than `op`'s? */
+        /** After an epoch refusal: did a session read find a newer epoch than `op`'s?
+         * @param {PrksSyncOperation} op */
         async function epochMoved(op) {
             if (!deps.session || typeof deps.session.latestEpoch !== 'function' || !op.library_epoch) return false;
             await deps.session.verify();
@@ -511,11 +571,12 @@
             } catch (_) { schedule(5000); }
             finally { running = false; }
         }
-        /* Resolves once no operation this page can send is waiting or in
+        /** Resolves once no operation this page can send is waiting or in
          * flight, or after `timeoutMs`: a read taken after it sees the
-         * acknowledged state instead of racing the acknowledgements. */
+         * acknowledged state instead of racing the acknowledgements.
+         * @param {number} [timeoutMs] */
         async function settled(timeoutMs) {
-            const deadline = Date.now() + (Number.isFinite(timeoutMs) ? timeoutMs : 0);
+            const deadline = Date.now() + (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? timeoutMs : 0);
             for (;;) {
                 let rows;
                 try { rows = await store.listOperations(); } catch (_) { return; }
@@ -537,6 +598,10 @@
      * server may already hold it, permanently forfeiting the local right to
      * coalesce or cancel it. So the gate stays shut until the offline runtime
      * publishes its first real connectivity result. */
+    /**
+     * @param {(fn: () => void) => unknown} subscribe
+     * @param {() => string} getState
+     * @param {() => void} [onObserved] */
     function createConnectivityGate(subscribe, getState, onObserved) {
         let observed = false;
         subscribe(() => { observed = true; if (onObserved) onObserved(); });
@@ -545,8 +610,12 @@
     /* Acknowledgements and refusals between the tabs of one signed-in scope.
      * A message names its scope's database; another scope's is ignored, and
      * so is one made under another Library epoch than this page's. */
+    /**
+     * @param {PrksAckRelayScope | null | undefined} scope
+     * @returns {PrksSyncRelay | null} */
     function createAckRelay(scope) {
         if (typeof root.BroadcastChannel !== 'function' || !scope || typeof scope.dbName !== 'function') return null;
+        /** @type {BroadcastChannel} */
         let channel;
         try { channel = new root.BroadcastChannel('prks-sync-acknowledged'); } catch (_) { return null; }
         const database = () => Promise.resolve().then(() => scope.dbName('local')).catch(() => null);
@@ -556,7 +625,7 @@
                 void database().then(db => { if (db) channel.postMessage({ db, epoch, event }); }).catch(() => {});
             },
             subscribe(fn) {
-                channel.addEventListener('message', message => {
+                channel.addEventListener('message', /** @param {MessageEvent<PrksSyncRelayMessage | null>} message */ message => {
                     const data = message && message.data;
                     if (!data || !data.db) return;
                     void database().then(db => {
@@ -579,6 +648,7 @@
         clear: store.clearMergeRepair };
     // Without a device id a read before the first save has no watermark.
     void store.getOrCreateDeviceId().catch(() => {});
+    /** @type {PrksSyncRuntime | null} */
     let runtime = null;
     const online = createConnectivityGate(root.prksOfflineRuntimeSubscribe,
         root.prksOfflineRuntimeState, () => { if (runtime) runtime.changed(); });

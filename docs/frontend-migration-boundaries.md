@@ -92,12 +92,38 @@ Every crossing in this file has one of these decisions:
 Known debt inside a KEEP row is tracked in its own issue, not left in the
 row: the combobox keyboard model never disconnects its observers (#1327).
 
-## Type checking the durable runtime (#1468)
+## Type checking the durable runtime (#1468, #1594)
 
 `local-store.js`, `sync-runtime.js` and `offline-runtime.js` stay classic
 scripts and are type-checked as JavaScript with JSDoc: TypeScript `checkJs`,
-not a port to TypeScript behind the bridge. `frontend-app/tsconfig.classic-sync.json`
-checks them as part of `npm run typecheck`. They MUST stay at 0 errors.
+not a port to TypeScript behind the bridge. `npm run typecheck` checks them
+in two projects, and CI runs it in "Vue typecheck, test, and build". Each file
+MUST stay at 0 errors.
+
+| Project | Mode | Files |
+|---|---|---|
+| `frontend-app/tsconfig.classic-sync-strict.json` | `strict` | `sync-runtime.js` |
+| `frontend-app/tsconfig.classic-sync.json` | `checkJs`, not strict | `local-store.js`, `offline-runtime.js` |
+
+A file moves to the strict project when it has 0 strict errors (#1594).
+
+The declarations they share are in `frontend-app/`:
+
+- `classic-sync-types.d.ts`: the contracts between the files and the family
+  handlers of the `*-state.js` scripts: the durable operation row
+  (`PrksSyncOperation`), the handler (`PrksSyncHandler`), the store methods the
+  sync runtime calls (`PrksSyncStore`), the signed-in scope and the cross-tab
+  relay. A type that more than one of them reads goes here, not in a file.
+- `classic-sync-globals.d.ts`: globals read behind a `typeof` guard, declared
+  as possibly absent.
+- `classic-sync-page-globals.d.ts`: globals `sync-runtime.js` reads without a
+  guard. `frontend/index.html` loads the script that defines each one first,
+  and the runtime reads them only when a `document` exists. A new one MUST
+  keep that load order.
+
+A global the scripts read through `root` is a `declare var`: only a `var` is
+a property of `globalThis`. A JSON answer is narrowed to an object
+(`PrksSyncAnswer`) before it is read.
 
 Measured with TypeScript 5.9.3 on master `42622aa7` (errors in the three
 files; `noResolve`, so the generated `sync-reconcile.js` is not checked here):
@@ -126,10 +152,11 @@ define, each guarded with `typeof` (now declared in
 `frontend-app/classic-sync-globals.d.ts`), and 9 properties set on an `Error`
 (now JSDoc types `LocalStoreError` and `PrksDomainError`).
 
-Next: turn on `strict` one file at a time, starting with `sync-runtime.js`
-(106 errors), with JSDoc parameter and return types. A new global goes in
-`classic-sync-globals.d.ts` with the type its guard proves. Never use
-`@ts-ignore`, `@ts-nocheck`, an `any` that hides an error, or a weaker config.
+Strict errors on master `573264f` before #1594: `sync-runtime.js` 128,
+`offline-runtime.js` 820, `local-store.js` 877. A new global goes in the
+declaration file that matches how it is read, with the type its guard or the
+load order proves. Never use `@ts-ignore`, `@ts-nocheck`, an `any` that hides
+an error, a cast that hides one, or a weaker config.
 
 ## Classic to Vue (Vue registers, classic calls)
 
