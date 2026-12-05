@@ -58,7 +58,6 @@
     "editRelationships": "Edit relationships",
     "noWorks": "This person is not linked to any files.",
     "unlink": "Remove link to {{title}} ({{role}})",
-    "removing": "Removing…",
     "lastNameRequired": "Last name is required.",
     "couldNotSave": "Could not save this profile.",
     "born": "Born {{date}}",

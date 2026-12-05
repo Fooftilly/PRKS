@@ -38,7 +38,8 @@
     "adding": "Adding…",
     "choosing": "Choosing…",
     "working": "Working…",
-    "uploading": "Uploading…"
+    "uploading": "Uploading…",
+    "removing": "Removing…"
   },
   "dialogTitle": {
     "error": "Error",

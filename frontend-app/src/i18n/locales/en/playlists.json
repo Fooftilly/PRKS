@@ -1,0 +1,56 @@
+{
+  "index": {
+    "unavailable": "Playlists not available offline",
+    "title": "Playlists",
+    "new": "New playlist",
+    "sub": "Open playlist row to view or edit ordered items.",
+    "empty": "No playlists yet.",
+    "itemCount_one": "{{count}} item",
+    "itemCount_other": "{{count}} items",
+    "fallbackTitle": "Playlist"
+  },
+  "detail": {
+    "unavailable": "Playlist not available offline",
+    "notFound": "Playlist not found",
+    "all": "All playlists",
+    "delete": "Delete playlist",
+    "editHint": "Reorder, rename, or remove items. Open Details → Done when finished.",
+    "edit": "Edit playlist",
+    "description": "Description",
+    "originalUrl": "Original playlist URL",
+    "urlPlaceholder": "https://...",
+    "addVideo": "Add video",
+    "addHint": "Search for a video and click Add.",
+    "search": "Search videos…",
+    "searchLabel": "Search videos to add",
+    "videosUnavailable": "Videos are not available right now.",
+    "noVideos": "No videos found",
+    "add": "Add",
+    "added": "Added.",
+    "videoTitle": "Video title",
+    "reordering": "Reordering…",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "renaming": "Renaming…",
+    "saveTitle": "Save title",
+    "cancelRename": "Cancel rename",
+    "renameTitle": "Rename title",
+    "removeItem": "Remove from playlist",
+    "empty": "No items yet. Use Details → Edit to add videos.",
+    "titleRequired": "Title is required."
+  },
+  "error": {
+    "save": "Could not save this playlist.",
+    "notSaved": "Playlist changes not saved",
+    "reorder": "Could not reorder playlist.",
+    "remove": "Could not remove item.",
+    "add": "Could not add.",
+    "rename": "Could not rename video.",
+    "renameUnavailable": "This video’s title cannot be renamed right now. Open it once while connected to PRKS so its details are prepared.",
+    "titleTooLong": "Title too long"
+  },
+  "leave": {
+    "title": "Discard playlist changes?",
+    "message": "Your unsaved Playlist changes will be discarded."
+  }
+}

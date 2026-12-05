@@ -434,7 +434,7 @@ useWorkCardCollection(worksHost, {
                   :aria-label="t('people.detail.unlink', { title: work.title, role: roleLabel(work.roleType) })"
                   :busy="actionBusy(`unlink:${work.id}:${work.roleType}`)"
                   :disabled="actionBlocked(`unlink:${work.id}:${work.roleType}`)"
-                  :busy-label="t('people.detail.removing')"
+                  :busy-label="t('common.status.removing')"
                   @click="onUnlink(work.id, work.roleType, work.orderIndex, work.title)"
                 >
                   ×

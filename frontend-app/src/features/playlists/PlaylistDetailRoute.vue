@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
@@ -222,7 +223,7 @@ async function onSave(): Promise<void> {
   const identity = viewIdentity()
   if (!current || !identity) return
   if (!draft.value.title.trim()) {
-    status.value = { kind: 'error', message: 'Title is required.' }
+    status.value = { kind: 'error', message: t('playlists.detail.titleRequired') }
     return
   }
   const draftSnapshot = { ...draft.value }
@@ -287,7 +288,7 @@ async function onAdd(workId: string): Promise<void> {
     if (!viewStill(identity) || !result) return
     if (!result.ok) addStatus.value = result.message
     else {
-      addStatus.value = 'Added.'
+      addStatus.value = t('playlists.detail.added')
       addQuery.value = ''
       addOpen.value = false
     }
@@ -387,15 +388,15 @@ function onAddBlur(): void {
   <div ref="rootEl" data-prks-playlist-detail-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Playlist not available offline</h2>
+        <h2 class="prks-page-title">{{ t('playlists.detail.unavailable') }}</h2>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
-        This item is not available offline.
+        {{ t('common.offline.itemUnavailable') }}
       </PrksInlineMessage>
     </template>
     <template v-else-if="notFound || !playlist">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">Playlist not found</h2>
+        <h2 class="prks-page-title">{{ t('playlists.detail.notFound') }}</h2>
       </div>
     </template>
     <div
@@ -406,7 +407,7 @@ function onAddBlur(): void {
       <div class="prks-page-header page-header page-header--split prks-playlist-detail__header">
         <div class="page-header__title-row">
           <h2 class="prks-page-title">{{ playlist.title }}</h2>
-          <a class="route-sidebar__link" href="#/playlists">All playlists</a>
+          <a class="route-sidebar__link" href="#/playlists">{{ t('playlists.detail.all') }}</a>
         </div>
         <div class="page-header__actions">
           <PrksButton
@@ -415,26 +416,26 @@ function onAddBlur(): void {
             :data-playlist-id="playlist.id"
             :busy="actionBusy('delete')"
             :disabled="actionBlocked('delete')"
-            busy-label="Deleting…"
+            :busy-label="t('common.status.deleting')"
             @click="onDelete"
           >
             <span v-if="icon('trash')" v-html="icon('trash')"></span>
-            Delete playlist
+            {{ t('playlists.detail.delete') }}
           </PrksButton>
         </div>
       </div>
       <p v-if="playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
       <p v-if="editing" class="meta-row meta-row--compact prks-playlist-detail__hint">
-        Reorder, rename, or remove items. Open Details → Done when finished.
+        {{ t('playlists.detail.editHint') }}
       </p>
       <div v-if="editing" class="doc-meta-card form-pane doc-meta-card--editing prks-playlist-detail__editor">
         <div class="card-heading-row">
-          <h3 class="doc-meta-card__accent-title">Edit playlist</h3>
-          <PrksIconButton id="prks-playlist-edit-close" class="close-btn" label="Close" @click="onCancel">
+          <h3 class="doc-meta-card__accent-title">{{ t('playlists.detail.edit') }}</h3>
+          <PrksIconButton id="prks-playlist-edit-close" class="close-btn" :label="t('common.action.close')" @click="onCancel">
             &times;
           </PrksIconButton>
         </div>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Title" for-id="prks-playlist-edit-title">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="prks-playlist-edit-title">
         <input
           id="prks-playlist-edit-title"
           v-model="draft.title"
@@ -443,39 +444,39 @@ function onAddBlur(): void {
           autocomplete="off"
          :aria-labelledby="labelledBy" :aria-describedby="describedBy">
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Description" for-id="prks-playlist-edit-desc">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('playlists.detail.description')" for-id="prks-playlist-edit-desc">
         <textarea id="prks-playlist-edit-desc" v-model="draft.description" class="textarea-sm" :readonly="actionBusy('save')" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
         </PrksField>
-        <PrksField v-slot="{ labelledBy, describedBy }" label="Original playlist URL" for-id="prks-playlist-edit-original-url">
+        <PrksField v-slot="{ labelledBy, describedBy }" :label="t('playlists.detail.originalUrl')" for-id="prks-playlist-edit-original-url">
         <input
           id="prks-playlist-edit-original-url"
           v-model="draft.original_url"
           type="url"
           :readonly="actionBusy('save')"
-          placeholder="https://..."
+          :placeholder="t('playlists.detail.urlPlaceholder')"
           autocomplete="off"
          :aria-labelledby="labelledBy" :aria-describedby="describedBy">
         </PrksField>
         <div class="prks-form-actions prks-form-actions--split form-actions">
           <PrksButton id="prks-playlist-edit-cancel" @click="onCancel">
-            Cancel
+            {{ t('common.action.cancel') }}
           </PrksButton>
           <PrksButton
             id="prks-playlist-edit-save"
             variant="primary"
             :busy="actionBusy('save')"
             :disabled="actionBlocked('save')"
-            busy-label="Saving…"
+            :busy-label="t('common.status.saving')"
             @click="onSave"
           >
-            Save
+            {{ t('common.action.save') }}
           </PrksButton>
         </div>
         <PrksEditStatus id="prks-playlist-edit-status" :status="status" />
       </div>
       <div v-if="editing" class="doc-meta-card prks-playlist-detail__add">
-        <h3>Add video</h3>
-        <p class="meta-row meta-row--compact">Search for a video and click Add.</p>
+        <h3>{{ t('playlists.detail.addVideo') }}</h3>
+        <p class="meta-row meta-row--compact">{{ t('playlists.detail.addHint') }}</p>
         <div class="tag-add-shell combobox-container tag-add-shell--flush">
           <div class="tag-add-shell__field">
             <input
@@ -483,10 +484,10 @@ function onAddBlur(): void {
               v-model="addQuery"
               type="text"
               class="tag-add-shell__input"
-              placeholder="Search videos…"
+              :placeholder="t('playlists.detail.search')"
               maxlength="300"
               autocomplete="off"
-              aria-label="Search videos to add"
+              :aria-label="t('playlists.detail.searchLabel')"
               @focus="onAddFocus"
               @input="onAddInput"
               @blur="onAddBlur"
@@ -498,9 +499,9 @@ function onAddBlur(): void {
             :class="{ hidden: !addOpen, 'is-open': addOpen }"
           >
             <div v-if="catalogueUnavailable" class="result-item no-results">
-              Videos are not available right now.
+              {{ t('playlists.detail.videosUnavailable') }}
             </div>
-            <div v-else-if="!filteredChoices.length" class="result-item no-results">No videos found</div>
+            <div v-else-if="!filteredChoices.length" class="result-item no-results">{{ t('playlists.detail.noVideos') }}</div>
             <div
               v-for="choice in filteredChoices"
               :key="choice.id"
@@ -511,11 +512,11 @@ function onAddBlur(): void {
                 size="sm"
                 :busy="actionBusy(`add:${choice.id}`)"
                 :disabled="actionBlocked(`add:${choice.id}`)"
-                busy-label="Adding…"
+                :busy-label="t('common.status.adding')"
                 @mousedown.prevent
                 @click="onAdd(choice.id)"
               >
-                Add
+                {{ t('playlists.detail.add') }}
               </PrksButton>
             </div>
           </div>
@@ -542,7 +543,7 @@ function onAddBlur(): void {
                   :readonly="actionBusy(`rename:${item.id}`)"
                   class="prks-playlist-item__rename-input"
                   autocomplete="off"
-                  aria-label="Video title"
+                  :aria-label="t('playlists.detail.videoTitle')"
                 >
                 <div class="meta-row">{{ item.subtitle }}</div>
               </div>
@@ -568,9 +569,9 @@ function onAddBlur(): void {
                   :data-pl-up="item.id"
                   :busy="actionBusy(reorderKey(item.id, -1))"
                   :disabled="actionBlocked(reorderKey(item.id, -1))"
-                  busy-label="Reordering…"
-                  title="Move up"
-                  :aria-label="actionBusy(reorderKey(item.id, -1)) ? 'Reordering…' : 'Move up'"
+                  :busy-label="t('playlists.detail.reordering')"
+                  :title="t('playlists.detail.moveUp')"
+                  :aria-label="actionBusy(reorderKey(item.id, -1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveUp')"
                   @click="onReorder(item.id, -1)"
                 >
                   <span v-if="icon('arrowUp')" v-html="icon('arrowUp')"></span>
@@ -580,9 +581,9 @@ function onAddBlur(): void {
                   :data-pl-down="item.id"
                   :busy="actionBusy(reorderKey(item.id, 1))"
                   :disabled="actionBlocked(reorderKey(item.id, 1))"
-                  busy-label="Reordering…"
-                  title="Move down"
-                  :aria-label="actionBusy(reorderKey(item.id, 1)) ? 'Reordering…' : 'Move down'"
+                  :busy-label="t('playlists.detail.reordering')"
+                  :title="t('playlists.detail.moveDown')"
+                  :aria-label="actionBusy(reorderKey(item.id, 1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveDown')"
                   @click="onReorder(item.id, 1)"
                 >
                   <span v-if="icon('arrowDown')" v-html="icon('arrowDown')"></span>
@@ -593,9 +594,9 @@ function onAddBlur(): void {
                     :data-pl-rename-save="item.id"
                     :busy="actionBusy(`rename:${item.id}`)"
                     :disabled="actionBlocked(`rename:${item.id}`)"
-                    busy-label="Renaming…"
-                    title="Save title"
-                    :aria-label="actionBusy(`rename:${item.id}`) ? 'Renaming…' : 'Save title'"
+                    :busy-label="t('playlists.detail.renaming')"
+                    :title="t('playlists.detail.saveTitle')"
+                    :aria-label="actionBusy(`rename:${item.id}`) ? t('playlists.detail.renaming') : t('playlists.detail.saveTitle')"
                     @click="onSaveRename(item.id)"
                   >
                     <span v-if="icon('check')" v-html="icon('check')"></span>
@@ -605,8 +606,8 @@ function onAddBlur(): void {
                     class="prks-btn prks-btn--secondary prks-btn--sm"
                     :data-pl-rename-cancel="item.id"
                     :disabled="actionBusy(`rename:${item.id}`)"
-                    title="Cancel rename"
-                    aria-label="Cancel rename"
+                    :title="t('playlists.detail.cancelRename')"
+                    :aria-label="t('playlists.detail.cancelRename')"
                     @click="onCancelRename(item.id)"
                   >
                     <span v-if="icon('x')" v-html="icon('x')"></span>
@@ -617,8 +618,8 @@ function onAddBlur(): void {
                   type="button"
                   class="prks-btn prks-btn--secondary prks-btn--sm"
                   :data-pl-rename="item.id"
-                  title="Rename title"
-                  aria-label="Rename title"
+                  :title="t('playlists.detail.renameTitle')"
+                  :aria-label="t('playlists.detail.renameTitle')"
                   @click="onBeginRename(item)"
                 >
                   <span v-if="icon('pencil')" v-html="icon('pencil')"></span>
@@ -628,9 +629,9 @@ function onAddBlur(): void {
                   :data-pl-remove="item.id"
                   :busy="actionBusy(`remove:${item.id}`)"
                   :disabled="actionBlocked(`remove:${item.id}`)"
-                  busy-label="Removing…"
-                  title="Remove from playlist"
-                  :aria-label="actionBusy(`remove:${item.id}`) ? 'Removing…' : 'Remove from playlist'"
+                  :busy-label="t('common.status.removing')"
+                  :title="t('playlists.detail.removeItem')"
+                  :aria-label="actionBusy(`remove:${item.id}`) ? t('common.status.removing') : t('playlists.detail.removeItem')"
                   @click="onRemoveWork(item.id)"
                 >
                   <span v-if="icon('x')" v-html="icon('x')"></span>
@@ -639,7 +640,7 @@ function onAddBlur(): void {
             </div>
           </div>
         </template>
-        <p v-else class="meta-row prks-playlist-detail__empty">No items yet. Use Details → Edit to add videos.</p>
+        <p v-else class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.empty') }}</p>
       </div>
     </div>
   </div>

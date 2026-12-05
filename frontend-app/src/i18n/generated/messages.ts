@@ -115,6 +115,7 @@ export interface MessageParams {
   'common.status.deleting': never
   'common.status.editing': never
   'common.status.loading': never
+  'common.status.removing': never
   'common.status.saving': never
   'common.status.uploading': never
   'common.status.working': never
@@ -596,7 +597,6 @@ export interface MessageParams {
   'people.detail.portrait': never
   'people.detail.portraitUrl': never
   'people.detail.references': never
-  'people.detail.removing': never
   'people.detail.saveProfile': never
   'people.detail.sep': never
   'people.detail.unavailable': never
@@ -621,6 +621,51 @@ export interface MessageParams {
   'people.index.titleRole': { role: string | number }
   'people.index.unavailable': never
   'people.index.unknownRole': never
+  'playlists.detail.add': never
+  'playlists.detail.addHint': never
+  'playlists.detail.addVideo': never
+  'playlists.detail.added': never
+  'playlists.detail.all': never
+  'playlists.detail.cancelRename': never
+  'playlists.detail.delete': never
+  'playlists.detail.description': never
+  'playlists.detail.edit': never
+  'playlists.detail.editHint': never
+  'playlists.detail.empty': never
+  'playlists.detail.moveDown': never
+  'playlists.detail.moveUp': never
+  'playlists.detail.noVideos': never
+  'playlists.detail.notFound': never
+  'playlists.detail.originalUrl': never
+  'playlists.detail.removeItem': never
+  'playlists.detail.renameTitle': never
+  'playlists.detail.renaming': never
+  'playlists.detail.reordering': never
+  'playlists.detail.saveTitle': never
+  'playlists.detail.search': never
+  'playlists.detail.searchLabel': never
+  'playlists.detail.titleRequired': never
+  'playlists.detail.unavailable': never
+  'playlists.detail.urlPlaceholder': never
+  'playlists.detail.videoTitle': never
+  'playlists.detail.videosUnavailable': never
+  'playlists.error.add': never
+  'playlists.error.notSaved': never
+  'playlists.error.remove': never
+  'playlists.error.rename': never
+  'playlists.error.renameUnavailable': never
+  'playlists.error.reorder': never
+  'playlists.error.save': never
+  'playlists.error.titleTooLong': never
+  'playlists.index.empty': never
+  'playlists.index.fallbackTitle': never
+  'playlists.index.itemCount': { count: number }
+  'playlists.index.new': never
+  'playlists.index.sub': never
+  'playlists.index.title': never
+  'playlists.index.unavailable': never
+  'playlists.leave.message': never
+  'playlists.leave.title': never
   'processing.card.author': never
   'processing.card.folder': never
   'processing.card.hidePreview': never

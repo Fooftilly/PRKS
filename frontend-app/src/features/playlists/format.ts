@@ -1,4 +1,5 @@
 /** Display helpers copied from the legacy playlist renderer. No durable reads. */
+import { t } from '../../i18n'
 
 export function formatPlaylistPublishedDate(raw: unknown): string {
   const s = String(raw || '').trim()
@@ -20,5 +21,5 @@ export function playlistWorkSubtitle(work: {
 
 export function playlistItemCountLabel(count: number): string {
   const n = Number.isFinite(count) ? count : 0
-  return `${n} item${n === 1 ? '' : 's'}`
+  return t('playlists.index.itemCount', { count: n })
 }

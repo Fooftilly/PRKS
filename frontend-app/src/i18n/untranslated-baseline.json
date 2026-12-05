@@ -1,6 +1,6 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 1838,
+  "total": 1767,
   "files": {
     "frontend-app/src/api/deployment-settings.ts": 1,
     "frontend-app/src/api/storage-status.ts": 1,
@@ -32,11 +32,6 @@
     "frontend-app/src/features/person-merge/PersonMergeDialog.vue": 1,
     "frontend-app/src/features/person-merge/PersonMergeForm.vue": 16,
     "frontend-app/src/features/person-merge/model.ts": 2,
-    "frontend-app/src/features/playlists/PlaylistDetailRoute.vue": 47,
-    "frontend-app/src/features/playlists/PlaylistsIndexRoute.vue": 7,
-    "frontend-app/src/features/playlists/intents.ts": 12,
-    "frontend-app/src/features/playlists/leave.ts": 2,
-    "frontend-app/src/features/playlists/projection.ts": 3,
     "frontend-app/src/features/positions/PositionDetailRoute.vue": 11,
     "frontend-app/src/features/positions/PositionRow.vue": 1,
     "frontend-app/src/features/positions/PositionsIndexRoute.vue": 10,
