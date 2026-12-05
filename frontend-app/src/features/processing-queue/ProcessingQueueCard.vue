@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
+import { formatters, t } from '../../i18n'
 import { fileSizeText } from '../../domain/labels'
+import { parseServerInstant } from '../../domain/server-time'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -127,6 +128,8 @@ const size = computed(() => {
   return fileSizeText(bytes / (1024 * 1024), 'MB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 })
 
+const uploaded = computed(() => formatters().date(parseServerInstant(props.item.created_at)) || props.item.created_at)
+
 const folderChoices = computed(() => {
   const id = draft.target_folder_id
   if (!id || props.folders.some((one) => one.value === id)) return props.folders
@@ -174,7 +177,7 @@ watch(draft, () => {
         >
       </label>
       <div class="card-title prks-processing-card__title">{{ item.original_filename }}</div>
-      <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: item.created_at.slice(0, 10) }) }}</p>
+      <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: uploaded }) }}</p>
     </header>
     <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`">

@@ -122,12 +122,19 @@ describe('Processing queue', () => {
     ])
     expect(upload).toHaveBeenCalledTimes(2)
     expect(new Set(keys).size).toBe(2)
-    expect(queue.state.uploads.map((one) => [one.filename, one.state, one.message])).toEqual([
+    expect(queue.state.uploads.map((one) => [one.filename, one.state, one.message()])).toEqual([
       ['one.pdf', 'done', 'Added to the queue.'],
       ['notes.txt', 'failed', 'Only PDF files can be uploaded.'],
       ['again.pdf', 'done', 'Already in the queue.'],
     ])
     expect(queue.state.items.map((one) => one.id)).toEqual(['one.pdf', 'again.pdf'])
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(queue.state.uploads.every((one) => one.message().includes('⟦'))).toBe(true)
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+    expect(queue.state.uploads[1]?.message()).toBe('Only PDF files can be uploaded.')
   })
 
   it('shows progress while a file goes up, and no item for a failed upload', async () => {
@@ -150,7 +157,7 @@ describe('Processing queue', () => {
     expect(queue.state.items).toEqual([])
     release!()
     await running
-    expect(queue.state.uploads.map((one) => [one.state, one.percent, one.message])).toEqual([
+    expect(queue.state.uploads.map((one) => [one.state, one.percent, one.message()])).toEqual([
       ['done', 100, 'Added to the queue.'],
       ['failed', 25, 'The upload is not a PDF.'],
     ])

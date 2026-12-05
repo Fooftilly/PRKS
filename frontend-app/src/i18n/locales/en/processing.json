@@ -2,7 +2,7 @@
   "citation": {
     "title": "Citation files",
     "reading": "Reading…",
-    "choose": "Import .bib or .ris",
+    "choose": "Import {{bib}} or {{ris}}",
     "pickerLabel": "Choose a BibTeX or RIS file to import",
     "help": "Each entry becomes a Work with no PDF, in Uncategorized. You see every entry first and choose which to import.",
     "imported": "Imported {{work}}.",

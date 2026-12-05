@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { importFormat, parseImportPreview, parseImportResult } from '../../api/works-import'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
+import { installLocaleReactivity } from '../../i18n/vue'
 import CitationImport from './CitationImport.vue'
 
 afterEach(() => {
@@ -245,5 +248,41 @@ describe('CitationImport', () => {
       wrapper.unmount()
     }
     expect(marks).toHaveBeenCalledTimes(3)
+  })
+
+  it('names a duplicate entry in plain digits, as the failure lines do', async () => {
+    const original = window.prksI18n
+    const runtime = createI18nRuntime({
+      catalogs: { en: bundledCatalogs().en! },
+      locales: [{ code: 'en', nativeName: 'English', dir: 'ltr' }],
+      storage: null,
+      languages: () => ['ar-EG'],
+    })
+    window.prksI18n = runtime
+    installLocaleReactivity(runtime)
+    try {
+      const preview = { format: 'bibtex', entries: [entry(12, 'Twelve'), entry(13, 'Again', { duplicate_of_entry: 12 })], errors: [] }
+      vi.stubGlobal('fetch', vi.fn(async () => answer(200, preview)))
+      const wrapper = mount(CitationImport)
+      await choose(wrapper)
+      expect(wrapper.get('[data-citation-import-entry="13"] [data-citation-import-duplicate]').text()).toContain('12')
+      wrapper.unmount()
+    } finally {
+      window.prksI18n = original
+    }
+  })
+
+  it('keeps the file extensions unchanged in a translated button', async () => {
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      const wrapper = mount(CitationImport)
+      const label = wrapper.get('[data-citation-import-choose]').text()
+      expect(label).toContain('⟦')
+      expect(label).toContain('.bib')
+      expect(label).toContain('.ris')
+      wrapper.unmount()
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
   })
 })

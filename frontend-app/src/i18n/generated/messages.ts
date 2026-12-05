@@ -73,6 +73,7 @@ export interface MessageParams {
   'arguments.kind.argument': never
   'arguments.kind.position': never
   'arguments.kind.stance': never
+  'citations.copy': never
   'citations.failed': never
   'citations.formatting': never
   'citations.heading': never
@@ -1042,7 +1043,7 @@ export interface MessageParams {
   'processing.card.unsaved': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
-  'processing.citation.choose': never
+  'processing.citation.choose': { bib: string | number; ris: string | number }
   'processing.citation.chooseAll': never
   'processing.citation.discard': never
   'processing.citation.duplicate': { identifier: string | number; work: string | number }
@@ -1533,7 +1534,7 @@ export interface MessageParams {
   'setup.stuckTitle': never
   'setup.title': never
   'setup.token': never
-  'setup.tokenHelp': never
+  'setup.tokenHelp': { dataRoot: string | number }
   'setup.tryAgain': never
   'setup.unreachableBody': never
   'setup.unreachableTitle': never

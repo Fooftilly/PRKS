@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { processingItemRow } from '../../api/processing-items.fixtures'
+import { formatters } from '../../i18n'
 import ProcessingQueueCard from './ProcessingQueueCard.vue'
 
 afterEach(() => {
@@ -57,5 +58,23 @@ describe('ProcessingQueueCard lookup', () => {
     expect(wrapper.get('[data-metadata-lookup-field="author_text"] input').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-metadata-lookup-apply]').trigger('click')
     expect((wrapper.get('[data-field="author_text"]').element as HTMLInputElement).value).toBe('')
+  })
+})
+
+describe('ProcessingQueueCard upload date', () => {
+  it('shows the calendar day of the upload in the device time zone', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles')
+    try {
+      const wrapper = mount(ProcessingQueueCard, {
+        props: {
+          item: processingItemRow({ id: 'a', created_at: '2026-12-06 00:30:00' }), folders: [], docTypes: [],
+          selected: false, busy: false, importing: false, error: '',
+        },
+      })
+      expect(wrapper.get('.prks-processing-card__meta').text()).toContain(formatters().date(new Date(2026, 11, 5, 12)))
+      expect(wrapper.get('.prks-processing-card__meta').text()).not.toContain('2026-12-06')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

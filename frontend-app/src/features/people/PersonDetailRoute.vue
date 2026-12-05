@@ -384,7 +384,7 @@ useWorkCardCollection(worksHost, {
                 <ul class="person-link-list">
                   <li v-for="link in person.links" :key="link.href">
                     <a :href="link.href" target="_blank" rel="noopener noreferrer">
-                      <span>{{ link.label }}</span>
+                      <span>{{ link.label() }}</span>
                       <span aria-hidden="true">↗</span>
                     </a>
                   </li>

@@ -1,5 +1,6 @@
 {
   "heading": "Citation",
+  "copy": "Copy citation",
   "failed": "The citation could not be shown. It needs a connection to PRKS.",
   "formatting": "Formatting…",
   "importedStyle": "Imported style",

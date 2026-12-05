@@ -130,7 +130,7 @@ onMounted(() => {
           >{{ note.percent }}%</progress>
           {{ note.percent }}%
         </template>
-        <template v-else>{{ note.message }}</template>
+        <template v-else>{{ note.message() }}</template>
         <template v-if="note.duplicates">
           {{ t('processing.queue.sameFileAs') }}
           <template v-for="work in note.duplicates.works" :key="`w-${work.id}`">

@@ -24,9 +24,9 @@ export function researchMarkdownHtml(
   emptyHtml: string,
 ): string {
   const raw = String(text || '')
+  if (!raw.trim()) return emptyHtml
   const fn = window.prksResearchMarkdownHtml
   if (typeof fn === 'function') return fn(raw)
-  if (!raw.trim()) return emptyHtml
   // i18n-exempt: markup around user text
   return `<p>${escapeText(raw)}</p>`
 }

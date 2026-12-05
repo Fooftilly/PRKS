@@ -67,7 +67,14 @@ describe('People projections', () => {
     expect(person?.works[0]?.sizeBytes).toBe(1200)
     expect(person?.works[0]?.thumbPage).toBe(2)
     expect(person?.groups[0]?.name).toBe('Analysts')
-    expect(person?.links.map((link) => link.label)).toEqual(['Wikipedia', 'Notes'])
+    expect(person?.links.map((link) => link.label())).toEqual(['Wikipedia', 'Notes'])
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      expect(person?.links.map((link) => link.label())).toEqual([expect.stringContaining('⟦'), 'Notes'])
+    } finally {
+      window.prksI18n!.setPreference('en')
+    }
+    expect(person?.links.map((link) => link.label())).toEqual(['Wikipedia', 'Notes'])
     expect(person?.referenceCount).toBe(2)
   })
 

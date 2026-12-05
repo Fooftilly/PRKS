@@ -189,7 +189,7 @@ function byline(entry: ImportEntry): string {
         :disabled="busy === 'importing' || unconfirmed !== null"
         data-citation-import-choose
         @click="pick"
-      >{{ t('processing.citation.choose') }}</PrksButton>
+      >{{ t('processing.citation.choose', { bib: '.bib', ris: '.ris' }) }}</PrksButton>
       <input
         ref="picker"
         class="hidden"
@@ -252,13 +252,13 @@ function byline(entry: ImportEntry): string {
             <template #work><a :href="`#/works/${encodeURIComponent(entry.duplicate.work_id)}`">{{ entry.duplicate.title || t('processing.citation.aWork') }}</a></template>
           </I18nText>
           <span v-else-if="entry.duplicate_of_entry != null" class="meta-row" data-citation-import-duplicate>
-            {{ t('processing.citation.sameAsEntry', { number: entry.duplicate_of_entry }) }}
+            {{ t('processing.citation.sameAsEntry', { number: String(entry.duplicate_of_entry) }) }}
           </span>
           <I18nText v-else-if="conflicts.get(entry.number)?.workId" class="meta-row" data-citation-import-duplicate keypath="processing.citation.nowInLibrary">
             <template #work><a :href="`#/works/${encodeURIComponent(conflicts.get(entry.number)?.workId ?? '')}`">{{ t('processing.citation.sameIdentifierWork') }}</a></template>
           </I18nText>
           <span v-else-if="conflicts.get(entry.number)?.entry != null" class="meta-row" data-citation-import-duplicate>
-            {{ t('processing.citation.sameAsEntry', { number: conflicts.get(entry.number)?.entry ?? '' }) }}
+            {{ t('processing.citation.sameAsEntry', { number: String(conflicts.get(entry.number)?.entry ?? '') }) }}
           </span>
           <span v-if="entry.skipped.length" class="meta-row prks-citation-import__skipped">
             {{ t('processing.citation.notImported', { fields: entry.skipped.join(', ') }) }}

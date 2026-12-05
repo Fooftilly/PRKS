@@ -59,7 +59,7 @@ function readFilter(): string {
 
 function matches(person: PersonIndexItem, q: string): boolean {
   const name = `${person.firstName} ${person.lastName}`.trim().toLowerCase()
-  const hay = [name, person.aliases, person.about, ...person.roles, ...person.groups.map((group) => group.name)]
+  const hay = [name, person.aliases, person.about, ...person.roles, ...person.roles.map(roleLabel), ...person.groups.map((group) => group.name)]
   return hay.some((value) => value.toLowerCase().includes(q))
 }
 

@@ -12,7 +12,7 @@
  * is taken again when a write overtakes it, so it never paints over a newer
  * answer (read-after-write).
  */
-import { t } from '../../i18n'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { reactive } from 'vue'
 import {
   deleteProcessingItem,
@@ -73,7 +73,8 @@ export interface ProcessingUploadNote {
   state: 'sending' | 'done' | 'failed'
   /** Bytes sent so far, as a whole percentage. */
   percent: number
-  message: string
+  /** Resolved when the row renders, so a fixed outcome follows the language. */
+  message: LiveText
   /** The queue item the upload became, once the queue answered. */
   itemId: string | null
   duplicates: ProcessingDuplicates | null
@@ -269,12 +270,12 @@ export class ProcessingQueue {
     // updating its own notes, never the new batch's rows.
     if (!this.state.uploading) this.state.uploads = []
     for (const file of files) {
-      this.state.uploads.push({ filename: file.name, state: 'sending', percent: 0, message: '', itemId: null, duplicates: null })
+      this.state.uploads.push({ filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
       // The reactive proxy of this file's note, so progress repaints and stays on this row.
       const own = this.state.uploads[this.state.uploads.length - 1]
       const note = () => own
       if (!isPdfFile(file)) {
-        Object.assign(note(), { state: 'failed', message: t('processing.queue.onlyPdf') })
+        Object.assign(note(), { state: 'failed', message: () => t('processing.queue.onlyPdf') })
         continue
       }
       this.state.uploading += 1
@@ -288,13 +289,13 @@ export class ProcessingQueue {
         Object.assign(note(), {
           state: 'done',
           percent: 100,
-          message: uploaded.created ? t('processing.queue.added') : t('processing.queue.alreadyQueued'),
+          message: uploaded.created ? () => t('processing.queue.added') : () => t('processing.queue.alreadyQueued'),
           itemId: uploaded.item.id,
           duplicates: hasDup ? dup : null,
         })
       } catch (error) {
         noteFinalPrksTransportFailure(error)
-        Object.assign(note(), { state: 'failed', message: processingErrorMessage(error, UPLOAD_FAILURE()) })
+        Object.assign(note(), { state: 'failed', message: () => processingErrorMessage(error, UPLOAD_FAILURE()) })
       } finally {
         this.state.uploading -= 1
       }

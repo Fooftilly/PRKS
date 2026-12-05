@@ -51,7 +51,8 @@ const props = withDefaults(
   },
 )
 
-const TOKEN_COMMAND = 'python prks_app.py admin bootstrap issue-token --root DATA_ROOT'
+const DATA_ROOT = 'DATA_ROOT'
+const TOKEN_COMMAND = `python prks_app.py admin bootstrap issue-token --root ${DATA_ROOT}`
 
 const step = ref<Step>('loading')
 const token = ref('')
@@ -354,7 +355,7 @@ defineExpose({ step })
           :label="t('setup.token')"
           for-id="prks-setup-token"
           :error="tokenError"
-          :help="t('setup.tokenHelp')"
+          :help="t('setup.tokenHelp', { dataRoot: DATA_ROOT })"
         >
           <template #default="{ labelledBy, describedBy }">
             <input

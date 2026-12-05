@@ -125,6 +125,7 @@ var prksI18nRuntime = (function() {
 		},
 		"./locales/en/citations.json": {
 			heading: "Citation",
+			copy: "Copy citation",
 			failed: "The citation could not be shown. It needs a connection to PRKS.",
 			formatting: "Formatting…",
 			importedStyle: "Imported style",
@@ -1303,7 +1304,7 @@ var prksI18nRuntime = (function() {
 			citation: {
 				"title": "Citation files",
 				"reading": "Reading…",
-				"choose": "Import .bib or .ris",
+				"choose": "Import {{bib}} or {{ris}}",
 				"pickerLabel": "Choose a BibTeX or RIS file to import",
 				"help": "Each entry becomes a Work with no PDF, in Uncategorized. You see every entry first and choose which to import.",
 				"imported": "Imported {{work}}.",
@@ -1892,7 +1893,7 @@ var prksI18nRuntime = (function() {
 			lead: "This PRKS has no owner yet. Whoever runs it gives you a one-time setup token, so nobody else can claim it.",
 			resumed: "An earlier setup did not finish. Enter a setup token to finish it; nothing is created twice.",
 			token: "Setup token",
-			tokenHelp: "On the computer that runs PRKS, run the command below and copy the token it prints. DATA_ROOT is PRKS's data folder; PRKS prints the exact command while it waits for setup. A token works once and expires after 24 hours.",
+			tokenHelp: "On the computer that runs PRKS, run the command below and copy the token it prints. {{dataRoot}} is PRKS's data folder; PRKS prints the exact command while it waits for setup. A token works once and expires after 24 hours.",
 			"continue": "Continue",
 			folderSummary: "Use a different folder for the Library's files",
 			optional: "Optional",
