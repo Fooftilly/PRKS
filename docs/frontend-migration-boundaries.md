@@ -102,8 +102,8 @@ MUST stay at 0 errors.
 
 | Project | Mode | Files |
 |---|---|---|
-| `frontend-app/tsconfig.classic-sync-strict.json` | `strict` | `sync-runtime.js` |
-| `frontend-app/tsconfig.classic-sync.json` | `checkJs`, not strict | `local-store.js`, `offline-runtime.js` |
+| `frontend-app/tsconfig.classic-sync-strict.json` | `strict` | `sync-runtime.js`, `offline-runtime.js` |
+| `frontend-app/tsconfig.classic-sync.json` | `checkJs`, not strict | `local-store.js` |
 
 A file moves to the strict project when it has 0 strict errors (#1594).
 
@@ -114,12 +114,22 @@ The declarations they share are in `frontend-app/`:
   (`PrksSyncOperation`), the handler (`PrksSyncHandler`), the store methods the
   sync runtime calls (`PrksSyncStore`), the signed-in scope and the cross-tab
   relay. A type that more than one of them reads goes here, not in a file.
+- `classic-offline-types.d.ts`: the contracts of `offline-runtime.js`. The
+  cache envelopes and store methods of `offline-store.js`. `PrksCacheEntities`
+  names the stored shape of each entity kind the runtime patches, as an
+  IndexedDB schema does; every other kind is a plain `PrksRecord`. A family
+  validator still rejects an older stored shape before a patch. Each ACK
+  interface states only what that family handler's `isResult` proves; any
+  other field stays `unknown` until the code checks it.
+- `classic-sync-modules/sync-reconcile.d.ts`: the `require` of the built
+  `sync-reconcile.js` under Node. `rootDirs` maps it to this file. Its type,
+  `PrksSyncReconcileCore`, is `src/sync/reconcile-entry.ts` itself: the strict
+  project lists that module in `files`, so the type follows the source.
 - `classic-sync-globals.d.ts`: globals read behind a `typeof` guard, declared
   as possibly absent.
-- `classic-sync-page-globals.d.ts`: globals `sync-runtime.js` reads without a
-  guard. `frontend/index.html` loads the script that defines each one first,
-  and the runtime reads them only when a `document` exists. A new one MUST
-  keep that load order.
+- `classic-sync-page-globals.d.ts`: globals the runtimes read without a guard.
+  `frontend/index.html` loads the script that defines each one first. A new
+  one MUST keep that load order.
 
 A global the scripts read through `root` is a `declare var`: only a `var` is
 a property of `globalThis`. A JSON answer is narrowed to an object
@@ -153,7 +163,8 @@ define, each guarded with `typeof` (now declared in
 (now JSDoc types `LocalStoreError` and `PrksDomainError`).
 
 Strict errors on master `573264f` before #1594: `sync-runtime.js` 128,
-`offline-runtime.js` 820, `local-store.js` 877. A new global goes in the
+`offline-runtime.js` 820, `local-store.js` 877. Now `sync-runtime.js` and
+`offline-runtime.js` have 0. A new global goes in the
 declaration file that matches how it is read, with the type its guard or the
 load order proves. Never use `@ts-ignore`, `@ts-nocheck`, an `any` that hides
 an error, a cast that hides one, or a weaker config.
