@@ -53,6 +53,10 @@ _ROLES = "backend/domain/people/roles.py"
 _PLAYLISTS = "backend/domain/organization/playlists.py"
 _DELETE_CONTRACT = "tests.pg.test_work_delete_contract"
 _INTERACTIONS = "tests.pg.test_work_interactions"
+_REPLACE_CONTRACT = "tests.pg.test_work_pdf_replace_contract"
+_REPLACE = "backend/domain/objects/replace.py"
+_RESTORE_CONTRACT = "tests.pg.test_restore_equivalence_contract"
+_RESTORE = "backend/domain/maintenance/restore.py"
 _QUEUE = "backend/jobs/queue.py"
 _CONSISTENCY = "backend/domain/maintenance/consistency.py"
 _CONSISTENCY_TESTS = "tests.pg.test_library_consistency"
@@ -200,6 +204,50 @@ DEFECTS: tuple[Defect, ...] = (
     Defect("delete-reindex-not-queued", _WORKS,
            "    reindex.enqueue(scope, work_id)\n", "",
            _DELETE_CONTRACT, high_risk=True),
+    # -- the side-effect contract of a PDF replacement ---------------------------
+    Defect("replace-old-text-kept", _REPLACE,
+           "    search_text.content_changed(scope, asset_id, written.working.sha256)\n", "",
+           _REPLACE_CONTRACT, high_risk=True),
+    Defect("replace-old-bytes-not-claimed", _REPLACE,
+           "if lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, name)))", "if False)",
+           _REPLACE_CONTRACT),
+    Defect("replace-annotations-seen-as-embedded", _REPLACE,
+           'materialized = 0 if annotated is not None and annotated["present"] else canonical',
+           "materialized = canonical",
+           _REPLACE_CONTRACT, high_risk=True),
+    Defect("replace-set-revision-kept", _REPLACE,
+           "canonical = annotation_store.bump_set(scope, target)",
+           "canonical = target.canonical",
+           _REPLACE_CONTRACT),
+    Defect("replace-refused-one-key-claimed", _REPLACE,
+           "    for key in _keys(written):\n        lifecycle.release(scope, key)\n",
+           "    for key in _keys(written)[:1]:\n        lifecycle.release(scope, key)\n",
+           _REPLACE_CONTRACT),
+    Defect("replace-refused-bytes-not-claimed", _REPLACE,
+           "    for key in _keys(written):\n        lifecycle.release(scope, key)\n", "",
+           _REPLACE_CONTRACT),
+    # -- a restored Library equals the one backed up (#1461, #651) ------------------
+    Defect("restore-derived-rows-kept", _RESTORE,
+           "    for table in sorted(tables.BACKUP_DERIVED_TABLES):\n"
+           '        conn.execute(sql.SQL("DELETE FROM {} WHERE library_id = {}").format(\n'
+           "            sql.Identifier(*tables.split_name(table)), lib))\n", "",
+           _RESTORE_CONTRACT, high_risk=True),
+    Defect("restore-any-library-derived", _RESTORE,
+           '        conn.execute(sql.SQL("DELETE FROM {} WHERE library_id = {}").format(\n'
+           "            sql.Identifier(*tables.split_name(table)), lib))\n",
+           '        conn.execute(sql.SQL("DELETE FROM {} WHERE {} IS NOT NULL").format(\n'
+           "            sql.Identifier(*tables.split_name(table)), lib))\n",
+           _RESTORE_CONTRACT, high_risk=True),
+    Defect("restore-rebuild-not-queued", _RESTORE,
+           "        rebuild.enqueue_for_host(tx, library_id, epoch)\n", "",
+           _RESTORE_CONTRACT, high_risk=True),
+    Defect("restore-jobs-cancelled-everywhere", _RESTORE,
+           " WHERE library_id = %(library_id)s AND state IN ('queued', 'running')\n",
+           " WHERE library_id <> %(library_id)s || '-' AND state IN ('queued', 'running')\n",
+           _RESTORE_CONTRACT),
+    Defect("restore-old-objects-not-held", _RESTORE,
+           "    held = _hold_replaced(conn, library_id)\n", "    held = 0\n",
+           _RESTORE_CONTRACT),
     Defect("delete-playlist-order-kept", _PLAYLISTS,
            "    scope.execute(_REMOVE_ITEM_SQL, {\"work_id\": work_id})\n"
            "    revisions.advance(scope, ORDER_SCOPE_TYPE, current)\n",

@@ -128,3 +128,12 @@ describe('person template', () => {
     expect(document.querySelector('textarea')).toBeNull()
   })
 })
+
+it('keeps exact keys and literal syntax in the pseudo-localized guide', () => {
+  window.prksI18n!.setPreference('en-XA')
+  onTestFinished(() => window.prksI18n!.setPreference('en'))
+  const guide = personTemplateHelpText()
+  expect(guide).toContain('⟦')
+  for (const key of KEYS) expect(guide).toContain(key)
+  for (const literal of ['https://', 'dd/mm/yyyy', '-428', '[Title](https://...)']) expect(guide).toContain(literal)
+})
