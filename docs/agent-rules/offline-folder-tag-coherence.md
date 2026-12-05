@@ -75,7 +75,7 @@ ancestor. Its dependency table:
 | **any** Work creation (incl. no folder chosen) | YES | — (nothing cached yet) |
 | Work deletion | YES | existing behavior |
 | Work metadata/title save (via `prksMarkWorkTitleChanged`) | YES | existing behavior |
-| Author **or Editor** role change (via `prksMarkWorkRoleChanged`) | YES | existing behavior |
+| Author **or Editor** role change | NO: the role ACK patches Folder Work cards | — |
 | Person canonical first/last-name change | YES | — |
 | managed PDF save or page numbering save (changes `file_size_bytes`) | YES | existing behavior |
 
@@ -86,10 +86,10 @@ new Work into the requested folder or into the default "Uncategorized" one, so
 a `work_count` always changes. Do not make this conditional on an explicit
 `folder_id`. A Files for Processing import is the same canonical shape and owes
 the same hooks (`prksMarkProcessingImportChanged()`, called by the Processing
-records service after every import that was sent). Second, **Editor** counts alongside Author, because a Work card's
-credit line is `linked_authors` → `author_text` → `primary_editor`; other roles
-(Reviewer, Translator, Mentioned) are not rendered there and deliberately leave
-Folders eligible.
+records service after every import that was sent). Second, a role change
+does not invalidate Folders. A Work card's credit line is `linked_authors` →
+`author_text` → `primary_editor`, and the role ACK patches those columns in
+every cached Folder detail. A sweep after the patch would throw it away.
 
 Folder **title** is the only Folder field embedded in a cached Work detail
 (`folder_title`), so only a rename evicts member Work snapshots. The narrow
@@ -102,7 +102,7 @@ this does not depend on which page happened to be focused.
 Deliberately **not** invalidating Folders: Playlist mutations, Research Notes
 saves, Concept/Position/Argument/Stance changes, Work **tag**-only mutations,
 Person Group changes, non-name Person edits, ordinary Person creation, and
-non-Author/non-Editor role changes. If the Folder UI later renders one of
+role changes. If the Folder UI later renders one of
 those, add the dependency **then**.
 
 Every production Folder write goes through the `api.js` wrappers

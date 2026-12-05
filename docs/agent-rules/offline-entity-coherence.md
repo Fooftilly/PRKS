@@ -98,9 +98,12 @@ Group memberships, so it is invalidated after canonical success by:
 | page numbering save | the server writes the numbering into the managed PDF, which changes `file_size_bytes` |
 | Group membership add/remove, Group update, Group delete | Group chips and memberships are embedded in both People read models |
 
-Role coherence is owned by one helper, `prksMarkWorkRoleChanged(workId,
-roleType)`: People unconditionally, Arguments and People Graph only for `Author`. The former
-`prksMarkWorkAuthorDisplayChanged` name survives purely as a delegate.
+Role coherence is owned by one helper in the offline runtime,
+`markWorkRoleDependenciesChanged(roleType)`, which the role ACK reconciler
+calls on its own instance: People and Person Groups unconditionally, Arguments
+only for `Author`. `prksMarkWorkRoleChanged(workId, roleType)` in `api.js`
+delegates to it. The former `prksMarkWorkAuthorDisplayChanged` name survives
+purely as a delegate.
 
 Deliberately **not** invalidating People: creating an unassigned Group (it
 appears in no existing Person's read model, and the Person PATCH that later

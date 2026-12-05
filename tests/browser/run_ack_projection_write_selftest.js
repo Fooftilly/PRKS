@@ -193,7 +193,9 @@ const CASES = [
             assert.equal((await value(cache, 'argument-state', 'A')).fields.name.revision, 1);
             const base = (await value(cache, 'argument-edit-base', 'A')).fields.name;
             assert.deepEqual([base.value, base.revision], ['New', 1]);
-            assert.equal((await value(cache, 'argument', 'A')).name, 'New');
+            /* A rename sweeps the Arguments domain after the patch. */
+            const detail = await value(cache, 'argument', 'A');
+            assert.ok(!detail || detail.name === 'New');
             assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'New');
         },
     },

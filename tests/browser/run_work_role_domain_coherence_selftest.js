@@ -110,12 +110,10 @@ async function role(role, expected, evict) {
         before, expected, evict);
 }
 const EVERY_ROLE = ["people", "person-groups"];
-const DISPLAY = ["folders", "works-browse", "recent", "recently-added"];
 async function main() {
+    /* Folders and the browse lists stay: the role ACK patches their Work cards. */
     for (const roleName of ["Author", "Editor", "Reviewer", "Translator", ""]) {
-        const expected = EVERY_ROLE.concat(
-            roleName === "Author" ? ["arguments", ...DISPLAY] :
-            roleName === "Editor" ? DISPLAY : []);
+        const expected = EVERY_ROLE.concat(roleName === "Author" ? ["arguments"] : []);
         await role(roleName, expected, false);
         await role(roleName, expected, true);
     }
@@ -125,7 +123,7 @@ async function main() {
     const before = generations();
     api.prksMarkWorkAuthorDisplayChanged(work.id, "Author");
     await verify("legacy author-display delegate", before,
-        [...EVERY_ROLE, "arguments", ...DISPLAY], true);
+        [...EVERY_ROLE, "arguments"], true);
 
     // Biography-only changes change the People read model, not Work card
     // credits. Folder index, Folder details and all other domains survive.
