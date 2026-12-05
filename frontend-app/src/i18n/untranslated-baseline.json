@@ -1,10 +1,10 @@
 {
   "comment": "Not yet internationalized. Counts only shrink.",
-  "total": 1080,
+  "total": 1078,
   "files": {
     "frontend/js/api.js": 28,
     "frontend/js/app.js": 40,
-    "frontend/js/command-palette.js": 74,
+    "frontend/js/command-palette.js": 72,
     "frontend/js/components/arguments.js": 3,
     "frontend/js/components/concepts.js": 6,
     "frontend/js/components/folders.js": 21,
