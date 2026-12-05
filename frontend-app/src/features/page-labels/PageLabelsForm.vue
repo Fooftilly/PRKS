@@ -424,7 +424,7 @@ defineExpose({ openFor, prepare })
         The uploaded file stays unchanged.
       </p>
       <PrksInlineMessage v-if="!state.pdf_current" data-prks-role="page-labels-pending">
-        PRKS is still writing the last saved labels into the PDF file.
+        PRKS is still updating the page labels in the PDF file.
       </PrksInlineMessage>
 
       <p v-if="tooMany" class="folder-field-error" role="alert" data-prks-role="page-labels-too-many">
